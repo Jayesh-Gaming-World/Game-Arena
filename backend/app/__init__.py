@@ -1,0 +1,1 @@
+"""Mini-Basketball FastAPI application."""
