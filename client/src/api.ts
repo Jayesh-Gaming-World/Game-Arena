@@ -19,14 +19,34 @@ export function defaultApiBase(): string {
   }
   if (typeof window !== "undefined") {
     const port = window.location?.port ?? "";
-    // FastAPI serves the exported web game on 8000, and a public HTTPS/HTTP
-    // host uses the default ports. Leave the API URL blank so the page talks
-    // to this same site. Expo web on Metro still points at the local API.
-    if (port === "" || port === "80" || port === "443" || port === "8000") {
-      return "";
+    // The exported web game is served by FastAPI, including when Docker
+    // publishes that app on a host port other than 8000. Use this same site.
+    // Expo web on Metro still points at the local API.
+    if (port === "8081" || port === "19006") {
+      return "http://127.0.0.1:8000";
     }
+    return "";
   }
   return "http://127.0.0.1:8000";
+}
+
+export function resolveApiBase(saved: string | null): string {
+  const fallback = defaultApiBase();
+  if (saved === null) {
+    return fallback;
+  }
+  const trimmed = saved.trim().replace(/\/$/, "");
+  // A saved default from an earlier visit can point at port 8000 even when
+  // this web game is served on another port by the same backend.
+  if (
+    fallback === "" &&
+    (trimmed === "" ||
+      trimmed === "http://127.0.0.1:8000" ||
+      trimmed === "http://localhost:8000")
+  ) {
+    return "";
+  }
+  return saved;
 }
 
 export async function apiRequest<T>(base: string, path: string, init?: RequestInit): Promise<T> {

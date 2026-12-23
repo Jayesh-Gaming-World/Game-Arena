@@ -12,7 +12,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { apiRequest, clientPlatform, defaultApiBase } from "./src/api";
+import { apiRequest, clientPlatform, defaultApiBase, resolveApiBase } from "./src/api";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { loadOrCreateGuestId } from "./src/guest";
 import {
@@ -198,14 +198,12 @@ export default function App() {
     void Promise.all([loadPreferences(), loadSessionToken(), loadOrCreateGuestId()]).then(async ([saved, token, nextGuestId]) => {
       setGuestId(nextGuestId);
       guestIdRef.current = nextGuestId;
-      const nextApiBase = saved.apiBase !== null ? saved.apiBase : defaultApiBase();
+      const nextApiBase = resolveApiBase(saved.apiBase);
       if (saved.name) {
         setName(saved.name);
         setSavedName(saved.name);
       }
-      if (saved.apiBase !== null) {
-        setApiBase(saved.apiBase);
-      }
+      setApiBase(nextApiBase);
       if (token) {
         try {
           const restored = await loadProfile(nextApiBase, token);
