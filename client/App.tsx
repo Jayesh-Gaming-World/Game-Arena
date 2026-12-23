@@ -60,7 +60,37 @@ type FeedbackItem = {
   implementation: string | null;
 };
 
-const COMING_SOON_CARDS = [0, 1, 2, 3, 4, 5, 6];
+const COMING_SOON_CARDS = [
+  { title: "Penalty Kings", image: require("./assets/arena/penalty-kings.jpg") },
+  { title: "Turbo Rush", image: require("./assets/arena/turbo-rush.jpg") },
+  { title: "Strike Zone", image: require("./assets/arena/strike-zone.jpg") },
+  { title: "Cricket Smash", image: require("./assets/arena/cricket-smash.jpg") },
+  { title: "Bullseye", image: require("./assets/arena/bullseye.jpg") },
+  { title: "Ice Clash", image: require("./assets/arena/ice-clash.jpg") },
+  { title: "Galaxy Blitz", image: require("./assets/arena/galaxy-blitz.jpg") },
+];
+
+function renderUpcomingGame({ title, image }: (typeof COMING_SOON_CARDS)[number]) {
+  return (
+    <View
+      key={title}
+      accessible
+      accessibilityLabel={`${title}, coming soon`}
+      style={[styles.arenaCard, styles.arenaCardWinter, styles.arenaCardPhoto]}
+      pointerEvents="none"
+    >
+      <View style={styles.arenaArt}>
+        <Image source={image} resizeMode="cover" style={styles.arenaCardImage} />
+      </View>
+      <View style={styles.arenaCardLabelBar}>
+        <Text style={styles.arenaTitleText} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
+      </View>
+      <View style={styles.arenaRibbon}>
+        <Text style={styles.ribbonText} allowFontScaling={false}>COMING SOON</Text>
+      </View>
+    </View>
+  );
+}
 
 export default function App() {
   const practiceRef = useRef(createPractice());
@@ -475,28 +505,25 @@ export default function App() {
                   accessibilityRole="button"
                   accessibilityLabel="Mini Basketball"
                 >
-                  <Image
-                    source={miniBasketballCard}
-                    style={styles.arenaCardImage}
-                    resizeMode="cover"
-                    accessibilityIgnoresInvertColors
-                  />
+                  <View style={styles.arenaArt}>
+                    <Image
+                      source={miniBasketballCard}
+                      style={styles.arenaCardImage}
+                      resizeMode="cover"
+                      accessibilityIgnoresInvertColors
+                    />
+                  </View>
                   <View style={styles.arenaCardLabelBar}>
-                    <Text style={styles.arenaGameTitle}>Mini Basketball</Text>
+                    <Text style={styles.arenaTitleText} numberOfLines={1} adjustsFontSizeToFit>Mini Basketball</Text>
+                  </View>
+                  <View style={[styles.arenaRibbon, styles.playRibbon]}>
+                    <Text style={styles.ribbonText} allowFontScaling={false}>PLAY NOW</Text>
                   </View>
                 </Pressable>
-                {COMING_SOON_CARDS.slice(0, 3).map((index) => (
-                  <View key={index} style={[styles.arenaCard, styles.arenaCardWinter]} pointerEvents="none">
-                    <Text style={styles.arenaSoon}>Coming soon</Text>
-                  </View>
-                ))}
+                {COMING_SOON_CARDS.slice(0, 3).map(renderUpcomingGame)}
               </View>
               <View style={styles.arenaRow}>
-                {COMING_SOON_CARDS.slice(3).map((index) => (
-                  <View key={index} style={[styles.arenaCard, styles.arenaCardWinter]} pointerEvents="none">
-                    <Text style={styles.arenaSoon}>Coming soon</Text>
-                  </View>
-                ))}
+                {COMING_SOON_CARDS.slice(3).map(renderUpcomingGame)}
               </View>
             </View>
             <View style={[styles.arenaFeedbackWidget, styles.arenaFeedbackWinter]}>
@@ -828,8 +855,21 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 8,
   },
-  arenaGameTitle: { color: "#f6efe6", fontSize: 20, fontWeight: "700", textAlign: "center" },
-  arenaSoon: { color: "#cbb8a4", fontSize: 18, fontWeight: "700", textAlign: "center" },
+  arenaArt: { width: "100%", flex: 1 },
+  arenaTitleText: { color: "#fff4dc", fontSize: 17, fontWeight: "900", textAlign: "center" },
+  arenaRibbon: {
+    position: "absolute",
+    top: 33,
+    right: -37,
+    width: 160,
+    paddingVertical: 5,
+    backgroundColor: "#ffcf47",
+    borderColor: "#ffeb99",
+    borderWidth: 1,
+    transform: [{ rotate: "45deg" }],
+  },
+  playRibbon: { backgroundColor: "#55ed9e", borderColor: "#baffdb" },
+  ribbonText: { color: "#29160b", fontSize: 10, lineHeight: 12, fontWeight: "900", textAlign: "center" },
   arenaFeedbackWidget: {
     width: "100%",
     maxWidth: 440,
