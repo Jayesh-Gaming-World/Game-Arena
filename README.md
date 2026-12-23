@@ -73,16 +73,19 @@ Server tools live in `backend/tools/`. The first tool is feedback.
 }
 ```
 
-`kind` is `bug` or `feature`. New feedback starts with `status` `open` and an empty `pr_details` value. Feedback is stored in Postgres. The Expo client has a Feedback button on web, Android, and iOS.
+`kind` is `bug` or `feature`. New feedback starts with `status` `open` and empty `pr_details` and `implementation` values. Feedback is stored in Postgres. The Expo client has a Feedback button on web, Android, and iOS.
 
 Close payload:
 
 ```json
 {
   "status": "closed",
-  "pr_details": "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6"
+  "pr_details": "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6",
+  "implementation": "Arrow keys now set power and direction."
 }
 ```
+
+`implementation` is optional and may be at most 5 sentences. `GET /api/feedback` returns it.
 
 ## Tests
 

@@ -165,17 +165,20 @@ def test_lists_and_closes_feedback(client: TestClient) -> None:
     assert listed.json()[0]["id"] == feedback_id
     assert listed.json()[0]["status"] == "open"
     assert listed.json()[0]["pr_details"] is None
+    assert listed.json()[0]["implementation"] is None
 
     closed = client.post(
         f"/api/feedback/{feedback_id}/close",
         json={
             "status": "closed",
             "pr_details": "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6",
+            "implementation": "Arrow keys now set power and direction. Holding a key keeps moving that value.",
         },
     )
     assert closed.status_code == 200
     assert closed.json()["status"] == "closed"
     assert closed.json()["pr_details"] == "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6"
+    assert closed.json()["implementation"] == "Arrow keys now set power and direction. Holding a key keeps moving that value."
 
     listed_after = client.get("/api/feedback")
     assert listed_after.json()[0]["status"] == "closed"
@@ -222,6 +225,43 @@ def test_existing_feedback_rows_gain_open_status(client: TestClient) -> None:
     assert row["message"] == "Older row from before the status columns."
     assert row["status"] == "open"
     assert row["pr_details"] is None
+    assert row["implementation"] is None
+
+
+def test_close_rejects_implementation_longer_than_five_sentences(client: TestClient) -> None:
+    created = client.post(
+        "/api/feedback",
+        json={
+            "kind": "feature",
+            "message": "Store how the feedback was addressed.",
+            "player_name": "Jayesh",
+            "platform": "web",
+        },
+    )
+    feedback_id = created.json()["id"]
+    rejected = client.post(
+        f"/api/feedback/{feedback_id}/close",
+        json={
+            "status": "closed",
+            "pr_details": "PR 12",
+            "implementation": "One. Two. Three. Four. Five. Six.",
+        },
+    )
+    assert rejected.status_code == 422
+    listed = client.get("/api/feedback")
+    assert listed.json()[0]["status"] == "open"
+    assert listed.json()[0]["implementation"] is None
+
+    accepted = client.post(
+        f"/api/feedback/{feedback_id}/close",
+        json={
+            "status": "closed",
+            "pr_details": "PR 12",
+            "implementation": "The close endpoint now stores a short implementation summary.",
+        },
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["implementation"] == "The close endpoint now stores a short implementation summary."
 
 
 def test_rejects_empty_feedback(client: TestClient) -> None:

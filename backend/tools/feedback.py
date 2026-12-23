@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -45,6 +46,7 @@ class FeedbackCreate(BaseModel):
 class FeedbackClose(BaseModel):
     status: FeedbackStatus
     pr_details: str = Field(min_length=1, max_length=500)
+    implementation: str | None = Field(default=None, max_length=1000)
 
     @field_validator("pr_details")
     @classmethod
@@ -52,6 +54,19 @@ class FeedbackClose(BaseModel):
         cleaned = " ".join(value.split())
         if not cleaned:
             raise ValueError("pr_details is required")
+        return cleaned
+
+    @field_validator("implementation")
+    @classmethod
+    def clean_implementation(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            return None
+        sentences = [part for part in re.split(r"[.!?]+", cleaned) if part.strip()]
+        if len(sentences) > 5:
+            raise ValueError("implementation may be at most 5 sentences")
         return cleaned
 
 
@@ -63,6 +78,7 @@ class FeedbackOut(BaseModel):
     platform: Platform
     status: FeedbackStatus
     pr_details: str | None
+    implementation: str | None
     created_at: str
 
 
@@ -79,6 +95,7 @@ def init_feedback() -> None:
                 client_key TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'open',
                 pr_details TEXT,
+                implementation TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
             """
@@ -87,6 +104,7 @@ def init_feedback() -> None:
             "ALTER TABLE feedback ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open'"
         )
         connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS pr_details TEXT")
+        connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS implementation TEXT")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_feedback_client ON feedback (client_key, created_at)"
         )
@@ -116,9 +134,9 @@ def create_feedback(payload: FeedbackCreate, request: Request) -> FeedbackOut:
             raise HTTPException(status_code=429, detail="Too many feedback submissions. Try again shortly.")
         row = connection.execute(
             f"""
-            INSERT INTO feedback (kind, message, player_name, platform, client_key, status, pr_details)
-            VALUES (%s, %s, %s, %s, %s, 'open', NULL)
-            RETURNING id, kind, message, player_name, platform, status, pr_details, {CREATED_AT} AS created_at
+            INSERT INTO feedback (kind, message, player_name, platform, client_key, status, pr_details, implementation)
+            VALUES (%s, %s, %s, %s, %s, 'open', NULL, NULL)
+            RETURNING id, kind, message, player_name, platform, status, pr_details, implementation, {CREATED_AT} AS created_at
             """,
             (payload.kind, payload.message, payload.player_name, payload.platform, client_key),
         ).fetchone()
@@ -131,7 +149,7 @@ def list_feedback() -> list[FeedbackOut]:
     with get_connection() as connection:
         rows = connection.execute(
             f"""
-            SELECT id, kind, message, player_name, platform, status, pr_details, {CREATED_AT} AS created_at
+            SELECT id, kind, message, player_name, platform, status, pr_details, implementation, {CREATED_AT} AS created_at
             FROM feedback
             ORDER BY id
             """
@@ -147,11 +165,11 @@ def close_feedback(feedback_id: int, payload: FeedbackClose) -> FeedbackOut:
         row = connection.execute(
             f"""
             UPDATE feedback
-            SET status = %s, pr_details = %s
+            SET status = %s, pr_details = %s, implementation = %s
             WHERE id = %s
-            RETURNING id, kind, message, player_name, platform, status, pr_details, {CREATED_AT} AS created_at
+            RETURNING id, kind, message, player_name, platform, status, pr_details, implementation, {CREATED_AT} AS created_at
             """,
-            (payload.status, payload.pr_details, feedback_id),
+            (payload.status, payload.pr_details, payload.implementation, feedback_id),
         ).fetchone()
         connection.commit()
     if row is None:
