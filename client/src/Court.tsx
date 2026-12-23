@@ -14,7 +14,7 @@ export function Court({ practice }: { practice: PracticeState }) {
       ? flightPoint(shot, practice.flightTime)
       : shot.arc[shot.arc.length - 1]
     : { x: 250, y: 300 };
-  const reading = readMeter(practice.meterTime);
+  const reading = readMeter(practice);
   const markerX = 300 + ((reading.direction + 1) / 2) * 360;
   const markerY = 455 + (1 - reading.power) * 58;
   const shotNumber = Math.min(practice.shotIndex + 1, SHOTS_PER_SESSION);
@@ -42,7 +42,7 @@ export function Court({ practice }: { practice: PracticeState }) {
           />
         ) : null}
         <Circle cx={ball.x} cy={ball.y} r="11" fill="#e8772e" />
-        {practice.phase === "aiming" ? (
+        {practice.phase === "ready" ? null : (
           <>
             <Rect x="300" y="455" width="360" height="58" fill="rgba(27, 18, 12, 0.78)" stroke="#f6efe6" />
             <Rect x="436.8" y="471.2" width="86.4" height="25.5" fill="rgba(125, 206, 130, 0.35)" />
@@ -51,7 +51,7 @@ export function Court({ practice }: { practice: PracticeState }) {
               Shot meter: left/right is direction, up/down is power
             </SvgText>
           </>
-        ) : null}
+        )}
         <Rect x="24" y="18" width="280" height="70" fill="rgba(27, 18, 12, 0.72)" />
         <SvgText x="40" y="48" fill="#f6efe6" fontSize="22" fontWeight="700">
           {`Makes ${practice.makes}`}
