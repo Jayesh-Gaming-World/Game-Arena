@@ -1,0 +1,18 @@
+    <button id="feedback-toggle" class="feedback-toggle" type="button">Feedback</button>
+    <section id="feedback-panel" class="feedback-panel hidden" aria-label="Send feedback">
+      <h2>Send feedback</h2>
+      <p>Report a bug or request a feature. Submissions are stored by the backend feedback tool.</p>
+      <form id="feedback-form">
+        <fieldset>
+          <legend>Type</legend>
+          <label><input type="radio" name="feedback-kind" value="bug" checked /> Bug report</label>
+          <label><input type="radio" name="feedback-kind" value="feature" /> Feature request</label>
+        </fieldset>
+        <label>
+          Message
+          <textarea id="feedback-message" maxlength="500" required minlength="4" placeholder="What happened, or what should we add?"></textarea>
+        </label>
+        <button type="submit">Send feedback</button>
+        <p id="feedback-status" class="hint"></p>
+      </form>
+    </section>

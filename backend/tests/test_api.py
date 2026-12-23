@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app import db
 from app.main import app
+from tools import feedback as feedback_tool
 
 
 @pytest.fixture()
@@ -20,6 +21,18 @@ def test_health(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_ios_capacitor_origin_is_allowed(client: TestClient) -> None:
+    response = client.options(
+        "/api/scores",
+        headers={
+            "Origin": "capacitor://localhost",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers.get("access-control-allow-origin") == "capacitor://localhost"
 
 
 def test_create_score_and_leaderboard(client: TestClient) -> None:
@@ -119,3 +132,49 @@ def test_rejects_made_over_taken(client: TestClient) -> None:
 def test_missing_score(client: TestClient) -> None:
     response = client.get("/api/scores/999")
     assert response.status_code == 404
+
+
+def test_submit_ios_bug_and_feature_feedback(client: TestClient) -> None:
+    feedback_tool.init_feedback_db()
+    bug = client.post(
+        "/api/feedback",
+        json={
+            "player_name": "Jayesh",
+            "kind": "bug",
+            "message": "Shot meter jumps on iPhone",
+            "platform": "ios",
+        },
+    )
+    assert bug.status_code == 201
+    assert bug.json()["kind"] == "bug"
+    assert bug.json()["platform"] == "ios"
+
+    feature = client.post(
+        "/api/feedback",
+        json={
+            "player_name": "Jayesh",
+            "kind": "feature",
+            "message": "Add a make streak counter",
+            "platform": "ios",
+        },
+    )
+    assert feature.status_code == 201
+
+    listed = client.get("/api/feedback")
+    assert listed.status_code == 200
+    kinds = {row["kind"] for row in listed.json()}
+    assert "bug" in kinds
+    assert "feature" in kinds
+
+
+def test_rejects_invalid_feedback_kind(client: TestClient) -> None:
+    response = client.post(
+        "/api/feedback",
+        json={
+            "player_name": "Jayesh",
+            "kind": "question",
+            "message": "How do I shoot?",
+            "platform": "ios",
+        },
+    )
+    assert response.status_code == 422

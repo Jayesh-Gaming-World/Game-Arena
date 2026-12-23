@@ -22,10 +22,11 @@ android/captures/
 *.apk
 *.aab
 
-# iOS / Swift
+# Node / Capacitor
+node_modules/
+ios/App/Pods/
+ios/App/App/public/
 ios/DerivedData/
-ios/Engine/.build/
-ios/Engine/.swiftpm/
 xcuserdata/
 *.xcuserstate
 *.xccheckout

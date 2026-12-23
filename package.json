@@ -1,0 +1,16 @@
+{
+  "name": "mini-basketball",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mini-Basketball clients and Capacitor packaging",
+  "scripts": {
+    "cap:sync:ios": "node tools/package-ios.mjs && npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/ios": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
+}

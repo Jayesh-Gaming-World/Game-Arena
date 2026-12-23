@@ -27,6 +27,8 @@ The API and web game are then available at [http://127.0.0.1:8000](http://127.0.
 | `GET` | `/api/leaderboard?limit=10` | Top scores |
 | `GET` | `/api/stats` | Games played, best score, average |
 | `GET` | `/api/scores/{id}` | One saved score |
+| `POST` | `/api/feedback` | Save a bug report or feature request |
+| `GET` | `/api/feedback?limit=20` | Recent feedback submissions |
 
 Score payload:
 
@@ -77,26 +79,33 @@ The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## iOS
 
-The iOS app is a SwiftUI court with on-screen move, jump, and shoot controls. It also accepts a hardware keyboard.
+The iOS app packages the shared TypeScript free-throw client with Capacitor. A session is 10 free throws. The shot meter sets power and direction, and each shot draws its arc before MAKE or MISS. Scores save through the API with platform `ios`. The same client includes a Feedback widget for bug reports and feature requests. Those submissions go to `/api/feedback` and are stored in Postgres by `backend/tools/feedback.py`.
 
 1. Start the backend on the development machine.
-2. Open `ios/MiniBasketball.xcodeproj` in Xcode.
-3. In the app, set the API URL:
+2. Package the shared client and sync the iOS project:
+
+```bash
+./tools/package-ios.sh
+```
+
+3. Open `ios/App/App.xcodeproj` in Xcode.
+4. In the app, set the API URL:
    - Simulator: `http://127.0.0.1:8000`
    - Device on the same network: `http://<computer-ip>:8000`
-4. Run the MiniBasketball scheme on an iOS 17+ simulator or device.
+5. Run the App scheme on an iOS simulator or device.
 
-To test the shared game engine and build for the simulator from the command line on macOS:
+`tools/package-ios.sh` copies `web/` when that folder already contains the free-throw client. Until then it uses the packaged snapshot in `ios/www`.
+
+Check the packaged client:
+
+```bash
+./tools/test-ios-package.sh
+```
+
+Build for the simulator on macOS:
 
 ```bash
 ./tools/build-ios.sh
-```
-
-The engine tests can also run with Swift Package Manager:
-
-```bash
-cd ios/Engine
-swift test
 ```
 
 ## Tools
@@ -107,4 +116,6 @@ swift test
 | `tools/test-backend.sh` | Run backend tests |
 | `tools/serve-web.sh` | Serve the web files on port 5173 |
 | `tools/build-android.sh` | Build the Android debug APK |
-| `tools/build-ios.sh` | Test the iOS game engine and build the simulator app |
+| `tools/package-ios.sh` | Package the shared TypeScript client into the iOS Capacitor app |
+| `tools/test-ios-package.sh` | Check the packaged iOS free-throw client |
+| `tools/build-ios.sh` | Package, sync, and build the iOS simulator app |

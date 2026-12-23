@@ -1,0 +1,13 @@
+{
+  "appId": "com.minibasketball.game",
+  "appName": "Mini-Basketball",
+  "webDir": "ios/www",
+  "server": {
+    "iosScheme": "https",
+    "cleartext": true
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "preferredContentMode": "mobile"
+  }
+}

@@ -9,7 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.db import get_connection, init_db
-from app.schemas import LeaderboardEntry, ScoreCreate, ScoreOut, StatsOut
+from app.schemas import FeedbackCreate, FeedbackOut, LeaderboardEntry, ScoreCreate, ScoreOut, StatsOut
+from tools.feedback import init_feedback_db, list_feedback, submit_feedback
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 RATE_LIMIT = 20
@@ -18,12 +19,17 @@ RATE_WINDOW_SECONDS = 60
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     init_db()
+    try:
+        init_feedback_db()
+    except Exception:
+        # Scores can still run if Postgres is not up yet; feedback routes report the failure.
+        pass
     yield
 
 
 app = FastAPI(
     title="Mini-Basketball API",
-    description="Scores and leaderboard for the Mini-Basketball web, Android, and iOS games.",
+    description="Scores, leaderboard, and feedback for the Mini-Basketball web, Android, and iOS games.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -35,7 +41,12 @@ app.add_middleware(
         "http://localhost:8000",
         "http://127.0.0.1:5173",
         "http://localhost:5173",
+        "http://127.0.0.1:4173",
+        "http://localhost:4173",
         "http://10.0.2.2:8000",
+        "https://localhost",
+        "capacitor://localhost",
+        "ionic://localhost",
     ],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
@@ -126,6 +137,32 @@ def stats() -> StatsOut:
         best_score=row["best_score"],
         average_score=round(float(row["average_score"]), 1),
     )
+
+
+@app.post("/api/feedback", response_model=FeedbackOut, status_code=201)
+def create_feedback(payload: FeedbackCreate, request: Request) -> FeedbackOut:
+    _enforce_rate_limit(request)
+    try:
+        init_feedback_db()
+        row = submit_feedback(
+            player_name=payload.player_name,
+            kind=payload.kind,
+            message=payload.message,
+            platform=payload.platform,
+        )
+    except Exception as error:
+        raise HTTPException(status_code=503, detail=f"Feedback store unavailable: {error}") from error
+    return FeedbackOut(**row)
+
+
+@app.get("/api/feedback", response_model=list[FeedbackOut])
+def feedback_list(limit: int = Query(default=20, ge=1, le=50)) -> list[FeedbackOut]:
+    try:
+        init_feedback_db()
+        rows = list_feedback(limit)
+    except Exception as error:
+        raise HTTPException(status_code=503, detail=f"Feedback store unavailable: {error}") from error
+    return [FeedbackOut(**row) for row in rows]
 
 
 @app.get("/api/scores/{score_id}", response_model=ScoreOut)

@@ -55,3 +55,35 @@ class StatsOut(BaseModel):
     games_played: int
     best_score: int
     average_score: float
+
+
+FeedbackKind = Literal["bug", "feature"]
+
+
+class FeedbackCreate(BaseModel):
+    player_name: str = Field(min_length=1, max_length=24)
+    kind: FeedbackKind
+    message: str = Field(min_length=4, max_length=500)
+    platform: Platform
+
+    @field_validator("player_name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        return ScoreCreate.clean_name(value)
+
+    @field_validator("message")
+    @classmethod
+    def clean_message(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if len(cleaned) < 4:
+            raise ValueError("message is required")
+        return cleaned
+
+
+class FeedbackOut(BaseModel):
+    id: int
+    player_name: str
+    kind: FeedbackKind
+    message: str
+    platform: Platform
+    created_at: str
