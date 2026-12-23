@@ -290,8 +290,9 @@ export default function App() {
               Stand at the free-throw line in the 3D court. Left and right aim the shot. The power
               meter moves on its own. Press Shoot when it is in the green, and that lock stops it.
               Then time the accuracy needle and press Shoot again. The ball launches only after
-              that second lock. A make needs good aim, power, and timing. Each shot shows its arc,
-              then MAKE or MISS.
+              that second lock. After each shot, the hoop moves to a new spot in the lane, so the
+              next shot needs a new aim. A make needs aim on the hoop, power, and timing. Each shot
+              shows its arc, then MAKE or MISS.
             </Text>
             <Text style={styles.label}>Username</Text>
             <TextInput

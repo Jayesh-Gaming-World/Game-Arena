@@ -7,7 +7,8 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - Stand at the free-throw line. There is no movement and no defender.
 - The court is a 3D free-throw view. Left and right aim the shot. Hold a key to keep aiming.
 - The power meter moves on its own. Press Shoot when it is in the green. That lock stops the power meter.
-- Then the accuracy needle moves. Press Shoot again when it is in the green. The ball launches only after that second lock. A make needs aim, power, and timing.
+- Then the accuracy needle moves. Press Shoot again when it is in the green. The ball launches only after that second lock. A make needs aim on the hoop, power, and timing.
+- After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
 - On the web, Space also locks power and then accuracy.
 - Each shot draws its arc, then shows MAKE or MISS.
 - Enter a username before practice. A session will not start without one.
