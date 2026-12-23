@@ -16,7 +16,8 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - Each shot draws its arc, then shows MAKE or MISS.
 - When the app launches and you are not signed in, a login popup offers Google, Facebook, Apple, or Continue as guest.
 - A signed-in visit restores the saved name and score history. Guest play still works without an account.
-- The home screen shows Mini-Basketball, with Play, Leaderboard, and Feedback. Leaderboard and Feedback work before a name is entered.
+- The home screen is Game Arena: two rows of four cards. The first card is Mini-Basketball and opens the existing game. The other seven cards say Coming soon.
+- Mini-Basketball still has Play, Leaderboard, and Feedback. Leaderboard and Feedback work before a name is entered.
 - The first guest Play asks for a name, then starts the game. Later guest visits greet the saved name, and Play starts the game. Change name stays on the home screen.
 - A session will not start without a name.
 - A session is 10 free throws. Score is the number of makes.

@@ -43,7 +43,9 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "home" | "name" | "game" | "leaderboard";
+type Screen = "arena" | "home" | "name" | "game" | "leaderboard";
+
+const COMING_SOON_CARDS = [0, 1, 2, 3, 4, 5, 6];
 
 export default function App() {
   const practiceRef = useRef(createPractice());
@@ -62,7 +64,7 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [boardError, setBoardError] = useState(false);
   const [boardLoading, setBoardLoading] = useState(true);
-  const [screen, setScreen] = useState<Screen>("home");
+  const [screen, setScreen] = useState<Screen>("arena");
   const [prefsReady, setPrefsReady] = useState(false);
   const [savedName, setSavedName] = useState("");
   const [changingName, setChangingName] = useState(false);
@@ -325,7 +327,20 @@ export default function App() {
     setProfile(null);
     setGuestVisit(false);
     setLoginOpen(true);
+    setScreen("arena");
+  }
+
+  function openMiniBasketball() {
+    setChangingName(false);
+    setNameError("");
     setScreen("home");
+  }
+
+  function openArena() {
+    setChangingName(false);
+    setNameError("");
+    setResultOpen(false);
+    setScreen("arena");
   }
 
   function beginPractice(playerName = enteredUsername()) {
@@ -397,7 +412,37 @@ export default function App() {
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
-      <ScrollView contentContainerStyle={styles.shell}>
+      <ScrollView contentContainerStyle={[styles.shell, screen === "arena" && styles.arenaShell]}>
+        {screen === "arena" ? (
+          <View style={styles.arena}>
+            <Text style={styles.arenaTitle}>Game Arena</Text>
+            <View style={styles.arenaGrid}>
+              <View style={styles.arenaRow}>
+                <Pressable
+                  style={[styles.arenaCard, styles.arenaCardActive]}
+                  onPress={openMiniBasketball}
+                  accessibilityRole="button"
+                  accessibilityLabel="Mini-Basketball"
+                >
+                  <Text style={styles.arenaGameTitle}>Mini-Basketball</Text>
+                </Pressable>
+                {COMING_SOON_CARDS.slice(0, 3).map((index) => (
+                  <View key={index} style={styles.arenaCard} pointerEvents="none">
+                    <Text style={styles.arenaSoon}>Coming soon</Text>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.arenaRow}>
+                {COMING_SOON_CARDS.slice(3).map((index) => (
+                  <View key={index} style={styles.arenaCard} pointerEvents="none">
+                    <Text style={styles.arenaSoon}>Coming soon</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          </View>
+        ) : null}
+
         {screen === "home" ? (
           <View style={styles.home}>
             <Text style={styles.eyebrow}>FREE-THROW PRACTICE</Text>
@@ -451,6 +496,9 @@ export default function App() {
                 <Text style={styles.link}>Sign out</Text>
               </Pressable>
             ) : null}
+            <Pressable onPress={openArena}>
+              <Text style={styles.link}>Game Arena</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -512,10 +560,7 @@ export default function App() {
               </View>
               <Pressable
                 style={styles.secondaryButton}
-                onPress={() => {
-                  setResultOpen(false);
-                  setScreen("home");
-                }}
+                onPress={openArena}
               >
                 <Text style={styles.secondaryLabel}>Home</Text>
               </Pressable>
@@ -660,6 +705,25 @@ const styles = StyleSheet.create({
   title: { color: "#f6efe6", fontSize: 36, fontWeight: "700" },
   home: { alignItems: "center", gap: 14, paddingVertical: 48 },
   homeTitle: { color: "#f6efe6", fontSize: 48, fontWeight: "700", textAlign: "center" },
+  arenaShell: { maxWidth: 1120, paddingVertical: 36 },
+  arena: { alignItems: "center", gap: 28, width: "100%" },
+  arenaTitle: { color: "#e8772e", fontSize: 52, fontWeight: "700", textAlign: "center" },
+  arenaGrid: { width: "100%", gap: 16 },
+  arenaRow: { flexDirection: "row", gap: 16, width: "100%" },
+  arenaCard: {
+    flex: 1,
+    minHeight: 168,
+    backgroundColor: "#2a1b13",
+    borderColor: "#5a3a28",
+    borderWidth: 1,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 16,
+  },
+  arenaCardActive: { borderColor: "#e8772e", borderWidth: 2 },
+  arenaGameTitle: { color: "#f6efe6", fontSize: 20, fontWeight: "700", textAlign: "center" },
+  arenaSoon: { color: "#cbb8a4", fontSize: 18, fontWeight: "700", textAlign: "center" },
   greeting: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
   homeActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 },
   link: { color: "#e8772e", fontWeight: "700", textDecorationLine: "underline" },

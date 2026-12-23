@@ -30,6 +30,7 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
+      "name": "Game Arena",
       "favicon": "./assets/favicon.png",
       "bundler": "metro"
     },
