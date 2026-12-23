@@ -719,7 +719,7 @@ export default function App() {
                 {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout))}
               </View>
             </View>
-            <View style={styles.arenaBottomRow}>
+            <View style={[styles.arenaBottomRow, !arenaLayout.compact && styles.arenaBottomRowDesktop]}>
               <View
                 style={[
                   styles.arenaFeedbackBar,
@@ -1118,6 +1118,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "flex-start",
     gap: 8,
+  },
+  arenaBottomRowDesktop: {
+    justifyContent: "space-between",
   },
   arenaBadgesButton: {
     backgroundColor: "#3a2418",
