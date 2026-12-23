@@ -22,6 +22,19 @@ android/captures/
 *.apk
 *.aab
 
+# iOS / Swift
+ios/DerivedData/
+ios/Engine/.build/
+ios/Engine/.swiftpm/
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
 # OS / editor
 .DS_Store
 .idea/

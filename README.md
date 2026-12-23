@@ -1,6 +1,6 @@
 # Mini-Basketball
 
-A mini basketball game played with the arrow keys or WASD. This repo includes a FastAPI backend, a web build, an Android build, and scripts for running and packaging them.
+A mini basketball game played with the arrow keys or WASD. This repo includes a FastAPI backend, a web build, an Android build, an iOS build, and scripts for running and packaging them.
 
 ## Play
 
@@ -40,7 +40,7 @@ Score payload:
 }
 ```
 
-`platform` is `web` or `android`.
+`platform` is `web`, `android`, or `ios`.
 
 Run API tests:
 
@@ -75,6 +75,30 @@ export ANDROID_HOME="$HOME/android-sdk"
 
 The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+## iOS
+
+The iOS app is a SwiftUI court with on-screen move, jump, and shoot controls. It also accepts a hardware keyboard.
+
+1. Start the backend on the development machine.
+2. Open `ios/MiniBasketball.xcodeproj` in Xcode.
+3. In the app, set the API URL:
+   - Simulator: `http://127.0.0.1:8000`
+   - Device on the same network: `http://<computer-ip>:8000`
+4. Run the MiniBasketball scheme on an iOS 17+ simulator or device.
+
+To test the shared game engine and build for the simulator from the command line on macOS:
+
+```bash
+./tools/build-ios.sh
+```
+
+The engine tests can also run with Swift Package Manager:
+
+```bash
+cd ios/Engine
+swift test
+```
+
 ## Tools
 
 | Script | What it does |
@@ -83,3 +107,4 @@ The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 | `tools/test-backend.sh` | Run backend tests |
 | `tools/serve-web.sh` | Serve the web files on port 5173 |
 | `tools/build-android.sh` | Build the Android debug APK |
+| `tools/build-ios.sh` | Test the iOS game engine and build the simulator app |

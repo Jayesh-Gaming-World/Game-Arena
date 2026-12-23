@@ -55,6 +55,39 @@ def test_create_score_and_leaderboard(client: TestClient) -> None:
     assert stats.json()["best_score"] == 18
 
 
+def test_create_ios_score(client: TestClient) -> None:
+    created = client.post(
+        "/api/scores",
+        json={
+            "player_name": "Jayesh",
+            "score": 12,
+            "platform": "ios",
+            "shots_made": 5,
+            "shots_taken": 8,
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["platform"] == "ios"
+
+    board = client.get("/api/leaderboard")
+    assert board.status_code == 200
+    assert board.json()[0]["platform"] == "ios"
+
+
+def test_rejects_unknown_platform(client: TestClient) -> None:
+    response = client.post(
+        "/api/scores",
+        json={
+            "player_name": "Jayesh",
+            "score": 4,
+            "platform": "desktop",
+            "shots_made": 2,
+            "shots_taken": 2,
+        },
+    )
+    assert response.status_code == 422
+
+
 def test_rejects_invalid_name(client: TestClient) -> None:
     response = client.post(
         "/api/scores",
