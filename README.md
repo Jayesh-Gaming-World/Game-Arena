@@ -25,7 +25,7 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - A session is 10 free throws. Score is the number of makes.
 - The leaderboard shows scores from the FastAPI API.
 - Use Feedback to send a bug report or a new feature request. The saved list shows whether the item came from the arena or the game.
-- Game Arena uses Arena Currency, shown as AC. Signed-in players and guests start at 0 AC. The current AC total sits at the top right of Game Arena and Mini Basketball.
+- Game Arena uses Arena Currency, shown as AC. A gold AC coin appears with the balance and anywhere AC is shown. Signed-in players and guests start at 0 AC. The current AC total sits at the top right of Game Arena and Mini Basketball.
 - Badges award AC when earned. The first Mini Basketball badge is Three in a Row: make 3 shots in a row. Open Badges from the Game Arena home. Reward amounts live in `BADGE_REWARD_AC` so they can change later. There is no spend or shop flow yet.
 - Guest AC and badges stay with a saved guest identity. Signed-in AC and badges stay with the player account. Both are stored in Postgres.
 

@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { apiRequest, clientPlatform, defaultApiBase } from "./src/api";
+import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { loadOrCreateGuestId } from "./src/guest";
 import {
   loadProfile,
@@ -319,7 +320,7 @@ export default function App() {
     setWallet(next);
     if (next.newly_earned.length > 0) {
       const earned = next.newly_earned[0];
-      setBadgeNotice(`${earned.name} earned · +${earned.reward_ac} ${CURRENCY_CODE}`);
+      setBadgeNotice(`${earned.name} earned · +${earned.reward_ac}`);
     }
   }
 
@@ -563,20 +564,18 @@ export default function App() {
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {walletReady && !loginOpen ? (
         <View style={styles.currencyDock} pointerEvents="box-none">
-          <View
-            style={styles.currencyChip}
-            accessibilityRole="text"
-            accessibilityLabel={`${acBalance} ${CURRENCY_NAME}`}
-          >
-            <Text style={styles.currencyAmount}>
-              {acBalance} {CURRENCY_CODE}
-            </Text>
+          <View style={styles.currencyChip}>
+            <ArenaCurrencyAmount amount={acBalance} />
           </View>
         </View>
       ) : null}
       {badgeNotice ? (
         <View style={styles.badgeNoticeDock} pointerEvents="none">
-          <Text style={styles.badgeNotice}>{badgeNotice}</Text>
+          <View style={styles.badgeNoticeRow}>
+            <Text style={styles.badgeNotice}>{badgeNotice}</Text>
+            <ArenaCoin size={16} />
+            <Text style={styles.badgeNotice}>{CURRENCY_CODE}</Text>
+          </View>
         </View>
       ) : null}
       <ScrollView
@@ -853,15 +852,22 @@ export default function App() {
           <View style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>Badges</Text>
-              <Text style={styles.copy}>
-                {CURRENCY_NAME} ({CURRENCY_CODE}) is awarded when a badge is earned. New players start at 0{" "}
-                {CURRENCY_CODE}.
-              </Text>
+              <View style={styles.badgeCopyRow}>
+                <ArenaCoin size={18} />
+                <Text style={[styles.copy, styles.badgeCopyText]}>
+                  {CURRENCY_NAME} ({CURRENCY_CODE}) is awarded when a badge is earned. New players start at 0{" "}
+                  {CURRENCY_CODE}.
+                </Text>
+              </View>
               {(wallet?.badges ?? []).map((badge: WalletBadge) => (
                 <View key={badge.id} style={styles.feedbackItem}>
-                  <Text style={styles.feedbackItemMeta}>
-                    {badge.name} · {badge.earned ? "Earned" : "Locked"} · +{badge.reward_ac} {CURRENCY_CODE}
-                  </Text>
+                  <View style={styles.badgeCopyRow}>
+                    <Text style={styles.feedbackItemMeta}>
+                      {badge.name} · {badge.earned ? "Earned" : "Locked"} · +{badge.reward_ac}
+                    </Text>
+                    <ArenaCoin size={16} />
+                    <Text style={styles.feedbackItemMeta}>{CURRENCY_CODE}</Text>
+                  </View>
                   <Text style={styles.copy}>{badge.description}</Text>
                 </View>
               ))}
@@ -952,10 +958,9 @@ const styles = StyleSheet.create({
     borderColor: "#f0c36a",
     borderWidth: 1,
     borderRadius: 999,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
   },
-  currencyAmount: { color: "#ffd27a", fontWeight: "700", fontSize: 16 },
   badgeNoticeDock: {
     position: "absolute",
     top: 56,
@@ -964,14 +969,20 @@ const styles = StyleSheet.create({
     zIndex: 30,
     alignItems: "center",
   },
-  badgeNotice: {
-    color: "#f6efe6",
+  badgeNoticeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     backgroundColor: "rgba(27, 18, 12, 0.88)",
     borderRadius: 10,
     paddingVertical: 6,
     paddingHorizontal: 10,
-    overflow: "hidden",
   },
+  badgeNotice: {
+    color: "#f6efe6",
+  },
+  badgeCopyRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  badgeCopyText: { flex: 1 },
   arenaScroll: { backgroundColor: "transparent" },
   shell: { padding: 20, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
   topbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" },
