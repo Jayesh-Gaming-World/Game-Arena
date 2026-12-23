@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mini-Basketball</title>
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Arcade court</p>
+          <h1>Mini-Basketball</h1>
+        </div>
+        <p class="status" id="api-status">Checking API…</p>
+      </header>
+
+      <main class="layout">
+        <section class="stage">
+          <canvas id="court" width="960" height="540" aria-label="Mini-Basketball court"></canvas>
+
+          <div class="overlay" id="menu-overlay">
+            <div class="card">
+              <h2>Take the court</h2>
+              <p>Move with <kbd>WASD</kbd> or the <kbd>arrow keys</kbd>. Jump with <kbd>W</kbd> or <kbd>↑</kbd>. Hold <kbd>Space</kbd> to charge a shot, then release.</p>
+              <label>
+                Player name
+                <input id="player-name" maxlength="24" autocomplete="nickname" placeholder="Your name" />
+              </label>
+              <button id="start-button" type="button">Start 60-second game</button>
+            </div>
+          </div>
+
+          <div class="overlay hidden" id="over-overlay">
+            <div class="card">
+              <h2>Final buzzer</h2>
+              <p id="final-score">Score 0</p>
+              <p id="submit-status"></p>
+              <button id="again-button" type="button">Play again</button>
+            </div>
+          </div>
+
+          <div class="touch hidden" id="touch-controls">
+            <div class="pad">
+              <button type="button" data-hold="left" aria-label="Move left">◀</button>
+              <button type="button" data-hold="right" aria-label="Move right">▶</button>
+              <button type="button" data-hold="jump" aria-label="Jump">▲</button>
+            </div>
+            <button type="button" class="shoot" data-hold="shoot" aria-label="Shoot">Shoot</button>
+          </div>
+        </section>
+
+        <aside class="board">
+          <h2>Leaderboard</h2>
+          <ol id="leaderboard"></ol>
+          <p class="hint">Scores save to the FastAPI backend when it is running.</p>
+        </aside>
+      </main>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
