@@ -6,7 +6,7 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 
 - Stand at the free-throw line. There is no movement and no defender.
 - The court is a smooth 3D scene with a camera, lights, and Blender glTF models for the maple floor, classic game ball, orange rim with a white diamond net, and glass backboard. The web game draws that scene with React Three Fiber. Android and iOS use the same React Three Fiber scene through Expo GL. A make swishes the net, then the hoop slides to a new spot in the lane.
-- Left and right aim the shot. Hold a key to keep aiming.
+- On the web, aim with A/D or the left/right arrow keys. Hold a key to keep aiming.
 - The power meter moves on its own. Press Shoot when it is in the green. That lock stops the power meter.
 - Then the accuracy needle moves. Press Shoot again when it is in the green. The ball launches only after that second lock, along a 3D arc.
 - A make is judged from the ball and the hoop: the ball has to come down through the rim. After a make, the ball falls fully through the hoop, bounces briefly on the floor, and only then does the next free throw start.
@@ -14,19 +14,19 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
 - On the web, Space also locks power and then accuracy.
 - Each shot draws its arc, then shows MAKE or MISS.
-- When the app launches and you are not signed in, a login popup titled Sign in to Game Arena offers Google, Facebook, Apple, or Continue as guest.
+- On a first visit, a login popup titled Sign in to Game Arena offers Google, Facebook, Apple, or Continue as guest.
 - A signed-in visit restores the saved name and score history. Guest play still works without an account.
-- The home screen is Game Arena: two rows of four cards. The first card shows a court screenshot labeled Mini Basketball and opens the existing game. The other seven cards say Coming soon.
+- The home screen is Game Arena: two rows of four cards. The first card opens Mini Basketball directly. The other seven cards say Coming soon.
 - Game Arena has a winter look: Blender-rendered cabin wood walls, icicles, a garland with colored lights, hollow glass ornaments in red, blue, and green with light inside, and falling snowflakes. The decorations hang from the top of the arena home and stay off the cards. The title, all eight cards, and the feedback control fit on one screen with no scrolling. Mini Basketball play is unchanged.
-- Game Arena has a Feedback widget. Mini Basketball still has Play, Leaderboard, and Feedback. Leaderboard and Feedback work before a name is entered.
+- Game Arena has Sign in or Sign out, plus a Feedback widget. Mini Basketball has Game Arena, Leaderboard, Feedback, and Badges at the top. Opening a panel pauses practice.
 - Saved feedback records the screen it came from: `arena` or `game`. Older rows with no source show as `game`.
-- The first guest Play asks for a name, then starts the game. Later guest visits greet the saved name, and Play starts the game. Change name stays on the home screen.
+- Guests enter a name once before playing. The app remembers it on this device and starts practice immediately on later visits. Change name is below the court.
 - A session will not start without a name.
 - A session is 10 free throws. Score is the number of makes.
 - The leaderboard shows scores from the FastAPI API.
 - Use Feedback to send a bug report or a new feature request. The saved list shows whether the item came from the arena or the game.
 - Game Arena uses Arena Currency, shown as AC. A gold AC coin appears with the balance and anywhere AC is shown. Signed-in players and guests start at 0 AC. The current AC total sits at the top right of the one-screen Game Arena home without covering the cards, and at the top right of Mini Basketball.
-- Badges award AC when earned. The first Mini Basketball badge is Three in a Row: make 3 shots in a row. Open Badges from the Game Arena home. Reward amounts live in `BADGE_REWARD_AC` so they can change later. There is no spend or shop flow yet.
+- Badges award AC when earned. The first Mini Basketball badge is Three in a Row: make 3 shots in a row. Open Badges next to Feedback in Mini Basketball. Reward amounts live in `BADGE_REWARD_AC` so they can change later. There is no spend or shop flow yet.
 - Guest AC and badges stay with a saved guest identity. Signed-in AC and badges stay with the player account. Both are stored in Postgres.
 
 ## Run
