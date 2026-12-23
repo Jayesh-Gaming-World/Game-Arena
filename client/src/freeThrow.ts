@@ -17,7 +17,13 @@ export const START_HOOP_Z = 12.2;
 export const BALL_RADIUS = 0.12;
 export const RIM_RADIUS = 0.23;
 export const FLIGHT_SECONDS = 0.95;
+export const FLOOR_Y = BALL_RADIUS;
 const MAKE_RADIUS = RIM_RADIUS - 0.03;
+const SHOT_ARC_LAST = 48;
+const MAKE_FOLLOW_DT = 1 / 36;
+const MAKE_GRAVITY = 14;
+const MAKE_BOUNCE = 0.7;
+const MAKE_FOLLOW_LIMIT = 2.4;
 const LANE_HOOP_X = 1.35;
 const LANE_HOOP_Z_MIN = 8.8;
 const LANE_HOOP_Z_MAX = 12.6;
@@ -50,6 +56,7 @@ export interface ShotResult {
   direction: number;
   accuracy: number;
   arc: Vec3[];
+  flightSeconds: number;
 }
 
 export interface PracticeState {
@@ -191,19 +198,16 @@ export function releaseShot(state: PracticeState): void {
   const reading = readMeter(state);
   const arc = buildArc(reading, state.hoopX, state.hoopZ);
   const made = ballHitsHoop(arc, state.hoopX, state.hoopZ);
-  if (made) {
-    const last = arc[arc.length - 1];
-    arc.push(
-      { x: state.hoopX, y: HOOP_Y - 0.28, z: state.hoopZ },
-      { x: state.hoopX, y: Math.max(0.4, last.y - 0.55), z: state.hoopZ },
-    );
-  }
+  const flightSeconds = made
+    ? FLIGHT_SECONDS + appendMakeFollowThrough(arc, state.hoopX, state.hoopZ)
+    : FLIGHT_SECONDS;
   state.lastShot = {
     made,
     power: reading.power,
     direction: reading.direction,
     accuracy: reading.accuracy,
     arc,
+    flightSeconds,
   };
   state.phase = "flying";
   state.flightTime = 0;
@@ -229,7 +233,7 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
   }
   if (state.phase === "flying") {
     state.flightTime += dt;
-    if (state.flightTime >= FLIGHT_SECONDS) {
+    if (state.flightTime >= (state.lastShot?.flightSeconds ?? FLIGHT_SECONDS)) {
       if (state.lastShot?.made) {
         state.makes += 1;
       }
@@ -259,13 +263,69 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
 }
 
 export function flightPoint(shot: ShotResult, flightTime: number): Vec3 {
-  const progress = clamp(flightTime / FLIGHT_SECONDS, 0, 1);
-  const scaled = progress * (shot.arc.length - 1);
-  const index = Math.min(shot.arc.length - 1, Math.floor(scaled));
-  const next = Math.min(shot.arc.length - 1, index + 1);
-  const t = scaled - index;
-  const from = shot.arc[index];
-  const to = shot.arc[next];
+  const lastShotIndex = Math.min(SHOT_ARC_LAST, shot.arc.length - 1);
+  if (flightTime <= FLIGHT_SECONDS || lastShotIndex >= shot.arc.length - 1) {
+    return sampleArc(shot.arc, 0, lastShotIndex, clamp(flightTime / FLIGHT_SECONDS, 0, 1));
+  }
+  const followSeconds = Math.max(0.001, shot.flightSeconds - FLIGHT_SECONDS);
+  return sampleArc(
+    shot.arc,
+    lastShotIndex,
+    shot.arc.length - 1,
+    clamp((flightTime - FLIGHT_SECONDS) / followSeconds, 0, 1),
+  );
+}
+
+function appendMakeFollowThrough(arc: Vec3[], hoopX: number, hoopZ: number): number {
+  const incoming = arc[arc.length - 1];
+  let x = hoopX;
+  let y = HOOP_Y - 0.28;
+  let z = hoopZ;
+  let vx = (incoming.x - hoopX) * 0.15;
+  let vy = -1.8;
+  let vz = -4.6;
+  let elapsed = 0;
+  let floorHits = 0;
+
+  arc.push({ x, y, z });
+  elapsed += MAKE_FOLLOW_DT;
+
+  while (elapsed < MAKE_FOLLOW_LIMIT && floorHits < 2) {
+    vy -= MAKE_GRAVITY * MAKE_FOLLOW_DT;
+    x += vx * MAKE_FOLLOW_DT;
+    y += vy * MAKE_FOLLOW_DT;
+    z += vz * MAKE_FOLLOW_DT;
+    elapsed += MAKE_FOLLOW_DT;
+    if (y <= FLOOR_Y && vy < 0) {
+      y = FLOOR_Y;
+      floorHits += 1;
+      vy = Math.max(4.6, -vy * MAKE_BOUNCE);
+      vx *= 0.7;
+      vz *= 0.85;
+      arc.push({ x, y: FLOOR_Y, z });
+      if (floorHits >= 2) {
+        break;
+      }
+      continue;
+    }
+    arc.push({ x, y, z });
+  }
+
+  if (arc[arc.length - 1].y > FLOOR_Y + 0.001) {
+    arc.push({ x, y: FLOOR_Y, z });
+    elapsed += MAKE_FOLLOW_DT;
+  }
+  return elapsed;
+}
+
+function sampleArc(arc: Vec3[], start: number, end: number, progress: number): Vec3 {
+  const span = Math.max(0, end - start);
+  const scaled = progress * span;
+  const index = start + Math.min(span, Math.floor(scaled));
+  const next = Math.min(end, index + 1);
+  const t = scaled - Math.floor(scaled);
+  const from = arc[index];
+  const to = arc[next];
   return {
     x: from.x + (to.x - from.x) * t,
     y: from.y + (to.y - from.y) * t,
