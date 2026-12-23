@@ -11,6 +11,17 @@ import {
   View,
 } from "react-native";
 import { apiRequest, clientPlatform, defaultApiBase } from "./src/api";
+import {
+  authHeaders,
+  loadProfile,
+  loadProviders,
+  logoutSession,
+  saveDisplayName,
+  signInWithProvider,
+  type AuthProvider,
+  type AuthProviders,
+  type PlayerProfile,
+} from "./src/auth";
 import { Court } from "./src/Court";
 import {
   createPractice,
@@ -21,6 +32,7 @@ import {
   updatePractice,
   type MeterInput,
 } from "./src/freeThrow";
+import { clearSessionToken, loadSessionToken, saveSessionToken } from "./src/session";
 import { loadPreferences, savePreferences } from "./src/storage";
 
 type LeaderboardEntry = {
@@ -61,11 +73,20 @@ export default function App() {
   const [feedbackKind, setFeedbackKind] = useState<"bug" | "feature">("bug");
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackStatus, setFeedbackStatus] = useState("");
+  const [authReady, setAuthReady] = useState(false);
+  const [sessionToken, setSessionToken] = useState("");
+  const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const [providers, setProviders] = useState<AuthProviders | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [guestVisit, setGuestVisit] = useState(false);
 
   const practice = practiceRef.current;
 
   useEffect(() => {
-    void loadPreferences().then((saved) => {
+    void Promise.all([loadPreferences(), loadSessionToken()]).then(async ([saved, token]) => {
+      const nextApiBase = saved.apiBase !== null ? saved.apiBase : defaultApiBase();
       if (saved.name) {
         setName(saved.name);
         setSavedName(saved.name);
@@ -73,7 +94,23 @@ export default function App() {
       if (saved.apiBase !== null) {
         setApiBase(saved.apiBase);
       }
+      if (token) {
+        try {
+          const restored = await loadProfile(nextApiBase, token);
+          setSessionToken(token);
+          setProfile(restored);
+          setName(restored.display_name);
+          setSavedName(restored.display_name);
+          setLoginOpen(false);
+        } catch {
+          await clearSessionToken();
+          setLoginOpen(true);
+        }
+      } else {
+        setLoginOpen(true);
+      }
       setPrefsReady(true);
+      setAuthReady(true);
     });
   }, []);
 
@@ -95,11 +132,14 @@ export default function App() {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name]);
+  }, [apiBase, name, sessionToken]);
 
   useEffect(() => {
     void checkApi();
     void refreshLeaderboard();
+    void loadProviders(apiBase)
+      .then(setProviders)
+      .catch(() => setProviders(null));
   }, [apiBase]);
 
   useEffect(() => {
@@ -131,7 +171,7 @@ export default function App() {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (feedbackOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (feedbackOpen || loginOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (setMeterKey(event.code, true)) {
@@ -169,7 +209,7 @@ export default function App() {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, screen, resultOpen]);
+  }, [feedbackOpen, loginOpen, screen, resultOpen]);
 
   function enteredUsername(): string {
     return name.trim().slice(0, 24);
@@ -216,7 +256,7 @@ export default function App() {
     try {
       await apiRequest(apiBase, "/api/scores", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders(sessionToken) },
         body: JSON.stringify({
           player_name: savedName,
           score: makes,
@@ -225,6 +265,13 @@ export default function App() {
           shots_taken: SHOTS_PER_SESSION,
         }),
       });
+      if (sessionToken) {
+        try {
+          setProfile(await loadProfile(apiBase, sessionToken));
+        } catch {
+          // The home screen can keep the previous totals if the refresh fails.
+        }
+      }
       setSubmitStatus("Score saved.");
       await refreshLeaderboard();
     } catch {
@@ -237,6 +284,48 @@ export default function App() {
     setSavedName(value);
     setNameError("");
     void savePreferences(value, apiBase.trim());
+    if (sessionToken) {
+      void saveDisplayName(apiBase, sessionToken, value)
+        .then(setProfile)
+        .catch(() => undefined);
+    }
+  }
+
+  async function finishLogin(provider: AuthProvider) {
+    setLoginBusy(true);
+    setLoginError("");
+    try {
+      const config = providers?.[provider] ?? { enabled: false, client_id: "" };
+      const result = await signInWithProvider(apiBase, provider, config);
+      await saveSessionToken(result.token);
+      setSessionToken(result.token);
+      setProfile(result.player);
+      setName(result.player.display_name);
+      setSavedName(result.player.display_name);
+      void savePreferences(result.player.display_name, apiBase.trim());
+      setGuestVisit(false);
+      setLoginOpen(false);
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  function continueAsGuest() {
+    setGuestVisit(true);
+    setLoginOpen(false);
+    setLoginError("");
+  }
+
+  async function signOut() {
+    await logoutSession(apiBase, sessionToken);
+    await clearSessionToken();
+    setSessionToken("");
+    setProfile(null);
+    setGuestVisit(false);
+    setLoginOpen(true);
+    setScreen("home");
   }
 
   function beginPractice(playerName = enteredUsername()) {
@@ -257,7 +346,7 @@ export default function App() {
   }
 
   function openPlay() {
-    if (!prefsReady) {
+    if (!prefsReady || !authReady) {
       return;
     }
     if (savedName) {
@@ -314,6 +403,14 @@ export default function App() {
             <Text style={styles.eyebrow}>FREE-THROW PRACTICE</Text>
             <Text style={styles.homeTitle}>Mini-Basketball</Text>
             {savedName ? <Text style={styles.greeting}>Welcome back, {savedName}</Text> : null}
+            {profile ? (
+              <Text style={styles.status}>
+                Signed in with {profile.provider === "google" ? "Google" : profile.provider === "facebook" ? "Facebook" : "Apple"}
+                {` · Best ${profile.best_score} · ${profile.games_played} games`}
+              </Text>
+            ) : guestVisit ? (
+              <Text style={styles.status}>Playing as a guest. Sign in to save games for later visits.</Text>
+            ) : null}
             <Text style={styles.status}>{apiStatus}</Text>
             <View style={styles.homeActions}>
               <Pressable style={styles.primaryButton} onPress={openPlay}>
@@ -331,6 +428,11 @@ export default function App() {
               <Pressable style={styles.secondaryButton} onPress={() => setFeedbackOpen(true)}>
                 <Text style={styles.secondaryLabel}>Feedback</Text>
               </Pressable>
+              {!profile ? (
+                <Pressable style={styles.secondaryButton} onPress={() => setLoginOpen(true)}>
+                  <Text style={styles.secondaryLabel}>Sign in</Text>
+                </Pressable>
+              ) : null}
             </View>
             {savedName ? (
               <Pressable
@@ -342,6 +444,11 @@ export default function App() {
                 }}
               >
                 <Text style={styles.link}>Change name</Text>
+              </Pressable>
+            ) : null}
+            {profile ? (
+              <Pressable onPress={() => void signOut()}>
+                <Text style={styles.link}>Sign out</Text>
               </Pressable>
             ) : null}
           </View>
@@ -456,6 +563,48 @@ export default function App() {
           </View>
         ) : null}
       </ScrollView>
+
+      <Modal
+        visible={authReady && loginOpen && !feedbackOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={continueAsGuest}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.card, styles.feedbackCard]}>
+            <Text style={styles.cardTitle}>Sign in to Mini-Basketball</Text>
+            <Text style={styles.copy}>
+              Sign in to restore games from a previous visit, or continue as a guest.
+            </Text>
+            <Pressable
+              style={[styles.providerButton, styles.googleButton]}
+              disabled={loginBusy}
+              onPress={() => void finishLogin("google")}
+            >
+              <Text style={styles.googleLabel}>Continue with Google</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.providerButton, styles.facebookButton]}
+              disabled={loginBusy}
+              onPress={() => void finishLogin("facebook")}
+            >
+              <Text style={styles.facebookLabel}>Continue with Facebook</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.providerButton, styles.appleButton]}
+              disabled={loginBusy}
+              onPress={() => void finishLogin("apple")}
+            >
+              <Text style={styles.appleLabel}>Continue with Apple</Text>
+            </Pressable>
+            {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
+            {loginBusy ? <Text style={styles.status}>Signing in…</Text> : null}
+            <Pressable onPress={continueAsGuest}>
+              <Text style={styles.link}>Continue as guest</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -589,4 +738,15 @@ const styles = StyleSheet.create({
   kindSelected: { backgroundColor: "#3b261b", borderColor: "#e8772e" },
   kindLabel: { color: "#f6efe6", fontWeight: "700" },
   feedbackActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
+  providerButton: {
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  googleButton: { backgroundColor: "#ffffff" },
+  googleLabel: { color: "#1b120c", fontWeight: "700" },
+  facebookButton: { backgroundColor: "#1877f2" },
+  facebookLabel: { color: "#ffffff", fontWeight: "700" },
+  appleButton: { backgroundColor: "#000000", borderColor: "#5a3a28", borderWidth: 1 },
+  appleLabel: { color: "#ffffff", fontWeight: "700" },
 });

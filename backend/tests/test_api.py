@@ -13,7 +13,9 @@ def client() -> TestClient:
         raise RuntimeError("DATABASE_URL is required")
     db.init_db()
     with db.get_connection() as connection:
-        connection.execute("TRUNCATE scores, score_posts, feedback RESTART IDENTITY")
+        connection.execute(
+            "TRUNCATE scores, score_posts, feedback, sessions, user_identities, users RESTART IDENTITY CASCADE"
+        )
         connection.commit()
     with TestClient(app) as test_client:
         yield test_client
@@ -281,3 +283,55 @@ def test_missing_score(client: TestClient) -> None:
     response = client.get("/api/scores/999")
     assert response.status_code == 404
     assert response.json()["detail"] == "Score not found"
+
+
+def test_login_restores_returning_player(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import auth
+
+    monkeypatch.setattr(
+        auth,
+        "verify_google",
+        lambda _token: {"provider_user_id": "google-1", "display_name": "Jayesh"},
+    )
+
+    first = client.post("/api/auth/login", json={"provider": "google", "id_token": "token-1"})
+    assert first.status_code == 200
+    token = first.json()["token"]
+    assert first.json()["player"]["display_name"] == "Jayesh"
+    assert first.json()["player"]["games_played"] == 0
+
+    saved = client.post(
+        "/api/scores",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "player_name": "Jayesh",
+            "score": 8,
+            "platform": "web",
+            "shots_made": 8,
+            "shots_taken": 10,
+        },
+    )
+    assert saved.status_code == 201
+
+    restored = client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
+    assert restored.status_code == 200
+    assert restored.json()["display_name"] == "Jayesh"
+    assert restored.json()["best_score"] == 8
+    assert restored.json()["games_played"] == 1
+
+    again = client.post("/api/auth/login", json={"provider": "google", "id_token": "token-2"})
+    assert again.status_code == 200
+    assert again.json()["player"]["display_name"] == "Jayesh"
+    assert again.json()["player"]["best_score"] == 8
+    assert again.json()["player"]["games_played"] == 1
+
+
+def test_me_requires_sign_in(client: TestClient) -> None:
+    response = client.get("/api/me")
+    assert response.status_code == 401
+
+
+def test_google_login_without_setup_is_unavailable(client: TestClient) -> None:
+    response = client.post("/api/auth/login", json={"provider": "google", "id_token": "token"})
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Google sign-in is not set up yet."
