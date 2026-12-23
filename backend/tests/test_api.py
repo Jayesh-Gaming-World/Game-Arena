@@ -407,52 +407,77 @@ def test_wallet_requires_identity(client: TestClient) -> None:
     assert response.status_code == 401
 
 
-def test_three_in_a_row_awards_ac_once(client: TestClient) -> None:
-    from app.wallet import BADGE_REWARD_AC
-
-    first = client.post("/api/wallet/streak", headers=GUEST_HEADERS, json={"streak": 2})
-    assert first.status_code == 200
-    assert first.json()["balance"] == 0
-    assert first.json()["newly_earned"] == []
-
-    earned = client.post("/api/wallet/streak", headers=GUEST_HEADERS, json={"streak": 3})
-    assert earned.status_code == 200
-    reward = BADGE_REWARD_AC["three_in_a_row"]
-    assert earned.json()["balance"] == reward
-    assert earned.json()["newly_earned"][0]["id"] == "three_in_a_row"
-    assert earned.json()["newly_earned"][0]["reward_ac"] == reward
-
-    again = client.post("/api/wallet/streak", headers=GUEST_HEADERS, json={"streak": 4})
-    assert again.status_code == 200
-    assert again.json()["balance"] == reward
-    assert again.json()["newly_earned"] == []
-
-    stored = client.get("/api/wallet", headers=GUEST_HEADERS)
-    assert stored.json()["balance"] == reward
-    assert stored.json()["badges"][0]["earned"] is True
+def post_shot(client: TestClient, event_id: str, made: bool, finished: bool = False, headers: dict[str, str] = GUEST_HEADERS):
+    return client.post(
+        "/api/wallet/shot",
+        headers=headers,
+        json={"event_id": event_id, "made": made, "session_finished": finished},
+    )
 
 
-def test_score_can_award_three_in_a_row(client: TestClient) -> None:
-    from app.wallet import BADGE_REWARD_AC
+def set_today_challenge(challenge_id: str) -> None:
+    with db.get_connection() as connection:
+        connection.execute("UPDATE daily_challenge_progress SET challenge_id = %s", (challenge_id,))
+        connection.commit()
 
-    created = client.post(
+
+def test_badges_are_no_longer_awarded(client: TestClient) -> None:
+    client.post("/api/wallet/play", headers=GUEST_HEADERS)
+    client.post("/api/wallet/streak", headers=GUEST_HEADERS, json={"streak": 4})
+    client.post(
         "/api/scores",
         headers=GUEST_HEADERS,
-        json={
-            "player_name": "Jayesh",
-            "score": 3,
-            "platform": "web",
-            "shots_made": 3,
-            "shots_taken": 10,
-            "max_streak": 3,
-        },
+        json={"player_name": "Jayesh", "score": 10, "platform": "web", "shots_made": 10, "shots_taken": 10, "max_streak": 10},
     )
-    assert created.status_code == 201
     wallet = client.get("/api/wallet", headers=GUEST_HEADERS)
-    badges = {badge["id"]: badge for badge in wallet.json()["badges"]}
-    assert badges["three_in_a_row"]["earned"] is True
-    assert badges["first_play"]["earned"] is True
-    assert wallet.json()["balance"] == BADGE_REWARD_AC["three_in_a_row"] + BADGE_REWARD_AC["first_play"]
+    assert wallet.json()["balance"] == 0
+    assert wallet.json()["challenge"] is not None
+
+
+def test_shoot_20_challenge_counts_across_games_and_awards_once(client: TestClient) -> None:
+    client.get("/api/wallet", headers=GUEST_HEADERS)
+    set_today_challenge("shoot_20")
+    for index in range(10):
+        response = post_shot(client, f"game-one-shot-{index}", made=index % 2 == 0, finished=index == 9)
+        assert response.status_code == 200
+    body = client.get("/api/wallet", headers=GUEST_HEADERS).json()
+    assert body["challenge"]["id"] == "shoot_20"
+    assert body["challenge"]["progress"] == 10
+    assert body["balance"] == 0
+
+    # Retrying an already recorded shot does not count it twice.
+    assert post_shot(client, "game-one-shot-3", made=False).json()["challenge"]["progress"] == 10
+
+    for index in range(9):
+        post_shot(client, f"game-two-shot-{index}", made=False)
+    done = post_shot(client, "game-two-shot-9", made=False, finished=True).json()
+    assert done["challenge"]["progress"] == 20
+    assert done["challenge"]["claimed"] is True
+    assert done["newly_completed"][0]["id"] == "shoot_20"
+    assert done["balance"] == 20
+
+    again = post_shot(client, "game-three-shot-0", made=True).json()
+    assert again["balance"] == 20
+    assert again["newly_completed"] == []
+    stored = client.get("/api/wallet", headers=GUEST_HEADERS).json()
+    assert stored["balance"] == 20
+    assert stored["challenge"]["claimed"] is True
+
+
+def test_streak_challenge_tracks_best_streak(client: TestClient) -> None:
+    client.get("/api/wallet", headers=GUEST_HEADERS)
+    set_today_challenge("streak_4")
+    for index, made in enumerate([True, True, False, True, True, True]):
+        body = post_shot(client, f"streak-shot-{index}", made=made).json()
+    assert body["challenge"]["progress"] == 3
+    done = post_shot(client, "streak-shot-final", made=True).json()
+    assert done["balance"] == 20
+    assert done["challenge"]["claimed"] is True
+
+
+def test_challenge_shot_requires_identity(client: TestClient) -> None:
+    response = client.post("/api/wallet/shot", json={"event_id": "no-identity-1", "made": True})
+    assert response.status_code == 401
 
 
 def test_signed_in_wallet_is_separate_from_guest(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -475,9 +500,7 @@ def test_signed_in_wallet_is_separate_from_guest(client: TestClient, monkeypatch
     assert signed.json()["currency"] == "AC"
 
 
-def test_arena_feedback_awards_badge(client: TestClient) -> None:
-    from app.wallet import BADGE_REWARD_AC
-
+def test_arena_feedback_does_not_award_ac(client: TestClient) -> None:
     created = client.post(
         "/api/feedback",
         headers=GUEST_HEADERS,
@@ -491,6 +514,4 @@ def test_arena_feedback_awards_badge(client: TestClient) -> None:
     )
     assert created.status_code == 201
     wallet = client.get("/api/wallet", headers=GUEST_HEADERS)
-    badges = {badge["id"]: badge for badge in wallet.json()["badges"]}
-    assert badges["arena_voice"]["earned"] is True
-    assert wallet.json()["balance"] == BADGE_REWARD_AC["arena_voice"]
+    assert wallet.json()["balance"] == 0

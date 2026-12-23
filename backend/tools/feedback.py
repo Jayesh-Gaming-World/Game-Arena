@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.db import get_connection
 from app.schemas import Platform
-from app.wallet import award_arena_feedback_badge
 
 router = APIRouter()
 
@@ -168,8 +167,6 @@ def create_feedback(
             ),
         ).fetchone()
         connection.commit()
-    if payload.source == "arena":
-        award_arena_feedback_badge(authorization, x_guest_id, payload.player_name)
     return FeedbackOut(**row)
 
 

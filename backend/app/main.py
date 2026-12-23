@@ -10,7 +10,7 @@ from app.auth import router as auth_router
 from app.auth import user_from_authorization
 from app.db import get_connection, init_db
 from app.schemas import LeaderboardEntry, ScoreCreate, ScoreOut, StatsOut
-from app.wallet import award_score_badges, router as wallet_router
+from app.wallet import router as wallet_router
 from tools import feedback_router
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
@@ -119,15 +119,6 @@ def create_score(
             ),
         ).fetchone()
         connection.commit()
-    award_score_badges(
-        authorization,
-        x_guest_id,
-        payload.shots_made,
-        payload.shots_taken,
-        payload.score,
-        payload.max_streak,
-        player_name,
-    )
     return ScoreOut(**row)
 
 

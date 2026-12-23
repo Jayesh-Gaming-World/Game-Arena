@@ -18,7 +18,7 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - A signed-in visit restores the saved name and score history. Guest play still works without an account.
 - The home screen is Game Arena: two rows of four cards. The first card opens Mini Basketball directly. The other seven cards say Coming soon.
 - Game Arena has a winter look: Blender-rendered cabin wood walls, icicles, a garland with colored lights, hollow glass ornaments in red, blue, and green with light inside, and falling snowflakes. The decorations hang from the top of the arena home and stay off the cards. The title, all eight cards, and the feedback control fit on one screen with no scrolling. Mini Basketball play is unchanged.
-- Game Arena has Sign in or Sign out, plus a Feedback widget. Mini Basketball has Game Arena, Leaderboard, Feedback, and Badges at the top. Opening a panel pauses practice.
+- Game Arena has Sign in or Sign out, plus a Feedback widget. Mini Basketball has Game Arena, Leaderboard, Feedback, and Challenges at the top. Opening a panel pauses practice.
 - Saved feedback records the screen it came from: `arena` or `game`. Older rows with no source show as `game`.
 - Guests enter a name once before playing. The app remembers it on this device and starts practice immediately on later visits. Change name is below the court.
 - A session will not start without a name.
@@ -26,8 +26,8 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - The leaderboard shows scores from the FastAPI API.
 - Use Feedback to send a bug report or a new feature request. The saved list shows whether the item came from the arena or the game.
 - Game Arena uses Arena Currency, shown as AC. A gold AC coin appears with the balance and anywhere AC is shown. Signed-in players and guests start at 0 AC. The current AC total sits at the top right of the one-screen Game Arena home without covering the cards, and at the top right of Mini Basketball.
-- Badges award AC when earned. The first Mini Basketball badge is Three in a Row: make 3 shots in a row. Open Badges next to Feedback in Mini Basketball. Reward amounts live in `BADGE_REWARD_AC` so they can change later. There is no spend or shop flow yet.
-- Guest AC and badges stay with a saved guest identity. Signed-in AC and badges stay with the player account. Both are stored in Postgres.
+- Daily Challenges award AC when completed. Each day (midnight to midnight Pacific time) offers one quest from a rotation: Take 20 Shots (shoot 20 balls in total, 20 AC), Make 10 (15 AC), Hot Streak (make 4 in a row, 20 AC), Two Games (finish 2 games, 15 AC), and Sharpshooter (make 15 shots, 25 AC). Progress counts across games during the day and is stored in Postgres. The AC reward is added once per wallet per day. Open Challenges next to Feedback in Mini Basketball. There is no spend or shop flow yet.
+- Guest AC and challenge progress stay with a saved guest identity. Signed-in AC and challenge progress stay with the player account. Both are stored in Postgres.
 
 ## Run
 
@@ -37,7 +37,7 @@ export DATABASE_URL=postgres://mini:mini@127.0.0.1:5432/minibasketball
 npm start
 ```
 
-The API and web game are then at [http://127.0.0.1:8000](http://127.0.0.1:8000). Scores, leaderboard data, score-submission limits, feedback, signed-in player accounts, Arena Currency, and badges are stored in Postgres through `DATABASE_URL`.
+The API and web game are then at [http://127.0.0.1:8000](http://127.0.0.1:8000). Scores, leaderboard data, score-submission limits, feedback, signed-in player accounts, Arena Currency, and daily challenge progress are stored in Postgres through `DATABASE_URL`.
 
 Google, Facebook, and Apple sign-in need these environment variables on the API:
 
@@ -70,9 +70,10 @@ That starts Postgres and the FastAPI backend with the Expo web game on [http://1
 | `GET` | `/api/me` | Signed-in name, best score, and games played |
 | `POST` | `/api/me/name` | Change the signed-in display name |
 | `POST` | `/api/auth/logout` | End the current session |
-| `GET` | `/api/wallet` | Arena Currency balance and badges for the signed-in player or guest |
-| `POST` | `/api/wallet/play` | Record a Mini Basketball play and award First Play |
-| `POST` | `/api/wallet/streak` | Award Three in a Row when the current make streak is at least 3 |
+| `GET` | `/api/wallet` | Arena Currency balance and today's challenge for the signed-in player or guest |
+| `POST` | `/api/wallet/play` | Return the wallet and today's challenge when a game starts |
+| `POST` | `/api/wallet/streak` | Return the wallet (kept for older clients; no longer awards badges) |
+| `POST` | `/api/wallet/shot` | Record one finished shot (`event_id`, `made`, `session_finished`) toward today's challenge |
 
 ```json
 {

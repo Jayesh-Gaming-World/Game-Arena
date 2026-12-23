@@ -57,6 +57,53 @@ BADGES: list[dict[str, Any]] = [
 
 BADGE_BY_ID = {badge["id"]: badge for badge in BADGES}
 
+# Daily challenges replace badges as the way to earn AC by playing.
+# Each Pacific-time day offers exactly one quest, picked deterministically from this rotation.
+CHALLENGE_TIME_ZONE = "America/Los_Angeles"
+DAILY_CHALLENGES: list[dict[str, Any]] = [
+    {
+        "id": "shoot_20",
+        "name": "Take 20 Shots",
+        "description": "Shoot 20 balls in total today, across all your games.",
+        "metric": "shots_taken",
+        "target": 20,
+        "reward_ac": 20,
+    },
+    {
+        "id": "make_10",
+        "name": "Make 10",
+        "description": "Make 10 shots in total today, across all your games.",
+        "metric": "shots_made",
+        "target": 10,
+        "reward_ac": 15,
+    },
+    {
+        "id": "streak_4",
+        "name": "Hot Streak",
+        "description": "Make 4 shots in a row today. Misses reset the streak, even between games.",
+        "metric": "best_streak",
+        "target": 4,
+        "reward_ac": 20,
+    },
+    {
+        "id": "games_2",
+        "name": "Two Games",
+        "description": "Finish 2 games of 10 shots today.",
+        "metric": "games_finished",
+        "target": 2,
+        "reward_ac": 15,
+    },
+    {
+        "id": "make_15",
+        "name": "Sharpshooter",
+        "description": "Make 15 shots in total today, across all your games.",
+        "metric": "shots_made",
+        "target": 15,
+        "reward_ac": 25,
+    },
+]
+CHALLENGE_BY_ID = {challenge["id"]: challenge for challenge in DAILY_CHALLENGES}
+
 router = APIRouter()
 
 
@@ -69,12 +116,34 @@ class BadgeOut(BaseModel):
     earned_at: str | None = None
 
 
+class ChallengeOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    metric: str
+    reward_ac: int
+    progress: int
+    target: int
+    completed: bool
+    claimed: bool
+    day: str
+    resets_at: str
+
+
+class ShotReport(BaseModel):
+    event_id: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9-]+$")
+    made: bool
+    session_finished: bool = False
+
+
 class WalletOut(BaseModel):
     currency: str
     currency_name: str
     balance: int
     newly_earned: list[BadgeOut]
     badges: list[BadgeOut]
+    challenge: ChallengeOut | None = None
+    newly_completed: list[ChallengeOut] = []
 
 
 class StreakReport(BaseModel):
@@ -108,6 +177,37 @@ def init_wallet() -> None:
                 awarded_ac INTEGER NOT NULL,
                 earned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 UNIQUE (wallet_id, badge_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS daily_challenge_progress (
+                id SERIAL PRIMARY KEY,
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                challenge_id TEXT NOT NULL,
+                shots_taken INTEGER NOT NULL DEFAULT 0,
+                shots_made INTEGER NOT NULL DEFAULT 0,
+                current_streak INTEGER NOT NULL DEFAULT 0,
+                best_streak INTEGER NOT NULL DEFAULT 0,
+                games_finished INTEGER NOT NULL DEFAULT 0,
+                claimed BOOLEAN NOT NULL DEFAULT FALSE,
+                awarded_ac INTEGER NOT NULL DEFAULT 0,
+                claimed_at TIMESTAMPTZ,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (wallet_id, day)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS daily_challenge_events (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                event_id TEXT NOT NULL,
+                day DATE NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, event_id)
             )
             """
         )
@@ -231,13 +331,154 @@ def _wallet_payload(
     newly_earned: list[BadgeOut] | None = None,
 ) -> WalletOut:
     earned = _badge_rows(connection, int(wallet["id"]))
+    challenge, newly_completed = _challenge_state(connection, int(wallet["id"]))
+    if newly_completed:
+        balance_row = connection.execute(
+            "SELECT balance FROM wallets WHERE id = %s", (wallet["id"],)
+        ).fetchone()
+        wallet = {"id": wallet["id"], "balance": int(balance_row["balance"])}
     return WalletOut(
         currency=CURRENCY_CODE,
         currency_name=CURRENCY_NAME,
         balance=int(wallet["balance"]),
         newly_earned=newly_earned or [],
         badges=[_badge_out(badge, earned.get(badge["id"])) for badge in BADGES],
+        challenge=challenge,
+        newly_completed=newly_completed,
     )
+
+
+def _today(connection: Any) -> tuple[Any, str]:
+    row = connection.execute(
+        f"""
+        SELECT
+            (NOW() AT TIME ZONE '{CHALLENGE_TIME_ZONE}')::date AS day,
+            to_char(
+                ((((NOW() AT TIME ZONE '{CHALLENGE_TIME_ZONE}')::date + 1)::timestamp
+                    AT TIME ZONE '{CHALLENGE_TIME_ZONE}') AT TIME ZONE 'UTC'),
+                'YYYY-MM-DD"T"HH24:MI:SS"Z"'
+            ) AS resets_at
+        """
+    ).fetchone()
+    return row["day"], row["resets_at"]
+
+
+def _challenge_for_day(day: Any) -> dict[str, Any]:
+    return DAILY_CHALLENGES[day.toordinal() % len(DAILY_CHALLENGES)]
+
+
+def _ensure_progress(connection: Any, wallet_id: int, day: Any) -> dict[str, Any]:
+    connection.execute(
+        """
+        INSERT INTO daily_challenge_progress (wallet_id, day, challenge_id)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (wallet_id, day) DO NOTHING
+        """,
+        (wallet_id, day, _challenge_for_day(day)["id"]),
+    )
+    return connection.execute(
+        """
+        SELECT * FROM daily_challenge_progress
+        WHERE wallet_id = %s AND day = %s
+        FOR UPDATE
+        """,
+        (wallet_id, day),
+    ).fetchone()
+
+
+def _challenge_out(challenge: dict[str, Any], row: dict[str, Any], day: Any, resets_at: str) -> ChallengeOut:
+    target = int(challenge["target"])
+    progress = min(int(row[challenge["metric"]]), target)
+    claimed = bool(row["claimed"])
+    return ChallengeOut(
+        id=challenge["id"],
+        name=challenge["name"],
+        description=challenge["description"],
+        metric=challenge["metric"],
+        reward_ac=int(challenge["reward_ac"]),
+        progress=progress,
+        target=target,
+        completed=claimed or int(row[challenge["metric"]]) >= target,
+        claimed=claimed,
+        day=day.isoformat(),
+        resets_at=resets_at,
+    )
+
+
+def _challenge_state(
+    connection: Any,
+    wallet_id: int,
+) -> tuple[ChallengeOut, list[ChallengeOut]]:
+    """Return today's challenge and award its AC once if the target has been reached."""
+    day, resets_at = _today(connection)
+    connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
+    row = _ensure_progress(connection, wallet_id, day)
+    challenge = CHALLENGE_BY_ID.get(row["challenge_id"]) or _challenge_for_day(day)
+    newly: list[ChallengeOut] = []
+    if not row["claimed"] and int(row[challenge["metric"]]) >= int(challenge["target"]):
+        claimed = connection.execute(
+            """
+            UPDATE daily_challenge_progress
+            SET claimed = TRUE, claimed_at = NOW(), awarded_ac = %s, updated_at = NOW()
+            WHERE id = %s AND claimed = FALSE
+            RETURNING id
+            """,
+            (challenge["reward_ac"], row["id"]),
+        ).fetchone()
+        if claimed is not None:
+            connection.execute(
+                "UPDATE wallets SET balance = balance + %s WHERE id = %s",
+                (challenge["reward_ac"], wallet_id),
+            )
+            row = dict(row)
+            row["claimed"] = True
+            newly.append(_challenge_out(challenge, row, day, resets_at))
+    return _challenge_out(challenge, row, day, resets_at), newly
+
+
+def record_shot(
+    user_id: int | None,
+    guest_id: str | None,
+    event_id: str,
+    made: bool,
+    session_finished: bool,
+) -> WalletOut:
+    with get_connection() as connection:
+        wallet = _ensure_wallet(connection, user_id, guest_id)
+        wallet_id = int(wallet["id"])
+        connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
+        day, _resets_at = _today(connection)
+        inserted = connection.execute(
+            """
+            INSERT INTO daily_challenge_events (wallet_id, event_id, day)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (wallet_id, event_id) DO NOTHING
+            RETURNING event_id
+            """,
+            (wallet_id, event_id, day),
+        ).fetchone()
+        if inserted is not None:
+            row = _ensure_progress(connection, wallet_id, day)
+            streak = int(row["current_streak"]) + 1 if made else 0
+            connection.execute(
+                """
+                UPDATE daily_challenge_progress
+                SET shots_taken = shots_taken + 1,
+                    shots_made = shots_made + %s,
+                    current_streak = %s,
+                    best_streak = GREATEST(best_streak, %s),
+                    games_finished = games_finished + %s,
+                    updated_at = NOW()
+                WHERE id = %s
+                """,
+                (1 if made else 0, streak, streak, 1 if session_finished else 0, row["id"]),
+            )
+        wallet = connection.execute(
+            "SELECT id, balance FROM wallets WHERE id = %s", (wallet_id,)
+        ).fetchone()
+        payload = _wallet_payload(connection, wallet)
+        connection.commit()
+    return payload
 
 
 def load_wallet(
@@ -363,10 +604,7 @@ def record_play(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
-    awarded = award_badges(user_id, guest_id, ["first_play"])
-    if awarded is None:
-        raise HTTPException(status_code=401, detail="Sign in or continue as a guest to load Arena Currency.")
-    return awarded
+    return load_wallet(user_id, guest_id)
 
 
 @router.post("/api/wallet/streak", response_model=WalletOut)
@@ -376,7 +614,14 @@ def record_streak(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
-    awarded = award_streak_badge(authorization, x_guest_id, payload.streak)
-    if awarded is None:
-        raise HTTPException(status_code=401, detail="Sign in or continue as a guest to load Arena Currency.")
-    return awarded
+    return load_wallet(user_id, guest_id)
+
+
+@router.post("/api/wallet/shot", response_model=WalletOut)
+def record_challenge_shot(
+    payload: ShotReport,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return record_shot(user_id, guest_id, payload.event_id, payload.made, payload.session_finished)

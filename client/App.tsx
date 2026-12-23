@@ -36,15 +36,17 @@ import {
   type MeterInput,
 } from "./src/freeThrow";
 import { clearSessionToken, loadSessionToken, saveSessionToken } from "./src/session";
-import { loadPreferences, savePreferences } from "./src/storage";
+import { loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
 import {
   CURRENCY_CODE,
   CURRENCY_NAME,
   loadWallet,
+  newShotEventId,
   recordPlay,
-  recordStreak,
+  recordShot,
   walletHeaders,
-  type WalletBadge,
+  type DailyChallenge,
+  type ShotEvent,
   type WalletState,
 } from "./src/wallet";
 import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
@@ -174,7 +176,8 @@ export default function App() {
   const [badgeNotice, setBadgeNotice] = useState("");
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
-  const streakAwardedRef = useRef(false);
+  const shotQueueRef = useRef<ShotEvent[]>([]);
+  const flushingShotsRef = useRef(false);
   const handledShotRef = useRef(-1);
 
   const practice = practiceRef.current;
@@ -240,10 +243,7 @@ export default function App() {
       const current = practiceRef.current;
       if (current.phase === "result" && current.lastShot && handledShotRef.current !== current.shotIndex) {
         handledShotRef.current = current.shotIndex;
-        if (current.streak >= 3 && !streakAwardedRef.current) {
-          streakAwardedRef.current = true;
-          void awardCurrentStreak(current.streak);
-        }
+        queueShot(Boolean(current.lastShot.made), current.shotIndex >= SHOTS_PER_SESSION - 1);
       }
       if (current.phase === "done" && !submittedRef.current) {
         submittedRef.current = true;
@@ -274,6 +274,18 @@ export default function App() {
     }
     void refreshWallet();
   }, [apiBase, authReady, loginOpen, sessionToken, guestVisit, guestId]);
+
+  useEffect(() => {
+    if (!walletReady) {
+      return;
+    }
+    void loadPendingShots<ShotEvent>().then((pending) => {
+      const known = new Set(shotQueueRef.current.map((shot) => shot.event_id));
+      shotQueueRef.current = [...pending.filter((shot) => shot && !known.has(shot.event_id)), ...shotQueueRef.current];
+      void flushShotQueue();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walletReady, apiBase]);
 
   useEffect(() => {
     void checkApi();
@@ -371,16 +383,62 @@ export default function App() {
 
   function applyWallet(next: WalletState) {
     setWallet(next);
-    if (next.newly_earned.length > 0) {
-      const earned = next.newly_earned[0];
-      setBadgeNotice(`${earned.name} earned · +${earned.reward_ac}`);
+    const completed = next.newly_completed ?? [];
+    if (completed.length > 0) {
+      const challenge = completed[0];
+      setBadgeNotice(`${challenge.name} challenge complete · +${challenge.reward_ac}`);
     }
+  }
+
+  async function flushShotQueue() {
+    if (flushingShotsRef.current) {
+      return;
+    }
+    flushingShotsRef.current = true;
+    try {
+      while (shotQueueRef.current.length > 0) {
+        const shot = shotQueueRef.current[0];
+        try {
+          applyWallet(await recordShot(apiBase, shot));
+        } catch {
+          // Keep the shot queued (for example while offline) and retry on the next shot or refresh.
+          break;
+        }
+        shotQueueRef.current = shotQueueRef.current.filter((item) => item.event_id !== shot.event_id);
+        await savePendingShots(shotQueueRef.current);
+      }
+    } finally {
+      flushingShotsRef.current = false;
+    }
+  }
+
+  function queueShot(made: boolean, sessionFinished: boolean) {
+    const token = sessionTokenRef.current;
+    const guestId = guestIdRef.current;
+    if (!token && !guestId) {
+      return;
+    }
+    shotQueueRef.current = [
+      ...shotQueueRef.current,
+      { event_id: newShotEventId(), made, session_finished: sessionFinished, token, guestId },
+    ];
+    void savePendingShots(shotQueueRef.current).then(() => flushShotQueue());
+  }
+
+  function challengeResetLabel(challenge: DailyChallenge): string {
+    const reset = new Date(challenge.resets_at);
+    if (Number.isNaN(reset.getTime())) {
+      return "Resets daily at midnight Pacific time.";
+    }
+    const time = reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return `Resets daily at midnight Pacific time (next reset ${time} your time). A new challenge is picked each day.`;
   }
 
   async function refreshWallet() {
     if (!sessionTokenRef.current && !guestIdRef.current) {
       return;
     }
+    await flushShotQueue();
     try {
       applyWallet(await loadWallet(apiBase, sessionTokenRef.current, guestIdRef.current));
     } catch {
@@ -388,13 +446,6 @@ export default function App() {
     }
   }
 
-  async function awardCurrentStreak(streak: number) {
-    try {
-      applyWallet(await recordStreak(apiBase, sessionTokenRef.current, guestIdRef.current, streak));
-    } catch {
-      streakAwardedRef.current = false;
-    }
-  }
 
   async function refreshLeaderboard() {
     setBoardLoading(true);
@@ -519,7 +570,6 @@ export default function App() {
       rememberName(playerName);
     }
     submittedRef.current = false;
-    streakAwardedRef.current = false;
     handledShotRef.current = -1;
     startPractice(practiceRef.current);
     void recordPlay(apiBase, sessionTokenRef.current, guestIdRef.current)
@@ -773,9 +823,9 @@ export default function App() {
                   void refreshWallet();
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="Badges"
+                accessibilityLabel="Challenges"
               >
-                <Text style={styles.secondaryLabel}>Badges</Text>
+                <Text style={styles.secondaryLabel}>Challenges</Text>
               </Pressable>
             </View>
           </View>
@@ -929,26 +979,45 @@ export default function App() {
         <View style={styles.modalBackdrop}>
           <View style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
-              <Text style={styles.cardTitle}>Badges</Text>
+              <Text style={styles.cardTitle}>Challenges</Text>
               <View style={styles.badgeCopyRow}>
                 <ArenaCoin size={18} />
                 <Text style={[styles.copy, styles.badgeCopyText]}>
-                  {CURRENCY_NAME} ({CURRENCY_CODE}) is awarded when a badge is earned. New players start at 0{" "}
-                  {CURRENCY_CODE}.
+                  Complete today&apos;s challenge to earn {CURRENCY_NAME} ({CURRENCY_CODE}). Progress counts across
+                  all your games today.
                 </Text>
               </View>
-              {(wallet?.badges ?? []).map((badge: WalletBadge) => (
-                <View key={badge.id} style={styles.feedbackItem}>
+              {wallet?.challenge ? (
+                <View style={styles.feedbackItem}>
+                  <Text style={styles.feedbackItemMeta}>Today&apos;s challenge</Text>
                   <View style={styles.badgeCopyRow}>
                     <Text style={styles.feedbackItemMeta}>
-                      {badge.name} · {badge.earned ? "Earned" : "Locked"} · +{badge.reward_ac}
+                      {wallet.challenge.name} ·{" "}
+                      {wallet.challenge.claimed ? "Completed" : `${wallet.challenge.progress} / ${wallet.challenge.target}`} ·{" "}
+                      {wallet.challenge.claimed ? "Earned" : "Reward"} +{wallet.challenge.reward_ac}
                     </Text>
                     <ArenaCoin size={16} />
                     <Text style={styles.feedbackItemMeta}>{CURRENCY_CODE}</Text>
                   </View>
-                  <Text style={styles.copy}>{badge.description}</Text>
+                  <Text style={styles.copy}>{wallet.challenge.description}</Text>
+                  <View style={styles.challengeTrack}>
+                    <View
+                      style={[
+                        styles.challengeFill,
+                        {
+                          width: `${Math.min(
+                            100,
+                            Math.round((wallet.challenge.progress / Math.max(1, wallet.challenge.target)) * 100),
+                          )}%`,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text style={styles.copy}>{challengeResetLabel(wallet.challenge)}</Text>
                 </View>
-              ))}
+              ) : (
+                <Text style={styles.copy}>Today&apos;s challenge loads when you are signed in or playing as a guest.</Text>
+              )}
               <Pressable style={styles.secondaryButton} onPress={() => setBadgesOpen(false)}>
                 <Text style={styles.secondaryLabel}>Close</Text>
               </Pressable>
@@ -1062,6 +1131,14 @@ const styles = StyleSheet.create({
   },
   badgeCopyRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   badgeCopyText: { flex: 1 },
+  challengeTrack: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    overflow: "hidden",
+    marginVertical: 6,
+  },
+  challengeFill: { height: 10, borderRadius: 5, backgroundColor: "#f5b942" },
   arenaScroll: { backgroundColor: "transparent" },
   shell: { padding: 20, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
   topbar: { gap: 12 },

@@ -19,6 +19,8 @@ export type WalletState = {
   balance: number;
   newly_earned: WalletBadge[];
   badges: WalletBadge[];
+  challenge?: DailyChallenge | null;
+  newly_completed?: DailyChallenge[];
 };
 
 export function walletHeaders(token: string, guestId: string): Record<string, string> {
@@ -54,5 +56,43 @@ export async function recordStreak(
     method: "POST",
     headers: { "Content-Type": "application/json", ...walletHeaders(token, guestId) },
     body: JSON.stringify({ streak }),
+  });
+}
+
+export type DailyChallenge = {
+  id: string;
+  name: string;
+  description: string;
+  metric: string;
+  reward_ac: number;
+  progress: number;
+  target: number;
+  completed: boolean;
+  claimed: boolean;
+  day: string;
+  resets_at: string;
+};
+
+export type ShotEvent = {
+  event_id: string;
+  made: boolean;
+  session_finished: boolean;
+  token: string;
+  guestId: string;
+};
+
+export function newShotEventId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export async function recordShot(apiBase: string, shot: ShotEvent): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/shot", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...walletHeaders(shot.token, shot.guestId) },
+    body: JSON.stringify({
+      event_id: shot.event_id,
+      made: shot.made,
+      session_finished: shot.session_finished,
+    }),
   });
 }
