@@ -8,7 +8,9 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - The shot meter sets both power and direction.
 - Press Shoot to release. On the web, Space also shoots.
 - Each shot draws its arc, then shows MAKE or MISS.
+- Enter a username before practice. A session will not start without one.
 - A session is 10 free throws. Score is the number of makes.
+- The leaderboard shows scores from the FastAPI API.
 - Use Feedback to send a bug report or a new feature request.
 
 ## Run

@@ -26,6 +26,7 @@ type LeaderboardEntry = {
   player_name: string;
   score: number;
   platform: string;
+  created_at: string;
 };
 
 export default function App() {
@@ -33,10 +34,12 @@ export default function App() {
   const submittedRef = useRef(false);
   const [, setFrame] = useState(0);
   const [name, setName] = useState("");
+  const [nameError, setNameError] = useState("");
   const [apiBase, setApiBase] = useState(defaultApiBase());
   const [apiStatus, setApiStatus] = useState("Checking API…");
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [boardError, setBoardError] = useState(false);
+  const [boardLoading, setBoardLoading] = useState(true);
   const [menuOpen, setMenuOpen] = useState(true);
   const [resultOpen, setResultOpen] = useState(false);
   const [finalScore, setFinalScore] = useState("0 of 10 free throws");
@@ -106,8 +109,18 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [feedbackOpen, menuOpen, resultOpen]);
 
-  function playerName(): string {
-    return (name.trim() || "Player").slice(0, 24);
+  function enteredUsername(): string {
+    return name.trim().slice(0, 24);
+  }
+
+  function usernameProblem(value: string): string {
+    if (!value) {
+      return "Enter a username before practice.";
+    }
+    if (!/^[A-Za-z0-9 _-]+$/.test(value)) {
+      return "Username may only use letters, numbers, spaces, _ and -.";
+    }
+    return "";
   }
 
   async function checkApi() {
@@ -120,12 +133,15 @@ export default function App() {
   }
 
   async function refreshLeaderboard() {
+    setBoardLoading(true);
     try {
       const entries = await apiRequest<LeaderboardEntry[]>(apiBase, "/api/leaderboard");
       setLeaderboard(entries);
       setBoardError(false);
     } catch {
       setBoardError(true);
+    } finally {
+      setBoardLoading(false);
     }
   }
 
@@ -133,7 +149,7 @@ export default function App() {
     const makes = practiceRef.current.makes;
     setFinalScore(`${makes} of ${SHOTS_PER_SESSION} free throws`);
     setSubmitStatus("Saving score…");
-    const savedName = playerName();
+    const savedName = enteredUsername();
     await savePreferences(savedName, apiBase.trim());
     try {
       await apiRequest(apiBase, "/api/scores", {
@@ -155,8 +171,16 @@ export default function App() {
   }
 
   function beginPractice() {
-    const savedName = playerName();
+    const savedName = enteredUsername();
+    const problem = usernameProblem(savedName);
+    if (problem) {
+      setNameError(problem);
+      setMenuOpen(true);
+      setResultOpen(false);
+      return;
+    }
     setName(savedName);
+    setNameError("");
     void savePreferences(savedName, apiBase.trim());
     submittedRef.current = false;
     startPractice(practiceRef.current);
@@ -174,7 +198,7 @@ export default function App() {
         body: JSON.stringify({
           kind: feedbackKind,
           message: feedbackMessage,
-          player_name: playerName(),
+          player_name: enteredUsername() || "Player",
           platform: clientPlatform(),
         }),
       });
@@ -211,15 +235,22 @@ export default function App() {
               Stand still and shoot. The meter sets both power and direction. Press Shoot to release.
               Each shot shows its arc, then MAKE or MISS.
             </Text>
-            <Text style={styles.label}>Player name</Text>
+            <Text style={styles.label}>Username</Text>
             <TextInput
               value={name}
-              onChangeText={setName}
+              onChangeText={(value) => {
+                setName(value);
+                if (nameError) {
+                  setNameError("");
+                }
+              }}
               maxLength={24}
-              placeholder="Your name"
+              placeholder="Enter a username"
               placeholderTextColor="#8d7564"
+              autoCapitalize="none"
               style={styles.input}
             />
+            {nameError ? <Text style={styles.error}>{nameError}</Text> : null}
             <Text style={styles.label}>API URL</Text>
             <TextInput
               value={apiBase}
@@ -235,7 +266,9 @@ export default function App() {
           </View>
         ) : null}
 
-        {menuOpen ? <Court practice={practice} /> : null}
+        {menuOpen ? null : (
+          <Text style={styles.status}>Playing as {enteredUsername()}</Text>
+        )}
 
         {resultOpen ? (
           <View style={styles.card}>
@@ -248,23 +281,30 @@ export default function App() {
           </View>
         ) : null}
 
+        <View style={styles.board}>
+          <Text style={styles.cardTitle}>Leaderboard</Text>
+          {boardLoading ? <Text style={styles.copy}>Loading leaderboard…</Text> : null}
+          {!boardLoading && boardError ? (
+            <Text style={styles.copy}>Leaderboard unavailable.</Text>
+          ) : null}
+          {!boardLoading && !boardError && leaderboard.length === 0 ? (
+            <Text style={styles.copy}>No scores yet. Be the first.</Text>
+          ) : null}
+          {!boardLoading && !boardError
+            ? leaderboard.map((entry) => (
+                <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} style={styles.boardRow}>
+                  {entry.rank}. {entry.player_name} — {entry.score} ({entry.platform})
+                </Text>
+              ))
+            : null}
+          <Text style={styles.hint}>Scores come from the FastAPI leaderboard. A session is 10 free throws.</Text>
+        </View>
+
+        {menuOpen ? <Court practice={practice} /> : null}
+
         <Pressable style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
           <Text style={styles.shootLabel}>Shoot</Text>
         </Pressable>
-
-        <View style={styles.board}>
-          <Text style={styles.cardTitle}>Leaderboard</Text>
-          {boardError ? <Text style={styles.copy}>Leaderboard unavailable.</Text> : null}
-          {!boardError && leaderboard.length === 0 ? (
-            <Text style={styles.copy}>No scores yet. Be the first.</Text>
-          ) : null}
-          {leaderboard.map((entry) => (
-            <Text key={`${entry.rank}-${entry.player_name}`} style={styles.boardRow}>
-              {entry.player_name} — {entry.score} ({entry.platform})
-            </Text>
-          ))}
-          <Text style={styles.hint}>A session is 10 free throws. Score is the number of makes.</Text>
-        </View>
       </ScrollView>
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
@@ -322,6 +362,7 @@ const styles = StyleSheet.create({
   status: { color: "#cbb8a4" },
   copy: { color: "#cbb8a4", lineHeight: 20 },
   hint: { color: "#cbb8a4", marginTop: 8 },
+  error: { color: "#f0a8a0" },
   label: { color: "#f6efe6", marginTop: 4 },
   card: {
     backgroundColor: "#2a1b13",
