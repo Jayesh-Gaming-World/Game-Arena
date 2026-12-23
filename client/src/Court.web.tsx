@@ -1,9 +1,12 @@
 import { Canvas } from "@react-three/fiber";
+import { memo } from "react";
 import { StyleSheet, View } from "react-native";
 import * as THREE from "three";
 import { CourtHud } from "./CourtHud";
 import { CourtWorld } from "./CourtWorld";
 import type { PracticeState } from "./freeThrow";
+
+const MemoWorld = memo(CourtWorld);
 
 export function Court({ practice }: { practice: PracticeState }) {
   return (
@@ -15,7 +18,7 @@ export function Court({ practice }: { practice: PracticeState }) {
         gl={{ antialias: true, alpha: false, toneMapping: THREE.NoToneMapping }}
         style={styles.canvas}
       >
-        <CourtWorld practice={practice} />
+        <MemoWorld practice={practice} />
       </Canvas>
       <CourtHud practice={practice} />
     </View>

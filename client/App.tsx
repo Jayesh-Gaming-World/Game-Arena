@@ -234,10 +234,10 @@ export default function App() {
       return;
     }
     let frame = 0;
-    let last = Date.now();
+    let last = performance.now();
     const tick = () => {
-      const now = Date.now();
-      const dt = Math.min(0.033, (now - last) / 1000);
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       updatePractice(practiceRef.current, dt, meterInputRef.current);
       const current = practiceRef.current;
@@ -253,7 +253,7 @@ export default function App() {
       const phaseChanged = hudPhaseRef.current !== current.phase || hudShotRef.current !== current.shotIndex;
       hudPhaseRef.current = current.phase;
       hudShotRef.current = current.shotIndex;
-      if (phaseChanged || current.phase === "power" || current.phase === "accuracy") {
+      if (phaseChanged) {
         setFrame((value) => value + 1);
       }
       frame = requestAnimationFrame(tick);

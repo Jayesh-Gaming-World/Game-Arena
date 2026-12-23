@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { StyleSheet } from "react-native";
-import Svg, { Rect, Text as SvgText } from "react-native-svg";
+import Svg, { G, Rect, Text as SvgText } from "react-native-svg";
 import {
   ACCURACY_WINDOW,
   IDEAL_POWER,
@@ -16,6 +16,14 @@ const SCREEN_CONFETTI_COLORS = ["#ff4d6d", "#ffd166", "#4cc9f0", "#80ed99", "#f7
 const VIEW_W = 960;
 const VIEW_H = 540;
 
+function moveMarker(name: string, x: number, y: number) {
+  if (typeof document === "undefined") {
+    return;
+  }
+  const element = document.querySelector(`[data-meter="${name}"]`);
+  element?.setAttribute("transform", `translate(${x} ${y})`);
+}
+
 export function CourtHud({ practice }: { practice: PracticeState }) {
   const reading = readMeter(practice);
   const shot = practice.lastShot;
@@ -26,6 +34,18 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
   const greenTop = powerTop + (1 - (IDEAL_POWER + POWER_WINDOW)) * powerHeight;
   const greenHeight = POWER_WINDOW * 2 * powerHeight;
   const accuracyX = 300 + ((reading.accuracy + 1) / 2) * 360;
+
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      const current = readMeter(practice);
+      moveMarker("power", 0, powerTop + (1 - current.power) * powerHeight);
+      moveMarker("accuracy", 300 + ((current.accuracy + 1) / 2) * 360, 0);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [practice, powerTop, powerHeight]);
   const accuracyGreenX = 300 + ((-ACCURACY_WINDOW + 1) / 2) * 360;
   const accuracyGreenW = ACCURACY_WINDOW * 360;
 
@@ -35,7 +55,9 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
         <>
           <Rect x="868" y={powerTop} width="42" height={powerHeight} fill="rgba(27, 18, 12, 0.82)" stroke="#f6efe6" />
           <Rect x="874" y={greenTop} width="30" height={greenHeight} fill="rgba(125, 206, 130, 0.45)" />
-          <Rect x="860" y={powerY - 3} width="58" height="6" fill="#ffe08a" />
+          <G dataSet={{ meter: "power" } as never} transform={`translate(0 ${powerY})`}>
+            <Rect x="860" y="-3" width="58" height="6" fill="#ffe08a" />
+          </G>
           <SvgText x="889" y="156" fill="#f6efe6" fontSize="14" textAnchor="middle">
             {practice.phase === "power" ? "Power" : "Power locked"}
           </SvgText>
@@ -50,7 +72,9 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
             <>
               <Rect x="300" y="486" width="360" height="28" fill="rgba(27, 18, 12, 0.82)" stroke="#f6efe6" />
               <Rect x={accuracyGreenX} y="490" width={accuracyGreenW} height="20" fill="rgba(125, 206, 130, 0.45)" />
-              <Rect x={accuracyX - 3} y="482" width="6" height="36" fill="#ffe08a" />
+              <G dataSet={{ meter: "accuracy" } as never} transform={`translate(${accuracyX} 0)`}>
+                <Rect x="-3" y="482" width="6" height="36" fill="#ffe08a" />
+              </G>
               <SvgText x="300" y="478" fill="#f6efe6" fontSize="14">
                 {practice.phase === "accuracy" ? "Accuracy: time Shoot in the green" : "Accuracy locked"}
               </SvgText>

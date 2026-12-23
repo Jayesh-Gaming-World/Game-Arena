@@ -16,7 +16,22 @@ import {
 import { loadCourtModel } from "./loadCourtModel";
 import { Stadium } from "./Stadium";
 
-const REST_BALL = { x: 0.34, y: 1.22, z: 0.62 };
+const REST_BALL = { x: 0.28, y: 1.52, z: 0.48 };
+const RELEASE_BALL = { x: 0.28, y: 1.85, z: 0.4 };
+const SHOOTER_X = 0.28;
+const SHOOTER_Z = 0.02;
+const ARM_DOWN = new THREE.Vector3(0, -1, 0);
+const shooterPose = { raise: 0 };
+const heldPoint = new THREE.Vector3();
+
+function heldBall(raise: number, out: THREE.Vector3) {
+  return out.set(
+    REST_BALL.x + (RELEASE_BALL.x - REST_BALL.x) * raise,
+    REST_BALL.y + (RELEASE_BALL.y - REST_BALL.y) * raise,
+    REST_BALL.z + (RELEASE_BALL.z - REST_BALL.z) * raise,
+  );
+}
+
 const SWISH_SECONDS = 0.85;
 
 type CourtModels = {
@@ -105,16 +120,75 @@ function CameraRig({ practice }: { practice: PracticeState }) {
 }
 
 function Shooter() {
+  const leftArm = useRef<THREE.Group>(null);
+  const rightArm = useRef<THREE.Group>(null);
+  const body = useRef<THREE.Group>(null);
+  const hand = useMemo(() => new THREE.Vector3(), []);
+  const dir = useMemo(() => new THREE.Vector3(), []);
+  const ball = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame(() => {
+    const raise = shooterPose.raise;
+    heldBall(raise, ball);
+    if (body.current) {
+      body.current.position.y = Math.sin(raise * Math.PI) * -0.04 + raise * 0.08;
+    }
+    const arms: Array<[THREE.Group | null, number]> = [
+      [leftArm.current, -1],
+      [rightArm.current, 1],
+    ];
+    for (const [arm, side] of arms) {
+      if (!arm) {
+        continue;
+      }
+      // Hands sit on either side of the ball while holding, then extend up on release.
+      hand.set(ball.x + side * 0.13 - SHOOTER_X, ball.y - 0.04 - body.current!.position.y, ball.z - SHOOTER_Z);
+      dir.set(hand.x - arm.position.x, hand.y - arm.position.y, hand.z - arm.position.z);
+      const length = Math.max(0.2, dir.length());
+      dir.divideScalar(length);
+      arm.quaternion.setFromUnitVectors(ARM_DOWN, dir);
+      arm.scale.set(1, length / 0.42, 1);
+    }
+  });
+
   return (
-    <group position={[-0.72, 0, 0.55]}>
-      <mesh position={[0, 0.55, 0]} castShadow>
-        <cylinderGeometry args={[0.16, 0.2, 0.7, 20]} />
+    <group ref={body} position={[SHOOTER_X, 0, SHOOTER_Z]}>
+      <mesh position={[-0.09, 0.28, 0]} castShadow>
+        <cylinderGeometry args={[0.06, 0.055, 0.56, 10]} />
+        <meshStandardMaterial color="#1b2a44" roughness={0.6} />
+      </mesh>
+      <mesh position={[0.09, 0.28, 0]} castShadow>
+        <cylinderGeometry args={[0.06, 0.055, 0.56, 10]} />
+        <meshStandardMaterial color="#1b2a44" roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 0.82, 0]} castShadow>
+        <cylinderGeometry args={[0.16, 0.18, 0.58, 20]} />
         <meshStandardMaterial color="#1f4e79" roughness={0.55} />
       </mesh>
-      <mesh position={[0, 1.08, 0]} castShadow>
-        <sphereGeometry args={[0.16, 24, 18]} />
+      <mesh position={[0, 1.28, 0]} castShadow>
+        <sphereGeometry args={[0.15, 24, 18]} />
         <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
       </mesh>
+      <group ref={leftArm} position={[-0.2, 1.05, 0]}>
+        <mesh position={[0, -0.21, 0]} castShadow>
+          <cylinderGeometry args={[0.045, 0.05, 0.42, 8]} />
+          <meshStandardMaterial color="#1f4e79" roughness={0.55} />
+        </mesh>
+        <mesh position={[0, -0.42, 0]} castShadow>
+          <sphereGeometry args={[0.055, 10, 8]} />
+          <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
+        </mesh>
+      </group>
+      <group ref={rightArm} position={[0.2, 1.05, 0]}>
+        <mesh position={[0, -0.21, 0]} castShadow>
+          <cylinderGeometry args={[0.045, 0.05, 0.42, 8]} />
+          <meshStandardMaterial color="#1f4e79" roughness={0.55} />
+        </mesh>
+        <mesh position={[0, -0.42, 0]} castShadow>
+          <sphereGeometry args={[0.055, 10, 8]} />
+          <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
+        </mesh>
+      </group>
     </group>
   );
 }
@@ -217,11 +291,18 @@ function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group
       return;
     }
     const shot = practice.lastShot;
+    const raising = practice.phase === "accuracy" || practice.phase === "flying";
+    const followThrough = practice.phase === "result" && practice.resultTimer > 0.7;
+    const target = raising || followThrough ? 1 : 0;
+    shooterPose.raise = THREE.MathUtils.damp(shooterPose.raise, target, practice.phase === "flying" ? 18 : 9, delta);
+    if (practice.phase === "flying" && practice.flightTime < 0.08) {
+      shooterPose.raise = 1;
+    }
     const point = shot
       ? practice.phase === "flying"
         ? flightPoint(shot, practice.flightTime)
         : shot.arc[shot.arc.length - 1]
-      : REST_BALL;
+      : heldBall(shooterPose.raise, heldPoint);
     group.current.position.set(point.x, point.y, point.z);
     group.current.rotation.x += delta * 2.4;
     group.current.rotation.y += delta * 1.8;
