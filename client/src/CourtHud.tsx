@@ -1,13 +1,17 @@
+import { useEffect, useState } from "react";
 import { StyleSheet } from "react-native";
 import Svg, { Rect, Text as SvgText } from "react-native-svg";
 import {
   ACCURACY_WINDOW,
   IDEAL_POWER,
+  isMakeCelebration,
   POWER_WINDOW,
   readMeter,
   SHOTS_PER_SESSION,
   type PracticeState,
 } from "./freeThrow";
+
+const SCREEN_CONFETTI_COLORS = ["#ff4d6d", "#ffd166", "#4cc9f0", "#80ed99", "#f72585", "#ffffff", "#ff9f1c", "#b5179e"];
 
 const VIEW_W = 960;
 const VIEW_H = 540;
@@ -73,7 +77,44 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
           {shot.made ? "MAKE" : "MISS"}
         </SvgText>
       ) : null}
+      {isMakeCelebration(practice) ? <ScreenConfetti /> : null}
     </Svg>
+  );
+}
+
+function ScreenConfetti() {
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      setNow(Date.now() / 1000);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <>
+      {Array.from({ length: 48 }, (_, index) => {
+        const fall = ((now * (0.38 + (index % 7) * 0.05) + index * 0.17) % 1.15);
+        const x = 18 + ((index * 73) % 924);
+        const y = -20 + fall * 580;
+        const tilt = ((index * 29 + now * 80) % 50) - 25;
+        return (
+          <Rect
+            key={`screen-confetti-${index}`}
+            x={x}
+            y={y}
+            width={index % 3 === 0 ? 14 : 10}
+            height={index % 2 === 0 ? 8 : 12}
+            fill={SCREEN_CONFETTI_COLORS[index % SCREEN_CONFETTI_COLORS.length]}
+            transform={`rotate(${tilt} ${x + 5} ${y + 5})`}
+          />
+        );
+      })}
+    </>
   );
 }
 

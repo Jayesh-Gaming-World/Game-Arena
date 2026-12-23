@@ -262,6 +262,17 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
   }
 }
 
+export function isMakeCelebration(state: PracticeState): boolean {
+  const shot = state.lastShot;
+  if (!shot?.made) {
+    return false;
+  }
+  if (state.phase === "result") {
+    return true;
+  }
+  return state.phase === "flying" && state.flightTime >= FLIGHT_SECONDS;
+}
+
 export function flightPoint(shot: ShotResult, flightTime: number): Vec3 {
   const lastShotIndex = Math.min(SHOT_ARC_LAST, shot.arc.length - 1);
   if (flightTime <= FLIGHT_SECONDS || lastShotIndex >= shot.arc.length - 1) {
