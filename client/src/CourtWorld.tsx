@@ -16,7 +16,7 @@ import {
 import { loadCourtModel } from "./loadCourtModel";
 import { Stadium } from "./Stadium";
 
-const REST_BALL = { x: 0.28, y: 1.52, z: 0.48 };
+const REST_BALL = { x: 0.28, y: 1.42, z: 0.7 };
 const RELEASE_BALL = { x: 0.28, y: 1.85, z: 0.4 };
 const SHOOTER_X = 0.28;
 const SHOOTER_Z = 0.02;
@@ -107,12 +107,12 @@ function useCourtModels(): CourtModels | null {
 
 function CameraRig({ practice }: { practice: PracticeState }) {
   const camera = useThree((state) => state.camera);
-  const look = useRef(new THREE.Vector3(0, 1.85, 10.2));
+  const look = useRef(new THREE.Vector3(0, 2.15, 10.2));
   const target = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_, delta) => {
-    camera.position.set(0.15, 2.45, -3.85);
-    target.set(practice.hoopX * 0.25, 1.7, practice.hoopZ - 1.4);
+    camera.position.set(SHOOTER_X, 1.95, SHOOTER_Z - 0.55);
+    target.set(practice.hoopX * 0.35, 2.15, practice.hoopZ - 1.2);
     look.current.lerp(target, 1 - Math.exp(-4 * delta));
     camera.lookAt(look.current);
   });
@@ -153,6 +153,7 @@ function Shooter() {
 
   return (
     <group ref={body} position={[SHOOTER_X, 0, SHOOTER_Z]}>
+      <group visible={false}>
       <mesh position={[-0.09, 0.28, 0]} castShadow>
         <cylinderGeometry args={[0.06, 0.055, 0.56, 10]} />
         <meshStandardMaterial color="#1b2a44" roughness={0.6} />
@@ -169,23 +170,24 @@ function Shooter() {
         <sphereGeometry args={[0.15, 24, 18]} />
         <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
       </mesh>
+      </group>
       <group ref={leftArm} position={[-0.2, 1.05, 0]}>
         <mesh position={[0, -0.21, 0]} castShadow>
-          <cylinderGeometry args={[0.045, 0.05, 0.42, 8]} />
+          <cylinderGeometry args={[0.032, 0.036, 0.42, 8]} />
           <meshStandardMaterial color="#1f4e79" roughness={0.55} />
         </mesh>
         <mesh position={[0, -0.42, 0]} castShadow>
-          <sphereGeometry args={[0.055, 10, 8]} />
+          <sphereGeometry args={[0.04, 10, 8]} />
           <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
         </mesh>
       </group>
       <group ref={rightArm} position={[0.2, 1.05, 0]}>
         <mesh position={[0, -0.21, 0]} castShadow>
-          <cylinderGeometry args={[0.045, 0.05, 0.42, 8]} />
+          <cylinderGeometry args={[0.032, 0.036, 0.42, 8]} />
           <meshStandardMaterial color="#1f4e79" roughness={0.55} />
         </mesh>
         <mesh position={[0, -0.42, 0]} castShadow>
-          <sphereGeometry args={[0.055, 10, 8]} />
+          <sphereGeometry args={[0.04, 10, 8]} />
           <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
         </mesh>
       </group>

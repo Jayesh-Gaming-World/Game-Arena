@@ -14,7 +14,7 @@ export function Court({ practice }: { practice: PracticeState }) {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ fov: 46, near: 0.1, far: 60, position: [0.15, 2.45, -3.85] }}
+        camera={{ fov: 62, near: 0.05, far: 60, position: [0.28, 1.95, -0.53] }}
         gl={{ antialias: true, alpha: false, toneMapping: THREE.NoToneMapping }}
         style={styles.canvas}
       >
