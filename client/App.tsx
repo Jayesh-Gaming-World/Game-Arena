@@ -348,7 +348,7 @@ export default function App() {
 
   function usernameProblem(value: string): string {
     if (!value) {
-      return "Enter a username before practice.";
+      return "Enter a username before playing.";
     }
     if (!/^[A-Za-z0-9 _-]+$/.test(value)) {
       return "Username may only use letters, numbers, spaces, _ and -.";
@@ -439,7 +439,7 @@ export default function App() {
       setSubmitStatus("Score saved.");
       await refreshLeaderboard();
     } catch {
-      setSubmitStatus("Could not save score. You can still practice again.");
+      setSubmitStatus("Could not save score. You can still play again.");
     }
   }
 
@@ -841,11 +841,11 @@ export default function App() {
             </View>
             {resultOpen ? (
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Practice over</Text>
+                <Text style={styles.cardTitle}>Game over</Text>
                 <Text style={styles.copy}>{finalScore}</Text>
                 <Text style={styles.status}>{submitStatus}</Text>
                 <Pressable style={styles.primaryButton} onPress={() => beginPractice()}>
-                  <Text style={styles.primaryLabel}>Practice again</Text>
+                  <Text style={styles.primaryLabel}>Play again</Text>
                 </Pressable>
               </View>
             ) : (
