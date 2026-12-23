@@ -14,7 +14,7 @@ def client() -> TestClient:
     db.init_db()
     with db.get_connection() as connection:
         connection.execute(
-            "TRUNCATE scores, score_posts, feedback, sessions, user_identities, users RESTART IDENTITY CASCADE"
+            "TRUNCATE scores, score_posts, feedback, wallet_badges, wallets, sessions, user_identities, users RESTART IDENTITY CASCADE"
         )
         connection.commit()
     with TestClient(app) as test_client:
@@ -386,3 +386,111 @@ def test_google_login_without_setup_is_unavailable(client: TestClient) -> None:
     response = client.post("/api/auth/login", json={"provider": "google", "id_token": "token"})
     assert response.status_code == 503
     assert response.json()["detail"] == "Google sign-in is not set up yet."
+
+
+GUEST_HEADERS = {"X-Guest-Id": "guest-preview-1"}
+
+
+def test_guest_wallet_starts_at_zero(client: TestClient) -> None:
+    response = client.get("/api/wallet", headers=GUEST_HEADERS)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["currency"] == "AC"
+    assert body["currency_name"] == "Arena Currency"
+    assert body["balance"] == 0
+    assert body["badges"][0]["id"] == "three_in_a_row"
+    assert body["badges"][0]["earned"] is False
+
+
+def test_wallet_requires_identity(client: TestClient) -> None:
+    response = client.get("/api/wallet")
+    assert response.status_code == 401
+
+
+def test_three_in_a_row_awards_ac_once(client: TestClient) -> None:
+    from app.wallet import BADGE_REWARD_AC
+
+    first = client.post("/api/wallet/streak", headers=GUEST_HEADERS, json={"streak": 2})
+    assert first.status_code == 200
+    assert first.json()["balance"] == 0
+    assert first.json()["newly_earned"] == []
+
+    earned = client.post("/api/wallet/streak", headers=GUEST_HEADERS, json={"streak": 3})
+    assert earned.status_code == 200
+    reward = BADGE_REWARD_AC["three_in_a_row"]
+    assert earned.json()["balance"] == reward
+    assert earned.json()["newly_earned"][0]["id"] == "three_in_a_row"
+    assert earned.json()["newly_earned"][0]["reward_ac"] == reward
+
+    again = client.post("/api/wallet/streak", headers=GUEST_HEADERS, json={"streak": 4})
+    assert again.status_code == 200
+    assert again.json()["balance"] == reward
+    assert again.json()["newly_earned"] == []
+
+    stored = client.get("/api/wallet", headers=GUEST_HEADERS)
+    assert stored.json()["balance"] == reward
+    assert stored.json()["badges"][0]["earned"] is True
+
+
+def test_score_can_award_three_in_a_row(client: TestClient) -> None:
+    from app.wallet import BADGE_REWARD_AC
+
+    created = client.post(
+        "/api/scores",
+        headers=GUEST_HEADERS,
+        json={
+            "player_name": "Jayesh",
+            "score": 3,
+            "platform": "web",
+            "shots_made": 3,
+            "shots_taken": 10,
+            "max_streak": 3,
+        },
+    )
+    assert created.status_code == 201
+    wallet = client.get("/api/wallet", headers=GUEST_HEADERS)
+    badges = {badge["id"]: badge for badge in wallet.json()["badges"]}
+    assert badges["three_in_a_row"]["earned"] is True
+    assert badges["first_play"]["earned"] is True
+    assert wallet.json()["balance"] == BADGE_REWARD_AC["three_in_a_row"] + BADGE_REWARD_AC["first_play"]
+
+
+def test_signed_in_wallet_is_separate_from_guest(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import auth
+
+    monkeypatch.setattr(
+        auth,
+        "verify_google",
+        lambda _token: {"provider_user_id": "google-wallet", "display_name": "Jayesh"},
+    )
+    guest = client.get("/api/wallet", headers=GUEST_HEADERS)
+    assert guest.json()["balance"] == 0
+    client.post("/api/wallet/streak", headers=GUEST_HEADERS, json={"streak": 3})
+
+    login = client.post("/api/auth/login", json={"provider": "google", "id_token": "token-wallet"})
+    token = login.json()["token"]
+    signed = client.get("/api/wallet", headers={"Authorization": f"Bearer {token}"})
+    assert signed.status_code == 200
+    assert signed.json()["balance"] == 0
+    assert signed.json()["currency"] == "AC"
+
+
+def test_arena_feedback_awards_badge(client: TestClient) -> None:
+    from app.wallet import BADGE_REWARD_AC
+
+    created = client.post(
+        "/api/feedback",
+        headers=GUEST_HEADERS,
+        json={
+            "kind": "feature",
+            "message": "Show Arena Currency on the home screen.",
+            "player_name": "Jayesh",
+            "platform": "web",
+            "source": "arena",
+        },
+    )
+    assert created.status_code == 201
+    wallet = client.get("/api/wallet", headers=GUEST_HEADERS)
+    badges = {badge["id"]: badge for badge in wallet.json()["badges"]}
+    assert badges["arena_voice"]["earned"] is True
+    assert wallet.json()["balance"] == BADGE_REWARD_AC["arena_voice"]

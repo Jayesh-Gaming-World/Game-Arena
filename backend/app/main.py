@@ -10,6 +10,7 @@ from app.auth import router as auth_router
 from app.auth import user_from_authorization
 from app.db import get_connection, init_db
 from app.schemas import LeaderboardEntry, ScoreCreate, ScoreOut, StatsOut
+from app.wallet import award_score_badges, router as wallet_router
 from tools import feedback_router
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
@@ -45,11 +46,12 @@ app.add_middleware(
         "http://10.0.2.2:8000",
     ],
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-Guest-Id"],
 )
 
 app.include_router(feedback_router)
 app.include_router(auth_router)
+app.include_router(wallet_router)
 
 
 def _client_key(request: Request) -> str:
@@ -91,6 +93,7 @@ def create_score(
     payload: ScoreCreate,
     request: Request,
     authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> ScoreOut:
     _enforce_rate_limit(request)
     user = user_from_authorization(authorization)
@@ -116,6 +119,15 @@ def create_score(
             ),
         ).fetchone()
         connection.commit()
+    award_score_badges(
+        authorization,
+        x_guest_id,
+        payload.shots_made,
+        payload.shots_taken,
+        payload.score,
+        payload.max_streak,
+        player_name,
+    )
     return ScoreOut(**row)
 
 

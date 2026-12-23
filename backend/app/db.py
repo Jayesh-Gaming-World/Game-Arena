@@ -87,8 +87,10 @@ def init_db() -> None:
                     "CREATE INDEX IF NOT EXISTS idx_score_posts_client ON score_posts (client_key, posted_at)"
                 )
                 connection.commit()
+            from app.wallet import init_wallet
             from tools import init_tools
 
+            init_wallet()
             init_tools()
             return
         except Exception as error:  # noqa: BLE001 - startup retry until Postgres accepts connections
