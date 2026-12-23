@@ -10,7 +10,7 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - The power meter moves on its own. Press Shoot when it is in the green. That lock stops the power meter.
 - Then the accuracy needle moves. Press Shoot again when it is in the green. The ball launches only after that second lock, along a 3D arc.
 - A make is judged from the ball and the hoop: the ball has to come down through the rim. After a make, the ball falls fully through the hoop, bounces briefly on the floor, and only then does the next free throw start.
-- Simple stands and a small crowd sit behind the hoop on the maple court. On a make, the crowd raises its arms, confetti falls on the screen, and a few pieces fly from the stands onto the court. A miss does not celebrate.
+- Stands and a cheering crowd wrap around all four sides of the maple court. On a make, the crowd raises its arms, and tumbling confetti falls across the screen and from the stands onto the court. A miss does not celebrate.
 - After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
 - On the web, Space also locks power and then accuracy.
 - Each shot draws its arc, then shows MAKE or MISS.

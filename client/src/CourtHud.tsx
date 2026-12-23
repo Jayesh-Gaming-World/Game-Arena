@@ -97,20 +97,27 @@ function ScreenConfetti() {
 
   return (
     <>
-      {Array.from({ length: 48 }, (_, index) => {
-        const fall = ((now * (0.38 + (index % 7) * 0.05) + index * 0.17) % 1.15);
-        const x = 18 + ((index * 73) % 924);
-        const y = -20 + fall * 580;
-        const tilt = ((index * 29 + now * 80) % 50) - 25;
+      {Array.from({ length: 110 }, (_, index) => {
+        const speed = 0.32 + (index % 9) * 0.045;
+        const fall = (now * speed + index * 0.137) % 1.2;
+        const sway = Math.sin(now * (2.2 + (index % 5) * 0.4) + index) * (10 + (index % 4) * 4);
+        const x = 8 + ((index * 97) % 944) + sway;
+        const y = -24 + fall * 620;
+        const tilt = (index * 29 + now * (90 + (index % 6) * 25)) % 360;
+        const ribbon = index % 5 === 0;
+        const width = ribbon ? 5 : index % 3 === 0 ? 12 : 8;
+        const height = ribbon ? 16 : index % 2 === 0 ? 7 : 11;
         return (
           <Rect
             key={`screen-confetti-${index}`}
             x={x}
             y={y}
-            width={index % 3 === 0 ? 14 : 10}
-            height={index % 2 === 0 ? 8 : 12}
+            width={width}
+            height={height}
+            rx={index % 4 === 0 ? 3 : 1}
             fill={SCREEN_CONFETTI_COLORS[index % SCREEN_CONFETTI_COLORS.length]}
-            transform={`rotate(${tilt} ${x + 5} ${y + 5})`}
+            opacity={0.92}
+            transform={`rotate(${tilt} ${x + width / 2} ${y + height / 2})`}
           />
         );
       })}
