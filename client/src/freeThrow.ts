@@ -21,9 +21,9 @@ export const FLOOR_Y = BALL_RADIUS;
 const MAKE_RADIUS = RIM_RADIUS - 0.03;
 const SHOT_ARC_LAST = 48;
 const MAKE_FOLLOW_DT = 1 / 36;
-const MAKE_GRAVITY = 15;
-const MAKE_BOUNCE = 0.64;
-const MAKE_FOLLOW_LIMIT = 1.9;
+const MAKE_GRAVITY = 14;
+const MAKE_BOUNCE = 0.7;
+const MAKE_FOLLOW_LIMIT = 2.4;
 const LANE_HOOP_X = 1.35;
 const LANE_HOOP_Z_MIN = 8.8;
 const LANE_HOOP_Z_MAX = 12.6;
@@ -279,15 +279,15 @@ export function flightPoint(shot: ShotResult, flightTime: number): Vec3 {
 function appendMakeFollowThrough(arc: Vec3[], hoopX: number, hoopZ: number): number {
   const incoming = arc[arc.length - 1];
   let x = hoopX;
-  let y = HOOP_Y - 0.24;
+  let y = HOOP_Y - 0.28;
   let z = hoopZ;
-  let vx = (incoming.x - hoopX) * 0.2;
-  let vy = -2.4;
-  let vz = -0.72;
+  let vx = (incoming.x - hoopX) * 0.15;
+  let vy = -1.8;
+  let vz = -4.6;
   let elapsed = 0;
   let floorHits = 0;
 
-  arc.push({ x, y: HOOP_Y - 0.24, z });
+  arc.push({ x, y, z });
   elapsed += MAKE_FOLLOW_DT;
 
   while (elapsed < MAKE_FOLLOW_LIMIT && floorHits < 2) {
@@ -299,13 +299,14 @@ function appendMakeFollowThrough(arc: Vec3[], hoopX: number, hoopZ: number): num
     if (y <= FLOOR_Y && vy < 0) {
       y = FLOOR_Y;
       floorHits += 1;
-      vy = -vy * MAKE_BOUNCE;
-      vx *= 0.62;
-      vz *= 0.62;
-      if (floorHits >= 2 || vy < 1.35) {
-        arc.push({ x, y: FLOOR_Y, z });
+      vy = Math.max(4.6, -vy * MAKE_BOUNCE);
+      vx *= 0.7;
+      vz *= 0.85;
+      arc.push({ x, y: FLOOR_Y, z });
+      if (floorHits >= 2) {
         break;
       }
+      continue;
     }
     arc.push({ x, y, z });
   }

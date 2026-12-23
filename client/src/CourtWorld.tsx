@@ -258,7 +258,8 @@ function AimArrow({ practice }: { practice: PracticeState }) {
     end.set(reading.direction * AIM_REACH, AIM_ARROW_Y, AIM_END_Z);
     direction.subVectors(end, start);
     const length = direction.length();
-    if (length < 0.001) {
+    const aiming = practice.phase === "ready" || practice.phase === "power" || practice.phase === "accuracy";
+    if (!aiming || length < 0.001) {
       current.visible = false;
       return;
     }
