@@ -35,6 +35,7 @@ import {
 } from "./src/freeThrow";
 import { clearSessionToken, loadSessionToken, saveSessionToken } from "./src/session";
 import { loadPreferences, savePreferences } from "./src/storage";
+import { WinterArenaBackdrop } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 
 type LeaderboardEntry = {
@@ -455,16 +456,20 @@ export default function App() {
   }
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
       <StatusBar style="light" />
-      <ScrollView contentContainerStyle={[styles.shell, screen === "arena" && styles.arenaShell]}>
+      {screen === "arena" ? <WinterArenaBackdrop /> : null}
+      <ScrollView
+        style={screen === "arena" ? styles.arenaScroll : undefined}
+        contentContainerStyle={[styles.shell, screen === "arena" && styles.arenaShell]}
+      >
         {screen === "arena" ? (
           <View style={styles.arena}>
             <Text style={styles.arenaTitle}>Game Arena</Text>
             <View style={styles.arenaGrid}>
               <View style={styles.arenaRow}>
                 <Pressable
-                  style={[styles.arenaCard, styles.arenaCardActive, styles.arenaCardPhoto]}
+                  style={[styles.arenaCard, styles.arenaCardWinter, styles.arenaCardActive, styles.arenaCardPhoto]}
                   onPress={openMiniBasketball}
                   accessibilityRole="button"
                   accessibilityLabel="Mini Basketball"
@@ -480,20 +485,20 @@ export default function App() {
                   </View>
                 </Pressable>
                 {COMING_SOON_CARDS.slice(0, 3).map((index) => (
-                  <View key={index} style={styles.arenaCard} pointerEvents="none">
+                  <View key={index} style={[styles.arenaCard, styles.arenaCardWinter]} pointerEvents="none">
                     <Text style={styles.arenaSoon}>Coming soon</Text>
                   </View>
                 ))}
               </View>
               <View style={styles.arenaRow}>
                 {COMING_SOON_CARDS.slice(3).map((index) => (
-                  <View key={index} style={styles.arenaCard} pointerEvents="none">
+                  <View key={index} style={[styles.arenaCard, styles.arenaCardWinter]} pointerEvents="none">
                     <Text style={styles.arenaSoon}>Coming soon</Text>
                   </View>
                 ))}
               </View>
             </View>
-            <View style={styles.arenaFeedbackWidget}>
+            <View style={[styles.arenaFeedbackWidget, styles.arenaFeedbackWinter]}>
               <Text style={styles.cardTitle}>Feedback</Text>
               <Text style={styles.copy}>Tell us about Game Arena. Saved items show they came from the arena.</Text>
               <Pressable style={styles.primaryButton} onPress={() => openFeedback("arena")}>
@@ -775,6 +780,8 @@ export default function App() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#1b120c" },
+  arenaScreen: { backgroundColor: "#5c331c" },
+  arenaScroll: { backgroundColor: "transparent" },
   shell: { padding: 20, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
   topbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -782,7 +789,7 @@ const styles = StyleSheet.create({
   title: { color: "#f6efe6", fontSize: 36, fontWeight: "700" },
   home: { alignItems: "center", gap: 14, paddingVertical: 48 },
   homeTitle: { color: "#f6efe6", fontSize: 48, fontWeight: "700", textAlign: "center" },
-  arenaShell: { maxWidth: 1120, paddingVertical: 36 },
+  arenaShell: { maxWidth: 1120, paddingTop: 168, paddingBottom: 36 },
   arena: { alignItems: "center", gap: 28, width: "100%" },
   arenaTitle: { color: "#e8772e", fontSize: 52, fontWeight: "700", textAlign: "center" },
   arenaGrid: { width: "100%", gap: 16 },
@@ -798,7 +805,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 16,
   },
-  arenaCardActive: { borderColor: "#e8772e", borderWidth: 2 },
+  arenaCardWinter: { borderColor: "#f0c36a", borderWidth: 2 },
+  arenaCardActive: { borderColor: "#ffd27a", borderWidth: 3 },
+  arenaFeedbackWinter: { borderColor: "#d4a24a", borderWidth: 2 },
   arenaCardPhoto: { padding: 0, overflow: "hidden", justifyContent: "flex-end", minHeight: 188 },
   arenaCardImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
   arenaCardLabelBar: {
