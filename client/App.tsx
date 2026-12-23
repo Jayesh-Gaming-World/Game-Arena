@@ -72,7 +72,61 @@ type FeedbackItem = {
   implementation: string | null;
 };
 
-const COMING_SOON_CARDS = [0, 1, 2, 3, 4, 5, 6];
+const COMING_SOON_CARDS = [
+  { title: "Penalty Kings", image: require("./assets/arena/penalty-kings.jpg") },
+  { title: "Turbo Rush", image: require("./assets/arena/turbo-rush.jpg") },
+  { title: "Strike Zone", image: require("./assets/arena/strike-zone.jpg") },
+  { title: "Cricket Smash", image: require("./assets/arena/cricket-smash.jpg") },
+  { title: "Bullseye", image: require("./assets/arena/bullseye.jpg") },
+  { title: "Ice Clash", image: require("./assets/arena/ice-clash.jpg") },
+  { title: "Galaxy Blitz", image: require("./assets/arena/galaxy-blitz.jpg") },
+];
+
+function renderUpcomingGame(
+  { title, image }: (typeof COMING_SOON_CARDS)[number],
+  layout: { compact: boolean; cardHeight: number },
+) {
+  return (
+    <View
+      key={title}
+      accessible
+      accessibilityLabel={`${title}, coming soon`}
+      style={[
+        styles.arenaCard,
+        styles.arenaCardWinter,
+        styles.arenaCardPhoto,
+        {
+          minHeight: layout.cardHeight,
+          height: layout.cardHeight,
+          minWidth: layout.compact ? 120 : 148,
+          flexBasis: layout.compact ? "46%" : 148,
+        },
+      ]}
+      pointerEvents="none"
+    >
+      <View style={styles.arenaArt}>
+        <Image source={image} resizeMode="cover" style={styles.arenaCardImage} />
+      </View>
+      <View style={styles.arenaCardLabelBar}>
+        <Text
+          style={[styles.arenaTitleText, layout.compact && styles.arenaTitleTextCompact]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
+          {title}
+        </Text>
+      </View>
+      <View style={[styles.arenaRibbon, layout.compact && styles.arenaRibbonCompact]}>
+        <Text
+          style={[styles.ribbonText, layout.compact && styles.ribbonTextCompact]}
+          allowFontScaling={false}
+        >
+          COMING SOON
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 export default function App() {
   const practiceRef = useRef(createPractice());
@@ -638,56 +692,42 @@ export default function App() {
                   accessibilityRole="button"
                   accessibilityLabel="Mini Basketball"
                 >
-                  <Image
-                    source={miniBasketballCard}
-                    style={styles.arenaCardImage}
-                    resizeMode="cover"
-                    accessibilityIgnoresInvertColors
-                  />
+                  <View style={styles.arenaArt}>
+                    <Image
+                      source={miniBasketballCard}
+                      style={styles.arenaCardImage}
+                      resizeMode="cover"
+                      accessibilityIgnoresInvertColors
+                    />
+                  </View>
                   <View style={styles.arenaCardLabelBar}>
-                    <Text style={[styles.arenaGameTitle, arenaLayout.compact && styles.arenaGameTitleCompact]}>
+                    <Text
+                      style={[styles.arenaTitleText, arenaLayout.compact && styles.arenaTitleTextCompact]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
                       Mini Basketball
                     </Text>
                   </View>
-                </Pressable>
-                {COMING_SOON_CARDS.slice(0, 3).map((index) => (
                   <View
-                    key={index}
                     style={[
-                      styles.arenaCard,
-                      styles.arenaCardWinter,
-                      {
-                        minHeight: arenaLayout.cardHeight,
-                        height: arenaLayout.cardHeight,
-                        minWidth: arenaLayout.compact ? 120 : 148,
-                        flexBasis: arenaLayout.compact ? "46%" : 148,
-                      },
+                      styles.arenaRibbon,
+                      arenaLayout.compact && styles.arenaRibbonCompact,
+                      styles.playRibbon,
                     ]}
-                    pointerEvents="none"
                   >
-                    <Text style={[styles.arenaSoon, arenaLayout.compact && styles.arenaSoonCompact]}>Coming soon</Text>
+                    <Text
+                      style={[styles.ribbonText, arenaLayout.compact && styles.ribbonTextCompact]}
+                      allowFontScaling={false}
+                    >
+                      PLAY NOW
+                    </Text>
                   </View>
-                ))}
+                </Pressable>
+                {COMING_SOON_CARDS.slice(0, 3).map((game) => renderUpcomingGame(game, arenaLayout))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
-                {COMING_SOON_CARDS.slice(3).map((index) => (
-                  <View
-                    key={index}
-                    style={[
-                      styles.arenaCard,
-                      styles.arenaCardWinter,
-                      {
-                        minHeight: arenaLayout.cardHeight,
-                        height: arenaLayout.cardHeight,
-                        minWidth: arenaLayout.compact ? 120 : 148,
-                        flexBasis: arenaLayout.compact ? "46%" : 148,
-                      },
-                    ]}
-                    pointerEvents="none"
-                  >
-                    <Text style={[styles.arenaSoon, arenaLayout.compact && styles.arenaSoonCompact]}>Coming soon</Text>
-                  </View>
-                ))}
+                {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout))}
               </View>
             </View>
             <View
@@ -1113,10 +1153,29 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 6,
   },
-  arenaGameTitle: { color: "#f6efe6", fontSize: 20, fontWeight: "700", textAlign: "center" },
-  arenaGameTitleCompact: { fontSize: 14 },
-  arenaSoon: { color: "#cbb8a4", fontSize: 18, fontWeight: "700", textAlign: "center" },
-  arenaSoonCompact: { fontSize: 14 },
+  arenaArt: { width: "100%", flex: 1 },
+  arenaTitleText: { color: "#fff4dc", fontSize: 17, fontWeight: "900", textAlign: "center" },
+  arenaTitleTextCompact: { fontSize: 13 },
+  arenaRibbon: {
+    position: "absolute",
+    top: 22,
+    right: -34,
+    width: 132,
+    paddingVertical: 4,
+    backgroundColor: "#ffcf47",
+    borderColor: "#ffeb99",
+    borderWidth: 1,
+    transform: [{ rotate: "45deg" }],
+  },
+  arenaRibbonCompact: {
+    top: 14,
+    right: -28,
+    width: 104,
+    paddingVertical: 3,
+  },
+  playRibbon: { backgroundColor: "#55ed9e", borderColor: "#baffdb" },
+  ribbonText: { color: "#29160b", fontSize: 10, lineHeight: 12, fontWeight: "900", textAlign: "center" },
+  ribbonTextCompact: { fontSize: 8, lineHeight: 10 },
   arenaFeedbackWidget: {
     width: "100%",
     maxWidth: 440,
