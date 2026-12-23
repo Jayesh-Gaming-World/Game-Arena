@@ -104,6 +104,52 @@ DAILY_CHALLENGES: list[dict[str, Any]] = [
 ]
 CHALLENGE_BY_ID = {challenge["id"]: challenge for challenge in DAILY_CHALLENGES}
 
+# Three additional quests are offered alongside the day's main challenge.
+EXTRA_DAILY_CHALLENGES: list[dict[str, Any]] = [
+    {
+        "id": "shoot_10",
+        "name": "Warm-Up",
+        "description": "Shoot 10 balls in total today, across all your games.",
+        "metric": "shots_taken",
+        "target": 10,
+        "reward_ac": 10,
+    },
+    {
+        "id": "make_5",
+        "name": "Find the Rim",
+        "description": "Make 5 shots in total today, across all your games.",
+        "metric": "shots_made",
+        "target": 5,
+        "reward_ac": 10,
+    },
+    {
+        "id": "streak_2",
+        "name": "Back-to-Back",
+        "description": "Make 2 shots in a row today. Misses reset the streak, even between games.",
+        "metric": "best_streak",
+        "target": 2,
+        "reward_ac": 10,
+    },
+    {
+        "id": "games_1",
+        "name": "Full Game",
+        "description": "Finish 1 game of 10 shots today.",
+        "metric": "games_finished",
+        "target": 1,
+        "reward_ac": 10,
+    },
+    {
+        "id": "shoot_15",
+        "name": "Keep Shooting",
+        "description": "Shoot 15 balls in total today, across all your games.",
+        "metric": "shots_taken",
+        "target": 15,
+        "reward_ac": 15,
+    },
+]
+EXTRA_CHALLENGES_PER_DAY = 3
+
+
 router = APIRouter()
 
 
@@ -143,6 +189,7 @@ class WalletOut(BaseModel):
     newly_earned: list[BadgeOut]
     badges: list[BadgeOut]
     challenge: ChallengeOut | None = None
+    challenges: list[ChallengeOut] = []
     newly_completed: list[ChallengeOut] = []
 
 
@@ -197,6 +244,29 @@ def init_wallet() -> None:
                 claimed_at TIMESTAMPTZ,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 UNIQUE (wallet_id, day)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS daily_extra_challenge_claims (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                challenge_id TEXT NOT NULL,
+                awarded_ac INTEGER NOT NULL,
+                claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, day, challenge_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS daily_extra_challenge_sets (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                challenge_id TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                PRIMARY KEY (wallet_id, day, challenge_id)
             )
             """
         )
@@ -331,7 +401,8 @@ def _wallet_payload(
     newly_earned: list[BadgeOut] | None = None,
 ) -> WalletOut:
     earned = _badge_rows(connection, int(wallet["id"]))
-    challenge, newly_completed = _challenge_state(connection, int(wallet["id"]))
+    challenges, newly_completed = _challenge_state(connection, int(wallet["id"]))
+    challenge = challenges[0]
     if newly_completed:
         balance_row = connection.execute(
             "SELECT balance FROM wallets WHERE id = %s", (wallet["id"],)
@@ -344,6 +415,7 @@ def _wallet_payload(
         newly_earned=newly_earned or [],
         badges=[_badge_out(badge, earned.get(badge["id"])) for badge in BADGES],
         challenge=challenge,
+        challenges=challenges,
         newly_completed=newly_completed,
     )
 
@@ -386,10 +458,53 @@ def _ensure_progress(connection: Any, wallet_id: int, day: Any) -> dict[str, Any
     ).fetchone()
 
 
-def _challenge_out(challenge: dict[str, Any], row: dict[str, Any], day: Any, resets_at: str) -> ChallengeOut:
+def _extra_challenges_for_day(day: Any, primary_id: str) -> list[dict[str, Any]]:
+    pool = [challenge for challenge in EXTRA_DAILY_CHALLENGES if challenge["id"] != primary_id]
+    start = day.toordinal() % len(pool)
+    return [pool[(start + offset) % len(pool)] for offset in range(EXTRA_CHALLENGES_PER_DAY)]
+
+
+def _extra_challenges(connection: Any, wallet_id: int, day: Any, primary_id: str) -> list[dict[str, Any]]:
+    existing = connection.execute(
+        """
+        SELECT challenge_id FROM daily_extra_challenge_sets
+        WHERE wallet_id = %s AND day = %s
+        ORDER BY position
+        """,
+        (wallet_id, day),
+    ).fetchall()
+    if not existing:
+        for position, challenge in enumerate(_extra_challenges_for_day(day, primary_id)):
+            connection.execute(
+                """
+                INSERT INTO daily_extra_challenge_sets (wallet_id, day, challenge_id, position)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (wallet_id, day, challenge_id) DO NOTHING
+                """,
+                (wallet_id, day, challenge["id"], position),
+            )
+        existing = connection.execute(
+            """
+            SELECT challenge_id FROM daily_extra_challenge_sets
+            WHERE wallet_id = %s AND day = %s
+            ORDER BY position
+            """,
+            (wallet_id, day),
+        ).fetchall()
+    extras = {challenge["id"]: challenge for challenge in EXTRA_DAILY_CHALLENGES}
+    return [extras[row["challenge_id"]] for row in existing if row["challenge_id"] in extras]
+
+
+def _challenge_out(
+    challenge: dict[str, Any],
+    row: dict[str, Any],
+    day: Any,
+    resets_at: str,
+    claimed: bool | None = None,
+) -> ChallengeOut:
     target = int(challenge["target"])
     progress = min(int(row[challenge["metric"]]), target)
-    claimed = bool(row["claimed"])
+    claimed = bool(row["claimed"]) if claimed is None else claimed
     return ChallengeOut(
         id=challenge["id"],
         name=challenge["name"],
@@ -408,11 +523,11 @@ def _challenge_out(challenge: dict[str, Any], row: dict[str, Any], day: Any, res
 def _challenge_state(
     connection: Any,
     wallet_id: int,
-) -> tuple[ChallengeOut, list[ChallengeOut]]:
-    """Return today's challenge and award its AC once if the target has been reached."""
+) -> tuple[list[ChallengeOut], list[ChallengeOut]]:
+    """Return today's challenges and award each reward once if its target has been reached."""
     day, resets_at = _today(connection)
     connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
-    row = _ensure_progress(connection, wallet_id, day)
+    row = dict(_ensure_progress(connection, wallet_id, day))
     challenge = CHALLENGE_BY_ID.get(row["challenge_id"]) or _challenge_for_day(day)
     newly: list[ChallengeOut] = []
     if not row["claimed"] and int(row[challenge["metric"]]) >= int(challenge["target"]):
@@ -430,10 +545,42 @@ def _challenge_state(
                 "UPDATE wallets SET balance = balance + %s WHERE id = %s",
                 (challenge["reward_ac"], wallet_id),
             )
-            row = dict(row)
             row["claimed"] = True
             newly.append(_challenge_out(challenge, row, day, resets_at))
-    return _challenge_out(challenge, row, day, resets_at), newly
+    challenges = [_challenge_out(challenge, row, day, resets_at)]
+
+    extras = _extra_challenges(connection, wallet_id, day, challenge["id"])
+    claimed_extras = {
+        item["challenge_id"]
+        for item in connection.execute(
+            """
+            SELECT challenge_id FROM daily_extra_challenge_claims
+            WHERE wallet_id = %s AND day = %s
+            """,
+            (wallet_id, day),
+        ).fetchall()
+    }
+    for extra in extras:
+        already = extra["id"] in claimed_extras
+        if not already and int(row[extra["metric"]]) >= int(extra["target"]):
+            claimed = connection.execute(
+                """
+                INSERT INTO daily_extra_challenge_claims (wallet_id, day, challenge_id, awarded_ac)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (wallet_id, day, challenge_id) DO NOTHING
+                RETURNING challenge_id
+                """,
+                (wallet_id, day, extra["id"], extra["reward_ac"]),
+            ).fetchone()
+            if claimed is not None:
+                connection.execute(
+                    "UPDATE wallets SET balance = balance + %s WHERE id = %s",
+                    (extra["reward_ac"], wallet_id),
+                )
+                already = True
+                newly.append(_challenge_out(extra, row, day, resets_at, claimed=True))
+        challenges.append(_challenge_out(extra, row, day, resets_at, claimed=already))
+    return challenges, newly
 
 
 def record_shot(

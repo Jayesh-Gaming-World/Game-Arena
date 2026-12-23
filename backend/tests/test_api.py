@@ -418,7 +418,35 @@ def post_shot(client: TestClient, event_id: str, made: bool, finished: bool = Fa
 def set_today_challenge(challenge_id: str) -> None:
     with db.get_connection() as connection:
         connection.execute("UPDATE daily_challenge_progress SET challenge_id = %s", (challenge_id,))
+        # Keep the extra quests from changing the balance checks in these tests.
+        connection.execute("DELETE FROM daily_extra_challenge_sets")
+        connection.execute(
+            """
+            INSERT INTO daily_extra_challenge_sets (wallet_id, day, challenge_id, position)
+            SELECT wallet_id, day, extra.challenge_id, extra.position
+            FROM daily_challenge_progress
+            CROSS JOIN (VALUES ('shoot_15', 0), ('make_5', 1), ('games_1', 2)) AS extra(challenge_id, position)
+            """
+        )
+        # Mark the extra quests as already claimed so earlier balance assertions stay about the main quest.
+        connection.execute(
+            """
+            INSERT INTO daily_extra_challenge_claims (wallet_id, day, challenge_id, awarded_ac)
+            SELECT wallet_id, day, challenge_id, 0 FROM daily_extra_challenge_sets
+            ON CONFLICT DO NOTHING
+            """
+        )
         connection.commit()
+
+
+def test_today_offers_four_challenges(client: TestClient) -> None:
+    body = client.get("/api/wallet", headers=GUEST_HEADERS).json()
+    challenges = body["challenges"]
+    assert len(challenges) == 4
+    assert challenges[0]["id"] == body["challenge"]["id"]
+    assert len({challenge["id"] for challenge in challenges}) == 4
+    extra_ids = {challenge["id"] for challenge in challenges[1:]}
+    assert extra_ids <= {"shoot_10", "make_5", "streak_2", "games_1", "shoot_15"}
 
 
 def test_badges_are_no_longer_awarded(client: TestClient) -> None:
@@ -473,6 +501,25 @@ def test_streak_challenge_tracks_best_streak(client: TestClient) -> None:
     done = post_shot(client, "streak-shot-final", made=True).json()
     assert done["balance"] == 20
     assert done["challenge"]["claimed"] is True
+
+
+def test_extra_challenges_award_once(client: TestClient) -> None:
+    client.get("/api/wallet", headers=GUEST_HEADERS)
+    set_today_challenge("shoot_20")
+    with db.get_connection() as connection:
+        connection.execute("DELETE FROM daily_extra_challenge_claims")
+        connection.commit()
+    for index in range(10):
+        body = post_shot(client, f"extra-shot-{index}", made=index % 2 == 0, finished=index == 9).json()
+    extras = {challenge["id"]: challenge for challenge in body["challenges"][1:]}
+    assert extras["make_5"]["claimed"] is True
+    assert extras["games_1"]["claimed"] is True
+    assert extras["shoot_15"]["claimed"] is False
+    assert body["challenge"]["claimed"] is False
+    assert body["balance"] == 20
+    again = client.get("/api/wallet", headers=GUEST_HEADERS).json()
+    assert again["balance"] == 20
+    assert again["newly_completed"] == []
 
 
 def test_challenge_shot_requires_identity(client: TestClient) -> None:

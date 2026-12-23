@@ -20,6 +20,7 @@ export type WalletState = {
   newly_earned: WalletBadge[];
   badges: WalletBadge[];
   challenge?: DailyChallenge | null;
+  challenges?: DailyChallenge[];
   newly_completed?: DailyChallenge[];
 };
 

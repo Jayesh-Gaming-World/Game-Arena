@@ -26,7 +26,7 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - The leaderboard shows scores from the FastAPI API.
 - Use Feedback to send a bug report or a new feature request. The saved list shows whether the item came from the arena or the game.
 - Game Arena uses Arena Currency, shown as AC. A gold AC coin appears with the balance and anywhere AC is shown. Signed-in players and guests start at 0 AC. The current AC total sits at the top right of the one-screen Game Arena home without covering the cards, and at the top right of Mini Basketball.
-- Daily Challenges award AC when completed. Each day (midnight to midnight Pacific time) offers one quest from a rotation: Take 20 Shots (shoot 20 balls in total, 20 AC), Make 10 (15 AC), Hot Streak (make 4 in a row, 20 AC), Two Games (finish 2 games, 15 AC), and Sharpshooter (make 15 shots, 25 AC). Progress counts across games during the day and is stored in Postgres. The AC reward is added once per wallet per day. Open Challenges next to Feedback in Mini Basketball. There is no spend or shop flow yet.
+- Daily Challenges award AC when completed. Each day (midnight to midnight Pacific time) offers four quests. The main quest comes from a rotation: Take 20 Shots (shoot 20 balls in total, 20 AC), Make 10 (15 AC), Hot Streak (make 4 in a row, 20 AC), Two Games (finish 2 games, 15 AC), and Sharpshooter (make 15 shots, 25 AC). Three more quests are picked from a second rotation: Warm-Up (shoot 10 balls, 10 AC), Find the Rim (make 5 shots, 10 AC), Back-to-Back (make 2 in a row, 10 AC), Full Game (finish 1 game, 10 AC), and Keep Shooting (shoot 15 balls, 15 AC). Progress counts across games during the day and is stored in Postgres. Each quest's AC reward is added once per wallet per day. Open Challenges next to Feedback in Mini Basketball. There is no spend or shop flow yet.
 - Guest AC and challenge progress stay with a saved guest identity. Signed-in AC and challenge progress stay with the player account. Both are stored in Postgres.
 
 ## Run
@@ -70,10 +70,10 @@ That starts Postgres and the FastAPI backend with the Expo web game on [http://1
 | `GET` | `/api/me` | Signed-in name, best score, and games played |
 | `POST` | `/api/me/name` | Change the signed-in display name |
 | `POST` | `/api/auth/logout` | End the current session |
-| `GET` | `/api/wallet` | Arena Currency balance and today's challenge for the signed-in player or guest |
-| `POST` | `/api/wallet/play` | Return the wallet and today's challenge when a game starts |
+| `GET` | `/api/wallet` | Arena Currency balance and today's challenges for the signed-in player or guest |
+| `POST` | `/api/wallet/play` | Return the wallet and today's challenges when a game starts |
 | `POST` | `/api/wallet/streak` | Return the wallet (kept for older clients; no longer awards badges) |
-| `POST` | `/api/wallet/shot` | Record one finished shot (`event_id`, `made`, `session_finished`) toward today's challenge |
+| `POST` | `/api/wallet/shot` | Record one finished shot (`event_id`, `made`, `session_finished`) toward today's challenges |
 
 ```json
 {

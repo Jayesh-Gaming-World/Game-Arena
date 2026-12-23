@@ -382,9 +382,12 @@ export default function App() {
   function applyWallet(next: WalletState) {
     setWallet(next);
     const completed = next.newly_completed ?? [];
-    if (completed.length > 0) {
+    if (completed.length === 1) {
       const challenge = completed[0];
       setBadgeNotice(`${challenge.name} challenge complete · +${challenge.reward_ac}`);
+    } else if (completed.length > 1) {
+      const earned = completed.reduce((total, challenge) => total + challenge.reward_ac, 0);
+      setBadgeNotice(`${completed.map((challenge) => challenge.name).join(", ")} complete · +${earned}`);
     }
   }
 
@@ -429,7 +432,7 @@ export default function App() {
       return "Resets daily at midnight Pacific time.";
     }
     const time = reset.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    return `Resets daily at midnight Pacific time (next reset ${time} your time). A new challenge is picked each day.`;
+    return `Resets daily at midnight Pacific time (next reset ${time} your time). New challenges are picked each day.`;
   }
 
   async function refreshWallet() {
@@ -977,44 +980,50 @@ export default function App() {
         <View style={styles.modalBackdrop}>
           <View style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
-              <Text style={styles.cardTitle}>Challenges</Text>
+              <Text style={styles.cardTitle}>Today&apos;s Challenges</Text>
               <View style={styles.badgeCopyRow}>
                 <ArenaCoin size={18} />
                 <Text style={[styles.copy, styles.badgeCopyText]}>
-                  Complete today&apos;s challenge to earn {CURRENCY_NAME} ({CURRENCY_CODE}). Progress counts across
+                  Complete today&apos;s challenges to earn {CURRENCY_NAME} ({CURRENCY_CODE}). Progress counts across
                   all your games today.
                 </Text>
               </View>
               {wallet?.challenge ? (
-                <View style={styles.feedbackItem}>
-                  <Text style={styles.feedbackItemMeta}>Today&apos;s challenge</Text>
-                  <View style={styles.badgeCopyRow}>
-                    <Text style={styles.feedbackItemMeta}>
-                      {wallet.challenge.name} ·{" "}
-                      {wallet.challenge.claimed ? "Completed" : `${wallet.challenge.progress} / ${wallet.challenge.target}`} ·{" "}
-                      {wallet.challenge.claimed ? "Earned" : "Reward"} +{wallet.challenge.reward_ac}
-                    </Text>
-                    <ArenaCoin size={16} />
-                    <Text style={styles.feedbackItemMeta}>{CURRENCY_CODE}</Text>
-                  </View>
-                  <Text style={styles.copy}>{wallet.challenge.description}</Text>
-                  <View style={styles.challengeTrack}>
-                    <View
-                      style={[
-                        styles.challengeFill,
-                        {
-                          width: `${Math.min(
-                            100,
-                            Math.round((wallet.challenge.progress / Math.max(1, wallet.challenge.target)) * 100),
-                          )}%`,
-                        },
-                      ]}
-                    />
-                  </View>
+                <>
+                  {(wallet.challenges && wallet.challenges.length > 0 ? wallet.challenges : [wallet.challenge]).map(
+                    (challenge) => (
+                      <View key={challenge.id} style={styles.feedbackItem}>
+                        <Text style={styles.feedbackItemMeta}>Today&apos;s challenge</Text>
+                        <View style={styles.badgeCopyRow}>
+                          <Text style={styles.feedbackItemMeta}>
+                            {challenge.name} ·{" "}
+                            {challenge.claimed ? "Completed" : `${challenge.progress} / ${challenge.target}`} ·{" "}
+                            {challenge.claimed ? "Earned" : "Reward"} +{challenge.reward_ac}
+                          </Text>
+                          <ArenaCoin size={16} />
+                          <Text style={styles.feedbackItemMeta}>{CURRENCY_CODE}</Text>
+                        </View>
+                        <Text style={styles.copy}>{challenge.description}</Text>
+                        <View style={styles.challengeTrack}>
+                          <View
+                            style={[
+                              styles.challengeFill,
+                              {
+                                width: `${Math.min(
+                                  100,
+                                  Math.round((challenge.progress / Math.max(1, challenge.target)) * 100),
+                                )}%`,
+                              },
+                            ]}
+                          />
+                        </View>
+                      </View>
+                    ),
+                  )}
                   <Text style={styles.copy}>{challengeResetLabel(wallet.challenge)}</Text>
-                </View>
+                </>
               ) : (
-                <Text style={styles.copy}>Today&apos;s challenge loads when you are signed in or playing as a guest.</Text>
+                <Text style={styles.copy}>Today&apos;s challenges load when you are signed in or playing as a guest.</Text>
               )}
               <Pressable style={styles.secondaryButton} onPress={() => setBadgesOpen(false)}>
                 <Text style={styles.secondaryLabel}>Close</Text>
