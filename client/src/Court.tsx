@@ -1,5 +1,6 @@
 import { Canvas } from "@react-three/fiber/native";
 import { StyleSheet, View } from "react-native";
+import * as THREE from "three";
 import { CourtHud } from "./CourtHud";
 import { CourtWorld } from "./CourtWorld";
 import type { PracticeState } from "./freeThrow";
@@ -10,6 +11,7 @@ export function Court({ practice }: { practice: PracticeState }) {
       <Canvas
         shadows
         camera={{ fov: 46, near: 0.1, far: 60, position: [0.15, 2.45, -3.85] }}
+        gl={{ toneMapping: THREE.NoToneMapping }}
         style={styles.canvas}
       >
         <CourtWorld practice={practice} />

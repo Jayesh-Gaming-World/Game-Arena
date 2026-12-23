@@ -1,20 +1,32 @@
 /* eslint-disable react/no-unknown-property */
 import { useFrame, useThree } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { ballTexture, woodTexture } from "./courtTextures";
+import backboardModel from "../assets/models/backboard.glb";
+import ballModel from "../assets/models/ball.glb";
+import courtModel from "../assets/models/court.glb";
+import hoopModel from "../assets/models/hoop.glb";
 import {
-  BALL_RADIUS,
   flightPoint,
   HOOP_Y,
   readMeter,
-  RIM_RADIUS,
   type PracticeState,
 } from "./freeThrow";
+import { loadCourtModel } from "./loadCourtModel";
 
 const REST_BALL = { x: 0.34, y: 1.22, z: 0.62 };
+const SWISH_SECONDS = 0.85;
+
+type CourtModels = {
+  ball: THREE.Group;
+  court: THREE.Group;
+  hoop: THREE.Group;
+  backboard: THREE.Group;
+};
 
 export function CourtWorld({ practice }: { practice: PracticeState }) {
+  const models = useCourtModels();
+
   return (
     <>
       <color attach="background" args={["#142033"]} />
@@ -34,16 +46,45 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
         shadow-camera-right={8}
         shadow-camera-top={8}
         shadow-camera-bottom={-8}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.04}
       />
       <directionalLight color="#9eb6d8" intensity={0.35} position={[5, 3, 4]} />
-      <CourtFloor />
+      {models ? (
+        <>
+          <primitive object={models.court} />
+          <MovingHoop practice={practice} hoop={models.hoop} backboard={models.backboard} />
+          <Ball practice={practice} model={models.ball} />
+        </>
+      ) : null}
       <Shooter />
-      <Hoop practice={practice} />
-      <Ball practice={practice} />
       <AimLine practice={practice} />
       <ShotArc practice={practice} />
     </>
   );
+}
+
+function useCourtModels(): CourtModels | null {
+  const [models, setModels] = useState<CourtModels | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      loadCourtModel(ballModel),
+      loadCourtModel(courtModel),
+      loadCourtModel(hoopModel),
+      loadCourtModel(backboardModel),
+    ]).then(([ball, court, hoop, backboard]) => {
+      if (!cancelled) {
+        setModels({ ball, court, hoop, backboard });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return models;
 }
 
 function CameraRig({ practice }: { practice: PracticeState }) {
@@ -58,42 +99,6 @@ function CameraRig({ practice }: { practice: PracticeState }) {
     camera.lookAt(look.current);
   });
   return null;
-}
-
-function CourtFloor() {
-  const wood = useMemo(() => woodTexture(), []);
-  return (
-    <group>
-      <mesh position={[0, -0.08, 7.4]} receiveShadow>
-        <boxGeometry args={[14.4, 0.16, 18.2]} />
-        <meshStandardMaterial map={wood} roughness={0.72} metalness={0.04} />
-      </mesh>
-      <mesh position={[0, 0.02, 10.4]} receiveShadow>
-        <boxGeometry args={[4.9, 0.03, 6]} />
-        <meshStandardMaterial color="#b56d38" roughness={0.68} />
-      </mesh>
-      <mesh position={[0, 0.03, 0.1]}>
-        <boxGeometry args={[3.6, 0.02, 0.08]} />
-        <meshStandardMaterial color="#f3e2c8" roughness={0.55} />
-      </mesh>
-      <mesh position={[-2.45, 0.03, 10.4]}>
-        <boxGeometry args={[0.08, 0.02, 6]} />
-        <meshStandardMaterial color="#f3e2c8" roughness={0.55} />
-      </mesh>
-      <mesh position={[2.45, 0.03, 10.4]}>
-        <boxGeometry args={[0.08, 0.02, 6]} />
-        <meshStandardMaterial color="#f3e2c8" roughness={0.55} />
-      </mesh>
-      <mesh position={[0, 0.03, 13.4]}>
-        <boxGeometry args={[4.98, 0.02, 0.08]} />
-        <meshStandardMaterial color="#f3e2c8" roughness={0.55} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0.1]}>
-        <ringGeometry args={[5.85, 6.05, 64, 1, Math.PI, Math.PI]} />
-        <meshStandardMaterial color="#f3e2c8" roughness={0.5} side={THREE.DoubleSide} />
-      </mesh>
-    </group>
-  );
 }
 
 function Shooter() {
@@ -111,54 +116,97 @@ function Shooter() {
   );
 }
 
-function Hoop({ practice }: { practice: PracticeState }) {
+function MovingHoop({
+  practice,
+  hoop,
+  backboard,
+}: {
+  practice: PracticeState;
+  hoop: THREE.Group;
+  backboard: THREE.Group;
+}) {
   const group = useRef<THREE.Group>(null);
+  const net = useMemo(() => hoop.getObjectByName("Net") as THREE.Mesh | undefined, [hoop]);
+  const rest = useMemo(() => {
+    if (!net) {
+      return null;
+    }
+    net.geometry = net.geometry.clone();
+    const positions = net.geometry.getAttribute("position") as THREE.BufferAttribute;
+    return Float32Array.from(positions.array as ArrayLike<number>);
+  }, [net]);
+  const swish = useRef(0);
+  const swishing = useRef(false);
+  const sawMake = useRef(false);
 
   useFrame((_, delta) => {
-    if (!group.current) {
+    if (group.current) {
+      group.current.position.x = THREE.MathUtils.damp(group.current.position.x, practice.hoopX, 7, delta);
+      group.current.position.z = THREE.MathUtils.damp(group.current.position.z, practice.hoopZ, 7, delta);
+    }
+
+    const shot = practice.lastShot;
+    const ball = shot
+      ? practice.phase === "flying"
+        ? flightPoint(shot, practice.flightTime)
+        : shot.arc[shot.arc.length - 1]
+      : null;
+    const throughNet =
+      Boolean(shot?.made) &&
+      ball !== null &&
+      ball.y < HOOP_Y + 0.02 &&
+      Math.hypot(ball.x - practice.hoopX, ball.z - practice.hoopZ) < 0.28;
+
+    if (throughNet && !sawMake.current) {
+      swishing.current = true;
+      swish.current = 0;
+      sawMake.current = true;
+    }
+    if (!shot?.made || practice.phase === "ready" || practice.phase === "power" || practice.phase === "accuracy") {
+      sawMake.current = false;
+    }
+
+    if (swishing.current) {
+      swish.current += delta;
+      if (swish.current >= SWISH_SECONDS) {
+        swishing.current = false;
+        swish.current = 0;
+      }
+    }
+
+    if (!net || !rest) {
       return;
     }
-    group.current.position.x = THREE.MathUtils.damp(group.current.position.x, practice.hoopX, 7, delta);
-    group.current.position.z = THREE.MathUtils.damp(group.current.position.z, practice.hoopZ, 7, delta);
+    const positions = net.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const t = swishing.current ? swish.current / SWISH_SECONDS : 1;
+    const envelope = swishing.current ? Math.sin(Math.min(1, t * 1.35) * Math.PI) * (1 - t * 0.35) : 0;
+    for (let index = 0; index < positions.count; index += 1) {
+      const x = rest[index * 3];
+      const y = rest[index * 3 + 1];
+      const z = rest[index * 3 + 2];
+      const drop = Math.max(0, HOOP_Y - y);
+      const wave = Math.sin(swish.current * 22 - drop * 14) * envelope;
+      const flare = 1 + envelope * 0.22 * (drop / 0.48);
+      positions.setXYZ(index, x * flare + wave * 0.012, y - envelope * drop * 0.18, z * flare + wave * 0.01);
+    }
+    positions.needsUpdate = true;
+    net.geometry.computeVertexNormals();
   });
 
   return (
     <group ref={group} position={[practice.hoopX, 0, practice.hoopZ]}>
-      <mesh position={[0, 1.65, 0.85]} castShadow>
-        <cylinderGeometry args={[0.07, 0.09, 3.3, 16]} />
-        <meshStandardMaterial color="#8d99a6" metalness={0.45} roughness={0.35} />
-      </mesh>
-      <mesh position={[0, 3.4, 0.31]}>
-        <boxGeometry args={[1.86, 1.16, 0.04]} />
-        <meshStandardMaterial color="#c9c1b6" roughness={0.4} />
-      </mesh>
-      <mesh position={[0, 3.4, 0.35]} castShadow>
-        <boxGeometry args={[1.8, 1.1, 0.08]} />
-        <meshStandardMaterial color="#f7f3ec" roughness={0.32} metalness={0.04} emissive="#8d8478" emissiveIntensity={0.18} />
-      </mesh>
-      <mesh position={[0, 3.22, 0.4]}>
-        <boxGeometry args={[0.59, 0.45, 0.02]} />
-        <meshStandardMaterial color="#d94b2b" roughness={0.4} />
-      </mesh>
-      <mesh position={[0, HOOP_Y, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <torusGeometry args={[RIM_RADIUS, 0.028, 14, 36]} />
-        <meshStandardMaterial color="#e25822" metalness={0.55} roughness={0.28} />
-      </mesh>
-      <mesh position={[0, HOOP_Y - 0.22, 0]}>
-        <cylinderGeometry args={[0.2, 0.12, 0.4, 16, 1, true]} />
-        <meshStandardMaterial color="#f7f4ee" roughness={0.7} side={THREE.DoubleSide} transparent opacity={0.72} />
-      </mesh>
+      <primitive object={hoop} />
+      <primitive object={backboard} />
       <pointLight color="#fff6e8" intensity={6} distance={8} position={[0, 3.5, -0.6]} />
     </group>
   );
 }
 
-function Ball({ practice }: { practice: PracticeState }) {
-  const mesh = useRef<THREE.Mesh>(null);
-  const map = useMemo(() => ballTexture(), []);
+function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group }) {
+  const group = useRef<THREE.Group>(null);
 
   useFrame((_, delta) => {
-    if (!mesh.current) {
+    if (!group.current) {
       return;
     }
     const shot = practice.lastShot;
@@ -167,16 +215,15 @@ function Ball({ practice }: { practice: PracticeState }) {
         ? flightPoint(shot, practice.flightTime)
         : shot.arc[shot.arc.length - 1]
       : REST_BALL;
-    mesh.current.position.set(point.x, point.y, point.z);
-    mesh.current.rotation.x += delta * 2.4;
-    mesh.current.rotation.y += delta * 1.8;
+    group.current.position.set(point.x, point.y, point.z);
+    group.current.rotation.x += delta * 2.4;
+    group.current.rotation.y += delta * 1.8;
   });
 
   return (
-    <mesh ref={mesh} position={[REST_BALL.x, REST_BALL.y, REST_BALL.z]} castShadow>
-      <sphereGeometry args={[BALL_RADIUS, 32, 24]} />
-      <meshStandardMaterial map={map} roughness={0.48} metalness={0.02} />
-    </mesh>
+    <group ref={group} position={[REST_BALL.x, REST_BALL.y, REST_BALL.z]}>
+      <primitive object={model} />
+    </group>
   );
 }
 
