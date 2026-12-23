@@ -131,7 +131,7 @@ function ornamentSpots(width: number, garlandTop: number, compact: boolean): Orn
   ];
 }
 
-export function winterArenaLayout(width: number) {
+export function winterArenaLayout(width: number, height = 800) {
   const compact = width < COMPACT_WIDTH;
   const icicleHeight = Math.round(
     compact
@@ -152,7 +152,19 @@ export function winterArenaLayout(width: number) {
     compact ? Math.max(garlandBottom + 10, ornamentBottom + 12) : garlandBottom + 8,
   );
   const trimHeight = Math.round(Math.max(icicleHeight, garlandTop + garlandHeight, ornamentBottom) + 4);
-  const sidePad = compact ? 20 : Math.max(118, Math.round(width * 0.09));
+  const sidePad = compact ? 12 : Math.max(118, Math.round(width * 0.09));
+  const titleSize = compact ? 34 : 40;
+  const titleGap = compact ? 8 : 10;
+  const gridGap = compact ? 8 : 12;
+  const feedbackHeight = compact ? 52 : 56;
+  const bottomPad = 8;
+  const rows = compact ? 4 : 2;
+  const reserved =
+    contentTop + titleSize + titleGap + feedbackHeight + bottomPad + gridGap * (rows - 1) + titleGap;
+  const cardHeight = Math.max(
+    compact ? 78 : 118,
+    Math.floor((height - reserved) / rows),
+  );
 
   return {
     compact,
@@ -163,6 +175,11 @@ export function winterArenaLayout(width: number) {
     contentTop,
     trimHeight,
     sidePad,
+    titleSize,
+    titleGap,
+    gridGap,
+    feedbackHeight,
+    cardHeight,
   };
 }
 
@@ -179,8 +196,8 @@ export function WinterArenaBackdrop() {
 }
 
 export function WinterArenaTrim() {
-  const { width } = useWindowDimensions();
-  const layout = winterArenaLayout(width);
+  const { width, height } = useWindowDimensions();
+  const layout = winterArenaLayout(width, height);
 
   return (
     <View
