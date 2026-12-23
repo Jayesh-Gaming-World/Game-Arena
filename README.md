@@ -17,7 +17,7 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - When the app launches and you are not signed in, a login popup titled Sign in to Game Arena offers Google, Facebook, Apple, or Continue as guest.
 - A signed-in visit restores the saved name and score history. Guest play still works without an account.
 - The home screen is Game Arena: two rows of four cards. The first card shows a court screenshot labeled Mini Basketball and opens the existing game. The other seven cards say Coming soon.
-- Game Arena has a winter look: cabin wood walls, icicles, a garland, hollow lit red, blue, and green ornaments, and falling snowflakes. The decorations stay on the arena home. Mini Basketball play is unchanged.
+- Game Arena has a winter look: Blender-rendered cabin wood walls, icicles, a garland with colored lights, hollow glass ornaments in red, blue, and green with light inside, and falling snowflakes. The decorations stay on the arena home. Mini Basketball play is unchanged.
 - Game Arena has a Feedback widget. Mini Basketball still has Play, Leaderboard, and Feedback. Leaderboard and Feedback work before a name is entered.
 - Saved feedback records the screen it came from: `arena` or `game`. Older rows with no source show as `game`.
 - The first guest Play asks for a name, then starts the game. Later guest visits greet the saved name, and Play starts the game. Change name stays on the home screen.

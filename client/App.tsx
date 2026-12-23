@@ -35,7 +35,7 @@ import {
 } from "./src/freeThrow";
 import { clearSessionToken, loadSessionToken, saveSessionToken } from "./src/session";
 import { loadPreferences, savePreferences } from "./src/storage";
-import { WinterArenaBackdrop } from "./src/WinterArena";
+import { WinterArenaBackdrop, WinterArenaTrim } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 
 type LeaderboardEntry = {
@@ -463,8 +463,9 @@ export default function App() {
         style={screen === "arena" ? styles.arenaScroll : undefined}
         contentContainerStyle={[styles.shell, screen === "arena" && styles.arenaShell]}
       >
+        {screen === "arena" ? <WinterArenaTrim /> : null}
         {screen === "arena" ? (
-          <View style={styles.arena}>
+          <View style={[styles.arena, styles.arenaContentPad]}>
             <Text style={styles.arenaTitle}>Game Arena</Text>
             <View style={styles.arenaGrid}>
               <View style={styles.arenaRow}>
@@ -780,7 +781,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#1b120c" },
-  arenaScreen: { backgroundColor: "#5c331c" },
+  arenaScreen: { backgroundColor: "#2a160c" },
   arenaScroll: { backgroundColor: "transparent" },
   shell: { padding: 20, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
   topbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" },
@@ -789,13 +790,24 @@ const styles = StyleSheet.create({
   title: { color: "#f6efe6", fontSize: 36, fontWeight: "700" },
   home: { alignItems: "center", gap: 14, paddingVertical: 48 },
   homeTitle: { color: "#f6efe6", fontSize: 48, fontWeight: "700", textAlign: "center" },
-  arenaShell: { maxWidth: 1120, paddingTop: 168, paddingBottom: 36 },
-  arena: { alignItems: "center", gap: 28, width: "100%" },
-  arenaTitle: { color: "#e8772e", fontSize: 52, fontWeight: "700", textAlign: "center" },
+  arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 36 },
+  arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center" },
+  arena: { alignItems: "center", gap: 20, width: "100%" },
+  arenaTitle: {
+    color: "#ffd7a1",
+    fontSize: 52,
+    fontWeight: "700",
+    textAlign: "center",
+    textShadowColor: "rgba(42, 22, 10, 0.85)",
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 8,
+  },
   arenaGrid: { width: "100%", gap: 16 },
-  arenaRow: { flexDirection: "row", gap: 16, width: "100%" },
+  arenaRow: { flexDirection: "row", flexWrap: "wrap", gap: 16, width: "100%" },
   arenaCard: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 148,
+    minWidth: 148,
     minHeight: 168,
     backgroundColor: "#2a1b13",
     borderColor: "#5a3a28",

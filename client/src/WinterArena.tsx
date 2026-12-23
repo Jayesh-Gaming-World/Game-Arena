@@ -1,129 +1,71 @@
-import { useEffect, useMemo, useState } from "react";
-import { Animated, Easing, StyleSheet, useWindowDimensions, View } from "react-native";
-import Svg, { Circle, Ellipse, Line, Path, Rect } from "react-native-svg";
+import { useEffect, useState } from "react";
+import { Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from "react-native";
+import garlandArt from "../assets/winter/garland.png";
+import iciclesArt from "../assets/winter/icicles.png";
+import ornamentBlue from "../assets/winter/ornament-blue.png";
+import ornamentGreen from "../assets/winter/ornament-green.png";
+import ornamentRed from "../assets/winter/ornament-red.png";
+import snowflakeA from "../assets/winter/snowflake-a.png";
+import snowflakeB from "../assets/winter/snowflake-b.png";
+import woodWall from "../assets/winter/wood-wall.png";
 
-const PLANK_COLORS = ["#6b3d22", "#5c331c", "#744426", "#63381f", "#7a4a2a", "#583018"];
-
-type OrnamentColor = "#e23b3b" | "#2f6dff" | "#2fbf5a";
+type OrnamentTint = "red" | "blue" | "green";
 
 type OrnamentSpot = {
   left: number;
   top: number;
   size: number;
-  color: OrnamentColor;
+  tint: OrnamentTint;
+};
+
+const ORNAMENT_ART = {
+  red: ornamentRed,
+  blue: ornamentBlue,
+  green: ornamentGreen,
 };
 
 const SNOWFLAKES = [
-  { left: 2, size: 26, delay: 0, duration: 7800 },
-  { left: 6, size: 32, delay: 900, duration: 9200 },
-  { left: 4, size: 22, delay: 1800, duration: 7000 },
-  { left: 8, size: 28, delay: 2600, duration: 8600 },
-  { left: 3, size: 30, delay: 3400, duration: 9800 },
-  { left: 7, size: 24, delay: 4200, duration: 7400 },
-  { left: 91, size: 28, delay: 400, duration: 8400 },
-  { left: 95, size: 32, delay: 1300, duration: 7600 },
-  { left: 93, size: 22, delay: 2100, duration: 9400 },
-  { left: 97, size: 26, delay: 2900, duration: 8100 },
-  { left: 90, size: 30, delay: 3700, duration: 8900 },
-  { left: 96, size: 24, delay: 4500, duration: 7200 },
-  { left: 16, size: 20, delay: 600, duration: 10100 },
-  { left: 84, size: 20, delay: 1500, duration: 9700 },
-  { left: 22, size: 18, delay: 2400, duration: 8800 },
-  { left: 78, size: 18, delay: 3200, duration: 9300 },
+  { left: 2, size: 36, delay: 0, duration: 7800, art: snowflakeA },
+  { left: 6, size: 44, delay: 900, duration: 9200, art: snowflakeB },
+  { left: 4, size: 30, delay: 1800, duration: 7000, art: snowflakeA },
+  { left: 8, size: 38, delay: 2600, duration: 8600, art: snowflakeB },
+  { left: 3, size: 42, delay: 3400, duration: 9800, art: snowflakeA },
+  { left: 7, size: 32, delay: 4200, duration: 7400, art: snowflakeB },
+  { left: 88, size: 38, delay: 400, duration: 8400, art: snowflakeB },
+  { left: 91, size: 44, delay: 1300, duration: 7600, art: snowflakeA },
+  { left: 86, size: 30, delay: 2100, duration: 9400, art: snowflakeB },
+  { left: 93, size: 36, delay: 2900, duration: 8100, art: snowflakeA },
+  { left: 84, size: 42, delay: 3700, duration: 8900, art: snowflakeA },
+  { left: 90, size: 32, delay: 4500, duration: 7200, art: snowflakeB },
+  { left: 12, size: 28, delay: 600, duration: 10100, art: snowflakeA },
+  { left: 85, size: 28, delay: 1500, duration: 9700, art: snowflakeB },
+  { left: 14, size: 24, delay: 2400, duration: 8800, art: snowflakeA },
+  { left: 80, size: 24, delay: 3200, duration: 9300, art: snowflakeB },
+  { left: 9, size: 34, delay: 5000, duration: 8600, art: snowflakeA },
+  { left: 87, size: 34, delay: 5600, duration: 9100, art: snowflakeB },
+  { left: 5, size: 26, delay: 6200, duration: 7900, art: snowflakeB },
+  { left: 92, size: 26, delay: 6800, duration: 8300, art: snowflakeA },
+  { left: 1, size: 22, delay: 200, duration: 9600, art: snowflakeA },
+  { left: 11, size: 20, delay: 1100, duration: 8700, art: snowflakeB },
+  { left: 83, size: 22, delay: 800, duration: 9900, art: snowflakeB },
+  { left: 96, size: 20, delay: 1700, duration: 8500, art: snowflakeA },
+  { left: 15, size: 18, delay: 3900, duration: 9400, art: snowflakeA },
+  { left: 81, size: 18, delay: 4700, duration: 9000, art: snowflakeB },
 ];
 
-function WoodWalls() {
-  const planks = useMemo(() => Array.from({ length: 18 }, (_, index) => index), []);
-  return (
-    <View style={styles.wood}>
-      {planks.map((index) => (
-        <View
-          key={index}
-          style={[
-            styles.plank,
-            {
-              backgroundColor: PLANK_COLORS[index % PLANK_COLORS.length],
-              borderRightColor: index % 2 === 0 ? "#3d2214" : "#4a2a18",
-            },
-          ]}
-        />
-      ))}
-      <View style={styles.warmGlow} />
-      <View style={styles.roof} />
-    </View>
-  );
-}
-
-function Icicles({ width }: { width: number }) {
-  const icicles = useMemo(() => {
-    const count = Math.max(10, Math.round(width / 42));
-    return Array.from({ length: count }, (_, index) => {
-      const x = 10 + (index * (width - 20)) / Math.max(count - 1, 1);
-      const length = 28 + ((index * 17) % 36);
-      return { x, length, key: index };
-    });
-  }, [width]);
-
-  return (
-    <Svg width={width} height={86} style={styles.icicleLayer} pointerEvents="none">
-      {icicles.map((icicle) => (
-        <Path
-          key={icicle.key}
-          d={`M ${icicle.x - 7} 10 L ${icicle.x} ${10 + icicle.length} L ${icicle.x + 7} 10 Z`}
-          fill="#e8f4ff"
-          stroke="#ffffff"
-          strokeWidth={1.2}
-        />
-      ))}
-    </Svg>
-  );
-}
-
-function Garland({ width }: { width: number }) {
-  const lights = useMemo(() => {
-    const count = Math.max(12, Math.round(width / 36));
-    return Array.from({ length: count }, (_, index) => ({
-      x: 16 + (index * (width - 32)) / Math.max(count - 1, 1),
-      y: 18 + Math.sin(index * 0.9) * 6,
-      key: index,
-    }));
-  }, [width]);
-
-  return (
-    <View pointerEvents="none" style={styles.garlandLayer}>
-      <View style={styles.garlandBand} />
-      {lights.map((light) => (
-        <View
-          key={light.key}
-          style={[
-            styles.garlandLight,
-            { left: Math.max(8, light.x - 5), top: 8 + (light.key % 2) * 6 },
-          ]}
-        />
-      ))}
-    </View>
-  );
-}
-
-function HollowOrnament({ size, color }: { size: number; color: OrnamentColor }) {
-  const radius = size / 2 - 4;
-  return (
-    <View style={{ width: size, height: size + 10, alignItems: "center" }}>
-      <View style={[styles.ornamentString, { height: 12 }]} />
-      <Svg width={size} height={size}>
-        <Circle cx={size / 2} cy={size / 2 + 1} r={radius} fill={color} fillOpacity={0.28} stroke={color} strokeWidth={4} />
-        <Circle cx={size / 2} cy={size / 2 + 1} r={radius - 6} fill={color} fillOpacity={0.14} />
-        <Circle cx={size / 2} cy={size / 2 + 3} r={7} fill="#fff4c4" />
-        <Circle cx={size / 2} cy={size / 2 + 3} r={12} fill="#ffe08a" fillOpacity={0.4} />
-        <Ellipse cx={size / 2 - radius * 0.35} cy={size / 2 - radius * 0.28} rx={5} ry={9} fill="#ffffff" fillOpacity={0.55} />
-        <Rect x={size / 2 - 5} y={3} width={10} height={6} rx={1.5} fill="#d8c07a" />
-        <Line x1={size / 2} y1={0} x2={size / 2} y2={4} stroke="#d8c07a" strokeWidth={1.5} />
-      </Svg>
-    </View>
-  );
-}
-
-function Snowflake({ left, size, delay, duration }: { left: number; size: number; delay: number; duration: number }) {
+function Snowflake({
+  left,
+  size,
+  delay,
+  duration,
+  art,
+}: {
+  left: number;
+  size: number;
+  delay: number;
+  duration: number;
+  art: number;
+}) {
   const [travel] = useState(() => new Animated.Value(0));
   const { height } = useWindowDimensions();
 
@@ -142,72 +84,54 @@ function Snowflake({ left, size, delay, duration }: { left: number; size: number
   }, [delay, duration, travel]);
 
   return (
-    <Animated.Text
+    <Animated.Image
       pointerEvents="none"
+      source={art}
+      resizeMode="contain"
       style={[
         styles.snowflake,
         {
           left: `${left}%`,
-          fontSize: size,
+          width: size,
+          height: size,
           transform: [
             {
               translateY: travel.interpolate({
                 inputRange: [0, 1],
-                outputRange: [-30, height + 30],
+                outputRange: [-40, height + 40],
               }),
             },
           ],
         },
       ]}
-    >
-      ❄
-    </Animated.Text>
+    />
   );
 }
 
 function ornamentSpots(width: number): OrnamentSpot[] {
   if (width < 760) {
     return [
-      { left: 6, top: 52, size: 42, color: "#e23b3b" },
-      { left: 48, top: 64, size: 38, color: "#2f6dff" },
-      { left: width - 86, top: 52, size: 42, color: "#2fbf5a" },
-      { left: width - 44, top: 66, size: 38, color: "#e23b3b" },
+      { left: 12, top: 108, size: 64, tint: "red" },
+      { left: 62, top: 148, size: 52, tint: "blue" },
+      { left: width - 80, top: 108, size: 64, tint: "green" },
+      { left: width - 126, top: 150, size: 52, tint: "red" },
     ];
   }
   return [
-    { left: 14, top: 56, size: 58, color: "#e23b3b" },
-    { left: 74, top: 82, size: 50, color: "#2f6dff" },
-    { left: 26, top: 136, size: 48, color: "#2fbf5a" },
-    { left: width - 72, top: 56, size: 58, color: "#2fbf5a" },
-    { left: width - 128, top: 84, size: 50, color: "#e23b3b" },
-    { left: width - 66, top: 138, size: 48, color: "#2f6dff" },
-    { left: Math.max(160, width * 0.27), top: 60, size: 46, color: "#2f6dff" },
-    { left: Math.min(width - 210, width * 0.67), top: 60, size: 46, color: "#e23b3b" },
+    { left: 18, top: 138, size: 98, tint: "red" },
+    { left: 90, top: 196, size: 80, tint: "blue" },
+    { left: 24, top: 268, size: 72, tint: "green" },
+    { left: width - 122, top: 138, size: 98, tint: "green" },
+    { left: width - 186, top: 198, size: 80, tint: "red" },
+    { left: width - 112, top: 270, size: 72, tint: "blue" },
   ];
 }
 
 export function WinterArenaBackdrop() {
-  const { width } = useWindowDimensions();
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <WoodWalls />
-      <Icicles width={width} />
-      <Garland width={width} />
-      {ornamentSpots(width).map((spot, index) => (
-        <View key={`${spot.color}-${index}`} style={[styles.ornament, { left: spot.left, top: spot.top }]}>
-          <HollowOrnament size={spot.size} color={spot.color} />
-        </View>
-      ))}
-      <View style={styles.window}>
-        <View style={styles.windowPaneRow}>
-          <View style={styles.windowPane} />
-          <View style={styles.windowPane} />
-        </View>
-        <View style={styles.windowPaneRow}>
-          <View style={styles.windowPane} />
-          <View style={styles.windowPane} />
-        </View>
-      </View>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clip]}>
+      <Image source={woodWall} resizeMode="cover" style={styles.wood} accessibilityIgnoresInvertColors />
+      <View style={styles.warmWash} />
       {SNOWFLAKES.map((flake) => (
         <Snowflake key={`${flake.left}-${flake.delay}`} {...flake} />
       ))}
@@ -215,97 +139,86 @@ export function WinterArenaBackdrop() {
   );
 }
 
+export function WinterArenaTrim() {
+  const { width } = useWindowDimensions();
+  const icicleHeight = Math.round(Math.min(Math.max(width * (620 / 2000), 128), 220));
+  const garlandHeight = Math.round(Math.min(Math.max(width * (320 / 2000), 84), 136));
+  const trimHeight = icicleHeight + garlandHeight + 72;
+
+  return (
+    <View pointerEvents="none" style={[styles.trim, { height: trimHeight }]}>
+      <Image
+        source={iciclesArt}
+        resizeMode="stretch"
+        style={[styles.icicles, { height: icicleHeight }]}
+        accessibilityIgnoresInvertColors
+      />
+      <Image
+        source={garlandArt}
+        resizeMode="stretch"
+        style={[styles.garland, { height: garlandHeight, top: icicleHeight - 22 }]}
+        accessibilityIgnoresInvertColors
+      />
+      {ornamentSpots(width).map((spot, index) => (
+        <Image
+          key={`${spot.tint}-${index}`}
+          source={ORNAMENT_ART[spot.tint]}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+          style={[
+            styles.ornament,
+            {
+              left: spot.left,
+              top: spot.top,
+              width: spot.size,
+              height: spot.size * 1.25,
+            },
+          ]}
+        />
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  clip: {
+    overflow: "hidden",
+  },
   wood: {
     ...StyleSheet.absoluteFill,
-    flexDirection: "row",
-    backgroundColor: "#5c331c",
+    width: "100%",
+    height: "100%",
   },
-  plank: {
-    flex: 1,
-    borderRightWidth: 2,
-  },
-  warmGlow: {
+  warmWash: {
     position: "absolute",
     right: 0,
-    top: 0,
     bottom: 0,
-    width: "28%",
-    backgroundColor: "rgba(232, 140, 54, 0.16)",
+    width: "30%",
+    height: "36%",
+    backgroundColor: "rgba(232, 132, 46, 0.12)",
   },
-  roof: {
+  trim: {
+    width: "100%",
+    position: "relative",
+  },
+  icicles: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    height: 14,
-    backgroundColor: "#3a2214",
-    borderBottomColor: "#2a160c",
-    borderBottomWidth: 2,
+    width: "100%",
   },
-  icicleLayer: {
+  garland: {
     position: "absolute",
-    top: 8,
-    left: 0,
-  },
-  garlandLayer: {
-    position: "absolute",
-    top: 18,
     left: 0,
     right: 0,
-    height: 28,
-  },
-  garlandBand: {
-    position: "absolute",
-    top: 6,
-    left: 0,
-    right: 0,
-    height: 16,
-    borderRadius: 10,
-    backgroundColor: "#1f7a38",
-    borderTopColor: "#2f9a4c",
-    borderTopWidth: 4,
-  },
-  garlandLight: {
-    position: "absolute",
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#ffe08a",
+    width: "100%",
   },
   ornament: {
     position: "absolute",
   },
-  ornamentString: {
-    width: 1.5,
-    backgroundColor: "#d8c07a",
-  },
-  window: {
-    position: "absolute",
-    top: 78,
-    alignSelf: "center",
-    width: 168,
-    height: 92,
-    borderWidth: 8,
-    borderColor: "#4a2c18",
-    backgroundColor: "#152238",
-    overflow: "hidden",
-  },
-  windowPaneRow: {
-    flex: 1,
-    flexDirection: "row",
-  },
-  windowPane: {
-    flex: 1,
-    borderColor: "#4a2c18",
-    borderWidth: 2,
-    backgroundColor: "#1b2d4a",
-  },
   snowflake: {
     position: "absolute",
     top: 0,
-    color: "#ffffff",
-    textShadowColor: "rgba(255,255,255,0.95)",
-    textShadowRadius: 6,
   },
 });
