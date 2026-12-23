@@ -287,9 +287,9 @@ export default function App() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Free-throw line</Text>
             <Text style={styles.copy}>
-              Stand still and shoot. Use the arrow keys to set the meter: left and right change
-              direction, up and down change power. Hold a key to keep moving it. Press Shoot to
-              release. Each shot shows its arc, then MAKE or MISS.
+              Stand at the free-throw line in the 3D court. Left and right aim the shot. Up and down
+              set power. The accuracy needle keeps moving, so press Shoot when it is in the green.
+              A make needs good aim, power, and timing. Each shot shows its arc, then MAKE or MISS.
             </Text>
             <Text style={styles.label}>Username</Text>
             <TextInput
