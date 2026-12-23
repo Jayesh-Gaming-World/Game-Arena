@@ -13,8 +13,9 @@ import {
   View,
 } from "react-native";
 import { apiRequest, clientPlatform, defaultApiBase } from "./src/api";
+import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
+import { loadOrCreateGuestId } from "./src/guest";
 import {
-  authHeaders,
   loadProfile,
   loadProviders,
   logoutSession,
@@ -36,6 +37,16 @@ import {
 } from "./src/freeThrow";
 import { clearSessionToken, loadSessionToken, saveSessionToken } from "./src/session";
 import { loadPreferences, savePreferences } from "./src/storage";
+import {
+  CURRENCY_CODE,
+  CURRENCY_NAME,
+  loadWallet,
+  recordPlay,
+  recordStreak,
+  walletHeaders,
+  type WalletBadge,
+  type WalletState,
+} from "./src/wallet";
 import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 
@@ -102,13 +113,33 @@ export default function App() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [guestVisit, setGuestVisit] = useState(false);
+  const [guestId, setGuestId] = useState("");
+  const [wallet, setWallet] = useState<WalletState | null>(null);
+  const [badgesOpen, setBadgesOpen] = useState(false);
+  const [badgeNotice, setBadgeNotice] = useState("");
+  const guestIdRef = useRef("");
+  const sessionTokenRef = useRef("");
+  const streakAwardedRef = useRef(false);
+  const handledShotRef = useRef(-1);
 
   const practice = practiceRef.current;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
+  const walletReady = Boolean(sessionToken || (guestVisit && guestId));
+  const acBalance = wallet?.balance ?? 0;
 
   useEffect(() => {
-    void Promise.all([loadPreferences(), loadSessionToken()]).then(async ([saved, token]) => {
+    sessionTokenRef.current = sessionToken;
+  }, [sessionToken]);
+
+  useEffect(() => {
+    guestIdRef.current = guestId;
+  }, [guestId]);
+
+  useEffect(() => {
+    void Promise.all([loadPreferences(), loadSessionToken(), loadOrCreateGuestId()]).then(async ([saved, token, nextGuestId]) => {
+      setGuestId(nextGuestId);
+      guestIdRef.current = nextGuestId;
       const nextApiBase = saved.apiBase !== null ? saved.apiBase : defaultApiBase();
       if (saved.name) {
         setName(saved.name);
@@ -121,6 +152,7 @@ export default function App() {
         try {
           const restored = await loadProfile(nextApiBase, token);
           setSessionToken(token);
+          sessionTokenRef.current = token;
           setProfile(restored);
           setName(restored.display_name);
           setSavedName(restored.display_name);
@@ -145,7 +177,15 @@ export default function App() {
       const dt = Math.min(0.033, (now - last) / 1000);
       last = now;
       updatePractice(practiceRef.current, dt, meterInputRef.current);
-      if (practiceRef.current.phase === "done" && !submittedRef.current) {
+      const current = practiceRef.current;
+      if (current.phase === "result" && current.lastShot && handledShotRef.current !== current.shotIndex) {
+        handledShotRef.current = current.shotIndex;
+        if (current.streak >= 3 && !streakAwardedRef.current) {
+          streakAwardedRef.current = true;
+          void awardCurrentStreak(current.streak);
+        }
+      }
+      if (current.phase === "done" && !submittedRef.current) {
         submittedRef.current = true;
         setResultOpen(true);
         void submitFinalScore();
@@ -155,7 +195,25 @@ export default function App() {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit]);
+
+  useEffect(() => {
+    if (!badgeNotice) {
+      return;
+    }
+    const timer = setTimeout(() => setBadgeNotice(""), 4000);
+    return () => clearTimeout(timer);
+  }, [badgeNotice]);
+
+  useEffect(() => {
+    if (!authReady || loginOpen) {
+      return;
+    }
+    if (!sessionToken && !guestVisit) {
+      return;
+    }
+    void refreshWallet();
+  }, [apiBase, authReady, loginOpen, sessionToken, guestVisit, guestId]);
 
   useEffect(() => {
     void checkApi();
@@ -257,6 +315,37 @@ export default function App() {
     }
   }
 
+  function currentWalletHeaders(): Record<string, string> {
+    return walletHeaders(sessionTokenRef.current, guestIdRef.current);
+  }
+
+  function applyWallet(next: WalletState) {
+    setWallet(next);
+    if (next.newly_earned.length > 0) {
+      const earned = next.newly_earned[0];
+      setBadgeNotice(`${earned.name} earned · +${earned.reward_ac}`);
+    }
+  }
+
+  async function refreshWallet() {
+    if (!sessionTokenRef.current && !guestIdRef.current) {
+      return;
+    }
+    try {
+      applyWallet(await loadWallet(apiBase, sessionTokenRef.current, guestIdRef.current));
+    } catch {
+      // Keep the last Arena Currency total if the wallet request fails.
+    }
+  }
+
+  async function awardCurrentStreak(streak: number) {
+    try {
+      applyWallet(await recordStreak(apiBase, sessionTokenRef.current, guestIdRef.current, streak));
+    } catch {
+      streakAwardedRef.current = false;
+    }
+  }
+
   async function refreshLeaderboard() {
     setBoardLoading(true);
     try {
@@ -279,15 +368,17 @@ export default function App() {
     try {
       await apiRequest(apiBase, "/api/scores", {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders(sessionToken) },
+        headers: { "Content-Type": "application/json", ...currentWalletHeaders() },
         body: JSON.stringify({
           player_name: savedName,
           score: makes,
           platform: clientPlatform(),
           shots_made: makes,
           shots_taken: SHOTS_PER_SESSION,
+          max_streak: practiceRef.current.maxStreak,
         }),
       });
+      await refreshWallet();
       if (sessionToken) {
         try {
           setProfile(await loadProfile(apiBase, sessionToken));
@@ -322,6 +413,7 @@ export default function App() {
       const result = await signInWithProvider(apiBase, provider, config);
       await saveSessionToken(result.token);
       setSessionToken(result.token);
+      sessionTokenRef.current = result.token;
       setProfile(result.player);
       setName(result.player.display_name);
       setSavedName(result.player.display_name);
@@ -345,8 +437,11 @@ export default function App() {
     await logoutSession(apiBase, sessionToken);
     await clearSessionToken();
     setSessionToken("");
+    sessionTokenRef.current = "";
     setProfile(null);
     setGuestVisit(false);
+    setWallet(null);
+    setBadgeNotice("");
     setLoginOpen(true);
     setScreen("arena");
   }
@@ -375,7 +470,12 @@ export default function App() {
     }
     rememberName(playerName);
     submittedRef.current = false;
+    streakAwardedRef.current = false;
+    handledShotRef.current = -1;
     startPractice(practiceRef.current);
+    void recordPlay(apiBase, sessionTokenRef.current, guestIdRef.current)
+      .then(applyWallet)
+      .catch(() => undefined);
     setScreen("game");
     setResultOpen(false);
     setSubmitStatus("");
@@ -441,7 +541,7 @@ export default function App() {
     try {
       await apiRequest(apiBase, "/api/feedback", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...currentWalletHeaders() },
         body: JSON.stringify({
           kind: feedbackKind,
           message: feedbackMessage,
@@ -453,6 +553,9 @@ export default function App() {
       setFeedbackMessage("");
       setFeedbackStatus(`Thanks. Feedback saved from ${feedbackSource}.`);
       await refreshFeedback();
+      if (feedbackSource === "arena") {
+        await refreshWallet();
+      }
     } catch {
       setFeedbackStatus("Could not send feedback. Check the API URL and try again.");
     }
@@ -462,6 +565,31 @@ export default function App() {
     <View style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
+      {walletReady && !loginOpen ? (
+        <View
+          style={[
+            styles.currencyDock,
+            screen === "arena" && {
+              top: Math.max(8, Math.min(14, Math.round(arenaLayout.contentTop * 0.04))),
+              right: Math.max(10, Math.round(arenaLayout.sidePad * 0.2)),
+            },
+          ]}
+          pointerEvents="box-none"
+        >
+          <View style={styles.currencyChip}>
+            <ArenaCurrencyAmount amount={acBalance} />
+          </View>
+        </View>
+      ) : null}
+      {badgeNotice ? (
+        <View style={styles.badgeNoticeDock} pointerEvents="none">
+          <View style={styles.badgeNoticeRow}>
+            <Text style={styles.badgeNotice}>{badgeNotice}</Text>
+            <ArenaCoin size={16} />
+            <Text style={styles.badgeNotice}>{CURRENCY_CODE}</Text>
+          </View>
+        </View>
+      ) : null}
       {screen === "arena" ? (
         <View style={styles.arenaFill}>
           <WinterArenaTrim />
@@ -477,7 +605,20 @@ export default function App() {
               },
             ]}
           >
-            <Text style={[styles.arenaTitle, { fontSize: arenaLayout.titleSize }]}>Game Arena</Text>
+            <View style={styles.arenaTitleRow}>
+              <Text style={[styles.arenaTitle, { fontSize: arenaLayout.titleSize }]}>Game Arena</Text>
+              <Pressable
+                style={styles.arenaBadgesButton}
+                onPress={() => {
+                  setBadgesOpen(true);
+                  void refreshWallet();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Badges"
+              >
+                <Text style={styles.secondaryLabel}>Badges</Text>
+              </Pressable>
+            </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
                 <Pressable
@@ -774,6 +915,38 @@ export default function App() {
         </View>
       </Modal>
 
+      <Modal visible={badgesOpen} transparent animationType="fade" onRequestClose={() => setBadgesOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.card, styles.feedbackCard]}>
+            <ScrollView contentContainerStyle={styles.feedbackModalBody}>
+              <Text style={styles.cardTitle}>Badges</Text>
+              <View style={styles.badgeCopyRow}>
+                <ArenaCoin size={18} />
+                <Text style={[styles.copy, styles.badgeCopyText]}>
+                  {CURRENCY_NAME} ({CURRENCY_CODE}) is awarded when a badge is earned. New players start at 0{" "}
+                  {CURRENCY_CODE}.
+                </Text>
+              </View>
+              {(wallet?.badges ?? []).map((badge: WalletBadge) => (
+                <View key={badge.id} style={styles.feedbackItem}>
+                  <View style={styles.badgeCopyRow}>
+                    <Text style={styles.feedbackItemMeta}>
+                      {badge.name} · {badge.earned ? "Earned" : "Locked"} · +{badge.reward_ac}
+                    </Text>
+                    <ArenaCoin size={16} />
+                    <Text style={styles.feedbackItemMeta}>{CURRENCY_CODE}</Text>
+                  </View>
+                  <Text style={styles.copy}>{badge.description}</Text>
+                </View>
+              ))}
+              <Pressable style={styles.secondaryButton} onPress={() => setBadgesOpen(false)}>
+                <Text style={styles.secondaryLabel}>Close</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.card, styles.feedbackCard]}>
@@ -840,6 +1013,45 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#1b120c" },
   arenaScreen: { backgroundColor: "#2a160c" },
   arenaFill: { flex: 1, overflow: "hidden" },
+  currencyDock: {
+    position: "absolute",
+    top: 12,
+    right: 16,
+    zIndex: 30,
+    alignItems: "flex-end",
+    gap: 6,
+    maxWidth: 220,
+  },
+  currencyChip: {
+    backgroundColor: "rgba(27, 18, 12, 0.9)",
+    borderColor: "#f0c36a",
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  badgeNoticeDock: {
+    position: "absolute",
+    top: 56,
+    left: 16,
+    right: 16,
+    zIndex: 30,
+    alignItems: "center",
+  },
+  badgeNoticeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(27, 18, 12, 0.88)",
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  badgeNotice: {
+    color: "#f6efe6",
+  },
+  badgeCopyRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  badgeCopyText: { flex: 1 },
   arenaScroll: { backgroundColor: "transparent" },
   shell: { padding: 20, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
   topbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" },
@@ -851,6 +1063,21 @@ const styles = StyleSheet.create({
   arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
   arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center", zIndex: 2 },
   arena: { alignItems: "center", gap: 12, width: "100%", flex: 1 },
+  arenaTitleRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  arenaBadgesButton: {
+    backgroundColor: "#3a2418",
+    borderColor: "#f0c36a",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
   arenaTitle: {
     color: "#ffd7a1",
     fontSize: 48,
