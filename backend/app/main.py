@@ -2,10 +2,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.auth import router as auth_router
+from app.auth import user_from_authorization
 from app.db import get_connection, init_db
 from app.schemas import LeaderboardEntry, ScoreCreate, ScoreOut, StatsOut
 from tools import feedback_router
@@ -43,10 +45,11 @@ app.add_middleware(
         "http://10.0.2.2:8000",
     ],
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 app.include_router(feedback_router)
+app.include_router(auth_router)
 
 
 def _client_key(request: Request) -> str:
@@ -84,21 +87,32 @@ def health() -> dict[str, str]:
 
 
 @app.post("/api/scores", response_model=ScoreOut, status_code=201)
-def create_score(payload: ScoreCreate, request: Request) -> ScoreOut:
+def create_score(
+    payload: ScoreCreate,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> ScoreOut:
     _enforce_rate_limit(request)
+    user = user_from_authorization(authorization)
+    player_name = payload.player_name
+    user_id = None
+    if user is not None:
+        user_id = int(user["id"])
+        player_name = str(user["display_name"])
     with get_connection() as connection:
         row = connection.execute(
             f"""
-            INSERT INTO scores (player_name, score, platform, shots_made, shots_taken)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO scores (player_name, score, platform, shots_made, shots_taken, user_id)
+            VALUES (%s, %s, %s, %s, %s, %s)
             RETURNING id, player_name, score, platform, shots_made, shots_taken, {CREATED_AT} AS created_at
             """,
             (
-                payload.player_name,
+                player_name,
                 payload.score,
                 payload.platform,
                 payload.shots_made,
                 payload.shots_taken,
+                user_id,
             ),
         ).fetchone()
         connection.commit()

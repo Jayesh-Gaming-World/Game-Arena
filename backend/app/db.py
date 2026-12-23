@@ -23,6 +23,37 @@ def init_db() -> None:
             with get_connection() as connection:
                 connection.execute(
                     """
+                    CREATE TABLE IF NOT EXISTS users (
+                        id SERIAL PRIMARY KEY,
+                        display_name TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_identities (
+                        id SERIAL PRIMARY KEY,
+                        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                        provider TEXT NOT NULL,
+                        provider_user_id TEXT NOT NULL,
+                        UNIQUE (provider, provider_user_id)
+                    )
+                    """
+                )
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS sessions (
+                        token_hash TEXT PRIMARY KEY,
+                        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                        provider TEXT NOT NULL,
+                        expires_at TIMESTAMPTZ NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+                connection.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS scores (
                         id SERIAL PRIMARY KEY,
                         player_name TEXT NOT NULL,
@@ -35,7 +66,13 @@ def init_db() -> None:
                     """
                 )
                 connection.execute(
+                    "ALTER TABLE scores ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users (id)"
+                )
+                connection.execute(
                     "CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC, created_at ASC)"
+                )
+                connection.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_scores_user ON scores (user_id, created_at DESC)"
                 )
                 connection.execute(
                     """

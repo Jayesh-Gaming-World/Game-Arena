@@ -1,0 +1,334 @@
+import hashlib
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal
+
+import httpx
+import jwt
+from fastapi import APIRouter, Header, HTTPException
+from jwt import PyJWKClient
+from pydantic import BaseModel, Field
+
+from app.db import get_connection
+from app.schemas import clean_player_name
+
+Provider = Literal["google", "facebook", "apple"]
+SESSION_DAYS = 30
+APPLE_JWKS = PyJWKClient("https://appleid.apple.com/auth/keys")
+
+router = APIRouter()
+
+
+class ProviderConfig(BaseModel):
+    enabled: bool
+    client_id: str = ""
+
+
+class AuthProviders(BaseModel):
+    google: ProviderConfig
+    facebook: ProviderConfig
+    apple: ProviderConfig
+
+
+class LoginRequest(BaseModel):
+    provider: Provider
+    id_token: str | None = None
+    access_token: str | None = None
+
+
+class PlayerProfile(BaseModel):
+    display_name: str
+    provider: Provider
+    games_played: int
+    best_score: int
+    average_score: float
+
+
+class LoginResponse(BaseModel):
+    token: str
+    player: PlayerProfile
+
+
+class NameUpdate(BaseModel):
+    display_name: str = Field(min_length=1, max_length=24)
+
+
+def _env(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
+def google_client_id() -> str:
+    return _env("GOOGLE_CLIENT_ID")
+
+
+def facebook_app_id() -> str:
+    return _env("FACEBOOK_APP_ID")
+
+
+def facebook_app_secret() -> str:
+    return _env("FACEBOOK_APP_SECRET")
+
+
+def apple_client_id() -> str:
+    return _env("APPLE_CLIENT_ID")
+
+
+def provider_config() -> AuthProviders:
+    google_id = google_client_id()
+    facebook_id = facebook_app_id()
+    apple_id = apple_client_id()
+    return AuthProviders(
+        google=ProviderConfig(enabled=bool(google_id), client_id=google_id),
+        facebook=ProviderConfig(
+            enabled=bool(facebook_id and facebook_app_secret()),
+            client_id=facebook_id,
+        ),
+        apple=ProviderConfig(enabled=bool(apple_id), client_id=apple_id),
+    )
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _safe_display_name(value: str | None) -> str:
+    cleaned = "".join(char for char in (value or "") if char.isalnum() or char in " _-")
+    cleaned = " ".join(cleaned.split())[:24]
+    return cleaned or "Player"
+
+
+def verify_google(id_token: str) -> dict[str, str]:
+    client_id = google_client_id()
+    if not client_id:
+        raise HTTPException(status_code=503, detail="Google sign-in is not set up yet.")
+    try:
+        response = httpx.get(
+            "https://oauth2.googleapis.com/tokeninfo",
+            params={"id_token": id_token},
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise HTTPException(status_code=401, detail="Google sign-in could not be verified.") from error
+    if payload.get("aud") != client_id or not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Google sign-in could not be verified.")
+    return {
+        "provider_user_id": str(payload["sub"]),
+        "display_name": _safe_display_name(str(payload.get("name") or payload.get("given_name") or "")),
+    }
+
+
+def verify_facebook(access_token: str) -> dict[str, str]:
+    app_id = facebook_app_id()
+    secret = facebook_app_secret()
+    if not app_id or not secret:
+        raise HTTPException(status_code=503, detail="Facebook sign-in is not set up yet.")
+    try:
+        debug = httpx.get(
+            "https://graph.facebook.com/debug_token",
+            params={"input_token": access_token, "access_token": f"{app_id}|{secret}"},
+            timeout=10,
+        )
+        debug.raise_for_status()
+        debug_data = debug.json().get("data") or {}
+        profile = httpx.get(
+            "https://graph.facebook.com/me",
+            params={"fields": "id,name", "access_token": access_token},
+            timeout=10,
+        )
+        profile.raise_for_status()
+        payload = profile.json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise HTTPException(status_code=401, detail="Facebook sign-in could not be verified.") from error
+    if not debug_data.get("is_valid") or str(debug_data.get("app_id")) != app_id or not payload.get("id"):
+        raise HTTPException(status_code=401, detail="Facebook sign-in could not be verified.")
+    return {
+        "provider_user_id": str(payload["id"]),
+        "display_name": _safe_display_name(str(payload.get("name") or "")),
+    }
+
+
+def verify_apple(id_token: str) -> dict[str, str]:
+    client_id = apple_client_id()
+    if not client_id:
+        raise HTTPException(status_code=503, detail="Apple sign-in is not set up yet.")
+    try:
+        signing_key = APPLE_JWKS.get_signing_key_from_jwt(id_token)
+        payload = jwt.decode(
+            id_token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=client_id,
+            issuer="https://appleid.apple.com",
+        )
+    except jwt.PyJWTError as error:
+        raise HTTPException(status_code=401, detail="Apple sign-in could not be verified.") from error
+    if not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Apple sign-in could not be verified.")
+    return {
+        "provider_user_id": str(payload["sub"]),
+        "display_name": _safe_display_name(str(payload.get("email") or "").split("@")[0]),
+    }
+
+
+def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerProfile:
+    user = connection.execute(
+        "SELECT display_name FROM users WHERE id = %s",
+        (user_id,),
+    ).fetchone()
+    stats = connection.execute(
+        """
+        SELECT
+            COUNT(*) AS games_played,
+            COALESCE(MAX(score), 0) AS best_score,
+            COALESCE(AVG(score), 0) AS average_score
+        FROM scores
+        WHERE user_id = %s
+        """,
+        (user_id,),
+    ).fetchone()
+    return PlayerProfile(
+        display_name=user["display_name"],
+        provider=provider,  # type: ignore[arg-type]
+        games_played=int(stats["games_played"]),
+        best_score=int(stats["best_score"]),
+        average_score=round(float(stats["average_score"]), 1),
+    )
+
+
+def user_from_authorization(authorization: str | None) -> dict[str, Any] | None:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    if not token:
+        return None
+    with get_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT users.id, users.display_name, sessions.provider
+            FROM sessions
+            JOIN users ON users.id = sessions.user_id
+            WHERE sessions.token_hash = %s
+              AND sessions.expires_at > NOW()
+            """,
+            (_hash_token(token),),
+        ).fetchone()
+    return row
+
+
+def require_user(authorization: str | None) -> dict[str, Any]:
+    user = user_from_authorization(authorization)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to restore your games.")
+    return user
+
+
+def _upsert_identity(provider: Provider, identity: dict[str, str]) -> tuple[int, str]:
+    with get_connection() as connection:
+        existing = connection.execute(
+            """
+            SELECT users.id, users.display_name
+            FROM user_identities
+            JOIN users ON users.id = user_identities.user_id
+            WHERE user_identities.provider = %s
+              AND user_identities.provider_user_id = %s
+            """,
+            (provider, identity["provider_user_id"]),
+        ).fetchone()
+        if existing:
+            return int(existing["id"]), str(existing["display_name"])
+        created = connection.execute(
+            """
+            INSERT INTO users (display_name)
+            VALUES (%s)
+            RETURNING id, display_name
+            """,
+            (identity["display_name"],),
+        ).fetchone()
+        connection.execute(
+            """
+            INSERT INTO user_identities (user_id, provider, provider_user_id)
+            VALUES (%s, %s, %s)
+            """,
+            (created["id"], provider, identity["provider_user_id"]),
+        )
+        connection.commit()
+        return int(created["id"]), str(created["display_name"])
+
+
+def _create_session(user_id: int, provider: Provider) -> str:
+    token = secrets.token_urlsafe(32)
+    expires = datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)
+    with get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO sessions (token_hash, user_id, provider, expires_at)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (_hash_token(token), user_id, provider, expires),
+        )
+        connection.commit()
+    return token
+
+
+@router.get("/api/auth/providers", response_model=AuthProviders)
+def auth_providers() -> AuthProviders:
+    return provider_config()
+
+
+@router.post("/api/auth/login", response_model=LoginResponse)
+def login(payload: LoginRequest) -> LoginResponse:
+    if payload.provider == "google":
+        if not payload.id_token:
+            raise HTTPException(status_code=422, detail="Google sign-in needs an ID token.")
+        identity = verify_google(payload.id_token)
+    elif payload.provider == "facebook":
+        if not payload.access_token:
+            raise HTTPException(status_code=422, detail="Facebook sign-in needs an access token.")
+        identity = verify_facebook(payload.access_token)
+    else:
+        if not payload.id_token:
+            raise HTTPException(status_code=422, detail="Apple sign-in needs an ID token.")
+        identity = verify_apple(payload.id_token)
+
+    user_id, _display_name = _upsert_identity(payload.provider, identity)
+    token = _create_session(user_id, payload.provider)
+    with get_connection() as connection:
+        profile = _profile_for_user(connection, user_id, payload.provider)
+    return LoginResponse(token=token, player=profile)
+
+
+@router.get("/api/me", response_model=PlayerProfile)
+def me(authorization: str | None = Header(default=None)) -> PlayerProfile:
+    user = require_user(authorization)
+    with get_connection() as connection:
+        return _profile_for_user(connection, int(user["id"]), str(user["provider"]))
+
+
+@router.post("/api/me/name", response_model=PlayerProfile)
+def update_name(payload: NameUpdate, authorization: str | None = Header(default=None)) -> PlayerProfile:
+    user = require_user(authorization)
+    try:
+        display_name = clean_player_name(payload.display_name)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE users SET display_name = %s WHERE id = %s",
+            (display_name, user["id"]),
+        )
+        connection.commit()
+        return _profile_for_user(connection, int(user["id"]), str(user["provider"]))
+
+
+@router.post("/api/auth/logout")
+def logout(authorization: str | None = Header(default=None)) -> dict[str, str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        if token:
+            with get_connection() as connection:
+                connection.execute("DELETE FROM sessions WHERE token_hash = %s", (_hash_token(token),))
+                connection.commit()
+    return {"status": "signed_out"}

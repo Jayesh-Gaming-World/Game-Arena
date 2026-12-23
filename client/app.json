@@ -2,6 +2,7 @@
   "expo": {
     "name": "Mini-Basketball",
     "slug": "mini-basketball",
+    "scheme": "minibasketball",
     "version": "2.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -33,7 +34,9 @@
       "bundler": "metro"
     },
     "plugins": [
-      "expo-asset"
+      "expo-asset",
+      "expo-web-browser",
+      "expo-secure-store"
     ]
   }
 }

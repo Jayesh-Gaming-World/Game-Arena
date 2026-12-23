@@ -6,6 +6,16 @@ from pydantic import BaseModel, Field, field_validator
 Platform = Literal["web", "android", "ios"]
 
 
+def clean_player_name(value: str) -> str:
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise ValueError("player_name is required")
+    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")
+    if any(char not in allowed for char in cleaned):
+        raise ValueError("player_name may only contain letters, numbers, spaces, _ and -")
+    return cleaned
+
+
 class ScoreCreate(BaseModel):
     player_name: str = Field(min_length=1, max_length=24)
     score: int = Field(ge=0, le=300)
@@ -16,13 +26,7 @@ class ScoreCreate(BaseModel):
     @field_validator("player_name")
     @classmethod
     def clean_name(cls, value: str) -> str:
-        cleaned = " ".join(value.split())
-        if not cleaned:
-            raise ValueError("player_name is required")
-        allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")
-        if any(char not in allowed for char in cleaned):
-            raise ValueError("player_name may only contain letters, numbers, spaces, _ and -")
-        return cleaned
+        return clean_player_name(value)
 
     @field_validator("shots_taken")
     @classmethod

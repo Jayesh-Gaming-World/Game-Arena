@@ -14,8 +14,10 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
 - On the web, Space also locks power and then accuracy.
 - Each shot draws its arc, then shows MAKE or MISS.
+- When the app launches and you are not signed in, a login popup offers Google, Facebook, Apple, or Continue as guest.
+- A signed-in visit restores the saved name and score history. Guest play still works without an account.
 - The home screen shows Mini-Basketball, with Play, Leaderboard, and Feedback. Leaderboard and Feedback work before a name is entered.
-- The first Play asks for a name, then starts the game. Later visits greet the saved name, and Play starts the game. Change name stays on the home screen.
+- The first guest Play asks for a name, then starts the game. Later guest visits greet the saved name, and Play starts the game. Change name stays on the home screen.
 - A session will not start without a name.
 - A session is 10 free throws. Score is the number of makes.
 - The leaderboard shows scores from the FastAPI API.
@@ -29,7 +31,18 @@ export DATABASE_URL=postgres://mini:mini@127.0.0.1:5432/minibasketball
 npm start
 ```
 
-The API and web game are then at [http://127.0.0.1:8000](http://127.0.0.1:8000). Scores, leaderboard data, score-submission limits, and feedback are stored in Postgres through `DATABASE_URL`.
+The API and web game are then at [http://127.0.0.1:8000](http://127.0.0.1:8000). Scores, leaderboard data, score-submission limits, feedback, and signed-in player accounts are stored in Postgres through `DATABASE_URL`.
+
+Google, Facebook, and Apple sign-in need these environment variables on the API:
+
+| Variable | Purpose |
+| --- | --- |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID |
+| `FACEBOOK_APP_ID` | Facebook app ID |
+| `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
+| `APPLE_CLIENT_ID` | Apple Services ID |
+
+If a provider is not configured, its button stays on the login popup and reports that sign-in is not set up yet. Guest play does not need these values.
 
 ## Docker
 
@@ -46,6 +59,11 @@ That starts Postgres and the FastAPI backend with the Expo web game on [http://1
 | `GET` | `/api/leaderboard?limit=10` | Top scores |
 | `GET` | `/api/stats` | Sessions played, best score, average |
 | `GET` | `/api/scores/{id}` | One saved score |
+| `GET` | `/api/auth/providers` | Which Google, Facebook, and Apple logins are configured |
+| `POST` | `/api/auth/login` | Sign in and restore a returning player |
+| `GET` | `/api/me` | Signed-in name, best score, and games played |
+| `POST` | `/api/me/name` | Change the signed-in display name |
+| `POST` | `/api/auth/logout` | End the current session |
 
 ```json
 {
