@@ -31,6 +31,8 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
+type Screen = "home" | "name" | "game" | "leaderboard";
+
 export default function App() {
   const practiceRef = useRef(createPractice());
   const meterInputRef = useRef<MeterInput>({
@@ -48,7 +50,10 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [boardError, setBoardError] = useState(false);
   const [boardLoading, setBoardLoading] = useState(true);
-  const [menuOpen, setMenuOpen] = useState(true);
+  const [screen, setScreen] = useState<Screen>("home");
+  const [prefsReady, setPrefsReady] = useState(false);
+  const [savedName, setSavedName] = useState("");
+  const [changingName, setChangingName] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
   const [finalScore, setFinalScore] = useState("0 of 10 free throws");
   const [submitStatus, setSubmitStatus] = useState("");
@@ -63,10 +68,12 @@ export default function App() {
     void loadPreferences().then((saved) => {
       if (saved.name) {
         setName(saved.name);
+        setSavedName(saved.name);
       }
       if (saved.apiBase !== null) {
         setApiBase(saved.apiBase);
       }
+      setPrefsReady(true);
     });
   }, []);
 
@@ -124,7 +131,7 @@ export default function App() {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (feedbackOpen || menuOpen || resultOpen || typingTarget(event.target)) {
+      if (feedbackOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (setMeterKey(event.code, true)) {
@@ -162,7 +169,7 @@ export default function App() {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, menuOpen, resultOpen]);
+  }, [feedbackOpen, screen, resultOpen]);
 
   function enteredUsername(): string {
     return name.trim().slice(0, 24);
@@ -225,23 +232,57 @@ export default function App() {
     }
   }
 
-  function beginPractice() {
-    const savedName = enteredUsername();
-    const problem = usernameProblem(savedName);
+  function rememberName(value: string) {
+    setName(value);
+    setSavedName(value);
+    setNameError("");
+    void savePreferences(value, apiBase.trim());
+  }
+
+  function beginPractice(playerName = enteredUsername()) {
+    const problem = usernameProblem(playerName);
     if (problem) {
       setNameError(problem);
-      setMenuOpen(true);
+      setChangingName(false);
+      setScreen("name");
       setResultOpen(false);
       return;
     }
-    setName(savedName);
-    setNameError("");
-    void savePreferences(savedName, apiBase.trim());
+    rememberName(playerName);
     submittedRef.current = false;
     startPractice(practiceRef.current);
-    setMenuOpen(false);
+    setScreen("game");
     setResultOpen(false);
     setSubmitStatus("");
+  }
+
+  function openPlay() {
+    if (!prefsReady) {
+      return;
+    }
+    if (savedName) {
+      beginPractice(savedName);
+      return;
+    }
+    setChangingName(false);
+    setNameError("");
+    setScreen("name");
+  }
+
+  function submitName() {
+    const nextName = enteredUsername();
+    const problem = usernameProblem(nextName);
+    if (problem) {
+      setNameError(problem);
+      return;
+    }
+    if (changingName) {
+      rememberName(nextName);
+      setChangingName(false);
+      setScreen("home");
+      return;
+    }
+    beginPractice(nextName);
   }
 
   async function sendFeedback() {
@@ -268,33 +309,53 @@ export default function App() {
     <View style={styles.screen}>
       <StatusBar style="light" />
       <ScrollView contentContainerStyle={styles.shell}>
-        <View style={styles.topbar}>
-          <View>
+        {screen === "home" ? (
+          <View style={styles.home}>
             <Text style={styles.eyebrow}>FREE-THROW PRACTICE</Text>
-            <Text style={styles.title}>Mini-Basketball</Text>
-          </View>
-          <View style={styles.topActions}>
+            <Text style={styles.homeTitle}>Mini-Basketball</Text>
+            {savedName ? <Text style={styles.greeting}>Welcome back, {savedName}</Text> : null}
             <Text style={styles.status}>{apiStatus}</Text>
-            <Pressable style={styles.secondaryButton} onPress={() => setFeedbackOpen(true)}>
-              <Text style={styles.secondaryLabel}>Feedback</Text>
-            </Pressable>
+            <View style={styles.homeActions}>
+              <Pressable style={styles.primaryButton} onPress={openPlay}>
+                <Text style={styles.primaryLabel}>Play</Text>
+              </Pressable>
+              <Pressable
+                style={styles.secondaryButton}
+                onPress={() => {
+                  setScreen("leaderboard");
+                  void refreshLeaderboard();
+                }}
+              >
+                <Text style={styles.secondaryLabel}>Leaderboard</Text>
+              </Pressable>
+              <Pressable style={styles.secondaryButton} onPress={() => setFeedbackOpen(true)}>
+                <Text style={styles.secondaryLabel}>Feedback</Text>
+              </Pressable>
+            </View>
+            {savedName ? (
+              <Pressable
+                onPress={() => {
+                  setChangingName(true);
+                  setName(savedName);
+                  setNameError("");
+                  setScreen("name");
+                }}
+              >
+                <Text style={styles.link}>Change name</Text>
+              </Pressable>
+            ) : null}
           </View>
-        </View>
+        ) : null}
 
-        {menuOpen ? null : <Court practice={practice} />}
-
-        {menuOpen ? (
+        {screen === "name" ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Free-throw line</Text>
+            <Text style={styles.cardTitle}>{changingName ? "Change name" : "Enter your name"}</Text>
             <Text style={styles.copy}>
-              Stand at the free-throw line in the 3D court. Left and right aim the shot. The power
-              meter moves on its own. Press Shoot when it is in the green, and that lock stops it.
-              Then time the accuracy needle and press Shoot again. The ball launches only after
-              that second lock. After each shot, the hoop moves to a new spot in the lane, so the
-              next shot needs a new aim. A make needs aim on the hoop, power, and timing. Each shot
-              shows its arc, then MAKE or MISS.
+              {changingName
+                ? "This name is saved for later visits and for the leaderboard."
+                : "Type a name, then the game starts."}
             </Text>
-            <Text style={styles.label}>Username</Text>
+            <Text style={styles.label}>Name</Text>
             <TextInput
               value={name}
               onChangeText={(value) => {
@@ -304,7 +365,7 @@ export default function App() {
                 }
               }}
               maxLength={24}
-              placeholder="Enter a username"
+              placeholder="Enter a name"
               placeholderTextColor="#8d7564"
               autoCapitalize="none"
               style={styles.input}
@@ -319,51 +380,81 @@ export default function App() {
               placeholderTextColor="#8d7564"
               style={styles.input}
             />
-            <Pressable style={styles.primaryButton} onPress={beginPractice}>
-              <Text style={styles.primaryLabel}>Start 10 free throws</Text>
+            <Pressable style={styles.primaryButton} onPress={submitName}>
+              <Text style={styles.primaryLabel}>{changingName ? "Save name" : "Start game"}</Text>
+            </Pressable>
+            <Pressable
+              style={styles.secondaryButton}
+              onPress={() => {
+                setChangingName(false);
+                setNameError("");
+                setScreen("home");
+              }}
+            >
+              <Text style={styles.secondaryLabel}>Back</Text>
             </Pressable>
           </View>
         ) : null}
 
-        {menuOpen ? null : (
-          <Text style={styles.status}>Playing as {enteredUsername()}</Text>
-        )}
+        {screen === "game" ? (
+          <>
+            <View style={styles.topbar}>
+              <View>
+                <Text style={styles.eyebrow}>FREE-THROW PRACTICE</Text>
+                <Text style={styles.title}>Mini-Basketball</Text>
+              </View>
+              <Pressable
+                style={styles.secondaryButton}
+                onPress={() => {
+                  setResultOpen(false);
+                  setScreen("home");
+                }}
+              >
+                <Text style={styles.secondaryLabel}>Home</Text>
+              </Pressable>
+            </View>
+            <Court practice={practice} />
+            <Text style={styles.status}>Playing as {enteredUsername()}</Text>
+            {resultOpen ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Practice over</Text>
+                <Text style={styles.copy}>{finalScore}</Text>
+                <Text style={styles.status}>{submitStatus}</Text>
+                <Pressable style={styles.primaryButton} onPress={() => beginPractice()}>
+                  <Text style={styles.primaryLabel}>Practice again</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
+                <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
+              </Pressable>
+            )}
+          </>
+        ) : null}
 
-        {resultOpen ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Practice over</Text>
-            <Text style={styles.copy}>{finalScore}</Text>
-            <Text style={styles.status}>{submitStatus}</Text>
-            <Pressable style={styles.primaryButton} onPress={beginPractice}>
-              <Text style={styles.primaryLabel}>Practice again</Text>
+        {screen === "leaderboard" ? (
+          <View style={styles.board}>
+            <Text style={styles.cardTitle}>Leaderboard</Text>
+            {boardLoading ? <Text style={styles.copy}>Loading leaderboard…</Text> : null}
+            {!boardLoading && boardError ? (
+              <Text style={styles.copy}>Leaderboard unavailable.</Text>
+            ) : null}
+            {!boardLoading && !boardError && leaderboard.length === 0 ? (
+              <Text style={styles.copy}>No scores yet. Be the first.</Text>
+            ) : null}
+            {!boardLoading && !boardError
+              ? leaderboard.map((entry) => (
+                  <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} style={styles.boardRow}>
+                    {entry.rank}. {entry.player_name} — {entry.score} ({entry.platform})
+                  </Text>
+                ))
+              : null}
+            <Text style={styles.hint}>Scores come from the FastAPI leaderboard. A session is 10 free throws.</Text>
+            <Pressable style={styles.secondaryButton} onPress={() => setScreen("home")}>
+              <Text style={styles.secondaryLabel}>Back</Text>
             </Pressable>
           </View>
         ) : null}
-
-        <View style={styles.board}>
-          <Text style={styles.cardTitle}>Leaderboard</Text>
-          {boardLoading ? <Text style={styles.copy}>Loading leaderboard…</Text> : null}
-          {!boardLoading && boardError ? (
-            <Text style={styles.copy}>Leaderboard unavailable.</Text>
-          ) : null}
-          {!boardLoading && !boardError && leaderboard.length === 0 ? (
-            <Text style={styles.copy}>No scores yet. Be the first.</Text>
-          ) : null}
-          {!boardLoading && !boardError
-            ? leaderboard.map((entry) => (
-                <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} style={styles.boardRow}>
-                  {entry.rank}. {entry.player_name} — {entry.score} ({entry.platform})
-                </Text>
-              ))
-            : null}
-          <Text style={styles.hint}>Scores come from the FastAPI leaderboard. A session is 10 free throws.</Text>
-        </View>
-
-        {menuOpen ? <Court practice={practice} /> : null}
-
-        <Pressable style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
-          <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
-        </Pressable>
       </ScrollView>
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
@@ -418,6 +509,11 @@ const styles = StyleSheet.create({
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
   eyebrow: { color: "#e8772e", letterSpacing: 1.6, fontSize: 12, fontWeight: "700" },
   title: { color: "#f6efe6", fontSize: 36, fontWeight: "700" },
+  home: { alignItems: "center", gap: 14, paddingVertical: 48 },
+  homeTitle: { color: "#f6efe6", fontSize: 48, fontWeight: "700", textAlign: "center" },
+  greeting: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
+  homeActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 },
+  link: { color: "#e8772e", fontWeight: "700", textDecorationLine: "underline" },
   status: { color: "#cbb8a4" },
   copy: { color: "#cbb8a4", lineHeight: 20 },
   hint: { color: "#cbb8a4", marginTop: 8 },
