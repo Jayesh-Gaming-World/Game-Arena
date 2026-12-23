@@ -1,0 +1,24 @@
+// Maven Central sometimes answers 429. Prefer the Google mirror, then the usual repositories.
+def addMirror = { repos ->
+  repos.maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
+  repos.google()
+  repos.mavenCentral()
+  repos.gradlePluginPortal()
+}
+
+settingsEvaluated { settings ->
+  settings.pluginManagement.repositories {
+    addMirror(delegate)
+  }
+}
+
+allprojects {
+  buildscript {
+    repositories {
+      addMirror(delegate)
+    }
+  }
+  repositories {
+    addMirror(delegate)
+  }
+}

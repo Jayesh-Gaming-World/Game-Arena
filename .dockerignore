@@ -1,0 +1,17 @@
+.git
+.gitignore
+node_modules
+client/node_modules
+client/android
+client/ios
+client/.expo
+client/dist
+backend/data
+backend/.pytest_cache
+web
+*.db
+*.apk
+*.aab
+.DS_Store
+.idea
+.vscode

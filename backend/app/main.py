@@ -1,8 +1,6 @@
-from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from time import time
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,10 +8,13 @@ from fastapi.staticfiles import StaticFiles
 
 from app.db import get_connection, init_db
 from app.schemas import LeaderboardEntry, ScoreCreate, ScoreOut, StatsOut
+from tools import feedback_router
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 RATE_LIMIT = 20
 RATE_WINDOW_SECONDS = 60
+CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -23,8 +24,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Mini-Basketball API",
-    description="Scores and leaderboard for the Mini-Basketball web and Android games.",
-    version="1.0.0",
+    description="Scores, leaderboard, and feedback for the Mini-Basketball web, Android, and iOS games.",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -35,13 +36,17 @@ app.add_middleware(
         "http://localhost:8000",
         "http://127.0.0.1:5173",
         "http://localhost:5173",
+        "http://127.0.0.1:8081",
+        "http://localhost:8081",
+        "http://127.0.0.1:19006",
+        "http://localhost:19006",
         "http://10.0.2.2:8000",
     ],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
 
-_score_posts: dict[str, deque[float]] = defaultdict(deque)
+app.include_router(feedback_router)
 
 
 def _client_key(request: Request) -> str:
@@ -52,13 +57,25 @@ def _client_key(request: Request) -> str:
 
 def _enforce_rate_limit(request: Request) -> None:
     key = _client_key(request)
-    now = time()
-    window = _score_posts[key]
-    while window and now - window[0] > RATE_WINDOW_SECONDS:
-        window.popleft()
-    if len(window) >= RATE_LIMIT:
-        raise HTTPException(status_code=429, detail="Too many score submissions. Try again shortly.")
-    window.append(now)
+    with get_connection() as connection:
+        connection.execute(
+            "DELETE FROM score_posts WHERE posted_at < NOW() - (%s * INTERVAL '1 second')",
+            (RATE_WINDOW_SECONDS,),
+        )
+        recent = connection.execute(
+            """
+            SELECT COUNT(*) AS count
+            FROM score_posts
+            WHERE client_key = %s
+              AND posted_at >= NOW() - (%s * INTERVAL '1 second')
+            """,
+            (key, RATE_WINDOW_SECONDS),
+        ).fetchone()
+        if int(recent["count"]) >= RATE_LIMIT:
+            connection.commit()
+            raise HTTPException(status_code=429, detail="Too many score submissions. Try again shortly.")
+        connection.execute("INSERT INTO score_posts (client_key) VALUES (%s)", (key,))
+        connection.commit()
 
 
 @app.get("/health")
@@ -70,10 +87,11 @@ def health() -> dict[str, str]:
 def create_score(payload: ScoreCreate, request: Request) -> ScoreOut:
     _enforce_rate_limit(request)
     with get_connection() as connection:
-        cursor = connection.execute(
-            """
+        row = connection.execute(
+            f"""
             INSERT INTO scores (player_name, score, platform, shots_made, shots_taken)
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING id, player_name, score, platform, shots_made, shots_taken, {CREATED_AT} AS created_at
             """,
             (
                 payload.player_name,
@@ -82,31 +100,24 @@ def create_score(payload: ScoreCreate, request: Request) -> ScoreOut:
                 payload.shots_made,
                 payload.shots_taken,
             ),
-        )
-        connection.commit()
-        row = connection.execute(
-            "SELECT id, player_name, score, platform, shots_made, shots_taken, created_at FROM scores WHERE id = ?",
-            (cursor.lastrowid,),
         ).fetchone()
-    return ScoreOut(**dict(row))
+        connection.commit()
+    return ScoreOut(**row)
 
 
 @app.get("/api/leaderboard", response_model=list[LeaderboardEntry])
 def leaderboard(limit: int = Query(default=10, ge=1, le=50)) -> list[LeaderboardEntry]:
     with get_connection() as connection:
         rows = connection.execute(
-            """
-            SELECT player_name, score, platform, created_at
+            f"""
+            SELECT player_name, score, platform, {CREATED_AT} AS created_at
             FROM scores
             ORDER BY score DESC, created_at ASC
-            LIMIT ?
+            LIMIT %s
             """,
             (limit,),
         ).fetchall()
-    return [
-        LeaderboardEntry(rank=index, **dict(row))
-        for index, row in enumerate(rows, start=1)
-    ]
+    return [LeaderboardEntry(rank=index, **row) for index, row in enumerate(rows, start=1)]
 
 
 @app.get("/api/stats", response_model=StatsOut)
@@ -132,16 +143,16 @@ def stats() -> StatsOut:
 def get_score(score_id: int) -> ScoreOut:
     with get_connection() as connection:
         row = connection.execute(
-            """
-            SELECT id, player_name, score, platform, shots_made, shots_taken, created_at
+            f"""
+            SELECT id, player_name, score, platform, shots_made, shots_taken, {CREATED_AT} AS created_at
             FROM scores
-            WHERE id = ?
+            WHERE id = %s
             """,
             (score_id,),
         ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Score not found")
-    return ScoreOut(**dict(row))
+    return ScoreOut(**row)
 
 
 if WEB_DIR.exists():
