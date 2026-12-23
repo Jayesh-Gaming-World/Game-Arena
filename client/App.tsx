@@ -661,17 +661,6 @@ export default function App() {
           >
             <View style={styles.arenaTitleRow}>
               <Text style={[styles.arenaTitle, { fontSize: arenaLayout.titleSize }]}>Game Arena</Text>
-              <Pressable
-                style={styles.arenaBadgesButton}
-                onPress={() => {
-                  setBadgesOpen(true);
-                  void refreshWallet();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Badges"
-              >
-                <Text style={styles.secondaryLabel}>Badges</Text>
-              </Pressable>
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
@@ -730,16 +719,29 @@ export default function App() {
                 {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout))}
               </View>
             </View>
-            <View
-              style={[
-                styles.arenaFeedbackBar,
-                styles.arenaFeedbackWinter,
-                { minHeight: arenaLayout.feedbackHeight },
-              ]}
-            >
-              <Text style={styles.arenaFeedbackLabel}>Feedback</Text>
-              <Pressable style={styles.arenaFeedbackButton} onPress={() => openFeedback("arena")}>
-                <Text style={styles.primaryLabel}>Send arena feedback</Text>
+            <View style={styles.arenaBottomRow}>
+              <View
+                style={[
+                  styles.arenaFeedbackBar,
+                  styles.arenaFeedbackWinter,
+                  { minHeight: arenaLayout.feedbackHeight },
+                ]}
+              >
+                <Text style={styles.arenaFeedbackLabel}>Feedback</Text>
+                <Pressable style={styles.arenaFeedbackButton} onPress={() => openFeedback("arena")}>
+                  <Text style={styles.primaryLabel}>Send arena feedback</Text>
+                </Pressable>
+              </View>
+              <Pressable
+                style={[styles.arenaBadgesButton, { minHeight: arenaLayout.feedbackHeight }]}
+                onPress={() => {
+                  setBadgesOpen(true);
+                  void refreshWallet();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Badges"
+              >
+                <Text style={styles.secondaryLabel}>Badges</Text>
               </Pressable>
             </View>
           </View>
@@ -1110,13 +1112,23 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 10,
   },
+  arenaBottomRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-start",
+    gap: 8,
+  },
   arenaBadgesButton: {
     backgroundColor: "#3a2418",
     borderColor: "#f0c36a",
     borderWidth: 1,
     borderRadius: 10,
     paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   arenaTitle: {
     color: "#ffd7a1",
@@ -1187,7 +1199,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   arenaFeedbackBar: {
-    width: "100%",
+    flexGrow: 0,
+    flexShrink: 1,
     maxWidth: 520,
     backgroundColor: "#2a1b13",
     borderColor: "#5a3a28",
