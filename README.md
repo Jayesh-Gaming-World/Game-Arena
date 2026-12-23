@@ -1,4 +1,4 @@
-# Mini-Basketball
+# Mini Basketball
 
 Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, the leaderboard, and feedback in Postgres. One Expo React Native TypeScript app is the game on all three clients.
 
@@ -14,15 +14,16 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
 - On the web, Space also locks power and then accuracy.
 - Each shot draws its arc, then shows MAKE or MISS.
-- When the app launches and you are not signed in, a login popup offers Google, Facebook, Apple, or Continue as guest.
+- When the app launches and you are not signed in, a login popup titled Sign in to Game Arena offers Google, Facebook, Apple, or Continue as guest.
 - A signed-in visit restores the saved name and score history. Guest play still works without an account.
-- The home screen is Game Arena: two rows of four cards. The first card is Mini-Basketball and opens the existing game. The other seven cards say Coming soon.
-- Mini-Basketball still has Play, Leaderboard, and Feedback. Leaderboard and Feedback work before a name is entered.
+- The home screen is Game Arena: two rows of four cards. The first card shows a court screenshot labeled Mini Basketball and opens the existing game. The other seven cards say Coming soon.
+- Game Arena has a Feedback widget. Mini Basketball still has Play, Leaderboard, and Feedback. Leaderboard and Feedback work before a name is entered.
+- Saved feedback records the screen it came from: `arena` or `game`. Older rows with no source show as `game`.
 - The first guest Play asks for a name, then starts the game. Later guest visits greet the saved name, and Play starts the game. Change name stays on the home screen.
 - A session will not start without a name.
 - A session is 10 free throws. Score is the number of makes.
 - The leaderboard shows scores from the FastAPI API.
-- Use Feedback to send a bug report or a new feature request.
+- Use Feedback to send a bug report or a new feature request. The saved list shows whether the item came from the arena or the game.
 
 ## Run
 
@@ -93,11 +94,12 @@ Server tools live in `backend/tools/`. The first tool is feedback.
   "kind": "bug",
   "message": "The shot meter froze after the third free throw.",
   "player_name": "Jayesh",
-  "platform": "web"
+  "platform": "web",
+  "source": "game"
 }
 ```
 
-`kind` is `bug` or `feature`. New feedback starts with `status` `open` and empty `pr_details` and `implementation` values. Feedback is stored in Postgres. The Expo client has a Feedback button on web, Android, and iOS.
+`kind` is `bug` or `feature`. `source` is `arena` or `game` and records which screen sent the item. If `source` is omitted, it is stored as `game`. New feedback starts with `status` `open` and empty `pr_details` and `implementation` values. Feedback is stored in Postgres. `GET /api/feedback` returns `source`. The Expo client has a Feedback widget on Game Arena and a Feedback button on Mini Basketball, on web, Android, and iOS. Both open a saved-feedback list that shows the source screen.
 
 Close payload:
 

@@ -13,8 +13,15 @@ RATE_LIMIT = 10
 RATE_WINDOW_SECONDS = 60
 FeedbackKind = Literal["bug", "feature"]
 FeedbackStatus = Literal["open", "closed"]
+FeedbackSource = Literal["arena", "game"]
 
 CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
+FEEDBACK_COLUMNS = (
+    "id, kind, message, player_name, platform, "
+    "COALESCE(NULLIF(source, ''), 'game') AS source, "
+    "status, pr_details, implementation, "
+    f"{CREATED_AT} AS created_at"
+)
 
 
 class FeedbackCreate(BaseModel):
@@ -22,6 +29,7 @@ class FeedbackCreate(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     player_name: str = Field(default="Player", max_length=24)
     platform: Platform
+    source: FeedbackSource = "game"
 
     @field_validator("message")
     @classmethod
@@ -76,6 +84,7 @@ class FeedbackOut(BaseModel):
     message: str
     player_name: str
     platform: Platform
+    source: FeedbackSource
     status: FeedbackStatus
     pr_details: str | None
     implementation: str | None
@@ -96,6 +105,7 @@ def init_feedback() -> None:
                 status TEXT NOT NULL DEFAULT 'open',
                 pr_details TEXT,
                 implementation TEXT,
+                source TEXT NOT NULL DEFAULT 'game',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
             """
@@ -105,6 +115,10 @@ def init_feedback() -> None:
         )
         connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS pr_details TEXT")
         connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS implementation TEXT")
+        connection.execute(
+            "ALTER TABLE feedback ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'game'"
+        )
+        connection.execute("UPDATE feedback SET source = 'game' WHERE source IS NULL OR source = ''")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_feedback_client ON feedback (client_key, created_at)"
         )
@@ -134,11 +148,18 @@ def create_feedback(payload: FeedbackCreate, request: Request) -> FeedbackOut:
             raise HTTPException(status_code=429, detail="Too many feedback submissions. Try again shortly.")
         row = connection.execute(
             f"""
-            INSERT INTO feedback (kind, message, player_name, platform, client_key, status, pr_details, implementation)
-            VALUES (%s, %s, %s, %s, %s, 'open', NULL, NULL)
-            RETURNING id, kind, message, player_name, platform, status, pr_details, implementation, {CREATED_AT} AS created_at
+            INSERT INTO feedback (kind, message, player_name, platform, source, client_key, status, pr_details, implementation)
+            VALUES (%s, %s, %s, %s, %s, %s, 'open', NULL, NULL)
+            RETURNING {FEEDBACK_COLUMNS}
             """,
-            (payload.kind, payload.message, payload.player_name, payload.platform, client_key),
+            (
+                payload.kind,
+                payload.message,
+                payload.player_name,
+                payload.platform,
+                payload.source,
+                client_key,
+            ),
         ).fetchone()
         connection.commit()
     return FeedbackOut(**row)
@@ -149,7 +170,7 @@ def list_feedback() -> list[FeedbackOut]:
     with get_connection() as connection:
         rows = connection.execute(
             f"""
-            SELECT id, kind, message, player_name, platform, status, pr_details, implementation, {CREATED_AT} AS created_at
+            SELECT {FEEDBACK_COLUMNS}
             FROM feedback
             ORDER BY id
             """
@@ -167,7 +188,7 @@ def close_feedback(feedback_id: int, payload: FeedbackClose) -> FeedbackOut:
             UPDATE feedback
             SET status = %s, pr_details = %s, implementation = %s
             WHERE id = %s
-            RETURNING id, kind, message, player_name, platform, status, pr_details, implementation, {CREATED_AT} AS created_at
+            RETURNING {FEEDBACK_COLUMNS}
             """,
             (payload.status, payload.pr_details, payload.implementation, feedback_id),
         ).fetchone()

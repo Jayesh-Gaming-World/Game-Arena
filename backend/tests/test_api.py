@@ -128,6 +128,7 @@ def test_feedback_is_stored_in_postgres(client: TestClient) -> None:
     assert bug.json()["kind"] == "bug"
     assert bug.json()["status"] == "open"
     assert bug.json()["pr_details"] is None
+    assert bug.json()["source"] == "game"
 
     feature = client.post(
         "/api/feedback",
@@ -168,6 +169,7 @@ def test_lists_and_closes_feedback(client: TestClient) -> None:
     assert listed.json()[0]["status"] == "open"
     assert listed.json()[0]["pr_details"] is None
     assert listed.json()[0]["implementation"] is None
+    assert listed.json()[0]["source"] == "game"
 
     closed = client.post(
         f"/api/feedback/{feedback_id}/close",
@@ -228,6 +230,55 @@ def test_existing_feedback_rows_gain_open_status(client: TestClient) -> None:
     assert row["status"] == "open"
     assert row["pr_details"] is None
     assert row["implementation"] is None
+    assert row["source"] == "game"
+
+
+def test_feedback_records_arena_and_game_sources(client: TestClient) -> None:
+    arena = client.post(
+        "/api/feedback",
+        json={
+            "kind": "bug",
+            "message": "The Game Arena cards jumped after a refresh.",
+            "player_name": "Jayesh",
+            "platform": "web",
+            "source": "arena",
+        },
+    )
+    assert arena.status_code == 201
+    assert arena.json()["source"] == "arena"
+
+    game = client.post(
+        "/api/feedback",
+        json={
+            "kind": "feature",
+            "message": "Add a shot clock to Mini-Basketball.",
+            "player_name": "Riley",
+            "platform": "web",
+            "source": "game",
+        },
+    )
+    assert game.status_code == 201
+    assert game.json()["source"] == "game"
+
+    listed = client.get("/api/feedback")
+    assert listed.status_code == 200
+    sources = {item["id"]: item["source"] for item in listed.json()}
+    assert sources[arena.json()["id"]] == "arena"
+    assert sources[game.json()["id"]] == "game"
+
+
+def test_rejects_unknown_feedback_source(client: TestClient) -> None:
+    response = client.post(
+        "/api/feedback",
+        json={
+            "kind": "bug",
+            "message": "Unknown source should be rejected.",
+            "player_name": "Jayesh",
+            "platform": "web",
+            "source": "lobby",
+        },
+    )
+    assert response.status_code == 422
 
 
 def test_close_rejects_implementation_longer_than_five_sentences(client: TestClient) -> None:

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Mini-Basketball",
+    "name": "Mini Basketball",
     "slug": "mini-basketball",
     "scheme": "minibasketball",
     "version": "2.0.0",
@@ -11,7 +11,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.minibasketball.game",
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "Mini-Basketball talks to the local scores and feedback API on your development machine.",
+        "NSLocalNetworkUsageDescription": "Mini Basketball talks to the local scores and feedback API on your development machine.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true

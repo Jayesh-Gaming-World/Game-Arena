@@ -1,6 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import {
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -34,6 +35,7 @@ import {
 } from "./src/freeThrow";
 import { clearSessionToken, loadSessionToken, saveSessionToken } from "./src/session";
 import { loadPreferences, savePreferences } from "./src/storage";
+import miniBasketballCard from "./assets/mini-basketball-card.png";
 
 type LeaderboardEntry = {
   rank: number;
@@ -44,6 +46,18 @@ type LeaderboardEntry = {
 };
 
 type Screen = "arena" | "home" | "name" | "game" | "leaderboard";
+type FeedbackSource = "arena" | "game";
+
+type FeedbackItem = {
+  id: number;
+  kind: "bug" | "feature";
+  message: string;
+  player_name: string;
+  platform: string;
+  source: FeedbackSource;
+  status: "open" | "closed";
+  implementation: string | null;
+};
 
 const COMING_SOON_CARDS = [0, 1, 2, 3, 4, 5, 6];
 
@@ -75,6 +89,9 @@ export default function App() {
   const [feedbackKind, setFeedbackKind] = useState<"bug" | "feature">("bug");
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackStatus, setFeedbackStatus] = useState("");
+  const [feedbackSource, setFeedbackSource] = useState<FeedbackSource>("game");
+  const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>([]);
+  const [feedbackListError, setFeedbackListError] = useState("");
   const [authReady, setAuthReady] = useState(false);
   const [sessionToken, setSessionToken] = useState("");
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -389,6 +406,32 @@ export default function App() {
     beginPractice(nextName);
   }
 
+  function feedbackSourceLabel(source: string | null | undefined): FeedbackSource {
+    return source === "arena" ? "arena" : "game";
+  }
+
+  async function refreshFeedback() {
+    try {
+      const items = await apiRequest<FeedbackItem[]>(apiBase, "/api/feedback");
+      setFeedbackItems(
+        items.map((item) => ({
+          ...item,
+          source: feedbackSourceLabel(item.source),
+        })),
+      );
+      setFeedbackListError("");
+    } catch {
+      setFeedbackListError("Could not load saved feedback.");
+    }
+  }
+
+  function openFeedback(source: FeedbackSource) {
+    setFeedbackSource(source);
+    setFeedbackStatus("");
+    setFeedbackOpen(true);
+    void refreshFeedback();
+  }
+
   async function sendFeedback() {
     setFeedbackStatus("Sending…");
     try {
@@ -400,10 +443,12 @@ export default function App() {
           message: feedbackMessage,
           player_name: enteredUsername() || "Player",
           platform: clientPlatform(),
+          source: feedbackSource,
         }),
       });
       setFeedbackMessage("");
-      setFeedbackStatus("Thanks. Feedback saved.");
+      setFeedbackStatus(`Thanks. Feedback saved from ${feedbackSource}.`);
+      await refreshFeedback();
     } catch {
       setFeedbackStatus("Could not send feedback. Check the API URL and try again.");
     }
@@ -419,12 +464,20 @@ export default function App() {
             <View style={styles.arenaGrid}>
               <View style={styles.arenaRow}>
                 <Pressable
-                  style={[styles.arenaCard, styles.arenaCardActive]}
+                  style={[styles.arenaCard, styles.arenaCardActive, styles.arenaCardPhoto]}
                   onPress={openMiniBasketball}
                   accessibilityRole="button"
-                  accessibilityLabel="Mini-Basketball"
+                  accessibilityLabel="Mini Basketball"
                 >
-                  <Text style={styles.arenaGameTitle}>Mini-Basketball</Text>
+                  <Image
+                    source={miniBasketballCard}
+                    style={styles.arenaCardImage}
+                    resizeMode="cover"
+                    accessibilityIgnoresInvertColors
+                  />
+                  <View style={styles.arenaCardLabelBar}>
+                    <Text style={styles.arenaGameTitle}>Mini Basketball</Text>
+                  </View>
                 </Pressable>
                 {COMING_SOON_CARDS.slice(0, 3).map((index) => (
                   <View key={index} style={styles.arenaCard} pointerEvents="none">
@@ -440,13 +493,20 @@ export default function App() {
                 ))}
               </View>
             </View>
+            <View style={styles.arenaFeedbackWidget}>
+              <Text style={styles.cardTitle}>Feedback</Text>
+              <Text style={styles.copy}>Tell us about Game Arena. Saved items show they came from the arena.</Text>
+              <Pressable style={styles.primaryButton} onPress={() => openFeedback("arena")}>
+                <Text style={styles.primaryLabel}>Send arena feedback</Text>
+              </Pressable>
+            </View>
           </View>
         ) : null}
 
         {screen === "home" ? (
           <View style={styles.home}>
             <Text style={styles.eyebrow}>FREE-THROW PRACTICE</Text>
-            <Text style={styles.homeTitle}>Mini-Basketball</Text>
+            <Text style={styles.homeTitle}>Mini Basketball</Text>
             {savedName ? <Text style={styles.greeting}>Welcome back, {savedName}</Text> : null}
             {profile ? (
               <Text style={styles.status}>
@@ -470,7 +530,7 @@ export default function App() {
               >
                 <Text style={styles.secondaryLabel}>Leaderboard</Text>
               </Pressable>
-              <Pressable style={styles.secondaryButton} onPress={() => setFeedbackOpen(true)}>
+              <Pressable style={styles.secondaryButton} onPress={() => openFeedback("game")}>
                 <Text style={styles.secondaryLabel}>Feedback</Text>
               </Pressable>
               {!profile ? (
@@ -556,7 +616,7 @@ export default function App() {
             <View style={styles.topbar}>
               <View>
                 <Text style={styles.eyebrow}>FREE-THROW PRACTICE</Text>
-                <Text style={styles.title}>Mini-Basketball</Text>
+                <Text style={styles.title}>Mini Basketball</Text>
               </View>
               <Pressable
                 style={styles.secondaryButton}
@@ -617,7 +677,7 @@ export default function App() {
       >
         <View style={styles.modalBackdrop}>
           <View style={[styles.card, styles.feedbackCard]}>
-            <Text style={styles.cardTitle}>Sign in to Mini-Basketball</Text>
+            <Text style={styles.cardTitle}>Sign in to Game Arena</Text>
             <Text style={styles.copy}>
               Sign in to restore games from a previous visit, or continue as a guest.
             </Text>
@@ -654,41 +714,58 @@ export default function App() {
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.card, styles.feedbackCard]}>
-            <Text style={styles.cardTitle}>Send feedback</Text>
-            <Text style={styles.copy}>Report a bug or ask for a new feature.</Text>
-            <View style={styles.kindRow}>
-              <Pressable
-                style={[styles.kindButton, feedbackKind === "bug" && styles.kindSelected]}
-                onPress={() => setFeedbackKind("bug")}
-              >
-                <Text style={styles.kindLabel}>Bug report</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.kindButton, feedbackKind === "feature" && styles.kindSelected]}
-                onPress={() => setFeedbackKind("feature")}
-              >
-                <Text style={styles.kindLabel}>New feature</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.label}>Message</Text>
-            <TextInput
-              value={feedbackMessage}
-              onChangeText={setFeedbackMessage}
-              maxLength={1000}
-              multiline
-              placeholder="What happened, or what should we add?"
-              placeholderTextColor="#8d7564"
-              style={[styles.input, styles.textarea]}
-            />
-            <Text style={styles.status}>{feedbackStatus}</Text>
-            <View style={styles.feedbackActions}>
-              <Pressable style={styles.secondaryButton} onPress={() => setFeedbackOpen(false)}>
-                <Text style={styles.secondaryLabel}>Cancel</Text>
-              </Pressable>
-              <Pressable style={styles.primaryButton} onPress={() => void sendFeedback()}>
-                <Text style={styles.primaryLabel}>Send</Text>
-              </Pressable>
-            </View>
+            <ScrollView contentContainerStyle={styles.feedbackModalBody}>
+              <Text style={styles.cardTitle}>Send feedback</Text>
+              <Text style={styles.copy}>Report a bug or ask for a new feature.</Text>
+              <Text style={styles.status}>From {feedbackSource}</Text>
+              <View style={styles.kindRow}>
+                <Pressable
+                  style={[styles.kindButton, feedbackKind === "bug" && styles.kindSelected]}
+                  onPress={() => setFeedbackKind("bug")}
+                >
+                  <Text style={styles.kindLabel}>Bug report</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.kindButton, feedbackKind === "feature" && styles.kindSelected]}
+                  onPress={() => setFeedbackKind("feature")}
+                >
+                  <Text style={styles.kindLabel}>New feature</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.label}>Message</Text>
+              <TextInput
+                value={feedbackMessage}
+                onChangeText={setFeedbackMessage}
+                maxLength={1000}
+                multiline
+                placeholder="What happened, or what should we add?"
+                placeholderTextColor="#8d7564"
+                style={[styles.input, styles.textarea]}
+              />
+              <Text style={styles.status}>{feedbackStatus}</Text>
+              <View style={styles.feedbackActions}>
+                <Pressable style={styles.secondaryButton} onPress={() => setFeedbackOpen(false)}>
+                  <Text style={styles.secondaryLabel}>Cancel</Text>
+                </Pressable>
+                <Pressable style={styles.primaryButton} onPress={() => void sendFeedback()}>
+                  <Text style={styles.primaryLabel}>Send</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.cardTitle}>Saved feedback</Text>
+              {feedbackListError ? <Text style={styles.error}>{feedbackListError}</Text> : null}
+              {feedbackItems.length === 0 && !feedbackListError ? (
+                <Text style={styles.copy}>No feedback yet.</Text>
+              ) : null}
+              {feedbackItems.map((item) => (
+                <View key={item.id} style={styles.feedbackItem}>
+                  <Text style={styles.feedbackItemMeta}>
+                    {item.id} · {item.kind} · {item.status} · {item.player_name} · {item.platform} · source {item.source}
+                  </Text>
+                  <Text style={styles.copy}>{item.message}</Text>
+                  {item.implementation ? <Text style={styles.hint}>{item.implementation}</Text> : null}
+                </View>
+              ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -722,8 +799,26 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   arenaCardActive: { borderColor: "#e8772e", borderWidth: 2 },
+  arenaCardPhoto: { padding: 0, overflow: "hidden", justifyContent: "flex-end", minHeight: 188 },
+  arenaCardImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
+  arenaCardLabelBar: {
+    width: "100%",
+    backgroundColor: "rgba(27, 18, 12, 0.82)",
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+  },
   arenaGameTitle: { color: "#f6efe6", fontSize: 20, fontWeight: "700", textAlign: "center" },
   arenaSoon: { color: "#cbb8a4", fontSize: 18, fontWeight: "700", textAlign: "center" },
+  arenaFeedbackWidget: {
+    width: "100%",
+    maxWidth: 440,
+    backgroundColor: "#2a1b13",
+    borderColor: "#5a3a28",
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 18,
+    gap: 10,
+  },
   greeting: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
   homeActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 },
   link: { color: "#e8772e", fontWeight: "700", textDecorationLine: "underline" },
@@ -790,7 +885,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 20,
   },
-  feedbackCard: { width: "100%", maxWidth: 440 },
+  feedbackCard: { width: "100%", maxWidth: 440, maxHeight: "90%" },
+  feedbackModalBody: { gap: 10 },
   kindRow: { flexDirection: "row", gap: 8 },
   kindButton: {
     borderColor: "#5a3a28",
@@ -802,6 +898,8 @@ const styles = StyleSheet.create({
   kindSelected: { backgroundColor: "#3b261b", borderColor: "#e8772e" },
   kindLabel: { color: "#f6efe6", fontWeight: "700" },
   feedbackActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
+  feedbackItem: { gap: 4, paddingVertical: 6, borderTopColor: "#5a3a28", borderTopWidth: 1 },
+  feedbackItemMeta: { color: "#e8772e", fontWeight: "700" },
   providerButton: {
     borderRadius: 10,
     paddingVertical: 12,
