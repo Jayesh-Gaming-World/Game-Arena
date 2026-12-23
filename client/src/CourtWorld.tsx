@@ -31,8 +31,8 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
 
   return (
     <>
-      <color attach="background" args={["#182433"]} />
-      <fog attach="fog" args={["#182433", 30, 54]} />
+      <color attach="background" args={["#2a1c16"]} />
+      <fog attach="fog" args={["#2a1c16", 30, 54]} />
       <CameraRig practice={practice} />
       <hemisphereLight args={["#d7e6ff", "#6a4328", 0.9]} />
       <directionalLight

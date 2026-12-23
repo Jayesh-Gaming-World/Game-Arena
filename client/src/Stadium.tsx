@@ -47,7 +47,7 @@ export function Stadium({ practice }: { practice: PracticeState }) {
     <group>
       <mesh position={[0, 1.7, 20.35]} receiveShadow>
         <boxGeometry args={[24.6, 4.6, 0.28]} />
-        <meshStandardMaterial color="#1a2740" roughness={0.82} />
+        <meshStandardMaterial color="#3b2a22" roughness={0.82} />
       </mesh>
       <mesh position={[0, 0.08, 16.7]} receiveShadow>
         <boxGeometry args={[19.4, 0.16, 0.7]} />
@@ -55,15 +55,15 @@ export function Stadium({ practice }: { practice: PracticeState }) {
       </mesh>
       <mesh position={[-12.05, 1.7, 5.2]} receiveShadow>
         <boxGeometry args={[0.28, 4.6, 30.6]} />
-        <meshStandardMaterial color="#1a2740" roughness={0.82} />
+        <meshStandardMaterial color="#3b2a22" roughness={0.82} />
       </mesh>
       <mesh position={[12.05, 1.7, 5.2]} receiveShadow>
         <boxGeometry args={[0.28, 4.6, 30.6]} />
-        <meshStandardMaterial color="#1a2740" roughness={0.82} />
+        <meshStandardMaterial color="#3b2a22" roughness={0.82} />
       </mesh>
       <mesh position={[0, 1.7, -9.9]} receiveShadow>
         <boxGeometry args={[24.6, 4.6, 0.28]} />
-        <meshStandardMaterial color="#1a2740" roughness={0.82} />
+        <meshStandardMaterial color="#3b2a22" roughness={0.82} />
       </mesh>
 
       {Array.from({ length: ROW_COUNT }, (_, row) => {
@@ -81,6 +81,8 @@ export function Stadium({ practice }: { practice: PracticeState }) {
         );
       })}
 
+      <Roof />
+      <UpperWalls />
       <Seats seats={seats} />
       <Crowd crowd={crowd} practice={practice} />
       <StandConfetti practice={practice} crowd={crowd} />
@@ -113,6 +115,88 @@ function StandRow({
         <boxGeometry args={rail} />
         <meshStandardMaterial color="#2b211c" roughness={0.74} />
       </mesh>
+    </group>
+  );
+}
+
+function UpperWalls() {
+  const banners = [-7.5, -3.8, 0, 3.8, 7.5];
+  return (
+    <group>
+      <mesh position={[0, 5.3, 20.2]}>
+        <boxGeometry args={[24.6, 3.6, 0.3]} />
+        <meshStandardMaterial color="#4a3326" roughness={0.8} />
+      </mesh>
+      <mesh position={[-12.05, 5.3, 5.2]}>
+        <boxGeometry args={[0.3, 3.6, 30.6]} />
+        <meshStandardMaterial color="#4a3326" roughness={0.8} />
+      </mesh>
+      <mesh position={[12.05, 5.3, 5.2]}>
+        <boxGeometry args={[0.3, 3.6, 30.6]} />
+        <meshStandardMaterial color="#4a3326" roughness={0.8} />
+      </mesh>
+      <mesh position={[0, 5.3, -9.9]}>
+        <boxGeometry args={[24.6, 3.6, 0.3]} />
+        <meshStandardMaterial color="#4a3326" roughness={0.8} />
+      </mesh>
+      <mesh position={[0, 4.15, 20.0]}>
+        <boxGeometry args={[24.4, 0.18, 0.12]} />
+        <meshStandardMaterial color="#c6a15b" roughness={0.45} metalness={0.3} />
+      </mesh>
+      {banners.map((x, index) => (
+        <mesh key={`banner-${index}`} position={[x, 5.35, 19.98]}>
+          <boxGeometry args={[1.5, 2.1, 0.08]} />
+          <meshStandardMaterial color={index % 2 === 0 ? "#8e2f2a" : "#1f4e79"} roughness={0.7} />
+        </mesh>
+      ))}
+      {[-4, 1.5, 7, 12.5].map((z, index) => (
+        <group key={`side-banner-${index}`}>
+          <mesh position={[-11.86, 5.35, z]}>
+            <boxGeometry args={[0.08, 2.1, 1.5]} />
+            <meshStandardMaterial color={index % 2 === 0 ? "#1f4e79" : "#8e2f2a"} roughness={0.7} />
+          </mesh>
+          <mesh position={[11.86, 5.35, z]}>
+            <boxGeometry args={[0.08, 2.1, 1.5]} />
+            <meshStandardMaterial color={index % 2 === 0 ? "#1f4e79" : "#8e2f2a"} roughness={0.7} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function Roof() {
+  const beams = useMemo(() => [-8.4, -2.8, 2.8, 8.4, 14.6], []);
+  return (
+    <group>
+      <mesh position={[0, 7.15, 5.2]} receiveShadow>
+        <boxGeometry args={[24.4, 0.28, 30.5]} />
+        <meshStandardMaterial color="#243044" roughness={0.7} metalness={0.15} />
+      </mesh>
+      {beams.map((z) => (
+        <mesh key={`beam-${z}`} position={[0, 6.85, z]}>
+          <boxGeometry args={[24.2, 0.32, 0.28]} />
+          <meshStandardMaterial color="#6b4a32" roughness={0.65} />
+        </mesh>
+      ))}
+      <mesh position={[0, 6.7, 5.2]}>
+        <boxGeometry args={[0.32, 0.32, 30.2]} />
+        <meshStandardMaterial color="#6b4a32" roughness={0.65} />
+      </mesh>
+      {[-6.2, 6.2].flatMap((x) =>
+        [-3.2, 5.2, 13.6].map((z) => (
+          <group key={`lamp-${x}-${z}`} position={[x, 6.55, z]}>
+            <mesh>
+              <boxGeometry args={[1.4, 0.16, 0.7]} />
+              <meshStandardMaterial color="#1c2430" roughness={0.5} />
+            </mesh>
+            <mesh position={[0, -0.1, 0]}>
+              <boxGeometry args={[1.15, 0.06, 0.48]} />
+              <meshBasicMaterial color="#ffe7b0" toneMapped={false} />
+            </mesh>
+          </group>
+        )),
+      )}
     </group>
   );
 }
