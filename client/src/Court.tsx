@@ -3,6 +3,7 @@ import Svg, { Circle, Ellipse, Line, Polygon, Polyline, Rect, Text as SvgText } 
 import {
   ACCURACY_WINDOW,
   flightPoint,
+  HOOP_Y,
   IDEAL_POWER,
   POWER_WINDOW,
   readMeter,
@@ -44,7 +45,8 @@ export function Court({ practice }: { practice: PracticeState }) {
   const ball = project(ballWorld);
   const reading = readMeter(practice);
   const shotNumber = Math.min(practice.shotIndex + 1, SHOTS_PER_SESSION);
-  const hoop = project({ x: 0, y: 3.05, z: 12.2 });
+  const hoop = project({ x: practice.hoopX, y: HOOP_Y, z: practice.hoopZ });
+  const boardZ = practice.hoopZ + 0.35;
   const rimRx = Math.max(10, 0.23 * hoop.scale);
   const rimRy = Math.max(4, 0.08 * hoop.scale);
   const powerTop = 168;
@@ -92,10 +94,10 @@ export function Court({ practice }: { practice: PracticeState }) {
           strokeWidth="2"
         />
         <Rect
-          x={project({ x: -0.9, y: 3.95, z: 12.55 }).x}
-          y={project({ x: 0, y: 3.95, z: 12.55 }).y}
-          width={project({ x: 0.9, y: 2.85, z: 12.55 }).x - project({ x: -0.9, y: 3.95, z: 12.55 }).x}
-          height={project({ x: 0, y: 2.85, z: 12.55 }).y - project({ x: 0, y: 3.95, z: 12.55 }).y}
+          x={project({ x: practice.hoopX - 0.9, y: 3.95, z: boardZ }).x}
+          y={project({ x: practice.hoopX, y: 3.95, z: boardZ }).y}
+          width={project({ x: practice.hoopX + 0.9, y: 2.85, z: boardZ }).x - project({ x: practice.hoopX - 0.9, y: 3.95, z: boardZ }).x}
+          height={project({ x: practice.hoopX, y: 2.85, z: boardZ }).y - project({ x: practice.hoopX, y: 3.95, z: boardZ }).y}
           fill="#efe7dc"
           stroke="#c9c1b6"
         />
