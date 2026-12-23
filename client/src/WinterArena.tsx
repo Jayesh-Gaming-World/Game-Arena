@@ -24,6 +24,10 @@ const ORNAMENT_ART = {
   green: ornamentGreen,
 };
 
+const ICE_TIP_RATIO = 449 / 620;
+const GARLAND_BAND_END = 220 / 320;
+const COMPACT_WIDTH = 900;
+
 const SNOWFLAKES = [
   { left: 2, size: 36, delay: 0, duration: 7800, art: snowflakeA },
   { left: 6, size: 44, delay: 900, duration: 9200, art: snowflakeB },
@@ -108,23 +112,76 @@ function Snowflake({
   );
 }
 
-function ornamentSpots(width: number): OrnamentSpot[] {
-  if (width < 760) {
+function ornamentSpots(width: number, garlandTop: number, compact: boolean): OrnamentSpot[] {
+  if (compact) {
     return [
-      { left: 12, top: 108, size: 64, tint: "red" },
-      { left: 62, top: 148, size: 52, tint: "blue" },
-      { left: width - 80, top: 108, size: 64, tint: "green" },
-      { left: width - 126, top: 150, size: 52, tint: "red" },
+      { left: 8, top: garlandTop + 34, size: 58, tint: "red" },
+      { left: 48, top: garlandTop + 78, size: 46, tint: "blue" },
+      { left: width - 72, top: garlandTop + 34, size: 58, tint: "green" },
+      { left: width - 108, top: garlandTop + 80, size: 46, tint: "red" },
     ];
   }
   return [
-    { left: 18, top: 138, size: 98, tint: "red" },
-    { left: 90, top: 196, size: 80, tint: "blue" },
-    { left: 24, top: 268, size: 72, tint: "green" },
-    { left: width - 122, top: 138, size: 98, tint: "green" },
-    { left: width - 186, top: 198, size: 80, tint: "red" },
-    { left: width - 112, top: 270, size: 72, tint: "blue" },
+    { left: 10, top: garlandTop + 46, size: 86, tint: "red" },
+    { left: 22, top: garlandTop + 128, size: 70, tint: "blue" },
+    { left: 14, top: garlandTop + 208, size: 64, tint: "green" },
+    { left: width - 100, top: garlandTop + 46, size: 86, tint: "green" },
+    { left: width - 98, top: garlandTop + 130, size: 70, tint: "red" },
+    { left: width - 86, top: garlandTop + 210, size: 64, tint: "blue" },
   ];
+}
+
+export function winterArenaLayout(width: number, height = 800) {
+  const compact = width < COMPACT_WIDTH;
+  const icicleHeight = Math.round(
+    compact
+      ? Math.min(Math.max(width * (620 / 2000) * 1.38, 172), 214)
+      : Math.min(Math.max(width * (620 / 2000) * 1.24, 262), 312),
+  );
+  const garlandHeight = Math.round(
+    compact
+      ? Math.min(Math.max(width * (320 / 2000) * 1.2, 98), 124)
+      : Math.min(Math.max(width * (320 / 2000) * 1.1, 116), 154),
+  );
+  const iceTip = icicleHeight * ICE_TIP_RATIO;
+  const ornamentAnchor = Math.round(compact ? iceTip - garlandHeight * 0.28 : iceTip + 6);
+  const garlandTop = Math.round(compact ? iceTip - garlandHeight * 0.68 : iceTip - garlandHeight * 0.42);
+  const garlandBottom = Math.round(garlandTop + garlandHeight * GARLAND_BAND_END);
+  const ornaments = ornamentSpots(width, ornamentAnchor, compact);
+  const ornamentBottom = Math.max(...ornaments.map((spot) => spot.top + spot.size * 1.25));
+  const contentTop = Math.round(
+    compact ? Math.max(garlandBottom + 8, ornamentBottom + 8) : garlandBottom + 4,
+  );
+  const trimHeight = Math.round(Math.max(icicleHeight, garlandTop + garlandHeight, ornamentBottom) + 4);
+  const sidePad = compact ? 12 : Math.max(118, Math.round(width * 0.09));
+  const titleSize = compact ? 34 : 40;
+  const titleGap = compact ? 6 : 8;
+  const gridGap = compact ? 8 : 12;
+  const feedbackHeight = compact ? 52 : 56;
+  const bottomPad = 8;
+  const rows = compact ? 4 : 2;
+  const reserved =
+    contentTop + titleSize + titleGap + feedbackHeight + bottomPad + gridGap * (rows - 1) + titleGap;
+  const cardHeight = Math.max(
+    compact ? 78 : 118,
+    Math.floor((height - reserved) / rows),
+  );
+
+  return {
+    compact,
+    icicleHeight,
+    garlandHeight,
+    garlandTop,
+    ornaments,
+    contentTop,
+    trimHeight,
+    sidePad,
+    titleSize,
+    titleGap,
+    gridGap,
+    feedbackHeight,
+    cardHeight,
+  };
 }
 
 export function WinterArenaBackdrop() {
@@ -140,26 +197,33 @@ export function WinterArenaBackdrop() {
 }
 
 export function WinterArenaTrim() {
-  const { width } = useWindowDimensions();
-  const icicleHeight = Math.round(Math.min(Math.max(width * (620 / 2000), 128), 220));
-  const garlandHeight = Math.round(Math.min(Math.max(width * (320 / 2000), 84), 136));
-  const trimHeight = icicleHeight + garlandHeight + 72;
+  const { width, height } = useWindowDimensions();
+  const layout = winterArenaLayout(width, height);
 
   return (
-    <View pointerEvents="none" style={[styles.trim, { height: trimHeight }]}>
+    <View
+      pointerEvents="none"
+      style={[
+        styles.trim,
+        {
+          height: layout.trimHeight,
+          marginBottom: layout.contentTop - layout.trimHeight,
+        },
+      ]}
+    >
       <Image
         source={iciclesArt}
         resizeMode="stretch"
-        style={[styles.icicles, { height: icicleHeight }]}
+        style={[styles.icicles, { height: layout.icicleHeight }]}
         accessibilityIgnoresInvertColors
       />
       <Image
         source={garlandArt}
         resizeMode="stretch"
-        style={[styles.garland, { height: garlandHeight, top: icicleHeight - 22 }]}
+        style={[styles.garland, { height: layout.garlandHeight, top: layout.garlandTop }]}
         accessibilityIgnoresInvertColors
       />
-      {ornamentSpots(width).map((spot, index) => (
+      {layout.ornaments.map((spot, index) => (
         <Image
           key={`${spot.tint}-${index}`}
           source={ORNAMENT_ART[spot.tint]}
@@ -200,6 +264,8 @@ const styles = StyleSheet.create({
   trim: {
     width: "100%",
     position: "relative",
+    overflow: "visible",
+    zIndex: 1,
   },
   icicles: {
     position: "absolute",

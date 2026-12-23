@@ -1,11 +1,12 @@
 import re
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from app.db import get_connection
 from app.schemas import Platform
+from app.wallet import award_arena_feedback_badge
 
 router = APIRouter()
 
@@ -132,7 +133,12 @@ def _client_key(request: Request) -> str:
 
 
 @router.post("/api/feedback", response_model=FeedbackOut, status_code=201)
-def create_feedback(payload: FeedbackCreate, request: Request) -> FeedbackOut:
+def create_feedback(
+    payload: FeedbackCreate,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> FeedbackOut:
     client_key = _client_key(request)
     with get_connection() as connection:
         recent = connection.execute(
@@ -162,6 +168,8 @@ def create_feedback(payload: FeedbackCreate, request: Request) -> FeedbackOut:
             ),
         ).fetchone()
         connection.commit()
+    if payload.source == "arena":
+        award_arena_feedback_badge(authorization, x_guest_id, payload.player_name)
     return FeedbackOut(**row)
 
 
