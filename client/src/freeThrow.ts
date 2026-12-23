@@ -14,6 +14,10 @@ export const AIM_REACH = 2.6;
 export const HOOP_Y = 3.05;
 export const START_HOOP_X = 0;
 export const START_HOOP_Z = 12.2;
+export const BALL_RADIUS = 0.12;
+export const RIM_RADIUS = 0.23;
+export const FLIGHT_SECONDS = 0.95;
+const MAKE_RADIUS = RIM_RADIUS - 0.03;
 const LANE_HOOP_X = 1.35;
 const LANE_HOOP_Z_MIN = 8.8;
 const LANE_HOOP_Z_MAX = 12.6;
@@ -126,26 +130,23 @@ export function hoopAim(hoopX: number): number {
   return clamp(hoopX / AIM_REACH, -1, 1);
 }
 
-export function isMake(reading: MeterReading, hoopX: number): boolean {
-  return (
-    Math.abs(reading.power - IDEAL_POWER) <= POWER_WINDOW &&
-    Math.abs(reading.direction - hoopAim(hoopX)) <= AIM_WINDOW &&
-    Math.abs(reading.accuracy) <= ACCURACY_WINDOW
-  );
+export function shotTarget(reading: MeterReading, hoopX: number, hoopZ: number): Vec3 {
+  const lateral = (reading.direction - hoopAim(hoopX)) * AIM_REACH + reading.accuracy * 0.55;
+  const depth = (reading.power - IDEAL_POWER) * 2.8;
+  return {
+    x: hoopX + lateral,
+    y: HOOP_Y,
+    z: hoopZ + depth,
+  };
 }
 
-export function buildArc(reading: MeterReading, made: boolean, hoopX: number, hoopZ: number): Vec3[] {
-  const start = { x: 0, y: 1.85, z: 0.4 };
-  const hoop = { x: hoopX, y: HOOP_Y, z: hoopZ };
-  const missX = reading.direction * 1.8 + reading.accuracy * 0.7;
-  const missZ = hoop.z + (reading.power - IDEAL_POWER) * 2.4;
-  const end = made
-    ? { x: hoop.x, y: hoop.y - 0.08, z: hoop.z }
-    : { x: missX, y: hoop.y - 0.35, z: missZ };
+export function buildArc(reading: MeterReading, hoopX: number, hoopZ: number): Vec3[] {
+  const start = { x: 0.28, y: 1.85, z: 0.4 };
+  const end = shotTarget(reading, hoopX, hoopZ);
   const peak = 0.45 + reading.power * 0.85;
   const points: Vec3[] = [];
-  for (let step = 0; step <= 28; step += 1) {
-    const t = step / 28;
+  for (let step = 0; step <= 48; step += 1) {
+    const t = step / 48;
     points.push({
       x: start.x + (end.x - start.x) * t,
       y: start.y + (end.y - start.y) * t + Math.sin(Math.PI * t) * peak,
@@ -153,6 +154,26 @@ export function buildArc(reading: MeterReading, made: boolean, hoopX: number, ho
     });
   }
   return points;
+}
+
+export function ballHitsHoop(arc: Vec3[], hoopX: number, hoopZ: number): boolean {
+  for (let index = 1; index < arc.length; index += 1) {
+    const previous = arc[index - 1];
+    const current = arc[index];
+    if (previous.y <= HOOP_Y || current.y > HOOP_Y) {
+      continue;
+    }
+    const drop = previous.y - current.y;
+    const t = drop === 0 ? 1 : (previous.y - HOOP_Y) / drop;
+    const x = previous.x + (current.x - previous.x) * t;
+    const z = previous.z + (current.z - previous.z) * t;
+    return Math.hypot(x - hoopX, z - hoopZ) <= MAKE_RADIUS;
+  }
+  return false;
+}
+
+export function isMake(reading: MeterReading, hoopX: number, hoopZ = START_HOOP_Z): boolean {
+  return ballHitsHoop(buildArc(reading, hoopX, hoopZ), hoopX, hoopZ);
 }
 
 export function releaseShot(state: PracticeState): void {
@@ -167,13 +188,21 @@ export function releaseShot(state: PracticeState): void {
   }
   state.lockedAccuracy = readAccuracy(state.accuracyTime);
   const reading = readMeter(state);
-  const made = isMake(reading, state.hoopX);
+  const arc = buildArc(reading, state.hoopX, state.hoopZ);
+  const made = ballHitsHoop(arc, state.hoopX, state.hoopZ);
+  if (made) {
+    const last = arc[arc.length - 1];
+    arc.push(
+      { x: state.hoopX, y: HOOP_Y - 0.28, z: state.hoopZ },
+      { x: state.hoopX, y: Math.max(0.4, last.y - 0.55), z: state.hoopZ },
+    );
+  }
   state.lastShot = {
     made,
     power: reading.power,
     direction: reading.direction,
     accuracy: reading.accuracy,
-    arc: buildArc(reading, made, state.hoopX, state.hoopZ),
+    arc,
   };
   state.phase = "flying";
   state.flightTime = 0;
@@ -199,7 +228,7 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
   }
   if (state.phase === "flying") {
     state.flightTime += dt;
-    if (state.flightTime >= 0.95) {
+    if (state.flightTime >= FLIGHT_SECONDS) {
       if (state.lastShot?.made) {
         state.makes += 1;
       }
@@ -229,9 +258,18 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
 }
 
 export function flightPoint(shot: ShotResult, flightTime: number): Vec3 {
-  const progress = clamp(flightTime / 0.95, 0, 1);
-  const index = Math.min(shot.arc.length - 1, Math.floor(progress * (shot.arc.length - 1)));
-  return shot.arc[index];
+  const progress = clamp(flightTime / FLIGHT_SECONDS, 0, 1);
+  const scaled = progress * (shot.arc.length - 1);
+  const index = Math.min(shot.arc.length - 1, Math.floor(scaled));
+  const next = Math.min(shot.arc.length - 1, index + 1);
+  const t = scaled - index;
+  const from = shot.arc[index];
+  const to = shot.arc[next];
+  return {
+    x: from.x + (to.x - from.x) * t,
+    y: from.y + (to.y - from.y) * t,
+    z: from.z + (to.z - from.z) * t,
+  };
 }
 
 function moveHoop(state: PracticeState): void {

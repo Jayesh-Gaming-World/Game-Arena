@@ -5,9 +5,11 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 ## Play
 
 - Stand at the free-throw line. There is no movement and no defender.
-- The court, ball, hoop, and backboard are 3D objects with depth and shading. Left and right aim the shot. Hold a key to keep aiming.
+- The court is a smooth 3D scene with a camera, lights, and meshes for the floor, ball, hoop, and backboard. The web game draws that scene with React Three Fiber. Android and iOS use the same React Three Fiber scene through Expo GL.
+- Left and right aim the shot. Hold a key to keep aiming.
 - The power meter moves on its own. Press Shoot when it is in the green. That lock stops the power meter.
-- Then the accuracy needle moves. Press Shoot again when it is in the green. The ball launches only after that second lock. A make needs aim on the hoop, power, and timing.
+- Then the accuracy needle moves. Press Shoot again when it is in the green. The ball launches only after that second lock, along a 3D arc.
+- A make is judged from the ball and the hoop: the ball has to come down through the rim.
 - After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
 - On the web, Space also locks power and then accuracy.
 - Each shot draws its arc, then shows MAKE or MISS.

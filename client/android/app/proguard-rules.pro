@@ -12,3 +12,5 @@
 -keep class com.facebook.react.turbomodule.** { *; }
 
 # Add any project specific keep options here:
+# expo-gl GLView is created by reflection; SDK 58 release minify strips it without this keep.
+-keep class expo.modules.gl.** { *; }
