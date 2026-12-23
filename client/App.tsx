@@ -14,10 +14,12 @@ import { apiRequest, clientPlatform, defaultApiBase } from "./src/api";
 import { Court } from "./src/Court";
 import {
   createPractice,
+  nudgeMeter,
   releaseShot,
   SHOTS_PER_SESSION,
   startPractice,
   updatePractice,
+  type MeterInput,
 } from "./src/freeThrow";
 import { loadPreferences, savePreferences } from "./src/storage";
 
@@ -31,6 +33,12 @@ type LeaderboardEntry = {
 
 export default function App() {
   const practiceRef = useRef(createPractice());
+  const meterInputRef = useRef<MeterInput>({
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+  });
   const submittedRef = useRef(false);
   const [, setFrame] = useState(0);
   const [name, setName] = useState("");
@@ -69,7 +77,7 @@ export default function App() {
       const now = Date.now();
       const dt = Math.min(0.033, (now - last) / 1000);
       last = now;
-      updatePractice(practiceRef.current, dt);
+      updatePractice(practiceRef.current, dt, meterInputRef.current);
       if (practiceRef.current.phase === "done" && !submittedRef.current) {
         submittedRef.current = true;
         setResultOpen(true);
@@ -91,22 +99,69 @@ export default function App() {
     if (Platform.OS !== "web" || typeof window === "undefined") {
       return;
     }
-    const onKey = (event: KeyboardEvent) => {
+    const clearMeterInput = () => {
+      meterInputRef.current = { left: false, right: false, up: false, down: false };
+    };
+    const setMeterKey = (code: string, pressed: boolean): boolean => {
+      if (code === "ArrowLeft") {
+        meterInputRef.current.left = pressed;
+        return true;
+      }
+      if (code === "ArrowRight") {
+        meterInputRef.current.right = pressed;
+        return true;
+      }
+      if (code === "ArrowUp") {
+        meterInputRef.current.up = pressed;
+        return true;
+      }
+      if (code === "ArrowDown") {
+        meterInputRef.current.down = pressed;
+        return true;
+      }
+      return false;
+    };
+    const typingTarget = (target: EventTarget | null) =>
+      target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (feedbackOpen || menuOpen || resultOpen || typingTarget(event.target)) {
+        return;
+      }
+      if (setMeterKey(event.code, true)) {
+        event.preventDefault();
+        if (!event.repeat) {
+          nudgeMeter(practiceRef.current, {
+            left: event.code === "ArrowLeft",
+            right: event.code === "ArrowRight",
+            up: event.code === "ArrowUp",
+            down: event.code === "ArrowDown",
+          });
+        }
+        return;
+      }
       if (event.code !== "Space" && event.code !== "Enter") {
         return;
       }
-      const target = event.target;
-      if (target instanceof HTMLElement && target.closest("input, textarea, select, button")) {
-        return;
-      }
-      if (feedbackOpen || menuOpen || resultOpen) {
+      if (event.target instanceof HTMLElement && event.target.closest("button")) {
         return;
       }
       event.preventDefault();
       releaseShot(practiceRef.current);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (setMeterKey(event.code, false)) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearMeterInput);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearMeterInput);
+      clearMeterInput();
+    };
   }, [feedbackOpen, menuOpen, resultOpen]);
 
   function enteredUsername(): string {
@@ -232,8 +287,9 @@ export default function App() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Free-throw line</Text>
             <Text style={styles.copy}>
-              Stand still and shoot. The meter sets both power and direction. Press Shoot to release.
-              Each shot shows its arc, then MAKE or MISS.
+              Stand still and shoot. Use the arrow keys to set the meter: left and right change
+              direction, up and down change power. Hold a key to keep moving it. Press Shoot to
+              release. Each shot shows its arc, then MAKE or MISS.
             </Text>
             <Text style={styles.label}>Username</Text>
             <TextInput

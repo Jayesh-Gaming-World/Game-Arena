@@ -2,12 +2,25 @@ export const SHOTS_PER_SESSION = 10;
 export const IDEAL_POWER = 0.62;
 export const POWER_WINDOW = 0.1;
 export const AIM_WINDOW = 0.12;
+export const START_POWER = 0.5;
+export const START_DIRECTION = 0;
+export const POWER_NUDGE = 0.04;
+export const DIRECTION_NUDGE = 0.06;
+export const POWER_SPEED = 0.42;
+export const DIRECTION_SPEED = 0.7;
 
 export type ShotPhase = "ready" | "aiming" | "flying" | "result" | "done";
 
 export interface MeterReading {
   power: number;
   direction: number;
+}
+
+export interface MeterInput {
+  left: boolean;
+  right: boolean;
+  up: boolean;
+  down: boolean;
 }
 
 export interface ShotResult {
@@ -21,7 +34,8 @@ export interface PracticeState {
   phase: ShotPhase;
   shotIndex: number;
   makes: number;
-  meterTime: number;
+  power: number;
+  direction: number;
   flightTime: number;
   resultTimer: number;
   lastShot: ShotResult | null;
@@ -32,7 +46,8 @@ export function createPractice(): PracticeState {
     phase: "ready",
     shotIndex: 0,
     makes: 0,
-    meterTime: 0,
+    power: START_POWER,
+    direction: START_DIRECTION,
     flightTime: 0,
     resultTimer: 0,
     lastShot: null,
@@ -44,13 +59,32 @@ export function startPractice(state: PracticeState): void {
   state.phase = "aiming";
 }
 
-export function readMeter(meterTime: number): MeterReading {
-  const direction = Math.sin(meterTime * 2.15);
-  const power = 0.5 + 0.42 * Math.sin(meterTime * 2.85 + 0.9);
+export function readMeter(state: PracticeState): MeterReading {
   return {
-    power: clamp(power, 0.05, 0.98),
-    direction: clamp(direction, -1, 1),
+    power: clamp(state.power, 0.05, 0.98),
+    direction: clamp(state.direction, -1, 1),
   };
+}
+
+export function nudgeMeter(state: PracticeState, input: MeterInput): void {
+  if (state.phase !== "aiming") {
+    return;
+  }
+  if (input.left) {
+    state.direction -= DIRECTION_NUDGE;
+  }
+  if (input.right) {
+    state.direction += DIRECTION_NUDGE;
+  }
+  if (input.up) {
+    state.power += POWER_NUDGE;
+  }
+  if (input.down) {
+    state.power -= POWER_NUDGE;
+  }
+  const reading = readMeter(state);
+  state.power = reading.power;
+  state.direction = reading.direction;
 }
 
 export function isMake(reading: MeterReading): boolean {
@@ -77,7 +111,7 @@ export function releaseShot(state: PracticeState): void {
   if (state.phase !== "aiming") {
     return;
   }
-  const reading = readMeter(state.meterTime);
+  const reading = readMeter(state);
   const made = isMake(reading);
   state.lastShot = {
     made,
@@ -89,9 +123,25 @@ export function releaseShot(state: PracticeState): void {
   state.flightTime = 0;
 }
 
-export function updatePractice(state: PracticeState, dt: number): void {
+export function updatePractice(state: PracticeState, dt: number, input?: MeterInput): void {
   if (state.phase === "aiming") {
-    state.meterTime += dt;
+    if (input) {
+      if (input.left) {
+        state.direction -= DIRECTION_SPEED * dt;
+      }
+      if (input.right) {
+        state.direction += DIRECTION_SPEED * dt;
+      }
+      if (input.up) {
+        state.power += POWER_SPEED * dt;
+      }
+      if (input.down) {
+        state.power -= POWER_SPEED * dt;
+      }
+      const reading = readMeter(state);
+      state.power = reading.power;
+      state.direction = reading.direction;
+    }
     return;
   }
   if (state.phase === "flying") {
@@ -114,7 +164,8 @@ export function updatePractice(state: PracticeState, dt: number): void {
         state.phase = "done";
       } else {
         state.phase = "aiming";
-        state.meterTime = 0;
+        state.power = START_POWER;
+        state.direction = START_DIRECTION;
       }
     }
   }

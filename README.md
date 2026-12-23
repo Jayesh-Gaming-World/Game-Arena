@@ -5,7 +5,7 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 ## Play
 
 - Stand at the free-throw line. There is no movement and no defender.
-- The shot meter sets both power and direction.
+- Use the arrow keys to set the shot meter. Left and right change direction. Up and down change power. Hold a key to keep moving that value.
 - Press Shoot to release. On the web, Space also shoots.
 - Each shot draws its arc, then shows MAKE or MISS.
 - Enter a username before practice. A session will not start without one.
