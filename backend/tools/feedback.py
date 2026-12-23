@@ -11,6 +11,7 @@ router = APIRouter()
 RATE_LIMIT = 10
 RATE_WINDOW_SECONDS = 60
 FeedbackKind = Literal["bug", "feature"]
+FeedbackStatus = Literal["open", "closed"]
 
 CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 
@@ -41,12 +42,27 @@ class FeedbackCreate(BaseModel):
         return cleaned
 
 
+class FeedbackClose(BaseModel):
+    status: FeedbackStatus
+    pr_details: str = Field(min_length=1, max_length=500)
+
+    @field_validator("pr_details")
+    @classmethod
+    def clean_pr_details(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("pr_details is required")
+        return cleaned
+
+
 class FeedbackOut(BaseModel):
     id: int
     kind: FeedbackKind
     message: str
     player_name: str
     platform: Platform
+    status: FeedbackStatus
+    pr_details: str | None
     created_at: str
 
 
@@ -61,10 +77,16 @@ def init_feedback() -> None:
                 player_name TEXT NOT NULL,
                 platform TEXT NOT NULL,
                 client_key TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open',
+                pr_details TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
             """
         )
+        connection.execute(
+            "ALTER TABLE feedback ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open'"
+        )
+        connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS pr_details TEXT")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_feedback_client ON feedback (client_key, created_at)"
         )
@@ -94,11 +116,44 @@ def create_feedback(payload: FeedbackCreate, request: Request) -> FeedbackOut:
             raise HTTPException(status_code=429, detail="Too many feedback submissions. Try again shortly.")
         row = connection.execute(
             f"""
-            INSERT INTO feedback (kind, message, player_name, platform, client_key)
-            VALUES (%s, %s, %s, %s, %s)
-            RETURNING id, kind, message, player_name, platform, {CREATED_AT} AS created_at
+            INSERT INTO feedback (kind, message, player_name, platform, client_key, status, pr_details)
+            VALUES (%s, %s, %s, %s, %s, 'open', NULL)
+            RETURNING id, kind, message, player_name, platform, status, pr_details, {CREATED_AT} AS created_at
             """,
             (payload.kind, payload.message, payload.player_name, payload.platform, client_key),
         ).fetchone()
         connection.commit()
+    return FeedbackOut(**row)
+
+
+@router.get("/api/feedback", response_model=list[FeedbackOut])
+def list_feedback() -> list[FeedbackOut]:
+    with get_connection() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT id, kind, message, player_name, platform, status, pr_details, {CREATED_AT} AS created_at
+            FROM feedback
+            ORDER BY id
+            """
+        ).fetchall()
+    return [FeedbackOut(**row) for row in rows]
+
+
+@router.post("/api/feedback/{feedback_id}/close", response_model=FeedbackOut)
+def close_feedback(feedback_id: int, payload: FeedbackClose) -> FeedbackOut:
+    if payload.status != "closed":
+        raise HTTPException(status_code=422, detail="Closing feedback requires status closed.")
+    with get_connection() as connection:
+        row = connection.execute(
+            f"""
+            UPDATE feedback
+            SET status = %s, pr_details = %s
+            WHERE id = %s
+            RETURNING id, kind, message, player_name, platform, status, pr_details, {CREATED_AT} AS created_at
+            """,
+            (payload.status, payload.pr_details, feedback_id),
+        ).fetchone()
+        connection.commit()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Feedback not found")
     return FeedbackOut(**row)
