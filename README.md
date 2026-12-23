@@ -25,6 +25,9 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - A session is 10 free throws. Score is the number of makes.
 - The leaderboard shows scores from the FastAPI API.
 - Use Feedback to send a bug report or a new feature request. The saved list shows whether the item came from the arena or the game.
+- Game Arena uses Arena Currency, shown as AC. Signed-in players and guests start at 0 AC. The current AC total sits at the top right of Game Arena and Mini Basketball.
+- Badges award AC when earned. The first Mini Basketball badge is Three in a Row: make 3 shots in a row. Open Badges from the Game Arena home. Reward amounts live in `BADGE_REWARD_AC` so they can change later. There is no spend or shop flow yet.
+- Guest AC and badges stay with a saved guest identity. Signed-in AC and badges stay with the player account. Both are stored in Postgres.
 
 ## Run
 
@@ -34,7 +37,7 @@ export DATABASE_URL=postgres://mini:mini@127.0.0.1:5432/minibasketball
 npm start
 ```
 
-The API and web game are then at [http://127.0.0.1:8000](http://127.0.0.1:8000). Scores, leaderboard data, score-submission limits, feedback, and signed-in player accounts are stored in Postgres through `DATABASE_URL`.
+The API and web game are then at [http://127.0.0.1:8000](http://127.0.0.1:8000). Scores, leaderboard data, score-submission limits, feedback, signed-in player accounts, Arena Currency, and badges are stored in Postgres through `DATABASE_URL`.
 
 Google, Facebook, and Apple sign-in need these environment variables on the API:
 
@@ -67,6 +70,9 @@ That starts Postgres and the FastAPI backend with the Expo web game on [http://1
 | `GET` | `/api/me` | Signed-in name, best score, and games played |
 | `POST` | `/api/me/name` | Change the signed-in display name |
 | `POST` | `/api/auth/logout` | End the current session |
+| `GET` | `/api/wallet` | Arena Currency balance and badges for the signed-in player or guest |
+| `POST` | `/api/wallet/play` | Record a Mini Basketball play and award First Play |
+| `POST` | `/api/wallet/streak` | Award Three in a Row when the current make streak is at least 3 |
 
 ```json
 {

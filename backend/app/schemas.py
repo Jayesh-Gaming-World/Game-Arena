@@ -22,6 +22,7 @@ class ScoreCreate(BaseModel):
     platform: Platform
     shots_made: int = Field(ge=0, le=200)
     shots_taken: int = Field(ge=0, le=200)
+    max_streak: int = Field(default=0, ge=0, le=200)
 
     @field_validator("player_name")
     @classmethod
@@ -35,6 +36,14 @@ class ScoreCreate(BaseModel):
         if shots_made is not None and shots_made > shots_taken:
             raise ValueError("shots_made cannot exceed shots_taken")
         return shots_taken
+
+    @field_validator("max_streak")
+    @classmethod
+    def streak_consistent(cls, max_streak: int, info) -> int:
+        shots_made = info.data.get("shots_made")
+        if shots_made is not None and max_streak > shots_made:
+            raise ValueError("max_streak cannot exceed shots_made")
+        return max_streak
 
 
 class ScoreOut(BaseModel):

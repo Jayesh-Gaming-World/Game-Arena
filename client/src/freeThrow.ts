@@ -63,6 +63,8 @@ export interface PracticeState {
   phase: ShotPhase;
   shotIndex: number;
   makes: number;
+  streak: number;
+  maxStreak: number;
   powerTime: number;
   direction: number;
   accuracyTime: number;
@@ -80,6 +82,8 @@ export function createPractice(): PracticeState {
     phase: "ready",
     shotIndex: 0,
     makes: 0,
+    streak: 0,
+    maxStreak: 0,
     powerTime: 0,
     direction: START_DIRECTION,
     accuracyTime: 0,
@@ -236,6 +240,12 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
     if (state.flightTime >= (state.lastShot?.flightSeconds ?? FLIGHT_SECONDS)) {
       if (state.lastShot?.made) {
         state.makes += 1;
+        state.streak += 1;
+        if (state.streak > state.maxStreak) {
+          state.maxStreak = state.streak;
+        }
+      } else {
+        state.streak = 0;
       }
       state.phase = "result";
       state.resultTimer = 1.15;
