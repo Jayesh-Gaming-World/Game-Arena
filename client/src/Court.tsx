@@ -1,57 +1,151 @@
 import { StyleSheet, View } from "react-native";
-import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Ellipse, Line, Polygon, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import {
+  ACCURACY_WINDOW,
   flightPoint,
+  IDEAL_POWER,
+  POWER_WINDOW,
   readMeter,
   SHOTS_PER_SESSION,
   type PracticeState,
+  type Vec3,
 } from "./freeThrow";
+
+const VIEW_W = 960;
+const VIEW_H = 540;
+const CAMERA = { x: 0, y: 1.55, z: -3.4, focal: 420 };
+
+function project(point: Vec3): { x: number; y: number; scale: number } {
+  const depth = Math.max(0.35, point.z - CAMERA.z);
+  const scale = CAMERA.focal / depth;
+  return {
+    x: VIEW_W / 2 + (point.x - CAMERA.x) * scale,
+    y: 318 - (point.y - CAMERA.y) * scale,
+    scale,
+  };
+}
+
+function poly(points: Vec3[]): string {
+  return points
+    .map((point) => {
+      const screen = project(point);
+      return `${screen.x},${screen.y}`;
+    })
+    .join(" ");
+}
 
 export function Court({ practice }: { practice: PracticeState }) {
   const shot = practice.lastShot;
-  const ball = shot
+  const ballWorld = shot
     ? practice.phase === "flying"
       ? flightPoint(shot, practice.flightTime)
       : shot.arc[shot.arc.length - 1]
-    : { x: 250, y: 300 };
+    : { x: 0.28, y: 1.28, z: 0.85 };
+  const ball = project(ballWorld);
   const reading = readMeter(practice);
-  const markerX = 300 + ((reading.direction + 1) / 2) * 360;
-  const markerY = 455 + (1 - reading.power) * 58;
   const shotNumber = Math.min(practice.shotIndex + 1, SHOTS_PER_SESSION);
+  const hoop = project({ x: 0, y: 3.05, z: 12.2 });
+  const rimRx = Math.max(10, 0.23 * hoop.scale);
+  const rimRy = Math.max(4, 0.08 * hoop.scale);
+  const powerTop = 168;
+  const powerHeight = 220;
+  const powerY = powerTop + (1 - reading.power) * powerHeight;
+  const greenTop = powerTop + (1 - (IDEAL_POWER + POWER_WINDOW)) * powerHeight;
+  const greenHeight = POWER_WINDOW * 2 * powerHeight;
+  const accuracyX = 300 + ((reading.accuracy + 1) / 2) * 360;
+  const accuracyGreenX = 300 + ((-ACCURACY_WINDOW + 1) / 2) * 360;
+  const accuracyGreenW = ACCURACY_WINDOW * 360;
+  const aim = project({ x: reading.direction * 2.6, y: 0.02, z: 11.6 });
+  const shooter = project({ x: 0, y: 0, z: 0.2 });
 
   return (
-    <View style={styles.court} accessibilityLabel="Free-throw practice court">
-      <Svg width="100%" height="100%" viewBox="0 0 960 540">
-        <Rect x="0" y="0" width="960" height="540" fill="#d0894d" />
-        {Array.from({ length: 20 }, (_, index) => (
-          <Rect key={index} x={index * 48} y="0" width="24" height="540" fill="#c4783d" />
-        ))}
-        <Line x1="180" y1="470" x2="420" y2="470" stroke="#f3e2c8" strokeWidth="4" />
-        <Rect x="700" y="430" width="180" height="8" fill="none" stroke="#f3e2c8" strokeWidth="4" />
-        <Rect x="812" y="120" width="10" height="110" fill="#f4efe8" />
-        <Rect x="778" y="132" width="44" height="58" fill="#d9d3cb" />
-        <Line x1="742" y1="198" x2="798" y2="198" stroke="#e25822" strokeWidth="5" />
-        <Rect x="228" y="332" width="34" height="70" fill="#1f4e79" />
-        <Circle cx="245" cy="318" r="16" fill="#f0c7a0" />
+    <View style={styles.court} accessibilityLabel="3D free-throw practice court">
+      <Svg width="100%" height="100%" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}>
+        <Rect x="0" y="0" width={VIEW_W} height={VIEW_H} fill="#142033" />
+        <Polygon points={poly([
+          { x: -7.2, y: 0, z: -1.2 },
+          { x: 7.2, y: 0, z: -1.2 },
+          { x: 4.4, y: 0, z: 16.5 },
+          { x: -4.4, y: 0, z: 16.5 },
+        ])} fill="#c9844a" />
+        <Polygon points={poly([
+          { x: -2.45, y: 0.01, z: 7.4 },
+          { x: 2.45, y: 0.01, z: 7.4 },
+          { x: 2.45, y: 0.01, z: 13.4 },
+          { x: -2.45, y: 0.01, z: 13.4 },
+        ])} fill="#b56d38" />
+        <Polyline
+          points={poly([
+            { x: -1.8, y: 0.02, z: 0.1 },
+            { x: 1.8, y: 0.02, z: 0.1 },
+          ])}
+          fill="none"
+          stroke="#f3e2c8"
+          strokeWidth="3"
+        />
+        <Line
+          x1={shooter.x}
+          y1={shooter.y}
+          x2={aim.x}
+          y2={aim.y}
+          stroke="rgba(255, 224, 138, 0.85)"
+          strokeWidth="2"
+        />
+        <Rect
+          x={project({ x: -0.9, y: 3.95, z: 12.55 }).x}
+          y={project({ x: 0, y: 3.95, z: 12.55 }).y}
+          width={project({ x: 0.9, y: 2.85, z: 12.55 }).x - project({ x: -0.9, y: 3.95, z: 12.55 }).x}
+          height={project({ x: 0, y: 2.85, z: 12.55 }).y - project({ x: 0, y: 3.95, z: 12.55 }).y}
+          fill="#efe7dc"
+          stroke="#c9c1b6"
+        />
+        <Rect
+          x={hoop.x - 16}
+          y={hoop.y - 22}
+          width="32"
+          height="22"
+          fill="none"
+          stroke="#d9d3cb"
+          strokeWidth="2"
+        />
+        <Ellipse cx={hoop.x} cy={hoop.y} rx={rimRx} ry={rimRy} fill="none" stroke="#e25822" strokeWidth="4" />
+        <Rect x={shooter.x - 10} y={shooter.y - 78} width="20" height="52" fill="#1f4e79" />
+        <Circle cx={shooter.x} cy={shooter.y - 90} r="12" fill="#f0c7a0" />
         {shot ? (
           <Polyline
-            points={shot.arc.map((point) => `${point.x},${point.y}`).join(" ")}
+            points={shot.arc
+              .map((point) => {
+                const screen = project(point);
+                return `${screen.x},${screen.y}`;
+              })
+              .join(" ")}
             fill="none"
-            stroke="rgba(255, 244, 214, 0.9)"
+            stroke="rgba(255, 244, 214, 0.92)"
             strokeWidth="3"
           />
         ) : null}
-        <Circle cx={ball.x} cy={ball.y} r="11" fill="#e8772e" />
+        <Circle cx={ball.x} cy={ball.y} r={Math.max(6, 0.12 * ball.scale)} fill="#e8772e" />
+
         {practice.phase === "ready" ? null : (
           <>
-            <Rect x="300" y="455" width="360" height="58" fill="rgba(27, 18, 12, 0.78)" stroke="#f6efe6" />
-            <Rect x="436.8" y="471.2" width="86.4" height="25.5" fill="rgba(125, 206, 130, 0.35)" />
-            <Circle cx={markerX} cy={markerY} r="8" fill="#ffe08a" />
-            <SvgText x="300" y="447" fill="#f6efe6" fontSize="14">
-              Shot meter: left/right is direction, up/down is power
+            <Rect x="868" y={powerTop} width="42" height={powerHeight} fill="rgba(27, 18, 12, 0.82)" stroke="#f6efe6" />
+            <Rect x="874" y={greenTop} width="30" height={greenHeight} fill="rgba(125, 206, 130, 0.45)" />
+            <Rect x="860" y={powerY - 3} width="58" height="6" fill="#ffe08a" />
+            <SvgText x="889" y="156" fill="#f6efe6" fontSize="14" textAnchor="middle">
+              Power
+            </SvgText>
+            <Rect x="300" y="486" width="360" height="28" fill="rgba(27, 18, 12, 0.82)" stroke="#f6efe6" />
+            <Rect x={accuracyGreenX} y="490" width={accuracyGreenW} height="20" fill="rgba(125, 206, 130, 0.45)" />
+            <Rect x={accuracyX - 3} y="482" width="6" height="36" fill="#ffe08a" />
+            <SvgText x="300" y="478" fill="#f6efe6" fontSize="14">
+              Accuracy: time Shoot in the green
+            </SvgText>
+            <SvgText x="24" y="510" fill="#f6efe6" fontSize="14">
+              Left/right aim, up/down power
             </SvgText>
           </>
         )}
+
         <Rect x="24" y="18" width="280" height="70" fill="rgba(27, 18, 12, 0.72)" />
         <SvgText x="40" y="48" fill="#f6efe6" fontSize="22" fontWeight="700">
           {`Makes ${practice.makes}`}
@@ -61,11 +155,12 @@ export function Court({ practice }: { practice: PracticeState }) {
         </SvgText>
         {practice.phase === "result" && shot ? (
           <SvgText
-            x="400"
+            x="480"
             y="120"
             fill={shot.made ? "#d9ffd4" : "#ffd0c4"}
             fontSize="48"
             fontWeight="700"
+            textAnchor="middle"
           >
             {shot.made ? "MAKE" : "MISS"}
           </SvgText>
@@ -83,6 +178,6 @@ const styles = StyleSheet.create({
     borderColor: "#6d432c",
     borderRadius: 16,
     overflow: "hidden",
-    backgroundColor: "#c9844a",
+    backgroundColor: "#142033",
   },
 });

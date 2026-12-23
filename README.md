@@ -5,7 +5,8 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 ## Play
 
 - Stand at the free-throw line. There is no movement and no defender.
-- Use the arrow keys to set the shot meter. Left and right change direction. Up and down change power. Hold a key to keep moving that value.
+- The court is a 3D free-throw view. Left and right aim the shot. Up and down set power. Hold a key to keep moving that value.
+- The accuracy needle moves on its own. Press Shoot when it is in the green. A make needs aim, power, and timing.
 - Press Shoot to release. On the web, Space also shoots.
 - Each shot draws its arc, then shows MAKE or MISS.
 - Enter a username before practice. A session will not start without one.

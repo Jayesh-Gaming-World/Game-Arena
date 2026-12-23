@@ -1,19 +1,22 @@
 export const SHOTS_PER_SESSION = 10;
-export const IDEAL_POWER = 0.62;
-export const POWER_WINDOW = 0.1;
-export const AIM_WINDOW = 0.12;
-export const START_POWER = 0.5;
+export const IDEAL_POWER = 0.72;
+export const POWER_WINDOW = 0.08;
+export const AIM_WINDOW = 0.16;
+export const ACCURACY_WINDOW = 0.14;
+export const START_POWER = 0.42;
 export const START_DIRECTION = 0;
-export const POWER_NUDGE = 0.04;
-export const DIRECTION_NUDGE = 0.06;
-export const POWER_SPEED = 0.42;
-export const DIRECTION_SPEED = 0.7;
+export const POWER_NUDGE = 0.035;
+export const DIRECTION_NUDGE = 0.05;
+export const POWER_SPEED = 0.38;
+export const DIRECTION_SPEED = 0.62;
+export const ACCURACY_SPEED = 2.4;
 
 export type ShotPhase = "ready" | "aiming" | "flying" | "result" | "done";
 
 export interface MeterReading {
   power: number;
   direction: number;
+  accuracy: number;
 }
 
 export interface MeterInput {
@@ -23,11 +26,18 @@ export interface MeterInput {
   down: boolean;
 }
 
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface ShotResult {
   made: boolean;
   power: number;
   direction: number;
-  arc: Array<{ x: number; y: number }>;
+  accuracy: number;
+  arc: Vec3[];
 }
 
 export interface PracticeState {
@@ -36,6 +46,7 @@ export interface PracticeState {
   makes: number;
   power: number;
   direction: number;
+  accuracyTime: number;
   flightTime: number;
   resultTimer: number;
   lastShot: ShotResult | null;
@@ -48,6 +59,7 @@ export function createPractice(): PracticeState {
     makes: 0,
     power: START_POWER,
     direction: START_DIRECTION,
+    accuracyTime: 0.35,
     flightTime: 0,
     resultTimer: 0,
     lastShot: null,
@@ -59,10 +71,15 @@ export function startPractice(state: PracticeState): void {
   state.phase = "aiming";
 }
 
+export function readAccuracy(accuracyTime: number): number {
+  return clamp(Math.sin(accuracyTime * ACCURACY_SPEED), -1, 1);
+}
+
 export function readMeter(state: PracticeState): MeterReading {
   return {
     power: clamp(state.power, 0.05, 0.98),
     direction: clamp(state.direction, -1, 1),
+    accuracy: state.lastShot && state.phase !== "aiming" ? state.lastShot.accuracy : readAccuracy(state.accuracyTime),
   };
 }
 
@@ -88,21 +105,30 @@ export function nudgeMeter(state: PracticeState, input: MeterInput): void {
 }
 
 export function isMake(reading: MeterReading): boolean {
-  return Math.abs(reading.power - IDEAL_POWER) <= POWER_WINDOW && Math.abs(reading.direction) <= AIM_WINDOW;
+  return (
+    Math.abs(reading.power - IDEAL_POWER) <= POWER_WINDOW &&
+    Math.abs(reading.direction) <= AIM_WINDOW &&
+    Math.abs(reading.accuracy) <= ACCURACY_WINDOW
+  );
 }
 
-export function buildArc(reading: MeterReading, made: boolean): Array<{ x: number; y: number }> {
-  const start = { x: 250, y: 300 };
-  const hoop = { x: 760, y: 188 };
-  const endX = made ? hoop.x : hoop.x + reading.direction * 70 + (reading.power - IDEAL_POWER) * 40;
-  const endY = made ? hoop.y + 8 : hoop.y + 36 + Math.abs(reading.direction) * 20;
-  const peak = 70 + reading.power * 150;
-  const points: Array<{ x: number; y: number }> = [];
+export function buildArc(reading: MeterReading, made: boolean): Vec3[] {
+  const start = { x: 0, y: 1.85, z: 0.4 };
+  const hoop = { x: 0, y: 3.05, z: 12.2 };
+  const missX = reading.direction * 1.8 + reading.accuracy * 0.7;
+  const missZ = hoop.z + (reading.power - IDEAL_POWER) * 2.4;
+  const end = made
+    ? { x: hoop.x, y: hoop.y - 0.08, z: hoop.z }
+    : { x: missX, y: hoop.y - 0.35, z: missZ };
+  const peak = 0.45 + reading.power * 0.85;
+  const points: Vec3[] = [];
   for (let step = 0; step <= 28; step += 1) {
     const t = step / 28;
-    const x = start.x + (endX - start.x) * t;
-    const y = start.y + (endY - start.y) * t - Math.sin(Math.PI * t) * peak;
-    points.push({ x, y });
+    points.push({
+      x: start.x + (end.x - start.x) * t,
+      y: start.y + (end.y - start.y) * t + Math.sin(Math.PI * t) * peak,
+      z: start.z + (end.z - start.z) * t,
+    });
   }
   return points;
 }
@@ -117,6 +143,7 @@ export function releaseShot(state: PracticeState): void {
     made,
     power: reading.power,
     direction: reading.direction,
+    accuracy: reading.accuracy,
     arc: buildArc(reading, made),
   };
   state.phase = "flying";
@@ -125,6 +152,7 @@ export function releaseShot(state: PracticeState): void {
 
 export function updatePractice(state: PracticeState, dt: number, input?: MeterInput): void {
   if (state.phase === "aiming") {
+    state.accuracyTime += dt;
     if (input) {
       if (input.left) {
         state.direction -= DIRECTION_SPEED * dt;
@@ -146,7 +174,7 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
   }
   if (state.phase === "flying") {
     state.flightTime += dt;
-    if (state.flightTime >= 0.9) {
+    if (state.flightTime >= 0.95) {
       if (state.lastShot?.made) {
         state.makes += 1;
       }
@@ -166,13 +194,14 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
         state.phase = "aiming";
         state.power = START_POWER;
         state.direction = START_DIRECTION;
+        state.accuracyTime = 0.35;
       }
     }
   }
 }
 
-export function flightPoint(shot: ShotResult, flightTime: number): { x: number; y: number } {
-  const progress = clamp(flightTime / 0.9, 0, 1);
+export function flightPoint(shot: ShotResult, flightTime: number): Vec3 {
+  const progress = clamp(flightTime / 0.95, 0, 1);
   const index = Math.min(shot.arc.length - 1, Math.floor(progress * (shot.arc.length - 1)));
   return shot.arc[index];
 }
