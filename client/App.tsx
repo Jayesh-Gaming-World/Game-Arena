@@ -58,7 +58,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "home" | "name" | "game" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "leaderboard";
 type FeedbackSource = "arena" | "game";
 
 type FeedbackItem = {
@@ -145,6 +145,7 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [boardError, setBoardError] = useState(false);
   const [boardLoading, setBoardLoading] = useState(true);
+  const boardReturn = useRef<"game" | "name">("game");
   const [screen, setScreen] = useState<Screen>("arena");
   const [prefsReady, setPrefsReady] = useState(false);
   const [savedName, setSavedName] = useState("");
@@ -215,6 +216,8 @@ export default function App() {
           await clearSessionToken();
           setLoginOpen(true);
         }
+      } else if (saved.name) {
+        setGuestVisit(true);
       } else {
         setLoginOpen(true);
       }
@@ -224,6 +227,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (screen !== "game" || feedbackOpen || badgesOpen || loginOpen || resultOpen) {
+      return;
+    }
     let frame = 0;
     let last = Date.now();
     const tick = () => {
@@ -249,7 +255,7 @@ export default function App() {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, loginOpen, resultOpen]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -271,7 +277,6 @@ export default function App() {
 
   useEffect(() => {
     void checkApi();
-    void refreshLeaderboard();
     void loadProviders(apiBase)
       .then(setProviders)
       .catch(() => setProviders(null));
@@ -281,43 +286,33 @@ export default function App() {
     if (Platform.OS !== "web" || typeof window === "undefined") {
       return;
     }
+    const heldKeys = new Set<string>();
+    const readDirections = (keys: Set<string>): MeterInput => ({
+      left: keys.has("ArrowLeft") || keys.has("KeyA"),
+      right: keys.has("ArrowRight") || keys.has("KeyD"),
+      up: keys.has("ArrowUp") || keys.has("KeyW"),
+      down: keys.has("ArrowDown") || keys.has("KeyS"),
+    });
     const clearMeterInput = () => {
-      meterInputRef.current = { left: false, right: false, up: false, down: false };
-    };
-    const setMeterKey = (code: string, pressed: boolean): boolean => {
-      if (code === "ArrowLeft") {
-        meterInputRef.current.left = pressed;
-        return true;
-      }
-      if (code === "ArrowRight") {
-        meterInputRef.current.right = pressed;
-        return true;
-      }
-      if (code === "ArrowUp") {
-        meterInputRef.current.up = pressed;
-        return true;
-      }
-      if (code === "ArrowDown") {
-        meterInputRef.current.down = pressed;
-        return true;
-      }
-      return false;
+      heldKeys.clear();
+      meterInputRef.current = readDirections(heldKeys);
     };
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (feedbackOpen || loginOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (feedbackOpen || badgesOpen || loginOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
-      if (setMeterKey(event.code, true)) {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const direction = readDirections(new Set([event.code]));
+      if (Object.values(direction).some(Boolean)) {
         event.preventDefault();
+        heldKeys.add(event.code);
+        meterInputRef.current = readDirections(heldKeys);
         if (!event.repeat) {
-          nudgeMeter(practiceRef.current, {
-            left: event.code === "ArrowLeft",
-            right: event.code === "ArrowRight",
-            up: event.code === "ArrowUp",
-            down: event.code === "ArrowDown",
-          });
+          nudgeMeter(practiceRef.current, direction);
         }
         return;
       }
@@ -331,7 +326,8 @@ export default function App() {
       releaseShot(practiceRef.current);
     };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (setMeterKey(event.code, false)) {
+      if (heldKeys.delete(event.code)) {
+        meterInputRef.current = readDirections(heldKeys);
         event.preventDefault();
       }
     };
@@ -344,7 +340,7 @@ export default function App() {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, loginOpen, screen, resultOpen]);
+  }, [feedbackOpen, badgesOpen, loginOpen, screen, resultOpen]);
 
   function enteredUsername(): string {
     return name.trim().slice(0, 24);
@@ -437,7 +433,7 @@ export default function App() {
         try {
           setProfile(await loadProfile(apiBase, sessionToken));
         } catch {
-          // The home screen can keep the previous totals if the refresh fails.
+          // Keep the previous profile totals if the refresh fails.
         }
       }
       setSubmitStatus("Score saved.");
@@ -493,17 +489,14 @@ export default function App() {
     setSessionToken("");
     sessionTokenRef.current = "";
     setProfile(null);
+    setName("");
+    setSavedName("");
+    void savePreferences("", apiBase.trim());
     setGuestVisit(false);
     setWallet(null);
     setBadgeNotice("");
     setLoginOpen(true);
     setScreen("arena");
-  }
-
-  function openMiniBasketball() {
-    setChangingName(false);
-    setNameError("");
-    setScreen("home");
   }
 
   function openArena() {
@@ -522,7 +515,9 @@ export default function App() {
       setResultOpen(false);
       return;
     }
-    rememberName(playerName);
+    if (playerName !== savedName) {
+      rememberName(playerName);
+    }
     submittedRef.current = false;
     streakAwardedRef.current = false;
     handledShotRef.current = -1;
@@ -535,10 +530,11 @@ export default function App() {
     setSubmitStatus("");
   }
 
-  function openPlay() {
+  function openMiniBasketball() {
     if (!prefsReady || !authReady) {
       return;
     }
+    setName(savedName);
     if (savedName) {
       beginPractice(savedName);
       return;
@@ -558,7 +554,7 @@ export default function App() {
     if (changingName) {
       rememberName(nextName);
       setChangingName(false);
-      setScreen("home");
+      setScreen("game");
       return;
     }
     beginPractice(nextName);
@@ -660,17 +656,20 @@ export default function App() {
             ]}
           >
             <View style={styles.arenaTitleRow}>
-              <Text style={[styles.arenaTitle, { fontSize: arenaLayout.titleSize }]}>Game Arena</Text>
-              <Pressable
-                style={styles.arenaBadgesButton}
-                onPress={() => {
-                  setBadgesOpen(true);
-                  void refreshWallet();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Badges"
+              <Text
+                style={[styles.arenaTitle, { fontSize: arenaLayout.titleSize }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
               >
-                <Text style={styles.secondaryLabel}>Badges</Text>
+                Game Arena
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.arenaActionButton}
+                disabled={!authReady}
+                onPress={() => profile ? void signOut() : setLoginOpen(true)}
+              >
+                <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
               </Pressable>
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
@@ -745,63 +744,40 @@ export default function App() {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={styles.shell}>
-        {screen === "home" ? (
-          <View style={styles.home}>
-            <Text style={styles.eyebrow}>FREE-THROW PRACTICE</Text>
-            <Text style={styles.homeTitle}>Mini Basketball</Text>
-            {savedName ? <Text style={styles.greeting}>Welcome back, {savedName}</Text> : null}
-            {profile ? (
-              <Text style={styles.status}>
-                Signed in with {profile.provider === "google" ? "Google" : profile.provider === "facebook" ? "Facebook" : "Apple"}
-                {` · Best ${profile.best_score} · ${profile.games_played} games`}
-              </Text>
-            ) : guestVisit ? (
-              <Text style={styles.status}>Playing as a guest. Sign in to save games for later visits.</Text>
-            ) : null}
-            <Text style={styles.status}>{apiStatus}</Text>
-            <View style={styles.homeActions}>
-              <Pressable style={styles.primaryButton} onPress={openPlay}>
-                <Text style={styles.primaryLabel}>Play</Text>
+      <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled">
+        {screen !== "leaderboard" ? (
+          <View style={styles.topbar}>
+            <Text style={styles.title}>Mini Basketball</Text>
+            <View style={styles.gameActions}>
+              <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={openArena}>
+                <Text style={styles.secondaryLabel}>Game Arena</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
                 style={styles.secondaryButton}
                 onPress={() => {
+                  boardReturn.current = screen === "name" ? "name" : "game";
                   setScreen("leaderboard");
                   void refreshLeaderboard();
                 }}
               >
                 <Text style={styles.secondaryLabel}>Leaderboard</Text>
               </Pressable>
-              <Pressable style={styles.secondaryButton} onPress={() => openFeedback("game")}>
+              <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => openFeedback("game")}>
                 <Text style={styles.secondaryLabel}>Feedback</Text>
               </Pressable>
-              {!profile ? (
-                <Pressable style={styles.secondaryButton} onPress={() => setLoginOpen(true)}>
-                  <Text style={styles.secondaryLabel}>Sign in</Text>
-                </Pressable>
-              ) : null}
-            </View>
-            {savedName ? (
               <Pressable
+                style={styles.secondaryButton}
                 onPress={() => {
-                  setChangingName(true);
-                  setName(savedName);
-                  setNameError("");
-                  setScreen("name");
+                  setBadgesOpen(true);
+                  void refreshWallet();
                 }}
+                accessibilityRole="button"
+                accessibilityLabel="Badges"
               >
-                <Text style={styles.link}>Change name</Text>
+                <Text style={styles.secondaryLabel}>Badges</Text>
               </Pressable>
-            ) : null}
-            {profile ? (
-              <Pressable onPress={() => void signOut()}>
-                <Text style={styles.link}>Sign out</Text>
-              </Pressable>
-            ) : null}
-            <Pressable onPress={openArena}>
-              <Text style={styles.link}>Game Arena</Text>
-            </Pressable>
+            </View>
           </View>
         ) : null}
 
@@ -815,6 +791,9 @@ export default function App() {
             </Text>
             <Text style={styles.label}>Name</Text>
             <TextInput
+              autoFocus
+              onSubmitEditing={submitName}
+              returnKeyType="done"
               value={name}
               onChangeText={(value) => {
                 setName(value);
@@ -829,15 +808,6 @@ export default function App() {
               style={styles.input}
             />
             {nameError ? <Text style={styles.error}>{nameError}</Text> : null}
-            <Text style={styles.label}>API URL</Text>
-            <TextInput
-              value={apiBase}
-              onChangeText={setApiBase}
-              autoCapitalize="none"
-              placeholder="Leave blank to use this site"
-              placeholderTextColor="#8d7564"
-              style={styles.input}
-            />
             <Pressable style={styles.primaryButton} onPress={submitName}>
               <Text style={styles.primaryLabel}>{changingName ? "Save name" : "Start game"}</Text>
             </Pressable>
@@ -846,7 +816,8 @@ export default function App() {
               onPress={() => {
                 setChangingName(false);
                 setNameError("");
-                setScreen("home");
+                setName(savedName);
+                setScreen(changingName ? "game" : "arena");
               }}
             >
               <Text style={styles.secondaryLabel}>Back</Text>
@@ -856,20 +827,18 @@ export default function App() {
 
         {screen === "game" ? (
           <>
-            <View style={styles.topbar}>
-              <View>
-                <Text style={styles.eyebrow}>FREE-THROW PRACTICE</Text>
-                <Text style={styles.title}>Mini Basketball</Text>
-              </View>
-              <Pressable
-                style={styles.secondaryButton}
-                onPress={openArena}
-              >
-                <Text style={styles.secondaryLabel}>Home</Text>
+            <Court practice={practice} />
+            <View style={styles.playerRow}>
+              <Text style={styles.status}>Playing as {savedName}</Text>
+              <Pressable accessibilityRole="button" onPress={() => {
+                setChangingName(true);
+                setName(savedName);
+                setNameError("");
+                setScreen("name");
+              }}>
+                <Text style={styles.link}>Change name</Text>
               </Pressable>
             </View>
-            <Court practice={practice} />
-            <Text style={styles.status}>Playing as {enteredUsername()}</Text>
             {resultOpen ? (
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Practice over</Text>
@@ -904,8 +873,9 @@ export default function App() {
                   </Text>
                 ))
               : null}
+            <Text style={styles.hint}>{apiStatus}</Text>
             <Text style={styles.hint}>Scores come from the FastAPI leaderboard. A session is 10 free throws.</Text>
-            <Pressable style={styles.secondaryButton} onPress={() => setScreen("home")}>
+            <Pressable style={styles.secondaryButton} onPress={() => setScreen(boardReturn.current)}>
               <Text style={styles.secondaryLabel}>Back</Text>
             </Pressable>
           </View>
@@ -1094,12 +1064,11 @@ const styles = StyleSheet.create({
   badgeCopyText: { flex: 1 },
   arenaScroll: { backgroundColor: "transparent" },
   shell: { padding: 20, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
-  topbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 12, flexWrap: "wrap" },
+  topbar: { gap: 12 },
+  gameActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  playerRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 12 },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  eyebrow: { color: "#e8772e", letterSpacing: 1.6, fontSize: 12, fontWeight: "700" },
-  title: { color: "#f6efe6", fontSize: 36, fontWeight: "700" },
-  home: { alignItems: "center", gap: 14, paddingVertical: 48 },
-  homeTitle: { color: "#f6efe6", fontSize: 48, fontWeight: "700", textAlign: "center" },
+  title: { paddingRight: 110, color: "#f6efe6", fontSize: 26, fontWeight: "700" },
   arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
   arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center", zIndex: 2 },
   arena: { alignItems: "center", gap: 12, width: "100%", flex: 1 },
@@ -1109,8 +1078,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
+    flexWrap: "wrap",
   },
-  arenaBadgesButton: {
+  arenaActionButton: {
     backgroundColor: "#3a2418",
     borderColor: "#f0c36a",
     borderWidth: 1,
@@ -1119,6 +1089,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   arenaTitle: {
+    flexShrink: 1,
     color: "#ffd7a1",
     fontSize: 48,
     fontWeight: "700",
@@ -1208,8 +1179,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     alignItems: "center",
   },
-  greeting: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
-  homeActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 },
   link: { color: "#e8772e", fontWeight: "700", textDecorationLine: "underline" },
   status: { color: "#cbb8a4" },
   copy: { color: "#cbb8a4", lineHeight: 20 },
