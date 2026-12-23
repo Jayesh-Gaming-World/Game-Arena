@@ -117,11 +117,12 @@ export function nudgeMeter(state: PracticeState, input: MeterInput): void {
   if (state.phase !== "power" && state.phase !== "accuracy") {
     return;
   }
+  // The court camera looks toward +Z, so +X is the player's left.
   if (input.left) {
-    state.direction -= DIRECTION_NUDGE;
+    state.direction += DIRECTION_NUDGE;
   }
   if (input.right) {
-    state.direction += DIRECTION_NUDGE;
+    state.direction -= DIRECTION_NUDGE;
   }
   state.direction = clamp(state.direction, -1, 1);
 }
@@ -217,10 +218,10 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
     }
     if (input) {
       if (input.left) {
-        state.direction -= DIRECTION_SPEED * dt;
+        state.direction += DIRECTION_SPEED * dt;
       }
       if (input.right) {
-        state.direction += DIRECTION_SPEED * dt;
+        state.direction -= DIRECTION_SPEED * dt;
       }
       state.direction = clamp(state.direction, -1, 1);
     }
