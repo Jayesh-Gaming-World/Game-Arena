@@ -3,15 +3,15 @@ export const IDEAL_POWER = 0.72;
 export const POWER_WINDOW = 0.08;
 export const AIM_WINDOW = 0.16;
 export const ACCURACY_WINDOW = 0.14;
-export const START_POWER = 0.42;
 export const START_DIRECTION = 0;
-export const POWER_NUDGE = 0.035;
 export const DIRECTION_NUDGE = 0.05;
-export const POWER_SPEED = 0.38;
 export const DIRECTION_SPEED = 0.62;
 export const ACCURACY_SPEED = 2.4;
+export const POWER_MIN = 0.05;
+export const POWER_MAX = 0.98;
+export const POWER_SWEEP_SECONDS = 1.35;
 
-export type ShotPhase = "ready" | "aiming" | "flying" | "result" | "done";
+export type ShotPhase = "ready" | "power" | "accuracy" | "flying" | "result" | "done";
 
 export interface MeterReading {
   power: number;
@@ -44,9 +44,11 @@ export interface PracticeState {
   phase: ShotPhase;
   shotIndex: number;
   makes: number;
-  power: number;
+  powerTime: number;
   direction: number;
   accuracyTime: number;
+  lockedPower: number | null;
+  lockedAccuracy: number | null;
   flightTime: number;
   resultTimer: number;
   lastShot: ShotResult | null;
@@ -57,9 +59,11 @@ export function createPractice(): PracticeState {
     phase: "ready",
     shotIndex: 0,
     makes: 0,
-    power: START_POWER,
+    powerTime: 0,
     direction: START_DIRECTION,
-    accuracyTime: 0.35,
+    accuracyTime: 0,
+    lockedPower: null,
+    lockedAccuracy: null,
     flightTime: 0,
     resultTimer: 0,
     lastShot: null,
@@ -68,7 +72,17 @@ export function createPractice(): PracticeState {
 
 export function startPractice(state: PracticeState): void {
   Object.assign(state, createPractice());
-  state.phase = "aiming";
+  state.phase = "power";
+}
+
+export function readPower(powerTime: number): number {
+  const span = POWER_MAX - POWER_MIN;
+  const cycle = POWER_SWEEP_SECONDS * 2;
+  const wrapped = ((powerTime % cycle) + cycle) % cycle;
+  const progress = wrapped <= POWER_SWEEP_SECONDS
+    ? wrapped / POWER_SWEEP_SECONDS
+    : (cycle - wrapped) / POWER_SWEEP_SECONDS;
+  return POWER_MIN + progress * span;
 }
 
 export function readAccuracy(accuracyTime: number): number {
@@ -77,14 +91,14 @@ export function readAccuracy(accuracyTime: number): number {
 
 export function readMeter(state: PracticeState): MeterReading {
   return {
-    power: clamp(state.power, 0.05, 0.98),
+    power: state.lockedPower ?? readPower(state.powerTime),
     direction: clamp(state.direction, -1, 1),
-    accuracy: state.lastShot && state.phase !== "aiming" ? state.lastShot.accuracy : readAccuracy(state.accuracyTime),
+    accuracy: state.lockedAccuracy ?? (state.phase === "accuracy" ? readAccuracy(state.accuracyTime) : 0),
   };
 }
 
 export function nudgeMeter(state: PracticeState, input: MeterInput): void {
-  if (state.phase !== "aiming") {
+  if (state.phase !== "power" && state.phase !== "accuracy") {
     return;
   }
   if (input.left) {
@@ -93,15 +107,7 @@ export function nudgeMeter(state: PracticeState, input: MeterInput): void {
   if (input.right) {
     state.direction += DIRECTION_NUDGE;
   }
-  if (input.up) {
-    state.power += POWER_NUDGE;
-  }
-  if (input.down) {
-    state.power -= POWER_NUDGE;
-  }
-  const reading = readMeter(state);
-  state.power = reading.power;
-  state.direction = reading.direction;
+  state.direction = clamp(state.direction, -1, 1);
 }
 
 export function isMake(reading: MeterReading): boolean {
@@ -134,9 +140,16 @@ export function buildArc(reading: MeterReading, made: boolean): Vec3[] {
 }
 
 export function releaseShot(state: PracticeState): void {
-  if (state.phase !== "aiming") {
+  if (state.phase === "power") {
+    state.lockedPower = readPower(state.powerTime);
+    state.phase = "accuracy";
+    state.accuracyTime = 0;
     return;
   }
+  if (state.phase !== "accuracy" || state.lockedPower === null) {
+    return;
+  }
+  state.lockedAccuracy = readAccuracy(state.accuracyTime);
   const reading = readMeter(state);
   const made = isMake(reading);
   state.lastShot = {
@@ -151,8 +164,12 @@ export function releaseShot(state: PracticeState): void {
 }
 
 export function updatePractice(state: PracticeState, dt: number, input?: MeterInput): void {
-  if (state.phase === "aiming") {
-    state.accuracyTime += dt;
+  if (state.phase === "power" || state.phase === "accuracy") {
+    if (state.phase === "power") {
+      state.powerTime += dt;
+    } else {
+      state.accuracyTime += dt;
+    }
     if (input) {
       if (input.left) {
         state.direction -= DIRECTION_SPEED * dt;
@@ -160,15 +177,7 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
       if (input.right) {
         state.direction += DIRECTION_SPEED * dt;
       }
-      if (input.up) {
-        state.power += POWER_SPEED * dt;
-      }
-      if (input.down) {
-        state.power -= POWER_SPEED * dt;
-      }
-      const reading = readMeter(state);
-      state.power = reading.power;
-      state.direction = reading.direction;
+      state.direction = clamp(state.direction, -1, 1);
     }
     return;
   }
@@ -188,13 +197,15 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
     if (state.resultTimer <= 0) {
       state.shotIndex += 1;
       state.lastShot = null;
+      state.lockedPower = null;
+      state.lockedAccuracy = null;
       if (state.shotIndex >= SHOTS_PER_SESSION) {
         state.phase = "done";
       } else {
-        state.phase = "aiming";
-        state.power = START_POWER;
+        state.phase = "power";
+        state.powerTime = 0;
         state.direction = START_DIRECTION;
-        state.accuracyTime = 0.35;
+        state.accuracyTime = 0;
       }
     }
   }

@@ -132,17 +132,27 @@ export function Court({ practice }: { practice: PracticeState }) {
             <Rect x="874" y={greenTop} width="30" height={greenHeight} fill="rgba(125, 206, 130, 0.45)" />
             <Rect x="860" y={powerY - 3} width="58" height="6" fill="#ffe08a" />
             <SvgText x="889" y="156" fill="#f6efe6" fontSize="14" textAnchor="middle">
-              Power
+              {practice.phase === "power" ? "Power" : "Power locked"}
             </SvgText>
-            <Rect x="300" y="486" width="360" height="28" fill="rgba(27, 18, 12, 0.82)" stroke="#f6efe6" />
-            <Rect x={accuracyGreenX} y="490" width={accuracyGreenW} height="20" fill="rgba(125, 206, 130, 0.45)" />
-            <Rect x={accuracyX - 3} y="482" width="6" height="36" fill="#ffe08a" />
-            <SvgText x="300" y="478" fill="#f6efe6" fontSize="14">
-              Accuracy: time Shoot in the green
+            <SvgText x="24" y="108" fill="#f6efe6" fontSize="14">
+              {practice.phase === "power"
+                ? "Time Shoot to lock power on the green. Left/right aim."
+                : practice.phase === "accuracy"
+                  ? "Power is locked. Time Shoot to lock accuracy. Left/right aim."
+                  : "Shot released"}
             </SvgText>
-            <SvgText x="24" y="510" fill="#f6efe6" fontSize="14">
-              Left/right aim, up/down power
-            </SvgText>
+            {practice.phase === "power" ? null : (
+              <>
+                <Rect x="300" y="486" width="360" height="28" fill="rgba(27, 18, 12, 0.82)" stroke="#f6efe6" />
+                <Rect x={accuracyGreenX} y="490" width={accuracyGreenW} height="20" fill="rgba(125, 206, 130, 0.45)" />
+                <Rect x={accuracyX - 3} y="482" width="6" height="36" fill="#ffe08a" />
+                <SvgText x="300" y="478" fill="#f6efe6" fontSize="14">
+                  {practice.phase === "accuracy"
+                    ? "Accuracy: time Shoot in the green"
+                    : "Accuracy locked"}
+                </SvgText>
+              </>
+            )}
           </>
         )}
 
