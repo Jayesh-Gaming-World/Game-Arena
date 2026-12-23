@@ -1,28 +1,26 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-*.egg-info/
-
-# Backend data
-backend/data/
+node_modules/
+client/node_modules/
+dist/
 *.db
+__pycache__/
+.pytest_cache/
+backend/.pytest_cache/
 
-# Android
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/.idea/
-android/*.iml
-android/app/*.iml
-android/captures/
+web/
+client/.expo/
+client/dist/
+client/web-build/
+client/android/.gradle/
+client/android/build/
+client/android/app/build/
+client/android/local.properties
+client/android/app/.cxx/
+client/ios/Pods/
+client/ios/build/
+client/ios/DerivedData/
 *.apk
 *.aab
 
-# OS / editor
 .DS_Store
 .idea/
 .vscode/

@@ -1,85 +1,116 @@
 # Mini-Basketball
 
-A mini basketball game played with the arrow keys or WASD. This repo includes a FastAPI backend, a web build, an Android build, and scripts for running and packaging them.
+Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, the leaderboard, and feedback in Postgres. One Expo React Native TypeScript app is the game on all three clients.
 
 ## Play
 
-- Move with `WASD` or the arrow keys
-- Jump with `W` or `↑`
-- Hold `Space` to charge a shot, then release
-- Shots from behind the arc score 3, closer shots score 2
-- Each game lasts 60 seconds
+- Stand at the free-throw line. There is no movement and no defender.
+- The shot meter sets both power and direction.
+- Press Shoot to release. On the web, Space also shoots.
+- Each shot draws its arc, then shows MAKE or MISS.
+- Enter a username before practice. A session will not start without one.
+- A session is 10 free throws. Score is the number of makes.
+- The leaderboard shows scores from the FastAPI API.
+- Use Feedback to send a bug report or a new feature request.
 
-## Backend API
-
-From the repo root:
+## Run
 
 ```bash
-./tools/run-backend.sh
+npm install
+export DATABASE_URL=postgres://mini:mini@127.0.0.1:5432/minibasketball
+npm start
 ```
 
-The API and web game are then available at [http://127.0.0.1:8000](http://127.0.0.1:8000). Interactive docs are at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+The API and web game are then at [http://127.0.0.1:8000](http://127.0.0.1:8000). Scores, leaderboard data, score-submission limits, and feedback are stored in Postgres through `DATABASE_URL`.
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+That starts Postgres and the FastAPI backend with the Expo web game on [http://127.0.0.1:8000](http://127.0.0.1:8000). Compose sets `DATABASE_URL` for the app container.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | Service health |
-| `POST` | `/api/scores` | Save a finished game |
+| `POST` | `/api/scores` | Save a finished session |
 | `GET` | `/api/leaderboard?limit=10` | Top scores |
-| `GET` | `/api/stats` | Games played, best score, average |
+| `GET` | `/api/stats` | Sessions played, best score, average |
 | `GET` | `/api/scores/{id}` | One saved score |
-
-Score payload:
 
 ```json
 {
   "player_name": "Jayesh",
-  "score": 18,
+  "score": 8,
   "platform": "web",
-  "shots_made": 7,
-  "shots_taken": 11
+  "shots_made": 8,
+  "shots_taken": 10
 }
 ```
 
-`platform` is `web` or `android`.
+`platform` is `web`, `android`, or `ios`.
 
-Run API tests:
+## Backend tools
 
-```bash
-./tools/test-backend.sh
+Server tools live in `backend/tools/`. The first tool is feedback.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/feedback` | Save a bug report or feature request |
+
+```json
+{
+  "kind": "bug",
+  "message": "The shot meter froze after the third free throw.",
+  "player_name": "Jayesh",
+  "platform": "web"
+}
 ```
 
-## Web
+`kind` is `bug` or `feature`. Feedback is stored in Postgres. The Expo client has a Feedback button on web, Android, and iOS.
 
-The FastAPI server hosts the web game. To serve only the static files:
+## Tests
 
 ```bash
-./tools/serve-web.sh
+export DATABASE_URL=postgres://mini:mini@127.0.0.1:5432/minibasketball
+npm test
 ```
-
-That page expects the API on the same origin, so use the backend server for a full game with leaderboard saves. A separate static server is useful for layout checks.
 
 ## Android
 
-The Android app is a landscape court with on-screen move, jump, and shoot controls. It also accepts a keyboard or D-pad.
-
-1. Start the backend on the development machine.
-2. In the app, set the API URL:
-   - Emulator: `http://10.0.2.2:8000`
-   - Device on the same network: `http://<computer-ip>:8000`
-3. Build a debug APK:
-
 ```bash
 export ANDROID_HOME="$HOME/android-sdk"
-./tools/build-android.sh
+npm run build:android
 ```
 
-The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+The release APK is `client/android/app/build/outputs/apk/release/app-release.apk`. It includes the Expo game bundle. On the emulator, keep the API URL at `http://10.0.2.2:8000` and run the backend on the development machine.
+
+## iOS
+
+The Expo iOS project is `client/ios/`. It is separate from the Swift app.
+
+```bash
+npm install
+npm run build:ios
+```
+
+Building and running the app needs macOS and Xcode:
+
+```bash
+cd client
+npm run ios
+```
+
+The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device, set the API URL to the development machine.
 
 ## Tools
 
-| Script | What it does |
+| Command | What it does |
 | --- | --- |
-| `tools/run-backend.sh` | Install API dependencies and start FastAPI |
-| `tools/test-backend.sh` | Run backend tests |
-| `tools/serve-web.sh` | Serve the web files on port 5173 |
-| `tools/build-android.sh` | Build the Android debug APK |
+| `npm start` | Export the Expo web game and start the FastAPI server |
+| `npm test` | Run FastAPI tests against Postgres |
+| `npm run build` | Export the Expo TypeScript game for the browser |
+| `npm run build:android` | Generate the Expo Android project if needed and build a release APK |
+| `npm run build:ios` | Generate the Expo iOS project at `client/ios` |
+| `docker compose up --build` | Build and run Postgres, the FastAPI backend, and the web game |

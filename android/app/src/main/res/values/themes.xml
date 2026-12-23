@@ -1,8 +1,0 @@
-<resources>
-    <style name="Theme.MiniBasketball" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="android:statusBarColor">@color/court_bg</item>
-        <item name="android:navigationBarColor">@color/court_bg</item>
-        <item name="android:windowBackground">@color/court_bg</item>
-        <item name="colorPrimary">@color/accent</item>
-    </style>
-</resources>
