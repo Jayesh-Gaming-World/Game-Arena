@@ -7,6 +7,7 @@ import ballModel from "../assets/models/ball.glb";
 import courtModel from "../assets/models/court.glb";
 import hoopModel from "../assets/models/hoop.glb";
 import {
+  AIM_REACH,
   flightPoint,
   HOOP_Y,
   readMeter,
@@ -58,7 +59,7 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
         </>
       ) : null}
       <Shooter />
-      <AimLine practice={practice} />
+      <AimArrow practice={practice} />
       <ShotArc practice={practice} />
     </>
   );
@@ -227,30 +228,74 @@ function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group
   );
 }
 
-function AimLine({ practice }: { practice: PracticeState }) {
-  const line = useRef<THREE.Line>(null);
-  const object = useMemo(
-    () =>
-      new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-        new THREE.LineBasicMaterial({ color: "#ffe08a" }),
-      ),
-    [],
-  );
+const AIM_ARROW_Y = 0.12;
+const AIM_START_Z = 0.2;
+const AIM_END_Z = 11.6;
+const AIM_SHAFT_RADIUS = 0.08;
+const AIM_OUTLINE_RADIUS = 0.12;
+const AIM_HEAD_LENGTH = 0.58;
+const AIM_HEAD_RADIUS = 0.24;
+const AIM_OUTLINE_HEAD_RADIUS = 0.31;
+const AIM_Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+function AimArrow({ practice }: { practice: PracticeState }) {
+  const group = useRef<THREE.Group>(null);
+  const shaft = useRef<THREE.Mesh>(null);
+  const outline = useRef<THREE.Mesh>(null);
+  const head = useRef<THREE.Mesh>(null);
+  const outlineHead = useRef<THREE.Mesh>(null);
+  const start = useMemo(() => new THREE.Vector3(), []);
+  const end = useMemo(() => new THREE.Vector3(), []);
+  const direction = useMemo(() => new THREE.Vector3(), []);
 
   useFrame(() => {
-    const current = line.current;
-    if (!current) {
+    const current = group.current;
+    if (!current || !shaft.current || !outline.current || !head.current || !outlineHead.current) {
       return;
     }
     const reading = readMeter(practice);
-    current.geometry.setFromPoints([
-      new THREE.Vector3(0, 0.04, 0.2),
-      new THREE.Vector3(reading.direction * 2.6, 0.04, 11.6),
-    ]);
+    start.set(0, AIM_ARROW_Y, AIM_START_Z);
+    end.set(reading.direction * AIM_REACH, AIM_ARROW_Y, AIM_END_Z);
+    direction.subVectors(end, start);
+    const length = direction.length();
+    if (length < 0.001) {
+      current.visible = false;
+      return;
+    }
+    current.visible = true;
+    direction.multiplyScalar(1 / length);
+    current.position.copy(start);
+    current.quaternion.setFromUnitVectors(AIM_Y_AXIS, direction);
+
+    const shaftLength = Math.max(0.4, length - AIM_HEAD_LENGTH);
+    shaft.current.scale.set(1, shaftLength, 1);
+    shaft.current.position.y = shaftLength / 2;
+    outline.current.scale.set(1, shaftLength, 1);
+    outline.current.position.y = shaftLength / 2;
+    head.current.position.y = shaftLength + AIM_HEAD_LENGTH / 2;
+    outlineHead.current.position.y = shaftLength + AIM_HEAD_LENGTH / 2;
   });
 
-  return <primitive ref={line} object={object} />;
+  return (
+    <group ref={group}>
+      <mesh ref={outline} renderOrder={2}>
+        <cylinderGeometry args={[AIM_OUTLINE_RADIUS, AIM_OUTLINE_RADIUS, 1, 18]} />
+        <meshBasicMaterial color="#5c0000" toneMapped={false} depthWrite={false} />
+      </mesh>
+      <mesh ref={shaft} renderOrder={3}>
+        <cylinderGeometry args={[AIM_SHAFT_RADIUS, AIM_SHAFT_RADIUS, 1, 18]} />
+        <meshBasicMaterial color="#ff1a1a" toneMapped={false} />
+      </mesh>
+      <mesh ref={outlineHead} renderOrder={2}>
+        <coneGeometry args={[AIM_OUTLINE_HEAD_RADIUS, AIM_HEAD_LENGTH + 0.08, 18]} />
+        <meshBasicMaterial color="#5c0000" toneMapped={false} depthWrite={false} />
+      </mesh>
+      <mesh ref={head} renderOrder={3}>
+        <coneGeometry args={[AIM_HEAD_RADIUS, AIM_HEAD_LENGTH, 18]} />
+        <meshBasicMaterial color="#ff2424" toneMapped={false} />
+      </mesh>
+    </group>
+  );
 }
 
 function ShotArc({ practice }: { practice: PracticeState }) {
