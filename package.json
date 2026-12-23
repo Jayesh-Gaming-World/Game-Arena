@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Mini-Basketball free-throw practice with a FastAPI backend and one Expo TypeScript game for web, Android, and iOS.",
+  "description": "Mini Basketball free-throw practice with a FastAPI backend and one Expo TypeScript game for web, Android, and iOS.",
   "scripts": {
     "postinstall": "npm install --prefix client",
     "build": "tsx tools/build-web.ts",

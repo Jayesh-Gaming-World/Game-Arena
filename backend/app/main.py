@@ -25,8 +25,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="Mini-Basketball API",
-    description="Scores, leaderboard, and feedback for the Mini-Basketball web, Android, and iOS games.",
+    title="Mini Basketball API",
+    description="Scores, leaderboard, and feedback for the Mini Basketball web, Android, and iOS games.",
     version="2.0.0",
     lifespan=lifespan,
 )
