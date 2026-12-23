@@ -180,7 +180,11 @@ function MovingHoop({
     if (!net || !rest) {
       return;
     }
+    if (!swishing.current && !net.userData.swishActive) {
+      return;
+    }
     const positions = net.geometry.getAttribute("position") as THREE.BufferAttribute;
+    net.userData.swishActive = swishing.current;
     const t = swishing.current ? swish.current / SWISH_SECONDS : 1;
     const envelope = swishing.current ? Math.sin(Math.min(1, t * 1.35) * Math.PI) * (1 - t * 0.35) : 0;
     for (let index = 0; index < positions.count; index += 1) {
@@ -319,7 +323,10 @@ function ShotArc({ practice }: { practice: PracticeState }) {
       return;
     }
     current.visible = true;
-    current.geometry.setFromPoints(shot.arc.map((point) => new THREE.Vector3(point.x, point.y, point.z)));
+    if (current.userData.arc !== shot.arc) {
+      current.userData.arc = shot.arc;
+      current.geometry.setFromPoints(shot.arc.map((point) => new THREE.Vector3(point.x, point.y, point.z)));
+    }
   });
 
   return <primitive ref={line} object={object} />;

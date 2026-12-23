@@ -140,6 +140,8 @@ export default function App() {
   });
   const submittedRef = useRef(false);
   const [, setFrame] = useState(0);
+  const hudPhaseRef = useRef("");
+  const hudShotRef = useRef(-1);
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
   const [apiBase, setApiBase] = useState(defaultApiBase());
@@ -248,7 +250,12 @@ export default function App() {
         setResultOpen(true);
         void submitFinalScore();
       }
-      setFrame((value) => value + 1);
+      const phaseChanged = hudPhaseRef.current !== current.phase || hudShotRef.current !== current.shotIndex;
+      hudPhaseRef.current = current.phase;
+      hudShotRef.current = current.shotIndex;
+      if (phaseChanged || current.phase === "power" || current.phase === "accuracy") {
+        setFrame((value) => value + 1);
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);

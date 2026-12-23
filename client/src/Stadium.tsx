@@ -1,6 +1,6 @@
 /* eslint-disable react/no-unknown-property */
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { isMakeCelebration, type PracticeState } from "./freeThrow";
 
@@ -45,7 +45,6 @@ export function Stadium({ practice }: { practice: PracticeState }) {
 
   return (
     <group>
-      {/* Far end, behind the hoop */}
       <mesh position={[0, 1.7, 20.35]} receiveShadow>
         <boxGeometry args={[24.6, 4.6, 0.28]} />
         <meshStandardMaterial color="#1a2740" roughness={0.82} />
@@ -54,7 +53,6 @@ export function Stadium({ practice }: { practice: PracticeState }) {
         <boxGeometry args={[19.4, 0.16, 0.7]} />
         <meshStandardMaterial color="#2a1d16" roughness={0.78} />
       </mesh>
-      {/* Side walls */}
       <mesh position={[-12.05, 1.7, 5.2]} receiveShadow>
         <boxGeometry args={[0.28, 4.6, 30.6]} />
         <meshStandardMaterial color="#1a2740" roughness={0.82} />
@@ -63,7 +61,6 @@ export function Stadium({ practice }: { practice: PracticeState }) {
         <boxGeometry args={[0.28, 4.6, 30.6]} />
         <meshStandardMaterial color="#1a2740" roughness={0.82} />
       </mesh>
-      {/* Near end, behind the camera */}
       <mesh position={[0, 1.7, -9.9]} receiveShadow>
         <boxGeometry args={[24.6, 4.6, 0.28]} />
         <meshStandardMaterial color="#1a2740" roughness={0.82} />
@@ -84,21 +81,8 @@ export function Stadium({ practice }: { practice: PracticeState }) {
         );
       })}
 
-      {seats.map((seat, index) => (
-        <mesh
-          key={`seat-${index}`}
-          position={[seat.x, seat.y + 0.2, seat.z]}
-          rotation={[0, seat.rotationY, 0]}
-          castShadow
-          receiveShadow
-        >
-          <boxGeometry args={[0.52, 0.08, 0.42]} />
-          <meshStandardMaterial color={SEAT_COLORS[index % SEAT_COLORS.length]} roughness={0.55} />
-        </mesh>
-      ))}
-      {crowd.map((seat, index) => (
-        <Spectator key={`fan-${index}`} seat={seat} index={index} practice={practice} />
-      ))}
+      <Seats seats={seats} />
+      <Crowd crowd={crowd} practice={practice} />
       <StandConfetti practice={practice} crowd={crowd} />
     </group>
   );
@@ -121,7 +105,7 @@ function StandRow({
   const railPosition: [number, number, number] = axis === "x" ? [x, y + 0.18, z + back] : [x + back, y + 0.18, z];
   return (
     <group>
-      <mesh position={position} receiveShadow castShadow>
+      <mesh position={position} receiveShadow>
         <boxGeometry args={bench} />
         <meshStandardMaterial color="#3a2a22" roughness={0.7} />
       </mesh>
@@ -133,71 +117,167 @@ function StandRow({
   );
 }
 
-function Spectator({
-  seat,
-  index,
-  practice,
-}: {
-  seat: SpectatorSpec;
-  index: number;
-  practice: PracticeState;
-}) {
-  const leftArm = useRef<THREE.Group>(null);
-  const rightArm = useRef<THREE.Group>(null);
-  const body = useRef<THREE.Group>(null);
+function Seats({ seats }: { seats: SpectatorSpec[] }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    const current = mesh.current;
+    if (!current) {
+      return;
+    }
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    seats.forEach((seat, index) => {
+      dummy.position.set(seat.x, seat.y + 0.2, seat.z);
+      dummy.rotation.set(0, seat.rotationY, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      current.setMatrixAt(index, dummy.matrix);
+      current.setColorAt(index, color.set(SEAT_COLORS[index % SEAT_COLORS.length]));
+    });
+    current.instanceMatrix.needsUpdate = true;
+    if (current.instanceColor) {
+      current.instanceColor.needsUpdate = true;
+    }
+    current.computeBoundingSphere();
+  }, [seats]);
+
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, seats.length]} receiveShadow frustumCulled={false}>
+      <boxGeometry args={[0.52, 0.08, 0.42]} />
+      <meshStandardMaterial color="#ffffff" roughness={0.55} />
+    </instancedMesh>
+  );
+}
+
+function Crowd({ crowd, practice }: { crowd: SpectatorSpec[]; practice: PracticeState }) {
+  const torsos = useRef<THREE.InstancedMesh>(null);
+  const heads = useRef<THREE.InstancedMesh>(null);
+  const leftArms = useRef<THREE.InstancedMesh>(null);
+  const rightArms = useRef<THREE.InstancedMesh>(null);
   const cheer = useRef(0);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const root = useMemo(() => new THREE.Object3D(), []);
+  const arm = useMemo(() => new THREE.Object3D(), []);
+  const part = useMemo(() => new THREE.Object3D(), []);
+
+  useLayoutEffect(() => {
+    const color = new THREE.Color();
+    crowd.forEach((seat, index) => {
+      torsos.current?.setColorAt(index, color.set(seat.shirt));
+      heads.current?.setColorAt(index, color.set(seat.skin));
+      leftArms.current?.setColorAt(index, color.set(seat.shirt));
+      rightArms.current?.setColorAt(index, color.set(seat.shirt));
+    });
+    for (const mesh of [torsos.current, heads.current, leftArms.current, rightArms.current]) {
+      if (mesh?.instanceColor) {
+        mesh.instanceColor.needsUpdate = true;
+      }
+    }
+  }, [crowd]);
 
   useFrame((_, delta) => {
     const celebrating = isMakeCelebration(practice);
     cheer.current = THREE.MathUtils.damp(cheer.current, celebrating ? 1 : 0, celebrating ? 8 : 5, delta);
-    const wave = celebrating ? Math.sin(performance.now() / 140 + index) * 0.22 : 0;
-    const raise = -2.15 * cheer.current + wave;
-    if (leftArm.current) {
-      leftArm.current.rotation.z = 0.35 + raise;
+    const now = performance.now();
+    const torso = torsos.current;
+    const head = heads.current;
+    const left = leftArms.current;
+    const right = rightArms.current;
+    if (!torso || !head || !left || !right) {
+      return;
     }
-    if (rightArm.current) {
-      rightArm.current.rotation.z = -0.35 - raise;
-    }
-    if (body.current) {
-      body.current.position.y =
-        seat.y + 0.28 + cheer.current * 0.08 + Math.sin(performance.now() / 220 + index) * (0.012 + cheer.current * 0.04);
-    }
+    crowd.forEach((seat, index) => {
+      const wave = celebrating ? Math.sin(now / 140 + index) * 0.22 : 0;
+      const raise = -2.15 * cheer.current + wave;
+      root.position.set(
+        seat.x,
+        seat.y + 0.28 + cheer.current * 0.08 + Math.sin(now / 220 + index) * (0.012 + cheer.current * 0.04),
+        seat.z,
+      );
+      root.rotation.set(0, seat.rotationY, 0);
+      root.updateMatrix();
+
+      dummy.position.set(0, 0.28, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      dummy.matrix.premultiply(root.matrix);
+      torso.setMatrixAt(index, dummy.matrix);
+
+      dummy.position.set(0, 0.62, 0);
+      dummy.updateMatrix();
+      dummy.matrix.premultiply(root.matrix);
+      head.setMatrixAt(index, dummy.matrix);
+
+      arm.position.set(-0.16, 0.42, 0);
+      arm.rotation.set(0, 0, 0.35 + raise);
+      arm.updateMatrix();
+      part.position.set(0, -0.16, 0);
+      part.rotation.set(0, 0, 0);
+      part.updateMatrix();
+      part.matrix.premultiply(arm.matrix).premultiply(root.matrix);
+      left.setMatrixAt(index, part.matrix);
+
+      arm.position.set(0.16, 0.42, 0);
+      arm.rotation.set(0, 0, -0.35 - raise);
+      arm.updateMatrix();
+      part.position.set(0, -0.16, 0);
+      part.rotation.set(0, 0, 0);
+      part.updateMatrix();
+      part.matrix.premultiply(arm.matrix).premultiply(root.matrix);
+      right.setMatrixAt(index, part.matrix);
+    });
+    torso.instanceMatrix.needsUpdate = true;
+    head.instanceMatrix.needsUpdate = true;
+    left.instanceMatrix.needsUpdate = true;
+    right.instanceMatrix.needsUpdate = true;
   });
 
   return (
-    <group ref={body} position={[seat.x, seat.y + 0.28, seat.z]} rotation={[0, seat.rotationY, 0]}>
-      <mesh position={[0, 0.28, 0]} castShadow>
+    <group>
+      <instancedMesh ref={torsos} args={[undefined, undefined, crowd.length]} frustumCulled={false}>
         <cylinderGeometry args={[0.13, 0.16, 0.46, 10]} />
-        <meshStandardMaterial color={seat.shirt} roughness={0.62} />
-      </mesh>
-      <mesh position={[0, 0.62, 0]} castShadow>
+        <meshStandardMaterial color="#ffffff" roughness={0.62} />
+      </instancedMesh>
+      <instancedMesh ref={heads} args={[undefined, undefined, crowd.length]} frustumCulled={false}>
         <sphereGeometry args={[0.13, 12, 10]} />
-        <meshStandardMaterial color={seat.skin} roughness={0.58} />
-      </mesh>
-      <group ref={leftArm} position={[-0.16, 0.42, 0]}>
-        <mesh position={[0, -0.16, 0]} castShadow>
-          <cylinderGeometry args={[0.04, 0.045, 0.32, 8]} />
-          <meshStandardMaterial color={seat.shirt} roughness={0.62} />
-        </mesh>
-      </group>
-      <group ref={rightArm} position={[0.16, 0.42, 0]}>
-        <mesh position={[0, -0.16, 0]} castShadow>
-          <cylinderGeometry args={[0.04, 0.045, 0.32, 8]} />
-          <meshStandardMaterial color={seat.shirt} roughness={0.62} />
-        </mesh>
-      </group>
+        <meshStandardMaterial color="#ffffff" roughness={0.58} />
+      </instancedMesh>
+      <instancedMesh ref={leftArms} args={[undefined, undefined, crowd.length]} frustumCulled={false}>
+        <cylinderGeometry args={[0.04, 0.045, 0.32, 8]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.62} />
+      </instancedMesh>
+      <instancedMesh ref={rightArms} args={[undefined, undefined, crowd.length]} frustumCulled={false}>
+        <cylinderGeometry args={[0.04, 0.045, 0.32, 8]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.62} />
+      </instancedMesh>
     </group>
   );
 }
 
 function StandConfetti({ practice, crowd }: { practice: PracticeState; crowd: SpectatorSpec[] }) {
-  const group = useRef<THREE.Group>(null);
+  const mesh = useRef<THREE.InstancedMesh>(null);
   const started = useRef(false);
   const elapsed = useRef(0);
   const pieces = useMemo(() => buildCourtConfetti(crowd), [crowd]);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  useLayoutEffect(() => {
+    const current = mesh.current;
+    if (!current) {
+      return;
+    }
+    const color = new THREE.Color();
+    pieces.forEach((piece, index) => {
+      current.setColorAt(index, color.set(piece.color));
+    });
+    if (current.instanceColor) {
+      current.instanceColor.needsUpdate = true;
+    }
+  }, [pieces]);
 
   useFrame((_, delta) => {
-    const current = group.current;
+    const current = mesh.current;
     if (!current) {
       return;
     }
@@ -214,34 +294,35 @@ function StandConfetti({ practice, crowd }: { practice: PracticeState; crowd: Sp
     }
     current.visible = true;
     elapsed.current += delta;
-    current.children.forEach((child, index) => {
-      const piece = pieces[index];
+    pieces.forEach((piece, index) => {
       const t = Math.max(0, elapsed.current - piece.delay);
       const progress = Math.min(1, t / piece.duration);
       const eased = 1 - (1 - progress) * (1 - progress);
       const arc = Math.sin(progress * Math.PI) * (1.1 + (index % 5) * 0.28);
       const flutter = Math.sin(t * 7 + piece.phase) * piece.sway * (1 - progress * 0.45);
-      child.position.set(
+      dummy.position.set(
         THREE.MathUtils.lerp(piece.origin.x, piece.target.x, eased) + flutter,
         THREE.MathUtils.lerp(piece.origin.y, piece.target.y, eased) + arc,
         THREE.MathUtils.lerp(piece.origin.z, piece.target.z, eased) + Math.cos(t * 5 + piece.phase) * piece.sway * 0.6,
       );
-      child.rotation.x += delta * piece.spin;
-      child.rotation.y += delta * piece.spin * 0.55;
-      child.rotation.z += delta * piece.spin * 0.7;
-      child.visible = t > 0;
+      dummy.rotation.set(t * piece.spin, t * piece.spin * 0.55, t * piece.spin * 0.7);
+      const visible = t > 0 ? piece.scale : 0;
+      if (index % 4 === 0) {
+        dummy.scale.set(visible * 1.45, visible, visible * 0.55);
+      } else {
+        dummy.scale.set(visible, visible, visible);
+      }
+      dummy.updateMatrix();
+      current.setMatrixAt(index, dummy.matrix);
     });
+    current.instanceMatrix.needsUpdate = true;
   });
 
   return (
-    <group ref={group} visible={false}>
-      {pieces.map((piece, index) => (
-        <mesh key={`court-confetti-${index}`} position={piece.origin.toArray()} scale={piece.scale}>
-          {index % 4 === 0 ? <boxGeometry args={[0.16, 0.025, 0.05]} /> : <boxGeometry args={[0.11, 0.02, 0.09]} />}
-          <meshBasicMaterial color={piece.color} toneMapped={false} side={THREE.DoubleSide} />
-        </mesh>
-      ))}
-    </group>
+    <instancedMesh ref={mesh} args={[undefined, undefined, pieces.length]} visible={false} frustumCulled={false}>
+      <boxGeometry args={[0.11, 0.02, 0.09]} />
+      <meshBasicMaterial color="#ffffff" toneMapped={false} side={THREE.DoubleSide} />
+    </instancedMesh>
   );
 }
 
@@ -252,7 +333,7 @@ function spectator(x: number, y: number, z: number, rotationY: number, row: numb
     z,
     rotationY,
     shirt: SHIRT_COLORS[(row * 3 + seat + side.length) % SHIRT_COLORS.length],
-    skin: SKIN_COLORS[(row + seat * 2 + side.length) % SKIN_COLORS.length],
+    skin: SKIN_COLORS[(row + seat * 2 + side.length) % SHIRT_COLORS.length],
     occupied: (row + seat) % 5 !== 0,
     side,
   };
@@ -266,7 +347,6 @@ function buildSeats(): SpectatorSpec[] {
     const nearZ = NEAR_START_Z - row * 0.72;
     const sideX = SIDE_START_X + row * 0.72;
 
-    // End stands reach across to the side stands.
     const endHalf = sideX;
     const endSeats = Math.round((endHalf * 2) / 0.82) + 1;
     for (let seat = 0; seat < endSeats; seat += 1) {
@@ -278,7 +358,6 @@ function buildSeats(): SpectatorSpec[] {
     const sideSeats = Math.round((farZ - nearZ) / 0.86) + 1;
     for (let seat = 1; seat < sideSeats - 1; seat += 1) {
       const z = nearZ + (seat * (farZ - nearZ)) / (sideSeats - 1);
-      // Face inward toward the court.
       seats.push(spectator(-sideX, y, z, Math.PI / 2, row, seat, "left"));
       seats.push(spectator(sideX, y, z, -Math.PI / 2, row, seat, "right"));
     }
