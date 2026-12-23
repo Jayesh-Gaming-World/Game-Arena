@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { apiRequest, clientPlatform, defaultApiBase } from "./src/api";
@@ -35,7 +36,7 @@ import {
 } from "./src/freeThrow";
 import { clearSessionToken, loadSessionToken, saveSessionToken } from "./src/session";
 import { loadPreferences, savePreferences } from "./src/storage";
-import { WinterArenaBackdrop, WinterArenaTrim } from "./src/WinterArena";
+import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 
 type LeaderboardEntry = {
@@ -103,6 +104,8 @@ export default function App() {
   const [guestVisit, setGuestVisit] = useState(false);
 
   const practice = practiceRef.current;
+  const { width: windowWidth } = useWindowDimensions();
+  const arenaSidePad = winterArenaLayout(windowWidth).sidePad;
 
   useEffect(() => {
     void Promise.all([loadPreferences(), loadSessionToken()]).then(async ([saved, token]) => {
@@ -465,7 +468,7 @@ export default function App() {
       >
         {screen === "arena" ? <WinterArenaTrim /> : null}
         {screen === "arena" ? (
-          <View style={[styles.arena, styles.arenaContentPad]}>
+          <View style={[styles.arena, styles.arenaContentPad, { paddingHorizontal: arenaSidePad }]}>
             <Text style={styles.arenaTitle}>Game Arena</Text>
             <View style={styles.arenaGrid}>
               <View style={styles.arenaRow}>
@@ -790,12 +793,12 @@ const styles = StyleSheet.create({
   title: { color: "#f6efe6", fontSize: 36, fontWeight: "700" },
   home: { alignItems: "center", gap: 14, paddingVertical: 48 },
   homeTitle: { color: "#f6efe6", fontSize: 48, fontWeight: "700", textAlign: "center" },
-  arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 36 },
-  arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center" },
-  arena: { alignItems: "center", gap: 20, width: "100%" },
+  arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
+  arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center", zIndex: 2 },
+  arena: { alignItems: "center", gap: 12, width: "100%" },
   arenaTitle: {
     color: "#ffd7a1",
-    fontSize: 52,
+    fontSize: 48,
     fontWeight: "700",
     textAlign: "center",
     textShadowColor: "rgba(42, 22, 10, 0.85)",
