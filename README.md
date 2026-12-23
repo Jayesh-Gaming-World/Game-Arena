@@ -58,6 +58,8 @@ Server tools live in `backend/tools/`. The first tool is feedback.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/feedback` | Save a bug report or feature request |
+| `GET` | `/api/feedback` | List saved feedback |
+| `POST` | `/api/feedback/{id}/close` | Close one feedback item and record the pull request details |
 
 ```json
 {
@@ -68,7 +70,16 @@ Server tools live in `backend/tools/`. The first tool is feedback.
 }
 ```
 
-`kind` is `bug` or `feature`. Feedback is stored in Postgres. The Expo client has a Feedback button on web, Android, and iOS.
+`kind` is `bug` or `feature`. New feedback starts with `status` `open` and an empty `pr_details` value. Feedback is stored in Postgres. The Expo client has a Feedback button on web, Android, and iOS.
+
+Close payload:
+
+```json
+{
+  "status": "closed",
+  "pr_details": "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6"
+}
+```
 
 ## Tests
 

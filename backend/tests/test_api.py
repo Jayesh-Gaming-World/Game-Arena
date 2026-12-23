@@ -124,6 +124,8 @@ def test_feedback_is_stored_in_postgres(client: TestClient) -> None:
     )
     assert bug.status_code == 201
     assert bug.json()["kind"] == "bug"
+    assert bug.json()["status"] == "open"
+    assert bug.json()["pr_details"] is None
 
     feature = client.post(
         "/api/feedback",
@@ -143,6 +145,83 @@ def test_feedback_is_stored_in_postgres(client: TestClient) -> None:
         ).fetchall()
     assert [row["kind"] for row in rows] == ["bug", "feature"]
     assert rows[1]["platform"] == "ios"
+
+
+def test_lists_and_closes_feedback(client: TestClient) -> None:
+    created = client.post(
+        "/api/feedback",
+        json={
+            "kind": "feature",
+            "message": "Add arrow-key meter control.",
+            "player_name": "Jayesh",
+            "platform": "web",
+        },
+    )
+    assert created.status_code == 201
+    feedback_id = created.json()["id"]
+
+    listed = client.get("/api/feedback")
+    assert listed.status_code == 200
+    assert listed.json()[0]["id"] == feedback_id
+    assert listed.json()[0]["status"] == "open"
+    assert listed.json()[0]["pr_details"] is None
+
+    closed = client.post(
+        f"/api/feedback/{feedback_id}/close",
+        json={
+            "status": "closed",
+            "pr_details": "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6",
+        },
+    )
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "closed"
+    assert closed.json()["pr_details"] == "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6"
+
+    listed_after = client.get("/api/feedback")
+    assert listed_after.json()[0]["status"] == "closed"
+
+
+def test_close_missing_feedback(client: TestClient) -> None:
+    response = client.post(
+        "/api/feedback/999/close",
+        json={"status": "closed", "pr_details": "PR 6"},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Feedback not found"
+
+
+def test_existing_feedback_rows_gain_open_status(client: TestClient) -> None:
+    from tools.feedback import init_feedback
+
+    with db.get_connection() as connection:
+        connection.execute("DROP TABLE feedback")
+        connection.execute(
+            """
+            CREATE TABLE feedback (
+                id SERIAL PRIMARY KEY,
+                kind TEXT NOT NULL,
+                message TEXT NOT NULL,
+                player_name TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                client_key TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO feedback (kind, message, player_name, platform, client_key)
+            VALUES ('bug', 'Older row from before the status columns.', 'Jayesh', 'web', 'test')
+            """
+        )
+        connection.commit()
+    init_feedback()
+    listed = client.get("/api/feedback")
+    assert listed.status_code == 200
+    row = listed.json()[0]
+    assert row["message"] == "Older row from before the status columns."
+    assert row["status"] == "open"
+    assert row["pr_details"] is None
 
 
 def test_rejects_empty_feedback(client: TestClient) -> None:
