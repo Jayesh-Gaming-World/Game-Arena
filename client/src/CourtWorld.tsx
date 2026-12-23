@@ -14,6 +14,7 @@ import {
   type PracticeState,
 } from "./freeThrow";
 import { loadCourtModel } from "./loadCourtModel";
+import { Stadium } from "./Stadium";
 
 const REST_BALL = { x: 0.34, y: 1.22, z: 0.62 };
 const SWISH_SECONDS = 0.85;
@@ -30,8 +31,8 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
 
   return (
     <>
-      <color attach="background" args={["#142033"]} />
-      <fog attach="fog" args={["#142033", 22, 42]} />
+      <color attach="background" args={["#182433"]} />
+      <fog attach="fog" args={["#182433", 30, 54]} />
       <CameraRig practice={practice} />
       <hemisphereLight args={["#d7e6ff", "#6a4328", 0.9]} />
       <directionalLight
@@ -58,6 +59,7 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
           <Ball practice={practice} model={models.ball} />
         </>
       ) : null}
+      <Stadium practice={practice} />
       <Shooter />
       <AimArrow practice={practice} />
       <ShotArc practice={practice} />
