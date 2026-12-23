@@ -17,8 +17,14 @@ export function defaultApiBase(): string {
   if (platform === "ios") {
     return "http://127.0.0.1:8000";
   }
-  if (typeof window !== "undefined" && window.location?.port === "8000") {
-    return "";
+  if (typeof window !== "undefined") {
+    const port = window.location?.port ?? "";
+    // FastAPI serves the exported web game on 8000, and a public HTTPS/HTTP
+    // host uses the default ports. Leave the API URL blank so the page talks
+    // to this same site. Expo web on Metro still points at the local API.
+    if (port === "" || port === "80" || port === "443" || port === "8000") {
+      return "";
+    }
   }
   return "http://127.0.0.1:8000";
 }
