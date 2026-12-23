@@ -11,7 +11,9 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
 - On the web, Space also locks power and then accuracy.
 - Each shot draws its arc, then shows MAKE or MISS.
-- Enter a username before practice. A session will not start without one.
+- The home screen shows Mini-Basketball, with Play, Leaderboard, and Feedback. Leaderboard and Feedback work before a name is entered.
+- The first Play asks for a name, then starts the game. Later visits greet the saved name, and Play starts the game. Change name stays on the home screen.
+- A session will not start without a name.
 - A session is 10 free throws. Score is the number of makes.
 - The leaderboard shows scores from the FastAPI API.
 - Use Feedback to send a bug report or a new feature request.
