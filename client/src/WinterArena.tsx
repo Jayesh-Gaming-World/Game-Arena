@@ -144,17 +144,18 @@ export function winterArenaLayout(width: number, height = 800) {
       : Math.min(Math.max(width * (320 / 2000) * 1.1, 116), 154),
   );
   const iceTip = icicleHeight * ICE_TIP_RATIO;
-  const garlandTop = Math.round(compact ? iceTip - garlandHeight * 0.28 : iceTip + 6);
+  const ornamentAnchor = Math.round(compact ? iceTip - garlandHeight * 0.28 : iceTip + 6);
+  const garlandTop = Math.round(compact ? iceTip - garlandHeight * 0.68 : iceTip - garlandHeight * 0.42);
   const garlandBottom = Math.round(garlandTop + garlandHeight * GARLAND_BAND_END);
-  const ornaments = ornamentSpots(width, garlandTop, compact);
+  const ornaments = ornamentSpots(width, ornamentAnchor, compact);
   const ornamentBottom = Math.max(...ornaments.map((spot) => spot.top + spot.size * 1.25));
   const contentTop = Math.round(
-    compact ? Math.max(garlandBottom + 10, ornamentBottom + 12) : garlandBottom + 8,
+    compact ? Math.max(garlandBottom + 8, ornamentBottom + 8) : garlandBottom + 4,
   );
   const trimHeight = Math.round(Math.max(icicleHeight, garlandTop + garlandHeight, ornamentBottom) + 4);
   const sidePad = compact ? 12 : Math.max(118, Math.round(width * 0.09));
   const titleSize = compact ? 34 : 40;
-  const titleGap = compact ? 8 : 10;
+  const titleGap = compact ? 6 : 8;
   const gridGap = compact ? 8 : 12;
   const feedbackHeight = compact ? 52 : 56;
   const bottomPad = 8;
