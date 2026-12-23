@@ -287,9 +287,11 @@ export default function App() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Free-throw line</Text>
             <Text style={styles.copy}>
-              Stand at the free-throw line in the 3D court. Left and right aim the shot. Up and down
-              set power. The accuracy needle keeps moving, so press Shoot when it is in the green.
-              A make needs good aim, power, and timing. Each shot shows its arc, then MAKE or MISS.
+              Stand at the free-throw line in the 3D court. Left and right aim the shot. The power
+              meter moves on its own. Press Shoot when it is in the green, and that lock stops it.
+              Then time the accuracy needle and press Shoot again. The ball launches only after
+              that second lock. A make needs good aim, power, and timing. Each shot shows its arc,
+              then MAKE or MISS.
             </Text>
             <Text style={styles.label}>Username</Text>
             <TextInput
@@ -359,7 +361,7 @@ export default function App() {
         {menuOpen ? <Court practice={practice} /> : null}
 
         <Pressable style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
-          <Text style={styles.shootLabel}>Shoot</Text>
+          <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
         </Pressable>
       </ScrollView>
 
