@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
-if [[ ! -d node_modules/@capacitor/cli ]]; then
-  npm install
+CLIENT="$ROOT/client"
+
+if [[ ! -d "$CLIENT/node_modules" ]]; then
+  npm --prefix "$CLIENT" install
 fi
-node tools/package-ios.mjs
-npx cap sync ios
-echo "iOS web assets synced. Open ios/App/App.xcodeproj on macOS."
+
+cd "$CLIENT"
+npx expo prebuild --platform ios --no-install
+
+if [[ ! -d "$CLIENT/ios" ]]; then
+  echo "Expo did not generate the iOS project at client/ios."
+  exit 1
+fi
+
+echo "Expo iOS project: $CLIENT/ios"

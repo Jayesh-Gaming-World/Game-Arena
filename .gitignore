@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+/.venv/
 .pytest_cache/
 *.egg-info/
 
@@ -22,11 +23,16 @@ android/captures/
 *.apk
 *.aab
 
-# Node / Capacitor
+# Node / Expo
 node_modules/
-ios/App/Pods/
-ios/App/App/public/
-ios/DerivedData/
+client/node_modules/
+client/.expo/
+client/dist/
+client/web-build/
+client/ios/Pods/
+client/ios/build/
+client/android/
+DerivedData/
 xcuserdata/
 *.xcuserstate
 *.xccheckout

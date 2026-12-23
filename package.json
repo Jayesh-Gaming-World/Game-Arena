@@ -1,16 +1,13 @@
 {
   "name": "mini-basketball",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Mini-Basketball clients and Capacitor packaging",
+  "description": "Mini-Basketball Expo React Native TypeScript client packaging",
   "scripts": {
-    "cap:sync:ios": "node tools/package-ios.mjs && npx cap sync ios"
-  },
-  "dependencies": {
-    "@capacitor/core": "^7.4.3",
-    "@capacitor/ios": "^7.4.3"
-  },
-  "devDependencies": {
-    "@capacitor/cli": "^7.4.3"
+    "start": "npm --prefix client start",
+    "ios": "npm --prefix client run ios",
+    "web": "npm --prefix client run web",
+    "package:ios": "bash tools/package-ios.sh",
+    "test:ios": "bash tools/test-ios-package.sh"
   }
 }

@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const packaged = spawnSync(process.execPath, [join(root, "tools", "package-ios.mjs")], {
+const packaged = spawnSync("bash", [join(root, "tools", "package-ios.sh")], {
   cwd: root,
   encoding: "utf8",
 });
@@ -14,30 +14,56 @@ if (packaged.status !== 0) {
   process.exit(packaged.status ?? 1);
 }
 
-const html = readFileSync(join(root, "ios", "www", "index.html"), "utf8");
-const js = readFileSync(join(root, "ios", "www", "app.js"), "utf8");
-const ts = readFileSync(join(root, "ios", "www", "src", "main.ts"), "utf8");
-const shared = readFileSync(join(root, "ios", "www", "shared", "freeThrow.ts"), "utf8");
-const feedbackJs = readFileSync(join(root, "ios", "www", "feedback.js"), "utf8");
-const css = readFileSync(join(root, "ios", "www", "css", "styles.css"), "utf8");
+const app = readFileSync(join(root, "client", "App.tsx"), "utf8");
+const court = readFileSync(join(root, "client", "src", "Court.tsx"), "utf8");
+const engine = readFileSync(join(root, "client", "src", "freeThrow.ts"), "utf8");
+const api = readFileSync(join(root, "client", "src", "api.ts"), "utf8");
+const widget = readFileSync(join(root, "client", "src", "FeedbackWidget.tsx"), "utf8");
+const appJson = readFileSync(join(root, "client", "app.json"), "utf8");
+const pkg = readFileSync(join(root, "client", "package.json"), "utf8");
+const iosDir = join(root, "client", "ios");
+
+function findInfoPlist(dir) {
+  const entries = readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const nested = findInfoPlist(path);
+      if (nested) {
+        return nested;
+      }
+    } else if (entry.name === "Info.plist") {
+      return path;
+    }
+  }
+  return null;
+}
+
+const infoPlistPath = existsSync(iosDir) ? findInfoPlist(iosDir) : null;
+const infoPlist = infoPlistPath ? readFileSync(infoPlistPath, "utf8") : "";
 
 const checks = [
-  [html.includes("Free-throw practice"), "index.html is the free-throw client"],
-  [html.includes("Start 10 free throws"), "session is 10 free throws"],
-  [js.includes("Shot meter: left/right is direction, up/down is power"), "meter covers power and direction"],
-  [js.includes("shot.arc.forEach"), "shot arc is drawn"],
-  [js.includes('practice.lastShot.made ? "MAKE" : "MISS"'), "make or miss is shown"],
-  [js.includes("platform: nativePlatform()"), "scores use the native platform"],
-  [js.includes('return "ios"'), "iOS platform is detected"],
-  [js.includes("http://127.0.0.1:8000"), "iOS default API is the local backend"],
-  [ts.includes("platform: nativePlatform()"), "TypeScript client submits native platform"],
-  [shared.includes("export function readMeter"), "shared TypeScript meter logic is packaged"],
-  [js.includes("/api/scores"), "scores go through the API"],
-  [html.includes("Bug report") && html.includes("Feature request"), "feedback widget offers bug and feature"],
-  [html.includes('src="feedback.js"'), "iOS client loads the feedback widget"],
-  [feedbackJs.includes("/api/feedback"), "feedback widget posts to the API"],
-  [feedbackJs.includes('return "ios"'), "feedback widget reports the iOS platform"],
-  [css.includes(".feedback-toggle"), "feedback widget is styled for the packaged client"],
+  [pkg.includes("\"expo\""), "client is an Expo app"],
+  [pkg.includes("react-native"), "client uses React Native"],
+  [app.includes("Start 10 free throws"), "session is 10 free throws"],
+  [court.includes("Shot meter: left/right is direction, up/down is power"), "meter covers power and direction"],
+  [court.includes("<Polyline"), "shot arc is drawn"],
+  [court.includes("MAKE") && court.includes("MISS"), "make or miss is shown"],
+  [court.includes("styles.meterCaption"), "meter caption stays readable outside the scaled SVG"],
+  [engine.includes("export function readMeter"), "TypeScript meter logic is in the Expo client"],
+  [api.includes('platform === "ios"') && api.includes("http://127.0.0.1:8000"), "iOS default API is the local backend"],
+  [api.includes('Platform.OS === "ios"'), "iOS platform is detected"],
+  [app.includes('platform: clientPlatform()'), "scores and feedback use the native platform"],
+  [app.includes("/api/scores"), "scores go through the API"],
+  [widget.includes("Bug report") && widget.includes("Feature request"), "feedback widget offers bug and feature"],
+  [app.includes("/api/feedback"), "feedback widget posts to the API"],
+  [appJson.includes("com.minibasketball.game"), "iOS bundle identifier is set"],
+  [appJson.includes("NSAllowsLocalNetworking"), "iOS local networking is allowed"],
+  [existsSync(iosDir), "Expo prebuild generated client/ios"],
+  [Boolean(infoPlistPath), "generated iOS Info.plist exists"],
+  [infoPlist.includes("NSAllowsLocalNetworking") || infoPlist.includes("NSAllowsArbitraryLoads"), "generated Info.plist allows local HTTP API access"],
+  [!existsSync(join(root, "capacitor.config.json")), "Capacitor config is gone"],
+  [!existsSync(join(root, "ios", "App")), "Capacitor iOS project is gone"],
 ];
 
 let failed = 0;

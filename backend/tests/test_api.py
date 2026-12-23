@@ -23,16 +23,16 @@ def test_health(client: TestClient) -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_ios_capacitor_origin_is_allowed(client: TestClient) -> None:
+def test_expo_web_origin_is_allowed(client: TestClient) -> None:
     response = client.options(
         "/api/scores",
         headers={
-            "Origin": "capacitor://localhost",
+            "Origin": "http://127.0.0.1:8081",
             "Access-Control-Request-Method": "POST",
         },
     )
     assert response.status_code == 200
-    assert response.headers.get("access-control-allow-origin") == "capacitor://localhost"
+    assert response.headers.get("access-control-allow-origin") == "http://127.0.0.1:8081"
 
 
 def test_create_score_and_leaderboard(client: TestClient) -> None:

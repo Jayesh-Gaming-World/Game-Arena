@@ -5,27 +5,30 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 if ! command -v xcodebuild >/dev/null 2>&1; then
   echo "xcodebuild is required to compile the iOS app. Run this script on macOS with Xcode installed."
+  echo "On a Mac, you can also run: cd client && npm run ios"
   exit 1
 fi
 
-cd "$ROOT/ios/App"
+cd "$ROOT/client/ios"
 if [[ -f Podfile ]]; then
   pod install
 fi
 
-if [[ -d App.xcworkspace ]]; then
+if [[ -d *.xcworkspace ]]; then
+  WORKSPACE="$(ls -d *.xcworkspace | head -n 1)"
   xcodebuild \
-    -workspace App.xcworkspace \
-    -scheme App \
+    -workspace "$WORKSPACE" \
+    -scheme "$(basename "$WORKSPACE" .xcworkspace)" \
     -sdk iphonesimulator \
     -configuration Debug \
     -destination "generic/platform=iOS Simulator" \
     CODE_SIGNING_ALLOWED=NO \
     build
 else
+  PROJECT="$(ls -d *.xcodeproj | head -n 1)"
   xcodebuild \
-    -project App.xcodeproj \
-    -scheme App \
+    -project "$PROJECT" \
+    -scheme "$(basename "$PROJECT" .xcodeproj)" \
     -sdk iphonesimulator \
     -configuration Debug \
     -destination "generic/platform=iOS Simulator" \

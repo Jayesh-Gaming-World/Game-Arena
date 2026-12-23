@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT/backend"
-python3 -m pip install -r requirements.txt
+VENV="$ROOT/.venv"
+if [[ ! -x "$VENV/bin/python" ]]; then
+  python3 -m venv "$VENV"
+fi
+"$VENV/bin/python" -m pip install -q -r "$ROOT/backend/requirements.txt"
 export PYTHONPATH="$ROOT/backend"
 export DATABASE_URL="${DATABASE_URL:-postgresql://minibasketball:minibasketball@127.0.0.1:5432/minibasketball}"
-python3 -m pytest -q
+cd "$ROOT/backend"
+"$VENV/bin/python" -m pytest -q
