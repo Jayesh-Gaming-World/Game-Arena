@@ -33,7 +33,7 @@ function swayAt(t: number, base: { x: number; y: number }) {
   };
 }
 
-export function Bullseye() {
+export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boolean, gameScore: number) => void }) {
   const [darts, setDarts] = useState<Dart[]>([]);
   const [aim, setAim] = useState({ x: CX, y: CY });
   const [flight, setFlight] = useState<Dart | null>(null);
@@ -43,6 +43,8 @@ export function Bullseye() {
   const timeRef = useRef(0);
   const busy = useRef(false);
   const dartsRef = useRef<Dart[]>([]);
+  const onDartRef = useRef(onDart);
+  onDartRef.current = onDart;
   const done = darts.length >= DARTS && !flight;
   const total = darts.reduce((sum, dart) => sum + dart.score, 0);
   const last = darts[darts.length - 1];
@@ -85,6 +87,7 @@ export function Bullseye() {
         return;
       }
       const next = [...dartsRef.current, dart];
+      onDartRef.current?.(dart, next.length >= DARTS, next.reduce((sum, item) => sum + item.score, 0));
       dartsRef.current = next;
       setDarts(next);
       setFlight(null);

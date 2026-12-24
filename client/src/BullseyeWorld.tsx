@@ -64,9 +64,10 @@ function isMiss(d: BoardDart) {
 
 // Front surface, in game units, at a point on the board plane: the cabinet panel or frame, else the back wall.
 function surroundZ(x: number, y: number) {
-  const inCabinet = Math.abs(x) <= 1.65 && y >= -1.825 && y <= 1.725;
+  const S = BOARD_SCALE;
+  const inCabinet = Math.abs(x) <= 1.65 * S && y >= -1.825 * S && y <= 1.725 * S;
   if (!inCabinet) return -0.25;
-  const onFrame = Math.abs(x) >= 1.53 || y >= 1.6 || y <= -1.71;
+  const onFrame = Math.abs(x) >= 1.53 * S || y >= 1.6 * S || y <= -1.71 * S;
   return onFrame ? -0.06 : -0.145;
 }
 
@@ -126,8 +127,66 @@ function missPose(tau: number, impact: THREE.Vector3) {
   return { position, quaternion };
 }
 
+// The dartboard and its cabinet are enlarged so the board is easier to see from the oche.
+// Board coordinates stay the same; only their placement in the room is scaled.
+const BOARD_SCALE = 1.6;
+
 function boardPoint(x: number, y: number, z = 0.012) {
-  return new THREE.Vector3((x - CX) / R, -(y - CY) / R, z);
+  return new THREE.Vector3(((x - CX) / R) * BOARD_SCALE, (-(y - CY) / R) * BOARD_SCALE, z);
+}
+
+// Enlarge the dartboard, its number ring and the cabinet around it, and move the lamp, chalkboard
+// and shelf out of the way. Only x and y change, so every surface keeps its depth.
+function enlargeBoard(scene: THREE.Group) {
+  if (scene.userData.enlarged) return;
+  scene.userData.enlarged = true;
+  const S = BOARD_SCALE;
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const name = materials[0]?.name ?? "";
+    const position = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < position.count; i += 1) {
+      let x = position.getX(i);
+      let y = position.getY(i);
+      const z = position.getZ(i);
+      if (name === "BoardSide" || name === "BoardFace" || name === "Wire") {
+        x *= S;
+        y *= S;
+      } else if (name === "Numbers" && z > -0.05) {
+        // numbers around the board (the sign text on the right sits farther back)
+        x *= S;
+        y *= S;
+      } else if (
+        (name === "Wood" || name === "DarkWood") &&
+        Math.abs(x) <= 1.67 &&
+        y >= -1.85 &&
+        y <= 1.75 &&
+        z >= -0.185
+      ) {
+        // cabinet back, panel and frame (not the wall rails, panelling or shelves)
+        x *= S;
+        y *= S;
+      } else if (name === "Black" || name === "LampShade" || name === "Bulb") {
+        y += 1.2;
+      } else if (name === "Chalkboard" || name === "ChalkText") {
+        x -= 0.6;
+      } else if (
+        name === "Mug" ||
+        name === "Bottle" ||
+        name === "SignFace" ||
+        (name === "Numbers" && z <= -0.05) ||
+        ((name === "Wood" || name === "DarkWood") && x >= 2.0)
+      ) {
+        x += 0.75;
+      }
+      position.setXYZ(i, x, y, z);
+    }
+    position.needsUpdate = true;
+    mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
+  });
 }
 
 type Models = { scene: THREE.Group; dart: THREE.Group; arm: THREE.Group };
@@ -334,7 +393,7 @@ export function BullseyeWorld({
       );
       raycaster.setFromCamera(ndc, camera);
       if (!raycaster.ray.intersectPlane(plane, hit)) return;
-      onAimRef.current(CX + hit.x * R, CY - hit.y * R);
+      onAimRef.current(CX + (hit.x / BOARD_SCALE) * R, CY - (hit.y / BOARD_SCALE) * R);
     };
     const onMove = (event: PointerEvent) => aimFrom(event);
     const onDown = (event: PointerEvent) => {
@@ -354,6 +413,7 @@ export function BullseyeWorld({
     let alive = true;
     Promise.all([loadCourtModel(sceneModel), loadCourtModel(dartModel), loadCourtModel(armModel)]).then(
       ([scene, dart, arm]) => {
+        enlargeBoard(scene);
         if (alive) setModels({ scene, dart, arm });
       },
     );
@@ -654,19 +714,19 @@ export function BullseyeWorld({
 
       <group ref={aimRing}>
         <mesh>
-          <torusGeometry args={[0.075, 0.012, 10, 40]} />
+          <torusGeometry args={[0.075 * BOARD_SCALE, 0.012 * BOARD_SCALE, 10, 40]} />
           <meshBasicMaterial color="#1a120e" />
         </mesh>
         <mesh position={[0, 0, 0.004]}>
-          <torusGeometry args={[0.075, 0.006, 10, 40]} />
+          <torusGeometry args={[0.075 * BOARD_SCALE, 0.006 * BOARD_SCALE, 10, 40]} />
           <meshBasicMaterial color="#ffe08a" />
         </mesh>
         <mesh position={[0, 0, 0.004]}>
-          <boxGeometry args={[0.24, 0.012, 0.004]} />
+          <boxGeometry args={[0.24 * BOARD_SCALE, 0.012 * BOARD_SCALE, 0.004]} />
           <meshBasicMaterial color="#ffe08a" />
         </mesh>
         <mesh position={[0, 0, 0.004]}>
-          <boxGeometry args={[0.012, 0.24, 0.004]} />
+          <boxGeometry args={[0.012 * BOARD_SCALE, 0.24 * BOARD_SCALE, 0.004]} />
           <meshBasicMaterial color="#ffe08a" />
         </mesh>
       </group>

@@ -281,6 +281,44 @@ def init_wallet() -> None:
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bullseye_challenge_progress (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                darts_thrown INTEGER NOT NULL DEFAULT 0,
+                games_finished INTEGER NOT NULL DEFAULT 0,
+                bullseyes INTEGER NOT NULL DEFAULT 0,
+                best_score INTEGER NOT NULL DEFAULT 0,
+                current_score INTEGER NOT NULL DEFAULT 0,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, day)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bullseye_challenge_claims (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                challenge_id TEXT NOT NULL,
+                awarded_ac INTEGER NOT NULL,
+                claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, day, challenge_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bullseye_challenge_events (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                event_id TEXT NOT NULL,
+                day DATE NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, event_id)
+            )
+            """
+        )
         connection.commit()
 
 
@@ -772,3 +810,203 @@ def record_challenge_shot(
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
     return record_shot(user_id, guest_id, payload.event_id, payload.made, payload.session_finished)
+
+# Bullseye has its own daily challenges, tracked separately from Mini Basketball.
+BULLSEYE_CHALLENGES: list[dict[str, Any]] = [
+    {
+        "id": "bullseye_throw_10",
+        "name": "Warm-Up Throws",
+        "description": "Throw 10 darts in Bullseye today.",
+        "metric": "darts_thrown",
+        "target": 10,
+        "reward_ac": 10,
+    },
+    {
+        "id": "bullseye_game_1",
+        "name": "Full Game",
+        "description": "Finish 1 game of 5 darts in Bullseye today.",
+        "metric": "games_finished",
+        "target": 1,
+        "reward_ac": 10,
+    },
+    {
+        "id": "bullseye_hit_1",
+        "name": "Hit the Bull",
+        "description": "Land 1 bullseye in Bullseye today.",
+        "metric": "bullseyes",
+        "target": 1,
+        "reward_ac": 15,
+    },
+    {
+        "id": "bullseye_score_180",
+        "name": "Score 180",
+        "description": "Score 180 points or higher in one Bullseye game today.",
+        "metric": "best_score",
+        "target": 180,
+        "reward_ac": 15,
+    },
+]
+
+
+class BullseyeDartReport(BaseModel):
+    event_id: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9-]+$")
+    score: int = Field(ge=0, le=50)
+    bullseye: bool = False
+    game_finished: bool = False
+    game_score: int | None = Field(default=None, ge=0, le=250)
+
+
+def _bullseye_state(connection: Any, wallet_id: int) -> tuple[list[ChallengeOut], list[ChallengeOut]]:
+    day, resets_at = _today(connection)
+    connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
+    connection.execute(
+        """
+        INSERT INTO bullseye_challenge_progress (wallet_id, day)
+        VALUES (%s, %s)
+        ON CONFLICT (wallet_id, day) DO NOTHING
+        """,
+        (wallet_id, day),
+    )
+    row = dict(
+        connection.execute(
+            "SELECT * FROM bullseye_challenge_progress WHERE wallet_id = %s AND day = %s FOR UPDATE",
+            (wallet_id, day),
+        ).fetchone()
+    )
+    claimed_ids = {
+        item["challenge_id"]
+        for item in connection.execute(
+            "SELECT challenge_id FROM bullseye_challenge_claims WHERE wallet_id = %s AND day = %s",
+            (wallet_id, day),
+        ).fetchall()
+    }
+    challenges: list[ChallengeOut] = []
+    newly: list[ChallengeOut] = []
+    for challenge in BULLSEYE_CHALLENGES:
+        claimed = challenge["id"] in claimed_ids
+        if not claimed and int(row[challenge["metric"]]) >= int(challenge["target"]):
+            inserted = connection.execute(
+                """
+                INSERT INTO bullseye_challenge_claims (wallet_id, day, challenge_id, awarded_ac)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (wallet_id, day, challenge_id) DO NOTHING
+                RETURNING challenge_id
+                """,
+                (wallet_id, day, challenge["id"], challenge["reward_ac"]),
+            ).fetchone()
+            if inserted is not None:
+                connection.execute(
+                    "UPDATE wallets SET balance = balance + %s WHERE id = %s",
+                    (challenge["reward_ac"], wallet_id),
+                )
+                claimed = True
+                newly.append(_challenge_out(challenge, row, day, resets_at, claimed=True))
+        challenges.append(_challenge_out(challenge, row, day, resets_at, claimed=claimed))
+    return challenges, newly
+
+
+def _bullseye_payload(connection: Any, wallet_id: int) -> WalletOut:
+    earned = _badge_rows(connection, wallet_id)
+    challenges, newly = _bullseye_state(connection, wallet_id)
+    balance = connection.execute("SELECT balance FROM wallets WHERE id = %s", (wallet_id,)).fetchone()
+    return WalletOut(
+        currency=CURRENCY_CODE,
+        currency_name=CURRENCY_NAME,
+        balance=int(balance["balance"]),
+        newly_earned=[],
+        badges=[_badge_out(badge, earned.get(badge["id"])) for badge in BADGES],
+        challenge=challenges[0],
+        challenges=challenges,
+        newly_completed=newly,
+    )
+
+
+def load_bullseye_wallet(user_id: int | None, guest_id: str | None) -> WalletOut:
+    with get_connection() as connection:
+        wallet = _ensure_wallet(connection, user_id, guest_id)
+        payload = _bullseye_payload(connection, int(wallet["id"]))
+        connection.commit()
+    return payload
+
+
+def record_bullseye_dart(
+    user_id: int | None,
+    guest_id: str | None,
+    event_id: str,
+    score: int,
+    bullseye: bool,
+    game_finished: bool,
+    game_score: int | None = None,
+) -> WalletOut:
+    with get_connection() as connection:
+        wallet = _ensure_wallet(connection, user_id, guest_id)
+        wallet_id = int(wallet["id"])
+        connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
+        day, _resets_at = _today(connection)
+        inserted = connection.execute(
+            """
+            INSERT INTO bullseye_challenge_events (wallet_id, event_id, day)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (wallet_id, event_id) DO NOTHING
+            RETURNING event_id
+            """,
+            (wallet_id, event_id, day),
+        ).fetchone()
+        if inserted is not None:
+            connection.execute(
+                """
+                INSERT INTO bullseye_challenge_progress (wallet_id, day)
+                VALUES (%s, %s)
+                ON CONFLICT (wallet_id, day) DO NOTHING
+                """,
+                (wallet_id, day),
+            )
+            # The game score comes from the client, so an abandoned game never carries into the next one.
+            connection.execute(
+                """
+                UPDATE bullseye_challenge_progress
+                SET darts_thrown = darts_thrown + 1,
+                    bullseyes = bullseyes + %s,
+                    best_score = GREATEST(best_score, %s),
+                    games_finished = games_finished + %s,
+                    updated_at = NOW()
+                WHERE wallet_id = %s AND day = %s
+                """,
+                (
+                    1 if bullseye else 0,
+                    score if game_score is None else game_score,
+                    1 if game_finished else 0,
+                    wallet_id,
+                    day,
+                ),
+            )
+        payload = _bullseye_payload(connection, wallet_id)
+        connection.commit()
+    return payload
+
+
+@router.get("/api/wallet/bullseye", response_model=WalletOut)
+def get_bullseye_wallet(
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return load_bullseye_wallet(user_id, guest_id)
+
+
+@router.post("/api/wallet/bullseye", response_model=WalletOut)
+def record_bullseye(
+    payload: BullseyeDartReport,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return record_bullseye_dart(
+        user_id,
+        guest_id,
+        payload.event_id,
+        payload.score,
+        payload.bullseye,
+        payload.game_finished,
+        payload.game_score,
+    )

@@ -44,6 +44,8 @@ import {
   newShotEventId,
   recordPlay,
   recordShot,
+  loadBullseyeChallenges,
+  recordBullseyeDart,
   walletHeaders,
   type DailyChallenge,
   type ShotEvent,
@@ -64,6 +66,7 @@ const BULLSEYE_HOW_TO = [
   "There are no doubles or triples. Every segment scores its face value.",
   "The bullseye is worth 50. The outer bull around it is worth only 7, so going for the bullseye is a gamble.",
   "You get 5 darts per game. The goal is the highest total score.",
+  "Open Challenges to see today's Bullseye challenges, which earn Arena Currency (AC). They are separate from the Mini Basketball challenges.",
 ];
 
 const BASKETBALL_HOW_TO = [
@@ -101,11 +104,11 @@ type FeedbackItem = {
 };
 
 const COMING_SOON_CARDS = [
+  { title: "Bullseye", image: require("./assets/arena/bullseye.jpg") },
   { title: "Penalty Kings", image: require("./assets/arena/penalty-kings.jpg") },
   { title: "Turbo Rush", image: require("./assets/arena/turbo-rush.jpg") },
   { title: "Strike Zone", image: require("./assets/arena/strike-zone.jpg") },
   { title: "Cricket Smash", image: require("./assets/arena/cricket-smash.jpg") },
-  { title: "Bullseye", image: require("./assets/arena/bullseye.jpg") },
   { title: "Ice Clash", image: require("./assets/arena/ice-clash.jpg") },
   { title: "Galaxy Blitz", image: require("./assets/arena/galaxy-blitz.jpg") },
 ];
@@ -206,6 +209,7 @@ export default function App() {
   const [guestId, setGuestId] = useState("");
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [badgesOpen, setBadgesOpen] = useState(false);
+  const [bullseyeChallenges, setBullseyeChallenges] = useState<DailyChallenge[]>([]);
   const [howToOpen, setHowToOpen] = useState(false);
   const [badgeNotice, setBadgeNotice] = useState("");
   const guestIdRef = useRef("");
@@ -465,6 +469,50 @@ export default function App() {
     void savePendingShots(shotQueueRef.current).then(() => flushShotQueue());
   }
 
+  // Bullseye has its own daily challenges, separate from Mini Basketball's.
+  function applyBullseyeWallet(next: WalletState) {
+    setBullseyeChallenges(next.challenges ?? []);
+    setWallet((current) => (current ? { ...current, balance: next.balance } : next));
+    const completed = next.newly_completed ?? [];
+    if (completed.length === 1) {
+      const challenge = completed[0];
+      setBadgeNotice(challenge.name + " challenge complete · +" + challenge.reward_ac);
+    } else if (completed.length > 1) {
+      const earned = completed.reduce((total, challenge) => total + challenge.reward_ac, 0);
+      setBadgeNotice(completed.map((challenge) => challenge.name).join(", ") + " complete · +" + earned);
+    }
+  }
+
+  async function refreshBullseyeChallenges() {
+    if (!sessionTokenRef.current && !guestIdRef.current) {
+      return;
+    }
+    try {
+      applyBullseyeWallet(await loadBullseyeChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+    } catch {
+      // Keep the last Bullseye challenges if the request fails.
+    }
+  }
+
+  function reportBullseyeDart(dart: { score: number; label: string }, gameFinished: boolean, gameScore: number) {
+    const token = sessionTokenRef.current;
+    const guestId = guestIdRef.current;
+    if (!token && !guestId) {
+      return;
+    }
+    void recordBullseyeDart(apiBase, token, guestId, {
+      event_id: newShotEventId(),
+      score: dart.score,
+      bullseye: dart.label === "Bullseye",
+      game_finished: gameFinished,
+      game_score: gameScore,
+    })
+      .then(applyBullseyeWallet)
+      .catch(() => {
+        // Challenge progress is best effort; the dart still counts in the game.
+      });
+  }
+
   function challengeResetLabel(challenge: DailyChallenge): string {
     const reset = new Date(challenge.resets_at);
     if (Number.isNaN(reset.getTime())) {
@@ -721,6 +769,16 @@ export default function App() {
           <View style={styles.currencyChip}>
             <ArenaCurrencyAmount amount={acBalance} />
           </View>
+          {screen === "arena" ? (
+            <Pressable
+              accessibilityRole="button"
+              style={styles.arenaActionButton}
+              disabled={!authReady}
+              onPress={() => (profile ? void signOut() : setLoginOpen(true))}
+            >
+              <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {badgeNotice ? (
@@ -755,14 +813,6 @@ export default function App() {
               >
                 Game Arena
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                style={styles.arenaActionButton}
-                disabled={!authReady}
-                onPress={() => profile ? void signOut() : setLoginOpen(true)}
-              >
-                <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
-              </Pressable>
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
@@ -816,7 +866,7 @@ export default function App() {
                     </Text>
                   </View>
                 </Pressable>
-                {COMING_SOON_CARDS.slice(0, 3).map((game) => renderUpcomingGame(game, arenaLayout))}
+                {COMING_SOON_CARDS.slice(0, 3).map((game) => renderUpcomingGame(game, arenaLayout, game.title === "Bullseye" ? () => setScreen("bullseye") : undefined))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
                 {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout, game.title === "Bullseye" ? () => setScreen("bullseye") : undefined))}
@@ -866,6 +916,9 @@ export default function App() {
                 onPress={() => {
                   setBadgesOpen(true);
                   void refreshWallet();
+                  if (screen === "bullseye") {
+                    void refreshBullseyeChallenges();
+                  }
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Challenges"
@@ -930,7 +983,7 @@ export default function App() {
           </View>
         ) : null}
 
-        {screen === "bullseye" ? <Bullseye /> : null}
+        {screen === "bullseye" ? <Bullseye onDart={reportBullseyeDart} /> : null}
 
         {screen === "game" ? (
           <>
@@ -1056,17 +1109,25 @@ export default function App() {
         <View style={styles.modalBackdrop}>
           <View style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
-              <Text style={styles.cardTitle}>Today&apos;s Challenges</Text>
+              <Text style={styles.cardTitle}>
+                {screen === "bullseye" ? "Today's Bullseye Challenges" : "Today's Challenges"}
+              </Text>
               <View style={styles.badgeCopyRow}>
                 <ArenaCoin size={18} />
                 <Text style={[styles.copy, styles.badgeCopyText]}>
-                  Complete today&apos;s challenges to earn {CURRENCY_NAME} ({CURRENCY_CODE}). Progress counts across
-                  all your games today.
+                  {screen === "bullseye"
+                    ? "Complete today's Bullseye challenges to earn " + CURRENCY_NAME + " (" + CURRENCY_CODE + "). Progress counts across your Bullseye games today."
+                    : "Complete today's challenges to earn " + CURRENCY_NAME + " (" + CURRENCY_CODE + "). Progress counts across all your games today."}
                 </Text>
               </View>
-              {wallet?.challenge ? (
+              {(screen === "bullseye" ? bullseyeChallenges.length > 0 : Boolean(wallet?.challenge)) ? (
                 <>
-                  {(wallet.challenges && wallet.challenges.length > 0 ? wallet.challenges : [wallet.challenge]).map(
+                  {(screen === "bullseye"
+                    ? bullseyeChallenges
+                    : wallet!.challenges && wallet!.challenges.length > 0
+                      ? wallet!.challenges
+                      : [wallet!.challenge!]
+                  ).map(
                     (challenge) => (
                       <View key={challenge.id} style={styles.feedbackItem}>
                         <Text style={styles.feedbackItemMeta}>Today&apos;s challenge</Text>
@@ -1096,7 +1157,11 @@ export default function App() {
                       </View>
                     ),
                   )}
-                  <Text style={styles.copy}>{challengeResetLabel(wallet.challenge)}</Text>
+                  {screen === "bullseye" ? (
+                    <Text style={styles.copy}>{challengeResetLabel(bullseyeChallenges[0])}</Text>
+                  ) : (
+                    <Text style={styles.copy}>{challengeResetLabel(wallet!.challenge!)}</Text>
+                  )}
                 </>
               ) : (
                 <Text style={styles.copy}>Today&apos;s challenges load when you are signed in or playing as a guest.</Text>

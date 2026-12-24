@@ -97,3 +97,22 @@ export async function recordShot(apiBase: string, shot: ShotEvent): Promise<Wall
     }),
   });
 }
+
+export async function loadBullseyeChallenges(apiBase: string, token: string, guestId: string): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/bullseye", {
+    headers: walletHeaders(token, guestId),
+  });
+}
+
+export async function recordBullseyeDart(
+  apiBase: string,
+  token: string,
+  guestId: string,
+  dart: { event_id: string; score: number; bullseye: boolean; game_finished: boolean; game_score: number },
+): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/bullseye", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...walletHeaders(token, guestId) },
+    body: JSON.stringify(dart),
+  });
+}
