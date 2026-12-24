@@ -4,9 +4,9 @@ import {type GestureResponderEvent,Modal,Platform,Pressable,ScrollView,StyleShee
 import {GameFrame,MaximizeButton} from "../GameFrame";
 import {clientPlatform} from "../api";
 import type {DailyChallenge,WalletState} from "../wallet";
-import {CricketActions,CricketChallenges,CricketLeaderboard,CricketNotice} from "./CricketPanels";
+import {CricketChallenges,CricketLeaderboard,CricketNotice} from "./CricketPanels";
 import {cricketScore,loadCricketChallenges,loadCricketIdentity,loadCricketLeaderboard,newShotEventId,recordCricketProgress,submitCricketScore,type CricketIdentity,type CricketLeaderboardEntry} from "./cricketApi";
-import Svg,{Circle,Path,Text as SvgText} from "react-native-svg";
+import Svg,{Circle,Defs,G,LinearGradient,Path,Rect,Stop,Text as SvgText} from "react-native-svg";
 import {Canvas} from "./Canvas";
 import {World} from "./World";
 import {fielders} from "./Ground";
@@ -17,6 +17,13 @@ function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>
   return <Pressable accessibilityRole="button" accessibilityState={{selected:on}} disabled={disabled} onPress={go}
     style={({pressed})=>[s.key,on&&s.selected,accent&&s.accent,(pressed||disabled)&&{opacity:.52}]}>
     <Text style={[s.label,(on||accent)&&{color:"#071b2e"}]}>{text}</Text>
+  </Pressable>;
+}
+
+function TopButton({text,go}:{text:string;go:()=>void}){
+  return <Pressable accessibilityRole="button" onPress={go}
+    style={({pressed})=>[s.topButton,pressed&&{opacity:.6}]}>
+    <Text style={s.topLabel}>{text}</Text>
   </Pressable>;
 }
 
@@ -157,6 +164,50 @@ function ShotStick({aim,behind,onAim,disabled}:{
     </Text>
   </View>;
 }
+
+function TimingBar({meter,locked,bowling,status}:{meter:number;locked:boolean;bowling:boolean;status:string}){
+  const x=24+Math.max(0,Math.min(100,meter))*9.52;
+  return <View nativeID="cricket-meter" style={{width:"100%"}}>
+    <Svg width="100%" viewBox="0 0 1000 104">
+      <Defs>
+        <LinearGradient id="cricket-meter-track" x1="0" y1="0" x2="1" y2="0">
+          <Stop offset="0" stopColor="#d63a35"/>
+          <Stop offset="0.27" stopColor="#f08a2c"/>
+          <Stop offset="0.43" stopColor="#f6cf4a"/>
+          <Stop offset="0.5" stopColor="#f9e27a"/>
+          <Stop offset="0.57" stopColor="#f6cf4a"/>
+          <Stop offset="0.73" stopColor="#f08a2c"/>
+          <Stop offset="1" stopColor="#d63a35"/>
+        </LinearGradient>
+        <LinearGradient id="cricket-meter-sweet" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#b6ffc4"/>
+          <Stop offset="0.5" stopColor="#46d86a"/>
+          <Stop offset="1" stopColor="#1d9c48"/>
+        </LinearGradient>
+        <LinearGradient id="cricket-meter-gloss" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#ffffff" stopOpacity="0.45"/>
+          <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0.06"/>
+          <Stop offset="1" stopColor="#000000" stopOpacity="0.3"/>
+        </LinearGradient>
+      </Defs>
+      <Rect x="2" y="2" width="996" height="100" rx="22" fill="rgba(8, 12, 24, 0.86)" stroke="rgba(255, 207, 107, 0.75)" strokeWidth="1.5"/>
+      <SvgText x="28" y="29" fill="#ffe2a8" fontSize="17" fontWeight="900" letterSpacing="2.5">{bowling?"RELEASE TIMING":"SHOT TIMING"}</SvgText>
+      <SvgText x="972" y="29" fill={locked?"#8ff0a4":"#b8c8ee"} fontSize="16" fontWeight="700" textAnchor="end">{status}</SvgText>
+      <Rect x="16" y="44" width="968" height="42" rx="21" fill="#05070f" stroke="rgba(255, 255, 255, 0.18)"/>
+      <Rect x="24" y="50" width="952" height="30" rx="15" fill="url(#cricket-meter-track)"/>
+      {[0.125,0.25,0.375,0.625,0.75,0.875].map(mark=><Rect key={mark} x={24+mark*952-1} y="57" width="2" height="16" fill="rgba(20, 8, 0, 0.45)"/>)}
+      <Rect x={24+0.71*952} y="46" width={0.08*952} height="38" rx="8" fill="url(#cricket-meter-sweet)" stroke="#eafff0" strokeWidth="1.5"/>
+      <Rect x={24+0.75*952-1} y="51" width="2" height="28" fill="rgba(4, 50, 20, 0.75)"/>
+      <Rect x="24" y="50" width="952" height="30" rx="15" fill="url(#cricket-meter-gloss)"/>
+      <G transform={"translate("+x+" 0)"}>
+        <Rect x="-10" y="40" width="20" height="50" rx="10" fill="rgba(255, 255, 255, 0.22)"/>
+        <Rect x="-4.5" y="42" width="9" height="46" rx="4.5" fill="#ffffff" stroke="#2a1a05" strokeWidth="1.5"/>
+        <Path d="M-10 33 L10 33 L0 45 Z" fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2"/>
+        <Path d="M-10 97 L10 97 L0 85 Z" fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2"/>
+      </G>
+    </Svg>
+  </View>;
+}
 function fresh():Play{return {delivery:delivery(0),time:0};}
 type BattingCard=Innings & {team:Team; card:ReturnType<typeof playerFigures>["card"]};
 
@@ -208,7 +259,7 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
   </Modal>;
 }
 
-export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>void;onSettings?:()=>void}){
+export function CricketSmash({name,onExit,onSettings,onFeedback}:{name:string;onExit:()=>void;onSettings?:()=>void;onFeedback?:()=>void}){
   const [firstRole,setRole]=useState<Role>("Batting");
   const [opening,setOpening]=useState<BattingCard|null>(null);
   const [showCard,setShowCard]=useState(false);
@@ -381,7 +432,7 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
     setResults(played);setPhase("result");
   }
   useEffect(()=>{
-    if(Platform.OS!=="web"||setup||editing||showCard||boardOpen||challengesOpen)return;
+    if(Platform.OS!=="web"||setup||editing||showCard||help||boardOpen||challengesOpen)return;
     function key(e:KeyboardEvent){
       if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
       if(e.code==="KeyD")act("Drive");
@@ -396,12 +447,18 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
   });
   return <GameFrame game="cricket" gap={10}><View nativeID="cricket-base" style={s.base}>
     <CricketNotice text={notice}/>
-    <View style={s.row}>
-      <Key text={setup?"‹ Arena":"‹ Setup"} go={()=>{if(setup)onExit();else{setOpening(null);setPhase("setup");setPlay(fresh());setResults([]);}}}/>
-      <Text style={s.title}>Cricket Smash</Text>
-      <View style={s.row}><Key text={help?"Close":"How to play"} go={()=>setHelp(!help)}/>{onSettings?<SettingsButton compact iconOnly={width<520} onPress={onSettings}/>:null}</View>
+    <View nativeID="cricket-topbar" style={s.topbar}>
+      <Text accessibilityRole="header" style={s.pageTitle}>Cricket Smash</Text>
+      <View style={s.gameActions}>
+        <TopButton text="Game Arena" go={onExit}/>
+        {!setup&&<TopButton text="Match setup" go={()=>{setOpening(null);setPhase("setup");setPlay(fresh());setResults([]);}}/>}
+        <TopButton text="Leaderboard" go={openBoard}/>
+        {onFeedback?<TopButton text="Feedback" go={onFeedback}/>:null}
+        <TopButton text="Challenges" go={openChallenges}/>
+        {onSettings?<SettingsButton variant="game" onPress={onSettings}/>:null}
+        <TopButton text="How to play" go={()=>setHelp(true)}/>
+      </View>
     </View>
-    <CricketActions onLeaderboard={openBoard} onChallenges={openChallenges}/>
     <CricketChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={()=>setChallengesOpen(false)}/>
     {boardOpen?<Modal visible transparent animationType="fade" onRequestClose={()=>setBoardOpen(false)}>
       <View style={s.backdrop}>
@@ -410,7 +467,16 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
         </ScrollView>
       </View>
     </Modal>:null}
-    {help&&<Text style={s.copy}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Drag the joystick to aim anywhere, even behind you. Release to keep your aim across balls. Tap the center for automatic direction. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A fielder who catches it before the first bounce can appeal for a wicket. A missed ball that hits the stumps costs a wicket. Both teams run automatically. Fielders chase ground shots and throw to the end where they have the best chance of a run-out. Only completed runs count on a run-out. After a boundary or three runs in the same area within six balls, watch the radar for a field change. When bowling, tap Close gap to accept the suggested move or Set field to place players yourself. Vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings.</Text>}
+    {help?<Modal visible transparent animationType="fade" onRequestClose={()=>setHelp(false)}>
+      <View style={s.backdrop}>
+        <View style={[s.panel,{width:"100%",maxWidth:620,maxHeight:"90%",borderWidth:1,borderColor:"rgba(255, 207, 107, 0.45)"}]}>
+          <Text style={s.kicker}>HOW TO PLAY</Text>
+          <Text style={s.title}>How to play Cricket Smash</Text>
+          <ScrollView style={{flexShrink:1}}><Text style={[s.copy,{textAlign:"left"}]}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Drag the joystick to aim anywhere, even behind you. Release to keep your aim across balls. Tap the center for automatic direction. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A fielder who catches it before the first bounce can appeal for a wicket. A missed ball that hits the stumps costs a wicket. Both teams run automatically. Fielders chase ground shots and throw to the end where they have the best chance of a run-out. Only completed runs count on a run-out. After a boundary or three runs in the same area within six balls, watch the radar for a field change. When bowling, tap Close gap to accept the suggested move or Set field to place players yourself. Vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings.</Text></ScrollView>
+          <View style={s.row}><Key accent text="Close" go={()=>setHelp(false)}/></View>
+        </View>
+      </View>
+    </Modal>:null}
     {setup?<View nativeID="cricket-panel" style={s.panel}>
       <MaximizeButton/>
       <Text style={s.kicker}>MATCH SETUP</Text>
@@ -487,8 +553,7 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
         </View>
       </View>
       {running&&<>
-        <Text style={s.copy}>{locked?(feedback||"Shot played"):bowling?"Release in the green zone":"Tap Drive or Loft in the green zone"}</Text>
-        <View style={s.track}><View style={s.green}/><View style={[s.marker,{left:meter+"%" as `${number}%`}]}/></View>
+        <TimingBar meter={meter} locked={locked} bowling={bowling} status={locked?(feedback||(bowling?"Released":"Shot played")):(bowling?"Release in the green":"Stop it in the green")}/>
         <View style={s.row}><Key accent text={bowling?"Release":"Drive"} disabled={locked} go={()=>act("Drive")}/>
           {!bowling&&<Key text="Loft" disabled={locked} go={()=>act("Loft")}/>}</View>
       </>}
@@ -517,6 +582,11 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
   </View></GameFrame>;
 }
 const s=StyleSheet.create({
+  topbar:{gap:12},
+  pageTitle:{paddingRight:110,color:"#ffe2a8",fontSize:32,fontWeight:"900",letterSpacing:0.5,textShadowColor:"rgba(232, 119, 46, 0.55)",textShadowOffset:{width:0,height:2},textShadowRadius:14},
+  gameActions:{flexDirection:"row",flexWrap:"wrap",gap:8},
+  topButton:{backgroundColor:"rgba(34, 44, 71, 0.95)",borderColor:"rgba(255, 207, 107, 0.35)",borderWidth:1,borderRadius:999,paddingVertical:10,paddingHorizontal:16,justifyContent:"center"},
+  topLabel:{color:"#f6efe6",fontWeight:"700"},
   column:{width:43,textAlign:"right",color:"white",fontWeight:"700",fontVariant:["tabular-nums"]},
   figures:{color:"#ffcf53",fontWeight:"800",fontVariant:["tabular-nums"]},
   base:{gap:10,backgroundColor:"#08192c",padding:10,borderRadius:16},

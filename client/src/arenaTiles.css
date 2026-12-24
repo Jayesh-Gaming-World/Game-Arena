@@ -100,22 +100,48 @@
   aspect-ratio: 940 / 580 !important;
 }
 
-/* Cricket Smash: the match column, including the controls under the ground, fits the window. */
+/* Cricket Smash: maximized, the match fills the window like the other games. The ground takes
+   all the height the top bar, scorecard and controls leave, and those stay visible below it. */
 #game-max-cricket > #game-body {
-  width: min(calc(100vw - 24px), 960px);
+  width: calc(100vw - 24px);
+  height: calc(100vh - 24px);
+  margin: 0;
 }
 
-#game-max-cricket #cricket-ground {
-  height: clamp(110px, calc(100vh - 650px), 620px) !important;
-}
-
-/* Tighter spacing while maximized, so the scorecard and every control fit without scrolling. */
 #game-max-cricket #cricket-base {
+  height: 100%;
   gap: 6px !important;
   padding: 6px !important;
 }
 
+#game-max-cricket #cricket-topbar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px !important;
+  padding-right: 0;
+}
+
+#game-max-cricket #cricket-topbar > * {
+  padding-right: 0 !important;
+}
+
+#game-max-cricket #cricket-topbar > :last-child {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#game-max-cricket #cricket-ground {
+  flex: 1 1 0 !important;
+  height: auto !important;
+  min-height: 140px !important;
+}
+
 #game-max-cricket #cricket-panel {
+  flex-shrink: 0;
   gap: 6px !important;
   padding: 8px !important;
 }
@@ -125,8 +151,25 @@
   padding-bottom: 2px !important;
 }
 
+#game-max-cricket #cricket-meter {
+  max-width: 760px;
+  align-self: center;
+}
+
 #game-max-cricket #cricket-base [role="button"] {
   min-height: 38px !important;
+}
+
+#game-max-cricket #cricket-topbar [role="button"] {
+  min-height: 0 !important;
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
+}
+
+@media (max-width: 700px) {
+  #game-max-cricket #cricket-topbar > [role="header"] {
+    font-size: 22px !important;
+  }
 }
 
 /* The ship is the pointer while flying. */

@@ -1214,7 +1214,7 @@ export default function App() {
             onSettings={() => setSettingsOpen(true)}
           />
         ) : screen === "cricket" ? (
-          <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} onSettings={() => setSettingsOpen(true)} />
+          <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
         ) : screen !== "leaderboard" ? (
           <View style={styles.topbar}>
             <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : screen === "bowling" ? "Strike Zone" : "Mini Basketball"}</Text>
