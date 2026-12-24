@@ -190,8 +190,9 @@ export default function App() {
   const [changingName, setChangingName] = useState(false);
   // After an account sign-in, the player picks a name, prefilled with the one from their account.
   const [pickingAccountName, setPickingAccountName] = useState(false);
-  const [firstAccountLogin, setFirstAccountLogin] = useState(false);
   const [accountName, setAccountName] = useState("");
+  // Returning accounts see "Welcome back" on the Game Arena instead of the name screen.
+  const [welcomeBackName, setWelcomeBackName] = useState("");
   const [resultOpen, setResultOpen] = useState(false);
   const [finalScore, setFinalScore] = useState("0 of 10 free throws");
   const [submitStatus, setSubmitStatus] = useState("");
@@ -615,10 +616,17 @@ export default function App() {
       setLoginOpen(false);
       setChangingName(false);
       setNameError("");
-      setPickingAccountName(true);
-      setFirstAccountLogin(Boolean(result.new_account));
       setAccountName(result.player.display_name);
-      setScreen("name");
+      if (result.new_account) {
+        // First time joining: let them keep or change the name from their account.
+        setPickingAccountName(true);
+        setWelcomeBackName("");
+        setScreen("name");
+      } else {
+        setPickingAccountName(false);
+        setWelcomeBackName(result.player.display_name);
+        setScreen("arena");
+      }
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
     } finally {
@@ -638,6 +646,7 @@ export default function App() {
     setSessionToken("");
     sessionTokenRef.current = "";
     setProfile(null);
+    setWelcomeBackName("");
     setName("");
     setSavedName("");
     void savePreferences("", apiBase.trim());
@@ -821,6 +830,11 @@ export default function App() {
               },
             ]}
           >
+            {welcomeBackName ? (
+              <Text style={styles.welcomeBack} numberOfLines={1}>
+                Welcome back, {welcomeBackName}
+              </Text>
+            ) : null}
             <View style={styles.arenaTitleRow}>
               <Text
                 style={[styles.arenaTitle, { fontSize: arenaLayout.titleSize }]}
@@ -959,7 +973,7 @@ export default function App() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
               {pickingAccountName
-                ? `${firstAccountLogin ? "Welcome" : "Welcome back"}, ${accountName}`
+                ? `Welcome, ${accountName}`
                 : changingName
                   ? "Change name"
                   : "Enter your name"}
@@ -1018,14 +1032,16 @@ export default function App() {
             <Court practice={practice} />
             <View style={styles.playerRow}>
               <Text style={styles.status}>Playing as {savedName}</Text>
-              <Pressable accessibilityRole="button" onPress={() => {
-                setChangingName(true);
-                setName(savedName);
-                setNameError("");
-                setScreen("name");
-              }}>
-                <Text style={styles.link}>Change name</Text>
-              </Pressable>
+              {profile ? null : (
+                <Pressable accessibilityRole="button" onPress={() => {
+                  setChangingName(true);
+                  setName(savedName);
+                  setNameError("");
+                  setScreen("name");
+                }}>
+                  <Text style={styles.link}>Change name</Text>
+                </Pressable>
+              )}
             </View>
             {resultOpen ? (
               <View style={styles.card}>
@@ -1325,6 +1341,7 @@ const styles = StyleSheet.create({
   arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
   arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center", zIndex: 2 },
   arena: { alignItems: "center", gap: 12, width: "100%", flex: 1 },
+  welcomeBack: { color: "#ffe2a8", fontSize: 22, fontWeight: "700", textAlign: "center", marginBottom: 2 },
   arenaTitleRow: {
     width: "100%",
     flexDirection: "row",
