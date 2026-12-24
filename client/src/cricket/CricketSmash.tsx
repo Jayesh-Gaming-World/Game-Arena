@@ -1,17 +1,17 @@
 import {useEffect,useRef,useState} from "react";
 import {SettingsButton} from "../SettingsPanel";
-import {Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
+import {type GestureResponderEvent,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
 import {GameFrame,MaximizeButton} from "../GameFrame";
 import {clientPlatform} from "../api";
 import type {DailyChallenge,WalletState} from "../wallet";
 import {CricketActions,CricketChallenges,CricketLeaderboard,CricketNotice} from "./CricketPanels";
 import {cricketScore,loadCricketChallenges,loadCricketIdentity,loadCricketLeaderboard,newShotEventId,recordCricketProgress,submitCricketScore,type CricketIdentity,type CricketLeaderboardEntry} from "./cricketApi";
-import Svg,{Circle,Path} from "react-native-svg";
+import Svg,{Circle,Path,Text as SvgText} from "react-native-svg";
 import {Canvas} from "./Canvas";
 import {World} from "./World";
 import {fielders} from "./Ground";
 import {teams,opponent,lineup,type Team} from "./teams";
-import {currentRole,type Innings,bowl,computer,delivery,overRows,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation} from "./match";
+import {playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation} from "./match";
 
 function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>void;on?:boolean;disabled?:boolean;accent?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityState={{selected:on}} disabled={disabled} onPress={go}
@@ -26,20 +26,192 @@ function Shirt({team}:{team:Team}){
     <Path d="M16 4 L24 13 32 4 M6 17 L12 20 M36 20 L42 17 M14 25 L34 17" stroke={team.trim} strokeWidth={4} fill="none"/>
   </Svg>;
 }
-function Radar({behind}:{behind:boolean}){
-  return <View pointerEvents="none" style={{position:"absolute",top:9,right:Platform.OS==="web"?56:9}}>
-    <Svg width={66} height={66} viewBox="-62 -62 124 124">
-      <Circle r={59} fill="#03203caa" stroke="#ffffffaa" strokeWidth={2}/>
+function FieldEditor({initial,behind,close}:{initial:Field;behind:boolean;close:(field?:Field)=>void}){
+  const [draft,setDraft]=useState(initial);
+  const [selected,select]=useState(0);
+  const drag=useRef(0);
+  const {width,height}=useWindowDimensions();
+  const size=Math.min(440,width-56,Math.max(180,height-216));
+  const sign=behind?1:-1;
+  function point({nativeEvent:e}:GestureResponderEvent){
+    return [(e.locationX/size-.5)*132*sign,(e.locationY/size-.5)*132*sign];
+  }
+  function place([x,z]:number[]){
+    setDraft(old=>old.map((pos,i)=>i===drag.current?fieldPoint(x,z):pos));
+  }
+  function start(e:GestureResponderEvent){
+    const [x,z]=point(e);
+    const distances=draft.map(([a,b])=>Math.hypot(a-x,b-z));
+    const nearest=Math.min(...distances);
+    if(nearest<7){
+      drag.current=distances.indexOf(nearest);
+      select(drag.current);
+    }else{
+      drag.current=selected;
+      place([x,z]);
+    }
+  }
+  return <Modal transparent visible onRequestClose={()=>close()}>
+    <ScrollView style={{backgroundColor:"#031222ed"}} contentContainerStyle={{flexGrow:1,justifyContent:"center",alignItems:"center",padding:12}}>
+      <View style={[s.panel,{width:Math.min(width-24,480)}]}>
+        <Text style={s.title}>Set field · #{selected+1}</Text>
+        <Text style={s.copy}>Drag a fielder or select one and tap the grass. Cover gaps to stop ground shots.</Text>
+        <View style={{alignSelf:"center",width:size,height:size,...Platform.select({web:{touchAction:"none"}})}}
+          onStartShouldSetResponder={()=>true} onResponderGrant={start}
+          onResponderMove={e=>place(point(e))} onResponderTerminationRequest={()=>false}>
+          <View pointerEvents="none">
+            <Svg width={size} height={size} viewBox="-66 -66 132 132">
+              <Circle r={58} fill="#11634e" stroke="#ffcf53" strokeWidth={1}/>
+              <Circle r={27} fill="#19755a" stroke="#c4ffe099" strokeDasharray="2 2" strokeWidth={.5}/>
+              <Path d={`M0 0V${-18*sign}`} stroke="#dbba81" strokeWidth={4}/>
+              <Circle r={2} fill="white"/>
+              <Circle cy={-18*sign} r={2} fill="#fa7272"/>
+              {draft.map(([x,z],i)=><Circle key={i} cx={sign*x} cy={sign*z} r={5}
+                fill={selected===i?"#ffcf53":"#09233d"} stroke="white" strokeWidth={.6}/>)}
+              {draft.map(([x,z],i)=><SvgText key={i} x={sign*x} y={sign*z+2} fontSize={6} fontWeight="bold"
+                textAnchor="middle" fill={selected===i?"#09233d":"white"}>{i+1}</SvgText>)}
+            </Svg>
+          </View>
+        </View>
+        <Text style={s.copy}>White · Batter     Red · Bowler</Text>
+        <View style={s.row}>
+          <Key text="Reset" go={()=>setDraft(fielders)}/>
+          <Key text="Cancel" go={()=>close()}/>
+          <Key accent text="Apply" go={()=>close(draft)}/>
+        </View>
+      </View>
+    </ScrollView>
+  </Modal>;
+}
+
+function Radar({behind,fielders}:{behind:boolean;fielders:Field}){
+  const previous=useRef(fielders);
+  const [from,setFrom]=useState(fielders);
+  const [progress,setProgress]=useState(1);
+  useEffect(()=>{
+    if(previous.current===fielders)return;
+    setFrom(previous.current);
+    previous.current=fielders;
+    setProgress(0);
+    let frame:number, start:number|undefined;
+    function animate(now:number){
+      start??=now;
+      const t=Math.min(1,(now-start)/1250);
+      setProgress(t*t*(3-2*t));
+      if(t<1)frame=requestAnimationFrame(animate);
+    }
+    frame=requestAnimationFrame(animate);
+    return ()=>cancelAnimationFrame(frame);
+  },[fielders]);
+  const sign=behind?1:-1;
+  const moving=progress<1;
+  const size=moving?104:82;
+  return <View pointerEvents="none" style={{position:"absolute",top:9,right:Platform.OS==="web"?56:9,alignItems:"center"}}>
+    <Svg width={size} height={size} viewBox="-62 -62 124 124">
+      <Circle r={59} fill="#03203cd9" stroke={moving?"#ffcf53":"#ffffffaa"} strokeWidth={2}/>
       <Circle r={27} stroke="#ffffff66" fill="none"/>
-      <Path d="M0 -15 V15" stroke="#ffdb89" strokeWidth={6}/>
-      {fielders.map(([x,z],i)=><Circle key={i} cx={behind?x:-x} cy={behind?z:-z} r={3.6} fill="white"/>)}
+      <Path d={`M0 0V${-18*sign}`} stroke="#ffdb89" strokeWidth={6}/>
+      {moving&&fielders.map(([x,z],i)=>{
+        const [a,b]=from[i];
+        if(x===a&&z===b)return null;
+        return <Path key={i} d={`M${sign*a} ${sign*b}L${sign*x} ${sign*z}`}
+          stroke="#ffcf53" strokeWidth={2.5} strokeDasharray="4 3"/>;
+      })}
+      {fielders.map(([x,z],i)=>{
+        const [a,b]=from[i];
+        const highlight=moving&&(x!==a||z!==b);
+        return <Circle key={i} cx={sign*(a+(x-a)*progress)} cy={sign*(b+(z-b)*progress)}
+          r={highlight?6:3.6} fill={highlight?"#ffcf53":"white"}/>;
+      })}
     </Svg>
+    {moving&&<Text style={{color:"#ffcf53",backgroundColor:"#03203c",fontSize:11,fontWeight:"800",paddingHorizontal:5}}>FIELD SHIFT</Text>}
+  </View>;
+}
+function ShotStick({aim,behind,onAim,disabled}:{
+  aim?:number; behind:boolean; onAim:(angle?:number)=>void; disabled:boolean;
+}){
+  const angle=(aim??0)+(behind?0:Math.PI);
+  const x=aim===undefined?0:32*Math.sin(angle);
+  const y=aim===undefined?0:-32*Math.cos(angle);
+  function move({nativeEvent:{locationX,locationY}}:GestureResponderEvent){
+    if(!disabled)onAim(shotAngle(locationX-52,locationY-52,behind));
+  }
+  return <View style={{position:"absolute",left:10,bottom:8,opacity:disabled ? .5 : 1}}>
+    <View accessibilityLabel="Shot direction. Drag to aim, tap center for automatic."
+      style={{width:104,height:104,...Platform.select({web:{touchAction:"none"}})}}
+      onStartShouldSetResponder={()=>!disabled} onResponderGrant={move}
+      onResponderMove={move} onResponderTerminationRequest={()=>false}>
+      <View pointerEvents="none">
+        <Svg width={104} height={104} viewBox="-52 -52 104 104">
+          <Circle r={50} fill="#061930cc" stroke="#a4ede4" strokeWidth={2}/>
+          <Circle r={32} stroke="#ffffff55" fill="none"/>
+          <Path d="M0 -47V-38 M0 38V47 M-47 0H-38 M38 0H47" stroke="white" strokeWidth={3}/>
+          <Path d={`M0 0L${x} ${y}`} stroke="#ffcf53" strokeWidth={5}/>
+          <Circle r={5} fill="white"/>
+          <Circle cx={x} cy={y} r={13} stroke="white" strokeWidth={2} fill="#ffcf53"/>
+        </Svg>
+      </View>
+    </View>
+    <Text pointerEvents="none" style={{alignSelf:"center",backgroundColor:"#061930dd",color:"white",fontSize:11,fontWeight:"800",paddingHorizontal:7,borderRadius:5}}>
+      {aim===undefined?"DRAG TO AIM":"AIM SET"}
+    </Text>
   </View>;
 }
 function fresh():Play{return {delivery:delivery(0),time:0};}
+type BattingCard=Innings & {team:Team; card:ReturnType<typeof playerFigures>["card"]};
+
+function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard|null;close:()=>void}){
+  const [previous,setPrevious]=useState(false);
+  const innings=previous&&first?first:current;
+  const {team,card,runs,lost,deliveries}=innings;
+  return <Modal transparent visible onRequestClose={close}>
+    <View style={{flex:1,justifyContent:"center",alignItems:"center",padding:12,backgroundColor:"#031222ed"}}>
+      <View style={[s.panel,{width:"100%",maxWidth:570,maxHeight:"94%",borderTopWidth:5,borderColor:team.color}]}>
+        <View style={s.row}>
+          <Shirt team={team}/>
+          <View style={{flex:1}}>
+            <Text style={s.kicker}>SCOREBOARD</Text>
+            <Text style={s.title}>{team.name}</Text>
+          </View>
+          <Pressable accessibilityRole="button" onPress={close} style={{padding:12}}>
+            <Text style={s.label}>Close</Text>
+          </Pressable>
+        </View>
+        {first&&<View style={s.row}>
+          <Key text={"1st · "+first.team.code} on={previous} go={()=>setPrevious(true)}/>
+          <Key text={"2nd · "+current.team.code} on={!previous} go={()=>setPrevious(false)}/>
+        </View>}
+        <View style={[s.row,{paddingHorizontal:9}]}>
+          <Text style={[s.kicker,{flex:1}]}>BATTER</Text>
+          <Text style={s.column}>Runs</Text><Text style={s.column}>Balls</Text>
+        </View>
+        <ScrollView style={{flexShrink:1}} contentContainerStyle={{gap:3}}>
+          {card.map((entry,i)=>{
+            const unused=entry.status==="Did not bat";
+            return <View key={i} style={[s.row,{padding:8,borderRadius:6,backgroundColor:i%2?"#102842":"#193755"}]}>
+              <Text style={[s.small,{width:17}]}>{i+1}</Text>
+              <View style={{flex:1}}>
+                <Text style={[s.label,{textAlign:"left"}]}>{team.players[i][0]}</Text>
+                <Text style={[s.small,{textAlign:"left",color:unused?"#a9c4dd":entry.status==="Not out"?"#80e9df":"#ffadae"}]}>{entry.status}</Text>
+              </View>
+              <Text style={[s.column,s.figures]}>{unused?"–":entry.runs}</Text>
+              <Text style={s.column}>{unused?"–":entry.balls}</Text>
+            </View>;
+          })}
+        </ScrollView>
+        <View style={[s.row,{padding:10,backgroundColor:"#08192c",borderRadius:8}]}>
+          <Text style={s.label}>{formatOvers(deliveries)} overs</Text>
+          <Text style={s.big}>Total {runs}/{lost}</Text>
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+
 export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>void;onSettings?:()=>void}){
   const [firstRole,setRole]=useState<Role>("Batting");
-  const [opening,setOpening]=useState<Innings|null>(null);
+  const [opening,setOpening]=useState<BattingCard|null>(null);
+  const [showCard,setShowCard]=useState(false);
   const role=currentRole(firstRole,opening);
   const [overs,setOvers]=useState<Overs>(2);
   const [home,setHome]=useState(teams[0]);
@@ -52,6 +224,9 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
   const [play,setPlay]=useState<Play>(fresh);
   const [variation,setVariation]=useState<Variation>("Pace");
   const [line,setLine]=useState(0);
+  const [field,setField]=useState(fielders);
+  const [editing,setEditing]=useState(false);
+  const [aim,setAim]=useState<number>();
   const [behind,setBehind]=useState(false);
   const [help,setHelp]=useState(false);
   const [meter,setMeter]=useState(0);
@@ -136,20 +311,19 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
   const batting=bowling?away:home, fielding=bowling?home:away;
   const batters=bowling?away.players:xi, bowlers=bowling?xi:away.players;
   const game=score(results,overs,role,opening);
+  const over=currentOver(results,game.done);
   const last=results[results.length-1];
-  const current=results.length-(phase==="result"?1:0);
-  let striker=0,other=1,unused=2;
-  results.slice(0,current).forEach((r,i)=>{
-    if(r.out)striker=unused++;
-    if(r.runs%2)[striker,other]=[other,striker];
-    if((i+1)%6===0)[striker,other]=[other,striker];
-  });
-  const over=Math.floor(current/6);
+  const suggested=bowling&&phase==="result"?coverGap(field,results):field;
   const attack=bowlers.map((p,i)=>({category:p[2],i}))
     .filter(p=>p.category==="Bowl"||p.category==="All")
     .sort((a,b)=>Number(b.category==="Bowl")-Number(a.category==="Bowl"))
     .map(p=>p.i);
-  const bowler=bowling&&over%2===0?0:attack[(bowling?Math.floor(over/2):over)%Math.max(2,attack.length)]??10;
+  const bowlerForOver=(over:number)=>bowling&&over%2===0?0:attack[(bowling?Math.floor(over/2):over)%Math.max(2,attack.length)]??10;
+  function battingCard(played:Result[],totals:ReturnType<typeof score>):BattingCard{
+    return {team:{...batting,players:batters},runs:totals.runs,lost:totals.lost,
+      deliveries:played.length,card:playerFigures(played,bowlerForOver,true).card};
+  }
+  const {striker,other,bowler,bat,figures}=playerFigures(results,bowlerForOver,phase==="result");
   const action=useRef(false);
   const repetition=previous===variation+line?streak+1:0;
   function choose(t:Team){
@@ -160,8 +334,8 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
     setPicker(null);
   }
   function begin(){openingResults.current=[];reported.current=false;setSaveStatus("");startInnings(null);}
-  function startInnings(first:Innings|null){
-    setOpening(first);setLine(0);setVariation("Pace");action.current=false;
+  function startInnings(first:BattingCard|null){
+    setField(fielders);setAim(undefined);setOpening(first);setLine(0);setVariation("Pace");action.current=false;
     setBehind(currentRole(firstRole,first)==="Batting");setResults([]);setPrevious("");setStreak(0);setPlay(fresh());setMeter(0);
     setFeedback("");setLocked(false);setPhase("ready");setShowXI(false);setPicker(null);
   }
@@ -179,9 +353,13 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
       play.swing=computer(play.delivery,at,repetition);
       setPrevious(variation+line);setStreak(repetition);
       setFeedback(at>=windup?"Auto release":Math.abs(at-release)<.06?"Perfect release":at<release?"Early release":"Late release");
-    }else play.swing={stroke,at};
+    }else play.swing={stroke,at,aim};
   }
   function tick(t:number){
+    const caught=play.result?.caught;
+    if(caught && fieldTime(play)>=caught.at){
+      setFeedback(fieldTime(play)-caught.at<decisionDelay?"Howzat!":"OUT · Caught");
+    }
     if(action.current)return;
     if(bowling&&t>=windup){act("Drive");return;}
     const target=bowling?release:sweetSpot(play.delivery);
@@ -192,17 +370,18 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
     const updated=score(played,overs,role,opening);
     if(updated.done && !opening){
       openingResults.current=played;
-      startInnings({runs:updated.runs,lost:updated.lost,deliveries:played.length});
+      startInnings(battingCard(played,updated));
       return;
     }
     if(updated.complete && opening && !reported.current){
       reported.current=true;
       void reportMatch(played,updated,opening);
     }
+    if(!bowling&&!updated.done)setField(coverGap(field,played));
     setResults(played);setPhase("result");
   }
   useEffect(()=>{
-    if(Platform.OS!=="web"||setup)return;
+    if(Platform.OS!=="web"||setup||editing||showCard||boardOpen||challengesOpen)return;
     function key(e:KeyboardEvent){
       if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
       if(e.code==="KeyD")act("Drive");
@@ -231,7 +410,7 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
         </ScrollView>
       </View>
     </Modal>:null}
-    {help&&<Text style={s.copy}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A missed ball that hits the stumps costs a wicket. When bowling, vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings.</Text>}
+    {help&&<Text style={s.copy}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Drag the joystick to aim anywhere, even behind you. Release to keep your aim across balls. Tap the center for automatic direction. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A fielder who catches it before the first bounce can appeal for a wicket. A missed ball that hits the stumps costs a wicket. Both teams run automatically. Fielders chase ground shots and throw to the end where they have the best chance of a run-out. Only completed runs count on a run-out. After a boundary or three runs in the same area within six balls, watch the radar for a field change. When bowling, tap Close gap to accept the suggested move or Set field to place players yourself. Vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings.</Text>}
     {setup?<View nativeID="cricket-panel" style={s.panel}>
       <MaximizeButton/>
       <Text style={s.kicker}>MATCH SETUP</Text>
@@ -270,23 +449,26 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
     </View>:<>
       <View nativeID="cricket-ground" style={[s.field,{height:Math.max(225,Math.min(520,height*.47,(width-40)*.86))}]}>
         <Canvas camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false}}>
-          <World play={play} behind={behind} running={running} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
+          <World fielders={field} play={play} behind={behind} running={running} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
         </Canvas>
-        <Radar behind={behind}/>
+        <Radar key={role} fielders={field} behind={behind}/>
         <MaximizeButton/>
+        {!bowling&&!game.done&&<ShotStick behind={behind} aim={aim} onAim={setAim} disabled={running&&locked}/>}
         <Text style={s.speed}>{phase==="ready"?role:play.delivery.speed+" km/h"}</Text>
+        {running&&play.result?.caught&&fieldTime(play)>=play.result.caught.at&&feedback&&<Text accessibilityLiveRegion="polite"
+          style={[s.speed,{top:undefined,bottom:12,right:12,left:undefined,color:"#ffcf53",fontSize:18}]}>{feedback}</Text>}
         {phase==="result"&&last&&<View pointerEvents="none" style={s.banner}>
-          <Text style={s.big}>{game.done?(game.tie?"MATCH TIED":game.won?"YOU WIN":"YOU LOSE"):last.out?"BOWLED!":last.runs===6?"SIX!":last.runs===4?"FOUR!":last.runs===0?"DOT BALL":last.runs===1?"1 RUN":"2 RUNS"}</Text>
-          <Text style={s.label}>{bowling?feedback:last.timing} · {last.out?"Wicket":last.runs+" runs"}</Text>
+          <Text style={s.big}>{game.done?(game.tie?"MATCH TIED":game.won?"YOU WIN":"YOU LOSE"):last.out?(last.caught?"CAUGHT!":last.chase?"RUN OUT!":"BOWLED!"):last.runs===6?"SIX!":last.runs===4?"FOUR!":last.runs===0?"DOT BALL":last.runs===1?"1 RUN":"2 RUNS"}</Text>
+          <Text style={s.label}>{last.caught?`Caught by #${last.fielder}`:last.chase?`#${last.fielder} → ${last.chase.end===1?"Keeper":"Bowler"} · ${last.out?(batters[last.chase.reserve?other:striker]?.[0]??"Run out"):"Safe"}`:bowling?feedback:last.timing} · {last.out&&!last.chase?"Wicket":last.runs+(last.runs===1?" run":" runs")}</Text>
         </View>}
       </View>
       <View nativeID="cricket-panel" style={[s.panel,{borderLeftColor:batting.color,borderRightColor:fielding.color,borderLeftWidth:6,borderRightWidth:6}]}>
         <View style={s.row}>
-          <View style={{flex:1}}><Text style={s.kicker}>{batting.code}   BAT</Text><Text style={s.label}>{batters[striker]?.[0]}</Text></View>
-          <View style={{alignItems:"center"}}><Text style={s.big}>{game.runs}/{game.lost}</Text><Text style={s.label}>{Math.floor(results.length/6)}.{results.length%6} / {overs} ov</Text></View>
-          <View style={{flex:1,alignItems:"flex-end"}}><Text style={s.kicker}>{fielding.code}   BOWL</Text><Text style={s.label}>{bowlers[bowler][0]}</Text></View>
+          <View style={{flex:1}}><Text style={s.kicker}>{batting.code}   BAT</Text><Text style={s.label}>{batters[striker]?.[0]} <Text style={s.figures}>{bat.runs} ({bat.balls})</Text></Text></View>
+          <View style={{alignItems:"center"}}><Text style={s.big}>{game.runs}/{game.lost}</Text><Text style={s.label}>{formatOvers(results.length)} / {overs} ov</Text></View>
+          <View style={{flex:1,alignItems:"flex-end"}}><Text style={s.kicker}>{fielding.code}   BOWL</Text><Text style={[s.label,{textAlign:"right"}]}>{bowlers[bowler][0]} <Text style={s.figures}>{formatOvers(figures.balls)} ov · {figures.wickets} W</Text></Text></View>
         </View>
-        {opening&&<Text style={s.copy}>1st innings · {fielding.code} {opening.runs}/{opening.lost} in {Math.floor(opening.deliveries/6)}.{opening.deliveries%6} overs</Text>}
+        {opening&&<Text style={s.copy}>1st innings · {fielding.code} {opening.runs}/{opening.lost} in {formatOvers(opening.deliveries)} overs</Text>}
         <Text accessibilityLiveRegion="polite" style={s.copy}>
           {game.target===null
             ? "1st innings · "+batting.code+" batting · "+game.remaining+" balls left"
@@ -294,17 +476,15 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
               ? game.tie?"Scores level":(game.won?home.code:away.code)+" win by "+Math.abs(game.runs-game.target+1)+(Math.abs(game.runs-game.target+1)===1?" run":" runs")
               : "2nd innings · "+(bowling?"You bowl":"You bat")+" · "+batting.code+" "+(game.runs>=game.target?"lead by "+(game.runs-game.target+1)+" · "+game.remaining+" balls left":"need "+(game.target-game.runs)+" off "+game.remaining)+" · Target "+game.target}
         </Text>
-        {overRows(results,overs).map((row,index)=>(
-          <View key={index} nativeID="cricket-over" style={s.row}>
-            <Text style={index===over?s.kicker:s.small}>Over {index+1}</Text>
-            {row.map((r,i)=>(
-              <Text key={i} style={[s.dot,r&&{backgroundColor:r.out?"#bd2943":r.runs>=4?"#126756":"#285079"},
-                !game.done&&index*6+i===results.length&&{backgroundColor:"#276578"}]}>
-                {r?r.out?"W":r.runs:"–"}
-              </Text>
-            ))}
-          </View>
-        ))}
+        <View nativeID="cricket-over" style={s.row}>
+          <Text style={s.kicker}>Over {over.number}</Text>
+          {over.balls.map((r,i)=>(
+            <Text key={i} style={[s.dot,r&&{backgroundColor:r.out?"#bd2943":r.runs>=4?"#126756":"#285079"},
+              !game.done&&i===results.length%6&&{backgroundColor:"#276578"}]}>
+              {r?r.out?"W":r.runs:"–"}
+            </Text>
+          ))}
+        </View>
       </View>
       {running&&<>
         <Text style={s.copy}>{locked?(feedback||"Shot played"):bowling?"Release in the green zone":"Tap Drive or Loft in the green zone"}</Text>
@@ -314,18 +494,31 @@ export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>vo
       </>}
       {!running&&!game.done&&<>
         {bowling&&<>
+          {editing&&<FieldEditor initial={field} behind={behind} close={updated=>{
+            if(updated)setField(updated);
+            setEditing(false);
+          }}/>}
+          <View style={s.row}>
+            <Key text="Set field" go={()=>setEditing(true)}/>
+            {suggested!==field&&<Key text="Close gap" go={()=>setField(suggested)}/>}
+          </View>
           <View style={s.row}>{(["Pace","Yorker","Spin"] as const).map(v=><Key key={v} text={v} on={v===variation} go={()=>setVariation(v)}/>)}</View>
           <View style={s.row}>{["Left","Middle","Right"].map((v,i)=><Key key={v} text={v} on={line===i-1} go={()=>setLine(i-1)}/>)}</View>
         </>}
-        <View style={s.row}><Key accent text={results.length>0&&results.length%6===0?"Start over "+(results.length/6+1):bowling?"Start run-up":results.length?"Next ball":"Face first ball"} go={next}/></View>
+        <View style={s.row}><Key accent text={results.length>0&&results.length%6===0?"Start over "+over.number:bowling?"Start run-up":results.length?"Next ball":"Face first ball"} go={next}/></View>
       </>}
       {game.complete&&saveStatus?<Text accessibilityLiveRegion="polite" style={s.copy}>{saveStatus}</Text>:null}
-      <View style={s.row}>{game.complete&&<Key accent text="Rematch" go={begin}/>}
+      {showCard&&<Scoreboard current={battingCard(results,game)} first={opening} close={()=>setShowCard(false)}/>}
+      <View style={s.row}>
+        {!running&&<Key text="Scoreboard" go={()=>setShowCard(true)}/>}
+        {game.complete&&<Key accent text="Rematch" go={begin}/>}
         <Key text={behind?"View from bowler":"View from batter"} go={()=>setBehind(!behind)}/></View>
     </>}
   </View></GameFrame>;
 }
 const s=StyleSheet.create({
+  column:{width:43,textAlign:"right",color:"white",fontWeight:"700",fontVariant:["tabular-nums"]},
+  figures:{color:"#ffcf53",fontWeight:"800",fontVariant:["tabular-nums"]},
   base:{gap:10,backgroundColor:"#08192c",padding:10,borderRadius:16},
   panel:{backgroundColor:"#102842",padding:12,gap:10,borderRadius:12},
   row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:7},

@@ -2,8 +2,8 @@ import { memo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import type { Team as Country } from "./teams";
-import { Block, fielders, Ground } from "./Ground";
-import { contact, incoming, position, resolve, swingTime, windup, type Play, type Result } from "./match";
+import { Block, Ground } from "./Ground";
+import { catchAngle, decisionDelay, contact, fieldTime, runnerMotion, incoming, position, resolve, swingTime, windup, type Field, type Play, type Result } from "./match";
 
 const skin="#ae6842", navy="#102144";
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
@@ -19,19 +19,69 @@ function Shadow({width=.48}:{width?:number}){
     <circleGeometry args={[1,20]}/><meshBasicMaterial color="#2c1b14" transparent opacity={.33} depthWrite={false}/>
   </mesh>;
 }
-const Team=memo(function Team({gold,trim}:{gold:string;trim:string}){
-  return <>
-    {fielders.map(([x,z],i)=><group key={i} position={[x,0,z]} rotation-y={Math.atan2(-x,-z)}>
-      <Shadow/>
-      <Block at={[0,1.17,0]} size={[.46,.65,.28]} color={gold}/>
-      <Block at={[0,1.39,0]} size={[.48,.09,.3]} color={trim}/>
-      <Oval y={1.65} w={.14} h={.18} c={skin}/>
-      <Oval y={1.79} w={.16} h={.08} c={navy}/>
-      {[-1,1].map(s=><group key={s}>
-        <Block at={[s*.15,.49,0]} size={[.16,.9,.2]} color={navy} tilt={s*.09}/>
-        <Block at={[s*.3,1.16,.06]} size={[.12,.58,.14]} color={skin} tilt={s*.21}/>
+function Fielder({play,x,z,index,gold,trim}:{play:Play;x:number;z:number;index:number;gold:string;trim:string}){
+  const root=useRef<T.Group>(null),torso=useRef<T.Group>(null);
+  const arms=useRef<T.Group>(null),legs=useRef<T.Group>(null);
+  useFrame(()=>{
+    if(!root.current||!torso.current||!arms.current||!legs.current)return;
+    const c=play.result?.fielder===index+1?play.result.chase:undefined;
+    const t=fieldTime(play);
+    const caught=play.result?.fielder===index+1?play.result.caught:undefined;
+    const dest=caught??c;
+    const u=dest?clamp((t-.22)/((caught?.at??c!.pickup)-.22)):0;
+    const stride=dest&&u>0&&u<1?Math.sin(t*16)*.72:0;
+    const bend=c?ease((t-c.pickup+.3)/.3)*(1-ease((t-c.pickup)/.29)):0;
+    const throwAngle=c?ease((t-c.pickup)/.32)*3.45-ease((t-c.release+.15)/.31)*3.05:0;
+    const heading=dest?Math.atan2(dest.x-x,dest.z-z):0;
+    const target=c?Math.atan2(-c.x,c.end-c.z):0;
+    const turn=c?ease((t-c.pickup)/.24):0;
+    root.current.rotation.y=c?heading+Math.atan2(Math.sin(target-heading),Math.cos(target-heading))*turn:Math.atan2(-x,-z);
+    if(caught)root.current.rotation.y=-play.result!.direction;
+    root.current.position.set(dest?x+(dest.x-x)*u:x,0,dest?z+(dest.z-z)*u:z);
+    torso.current.position.y=.88-.39*bend+Math.abs(stride)*.08;
+    torso.current.rotation.x=bend*.85+Math.abs(stride)*.22;
+    legs.current.scale.y=1-.44*bend;
+    legs.current.position.y=.88*legs.current.scale.y;
+    legs.current.children.forEach((leg,i)=>leg.rotation.x=(i?1:-1)*stride);
+    const ready=caught?ease((t-caught.at+.35)/.35):0;
+    arms.current.children.forEach((arm,i)=>{
+      arm.position.x=(i?1:-1)*(.29-.2*ready);
+      arm.rotation.x=caught?-catchAngle(t-caught.at)*ready+(i?-1:1)*stride*(1-ready)
+        :(i?-1:1)*stride+(i?throwAngle:0)-bend*.92;
+    });
+  });
+  return <group ref={root}>
+    <Shadow/>
+    <group ref={legs}>
+      {[-1,1].map(side=><group key={side} position-x={side*.14}>
+        <Block at={[0,-.43,0]} size={[.16,.86,.2]} color={navy}/>
+        <Oval y={-.79} z={.06} w={.1} h={.08} d={.17} c="white"/>
       </group>)}
-    </group>)}
+    </group>
+    <group ref={torso}>
+      <Block at={[0,.29,0]} size={[.46,.65,.28]} color={gold}/>
+      <Block at={[0,.51,0]} size={[.48,.09,.3]} color={trim}/>
+      <Oval y={.77} w={.14} h={.18} c={skin}/>
+      <Oval y={.91} w={.16} h={.08} c={navy}/>
+      <group ref={arms} position-y={.55}>
+        {[-1,1].map(side=><group key={side} position-x={side*.29}>
+          <Block at={[0,-.35,0]} size={[.13,.71,.15]} color={skin}/>
+          <Oval y={-.73} w={.09} h={.1} c={skin}/>
+        </group>)}
+      </group>
+    </group>
+  </group>;
+}
+
+const Team=memo(function Team({gold,trim,fielders,play}:{play:Play;fielders:Field;gold:string;trim:string}){
+  const signal=useRef<T.Group>(null);
+  useFrame(()=>{
+    const caught=play.result?.caught;
+    if(signal.current)signal.current.rotation.z=caught?
+      Math.PI*ease((fieldTime(play)-caught.at-decisionDelay)/.52):0;
+  });
+  return <>
+    {fielders.map(([x,z],i)=><Fielder key={i} index={i} play={play} x={x} z={z} gold={gold} trim={trim}/>)}
     <group position={[0,0,-21]}>
       <Shadow/>
       <Block at={[0,1.16,0]} size={[.48,.72,.3]} color="#ee386a"/>
@@ -40,7 +90,11 @@ const Team=memo(function Team({gold,trim}:{gold:string;trim:string}){
       <Oval y={1.86} w={.17} h={.1} c="white"/>
       {[-1,1].map(s=><group key={s}>
         <Block at={[s*.12,.48,0]} size={[.19,.92,.23]} color="#12162a"/>
-        <Block at={[s*.29,1.16,0]} size={[.13,.68,.17]} color="#ee386a"/>
+        <group ref={s===1?signal:undefined} position={[s*.31,1.48,0]}>
+          <Block at={[0,-.29,0]} size={[.14,.58,.17]} color="#ee386a"/>
+          <Oval y={-.64} w={.085} h={.105} c={skin}/>
+          <Block at={[0,-.78,0]} size={[.044,.15,.045]} color={skin}/>
+        </group>
       </group>)}
     </group>
   </>;
@@ -54,7 +108,25 @@ function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:bo
 
   useFrame(()=>{
     if(!body.current||!arm.current||!legs.current)return;
+    const c=play.result?.chase;
+    const clock=fieldTime(play);
     const t=reserve?0:play.time;
+    if(bat){
+      body.current.position.set(reserve?-1.45:-.34,0,reserve?-17.9:.28);
+      legs.current.children.forEach(leg=>leg.rotation.x=0);
+      const motion=runnerMotion(play,reserve);
+      if(motion){
+        const {progress:fraction,returning,t:now}=motion;
+        const stride=fraction>0&&fraction<1?Math.sin(now*15)*.67:0;
+        const lane=ease(fraction/.19);
+        body.current.position.set(reserve?-1.45:-.34+1.79*lane,.1*Math.abs(stride),
+          reserve?-17.78+17.56*fraction:-.22-17.56*fraction);
+        body.current.rotation.y=returning!==reserve?Math.PI:0;
+        legs.current.children.forEach((leg,i)=>leg.rotation.x=(i?1:-1)*stride);
+        arm.current.rotation.x=.8+stride*.36;
+        return;
+      }
+    }
     if(bat){
       const elapsed=!reserve&&play.swing?t-play.swing.at:-1;
       const swing=ease(elapsed/(2*swingTime));
@@ -65,13 +137,21 @@ function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:bo
         angle+(0.24-angle)*ease(elapsed/swingTime):.24-finish*ease((elapsed-swingTime)/.31);
       arm.current.position.x=.32+play.delivery.line*load;
       arm.current.rotation.z=-.1+swing*.32;
-      body.current.rotation.y=.15-.26*swing;
+      body.current.rotation.y=reserve?Math.PI:.15-.26*swing;
     } else {
       const step=clamp(t/windup);
       const run=Math.sin(step*Math.PI);
       body.current.position.z=-22+4*step+1.2*ease((t-windup)/.5);
+      const covering=c?.end===-19?ease(clock/.9):0;
+      body.current.position.z-=2.22*covering;
+      body.current.position.x=.88-.3*covering;
       body.current.position.y=Math.abs(Math.sin(step*10))*.09*run;
       arm.current.rotation.x=1.38*step+Math.PI*.56*ease((step-.53)/.47)+2.3*ease((t-windup)/.36);
+      if(c?.end===-19){
+        const reach=ease((clock-c.arrival+.45)/.45);
+        arm.current.rotation.x=T.MathUtils.lerp(arm.current.rotation.x,2*Math.PI-.35*reach,covering);
+        arm.current.rotation.z=-.51*reach;
+      }else arm.current.rotation.z=0;
       legs.current.children.forEach((leg,i)=>{leg.rotation.x=(i?1:-1)*run*Math.sin(step*11)*.72;});
     }
   });
@@ -119,8 +199,10 @@ function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:bo
 function Stumps({play,far=false}:{play:Play;far?:boolean}){
   const bails=useRef<T.Group>(null);
   useFrame(()=>{
-    if(!bails.current||far)return;
-    const t=play.result?.out?Math.max(0,play.time-contact(play.delivery)-.06):0;
+    if(!bails.current)return;
+    const c=play.result?.chase;
+    const broken=play.result?.out && !play.result.caught && far===(c?.end===-19);
+    const t=broken?Math.max(0,(fieldTime(play)-(c?.arrival??.1))/1.65):0;
     bails.current.position.set(t,.78+Math.max(-.73,3*t-6*t*t),t);
     bails.current.rotation.z=t*12;
   });
@@ -130,8 +212,10 @@ function Stumps({play,far=false}:{play:Play;far?:boolean}){
   </group>;
 }
 
-export function World({play,behind,running,onTick,onResult,batKit,bowlKit}:{batKit:Country;bowlKit:Country;play:Play;behind:boolean;running:boolean;
+export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielders}:{fielders:Field;batKit:Country;bowlKit:Country;play:Play;behind:boolean;running:boolean;
   onTick:(t:number)=>void;onResult:(r:Result)=>void}){
+  const gloves=useRef<T.Group>(null);
+  const keeper=useRef<T.Group>(null);
   const ball=useRef<T.Group>(null);
   const shadow=useRef<T.Group>(null);
   const finished=useRef<Play|null>(null);
@@ -142,7 +226,7 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit}:{batK
     if(running&&finished.current!==play){
       play.time+=Math.min(.05,dt);
       onTick(play.time);
-      if(play.time>=contact(d)&&!play.result)play.result=resolve(d,play.swing);
+      if(play.time>=contact(d)&&!play.result)play.result=resolve(d,play.swing,fielders);
       if(play.result&&play.time>=contact(d)+play.result.duration){
         finished.current=play;
         onResult(play.result);
@@ -152,7 +236,7 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit}:{batK
     // Keep the keeper clear of the near camera by looking over the off side.
 
     const before=play.time<windup;
-    ball.current.visible=!before&&p.z<1.5;
+    ball.current.visible=!before&&(!!play.result?.pace||p.z<1.5);
     shadow.current.visible=ball.current.visible;
     ball.current.position.set(p.x,p.y,p.z);
     ball.current.rotation.x=play.time*14;
@@ -164,7 +248,33 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit}:{batK
     const origin=behind?[1.08,3.65,7.25]:[-.75,7.35,-33.8];
     const aim=behind?[0,.66,-5.8]:[0,.27,-13.35];
     // Cut across the pitch on contact without passing through the players.
-    if(hit>0&&!behind){
+    const c=play.result?.chase;
+    const clock=fieldTime(play);
+    if(keeper.current)keeper.current.position.set(0,0,3.6-(c?.end===1?2.2*ease(clock/.95):0));
+    if(gloves.current){
+      const reach=c?.end===1?ease((clock-c.arrival+.45)/.45):0;
+      gloves.current.position.set(0,.8+.32*reach,-.14-.37*reach);
+      gloves.current.scale.x=1-.58*reach;
+    }
+    const caught=play.result?.caught;
+    if(caught && clock>=caught.at+decisionDelay-.26){
+      camera.position.set(.72,1.58,-17.4);
+      camera.lookAt(0,1.42,-21);
+    }else if(caught && clock>=caught.at-.37){
+      const angle=-play.result!.direction+.42;
+      camera.position.set(caught.x+5*Math.sin(angle),2.25,caught.z+5*Math.cos(angle));
+      camera.lookAt(caught.x,Math.max(1.12,p.y-.35),caught.z);
+    }else if(c?.attempts&&clock>.35&&clock<Math.min(1.85,c.pickup-.38)){
+      // Show both runners crossing before cutting to the pickup.
+      const distance=12/Math.tan(fov*Math.PI/360)/lens.aspect;
+      camera.position.set(Math.max(13,distance),9,-9);
+      camera.lookAt(0,.55,-9);
+    }else if(c&&clock>=c.pickup-.38){
+      // Follow the return from the side, keeping the destination crease in view.
+      const zoom=ease((clock-c.release)/Math.max(.01,c.arrival-c.release));
+      camera.position.set(p.x+7+zoom*3,p.y+4+zoom*2,p.z+7);
+      camera.lookAt(p.x,.6+p.y*.55,p.z+(c.end===1?-2:2)*zoom);
+    }else if(hit>0&&!behind){
       camera.position.set(5+p.x*.68,5+p.y*.58,8+p.z*.68);
       camera.lookAt(p.x,p.y,p.z);
     }else{
@@ -174,20 +284,21 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit}:{batK
     ball.current.scale.setScalar(Math.max(1,camera.position.distanceTo(ball.current.position)*.095));
   });
   return <>
-    <Ground/><Team gold={bowlKit.color} trim={bowlKit.trim}/>
+    <Ground/><Team play={play} fielders={fielders} gold={bowlKit.color} trim={bowlKit.trim}/>
     <Stumps play={play}/><Stumps play={play} far/>
-    <group position={[-1.45,0,-17.9]} rotation-y={Math.PI}>
-      <Player play={play} bat reserve country={batKit}/>
-    </group>
-    <group position={[0,0,3.6]} scale={[1,.78,1]}>
+    <Player play={play} bat reserve country={batKit}/>
+    <group ref={keeper} scale={[1,.78,1]}>
       <Shadow/>
       <Oval y={1.09} w={.285} h={.46} c={bowlKit.color}/>
       <Oval y={1.68} w={.16} h={.2} c={skin}/>
       <Oval y={1.81} w={.18} h={.125} c={bowlKit.trim}/>
+      <group ref={gloves}>
+        {[-1,1].map(n=><Oval key={n} x={.24*n} y={0} w={.13} h={.15} c="white"/>)}
+      </group>
       {[-1,1].map(n=><group key={n}>
         <Block at={[.19*n,.45,0]} size={[.16,.85,.2]} color={bowlKit.color} tilt={.15*n}/>
         <Oval x={.24*n} y={.9} z={-.14} w={.09} h={.35} c={bowlKit.color}/>
-        <Oval x={.23*n} y={.63} z={-.21} w={.105} h={.13} c="white"/>
+
       </group>)}
     </group>
     <Player play={play} bat country={batKit}/><Player play={play} country={bowlKit}/>
