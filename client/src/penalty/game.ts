@@ -65,7 +65,13 @@ export type DrawState = {
 };
 
 export function newDraw(): DrawState {
-  return { mode: "off", stroke: [], path: null };
+  // Every kick starts ready to draw: drawing is the only way to shoot.
+  return { mode: "drawing", stroke: [], path: null };
+}
+
+/** True once a drawn path is locked in and ready for the power bar. */
+export function pathLocked(game: Game): boolean {
+  return game.draw.mode === "locked" && Boolean(game.draw.path?.ready);
 }
 
 export type Game = {
@@ -152,8 +158,8 @@ function nextKick(game: Game) {
 
 export function startCharge(game: Game) {
   if (game.phase !== "aim") return;
-  // While a stroke is being drawn, charging waits until the path is locked in.
-  if (game.draw.mode === "drawing") return;
+  // Nothing to shoot until a drawn path is locked in.
+  if (!pathLocked(game)) return;
   game.phase = "charging";
   game.charge = 0;
   game.power = 0;
@@ -161,6 +167,11 @@ export function startCharge(game: Game) {
 
 export function releaseCharge(game: Game, random: () => number = Math.random): boolean {
   if (game.phase !== "charging") return false;
+  if (!pathLocked(game)) {
+    game.phase = "aim";
+    game.power = 0;
+    return false;
+  }
   const drawn = game.draw.mode === "locked" && game.draw.path?.ready ? game.draw.path : null;
   if (drawn) game.aim = { ...drawn.target };
   game.shot = planShot(game, drawn ? drawn.target : game.aim, Math.max(0.08, game.power), random, drawn ? drawn.curve : 0);
@@ -436,19 +447,10 @@ export function step(game: Game, input: Input, dt: number): GameEvent[] {
   }
 
   if (game.phase === "aim" || game.phase === "charging") {
-    if (draw.mode !== "off") {
-      // A locked path sets the aim; while drawing, the normal aim stays put.
-      input.target = null;
-      if (draw.mode === "locked" && draw.path?.ready) game.aim = { ...draw.path.target };
-    }
-    if (input.target) {
-      game.aim = { x: input.target.x, y: input.target.y };
-      input.target = null;
-    }
-    game.aim.x += ((input.right ? 1 : 0) - (input.left ? 1 : 0)) * 3.4 * dt;
-    game.aim.y += ((input.up ? 1 : 0) - (input.down ? 1 : 0)) * 2 * dt;
-    game.aim.x = clamp(game.aim.x, -4.1, 4.1);
-    game.aim.y = clamp(game.aim.y, 0.2, 2.75);
+    // The drawn path is the only aim: pointer aiming and the arrow keys no longer move it.
+    input.target = null;
+    input.left = input.right = input.up = input.down = false;
+    if (draw.mode === "locked" && draw.path?.ready) game.aim = { ...draw.path.target };
   } else {
     input.target = null;
   }

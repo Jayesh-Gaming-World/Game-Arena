@@ -715,7 +715,8 @@ function Reticle({ game }: { game: Game }) {
   useFrame(() => {
     const g = group.current;
     if (!g) return;
-    g.visible = (game.phase === "aim" || game.phase === "charging") && game.draw.mode !== "drawing";
+    // Drawing is the only shooting mode, so the old aiming reticle never shows; the drawn path has its own target ring.
+    g.visible = false;
     g.position.set(game.aim.x, game.aim.y, 0.14);
     const power = game.phase === "charging" ? game.power : 0.7;
     ring.current!.scale.setScalar(0.12 + spread(power));

@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import { GameFrame, MaximizeButton } from "../GameFrame";
-import { KICKS, newDraw, newGame, newInput, releaseCharge, start, startCharge, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
+import { KICKS, newDraw, newGame, pathLocked, newInput, releaseCharge, start, startCharge, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
 import { effects } from "./sound";
 import { PenaltyStage } from "./Stage";
 import { SettingsButton } from "../SettingsPanel";
@@ -194,6 +194,11 @@ export function PenaltyKings({
 
   function charge() {
     if (blockedRef.current) return;
+    const g = gameRef.current;
+    if (g.phase === "aim" && !pathLocked(g)) {
+      setNudge(true);
+      return;
+    }
     soundRef.current.unlock();
     startCharge(gameRef.current);
   }
@@ -281,17 +286,8 @@ export function PenaltyKings({
       }
     };
 
-    // Mouse: move to aim, hold to build power, let go to shoot. Touch: drag to aim, then hold SHOOT.
+    // Draw-only: hold and drag on the pitch to draw the shot, then hold Space or SHOOT and release in the green.
     const stage = document.getElementById("penalty-stage");
-    let touching = false;
-    let mouseHeld = false;
-    const aim = (event: PointerEvent) => {
-      const box = stage!.getBoundingClientRect();
-      inputRef.current.pointer = {
-        x: ((event.clientX - box.left) / box.width) * 2 - 1,
-        y: 1 - ((event.clientY - box.top) / box.height) * 2,
-      };
-    };
     const onCanvas = (event: PointerEvent) => (event.target as HTMLElement).tagName === "CANVAS";
     const move = (event: PointerEvent) => {
       if (sketching) {
@@ -304,8 +300,7 @@ export function PenaltyKings({
         }
         return;
       }
-      if (gameRef.current.draw.mode !== "off") return;
-      if (onCanvas(event) && (event.pointerType === "mouse" || touching)) aim(event);
+      return;
     };
     const local = (event: PointerEvent) => {
       const box = stage!.getBoundingClientRect();
@@ -313,34 +308,20 @@ export function PenaltyKings({
     };
     let sketching = false;
     const press = (event: PointerEvent) => {
-      const mode = gameRef.current.draw.mode;
-      if (mode === "drawing") {
-        if (event.pointerType === "mouse" && event.button !== 0) return;
-        if ((event.target as HTMLElement).closest?.('[role="button"]')) return;
-        if (gameRef.current.phase !== "aim") return;
-        event.preventDefault();
-        sketching = true;
-        drawStroke.current = [local(event)];
-        inputRef.current.stroke = [...drawStroke.current];
-        return;
-      }
+      // Drawing is the only way to shoot: every press on the pitch starts a stroke,
+      // and a new stroke replaces a path that was already locked in.
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if ((event.target as HTMLElement).closest?.('[role="button"]')) return;
       if (!onCanvas(event)) return;
-      if (mode === "locked") {
-        // Path locked: hold the stage to charge, like the normal mouse hold.
-        if (event.pointerType === "mouse") {
-          if (event.button !== 0) return;
-          mouseHeld = true;
-          charge();
-        }
-        return;
-      }
-      aim(event);
-      if (event.pointerType === "mouse") {
-        if (event.button !== 0) return;
-        mouseHeld = true;
-        // The aim is applied on the next frame, so the power starts after it.
-        charge();
-      } else touching = true;
+      const g = gameRef.current;
+      if (g.phase !== "aim") return;
+      event.preventDefault();
+      if (g.draw.mode === "locked") g.draw = newDraw();
+      sketching = true;
+      drawStroke.current = [local(event)];
+      inputRef.current.stroke = [...drawStroke.current];
+      inputRef.current.drawnStroke = null;
+      setSketch([]);
     };
     const lift = (event: PointerEvent) => {
       if (sketching) {
@@ -350,11 +331,6 @@ export function PenaltyKings({
         inputRef.current.stroke = null;
         setSketch(stroke);
         return;
-      }
-      touching = false;
-      if (event.pointerType === "mouse" && mouseHeld) {
-        mouseHeld = false;
-        release();
       }
     };
     const clear = () => {
@@ -383,26 +359,33 @@ export function PenaltyKings({
 
   // ---------- Draw your shot ----------
   const drawStroke = useRef<{ x: number; y: number }[]>([]);
+  const [nudge, setNudge] = useState(false);
   const [sketch, setSketch] = useState<{ x: number; y: number }[]>([]);
   const drawMode = hud.draw as "off" | "drawing" | "locked";
   const drawReady = hud.drawReady;
+  // A new kick starts ready to draw: drop the previous stroke's sketch.
+  const kickKey = hud.phase + "|" + hud.results;
+  useEffect(() => {
+    if (hud.phase === "aim" && gameRef.current.draw.mode === "drawing" && gameRef.current.draw.stroke.length === 0) {
+      drawStroke.current = [];
+      setSketch([]);
+    }
+  }, [kickKey]);
+  useEffect(() => {
+    if (!nudge) return;
+    const timer = setTimeout(() => setNudge(false), 1800);
+    return () => clearTimeout(timer);
+  }, [nudge]);
+  useEffect(() => {
+    if (drawReady) setNudge(false);
+  }, [drawReady]);
 
-  function toggleDraw() {
+  function redraw() {
     const g = gameRef.current;
-    if (g.phase !== "aim") return;
-    if (g.draw.mode === "off") g.draw = { mode: "drawing", stroke: [], path: null };
-    else if (g.draw.mode === "drawing") g.draw = newDraw();
-    else g.draw = { mode: "drawing", stroke: [], path: null }; // Redraw
-    drawStroke.current = [];
-    setSketch([]);
-    inputRef.current.stroke = null;
-    inputRef.current.drawnStroke = null;
-    blur();
-    refresh();
-  }
-
-  function cancelDraw() {
-    gameRef.current.draw = newDraw();
+    if (g.phase !== "aim" && g.phase !== "charging") return;
+    g.draw = newDraw();
+    g.phase = "aim";
+    g.power = 0;
     drawStroke.current = [];
     setSketch([]);
     inputRef.current.stroke = null;
@@ -498,11 +481,11 @@ export function PenaltyKings({
 
             {drawMode === "drawing" && sketch.length > 1 && canShoot ? <SketchOverlay points={sketch} width={size.current.width} height={size.current.height} /> : null}
 
-            {playing && canShoot && drawMode !== "off" ? (
+            {playing && canShoot ? (
               <View style={[styles.drawPrompt, small && styles.drawPromptSmall]} pointerEvents="none">
                 <Text style={[styles.drawPromptText, small && styles.drawPromptTextSmall]}>
                   {drawMode === "drawing"
-                    ? sketch.length > 1 ? "Keep drawing, release to lock it in" : "Hold & drag to draw your shot"
+                    ? sketch.length > 1 ? "Keep drawing, release to lock it in" : nudge ? "Draw your shot first" : "1 · Hold & drag to draw your shot"
                     : drawReady
                       ? (hud.curl ? hud.curl + " · " : "") + (hud.phase === "charging" ? "Release in the green!" : small ? "Path locked · hold SHOOT, release in the green" : "Path locked · hold Space or SHOOT, release in the green")
                       : "Locking in your path…"}
@@ -512,36 +495,27 @@ export function PenaltyKings({
 
             {playing ? (
               <View style={styles.controls} pointerEvents="box-none">
-                {canShoot ? (
+                {canShoot && drawMode === "locked" ? (
                   <View style={[styles.drawTools, small && styles.drawToolsSmall]}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={drawMode === "locked" ? "Redraw" : "Draw your shot"}
+                      accessibilityLabel="Redraw"
                       nativeID="penalty-draw"
-                      style={[styles.drawButton, small && styles.drawButtonSmall, drawMode !== "off" && styles.drawButtonOn]}
-                      onPress={toggleDraw}
+                      style={[styles.drawButton, small && styles.drawButtonSmall]}
+                      onPress={redraw}
                     >
-                      <Text style={[styles.drawIcon, drawMode !== "off" && styles.drawLabelOn]} selectable={false}>✎</Text>
-                      <Text style={[styles.drawLabel, small && styles.drawLabelSmall, drawMode !== "off" && styles.drawLabelOn]} selectable={false}>
-                        {drawMode === "locked" ? "Redraw" : drawMode === "drawing" ? "Drawing…" : "Draw your shot"}
-                      </Text>
+                      <Text style={styles.drawIcon} selectable={false}>✎</Text>
+                      <Text style={[styles.drawLabel, small && styles.drawLabelSmall]} selectable={false}>Redraw</Text>
                     </Pressable>
-                    {drawMode !== "off" ? (
-                      <Pressable accessibilityRole="button" accessibilityLabel="Cancel drawn shot" nativeID="penalty-draw-cancel" style={[styles.cancelButton, small && styles.drawButtonSmall]} onPress={cancelDraw}>
-                        <Text style={[styles.cancelLabel, small && styles.drawLabelSmall]} selectable={false}>Cancel</Text>
-                      </Pressable>
-                    ) : null}
                   </View>
                 ) : null}
                 <View style={styles.meterBox} pointerEvents="none">
                   <Text style={[styles.hudLabel, small && styles.meterLabelSmall]} numberOfLines={1}>
                     {hud.phase === "charging"
                       ? "RELEASE TO SHOOT"
-                      : drawMode === "drawing"
-                        ? small ? "DRAW PATH" : "DRAW YOUR PATH"
-                        : drawMode === "locked"
-                          ? small ? "HOLD SHOOT" : "HOLD FOR POWER"
-                          : small ? "DRAG TO AIM" : "AIM, THEN HOLD FOR POWER"}
+                      : drawMode === "locked"
+                        ? small ? "2 · HOLD SHOOT" : "2 · HOLD FOR POWER"
+                        : small ? "1 · DRAW PATH" : "1 · DRAW YOUR PATH"}
                   </Text>
                   <View style={styles.meter} accessibilityLabel={"Power " + hud.power + " percent"}>
                     <View style={[styles.sweet, { left: `${SWEET_LOW * 100}%`, width: `${(SWEET_HIGH - SWEET_LOW) * 100}%` }]} />
@@ -553,9 +527,9 @@ export function PenaltyKings({
                   accessibilityRole="button"
                   accessibilityLabel="Shoot"
                   nativeID="penalty-shoot"
-                  style={[styles.shoot, small && styles.shootSmall, hud.phase === "charging" && styles.shootDown, (!canShoot || drawMode === "drawing") && styles.shootOff]}
-                  onPressIn={drawMode === "drawing" ? undefined : charge}
-                  onPressOut={drawMode === "drawing" ? undefined : release}
+                  style={[styles.shoot, small && styles.shootSmall, hud.phase === "charging" && styles.shootDown, (!canShoot || !drawReady) && styles.shootOff]}
+                  onPressIn={charge}
+                  onPressOut={release}
                 >
                   <Text style={styles.shootLabel} selectable={false}>SHOOT</Text>
                 </Pressable>
@@ -569,8 +543,8 @@ export function PenaltyKings({
                   <Text style={styles.copy}>Ten penalties under the lights. Beat the keeper, hit the crown ring for +150, and keep your streak alive.</Text>
                   <Text style={styles.copy}>
                     {Platform.OS !== "web" || small
-                      ? "Drag on the goal to aim. Hold SHOOT and let go for power."
-                      : "Mouse or arrows aim. Hold the mouse or Space to charge, let go to shoot."}
+                      ? "1. Drag on the pitch to draw a straight or curved line to the goal. 2. Hold SHOOT and release in the green."
+                      : "1. Hold left-click and drag to draw a straight or curved line to the goal. 2. Hold Space or SHOOT and release in the green."}
                   </Text>
                   <Pressable accessibilityRole="button" style={styles.button} onPress={begin}>
                     <Text style={styles.buttonLabel}>Start shootout</Text>
@@ -597,7 +571,7 @@ export function PenaltyKings({
           <MaximizeButton />
         </View>
         <Text style={styles.hint}>
-          Aim with the mouse, a drag, or the arrow keys. Hold Space, the mouse, or SHOOT, then let go in the green. Red power flies over.
+          1. Hold and drag on the pitch to draw a straight or curved line to the goal. 2. Hold Space or SHOOT, then let go in the green to bend the ball along your line. Red power flies over.
         </Text>
       </GameFrame>
     </View>
