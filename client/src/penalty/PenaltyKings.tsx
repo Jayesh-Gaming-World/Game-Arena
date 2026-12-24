@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import { GameFrame, MaximizeButton } from "../GameFrame";
-import { KICKS, newGame, newInput, releaseCharge, start, startCharge, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
+import { KICKS, newDraw, newGame, newInput, releaseCharge, start, startCharge, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
 import { effects } from "./sound";
 import { PenaltyStage } from "./Stage";
 import { SettingsButton } from "../SettingsPanel";
@@ -34,6 +34,10 @@ function snapshot(game: Game) {
     bestStreak: game.bestStreak,
     results: game.results.join(),
     power: game.phase === "charging" || game.phase === "runup" ? Math.round(game.power * 100) : 0,
+    draw: game.draw.mode,
+    drawReady: game.draw.mode === "locked" && Boolean(game.draw.path?.ready),
+    curl: game.draw.path?.ready ? game.draw.path.label : "",
+    stroke: game.draw.stroke.length,
   };
 }
 
@@ -177,6 +181,8 @@ export function PenaltyKings({
   function begin() {
     soundRef.current.unlock();
     start(game);
+    drawStroke.current = [];
+    setSketch([]);
     soundRef.current.whistle();
     setBanner(null);
     setNewBest(false);
@@ -288,10 +294,46 @@ export function PenaltyKings({
     };
     const onCanvas = (event: PointerEvent) => (event.target as HTMLElement).tagName === "CANVAS";
     const move = (event: PointerEvent) => {
+      if (sketching) {
+        const p = local(event);
+        const last = drawStroke.current[drawStroke.current.length - 1];
+        if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 2) {
+          drawStroke.current.push(p);
+          inputRef.current.stroke = [...drawStroke.current];
+          setSketch([...drawStroke.current]);
+        }
+        return;
+      }
+      if (gameRef.current.draw.mode !== "off") return;
       if (onCanvas(event) && (event.pointerType === "mouse" || touching)) aim(event);
     };
+    const local = (event: PointerEvent) => {
+      const box = stage!.getBoundingClientRect();
+      return { x: event.clientX - box.left, y: event.clientY - box.top };
+    };
+    let sketching = false;
     const press = (event: PointerEvent) => {
+      const mode = gameRef.current.draw.mode;
+      if (mode === "drawing") {
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        if ((event.target as HTMLElement).closest?.('[role="button"]')) return;
+        if (gameRef.current.phase !== "aim") return;
+        event.preventDefault();
+        sketching = true;
+        drawStroke.current = [local(event)];
+        inputRef.current.stroke = [...drawStroke.current];
+        return;
+      }
       if (!onCanvas(event)) return;
+      if (mode === "locked") {
+        // Path locked: hold the stage to charge, like the normal mouse hold.
+        if (event.pointerType === "mouse") {
+          if (event.button !== 0) return;
+          mouseHeld = true;
+          charge();
+        }
+        return;
+      }
       aim(event);
       if (event.pointerType === "mouse") {
         if (event.button !== 0) return;
@@ -301,6 +343,14 @@ export function PenaltyKings({
       } else touching = true;
     };
     const lift = (event: PointerEvent) => {
+      if (sketching) {
+        sketching = false;
+        const stroke = [...drawStroke.current, local(event)];
+        inputRef.current.drawnStroke = stroke;
+        inputRef.current.stroke = null;
+        setSketch(stroke);
+        return;
+      }
       touching = false;
       if (event.pointerType === "mouse" && mouseHeld) {
         mouseHeld = false;
@@ -316,6 +366,7 @@ export function PenaltyKings({
     window.addEventListener("blur", clear);
     stage?.addEventListener("pointermove", move);
     stage?.addEventListener("pointerdown", press);
+    window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", lift);
     window.addEventListener("pointercancel", lift);
     return () => {
@@ -323,11 +374,42 @@ export function PenaltyKings({
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", clear);
       stage?.removeEventListener("pointermove", move);
+      window.removeEventListener("pointermove", move);
       stage?.removeEventListener("pointerdown", press);
       window.removeEventListener("pointerup", lift);
       window.removeEventListener("pointercancel", lift);
     };
   }, []);
+
+  // ---------- Draw your shot ----------
+  const drawStroke = useRef<{ x: number; y: number }[]>([]);
+  const [sketch, setSketch] = useState<{ x: number; y: number }[]>([]);
+  const drawMode = hud.draw as "off" | "drawing" | "locked";
+  const drawReady = hud.drawReady;
+
+  function toggleDraw() {
+    const g = gameRef.current;
+    if (g.phase !== "aim") return;
+    if (g.draw.mode === "off") g.draw = { mode: "drawing", stroke: [], path: null };
+    else if (g.draw.mode === "drawing") g.draw = newDraw();
+    else g.draw = { mode: "drawing", stroke: [], path: null }; // Redraw
+    drawStroke.current = [];
+    setSketch([]);
+    inputRef.current.stroke = null;
+    inputRef.current.drawnStroke = null;
+    blur();
+    refresh();
+  }
+
+  function cancelDraw() {
+    gameRef.current.draw = newDraw();
+    drawStroke.current = [];
+    setSketch([]);
+    inputRef.current.stroke = null;
+    inputRef.current.drawnStroke = null;
+    blur();
+    refresh();
+  }
 
   function touchAim(event: GestureResponderEvent) {
     const { locationX, locationY } = event.nativeEvent;
@@ -414,11 +496,52 @@ export function PenaltyKings({
               </View>
             ) : null}
 
+            {drawMode === "drawing" && sketch.length > 1 && canShoot ? <SketchOverlay points={sketch} width={size.current.width} height={size.current.height} /> : null}
+
+            {playing && canShoot && drawMode !== "off" ? (
+              <View style={[styles.drawPrompt, small && styles.drawPromptSmall]} pointerEvents="none">
+                <Text style={[styles.drawPromptText, small && styles.drawPromptTextSmall]}>
+                  {drawMode === "drawing"
+                    ? sketch.length > 1 ? "Keep drawing, release to lock it in" : "Hold & drag to draw your shot"
+                    : drawReady
+                      ? (hud.curl ? hud.curl + " · " : "") + (hud.phase === "charging" ? "Release in the green!" : small ? "Path locked · hold SHOOT, release in the green" : "Path locked · hold Space or SHOOT, release in the green")
+                      : "Locking in your path…"}
+                </Text>
+              </View>
+            ) : null}
+
             {playing ? (
               <View style={styles.controls} pointerEvents="box-none">
+                {canShoot ? (
+                  <View style={[styles.drawTools, small && styles.drawToolsSmall]}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={drawMode === "locked" ? "Redraw" : "Draw your shot"}
+                      nativeID="penalty-draw"
+                      style={[styles.drawButton, small && styles.drawButtonSmall, drawMode !== "off" && styles.drawButtonOn]}
+                      onPress={toggleDraw}
+                    >
+                      <Text style={[styles.drawIcon, drawMode !== "off" && styles.drawLabelOn]} selectable={false}>✎</Text>
+                      <Text style={[styles.drawLabel, small && styles.drawLabelSmall, drawMode !== "off" && styles.drawLabelOn]} selectable={false}>
+                        {drawMode === "locked" ? "Redraw" : drawMode === "drawing" ? "Drawing…" : "Draw your shot"}
+                      </Text>
+                    </Pressable>
+                    {drawMode !== "off" ? (
+                      <Pressable accessibilityRole="button" accessibilityLabel="Cancel drawn shot" nativeID="penalty-draw-cancel" style={[styles.cancelButton, small && styles.drawButtonSmall]} onPress={cancelDraw}>
+                        <Text style={[styles.cancelLabel, small && styles.drawLabelSmall]} selectable={false}>Cancel</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
                 <View style={styles.meterBox} pointerEvents="none">
-                  <Text style={styles.hudLabel}>
-                    {hud.phase === "charging" ? "RELEASE TO SHOOT" : small ? "DRAG TO AIM" : "AIM, THEN HOLD FOR POWER"}
+                  <Text style={[styles.hudLabel, small && styles.meterLabelSmall]} numberOfLines={1}>
+                    {hud.phase === "charging"
+                      ? "RELEASE TO SHOOT"
+                      : drawMode === "drawing"
+                        ? small ? "DRAW PATH" : "DRAW YOUR PATH"
+                        : drawMode === "locked"
+                          ? small ? "HOLD SHOOT" : "HOLD FOR POWER"
+                          : small ? "DRAG TO AIM" : "AIM, THEN HOLD FOR POWER"}
                   </Text>
                   <View style={styles.meter} accessibilityLabel={"Power " + hud.power + " percent"}>
                     <View style={[styles.sweet, { left: `${SWEET_LOW * 100}%`, width: `${(SWEET_HIGH - SWEET_LOW) * 100}%` }]} />
@@ -430,9 +553,9 @@ export function PenaltyKings({
                   accessibilityRole="button"
                   accessibilityLabel="Shoot"
                   nativeID="penalty-shoot"
-                  style={[styles.shoot, small && styles.shootSmall, hud.phase === "charging" && styles.shootDown, !canShoot && styles.shootOff]}
-                  onPressIn={charge}
-                  onPressOut={release}
+                  style={[styles.shoot, small && styles.shootSmall, hud.phase === "charging" && styles.shootDown, (!canShoot || drawMode === "drawing") && styles.shootOff]}
+                  onPressIn={drawMode === "drawing" ? undefined : charge}
+                  onPressOut={drawMode === "drawing" ? undefined : release}
                 >
                   <Text style={styles.shootLabel} selectable={false}>SHOOT</Text>
                 </Pressable>
@@ -481,6 +604,24 @@ export function PenaltyKings({
   );
 }
 
+/** Live ink while the player drags out a stroke: a glowing tapered line that follows the pointer. */
+function SketchOverlay({ points, width, height }: { points: { x: number; y: number }[]; width: number; height: number }) {
+  if (Platform.OS !== "web") return null;
+  const d = points.map((p, i) => (i === 0 ? "M" : "L") + p.x.toFixed(1) + " " + p.y.toFixed(1)).join(" ");
+  const end = points[points.length - 1]!;
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {React.createElement(
+        "svg",
+        { width: "100%", height: "100%", viewBox: "0 0 " + Math.max(1, width) + " " + Math.max(1, height), style: { position: "absolute", inset: 0, overflow: "visible" } },
+        React.createElement("path", { d, fill: "none", stroke: "#39c6ff", strokeOpacity: 0.28, strokeWidth: 16, strokeLinecap: "round", strokeLinejoin: "round" }),
+        React.createElement("path", { d, fill: "none", stroke: "#bff4ff", strokeOpacity: 0.95, strokeWidth: 4, strokeLinecap: "round", strokeLinejoin: "round" }),
+        React.createElement("circle", { cx: end.x, cy: end.y, r: 11, fill: "none", stroke: "#ffe08a", strokeWidth: 3 }),
+      )}
+    </View>
+  );
+}
+
 const shadow = { textShadowColor: "rgba(0, 16, 10, 0.95)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 8 };
 
 const styles = StyleSheet.create({
@@ -524,7 +665,8 @@ const styles = StyleSheet.create({
   bannerDetail: { color: "#ffffff", fontSize: 24, fontWeight: "900", ...shadow },
   bannerDetailSmall: { fontSize: 15 },
   controls: { position: "absolute", left: 12, right: 12, bottom: 10, flexDirection: "row", justifyContent: "flex-end", alignItems: "flex-end", gap: 14 },
-  meterBox: { flex: 1, maxWidth: 320, alignItems: "flex-end", gap: 5, paddingBottom: 8 },
+  meterLabelSmall: { fontSize: 9, letterSpacing: 1 },
+  meterBox: { flex: 1, maxWidth: 320, minWidth: 0, alignItems: "flex-end", gap: 5, paddingBottom: 8 },
   meter: { alignSelf: "stretch", height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: "#ffe2a8", backgroundColor: "rgba(3, 16, 12, 0.85)", overflow: "hidden" },
   sweet: { position: "absolute", top: 0, bottom: 0, backgroundColor: "rgba(62, 232, 135, 0.38)" },
   danger: { position: "absolute", top: 0, bottom: 0, backgroundColor: "rgba(240, 67, 58, 0.45)" },
@@ -549,5 +691,20 @@ const styles = StyleSheet.create({
   button: { marginTop: 4, backgroundColor: "#f08232", borderColor: "#ffd18a", borderWidth: 2, borderRadius: 14, paddingHorizontal: 40, paddingVertical: 12 },
   buttonLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20 },
   hint: { color: "#e7d7c4", fontSize: 14 },
+  drawTools: { marginRight: "auto", alignItems: "flex-start", gap: 8, paddingBottom: 4 },
+  drawToolsSmall: { gap: 6 },
+  drawButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 999, borderWidth: 2, borderColor: "rgba(255, 226, 168, 0.85)", backgroundColor: "rgba(4, 24, 20, 0.86)", userSelect: "none", boxShadow: "0 6px 18px rgba(0, 0, 0, 0.5)" },
+  drawButtonSmall: { paddingHorizontal: 11, paddingVertical: 8 },
+  drawButtonOn: { backgroundColor: "#ffd45c", borderColor: "#fff3cf", boxShadow: "0 0 0 3px rgba(255, 212, 92, 0.28), 0 0 26px rgba(255, 200, 80, 0.65)" },
+  drawIcon: { color: "#ffe2a8", fontSize: 17, fontWeight: "900" },
+  drawLabel: { color: "#ffe2a8", fontSize: 14, fontWeight: "900", letterSpacing: 0.6, userSelect: "none" },
+  drawLabelSmall: { fontSize: 12 },
+  drawLabelOn: { color: "#2a1a05" },
+  cancelButton: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1.5, borderColor: "rgba(255, 255, 255, 0.45)", backgroundColor: "rgba(4, 24, 20, 0.8)", userSelect: "none" },
+  cancelLabel: { color: "#f4f6ff", fontSize: 12, fontWeight: "800", letterSpacing: 0.5, userSelect: "none" },
+  drawPrompt: { position: "absolute", left: 0, right: 0, top: 84, alignItems: "center" },
+  drawPromptSmall: { top: 70 },
+  drawPromptText: { color: "#fff6dc", fontSize: 15, fontWeight: "900", letterSpacing: 0.4, paddingHorizontal: 16, paddingVertical: 7, borderRadius: 999, backgroundColor: "rgba(3, 20, 16, 0.8)", borderWidth: 1, borderColor: "rgba(95, 227, 255, 0.7)", overflow: "hidden", ...shadow },
+  drawPromptTextSmall: { fontSize: 12, paddingHorizontal: 11, paddingVertical: 5 },
   backdrop: { flex: 1, backgroundColor: "rgba(20, 10, 6, 0.72)", justifyContent: "center", alignItems: "center", padding: 20 },
 });

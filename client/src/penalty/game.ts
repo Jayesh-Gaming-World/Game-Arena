@@ -22,6 +22,9 @@ export type Input = {
   target: Point | null;
   /** Pointer in normalised device coordinates, waiting for the scene to project it. */
   pointer: Point | null;
+  /** Draw-your-shot input: stage pixels of the stroke being drawn, and a path just released. */
+  stroke: Point[] | null;
+  drawnStroke: Point[] | null;
   left: boolean;
   right: boolean;
   up: boolean;
@@ -37,12 +40,36 @@ export type Shot = {
   points: number;
   crown: boolean;
   topCorner: boolean;
+  /** Lateral curl in metres at mid-flight: positive bends to the right, negative to the left. */
+  curve: number;
   /** Where the keeper throws his hands, and how fast he gets there. */
   dive: Point;
   diveSpeed: number;
 };
 
+/** A path the player drew with "Draw your shot". Stage pixels, y down. */
+export type DrawnPath = {
+  points: Point[];
+  /** True once the scene has turned the stroke into a target and curl. */
+  ready: boolean;
+  target: Point;
+  curve: number;
+  label: "Left curl" | "Right curl" | "Straight";
+};
+
+export type DrawState = {
+  /** "drawing": waiting for a stroke. "locked": path set, ready to charge. */
+  mode: "off" | "drawing" | "locked";
+  stroke: Point[];
+  path: DrawnPath | null;
+};
+
+export function newDraw(): DrawState {
+  return { mode: "off", stroke: [], path: null };
+}
+
 export type Game = {
+  draw: DrawState;
   phase: Phase;
   timer: number;
   clock: number;
@@ -74,7 +101,7 @@ export type GameEvent =
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 export function newInput(): Input {
-  return { target: null, pointer: null, left: false, right: false, up: false, down: false };
+  return { target: null, pointer: null, stroke: null, drawnStroke: null, left: false, right: false, up: false, down: false };
 }
 
 function placeCrown(random: () => number): Point {
@@ -84,6 +111,7 @@ function placeCrown(random: () => number): Point {
 
 export function newGame(random: () => number = Math.random): Game {
   return {
+    draw: newDraw(),
     phase: "ready",
     timer: 0,
     clock: 0,
@@ -117,12 +145,15 @@ function nextKick(game: Game) {
   game.power = 0;
   game.shot = null;
   game.loose = false;
+  game.draw = newDraw();
   game.ball = { x: 0, y: BALL_RADIUS, z: SPOT_Z };
   game.crown = placeCrown(Math.random);
 }
 
 export function startCharge(game: Game) {
   if (game.phase !== "aim") return;
+  // While a stroke is being drawn, charging waits until the path is locked in.
+  if (game.draw.mode === "drawing") return;
   game.phase = "charging";
   game.charge = 0;
   game.power = 0;
@@ -130,7 +161,9 @@ export function startCharge(game: Game) {
 
 export function releaseCharge(game: Game, random: () => number = Math.random): boolean {
   if (game.phase !== "charging") return false;
-  game.shot = planShot(game, game.aim, Math.max(0.08, game.power), random);
+  const drawn = game.draw.mode === "locked" && game.draw.path?.ready ? game.draw.path : null;
+  if (drawn) game.aim = { ...drawn.target };
+  game.shot = planShot(game, drawn ? drawn.target : game.aim, Math.max(0.08, game.power), random, drawn ? drawn.curve : 0);
   game.phase = "runup";
   game.timer = 0;
   return true;
@@ -177,16 +210,77 @@ function segmentDistance(p: Point, a: Point, b: Point) {
   return Math.hypot(p.x - a.x - abx * t, p.y - a.y - aby * t);
 }
 
-function flightPoint(shot: { tx: number; ty: number; arc: number }, s: number) {
+/** Sideways offset of a curved shot at fraction s of the flight: a smooth bow that starts and ends on the line. */
+export function curlAt(curve: number, s: number): number {
+  return curve * Math.sin(Math.PI * Math.min(1, Math.max(0, s)));
+}
+
+export function flightPoint(shot: { tx: number; ty: number; arc: number; curve?: number }, s: number) {
   return {
-    x: shot.tx * s,
+    x: shot.tx * s + curlAt(shot.curve ?? 0, s),
     y: BALL_RADIUS + (shot.ty - BALL_RADIUS) * s + shot.arc * Math.sin(Math.PI * Math.min(1, s)),
     z: SPOT_Z * (1 - s),
   };
 }
 
+/**
+ * Smooth a drawn stroke into a quadratic curve and measure how much it bows.
+ * Points are stage pixels (y down). Returns null for strokes too short to be a shot.
+ */
+export function analyseStroke(stroke: Point[]): { points: Point[]; bow: number } | null {
+  const start = stroke[0]!;
+  const end = stroke[stroke.length - 1]!;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const chord = Math.hypot(dx, dy);
+  if (chord < 40 || end.y > start.y - 20) return null;
+  // Resample by arc length so the fit does not depend on pointer speed.
+  const lengths = [0];
+  for (let i = 1; i < stroke.length; i += 1) lengths.push(lengths[i - 1]! + Math.hypot(stroke[i]!.x - stroke[i - 1]!.x, stroke[i]!.y - stroke[i - 1]!.y));
+  const total = lengths[lengths.length - 1]! || 1;
+  const samples: { p: Point; t: number }[] = [];
+  let j = 0;
+  const N = 32;
+  for (let k = 0; k <= N; k += 1) {
+    const want = (total * k) / N;
+    while (j < lengths.length - 2 && lengths[j + 1]! < want) j += 1;
+    const span = lengths[j + 1]! - lengths[j]! || 1;
+    const f = clamp((want - lengths[j]!) / span, 0, 1);
+    const a = stroke[j]!;
+    const b = stroke[Math.min(stroke.length - 1, j + 1)]!;
+    samples.push({ p: { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }, t: k / N });
+  }
+  // Fit a quadratic Bezier with fixed ends: least squares for the control point.
+  let sAA = 0, sAB = 0, sBB = 0;
+  const rX = { a: 0, b: 0 };
+  const rY = { a: 0, b: 0 };
+  for (const { p, t } of samples) {
+    const A = (1 - t) * (1 - t);
+    const B = 2 * (1 - t) * t;
+    const C = t * t;
+    const rx = p.x - A * start.x - C * end.x;
+    const ry = p.y - A * start.y - C * end.y;
+    sAA += A * A * 0 + B * B; sAB += 0; sBB += 0;
+    rX.a += B * rx; rY.a += B * ry;
+  }
+  void sAB; void sBB;
+  const control = sAA > 0 ? { x: rX.a / sAA, y: rY.a / sAA } : { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  const points: Point[] = [];
+  for (let k = 0; k <= 48; k += 1) {
+    const t = k / 48;
+    const A = (1 - t) * (1 - t), B = 2 * (1 - t) * t, C = t * t;
+    points.push({ x: A * start.x + B * control.x + C * end.x, y: A * start.y + B * control.y + C * end.y });
+  }
+  // Signed bow: how far the fitted curve sits off the chord at its middle, as a share of the chord.
+  const mid = points[24]!;
+  const cross = (dx * (mid.y - start.y) - dy * (mid.x - start.x)) / chord;
+  // cross > 0 means the curve bulges to the right of an upward stroke? In screen coords (y down),
+  // for an upward stroke (dy < 0) a bulge to the right (positive x) gives cross = -dy * (mid.x - ...) > 0.
+  return { points, bow: cross / chord };
+}
+
 /** Everything about a kick is decided when it is struck; the scene then plays it out. */
-export function planShot(game: Game, aim: Point, power: number, random: () => number): Shot {
+export function planShot(game: Game, aim: Point, power: number, random: () => number, curve = 0): Shot {
   const error = spread(power);
   const tx = aim.x + gaussian(random) * error;
   let ty = aim.y + gaussian(random) * error * 0.6 + Math.max(0, power - 0.86) * 7;
@@ -200,7 +294,10 @@ export function planShot(game: Game, aim: Point, power: number, random: () => nu
   const reads = random() < Math.min(0.85, 0.32 + game.goals * 0.04 + Math.max(0, 0.6 - power) * 1.5);
   let dive: Point;
   if (reads) {
-    dive = { x: tx + gaussian(random) * 0.4, y: ty + gaussian(random) * 0.3 };
+    // A curled ball leaves the boot heading along its launch tangent, so a keeper who reads the
+    // kick follows where it seems to be going early and can be bent around.
+    const readX = tx + curve * 1.6;
+    dive = { x: readX + gaussian(random) * 0.4, y: ty + gaussian(random) * 0.3 };
   } else {
     const side = Math.floor(random() * 3) - 1;
     dive = { x: side * (1.8 + random() * 1.1), y: 0.4 + random() * 1.3 };
@@ -210,6 +307,7 @@ export function planShot(game: Game, aim: Point, power: number, random: () => nu
   const shot: Shot = {
     tx, ty, seconds, arc, dive,
     diveSpeed: 8.3 + game.goals * 0.18,
+    curve,
     outcome: "goal", points: 0, crown: false, topCorner: false,
   };
 
@@ -256,7 +354,7 @@ function settleResult(game: Game, shot: Shot, events: GameEvent[]) {
 
 /** The ball has reached the goal (or the keeper): set it loose with the right bounce. */
 function arrive(game: Game, shot: Shot) {
-  const vx = shot.tx / shot.seconds;
+  const vx = (shot.tx - Math.PI * shot.curve) / shot.seconds;
   const vy = (shot.ty - BALL_RADIUS) / shot.seconds - (Math.PI * shot.arc) / shot.seconds;
   const vz = -SPOT_Z / shot.seconds;
   game.loose = true;
@@ -307,7 +405,42 @@ export function step(game: Game, input: Input, dt: number): GameEvent[] {
   game.clock += dt;
   game.timer += dt;
 
+  const draw = game.draw;
+  if (draw.mode !== "off" && game.phase !== "aim" && game.phase !== "charging") {
+    // The kick is under way: forget the drawn path once it has been struck, ready for the next kick.
+    if (game.phase !== "runup") game.draw = newDraw();
+    input.stroke = null;
+    input.drawnStroke = null;
+  } else if (draw.mode !== "off") {
+    if (input.stroke) {
+      draw.stroke = input.stroke;
+      input.stroke = null;
+    }
+    if (input.drawnStroke) {
+      const stroke = input.drawnStroke;
+      input.drawnStroke = null;
+      const fit = stroke.length >= 2 ? analyseStroke(stroke) : null;
+      if (fit) {
+        draw.stroke = stroke;
+        draw.path = { points: fit.points, ready: false, target: { x: 0, y: 1 }, curve: 0, label: "Straight" };
+        draw.mode = "locked";
+      } else {
+        // Too short to be a shot: keep waiting for a proper stroke.
+        draw.stroke = [];
+        draw.mode = "drawing";
+      }
+    }
+  } else {
+    input.stroke = null;
+    input.drawnStroke = null;
+  }
+
   if (game.phase === "aim" || game.phase === "charging") {
+    if (draw.mode !== "off") {
+      // A locked path sets the aim; while drawing, the normal aim stays put.
+      input.target = null;
+      if (draw.mode === "locked" && draw.path?.ready) game.aim = { ...draw.path.target };
+    }
     if (input.target) {
       game.aim = { x: input.target.x, y: input.target.y };
       input.target = null;

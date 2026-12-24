@@ -3,7 +3,7 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef } fro
 import * as THREE from "three";
 import {
   BALL_RADIUS, diveReach, GOAL_HALF, GOAL_HEIGHT, keeperRig, NET_DEPTH, RUNUP_SECONDS,
-  SPOT_Z, spread, step, type Game, type GameEvent, type Input,
+  SPOT_Z, spread, step, curlAt, flightPoint, type Game, type GameEvent, type Input,
 } from "./game";
 
 type Props = { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void; onFrame: () => void };
@@ -715,7 +715,7 @@ function Reticle({ game }: { game: Game }) {
   useFrame(() => {
     const g = group.current;
     if (!g) return;
-    g.visible = game.phase === "aim" || game.phase === "charging";
+    g.visible = (game.phase === "aim" || game.phase === "charging") && game.draw.mode !== "drawing";
     g.position.set(game.aim.x, game.aim.y, 0.14);
     const power = game.phase === "charging" ? game.power : 0.7;
     ring.current!.scale.setScalar(0.12 + spread(power));
@@ -738,6 +738,100 @@ function Reticle({ game }: { game: Game }) {
   );
 }
 
+const PATH_SEGMENTS = 56;
+
+/**
+ * The locked drawn shot, shown in the stadium itself: a glowing ribbon from the ball to the
+ * target that bends the way the stroke did, with a pulsing target ring where it lands.
+ */
+function DrawnPath({ game }: { game: Game }) {
+  const group = useRef<THREE.Group>(null);
+  const glow = useRef<THREE.Mesh>(null);
+  const core = useRef<THREE.Mesh>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const halo = useRef<THREE.Mesh>(null);
+  const geometry = useMemo(() => {
+    const make = () => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array((PATH_SEGMENTS + 1) * 2 * 3), 3));
+      const index: number[] = [];
+      for (let i = 0; i < PATH_SEGMENTS; i += 1) {
+        const a = i * 2;
+        index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+      g.setIndex(index);
+      return g;
+    };
+    return { glow: make(), core: make() };
+  }, []);
+  const fill = (g: THREE.BufferGeometry, curve: number, tx: number, ty: number, width: number) => {
+    const pos = g.getAttribute("position") as THREE.BufferAttribute;
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= PATH_SEGMENTS; i += 1) {
+      const s = i / PATH_SEGMENTS;
+      pts.push(new THREE.Vector3(
+        tx * s + curlAt(curve, s),
+        BALL_RADIUS + (ty - BALL_RADIUS) * s + 0.12 * Math.sin(Math.PI * s),
+        SPOT_Z * (1 - s) + 0.02,
+      ));
+    }
+    for (let i = 0; i <= PATH_SEGMENTS; i += 1) {
+      const prev = pts[Math.max(0, i - 1)]!;
+      const next = pts[Math.min(PATH_SEGMENTS, i + 1)]!;
+      const dir = new THREE.Vector3().subVectors(next, prev);
+      const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+      const taper = width * (1 - 0.55 * (i / PATH_SEGMENTS));
+      const a = pts[i]!.clone().addScaledVector(side, taper);
+      const b = pts[i]!.clone().addScaledVector(side, -taper);
+      pos.setXYZ(i * 2, a.x, a.y + 0.01, a.z);
+      pos.setXYZ(i * 2 + 1, b.x, b.y + 0.01, b.z);
+    }
+    pos.needsUpdate = true;
+  };
+  const key = useRef("");
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    const path = game.draw.path;
+    const show = game.draw.mode === "locked" && Boolean(path?.ready) && (game.phase === "aim" || game.phase === "charging" || game.phase === "runup");
+    g.visible = show;
+    if (!show || !path) return;
+    const k = path.curve + "|" + path.target.x.toFixed(3) + "|" + path.target.y.toFixed(3);
+    if (k !== key.current) {
+      key.current = k;
+      fill(geometry.glow, path.curve, path.target.x, path.target.y, 0.2);
+      fill(geometry.core, path.curve, path.target.x, path.target.y, 0.055);
+    }
+    const pulse = 0.5 + 0.5 * Math.sin(game.clock * 5);
+    ring.current!.position.set(path.target.x, path.target.y, 0.16);
+    ring.current!.scale.setScalar(1 + pulse * 0.12);
+    halo.current!.position.set(path.target.x, path.target.y, 0.15);
+    (halo.current!.material as THREE.MeshBasicMaterial).opacity = 0.18 + pulse * 0.2;
+    (glow.current!.material as THREE.MeshBasicMaterial).opacity = 0.22 + pulse * 0.12;
+    const colour = Math.abs(path.curve) > 0 ? "#5fe3ff" : "#ffe08a";
+    (core.current!.material as THREE.MeshBasicMaterial).color.set(colour);
+    (ring.current!.material as THREE.MeshBasicMaterial).color.set(colour);
+  });
+  return (
+    <group ref={group} visible={false}>
+      <mesh ref={glow} geometry={geometry.glow} frustumCulled={false} renderOrder={4}>
+        <meshBasicMaterial color="#39c6ff" transparent opacity={0.3} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh ref={core} geometry={geometry.core} frustumCulled={false} renderOrder={5}>
+        <meshBasicMaterial color="#5fe3ff" transparent opacity={0.95} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      <mesh ref={halo} renderOrder={5}>
+        <circleGeometry args={[0.42, 40]} />
+        <meshBasicMaterial color="#5fe3ff" transparent opacity={0.25} depthTest={false} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <mesh ref={ring} renderOrder={6}>
+        <ringGeometry args={[0.3, 0.38, 48]} />
+        <meshBasicMaterial color="#5fe3ff" transparent opacity={0.95} depthTest={false} depthWrite={false} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
 function Ball({ game }: { game: Game }) {
   const ball = useRef<THREE.Mesh>(null);
   const shadow = useRef<THREE.Mesh>(null);
@@ -751,20 +845,29 @@ function Ball({ game }: { game: Game }) {
     if (game.phase === "flight" || game.loose) {
       const speed = game.phase === "flight" ? 20 : Math.min(14, Math.hypot(game.velocity.x, game.velocity.z) * 3);
       b.rotation.x -= speed * dt;
-      b.rotation.y += speed * dt * 0.25;
+      const curve = game.phase === "flight" || game.loose ? game.shot?.curve ?? 0 : 0;
+      // A curled ball spins around its upright axis, the way a side-foot strike wraps it.
+      if (Math.abs(curve) > 0.05) b.rotation.y += curve * 9 * dt;
+      else b.rotation.y += speed * dt * 0.25;
     }
     shadow.current!.position.set(game.ball.x, 0.012, game.ball.z);
     shadow.current!.scale.setScalar(Math.max(0.4, 1 - game.ball.y * 0.22));
     // A gold streak behind well-struck kicks.
     const list = history.current;
-    if (game.phase === "flight" && game.power > 0.55) list.unshift(b.position.clone());
+    const curved = Math.abs(game.shot?.curve ?? 0) > 0.05;
+    if (game.phase === "flight" && game.power > 0.55 && !curved) list.unshift(b.position.clone());
     else list.pop();
     if (list.length > 14) list.length = 14;
     const mesh = trail.current!;
-    for (let i = 0; i < 14; i += 1) {
+    const trailMaterial = mesh.material as THREE.MeshBasicMaterial;
+    trailMaterial.color.set(curved ? "#7ff0ff" : "#ffe08a");
+    trailMaterial.opacity = curved ? 0.5 : 0.32;
+    const count = curved ? 22 : 14;
+    if (list.length > count) list.length = count;
+    for (let i = 0; i < 22; i += 1) {
       const point = list[i + 1];
       temp.position.copy(point ?? b.position);
-      temp.scale.setScalar(point ? BALL_RADIUS * (0.8 - i * 0.05) : 0);
+      temp.scale.setScalar(point && i < count ? BALL_RADIUS * (0.8 - i * (curved ? 0.03 : 0.05)) : 0);
       temp.updateMatrix();
       mesh.setMatrixAt(i, temp.matrix);
     }
@@ -776,13 +879,81 @@ function Ball({ game }: { game: Game }) {
         <circleGeometry args={[BALL_RADIUS * 1.25, 24]} />
         <meshBasicMaterial color="#000000" transparent opacity={0.45} depthWrite={false} />
       </mesh>
-      <instancedMesh ref={trail} args={[undefined, undefined, 14]} frustumCulled={false}>
+      <instancedMesh ref={trail} args={[undefined, undefined, 22]} frustumCulled={false}>
         <sphereGeometry args={[1, 10, 8]} />
         <meshBasicMaterial color="#ffe08a" transparent opacity={0.32} depthWrite={false} toneMapped={false} />
       </instancedMesh>
+      <CurlTrail game={game} />
       <mesh ref={ball}>
         <sphereGeometry args={[BALL_RADIUS, 48, 32]} />
         <shaderMaterial vertexShader={ballVertex} fragmentShader={ballFragment} />
+      </mesh>
+    </group>
+  );
+}
+
+const CURL_TRAIL = 40;
+
+/** A continuous luminous ribbon behind a curved shot, sampled along its flight so it stays smooth at any frame rate. */
+function CurlTrail({ game }: { game: Game }) {
+  const glow = useRef<THREE.Mesh>(null);
+  const core = useRef<THREE.Mesh>(null);
+  const fade = useRef(0);
+  const make = () => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array((CURL_TRAIL + 1) * 2 * 3), 3));
+    const index: number[] = [];
+    for (let i = 0; i < CURL_TRAIL; i += 1) {
+      const a = i * 2;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    g.setIndex(index);
+    return g;
+  };
+  const geometry = useMemo(() => ({ glow: make(), core: make() }), []);
+  useFrame((_, dt) => {
+    const shot = game.shot;
+    const curved = Boolean(shot && Math.abs(shot.curve) > 0.05);
+    const flying = game.phase === "flight" && curved;
+    if (flying) fade.current = 1;
+    else fade.current = Math.max(0, fade.current - dt * 2.2);
+    const visible = curved && fade.current > 0.01 && (game.phase === "flight" || game.phase === "result");
+    glow.current!.visible = visible;
+    core.current!.visible = visible;
+    if (!visible || !shot) return;
+    const stopAt = shot.outcome === "saved" ? 1 - 0.45 / SPOT_Z : 1;
+    const head = game.phase === "flight" ? Math.min(stopAt, game.timer / shot.seconds) : stopAt;
+    const tail = Math.max(0, head - 0.85);
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= CURL_TRAIL; i += 1) {
+      const p = flightPoint(shot, tail + ((head - tail) * i) / CURL_TRAIL);
+      pts.push(new THREE.Vector3(p.x, p.y, p.z));
+    }
+    for (const [g, width] of [[geometry.glow, 0.2], [geometry.core, 0.06]] as const) {
+      const pos = g.getAttribute("position") as THREE.BufferAttribute;
+      for (let i = 0; i <= CURL_TRAIL; i += 1) {
+        const prev = pts[Math.max(0, i - 1)]!;
+        const next = pts[Math.min(CURL_TRAIL, i + 1)]!;
+        const dir = new THREE.Vector3().subVectors(next, prev);
+        const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+        const w = width * (0.15 + 0.85 * (i / CURL_TRAIL));
+        const a = pts[i]!.clone().addScaledVector(side, w);
+        const b = pts[i]!.clone().addScaledVector(side, -w);
+        pos.setXYZ(i * 2, a.x, a.y, a.z);
+        pos.setXYZ(i * 2 + 1, b.x, b.y, b.z);
+      }
+      pos.needsUpdate = true;
+    }
+    (glow.current!.material as THREE.MeshBasicMaterial).opacity = 0.32 * fade.current;
+    (core.current!.material as THREE.MeshBasicMaterial).opacity = 0.9 * fade.current;
+  });
+  return (
+    <group>
+      <mesh ref={glow} geometry={geometry.glow} frustumCulled={false} visible={false} renderOrder={3}>
+        <meshBasicMaterial color="#39c6ff" transparent opacity={0.3} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh ref={core} geometry={geometry.core} frustumCulled={false} visible={false} renderOrder={3}>
+        <meshBasicMaterial color="#c8f7ff" transparent opacity={0.9} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
     </group>
   );
@@ -837,6 +1008,7 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
   const strikerShadow = useRef<THREE.Mesh>(null);
   const { camera, size } = useThree();
   const aimRay = useMemo(() => ({ ray: new THREE.Raycaster(), plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), point: new THREE.Vector3(), ndc: new THREE.Vector2() }), []);
+  const spot = useMemo(() => new THREE.Vector3(), []);
   const push = useRef(0);
 
   // Runs before the other animations so everything draws the same moment.
@@ -847,6 +1019,40 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
       aimRay.ray.setFromCamera(aimRay.ndc, camera);
       if (aimRay.ray.ray.intersectPlane(aimRay.plane, aimRay.point)) input.target = { x: aimRay.point.x, y: aimRay.point.y };
       input.pointer = null;
+    }
+    // Turn a freshly drawn stroke into a target on the goal plane and a curl.
+    const drawn = game.draw.path;
+    if (game.draw.mode === "locked" && drawn && !drawn.ready && drawn.points.length > 1) {
+      const project = (p: { x: number; y: number }) => {
+        aimRay.ndc.set((p.x / Math.max(1, size.width)) * 2 - 1, 1 - (p.y / Math.max(1, size.height)) * 2);
+        aimRay.ray.setFromCamera(aimRay.ndc, camera);
+        return aimRay.ray.ray.intersectPlane(aimRay.plane, aimRay.point) ? { x: aimRay.point.x, y: aimRay.point.y } : null;
+      };
+      const end = drawn.points[drawn.points.length - 1]!;
+      const target = project(end);
+      if (target) {
+        // Curl: how far the drawn curve bows sideways from the straight line between the ball and
+        // where the stroke ends, measured on screen at mid-flight and scaled to metres.
+        const ballAt = spot.set(0, BALL_RADIUS, SPOT_Z).project(camera);
+        const ballScreen = { x: ((ballAt.x + 1) / 2) * size.width, y: ((1 - ballAt.y) / 2) * size.height };
+        const mid = drawn.points[Math.floor(drawn.points.length / 2)]!;
+        const cx = end.x - ballScreen.x;
+        const cy = end.y - ballScreen.y;
+        const chord = Math.hypot(cx, cy) || 1;
+        const side = (cx * (mid.y - ballScreen.y) - cy * (mid.x - ballScreen.x)) / chord;
+        // Screen pixels to metres at the goal plane.
+        const left = spot.set(-GOAL_HALF, 1, 0).project(camera).x;
+        const right = spot.set(GOAL_HALF, 1, 0).project(camera).x;
+        const pxPerMetre = (Math.abs(right - left) / 2) * size.width / (2 * GOAL_HALF) || 60;
+        let curve = (side / pxPerMetre) * 2;
+        if (Math.abs(curve) < 0.18) curve = 0;
+        curve = THREE.MathUtils.clamp(curve, -2.6, 2.6);
+        drawn.target = { x: THREE.MathUtils.clamp(target.x, -4.1, 4.1), y: THREE.MathUtils.clamp(target.y, 0.2, 2.75) };
+        drawn.curve = curve;
+        drawn.label = curve > 0 ? "Right curl" : curve < 0 ? "Left curl" : "Straight";
+        drawn.ready = true;
+        game.aim = { ...drawn.target };
+      }
     }
     if (!paused) {
       const events = step(game, input, dt);
@@ -908,6 +1114,7 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
       <Player ref={striker} kit={STRIKER_KIT} />
       <CrownTarget game={game} />
       <Reticle game={game} />
+      <DrawnPath game={game} />
       <Ball game={game} />
       <Confetti game={game} />
     </>
