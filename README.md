@@ -4,7 +4,7 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 
 ## Play
 
-- The Game Arena home page plays soft hotel-style lobby music, with a Music on/off button.
+- The Game Arena home page plays soft hotel-style lobby music, with a Music on/off button. The court plays that same soft music more quietly during a game, with the same on/off button.
 - Stand at the free-throw line. There is no movement and no defender.
 - The court is a smooth 3D scene with a camera, lights, and Blender glTF models for the maple floor, classic game ball, orange rim with a white diamond net, and glass backboard. The web game draws that scene with React Three Fiber. Android and iOS use the same React Three Fiber scene through Expo GL. A make swishes the net, then the hoop slides to a new spot in the lane.
 - On the web, aim with A/D or the left/right arrow keys. Hold a key to keep aiming.

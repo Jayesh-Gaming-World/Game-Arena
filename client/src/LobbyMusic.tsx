@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import lobbyMusic from "../assets/lobby-lounge.mp3";
 
-export function LobbyMusic() {
+export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(false);
@@ -15,7 +15,7 @@ export function LobbyMusic() {
     const uri = Asset.fromModule(lobbyMusic).uri;
     const audio = new Audio(uri);
     audio.loop = true;
-    audio.volume = 0.35;
+    audio.volume = volume;
     audio.muted = mutedRef.current;
     audioRef.current = audio;
     const play = () => {

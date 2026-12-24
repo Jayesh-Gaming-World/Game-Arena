@@ -684,6 +684,7 @@ export default function App() {
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
+      {screen === "game" ? <LobbyMusic volume={0.16} /> : null}
       {walletReady && !loginOpen ? (
         <View
           style={[
