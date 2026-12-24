@@ -135,6 +135,7 @@ export function BullseyeWorld({
   const heldDart = useRef<THREE.Group>(null);
   const flyingDart = useRef<THREE.Group>(null);
   const aimRing = useRef<THREE.Group>(null);
+  const laser = useRef<THREE.Mesh>(null);
 
   const held = useMemo(() => (models ? cloneDart(models.dart) : null), [models]);
   const flying = useMemo(() => (models ? cloneDart(models.dart) : null), [models]);
@@ -213,6 +214,17 @@ export function BullseyeWorld({
       aimRing.current.position.copy(p);
       aimRing.current.visible = !done && !flight;
     }
+    if (laser.current && heldDart.current) {
+      arm.updateMatrixWorld(true);
+      const from = heldDart.current.getWorldPosition(new THREE.Vector3());
+      const to = boardPoint(aim.x, aim.y, 0.03);
+      const span = to.clone().sub(from);
+      const length = span.length();
+      laser.current.visible = holding && !done && !flight && length > 0.001;
+      laser.current.position.copy(from).addScaledVector(span, 0.5);
+      laser.current.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), span.normalize());
+      laser.current.scale.set(1, length, 1);
+    }
   });
 
   if (!models) return null;
@@ -255,6 +267,11 @@ export function BullseyeWorld({
         <primitive object={models.arm} />
         {held ? <primitive ref={heldDart} object={held} position={[0, 0, -GRIP]} /> : null}
       </group>
+
+      <mesh ref={laser} visible={false}>
+        <cylinderGeometry args={[0.008, 0.008, 1, 8, 1, true]} />
+        <meshBasicMaterial color="#ff2a2a" transparent opacity={0.9} depthWrite={false} />
+      </mesh>
 
       <group ref={aimRing}>
         <mesh>
