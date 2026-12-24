@@ -52,6 +52,7 @@ import {
 import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
+import { Bullseye } from "./src/Bullseye";
 
 type LeaderboardEntry = {
   rank: number;
@@ -61,7 +62,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "bullseye" | "leaderboard";
 type FeedbackSource = "arena" | "game";
 
 type FeedbackItem = {
@@ -88,12 +89,15 @@ const COMING_SOON_CARDS = [
 function renderUpcomingGame(
   { title, image }: (typeof COMING_SOON_CARDS)[number],
   layout: { compact: boolean; cardHeight: number },
+  onPress?: () => void,
 ) {
   return (
-    <View
+    <Pressable
       key={title}
       accessible
-      accessibilityLabel={`${title}, coming soon`}
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={onPress ? title : `${title}, coming soon`}
+      onPress={onPress}
       style={[
         styles.arenaCard,
         styles.arenaCardWinter,
@@ -105,7 +109,7 @@ function renderUpcomingGame(
           flexBasis: layout.compact ? "46%" : 148,
         },
       ]}
-      pointerEvents="none"
+      pointerEvents={onPress ? "auto" : "none"}
     >
       <View style={styles.arenaArt}>
         <Image source={image} resizeMode="cover" style={styles.arenaCardImage} />
@@ -119,15 +123,15 @@ function renderUpcomingGame(
           {title}
         </Text>
       </View>
-      <View style={[styles.arenaRibbon, layout.compact && styles.arenaRibbonCompact]}>
+      <View style={[styles.arenaRibbon, layout.compact && styles.arenaRibbonCompact, onPress && styles.playRibbon]}>
         <Text
           style={[styles.ribbonText, layout.compact && styles.ribbonTextCompact]}
           allowFontScaling={false}
         >
-          COMING SOON
+          {onPress ? "PLAY NOW" : "COMING SOON"}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -675,7 +679,7 @@ export default function App() {
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
-      {screen === "game" ? <LobbyMusic volume={0.16} /> : null}
+      {screen === "game" || screen === "bullseye" ? <LobbyMusic volume={0.16} /> : null}
       {walletReady && !loginOpen ? (
         <View
           style={[
@@ -787,7 +791,7 @@ export default function App() {
                 {COMING_SOON_CARDS.slice(0, 3).map((game) => renderUpcomingGame(game, arenaLayout))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
-                {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout))}
+                {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout, game.title === "Bullseye" ? () => setScreen("bullseye") : undefined))}
               </View>
             </View>
             <View
@@ -808,11 +812,12 @@ export default function App() {
       <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled">
         {screen !== "leaderboard" ? (
           <View style={styles.topbar}>
-            <Text style={styles.title}>Mini Basketball</Text>
+            <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : "Mini Basketball"}</Text>
             <View style={styles.gameActions}>
               <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={openArena}>
                 <Text style={styles.secondaryLabel}>Game Arena</Text>
               </Pressable>
+              {screen !== "bullseye" ? (
               <Pressable
                 accessibilityRole="button"
                 style={styles.secondaryButton}
@@ -824,6 +829,7 @@ export default function App() {
               >
                 <Text style={styles.secondaryLabel}>Leaderboard</Text>
               </Pressable>
+              ) : null}
               <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => openFeedback("game")}>
                 <Text style={styles.secondaryLabel}>Feedback</Text>
               </Pressable>
@@ -885,6 +891,8 @@ export default function App() {
             </Pressable>
           </View>
         ) : null}
+
+        {screen === "bullseye" ? <Bullseye /> : null}
 
         {screen === "game" ? (
           <>

@@ -17,7 +17,8 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 - Each shot draws its arc, then shows MAKE or MISS.
 - On a first visit, a login popup titled Sign in to Game Arena offers Google, Facebook, Apple, or Continue as guest.
 - A signed-in visit restores the saved name and score history. Guest play still works without an account.
-- The home screen is Game Arena: two rows of four cards. The first card opens Mini Basketball directly. The other seven cards say Coming soon.
+- The home screen is Game Arena: two rows of four cards. The first card opens Mini Basketball directly. Bullseye is a dart-throwing game. The other six cards say Coming soon.
+- In Bullseye, a yellow aim drifts across a dartboard. Press Throw dart or Space to throw. You get 9 darts. The bullseye is 50, the outer bull is 25, and the rings score doubles and triples.
 - Game Arena has a winter look: Blender-rendered cabin wood walls, icicles, a garland with colored lights, hollow glass ornaments in red, blue, and green with light inside, and falling snowflakes. The decorations hang from the top of the arena home and stay off the cards. The title, all eight cards, and the feedback control fit on one screen with no scrolling. Mini Basketball play is unchanged.
 - Game Arena has Sign in or Sign out, plus a Feedback widget. Mini Basketball has Game Arena, Leaderboard, Feedback, and Challenges at the top. Opening a panel pauses practice.
 - Saved feedback records the screen it came from: `arena` or `game`. Older rows with no source show as `game`.
