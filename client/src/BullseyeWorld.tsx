@@ -19,6 +19,11 @@ const RELEASE = 0.3;
 const LAND = 0.72;
 const DROP_END = 0.8;
 const RETURN_END = 1.1;
+const ZOOM_END = 1.35;
+const HOLD_END = 2.15;
+const CAMERA_BACK = 2.7;
+const HOME_CAM = new THREE.Vector3(0.15, 0.25, 8.9);
+const HOME_LOOK = new THREE.Vector3(0, -0.1, 0);
 
 // Where the barrel sits along the dart model (tip at the origin, flights toward +Z).
 const GRIP = 0.37;
@@ -136,6 +141,8 @@ export function BullseyeWorld({
   const flyingDart = useRef<THREE.Group>(null);
   const aimRing = useRef<THREE.Group>(null);
   const laser = useRef<THREE.Mesh>(null);
+  const camPos = useRef(HOME_CAM.clone());
+  const camLook = useRef(HOME_LOOK.clone());
 
   const held = useMemo(() => (models ? cloneDart(models.dart) : null), [models]);
   const flying = useMemo(() => (models ? cloneDart(models.dart) : null), [models]);
@@ -204,6 +211,44 @@ export function BullseyeWorld({
       pos.x += (aim.x - CX) / R * 0.08;
       pos.y += -(aim.y - CY) / R * 0.06;
     }
+
+    const cam = camera as THREE.PerspectiveCamera;
+    const home = HOME_CAM.clone();
+    const homeLook = HOME_LOOK.clone();
+    if (flight) {
+      const target = boardPoint(flight.x, flight.y);
+      const start = ARM_RELEASE.clone().add(new THREE.Vector3(0, 0, -GRIP));
+      const flightK = clamp01((t - RELEASE) / (LAND - RELEASE));
+      const dartPos = start.clone().lerp(target, flightK);
+      dartPos.y += Math.sin(flightK * Math.PI) * 0.12;
+      const dir = target.clone().sub(start).normalize();
+      const pov = dartPos.clone().addScaledVector(dir, -0.55).add(new THREE.Vector3(0.08, 0.12, 0));
+      const zoom = target.clone().add(new THREE.Vector3(0.18, 0.12, 0.85));
+      if (t < RELEASE) {
+        camPos.current.copy(home);
+        camLook.current.copy(homeLook);
+      } else if (t < LAND) {
+        const k = easeInOut(clamp01((t - RELEASE) / 0.18));
+        camPos.current.lerpVectors(home, pov, k);
+        camLook.current.lerpVectors(homeLook, target, k);
+      } else if (t < ZOOM_END) {
+        const k = easeInOut(clamp01((t - LAND) / (ZOOM_END - LAND)));
+        camPos.current.lerpVectors(pov, zoom, k);
+        camLook.current.copy(target);
+      } else if (t < HOLD_END) {
+        camPos.current.copy(zoom);
+        camLook.current.copy(target);
+      } else {
+        const k = easeInOut(clamp01((t - HOLD_END) / (CAMERA_BACK - HOLD_END)));
+        camPos.current.lerpVectors(zoom, home, k);
+        camLook.current.lerpVectors(target, homeLook, k);
+      }
+    } else {
+      camPos.current.copy(home);
+      camLook.current.copy(homeLook);
+    }
+    cam.position.copy(camPos.current);
+    cam.lookAt(camLook.current);
 
     arm.position.copy(pos);
     arm.rotation.set(0, 0, roll);

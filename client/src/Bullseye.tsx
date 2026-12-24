@@ -79,7 +79,7 @@ export function Bullseye() {
     const started = performance.now();
     setFlightStart(started);
     const animate = (now: number) => {
-      if (now - started < 1100) {
+      if (now - started < 2700) {
         requestAnimationFrame(animate);
         return;
       }
