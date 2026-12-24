@@ -1142,49 +1142,40 @@ export default function App() {
       </ScrollView>
       )}
 
-      <Modal
-        visible={Platform.OS === "web" && authReady && cookieChoiceLoaded && (cookieChoice === null || cookieSettingsOpen)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => undefined}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.card, styles.feedbackCard, styles.cookieCard]}>
-            <Text style={styles.cardTitle}>Cookies on Game Arena</Text>
-            <Text style={styles.copy}>
-              Accept cookies to stay signed in when you come back. If you decline, you can keep playing, but you
-              won&apos;t stay signed in after this visit.
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              style={styles.primaryButton}
-              onPress={() => void chooseCookies("accepted")}
-            >
-              <Text style={styles.primaryLabel}>Accept cookies</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              style={styles.secondaryButton}
-              onPress={() => void chooseCookies("declined")}
-            >
-              <Text style={styles.secondaryLabel}>Decline cookies</Text>
-            </Pressable>
-          </View>
+      {Platform.OS === "web" && authReady && cookieChoiceLoaded && (cookieChoice === null || cookieSettingsOpen) ? (
+        <View style={styles.cookieMini} accessibilityRole="alert">
+          <Text style={styles.cookieMiniText}>Cookies to stay signed in?</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Accept cookies"
+            style={styles.cookieMiniAccept}
+            onPress={() => void chooseCookies("accepted")}
+          >
+            <Text style={styles.cookieMiniAcceptText}>Accept</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Decline cookies"
+            style={styles.cookieMiniDecline}
+            onPress={() => void chooseCookies("declined")}
+          >
+            <Text style={styles.cookieMiniDeclineText}>Decline</Text>
+          </Pressable>
         </View>
-      </Modal>
-      {Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen && walletReady && !loginOpen ? (
+      ) : null}
+      {Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Cookie settings"
           style={styles.cookieSettingsLink}
           onPress={() => setCookieSettingsOpen(true)}
         >
-          <Text style={styles.cookieSettingsText}>Cookies: {cookieChoice === "accepted" ? "accepted" : "declined"}</Text>
+          <Text style={styles.cookieSettingsText}>Cookies</Text>
         </Pressable>
       ) : null}
 
       <Modal
-        visible={authReady && loginOpen && !feedbackOpen && !(Platform.OS === "web" && (!cookieChoiceLoaded || cookieChoice === null))}
+        visible={authReady && loginOpen && !feedbackOpen}
         transparent
         animationType="fade"
         onRequestClose={continueAsGuest}
@@ -1468,17 +1459,37 @@ const styles = StyleSheet.create({
   cookieButtons: { flexDirection: "row", gap: 10, alignItems: "center" },
   cookieButton: { paddingVertical: 10, paddingHorizontal: 16 },
   cookieDecline: { borderColor: "#d4a24a", borderWidth: 1 },
+  cookieMini: {
+    position: "absolute",
+    right: 8,
+    bottom: 6,
+    zIndex: 100,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 3,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#d4a24a",
+    backgroundColor: "rgba(42, 27, 19, 0.9)",
+  },
+  cookieMiniText: { color: "#ffd7a1", fontSize: 10, fontWeight: "700" },
+  cookieMiniAccept: { backgroundColor: "#e8772e", borderRadius: 5, paddingVertical: 2, paddingHorizontal: 6 },
+  cookieMiniAcceptText: { color: "#1b120c", fontSize: 10, fontWeight: "700" },
+  cookieMiniDecline: { borderRadius: 5, borderWidth: 1, borderColor: "#5a3a28", paddingVertical: 1, paddingHorizontal: 5 },
+  cookieMiniDeclineText: { color: "#f6efe6", fontSize: 10, fontWeight: "700" },
   cookieSettingsLink: {
     position: "absolute",
-    left: 10,
+    right: 8,
     bottom: 6,
     zIndex: 30,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    backgroundColor: "rgba(42, 27, 19, 0.75)",
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    backgroundColor: "rgba(42, 27, 19, 0.6)",
   },
-  cookieSettingsText: { color: "#ffd7a1", fontSize: 12, fontWeight: "700", textDecorationLine: "underline" },
+  cookieSettingsText: { color: "#ffd7a1", fontSize: 10, fontWeight: "700", textDecorationLine: "underline" },
   welcomeBack: { color: "#ffe2a8", fontSize: 22, fontWeight: "700", textAlign: "center", marginBottom: 2 },
   arenaTitleRow: {
     width: "100%",
