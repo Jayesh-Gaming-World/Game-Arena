@@ -1,35 +1,93 @@
-# Mini Basketball
+# Game Arena
 
-Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, the leaderboard, and feedback in Postgres. One Expo React Native TypeScript app is the game on all three clients.
+**Game Arena** is a multi-game arcade and sports hub: a whole variety of playable games under one roof, from free-throw basketball and darts to space battles, sunset racing, penalty shootouts, bowling, and cricket. Every game lives in the winter-themed Game Arena lobby, and most share leaderboards, daily challenges that earn Arena Currency (AC), a Settings panel, and fullscreen play.
 
-## Play
+One Expo React Native TypeScript app runs the games on web, Android, and iOS. A FastAPI backend stores scores, leaderboards, feedback, accounts, Arena Currency, and daily challenge progress in Postgres.
 
-- The Game Arena home page plays soft hotel-style lobby music, with a Music on/off button. The court plays that same soft music more quietly during a game, with the same on/off button.
-- Stand at the free-throw line. There is no movement and no defender.
-- The court is a smooth 3D scene with a camera, lights, and Blender glTF models for the maple floor, classic game ball, orange rim with a white diamond net, and glass backboard. The web game draws that scene with React Three Fiber. Android and iOS use the same React Three Fiber scene through Expo GL. A make swishes the net, then the hoop slides to a new spot in the lane.
-- On the web, aim with A/D or the left/right arrow keys. Hold a key to keep aiming.
-- The power meter moves on its own. Press Shoot when it is in the green. That lock stops the power meter.
-- Then the accuracy needle moves. Press Shoot again when it is in the green. The ball launches only after that second lock, along a 3D arc.
-- The rim and backboard are larger so the hoop is easier to see, and the rim stays attached to the backboard. The floor has a three-point line. A make is judged from the ball and the hoop: the ball has to come down through the rim. After a make, the ball falls fully through the hoop, bounces briefly on the floor, and only then does the next free throw start.
-- Stands and a cheering crowd wrap around all four sides of the maple court, under a roof with beams and lights. On a make, the crowd raises its arms, and tumbling confetti falls across the screen and from the stands onto the court. A miss does not celebrate. The crowd and court confetti are drawn as instanced meshes so the larger crowd stays smooth. The court is shown in first person, with the player's arms holding and releasing the ball. After three makes in a row, the ball picks up a small fire glow that grows a little with each further make and goes out after a miss.
-- After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
-- On the web, Space also locks power and then accuracy.
-- Each shot draws its arc, then shows MAKE or MISS.
-- On a first visit, a login popup titled Sign in to Game Arena offers Google, Facebook, Apple, or Continue as guest.
-- A signed-in visit restores the saved name and score history. Guest play still works without an account.
-- The home screen is Game Arena: two rows of four cards. The first card opens Mini Basketball directly. Bullseye is a dart-throwing game. The other six cards say Coming soon.
-- In Bullseye, you aim with the mouse and the hand sways slightly. Click the board, press Throw dart, or press Space to throw. You get 9 darts. The bullseye is 50, the outer bull is 25, and the rings score doubles and triples.
-- Game Arena has a winter look: Blender-rendered cabin wood walls, icicles, a garland with colored lights, hollow glass ornaments in red, blue, and green with light inside, and falling snowflakes. The decorations hang from the top of the arena home and stay off the cards. The title, all eight cards, and the feedback control fit on one screen with no scrolling. Mini Basketball play is unchanged.
-- Game Arena has Sign in or Sign out, plus a Feedback widget. Mini Basketball has Game Arena, Leaderboard, Feedback, and Challenges at the top. Opening a panel pauses practice.
-- Saved feedback records the screen it came from: `arena` or `game`. Older rows with no source show as `game`.
-- Guests enter a name once before playing. The app remembers it on this device and starts practice immediately on later visits. Change name is below the court.
-- A session will not start without a name.
-- A session is 10 free throws. Score is the number of makes.
-- The leaderboard shows scores from the FastAPI API.
-- Use Feedback to send a bug report or a new feature request. The saved list shows whether the item came from the arena or the game.
-- Game Arena uses Arena Currency, shown as AC. A gold AC coin appears with the balance and anywhere AC is shown. Signed-in players and guests start at 0 AC. The current AC total sits at the top right of the one-screen Game Arena home without covering the cards, and at the top right of Mini Basketball.
-- Daily Challenges award AC when completed. Each day (midnight to midnight Pacific time) offers four quests. The main quest comes from a rotation: Take 20 Shots (shoot 20 balls in total, 20 AC), Make 10 (15 AC), Hot Streak (make 4 in a row, 20 AC), Two Games (finish 2 games, 15 AC), and Sharpshooter (make 15 shots, 25 AC). Three more quests are picked from a second rotation: Warm-Up (shoot 10 balls, 10 AC), Find the Rim (make 5 shots, 10 AC), Back-to-Back (make 2 in a row, 10 AC), Full Game (finish 1 game, 10 AC), and Keep Shooting (shoot 15 balls, 15 AC). Progress counts across games during the day and is stored in Postgres. Each quest's AC reward is added once per wallet per day. Open Challenges next to Feedback in Mini Basketball. There is no spend or shop flow yet.
-- Guest AC and challenge progress stay with a saved guest identity. Signed-in AC and challenge progress stay with the player account. Both are stored in Postgres.
+Repository: [https://github.com/Jayesh-Gaming-World/Game-Arena](https://github.com/Jayesh-Gaming-World/Game-Arena)
+
+## The games
+
+The Game Arena home shows two rows of four game cards. Cards with a game behind them say **PLAY NOW**; the rest say **COMING SOON**.
+
+| Game | What it is |
+| --- | --- |
+| **Mini Basketball** | 3D arcade basketball shootout with ceiling spotlights, a ball-follow camera, high-arc shots, and power and accuracy bars. |
+| **Bullseye** | Classic dartboard high-score challenge in 3D, with realistic throw and board-hit audio. |
+| **Galaxy Blitz** | Fast-paced arcade space shooter. |
+| **Turbo Rush** | 3D coastal sunset racing with traffic dodging and boosts. |
+| **Penalty Kings** | 3D 10-kick penalty shootout where you draw straight or curved shots and time the green power bar to bend the ball past the keeper. |
+| **Strike Zone** | Bowling with its own leaderboard, daily challenges, and fullscreen play. |
+| **Cricket Smash** | Interactive cricket with 360-degree batting, customizable field placements, bowling, live stats and team scorecards, its own leaderboard, and daily challenges. |
+| **Ice Clash** | Coming soon. |
+
+### Mini Basketball
+
+- Shoot free throws in 3D from a first-person view, holding the ball in your own arms. A game is 10 free throws.
+- Lock the power meter in the green (Lock power, Space, or Enter), then lock the accuracy meter in the green (Shoot, Space, or Enter) to release the ball along a 3D arc.
+- Aim left or right with the arrow keys or A/D. The hoop moves to a new spot in the lane before each shot.
+- Power matters: too little falls short, far too much bounces off the backboard. The camera follows the ball to the hoop.
+- The court is a smooth 3D scene with a camera, lights, and Blender glTF models, drawn with React Three Fiber on the web and through Expo GL on Android and iOS. Stands and a cheering crowd wrap around the maple court under a roof with beams and lights.
+- Makes swish the net, bring confetti, and make the crowd cheer. After three makes in a row, the ball catches fire until a miss.
+- Scores are saved to the Mini Basketball leaderboard.
+
+### Bullseye
+
+- Throw darts in 3D from a first-person view. Move the mouse to aim; your hand sways a little and a red laser shows the aim point.
+- Throw with the Throw dart button, Space, or by clicking the board. The camera follows the dart and zooms in where it lands.
+- The bullseye is worth 50 and the outer bull only 7, so going for the bullseye is a gamble. Every segment scores its face value.
+- You get 5 darts per game; the goal is the highest total. A bullseye sends the dart's fins fluttering down like flower petals.
+- Throws and board hits play realistic dart sounds.
+
+### Galaxy Blitz
+
+- Fly a starfighter and blast asteroids and alien fighters. Fly with the mouse, arrow keys, or WASD, and hold the mouse button or Space to fire.
+- Big asteroids split into smaller ones, alien fighters weave and shoot, and every third wave brings a mothership with a health bar.
+- Catch power-ups: wide shot, rapid fire, shield, and hull repair. Your hull takes 3 hits.
+- Press P to pause.
+
+### Turbo Rush
+
+- Race a red sports car along a coastal road at sunset. The car speeds up by itself; steer with the arrow keys, A/D, or by dragging.
+- Hold Space, Up, or W to use nitro boost, which is faster and scores double for distance. Refill nitro with blue bottles or by passing close to other cars.
+- Near misses score points and build combos of up to 5 times. Every kilometre is a checkpoint worth 500 points, and the road gets faster and busier.
+- Your car survives 2 crashes; the third ends the run.
+
+### Penalty Kings
+
+- A 3D penalty shootout of 10 kicks against a diving keeper.
+- Draw your shot: hold and drag toward the goal to draw a straight or curved path, then let go to lock the glowing path and target ring. Use Redraw to try another curve.
+- Hold Space or SHOOT and release in the green to send the ball along your drawn path with spin and a glowing trail. The keeper reacts to the initial direction, so a well-timed curve can bend around the dive.
+- Scores are saved to the Penalty Kings leaderboard, and each kick counts toward Penalty Kings daily challenges.
+
+### Strike Zone
+
+- Bowling over 10 frames. Set your starting position, aim, and hook; the dots show the ball's path, and a red dot means gutter risk. Power changes speed and impact.
+- Aim with the left and right arrow keys and roll with Space, or tap the controls.
+- Strikes and spares add bonus pins, and the 10th frame awards bonus throws. Two players can share the device and take turns.
+- Live camera views switch during the roll: Classic, Follow, Rail, Above, Pins, and Fixed.
+- Player 1's score is saved to the Strike Zone leaderboard, and Player 1's rolls count toward Strike Zone daily challenges.
+
+### Cricket Smash
+
+- Choose your team and opponent, and choose to bat or bowl first. Each innings lasts the chosen 2, 4, or 6 overs unless ten wickets fall; teams swap roles after the first innings, and the higher score wins.
+- 360-degree batting: drag the joystick to aim anywhere, even behind you. Time your tap when the marker reaches green. Drive gives more room for error; Loft can clear the rope for six.
+- Catches, appeals, bowled dismissals, and intelligent run-outs decide wickets. Fielders chase ground shots and throw to the end with the best chance of a run-out.
+- Customizable field placements: accept a suggested field change or set the field yourself, and vary the line and delivery when bowling.
+- Live player stats and full team scorecards.
+- Scores are saved to the Cricket Smash leaderboard, and matches count toward Cricket Smash daily challenges.
+
+## Across the arena
+
+- **Per-game leaderboards.** Mini Basketball, Strike Zone, Cricket Smash, and Penalty Kings each keep their own leaderboard, stored in Postgres.
+- **Daily challenges and Arena Currency.** Each game offers its own daily challenges that award Arena Currency (AC) when completed. The day resets at midnight Pacific time, and each reward is paid once per wallet per day. AC is shown with a gold AC coin.
+- **Fullscreen play.** A maximize/minimize button expands a game to fill the window and brings it back.
+- **Settings.** Music volume, Game volume, and a custom player name.
+- **Top bar.** Each game's top bar gives quick access to Game Arena, Leaderboard, Feedback, Challenges, Settings, and How to play.
+- **Lobby music.** The Game Arena home plays a rotating playlist of soft lobby music, with gentle crossfades between tracks.
+- **Sign in.** On a first visit, Sign in to Game Arena offers Google, Facebook, Apple, or Continue as guest. Signed-in visits restore the saved name and score history; guests enter a name once and it is remembered on the device.
+- **Feedback.** Send a bug report or feature request from the arena or a game. Saved feedback records which screen it came from.
+- **Winter look.** The arena home has Blender-rendered cabin wood walls, icicles, a garland with colored lights, glass ornaments, and falling snowflakes.
 
 ## Run
 
@@ -55,16 +113,19 @@ If a provider is not configured, its button stays on the login popup and reports
 ## Docker
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
-That starts Postgres and the FastAPI backend with the Expo web game on [http://127.0.0.1:8000](http://127.0.0.1:8000). Compose sets `DATABASE_URL` for the app container.
+That builds and starts Postgres and the FastAPI backend with the Expo web game on [http://127.0.0.1:8000](http://127.0.0.1:8000). Compose sets `DATABASE_URL` for the app container.
+
+## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | Service health |
-| `POST` | `/api/scores` | Save a finished session |
-| `GET` | `/api/leaderboard?limit=10` | Top scores |
+| `POST` | `/api/scores` | Save a finished game (`game`: `basketball`, `strike_zone`, `cricket`, or `penalty`) |
+| `GET` | `/api/leaderboard?limit=10&game=basketball` | Top scores for one game |
+| `GET` | `/api/cricket/leaderboard` | Top Cricket Smash scores |
 | `GET` | `/api/stats` | Sessions played, best score, average |
 | `GET` | `/api/scores/{id}` | One saved score |
 | `GET` | `/api/auth/providers` | Which Google, Facebook, and Apple logins are configured |
@@ -72,10 +133,16 @@ That starts Postgres and the FastAPI backend with the Expo web game on [http://1
 | `GET` | `/api/me` | Signed-in name, best score, and games played |
 | `POST` | `/api/me/name` | Change the signed-in display name |
 | `POST` | `/api/auth/logout` | End the current session |
-| `GET` | `/api/wallet` | Arena Currency balance and today's challenges for the signed-in player or guest |
+| `GET` | `/api/wallet` | Arena Currency balance and today's Mini Basketball challenges |
 | `POST` | `/api/wallet/play` | Return the wallet and today's challenges when a game starts |
-| `POST` | `/api/wallet/streak` | Return the wallet (kept for older clients; no longer awards badges) |
-| `POST` | `/api/wallet/shot` | Record one finished shot (`event_id`, `made`, `session_finished`) toward today's challenges |
+| `POST` | `/api/wallet/streak` | Return the wallet (kept for older clients) |
+| `POST` | `/api/wallet/shot` | Record one finished Mini Basketball shot toward today's challenges |
+| `GET` / `POST` | `/api/wallet/bullseye` | Bullseye daily challenges |
+| `GET` / `POST` | `/api/wallet/galaxy` | Galaxy Blitz daily challenges |
+| `GET` / `POST` | `/api/wallet/turbo` | Turbo Rush daily challenges |
+| `GET` / `POST` | `/api/wallet/bowling` | Strike Zone daily challenges |
+| `GET` / `POST` | `/api/wallet/cricket` | Cricket Smash daily challenges |
+| `GET` / `POST` | `/api/wallet/penalty` | Penalty Kings daily challenges |
 
 ```json
 {
@@ -109,19 +176,19 @@ Server tools live in `backend/tools/`. The first tool is feedback.
 }
 ```
 
-`kind` is `bug` or `feature`. `source` is `arena` or `game` and records which screen sent the item. If `source` is omitted, it is stored as `game`. New feedback starts with `status` `open` and empty `pr_details` and `implementation` values. Feedback is stored in Postgres. `GET /api/feedback` returns `source`. The Expo client has a Feedback widget on Game Arena and a Feedback button on Mini Basketball, on web, Android, and iOS. Both open a saved-feedback list that shows the source screen.
+`kind` is `bug` or `feature`. `source` is `arena` or `game` and records which screen sent the item. If `source` is omitted, it is stored as `game`. New feedback starts with `status` `open` and empty `pr_details` and `implementation` values. Feedback is stored in Postgres.
 
 Close payload:
 
 ```json
 {
   "status": "closed",
-  "pr_details": "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6",
+  "pr_details": "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/6",
   "implementation": "Arrow keys now set power and direction."
 }
 ```
 
-`implementation` is optional and may be at most 5 sentences. `GET /api/feedback` returns it.
+`implementation` is optional and may be at most 5 sentences.
 
 ## Tests
 
@@ -166,4 +233,4 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 | `npm run build` | Export the Expo TypeScript game for the browser |
 | `npm run build:android` | Generate the Expo Android project if needed and build a release APK |
 | `npm run build:ios` | Generate the Expo iOS project at `client/ios` |
-| `docker compose up --build` | Build and run Postgres, the FastAPI backend, and the web game |
+| `docker compose up -d --build` | Build and run Postgres, the FastAPI backend, and the web game |
