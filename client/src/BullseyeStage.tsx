@@ -17,7 +17,7 @@ export function BullseyeStage(props: {
       <Canvas
         shadows
         camera={{ fov: 50, near: 0.05, far: 60, position: [0.15, 0.25, 8.9] }}
-        gl={{ toneMapping: THREE.NoToneMapping }}
+        gl={{ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.2 }}
         style={styles.canvas}
       >
         <BullseyeWorld {...props} />
@@ -31,10 +31,10 @@ const styles = StyleSheet.create({
     width: "100%",
     aspectRatio: 600 / 560,
     maxHeight: 560,
-    backgroundColor: "#1d1410",
+    backgroundColor: "#0b0f1a",
     borderRadius: 16,
     borderWidth: 3,
-    borderColor: "#6d432c",
+    borderColor: "#d9a441",
     overflow: "hidden",
   },
   canvas: { ...StyleSheet.absoluteFill },

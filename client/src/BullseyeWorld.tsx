@@ -5,6 +5,7 @@ import sceneModel from "../assets/models/bullseye-scene.glb";
 import dartModel from "../assets/models/bullseye-dart.glb";
 import armModel from "../assets/models/bullseye-arm.glb";
 import { loadCourtModel } from "./loadCourtModel";
+import { ArenaEnvironment, BoardSpotlights } from "./ArenaLights";
 
 export type BoardDart = { x: number; y: number };
 
@@ -169,7 +170,8 @@ function enlargeBoard(scene: THREE.Group) {
         x *= S;
         y *= S;
       } else if (name === "Black" || name === "LampShade" || name === "Bulb") {
-        y += 1.2;
+        // The old hanging bulb is replaced by the two spotlights.
+        mesh.visible = false;
       } else if (name === "Chalkboard" || name === "ChalkText") {
         x -= 0.6;
       } else if (
@@ -190,6 +192,68 @@ function enlargeBoard(scene: THREE.Group) {
 }
 
 type Models = { scene: THREE.Group; dart: THREE.Group; arm: THREE.Group };
+
+// Replaces the modelled 501 / 301 / Cricket lettering on the green board with our own message.
+function ChalkMessage({ scene }: { scene: THREE.Group }) {
+  const board = useMemo(() => {
+    const box = new THREE.Box3();
+    scene.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const name = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material)?.name;
+      if (name === "ChalkText") mesh.visible = false;
+      if (name === "Chalkboard") {
+        mesh.updateWorldMatrix(true, false);
+        box.expandByObject(mesh);
+      }
+    });
+    if (box.isEmpty() || typeof document === "undefined") return null;
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = Math.round((512 * size.y) / size.x);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const chalk = '"Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive';
+      const lines: [string, number, string][] = [
+        ["Strive", 112, "#fdf6e3"],
+        ["for the", 74, "#dfe9df"],
+        ["highest", 104, "#ffe08a"],
+        ["score", 112, "#ffe08a"],
+      ];
+      const total = lines.reduce((sum, line) => sum + line[1] * 1.12, 0);
+      let y = (canvas.height - total) / 2;
+      for (const [text, fontSize, color] of lines) {
+        ctx.font = `700 ${fontSize}px ${chalk}`;
+        ctx.fillStyle = color;
+        ctx.fillText(text, 256, y + fontSize * 0.56, 470);
+        y += fontSize * 1.12;
+      }
+      ctx.strokeStyle = "rgba(253, 246, 227, 0.75)";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(120, y + 14);
+      ctx.quadraticCurveTo(256, y + 34, 392, y + 8);
+      ctx.stroke();
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    return { texture, position: [center.x, center.y, box.max.z + 0.012] as [number, number, number], width: size.x * 0.94, height: size.y * 0.94 };
+  }, [scene]);
+
+  if (!board) return null;
+  return (
+    <mesh position={board.position}>
+      <planeGeometry args={[board.width, board.height]} />
+      <meshBasicMaterial map={board.texture} transparent />
+    </mesh>
+  );
+}
 
 // Bullseye (the inner 50, radius 0.045): on impact the four fins break off and drift away
 // like the stages of a rocket separating after launch.
@@ -657,14 +721,16 @@ export function BullseyeWorld({
 
   return (
     <>
-      <color attach="background" args={["#1d1410"]} />
+      <color attach="background" args={["#0b0f1a"]} />
+      <ArenaEnvironment />
+      <BoardSpotlights />
       <hemisphereLight args={["#ffe2c0", "#3a2618", 0.55]} />
       <ambientLight intensity={0.25} />
       <spotLight
         position={[0, 2.2, 1.2]}
         angle={0.9}
         penumbra={0.6}
-        intensity={28}
+        intensity={46}
         color="#ffd9a8"
         castShadow
         shadow-mapSize={[1024, 1024]}
@@ -673,6 +739,7 @@ export function BullseyeWorld({
       <directionalLight position={[-3, 2, 5]} intensity={0.6} color="#fff1dc" />
 
       <primitive object={models.scene} />
+      <ChalkMessage scene={models.scene} />
 
       {stuckDarts.map((dart, index) => {
         const d = stuck[index];

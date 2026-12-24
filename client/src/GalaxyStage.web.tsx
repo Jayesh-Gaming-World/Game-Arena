@@ -1,0 +1,22 @@
+import { Canvas } from "@react-three/fiber";
+import { StyleSheet } from "react-native";
+import * as THREE from "three";
+import type { Game, GameEvent, Input } from "./galaxy";
+import { GalaxyWorld } from "./GalaxyWorld";
+
+export function GalaxyStage(props: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void }) {
+  return (
+    <Canvas
+      dpr={[1, 2]}
+      camera={{ fov: 42, near: 0.1, far: 80, position: [0, 13, 10] }}
+      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.15 }}
+      style={styles.canvas}
+    >
+      <GalaxyWorld {...props} />
+    </Canvas>
+  );
+}
+
+const styles = StyleSheet.create({
+  canvas: { width: "100%", height: "100%" },
+});

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { BullseyeStage } from "./BullseyeStage";
+import { GameFrame } from "./GameFrame";
 import { BULL_THROW_MS } from "./BullseyeWorld";
 
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
@@ -119,7 +120,7 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
   const shown = darts;
 
   return (
-    <View style={styles.wrap}>
+    <GameFrame game="bullseye" gap={10}>
       <BullseyeStage aim={aim} stuck={shown} flight={flight} flightStart={flightStart} done={done} onAim={pointAt} onThrow={throwDart} />
       <View style={styles.hud}>
         <Text style={styles.score}>Score {total}</Text>
@@ -138,22 +139,23 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
         </Pressable>
       )}
       <Text style={styles.hint}>Move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Throw 5 darts and get the highest score you can. Bullseye is 50.</Text>
-    </View>
+    </GameFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 10 },
   hud: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   score: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
   status: { color: "#f0c36a", fontSize: 16, fontWeight: "600" },
   button: {
-    backgroundColor: "#3b261b",
-    borderRadius: 10,
-    minHeight: 52,
+    backgroundColor: "#f08232",
+    borderColor: "#ffd18a",
+    borderWidth: 2,
+    borderRadius: 14,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
   },
-  buttonLabel: { color: "#f6efe6", fontWeight: "700", fontSize: 18 },
+  buttonLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20 },
   hint: { color: "#e7d7c4", fontSize: 14 },
 });

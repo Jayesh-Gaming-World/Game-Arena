@@ -11,7 +11,7 @@ export function Court({ practice }: { practice: PracticeState }) {
       <Canvas
         shadows
         camera={{ fov: 46, near: 0.1, far: 60, position: [0.15, 2.45, -3.85] }}
-        gl={{ toneMapping: THREE.NoToneMapping }}
+        gl={{ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.0 }}
         style={styles.canvas}
       >
         <CourtWorld practice={practice} />
@@ -26,7 +26,7 @@ const styles = StyleSheet.create({
     width: "100%",
     aspectRatio: 960 / 540,
     borderWidth: 3,
-    borderColor: "#6d432c",
+    borderColor: "#d9a441",
     borderRadius: 16,
     overflow: "hidden",
     backgroundColor: "#142033",

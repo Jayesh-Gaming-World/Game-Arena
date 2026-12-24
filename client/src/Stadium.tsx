@@ -2,9 +2,11 @@
 import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { useSpectatorGeometry } from "./ArenaLights";
 import { isMakeCelebration, type PracticeState } from "./freeThrow";
 
-const SEAT_COLORS = ["#2c4a6e", "#3a5d86", "#243e5c"];
+const SEAT_COLORS = ["#2a58a8", "#3b74c9", "#1f448a"];
+const HAIR_COLORS = ["#1c130d", "#3b2416", "#6b4423", "#111111", "#b08a4a"];
 const SHIRT_COLORS = ["#d94b3a", "#2f7d4a", "#e0b03a", "#3d6fbf", "#c45b9a", "#efe6d6", "#2a2a2a", "#e8772e"];
 const SKIN_COLORS = ["#f0c7a0", "#c68642", "#8d5524", "#e8b894", "#a86b3c"];
 const CONFETTI_COLORS = ["#ff4d6d", "#ffd166", "#4cc9f0", "#80ed99", "#f72585", "#ffffff", "#ff9f1c", "#b5179e", "#ffbe0b", "#3a86ff"];
@@ -47,23 +49,23 @@ export function Stadium({ practice }: { practice: PracticeState }) {
     <group>
       <mesh position={[0, 1.7, 20.35]} receiveShadow>
         <boxGeometry args={[24.6, 4.6, 0.28]} />
-        <meshStandardMaterial color="#3b2a22" roughness={0.82} />
+        <meshStandardMaterial color="#1a2034" roughness={0.82} />
       </mesh>
       <mesh position={[0, 0.08, 16.7]} receiveShadow>
         <boxGeometry args={[19.4, 0.16, 0.7]} />
-        <meshStandardMaterial color="#2a1d16" roughness={0.78} />
+        <meshStandardMaterial color="#10141f" roughness={0.78} />
       </mesh>
       <mesh position={[-12.05, 1.7, 5.2]} receiveShadow>
         <boxGeometry args={[0.28, 4.6, 30.6]} />
-        <meshStandardMaterial color="#3b2a22" roughness={0.82} />
+        <meshStandardMaterial color="#1a2034" roughness={0.82} />
       </mesh>
       <mesh position={[12.05, 1.7, 5.2]} receiveShadow>
         <boxGeometry args={[0.28, 4.6, 30.6]} />
-        <meshStandardMaterial color="#3b2a22" roughness={0.82} />
+        <meshStandardMaterial color="#1a2034" roughness={0.82} />
       </mesh>
       <mesh position={[0, 1.7, -9.9]} receiveShadow>
         <boxGeometry args={[24.6, 4.6, 0.28]} />
-        <meshStandardMaterial color="#3b2a22" roughness={0.82} />
+        <meshStandardMaterial color="#1a2034" roughness={0.82} />
       </mesh>
 
       {Array.from({ length: ROW_COUNT }, (_, row) => {
@@ -109,11 +111,11 @@ function StandRow({
     <group>
       <mesh position={position} receiveShadow>
         <boxGeometry args={bench} />
-        <meshStandardMaterial color="#3a2a22" roughness={0.7} />
+        <meshStandardMaterial color="#232a3d" roughness={0.7} />
       </mesh>
       <mesh position={railPosition} receiveShadow>
         <boxGeometry args={rail} />
-        <meshStandardMaterial color="#2b211c" roughness={0.74} />
+        <meshStandardMaterial color="#c9822f" roughness={0.74} />
       </mesh>
     </group>
   );
@@ -125,19 +127,19 @@ function UpperWalls() {
     <group>
       <mesh position={[0, 5.3, 20.2]}>
         <boxGeometry args={[24.6, 3.6, 0.3]} />
-        <meshStandardMaterial color="#4a3326" roughness={0.8} />
+        <meshStandardMaterial color="#121829" roughness={0.8} />
       </mesh>
       <mesh position={[-12.05, 5.3, 5.2]}>
         <boxGeometry args={[0.3, 3.6, 30.6]} />
-        <meshStandardMaterial color="#4a3326" roughness={0.8} />
+        <meshStandardMaterial color="#121829" roughness={0.8} />
       </mesh>
       <mesh position={[12.05, 5.3, 5.2]}>
         <boxGeometry args={[0.3, 3.6, 30.6]} />
-        <meshStandardMaterial color="#4a3326" roughness={0.8} />
+        <meshStandardMaterial color="#121829" roughness={0.8} />
       </mesh>
       <mesh position={[0, 5.3, -9.9]}>
         <boxGeometry args={[24.6, 3.6, 0.3]} />
-        <meshStandardMaterial color="#4a3326" roughness={0.8} />
+        <meshStandardMaterial color="#121829" roughness={0.8} />
       </mesh>
       <mesh position={[0, 4.15, 20.0]}>
         <boxGeometry args={[24.4, 0.18, 0.12]} />
@@ -166,37 +168,18 @@ function UpperWalls() {
 }
 
 function Roof() {
-  const beams = useMemo(() => [-8.4, -2.8, 2.8, 8.4, 14.6], []);
   return (
     <group>
-      <mesh position={[0, 7.15, 5.2]} receiveShadow>
+      <mesh position={[0, 7.15, 5.2]}>
         <boxGeometry args={[24.4, 0.28, 30.5]} />
-        <meshStandardMaterial color="#243044" roughness={0.7} metalness={0.15} />
+        <meshStandardMaterial color="#0b0f1a" roughness={0.9} />
       </mesh>
-      {beams.map((z) => (
-        <mesh key={`beam-${z}`} position={[0, 6.85, z]}>
-          <boxGeometry args={[24.2, 0.32, 0.28]} />
-          <meshStandardMaterial color="#6b4a32" roughness={0.65} />
+      {[-10, -2.8, 4.4, 11.6, 18].map((z) => (
+        <mesh key={`beam-${z}`} position={[0, 6.93, z]}>
+          <boxGeometry args={[24.2, 0.18, 0.22]} />
+          <meshStandardMaterial color="#1b2233" roughness={0.6} metalness={0.5} />
         </mesh>
       ))}
-      <mesh position={[0, 6.7, 5.2]}>
-        <boxGeometry args={[0.32, 0.32, 30.2]} />
-        <meshStandardMaterial color="#6b4a32" roughness={0.65} />
-      </mesh>
-      {[-6.2, 6.2].flatMap((x) =>
-        [-3.2, 5.2, 13.6].map((z) => (
-          <group key={`lamp-${x}-${z}`} position={[x, 6.55, z]}>
-            <mesh>
-              <boxGeometry args={[1.4, 0.16, 0.7]} />
-              <meshStandardMaterial color="#1c2430" roughness={0.5} />
-            </mesh>
-            <mesh position={[0, -0.1, 0]}>
-              <boxGeometry args={[1.15, 0.06, 0.48]} />
-              <meshBasicMaterial color="#ffe7b0" toneMapped={false} />
-            </mesh>
-          </group>
-        )),
-      )}
     </group>
   );
 }
@@ -235,6 +218,8 @@ function Seats({ seats }: { seats: SpectatorSpec[] }) {
 }
 
 function Crowd({ crowd, practice }: { crowd: SpectatorSpec[]; practice: PracticeState }) {
+  const geometry = useSpectatorGeometry();
+  const hair = useRef<THREE.InstancedMesh>(null);
   const torsos = useRef<THREE.InstancedMesh>(null);
   const heads = useRef<THREE.InstancedMesh>(null);
   const leftArms = useRef<THREE.InstancedMesh>(null);
@@ -252,13 +237,14 @@ function Crowd({ crowd, practice }: { crowd: SpectatorSpec[]; practice: Practice
       heads.current?.setColorAt(index, color.set(seat.skin));
       leftArms.current?.setColorAt(index, color.set(seat.shirt));
       rightArms.current?.setColorAt(index, color.set(seat.shirt));
+      hair.current?.setColorAt(index, color.set(HAIR_COLORS[(index * 7) % HAIR_COLORS.length]));
     });
-    for (const mesh of [torsos.current, heads.current, leftArms.current, rightArms.current]) {
+    for (const mesh of [torsos.current, heads.current, leftArms.current, rightArms.current, hair.current]) {
       if (mesh?.instanceColor) {
         mesh.instanceColor.needsUpdate = true;
       }
     }
-  }, [crowd]);
+  }, [crowd, geometry]);
 
   useFrame((_, delta) => {
     const celebrating = isMakeCelebration(practice);
@@ -292,6 +278,7 @@ function Crowd({ crowd, practice }: { crowd: SpectatorSpec[]; practice: Practice
       dummy.updateMatrix();
       dummy.matrix.premultiply(root.matrix);
       head.setMatrixAt(index, dummy.matrix);
+      hair.current?.setMatrixAt(index, dummy.matrix);
 
       arm.position.set(-0.16, 0.42, 0);
       arm.rotation.set(0, 0, 0.35 + raise);
@@ -313,27 +300,29 @@ function Crowd({ crowd, practice }: { crowd: SpectatorSpec[]; practice: Practice
     });
     torso.instanceMatrix.needsUpdate = true;
     head.instanceMatrix.needsUpdate = true;
+    if (hair.current) hair.current.instanceMatrix.needsUpdate = true;
     left.instanceMatrix.needsUpdate = true;
     right.instanceMatrix.needsUpdate = true;
   });
 
+  if (!geometry) return null;
+
   return (
     <group>
-      <instancedMesh ref={torsos} args={[undefined, undefined, crowd.length]} frustumCulled={false}>
-        <cylinderGeometry args={[0.13, 0.16, 0.46, 10]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.62} />
+      <instancedMesh ref={torsos} args={[geometry.torso, undefined, crowd.length]} frustumCulled={false}>
+        <meshStandardMaterial color="#ffffff" roughness={0.68} />
       </instancedMesh>
-      <instancedMesh ref={heads} args={[undefined, undefined, crowd.length]} frustumCulled={false}>
-        <sphereGeometry args={[0.13, 12, 10]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.58} />
+      <instancedMesh ref={heads} args={[geometry.head, undefined, crowd.length]} frustumCulled={false}>
+        <meshStandardMaterial color="#ffffff" roughness={0.68} />
       </instancedMesh>
-      <instancedMesh ref={leftArms} args={[undefined, undefined, crowd.length]} frustumCulled={false}>
-        <cylinderGeometry args={[0.04, 0.045, 0.32, 8]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.62} />
+      <instancedMesh ref={hair} args={[geometry.hair, undefined, crowd.length]} frustumCulled={false}>
+        <meshStandardMaterial color="#ffffff" roughness={0.68} />
       </instancedMesh>
-      <instancedMesh ref={rightArms} args={[undefined, undefined, crowd.length]} frustumCulled={false}>
-        <cylinderGeometry args={[0.04, 0.045, 0.32, 8]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.62} />
+      <instancedMesh ref={leftArms} args={[geometry.arm, undefined, crowd.length]} frustumCulled={false}>
+        <meshStandardMaterial color="#ffffff" roughness={0.68} />
+      </instancedMesh>
+      <instancedMesh ref={rightArms} args={[geometry.arm, undefined, crowd.length]} frustumCulled={false}>
+        <meshStandardMaterial color="#ffffff" roughness={0.68} />
       </instancedMesh>
     </group>
   );

@@ -16,7 +16,13 @@ export const START_HOOP_X = 0;
 export const START_HOOP_Z = 12.2;
 export const BALL_RADIUS = 0.12;
 export const RIM_RADIUS = 0.4;
-export const FLIGHT_SECONDS = 0.95;
+export const FLIGHT_SECONDS = 1.3;
+// Below this power the ball lands short of the hoop. Above STRONG_POWER it goes long into the backboard.
+export const SHORT_POWER = 0.58;
+export const STRONG_POWER = 0.86;
+// Backboard face and half width, matching the scaled backboard in the scene.
+const BOARD_FACE = 0.46;
+const BOARD_HALF_WIDTH = 1.26;
 export const FLOOR_Y = BALL_RADIUS;
 const MAKE_RADIUS = RIM_RADIUS - 0.03;
 const SHOT_ARC_LAST = 48;
@@ -24,6 +30,7 @@ const MAKE_FOLLOW_DT = 1 / 36;
 const MAKE_GRAVITY = 14;
 const MAKE_BOUNCE = 0.7;
 const MAKE_FOLLOW_LIMIT = 2.4;
+const MISS_FOLLOW_LIMIT = 1.5;
 const LANE_HOOP_X = 1.35;
 const LANE_HOOP_Z_MIN = 8.8;
 const LANE_HOOP_Z_MAX = 12.6;
@@ -50,8 +57,11 @@ export interface Vec3 {
   z: number;
 }
 
+export type ShotKind = "make" | "short" | "strong" | "rim" | "miss";
+
 export interface ShotResult {
   made: boolean;
+  kind: ShotKind;
   power: number;
   direction: number;
   accuracy: number;
@@ -152,16 +162,23 @@ export function shotTarget(reading: MeterReading, hoopX: number, hoopZ: number):
   };
 }
 
+// Extra height of the flight above the straight line from the hands to the target.
+// The top of the highest shot stays under the spotlight trusses.
+export function arcPeak(power: number): number {
+  return 1.3 + power * 1.15;
+}
+
 export function buildArc(reading: MeterReading, hoopX: number, hoopZ: number): Vec3[] {
   const start = { x: 0.28, y: 1.85, z: 0.4 };
   const end = shotTarget(reading, hoopX, hoopZ);
-  const peak = 0.45 + reading.power * 0.85;
+  const peak = arcPeak(reading.power);
   const points: Vec3[] = [];
   for (let step = 0; step <= 48; step += 1) {
     const t = step / 48;
     points.push({
       x: start.x + (end.x - start.x) * t,
-      y: start.y + (end.y - start.y) * t + Math.sin(Math.PI * t) * peak,
+      // The last point sits exactly on the target: a rounding error above the rim would turn a make into a miss.
+      y: step === 48 ? end.y : start.y + (end.y - start.y) * t + Math.sin(Math.PI * t) * peak,
       z: start.z + (end.z - start.z) * t,
     });
   }
@@ -200,21 +217,119 @@ export function releaseShot(state: PracticeState): void {
   }
   state.lockedAccuracy = readAccuracy(state.accuracyTime);
   const reading = readMeter(state);
-  const arc = buildArc(reading, state.hoopX, state.hoopZ);
-  const made = ballHitsHoop(arc, state.hoopX, state.hoopZ);
-  const flightSeconds = made
-    ? FLIGHT_SECONDS + appendMakeFollowThrough(arc, state.hoopX, state.hoopZ)
-    : FLIGHT_SECONDS;
+  const outcome = resolveShot(reading, state.hoopX, state.hoopZ);
   state.lastShot = {
-    made,
+    ...outcome,
     power: reading.power,
     direction: reading.direction,
     accuracy: reading.accuracy,
-    arc,
-    flightSeconds,
   };
   state.phase = "flying";
   state.flightTime = 0;
+}
+
+export function resolveShot(
+  reading: MeterReading,
+  hoopX: number,
+  hoopZ: number,
+): { made: boolean; kind: ShotKind; arc: Vec3[]; flightSeconds: number } {
+  const aimed = buildArc(reading, hoopX, hoopZ);
+  if (ballHitsHoop(aimed, hoopX, hoopZ)) {
+    const flightSeconds = FLIGHT_SECONDS + appendMakeFollowThrough(aimed, hoopX, hoopZ);
+    return { made: true, kind: "make", arc: aimed, flightSeconds };
+  }
+
+  const start = aimed[0];
+  const target = shotTarget(reading, hoopX, hoopZ);
+  const faceZ = hoopZ + BOARD_FACE - BALL_RADIUS;
+  // Sideways position of the aimed line when it has travelled to depth z.
+  const lineX = (z: number) => start.x + ((target.x - start.x) * (z - start.z)) / (hoopZ - start.z);
+  const finish = (kind: ShotKind, arc: Vec3[], velocity: Vec3, maxZ = Infinity) => ({
+    made: false,
+    kind,
+    arc,
+    flightSeconds: FLIGHT_SECONDS + appendBounces(arc, velocity, hoopX, maxZ),
+  });
+
+  if (reading.power < SHORT_POWER) {
+    const reach = clamp((reading.power - POWER_MIN) / (SHORT_POWER - POWER_MIN), 0, 1);
+    const z = start.z + (hoopZ - 1.4 - start.z) * (0.35 + 0.65 * reach);
+    const end = { x: lineX(z), y: FLOOR_Y, z };
+    const peak = arcPeak(reading.power);
+    const incoming = (end.y - start.y - Math.PI * peak) / FLIGHT_SECONDS;
+    const velocity = { x: 0, y: -incoming * 0.6, z: Math.min(2.2, ((end.z - start.z) / FLIGHT_SECONDS) * 0.35) };
+    return finish("short", flightLeg(start, end, peak), velocity, hoopZ - 0.8);
+  }
+
+  const onBoard = Math.abs(target.x - hoopX) <= BOARD_HALF_WIDTH + BALL_RADIUS;
+  if (reading.power > STRONG_POWER) {
+    const force = clamp((reading.power - STRONG_POWER) / (POWER_MAX - STRONG_POWER), 0, 1);
+    if (onBoard) {
+      const end = { x: target.x, y: 3.5 + force * 0.55, z: faceZ };
+      const velocity = { x: (target.x - hoopX) * 1.1, y: 1.5 + force, z: -(3.2 + force * 3) };
+      return finish("strong", flightLeg(start, end, arcPeak(reading.power)), velocity);
+    }
+    const end = { x: target.x, y: 2.6, z: hoopZ + 1.3 };
+    return finish("strong", flightLeg(start, end, arcPeak(reading.power)), { x: 0, y: -2.5, z: 4 });
+  }
+
+  const dx = target.x - hoopX;
+  const dz = target.z - hoopZ;
+  const distance = Math.hypot(dx, dz);
+  const peak = arcPeak(reading.power);
+  if (distance <= RIM_RADIUS + BALL_RADIUS + 0.05) {
+    const end = { x: target.x, y: HOOP_Y + BALL_RADIUS, z: target.z };
+    const velocity = { x: (dx / distance) * 1.8, y: 2.6, z: (dz / distance) * 1.8 };
+    return finish("rim", flightLeg(start, end, peak), velocity, faceZ);
+  }
+  if (onBoard && target.z > faceZ) {
+    const end = { x: target.x, y: HOOP_Y + 0.25, z: faceZ };
+    return finish("miss", flightLeg(start, end, peak), { x: dx * 0.6, y: 0.5, z: -1.4 });
+  }
+  const velocity = { x: dx * 0.5, y: -2.4, z: (target.z - start.z) / FLIGHT_SECONDS / 4 };
+  return finish("miss", flightLeg(start, target, peak), velocity, onBoard ? faceZ : Infinity);
+}
+
+function flightLeg(start: Vec3, end: Vec3, peak: number): Vec3[] {
+  return Array.from({ length: SHOT_ARC_LAST + 1 }, (_, step) => {
+    const t = step / SHOT_ARC_LAST;
+    return {
+      x: start.x + (end.x - start.x) * t,
+      // The last point sits exactly on the target: a rounding error above the rim would turn a make into a miss.
+      y: step === SHOT_ARC_LAST ? end.y : start.y + (end.y - start.y) * t + Math.sin(Math.PI * t) * peak,
+      z: start.z + (end.z - start.z) * t,
+    };
+  });
+}
+
+// Ballistic fall with floor bounces after the ball has hit or passed something.
+function appendBounces(arc: Vec3[], start: Vec3, hoopX: number, maxZ: number): number {
+  let { x, y, z } = arc[arc.length - 1];
+  let { x: vx, y: vy, z: vz } = start;
+  let elapsed = 0;
+  let floorHits = 0;
+
+  while (elapsed < MISS_FOLLOW_LIMIT && floorHits < 3) {
+    vy -= MAKE_GRAVITY * MAKE_FOLLOW_DT;
+    x += vx * MAKE_FOLLOW_DT;
+    y += vy * MAKE_FOLLOW_DT;
+    z += vz * MAKE_FOLLOW_DT;
+    elapsed += MAKE_FOLLOW_DT;
+    const boardAhead = Math.abs(x - hoopX) <= BOARD_HALF_WIDTH || maxZ !== Infinity;
+    if (z > maxZ && boardAhead) {
+      z = maxZ;
+      vz = -Math.abs(vz) * 0.5;
+    }
+    if (y <= FLOOR_Y && vy < 0) {
+      y = FLOOR_Y;
+      floorHits += 1;
+      vy = -vy * 0.62;
+      vx *= 0.7;
+      vz *= 0.75;
+    }
+    arc.push({ x, y, z });
+  }
+  return elapsed;
 }
 
 export function updatePractice(state: PracticeState, dt: number, input?: MeterInput): void {

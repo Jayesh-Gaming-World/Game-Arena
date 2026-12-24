@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from "react-native";
-import garlandArt from "../assets/winter/garland.png";
-import iciclesArt from "../assets/winter/icicles.png";
-import ornamentBlue from "../assets/winter/ornament-blue.png";
-import ornamentGreen from "../assets/winter/ornament-green.png";
-import ornamentRed from "../assets/winter/ornament-red.png";
+import snowBeamArt from "../assets/winter/snow-beam.png";
+import ornamentBlue from "../assets/winter/orb-blue.png";
+import ornamentGreen from "../assets/winter/orb-green.png";
+import ornamentRed from "../assets/winter/orb-red.png";
 import snowflakeA from "../assets/winter/snowflake-a.png";
 import snowflakeB from "../assets/winter/snowflake-b.png";
-import woodWall from "../assets/winter/wood-wall.png";
+import nightBackdrop from "../assets/winter/night-backdrop.jpg";
+import snowCapA from "../assets/winter/snow-cap-a.png";
+import snowCapB from "../assets/winter/snow-cap-b.png";
 
 type OrnamentTint = "red" | "blue" | "green";
 
@@ -24,9 +25,11 @@ const ORNAMENT_ART = {
   green: ornamentGreen,
 };
 
-const ICE_TIP_RATIO = 449 / 620;
-const GARLAND_BAND_END = 220 / 320;
 const COMPACT_WIDTH = 900;
+const BEAM_RATIO = 2880 / 625;
+// Share of the beam art's height that its lowest hanging decoration reaches.
+const BEAM_DROP = 0.54;
+export const TITLE_RATIO = 1600 / 257;
 
 const SNOWFLAKES = [
   { left: 2, size: 36, delay: 0, duration: 7800, art: snowflakeA },
@@ -112,56 +115,36 @@ function Snowflake({
   );
 }
 
-function ornamentSpots(width: number, garlandTop: number, compact: boolean): OrnamentSpot[] {
-  if (compact) {
-    return [
-      { left: 8, top: garlandTop + 34, size: 58, tint: "red" },
-      { left: 48, top: garlandTop + 78, size: 46, tint: "blue" },
-      { left: width - 72, top: garlandTop + 34, size: 58, tint: "green" },
-      { left: width - 108, top: garlandTop + 80, size: 46, tint: "red" },
-    ];
-  }
+function ornamentSpots(width: number, beamBottom: number, compact: boolean): OrnamentSpot[] {
+  if (compact) return [];
   return [
-    { left: 10, top: garlandTop + 46, size: 86, tint: "red" },
-    { left: 22, top: garlandTop + 128, size: 70, tint: "blue" },
-    { left: 14, top: garlandTop + 208, size: 64, tint: "green" },
-    { left: width - 100, top: garlandTop + 46, size: 86, tint: "green" },
-    { left: width - 98, top: garlandTop + 130, size: 70, tint: "red" },
-    { left: width - 86, top: garlandTop + 210, size: 64, tint: "blue" },
+    { left: 34, top: beamBottom + 6, size: 78, tint: "red" },
+    { left: 92, top: beamBottom + 96, size: 54, tint: "blue" },
+    { left: width - 112, top: beamBottom + 20, size: 78, tint: "green" },
+    { left: width - 146, top: beamBottom + 118, size: 54, tint: "red" },
   ];
 }
 
 export function winterArenaLayout(width: number, height = 800) {
   const compact = width < COMPACT_WIDTH;
-  const icicleHeight = Math.round(
-    compact
-      ? Math.min(Math.max(width * (620 / 2000) * 1.38, 172), 214)
-      : Math.min(Math.max(width * (620 / 2000) * 1.24, 262), 312),
+  const beamHeight = Math.round(
+    compact ? Math.min(Math.max(width / 3, 128), 180) : Math.min(Math.max(width / BEAM_RATIO, 230), 300),
   );
-  const garlandHeight = Math.round(
-    compact
-      ? Math.min(Math.max(width * (320 / 2000) * 1.2, 98), 124)
-      : Math.min(Math.max(width * (320 / 2000) * 1.1, 116), 154),
-  );
-  const iceTip = icicleHeight * ICE_TIP_RATIO;
-  const ornamentAnchor = Math.round(compact ? iceTip - garlandHeight * 0.28 : iceTip + 6);
-  const garlandTop = Math.round(compact ? iceTip - garlandHeight * 0.68 : iceTip - garlandHeight * 0.42);
-  const garlandBottom = Math.round(garlandTop + garlandHeight * GARLAND_BAND_END);
-  const ornaments = ornamentSpots(width, ornamentAnchor, compact);
-  const ornamentBottom = Math.max(...ornaments.map((spot) => spot.top + spot.size * 1.25));
-  const contentTop = Math.round(
-    compact ? Math.max(garlandBottom + 8, ornamentBottom + 8) : garlandBottom + 4,
-  );
-  const trimHeight = Math.round(Math.max(icicleHeight, garlandTop + garlandHeight, ornamentBottom) + 4);
-  const sidePad = compact ? 12 : Math.max(118, Math.round(width * 0.09));
-  const titleSize = compact ? 34 : 40;
+  const beamBottom = Math.round(beamHeight * BEAM_DROP);
+  const contentTop = beamBottom + (compact ? 30 : 4);
+  const ornaments = ornamentSpots(width, beamBottom, compact);
+  const trimHeight = Math.max(beamHeight, contentTop, ...ornaments.map((spot) => spot.top + spot.size * 1.25));
+  const sidePad = compact ? 12 : Math.max(150, Math.round(width * 0.125));
+  const titleSize = compact ? Math.min(52, Math.floor((width - 32) / TITLE_RATIO)) : height < 760 ? 68 : 88;
   const titleGap = compact ? 6 : 8;
   const gridGap = compact ? 8 : 12;
   const feedbackHeight = compact ? 52 : 56;
   const bottomPad = 8;
   const rows = compact ? 4 : 2;
+  // Room for the "Welcome back" line that signed in players see.
+  const welcomeLine = compact ? 0 : 34;
   const reserved =
-    contentTop + titleSize + titleGap + feedbackHeight + bottomPad + gridGap * (rows - 1) + titleGap;
+    contentTop + welcomeLine + titleSize + titleGap + feedbackHeight + bottomPad + gridGap * (rows - 1) + titleGap;
   const cardHeight = Math.max(
     compact ? 78 : 118,
     Math.floor((height - reserved) / rows),
@@ -169,9 +152,7 @@ export function winterArenaLayout(width: number, height = 800) {
 
   return {
     compact,
-    icicleHeight,
-    garlandHeight,
-    garlandTop,
+    beamHeight,
     ornaments,
     contentTop,
     trimHeight,
@@ -184,11 +165,23 @@ export function winterArenaLayout(width: number, height = 800) {
   };
 }
 
+/** Snow lying along the top edge of a game tile. */
+export function TileSnow({ index }: { index: number }) {
+  return (
+    <Image
+      source={index % 2 ? snowCapB : snowCapA}
+      resizeMode="stretch"
+      style={styles.tileSnow}
+      accessibilityIgnoresInvertColors
+    />
+  );
+}
+
 export function WinterArenaBackdrop() {
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clip]}>
-      <Image source={woodWall} resizeMode="cover" style={styles.wood} accessibilityIgnoresInvertColors />
-      <View style={styles.warmWash} />
+      <Image source={nightBackdrop} resizeMode="cover" style={styles.wood} accessibilityIgnoresInvertColors />
+      <View nativeID="arena-vignette" style={StyleSheet.absoluteFill} />
       {SNOWFLAKES.map((flake) => (
         <Snowflake key={`${flake.left}-${flake.delay}`} {...flake} />
       ))}
@@ -211,35 +204,30 @@ export function WinterArenaTrim() {
         },
       ]}
     >
-      <Image
-        source={iciclesArt}
-        resizeMode="stretch"
-        style={[styles.icicles, { height: layout.icicleHeight }]}
-        accessibilityIgnoresInvertColors
-      />
-      <Image
-        source={garlandArt}
-        resizeMode="stretch"
-        style={[styles.garland, { height: layout.garlandHeight, top: layout.garlandTop }]}
-        accessibilityIgnoresInvertColors
-      />
+      {/* Side drops come first, so their cords run up behind the snowy beam. */}
       {layout.ornaments.map((spot, index) => (
-        <Image
-          key={`${spot.tint}-${index}`}
-          source={ORNAMENT_ART[spot.tint]}
-          resizeMode="contain"
-          accessibilityIgnoresInvertColors
-          style={[
-            styles.ornament,
-            {
-              left: spot.left,
-              top: spot.top,
-              width: spot.size,
-              height: spot.size * 1.25,
-            },
-          ]}
-        />
+        <View key={`${spot.tint}-${index}`} style={StyleSheet.absoluteFill}>
+          <View style={[styles.cord, { left: spot.left + spot.size / 2 - 1, height: spot.top + spot.size * 0.1 }]} />
+          <Image
+            source={ORNAMENT_ART[spot.tint]}
+            resizeMode="contain"
+            accessibilityIgnoresInvertColors
+            style={[styles.ornament, { left: spot.left, top: spot.top, width: spot.size, height: spot.size * 1.25 }]}
+          />
+        </View>
       ))}
+      {/* Repeated at its own shape, so wide windows never stretch or cut the decorations. */}
+      <View style={[styles.beam, { height: layout.beamHeight }]}>
+        {Array.from({ length: Math.ceil(width / (layout.beamHeight * BEAM_RATIO)) | 1 }, (_, index) => (
+          <Image
+            key={index}
+            source={snowBeamArt}
+            resizeMode="stretch"
+            style={{ width: layout.beamHeight * BEAM_RATIO, height: layout.beamHeight }}
+            accessibilityIgnoresInvertColors
+          />
+        ))}
+      </View>
     </View>
   );
 }
@@ -253,32 +241,34 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
   },
-  warmWash: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    width: "30%",
-    height: "36%",
-    backgroundColor: "rgba(232, 132, 46, 0.12)",
-  },
   trim: {
     width: "100%",
     position: "relative",
     overflow: "visible",
     zIndex: 1,
   },
-  icicles: {
+  beam: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    width: "100%",
+    flexDirection: "row",
+    justifyContent: "center",
+    overflow: "hidden",
   },
-  garland: {
+  cord: {
     position: "absolute",
+    top: 0,
+    width: 2,
+    backgroundColor: "#c9a24e",
+  },
+  tileSnow: {
+    position: "absolute",
+    top: -2,
     left: 0,
-    right: 0,
     width: "100%",
+    height: 24,
+    zIndex: 2,
   },
   ornament: {
     position: "absolute",
