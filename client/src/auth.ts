@@ -1,6 +1,7 @@
 import * as AuthSession from "expo-auth-session";
 import * as WebBrowser from "expo-web-browser";
 import { apiRequest } from "./api";
+import { cookieRememberHeaders } from "./session";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -133,7 +134,7 @@ export async function signInWithProvider(
 
   return apiRequest<LoginResponse>(apiBase, "/api/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(await cookieRememberHeaders()) },
     body: JSON.stringify(body),
   });
 }

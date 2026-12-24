@@ -35,7 +35,16 @@ import {
   updatePractice,
   type MeterInput,
 } from "./src/freeThrow";
-import { clearSessionToken, COOKIE_SESSION, loadSessionToken, saveSessionToken } from "./src/session";
+import {
+  applyCookieChoice,
+  clearSessionToken,
+  COOKIE_SESSION,
+  loadCookieChoice,
+  loadSessionToken,
+  saveCookieChoice,
+  saveSessionToken,
+  type CookieChoice,
+} from "./src/session";
 import { loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
 import {
   CURRENCY_CODE,
@@ -193,6 +202,10 @@ export default function App() {
   const [accountName, setAccountName] = useState("");
   // Returning accounts see "Welcome back" on the Game Arena instead of the name screen.
   const [welcomeBackName, setWelcomeBackName] = useState("");
+  // Web only: null until the person accepts or declines cookies, and until that choice is loaded.
+  const [cookieChoice, setCookieChoice] = useState<CookieChoice>(Platform.OS === "web" ? null : "accepted");
+  const [cookieChoiceLoaded, setCookieChoiceLoaded] = useState(Platform.OS !== "web");
+  const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
   const [finalScore, setFinalScore] = useState("0 of 10 free throws");
   const [submitStatus, setSubmitStatus] = useState("");
@@ -225,7 +238,17 @@ export default function App() {
 
   const practice = practiceRef.current;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
+  const baseArenaLayout = winterArenaLayout(windowWidth, windowHeight);
+  // "Welcome back" adds a line above the title, so the game tiles get shorter and move up off the feedback bar.
+  const arenaLayout = welcomeBackName
+    ? {
+        ...baseArenaLayout,
+        cardHeight: Math.max(
+          baseArenaLayout.compact ? 70 : 96,
+          baseArenaLayout.cardHeight - Math.ceil((baseArenaLayout.compact ? 30 : 44) / (baseArenaLayout.compact ? 4 : 2)),
+        ),
+      }
+    : baseArenaLayout;
   const walletReady = Boolean(sessionToken || (guestVisit && guestId));
   const acBalance = wallet?.balance ?? 0;
 
@@ -236,6 +259,20 @@ export default function App() {
   useEffect(() => {
     guestIdRef.current = guestId;
   }, [guestId]);
+
+  useEffect(() => {
+    void loadCookieChoice().then((choice) => {
+      setCookieChoice(choice);
+      setCookieChoiceLoaded(true);
+    });
+  }, []);
+
+  async function chooseCookies(choice: "accepted" | "declined") {
+    setCookieChoice(choice);
+    setCookieSettingsOpen(false);
+    await saveCookieChoice(choice);
+    await applyCookieChoice(apiBase, choice === "accepted");
+  }
 
   useEffect(() => {
     void loadPreferences()
@@ -924,7 +961,7 @@ export default function App() {
               style={[
                 styles.arenaFeedbackBar,
                 styles.arenaFeedbackWinter,
-                { minHeight: arenaLayout.feedbackHeight },
+                { minHeight: arenaLayout.feedbackHeight, flexShrink: 0 },
               ]}
             >
               <Text style={styles.arenaFeedbackLabel}>Feedback</Text>
@@ -1106,7 +1143,48 @@ export default function App() {
       )}
 
       <Modal
-        visible={authReady && loginOpen && !feedbackOpen}
+        visible={Platform.OS === "web" && authReady && cookieChoiceLoaded && (cookieChoice === null || cookieSettingsOpen)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => undefined}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.card, styles.feedbackCard, styles.cookieCard]}>
+            <Text style={styles.cardTitle}>Cookies on Game Arena</Text>
+            <Text style={styles.copy}>
+              Accept cookies to stay signed in when you come back. If you decline, you can keep playing, but you
+              won&apos;t stay signed in after this visit.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.primaryButton}
+              onPress={() => void chooseCookies("accepted")}
+            >
+              <Text style={styles.primaryLabel}>Accept cookies</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.secondaryButton}
+              onPress={() => void chooseCookies("declined")}
+            >
+              <Text style={styles.secondaryLabel}>Decline cookies</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+      {Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen && walletReady && !loginOpen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cookie settings"
+          style={styles.cookieSettingsLink}
+          onPress={() => setCookieSettingsOpen(true)}
+        >
+          <Text style={styles.cookieSettingsText}>Cookies: {cookieChoice === "accepted" ? "accepted" : "declined"}</Text>
+        </Pressable>
+      ) : null}
+
+      <Modal
+        visible={authReady && loginOpen && !feedbackOpen && !(Platform.OS === "web" && (!cookieChoiceLoaded || cookieChoice === null))}
         transparent
         animationType="fade"
         onRequestClose={continueAsGuest}
@@ -1359,6 +1437,48 @@ const styles = StyleSheet.create({
   arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
   arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center", zIndex: 2 },
   arena: { alignItems: "center", gap: 12, width: "100%", flex: 1 },
+  cookieCard: { gap: 12 },
+  cookieBanner: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: 16,
+    zIndex: 60,
+    width: "auto",
+    maxWidth: 760,
+    alignSelf: "center",
+    backgroundColor: "#2a1b13",
+    borderColor: "#f0c36a",
+    borderWidth: 2,
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 12,
+    shadowColor: "#000",
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  cookieCopy: { flexGrow: 1, flexShrink: 1, flexBasis: 320, gap: 4 },
+  cookieTitle: { color: "#ffe2a8", fontSize: 17, fontWeight: "700" },
+  cookieText: { color: "#f6efe6", lineHeight: 20 },
+  cookieButtons: { flexDirection: "row", gap: 10, alignItems: "center" },
+  cookieButton: { paddingVertical: 10, paddingHorizontal: 16 },
+  cookieDecline: { borderColor: "#d4a24a", borderWidth: 1 },
+  cookieSettingsLink: {
+    position: "absolute",
+    left: 10,
+    bottom: 6,
+    zIndex: 30,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: "rgba(42, 27, 19, 0.75)",
+  },
+  cookieSettingsText: { color: "#ffd7a1", fontSize: 12, fontWeight: "700", textDecorationLine: "underline" },
   welcomeBack: { color: "#ffe2a8", fontSize: 22, fontWeight: "700", textAlign: "center", marginBottom: 2 },
   arenaTitleRow: {
     width: "100%",

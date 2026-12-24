@@ -211,11 +211,17 @@ def _token_from_authorization(authorization: str | None) -> str:
     return ""
 
 
-def set_session_cookie(response: Response, request: Request, token: str) -> None:
+def wants_remembered_cookie(cookie_remember: str | None) -> bool:
+    """The web app sends X-Cookie-Remember: yes only after the person accepts cookies."""
+    return (cookie_remember or "").strip().lower() == "yes"
+
+
+def set_session_cookie(response: Response, request: Request, token: str, remember: bool = True) -> None:
     response.set_cookie(
         SESSION_COOKIE,
         token,
-        max_age=SESSION_DAYS * 24 * 60 * 60,
+        # Without consent the cookie lasts only for this browser session, so the sign-in is not kept for later visits.
+        max_age=SESSION_DAYS * 24 * 60 * 60 if remember else None,
         httponly=True,
         samesite="lax",
         secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
@@ -302,7 +308,12 @@ def auth_providers() -> AuthProviders:
 
 
 @router.post("/api/auth/login", response_model=LoginResponse)
-def login(payload: LoginRequest, request: Request, response: Response) -> LoginResponse:
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    x_cookie_remember: str | None = Header(default=None),
+) -> LoginResponse:
     if payload.provider == "google":
         if not payload.id_token:
             raise HTTPException(status_code=422, detail="Google sign-in needs an ID token.")
@@ -321,7 +332,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> LoginR
     with get_connection() as connection:
         profile = _profile_for_user(connection, user_id, payload.provider)
     # The web app keeps this token only in an HttpOnly cookie, which page scripts cannot read.
-    set_session_cookie(response, request, token)
+    set_session_cookie(response, request, token, remember=wants_remembered_cookie(x_cookie_remember))
     return LoginResponse(token=token, player=profile, new_account=new_account)
 
 
@@ -365,10 +376,29 @@ def remember_session_in_cookie(
     request: Request,
     response: Response,
     authorization: str | None = Header(default=None),
+    x_cookie_remember: str | None = Header(default=None),
 ) -> dict[str, str]:
     """Move a session the web app saved earlier in browser storage into the HttpOnly cookie."""
     token = _token_from_authorization(authorization)
     if not token or user_from_authorization(f"Bearer {token}") is None:
         raise HTTPException(status_code=401, detail="That session is not valid.")
-    set_session_cookie(response, request, token)
+    set_session_cookie(response, request, token, remember=wants_remembered_cookie(x_cookie_remember))
     return {"status": "remembered"}
+
+
+class CookieChoice(BaseModel):
+    remember: bool
+
+
+@router.post("/api/auth/cookie-choice")
+def apply_cookie_choice(
+    payload: CookieChoice,
+    request: Request,
+    response: Response,
+) -> dict[str, str]:
+    """Keep the current web sign-in for 30 days if cookies were accepted, or only for this browser session if not."""
+    token = session_cookie_token.get() or ""
+    if token and user_from_authorization(None) is not None:
+        set_session_cookie(response, request, token, remember=payload.remember)
+        return {"status": "remembered" if payload.remember else "visit_only"}
+    return {"status": "no_session"}
