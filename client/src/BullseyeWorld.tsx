@@ -24,11 +24,11 @@ const RETURN_END = 1.1;
 const GRIP = 0.37;
 
 // Overhand: the hand is raised beside the head and throws forward from above.
-const ARM_READY = new THREE.Vector3(0.95, 0.55, 4.55);
-const ARM_BACK = new THREE.Vector3(1.05, 0.85, 4.95);
-const ARM_RELEASE = new THREE.Vector3(0.72, 0.62, 3.85);
-const ARM_FOLLOW = new THREE.Vector3(0.55, 0.35, 3.55);
-const ARM_HIDDEN = new THREE.Vector3(1.15, -3.4, 4.8);
+const ARM_READY = new THREE.Vector3(0.95, 0.55, 5.75);
+const ARM_BACK = new THREE.Vector3(1.05, 0.85, 6.15);
+const ARM_RELEASE = new THREE.Vector3(0.72, 0.62, 5.05);
+const ARM_FOLLOW = new THREE.Vector3(0.55, 0.35, 4.75);
+const ARM_HIDDEN = new THREE.Vector3(1.15, -3.4, 6.0);
 const ARM_ROLL = THREE.MathUtils.degToRad(-20);
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -122,7 +122,7 @@ export function BullseyeWorld({
   // First-person camera: standing at the oche, looking straight at the board.
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
-    cam.position.set(0.15, 0.25, 6.5);
+    cam.position.set(0.15, 0.25, 7.7);
     cam.lookAt(0, -0.1, 0);
     const aspect = size.width / Math.max(1, size.height);
     cam.fov = aspect < 1 ? 62 : 50;
@@ -231,7 +231,7 @@ export function BullseyeWorld({
         castShadow
         shadow-mapSize={[1024, 1024]}
       />
-      <pointLight position={[1.2, 0.4, 4.2]} intensity={6} distance={9} color="#ffe0b8" />
+      <pointLight position={[1.2, 0.4, 5.4]} intensity={6} distance={9} color="#ffe0b8" />
       <directionalLight position={[-3, 2, 5]} intensity={0.6} color="#fff1dc" />
 
       <primitive object={models.scene} />
