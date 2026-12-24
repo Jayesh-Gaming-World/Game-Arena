@@ -100,6 +100,35 @@
   aspect-ratio: 940 / 580 !important;
 }
 
+/* Cricket Smash: the match column, including the controls under the ground, fits the window. */
+#game-max-cricket > #game-body {
+  width: min(calc(100vw - 24px), 960px);
+}
+
+#game-max-cricket #cricket-ground {
+  height: clamp(110px, calc(100vh - 650px), 620px) !important;
+}
+
+/* Tighter spacing while maximized, so the scorecard and every control fit without scrolling. */
+#game-max-cricket #cricket-base {
+  gap: 6px !important;
+  padding: 6px !important;
+}
+
+#game-max-cricket #cricket-panel {
+  gap: 6px !important;
+  padding: 8px !important;
+}
+
+#game-max-cricket #cricket-over > * {
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
+}
+
+#game-max-cricket #cricket-base [role="button"] {
+  min-height: 38px !important;
+}
+
 /* The ship is the pointer while flying. */
 #galaxy-flying canvas {
   cursor: none;
@@ -108,6 +137,57 @@
 #game-max-bullseye #bullseye-stage {
   aspect-ratio: 940 / 560 !important;
   max-height: none !important;
+}
+
+/* Strike Zone: the lane takes the free height and every control stays along the bottom. */
+#game-max-bowling > #game-body {
+  width: min(calc(100vw - 24px), 720px);
+}
+
+#game-max-bowling #bowling-stage {
+  height: max(200px, calc(100vh - 500px)) !important;
+}
+
+@media (min-width: 900px) {
+  #game-max-bowling > #game-body {
+    width: min(calc(100vw - 24px), 1500px);
+  }
+
+  #game-max-bowling #bowling-stage {
+    height: max(220px, calc(100vh - 290px)) !important;
+  }
+
+  /* Two players: the score sheets sit side by side. */
+  #game-max-bowling #bowling-board {
+    flex-direction: row !important;
+  }
+
+  #game-max-bowling #bowling-board > * {
+    flex: 1;
+    min-width: 0;
+  }
+
+  #game-max-bowling #bowling-controls {
+    display: grid !important;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px !important;
+    align-items: end;
+  }
+
+  #game-max-bowling #bowling-gameover,
+  #game-max-bowling #bowling-cameras,
+  #game-max-bowling #bowling-newgame {
+    grid-column: 1 / -1;
+  }
+
+  #game-max-bowling #bowling-settings {
+    grid-column: 1;
+    grid-row: span 2;
+  }
+
+  #game-max-bowling #bowling-roll {
+    grid-column: 2 / 4;
+  }
 }
 
 /* Scrolling and stacking wrappers would otherwise trap the fixed frame inside the page. */

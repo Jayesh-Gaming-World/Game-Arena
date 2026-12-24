@@ -6,7 +6,7 @@ const MaximizeContext = createContext<{ maximized: boolean; toggle: () => void }
 
 // Wraps a game and its controls so the whole block can fill the screen. It only restyles the
 // same views (see arenaTiles.css), so the 3D scene and the game in progress are never remounted.
-export function GameFrame({ game, gap, children }: { game: "basketball" | "bullseye" | "galaxy" | "turbo"; gap: number; children: ReactNode }) {
+export function GameFrame({ game, gap, children }: { game: "basketball" | "bullseye" | "galaxy" | "turbo" | "cricket" | "bowling"; gap: number; children: ReactNode }) {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {

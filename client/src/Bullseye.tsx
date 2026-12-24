@@ -3,6 +3,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { BullseyeStage } from "./BullseyeStage";
 import { GameFrame } from "./GameFrame";
 import { BULL_THROW_MS } from "./BullseyeWorld";
+import { playDartThrow, preloadDartThrow } from "./bullseyeSound";
+import { DART_LAND_S, dartSticksInBoard, playDartHit, unlockDartHitSound } from "./bullseyeHitSound";
 
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const DARTS = 5;
@@ -45,10 +47,15 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
   const busy = useRef(false);
   const dartsRef = useRef<Dart[]>([]);
   const onDartRef = useRef(onDart);
+  const hitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   onDartRef.current = onDart;
   const done = darts.length >= DARTS && !flight;
   const total = darts.reduce((sum, dart) => sum + dart.score, 0);
   const last = darts[darts.length - 1];
+
+  useEffect(() => {
+    preloadDartThrow();
+  }, []);
 
   useEffect(() => {
     let frame = 0;
@@ -79,8 +86,14 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
     const result = scoreAt(point.x, point.y);
     const dart = { ...point, ...result };
     setFlight(dart);
+    playDartThrow();
     const started = performance.now();
     setFlightStart(started);
+    // Play the board impact at the moment the dart lands (LAND seconds into the throw).
+    unlockDartHitSound();
+    if (dartSticksInBoard(dart.x, dart.y)) {
+      hitTimer.current = setTimeout(playDartHit, DART_LAND_S * 1000);
+    }
     const animate = (now: number) => {
       // A bullseye plays the slower fin-separation and petal-fall animation.
       if (now - started < (dart.label === "Bullseye" ? BULL_THROW_MS : 2700)) {
@@ -96,6 +109,14 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
     };
     requestAnimationFrame(animate);
   }
+
+  useEffect(() => {
+    // Preload the impact sound; drop a pending one if the game closes mid-flight.
+    unlockDartHitSound();
+    return () => {
+      if (hitTimer.current) clearTimeout(hitTimer.current);
+    };
+  }, []);
 
   function reset() {
     dartsRef.current = [];

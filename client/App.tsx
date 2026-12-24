@@ -60,6 +60,8 @@ import {
   recordGalaxyProgress,
   loadTurboChallenges,
   recordTurboProgress,
+  loadBowlingChallenges,
+  recordBowlingRoll,
   walletHeaders,
   type DailyChallenge,
   type ShotEvent,
@@ -73,7 +75,18 @@ import { Bullseye } from "./src/Bullseye";
 import { GalaxyBlitz, type GalaxyReport } from "./src/GalaxyBlitz";
 import { TurboRush, type TurboReport } from "./src/TurboRush";
 import { CricketSmash } from "./src/cricket/CricketSmash";
-import { StrikeZone } from "./src/bowling/StrikeZone";
+import { StrikeZone, type BowlingReport, type BowlingResult } from "./src/bowling/StrikeZone";
+
+const BOWLING_HOW_TO = [
+  "Set your starting position, aim and hook. The dots show the ball's path, and a red dot means gutter risk.",
+  "Power changes the speed and impact.",
+  "Use the left and right arrow keys to aim and Space to roll, or tap the controls.",
+  "A strike (X) adds your next two rolls. A spare (/) adds your next roll. The 10th frame awards bonus throws.",
+  "Two players share the device and take turns after each frame.",
+  "Live camera views switch during the roll. Classic follows the ball and swings right during a replay. Follow, Rail, Above, Pins and Fixed stay on one view.",
+  "When a game ends, Player 1's score is saved to the Strike Zone leaderboard.",
+  "Open Challenges to see today's Strike Zone challenges, which earn Arena Currency (AC). Player 1's rolls count.",
+];
 
 const TURBO_HOW_TO = [
   "You race a red sports car along a coastal road at sunset. Press Start race, then wait for the countdown.",
@@ -234,7 +247,7 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [boardError, setBoardError] = useState(false);
   const [boardLoading, setBoardLoading] = useState(true);
-  const boardReturn = useRef<"game" | "name">("game");
+  const boardReturn = useRef<"game" | "name" | "bowling">("game");
   const [screen, setScreen] = useState<Screen>("arena");
   const [prefsReady, setPrefsReady] = useState(false);
   const [savedName, setSavedName] = useState("");
@@ -272,6 +285,7 @@ export default function App() {
   const [bullseyeChallenges, setBullseyeChallenges] = useState<DailyChallenge[]>([]);
   const [galaxyChallenges, setGalaxyChallenges] = useState<DailyChallenge[]>([]);
   const [turboChallenges, setTurboChallenges] = useState<DailyChallenge[]>([]);
+  const [bowlingChallenges, setBowlingChallenges] = useState<DailyChallenge[]>([]);
   const [howToOpen, setHowToOpen] = useState(false);
   const [badgeNotice, setBadgeNotice] = useState("");
   const guestIdRef = useRef("");
@@ -293,9 +307,9 @@ export default function App() {
         ),
       }
     : baseArenaLayout;
-  // Bullseye, Galaxy Blitz and Turbo Rush each keep their own daily challenges.
-  const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : null;
-  const ownName = screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
+  // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
+  const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
+  const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
   const walletReady = Boolean(sessionToken || (guestVisit && guestId));
   const acBalance = wallet?.balance ?? 0;
 
@@ -694,6 +708,63 @@ export default function App() {
       });
   }
 
+  function applyBowlingWallet(next: WalletState) {
+    setBowlingChallenges(next.challenges ?? []);
+    applySideWallet(next);
+  }
+
+  async function refreshBowlingChallenges() {
+    if (!sessionTokenRef.current && !guestIdRef.current) {
+      return;
+    }
+    try {
+      applyBowlingWallet(await loadBowlingChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+    } catch {
+      // Keep the last Strike Zone challenges if the request fails.
+    }
+  }
+
+  function reportBowlingRoll(report: BowlingReport) {
+    const token = sessionTokenRef.current;
+    const guestId = guestIdRef.current;
+    if (!token && !guestId) {
+      return;
+    }
+    void recordBowlingRoll(apiBase, token, guestId, {
+      event_id: newShotEventId(),
+      pins: report.pins,
+      strikes: report.strikes,
+      spares: report.spares,
+      game_finished: report.gameFinished,
+      game_score: report.score,
+    })
+      .then(applyBowlingWallet)
+      .catch(() => {
+        // Challenge progress is best effort; the game itself carries on.
+      });
+  }
+
+  async function submitBowlingScore(result: BowlingResult): Promise<string> {
+    try {
+      await apiRequest(apiBase, "/api/scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...currentWalletHeaders() },
+        body: JSON.stringify({
+          game: "strike_zone",
+          player_name: profile?.display_name || savedName || "Guest",
+          score: result.score,
+          platform: clientPlatform(),
+          shots_made: result.marks,
+          shots_taken: result.balls,
+          max_streak: result.maxStrikeStreak,
+        }),
+      });
+      return "Score saved.";
+    } catch {
+      return "Could not save score. You can still play again.";
+    }
+  }
+
   // Cards with a game behind them say PLAY NOW; the rest say COMING SOON.
   function openCard(title: string): (() => void) | undefined {
     if (title === "Bullseye") return () => setScreen("bullseye");
@@ -727,9 +798,10 @@ export default function App() {
 
 
   async function refreshLeaderboard() {
+    const query = boardReturn.current === "bowling" ? "?game=strike_zone" : "";
     setBoardLoading(true);
     try {
-      const entries = await apiRequest<LeaderboardEntry[]>(apiBase, "/api/leaderboard");
+      const entries = await apiRequest<LeaderboardEntry[]>(apiBase, "/api/leaderboard" + query);
       setLeaderboard(entries);
       setBoardError(false);
     } catch {
@@ -1105,14 +1177,12 @@ export default function App() {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={[styles.shell, (screen === "bowling" || screen === "cricket") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
+      <ScrollView contentContainerStyle={[styles.shell, screen === "cricket" && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
         {screen === "cricket" ? (
           <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} />
-        ) : screen === "bowling" ? (
-          <StrikeZone onExit={openArena} />
         ) : screen !== "leaderboard" ? (
           <View style={styles.topbar}>
-            <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Mini Basketball"}</Text>
+            <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : screen === "bowling" ? "Strike Zone" : "Mini Basketball"}</Text>
             <View style={styles.gameActions}>
               <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={openArena}>
                 <Text style={styles.secondaryLabel}>Game Arena</Text>
@@ -1122,7 +1192,7 @@ export default function App() {
                 accessibilityRole="button"
                 style={styles.secondaryButton}
                 onPress={() => {
-                  boardReturn.current = screen === "name" ? "name" : "game";
+                  boardReturn.current = screen === "name" ? "name" : screen === "bowling" ? "bowling" : "game";
                   setScreen("leaderboard");
                   void refreshLeaderboard();
                 }}
@@ -1147,13 +1217,16 @@ export default function App() {
                   if (screen === "turbo") {
                     void refreshTurboChallenges();
                   }
+                  if (screen === "bowling") {
+                    void refreshBowlingChallenges();
+                  }
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Challenges"
               >
                 <Text style={styles.secondaryLabel}>Challenges</Text>
               </Pressable>
-              {screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "game" ? (
+              {screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "game" || screen === "bowling" ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="How to play"
@@ -1229,6 +1302,17 @@ export default function App() {
           <TurboRush blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen} onProgress={reportTurboProgress} />
         ) : null}
 
+        {/* Stays mounted behind its leaderboard so Back returns to the game in progress. */}
+        {screen === "bowling" || (screen === "leaderboard" && boardReturn.current === "bowling") ? (
+          <View style={screen === "bowling" ? null : { display: "none" }}>
+            <StrikeZone
+              blocked={screen !== "bowling" || howToOpen || badgesOpen || feedbackOpen || loginOpen}
+              onRoll={reportBowlingRoll}
+              onGameOver={submitBowlingScore}
+            />
+          </View>
+        ) : null}
+
         {screen === "galaxy" ? (
           <GalaxyBlitz blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen} onProgress={reportGalaxyProgress} />
         ) : null}
@@ -1284,7 +1368,9 @@ export default function App() {
                 ))
               : null}
             <Text style={styles.hint}>{apiStatus}</Text>
-            <Text style={styles.hint}>Scores come from the FastAPI leaderboard. A session is 10 free throws.</Text>
+            <Text style={styles.hint}>{boardReturn.current === "bowling"
+                ? "Strike Zone scores from the FastAPI leaderboard. A game is 10 frames."
+                : "Scores come from the FastAPI leaderboard. A session is 10 free throws."}</Text>
             <Pressable style={styles.secondaryButton} onPress={() => setScreen(boardReturn.current)}>
               <Text style={styles.secondaryLabel}>Back</Text>
             </Pressable>
@@ -1372,9 +1458,9 @@ export default function App() {
           <View style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>
-                {screen === "bullseye" ? "How to play Bullseye" : screen === "galaxy" ? "How to play Galaxy Blitz" : screen === "turbo" ? "How to play Turbo Rush" : "How to play Mini Basketball"}
+                {screen === "bullseye" ? "How to play Bullseye" : screen === "galaxy" ? "How to play Galaxy Blitz" : screen === "turbo" ? "How to play Turbo Rush" : screen === "bowling" ? "How to play Strike Zone" : "How to play Mini Basketball"}
               </Text>
-              {(screen === "bullseye" ? BULLSEYE_HOW_TO : screen === "galaxy" ? GALAXY_HOW_TO : screen === "turbo" ? TURBO_HOW_TO : BASKETBALL_HOW_TO).map((line) => (
+              {(screen === "bullseye" ? BULLSEYE_HOW_TO : screen === "galaxy" ? GALAXY_HOW_TO : screen === "turbo" ? TURBO_HOW_TO : screen === "bowling" ? BOWLING_HOW_TO : BASKETBALL_HOW_TO).map((line) => (
                 <Text key={line} style={styles.copy}>
                   • {line}
                 </Text>

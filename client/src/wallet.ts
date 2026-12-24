@@ -154,3 +154,22 @@ export async function recordTurboProgress(
     body: JSON.stringify(progress),
   });
 }
+
+export async function loadBowlingChallenges(apiBase: string, token: string, guestId: string): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/bowling", {
+    headers: walletHeaders(token, guestId),
+  });
+}
+
+export async function recordBowlingRoll(
+  apiBase: string,
+  token: string,
+  guestId: string,
+  roll: { event_id: string; pins: number; strikes: number; spares: number; game_finished: boolean; game_score: number },
+): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/bowling", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...walletHeaders(token, guestId) },
+    body: JSON.stringify(roll),
+  });
+}
