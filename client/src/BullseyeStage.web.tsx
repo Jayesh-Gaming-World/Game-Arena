@@ -9,6 +9,8 @@ export function BullseyeStage(props: {
   flight: BoardDart | null;
   flightStart: number;
   done: boolean;
+  onAim: (x: number, y: number) => void;
+  onThrow: () => void;
 }) {
   return (
     <View style={styles.stage} accessibilityLabel="3D first-person dartboard">

@@ -23,12 +23,13 @@ const RETURN_END = 1.1;
 // Where the barrel sits along the dart model (tip at the origin, flights toward +Z).
 const GRIP = 0.37;
 
-const ARM_READY = new THREE.Vector3(0.7, -0.4, 4.3);
-const ARM_BACK = new THREE.Vector3(0.82, -0.6, 4.75);
-const ARM_RELEASE = new THREE.Vector3(0.5, -0.15, 3.55);
-const ARM_FOLLOW = new THREE.Vector3(0.38, -0.25, 3.35);
-const ARM_HIDDEN = new THREE.Vector3(0.9, -3.2, 4.6);
-const ARM_ROLL = THREE.MathUtils.degToRad(-120);
+// Overhand: the hand is raised beside the head and throws forward from above.
+const ARM_READY = new THREE.Vector3(0.95, 0.55, 4.55);
+const ARM_BACK = new THREE.Vector3(1.05, 0.85, 4.95);
+const ARM_RELEASE = new THREE.Vector3(0.72, 0.62, 3.85);
+const ARM_FOLLOW = new THREE.Vector3(0.55, 0.35, 3.55);
+const ARM_HIDDEN = new THREE.Vector3(1.15, -3.4, 4.8);
+const ARM_ROLL = THREE.MathUtils.degToRad(-20);
 
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -57,15 +58,54 @@ export function BullseyeWorld({
   flight,
   flightStart,
   done,
+  onAim,
+  onThrow,
 }: {
   aim: BoardDart;
   stuck: BoardDart[];
   flight: BoardDart | null;
   flightStart: number;
   done: boolean;
+  onAim: (x: number, y: number) => void;
+  onThrow: () => void;
 }) {
   const [models, setModels] = useState<Models | null>(null);
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
+  const onAimRef = useRef(onAim);
+  const onThrowRef = useRef(onThrow);
+  onAimRef.current = onAim;
+  onThrowRef.current = onThrow;
+
+  useEffect(() => {
+    const canvas = gl.domElement as HTMLCanvasElement | undefined;
+    if (!canvas || typeof canvas.addEventListener !== "function") return;
+    const raycaster = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    const hit = new THREE.Vector3();
+    const ndc = new THREE.Vector2();
+    const aimFrom = (event: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      ndc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(ndc, camera);
+      if (!raycaster.ray.intersectPlane(plane, hit)) return;
+      onAimRef.current(CX + hit.x * R, CY - hit.y * R);
+    };
+    const onMove = (event: PointerEvent) => aimFrom(event);
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      aimFrom(event);
+      onThrowRef.current();
+    };
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerdown", onDown);
+    return () => {
+      canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointerdown", onDown);
+    };
+  }, [camera, gl]);
 
   useEffect(() => {
     let alive = true;

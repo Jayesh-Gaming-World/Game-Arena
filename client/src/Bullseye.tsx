@@ -25,19 +25,21 @@ function scoreAt(x: number, y: number): { score: number; label: string } {
   return { score: value, label: `${value}` };
 }
 
-function aimAt(t: number) {
+// A small hand sway around the point the player is aiming at.
+function swayAt(t: number, base: { x: number; y: number }) {
   return {
-    x: CX + Math.sin(t * 1.7) * 150 + Math.sin(t * 0.63) * 40,
-    y: CY + Math.sin(t * 1.15 + 0.8) * 130 + Math.cos(t * 0.41) * 30,
+    x: base.x + Math.sin(t * 1.6) * 9 + Math.sin(t * 2.7 + 1.1) * 4,
+    y: base.y + Math.sin(t * 1.25 + 0.6) * 8 + Math.cos(t * 2.1) * 3,
   };
 }
 
 export function Bullseye() {
   const [darts, setDarts] = useState<Dart[]>([]);
-  const [aim, setAim] = useState(aimAt(0));
+  const [aim, setAim] = useState({ x: CX, y: CY });
   const [flight, setFlight] = useState<Dart | null>(null);
   const [flightStart, setFlightStart] = useState(0);
   const aimRef = useRef(aim);
+  const pointerRef = useRef({ x: CX, y: CY });
   const timeRef = useRef(0);
   const busy = useRef(false);
   const dartsRef = useRef<Dart[]>([]);
@@ -53,7 +55,7 @@ export function Bullseye() {
       lastNow = now;
       if (!busy.current && dartsRef.current.length < DARTS) {
         timeRef.current += dt;
-        const next = aimAt(timeRef.current);
+        const next = swayAt(timeRef.current, pointerRef.current);
         aimRef.current = next;
         setAim(next);
       }
@@ -62,6 +64,10 @@ export function Bullseye() {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, []);
+
+  function pointAt(x: number, y: number) {
+    pointerRef.current = { x, y };
+  }
 
   function throwDart() {
     if (busy.current || dartsRef.current.length >= DARTS) return;
@@ -110,7 +116,7 @@ export function Bullseye() {
 
   return (
     <View style={styles.wrap}>
-      <BullseyeStage aim={aim} stuck={shown} flight={flight} flightStart={flightStart} done={done} />
+      <BullseyeStage aim={aim} stuck={shown} flight={flight} flightStart={flightStart} done={done} onAim={pointAt} onThrow={throwDart} />
       <View style={styles.hud}>
         <Text style={styles.score}>Score {total}</Text>
         <Text style={styles.status}>
@@ -127,7 +133,7 @@ export function Bullseye() {
           <Text style={styles.buttonLabel}>Throw dart</Text>
         </Pressable>
       )}
-      <Text style={styles.hint}>Throw when the yellow aim is on the bullseye. Bullseye is 50.</Text>
+      <Text style={styles.hint}>Move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Bullseye is 50.</Text>
     </View>
   );
 }
