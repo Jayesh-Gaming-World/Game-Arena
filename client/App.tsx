@@ -63,6 +63,7 @@ import {
 import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
+import { StrikeZone } from "./src/bowling/StrikeZone";
 import { Bullseye } from "./src/Bullseye";
 
 const BULLSEYE_HOW_TO = [
@@ -98,7 +99,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "bullseye" | "bowling" | "leaderboard";
 type FeedbackSource = "arena" | "game";
 
 type FeedbackItem = {
@@ -112,7 +113,7 @@ type FeedbackItem = {
   implementation: string | null;
 };
 
-const COMING_SOON_CARDS = [
+const ARENA_CARDS = [
   { title: "Bullseye", image: require("./assets/arena/bullseye.jpg") },
   { title: "Penalty Kings", image: require("./assets/arena/penalty-kings.jpg") },
   { title: "Turbo Rush", image: require("./assets/arena/turbo-rush.jpg") },
@@ -122,8 +123,8 @@ const COMING_SOON_CARDS = [
   { title: "Galaxy Blitz", image: require("./assets/arena/galaxy-blitz.jpg") },
 ];
 
-function renderUpcomingGame(
-  { title, image }: (typeof COMING_SOON_CARDS)[number],
+function renderArenaGame(
+  { title, image }: (typeof ARENA_CARDS)[number],
   layout: { compact: boolean; cardHeight: number },
   onPress?: () => void,
 ) {
@@ -712,6 +713,12 @@ export default function App() {
     setScreen("arena");
   }
 
+  function openGame(title: string) {
+    if (title === "Bullseye") return () => setScreen("bullseye");
+    if (title === "Strike Zone") return () => setScreen("bowling");
+    return undefined;
+  }
+
   function openArena() {
     setChangingName(false);
     setNameError("");
@@ -834,7 +841,7 @@ export default function App() {
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
-      {screen === "game" || screen === "bullseye" ? <LobbyMusic volume={0.16} /> : null}
+      {screen === "game" || screen === "bullseye" || screen === "bowling" ? <LobbyMusic volume={0.16} /> : null}
       {walletReady && !loginOpen ? (
         <View
           style={[
@@ -951,10 +958,10 @@ export default function App() {
                     </Text>
                   </View>
                 </Pressable>
-                {COMING_SOON_CARDS.slice(0, 3).map((game) => renderUpcomingGame(game, arenaLayout, game.title === "Bullseye" ? () => setScreen("bullseye") : undefined))}
+                {ARENA_CARDS.slice(0, 3).map((game) => renderArenaGame(game, arenaLayout, openGame(game.title)))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
-                {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout, game.title === "Bullseye" ? () => setScreen("bullseye") : undefined))}
+                {ARENA_CARDS.slice(3).map((game) => renderArenaGame(game, arenaLayout, openGame(game.title)))}
               </View>
             </View>
             <View
@@ -972,8 +979,8 @@ export default function App() {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled">
-        {screen !== "leaderboard" ? (
+      <ScrollView contentContainerStyle={[styles.shell, (screen === "game" || screen === "bullseye" || screen === "bowling") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled">
+        {screen === "bowling" ? <StrikeZone onExit={openArena} /> : screen !== "leaderboard" ? (
           <View style={styles.topbar}>
             <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : "Mini Basketball"}</Text>
             <View style={styles.gameActions}>
