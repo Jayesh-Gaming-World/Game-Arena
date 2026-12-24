@@ -232,9 +232,59 @@ function MovingHoop({
   const net = useMemo(() => hoop.getObjectByName("Net") as THREE.Mesh | undefined, [hoop]);
   useMemo(() => {
     const rim = hoop.getObjectByName("Rim");
-    rim?.scale.set(1.7, 1.35, 1.7);
-    net?.scale.set(1.7, 1.15, 1.7);
-    backboard.scale.set(1.45, 1.45, 1.2);
+    const bracket = hoop.getObjectByName("Bracket");
+    const rimScale = 1.7;
+    const boardScale = 1.4;
+    // The enlarged rim reaches farther back, so the backboard sits just behind it.
+    const rimRear = 0.248 * rimScale;
+    const boardShiftZ = rimRear + 0.04 - 0.4;
+
+    rim?.scale.set(rimScale, 1.35, rimScale);
+    if (net) {
+      const netScaleY = 1.12;
+      net.scale.set(rimScale, netScaleY, rimScale);
+      // Net vertices are stored in world space, so keep the top of the net on the rim.
+      net.position.y = HOOP_Y * (1 - netScaleY);
+    }
+
+    backboard.scale.set(1, 1, 1);
+    backboard.position.set(0, 0, 0);
+    const boardParts = ["Board", "FrameBottom", "FrameLeft", "FrameRight", "FrameTop", "Pad", "Target"];
+    for (const part of backboard.children) {
+      const original = (part.userData.original ??= {
+        position: part.position.clone(),
+        scale: part.scale.clone(),
+      }) as { position: THREE.Vector3; scale: THREE.Vector3 };
+      part.position.copy(original.position);
+      part.scale.copy(original.scale);
+      if (boardParts.includes(part.name)) {
+        part.position.x = original.position.x * boardScale;
+        part.position.y = HOOP_Y + (original.position.y - HOOP_Y) * boardScale;
+        part.position.z = original.position.z + boardShiftZ;
+        part.scale.x = original.scale.x * boardScale;
+        part.scale.y = original.scale.y * boardScale;
+      } else if (part.name === "Arm") {
+        part.position.y = HOOP_Y + (original.position.y - HOOP_Y) * boardScale;
+        part.position.z = original.position.z + boardShiftZ;
+      } else if (part.name === "Pole") {
+        const armLift = (3.18 - HOOP_Y) * (boardScale - 1);
+        const poleTop = 3.1 + armLift;
+        part.position.z = original.position.z + boardShiftZ;
+        part.scale.y = original.scale.y * (poleTop / 3.1);
+        part.position.y = poleTop / 2;
+      }
+    }
+
+    if (bracket) {
+      const original = (bracket.userData.original ??= {
+        position: bracket.position.clone(),
+        scale: bracket.scale.clone(),
+      }) as { position: THREE.Vector3; scale: THREE.Vector3 };
+      const front = rimRear - 0.06;
+      const back = 0.4 + boardShiftZ + 0.02;
+      bracket.position.set(original.position.x, original.position.y, (front + back) / 2);
+      bracket.scale.set(original.scale.x * 1.25, original.scale.y * 1.2, (back - front) / 0.18);
+    }
     rim?.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
