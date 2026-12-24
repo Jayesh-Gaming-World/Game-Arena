@@ -28,7 +28,6 @@ import {
 import { Court } from "./src/Court";
 import {
   createPractice,
-  isMakeCelebration,
   nudgeMeter,
   releaseShot,
   SHOTS_PER_SESSION,
@@ -53,7 +52,6 @@ import {
 import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
-import { playCrowdCheer, prepareCrowdCheer } from "./src/crowdCheer";
 
 type LeaderboardEntry = {
   rank: number;
@@ -184,7 +182,6 @@ export default function App() {
   const shotQueueRef = useRef<ShotEvent[]>([]);
   const flushingShotsRef = useRef(false);
   const handledShotRef = useRef(-1);
-  const cheeredShotRef = useRef(-1);
 
   const practice = practiceRef.current;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -245,10 +242,6 @@ export default function App() {
       last = now;
       updatePractice(practiceRef.current, dt, meterInputRef.current);
       const current = practiceRef.current;
-      if (isMakeCelebration(current) && cheeredShotRef.current !== current.shotIndex) {
-        cheeredShotRef.current = current.shotIndex;
-        playCrowdCheer();
-      }
       if (current.phase === "result" && current.lastShot && handledShotRef.current !== current.shotIndex) {
         handledShotRef.current = current.shotIndex;
         queueShot(Boolean(current.lastShot.made), current.shotIndex >= SHOTS_PER_SESSION - 1);
@@ -587,8 +580,6 @@ export default function App() {
     }
     submittedRef.current = false;
     handledShotRef.current = -1;
-    cheeredShotRef.current = -1;
-    prepareCrowdCheer();
     startPractice(practiceRef.current);
     void recordPlay(apiBase, sessionTokenRef.current, guestIdRef.current)
       .then(applyWallet)
