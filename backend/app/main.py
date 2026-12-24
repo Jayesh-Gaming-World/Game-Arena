@@ -75,6 +75,32 @@ app.include_router(auth_router)
 app.include_router(wallet_router)
 
 
+HTML_NO_STORE = "no-store, no-cache, must-revalidate"
+
+
+def _is_html_entry(request: Request, response) -> bool:
+    """True for the web app's HTML entry (/, /index.html, or any served .html page)."""
+    path = request.url.path
+    if path.startswith("/_expo/static/"):
+        return False
+    content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type in ("text/html", "application/xhtml+xml"):
+        return True
+    # 304 Not Modified responses carry no content type; judge them by path.
+    return path == "/" or path.endswith("/") or path.endswith(".html")
+
+
+@app.middleware("http")
+async def no_store_html_entry(request: Request, call_next):
+    """Never let browsers reuse a cached index.html that points at an old hashed bundle."""
+    response = await call_next(request)
+    if _is_html_entry(request, response):
+        response.headers["Cache-Control"] = HTML_NO_STORE
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
+
 def _client_key(request: Request) -> str:
     if request.client and request.client.host:
         return request.client.host
