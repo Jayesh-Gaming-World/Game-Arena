@@ -10,7 +10,7 @@ export function prepareCrowdCheer() {
   }
   cheer = new Audio(Asset.fromModule(crowdCheer).uri);
   cheer.preload = "auto";
-  cheer.volume = 0.28;
+  cheer.volume = 0.42;
   cheer.load();
 }
 

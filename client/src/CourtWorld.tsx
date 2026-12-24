@@ -70,6 +70,7 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       {models ? (
         <>
           <primitive object={models.court} />
+          <ThreePointLine />
           <MovingHoop practice={practice} hoop={models.hoop} backboard={models.backboard} />
           <Ball practice={practice} model={models.ball} />
         </>
@@ -79,6 +80,70 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       <AimArrow practice={practice} />
       <ShotArc practice={practice} />
     </>
+  );
+}
+
+
+function ThreePointLine() {
+  const geometry = useMemo(() => {
+    const centerZ = 12.2;
+    const radius = 6.35;
+    const cornerX = 6.15;
+    const baselineZ = 13.35;
+    const width = 0.12;
+    const y = 0.055;
+    const positions: number[] = [];
+    const indices: number[] = [];
+
+    const addStrip = (points: Array<[number, number]>) => {
+      const base = positions.length / 3;
+      for (let i = 0; i < points.length; i += 1) {
+        const [x, z] = points[i];
+        const prev = points[Math.max(0, i - 1)];
+        const next = points[Math.min(points.length - 1, i + 1)];
+        let dx = next[0] - prev[0];
+        let dz = next[1] - prev[1];
+        const len = Math.hypot(dx, dz) || 1;
+        dx /= len;
+        dz /= len;
+        const nx = -dz * width * 0.5;
+        const nz = dx * width * 0.5;
+        positions.push(x + nx, y, z + nz, x - nx, y, z - nz);
+      }
+      for (let i = 0; i < points.length - 1; i += 1) {
+        const a = base + i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    };
+
+    const joinZ = centerZ - Math.sqrt(radius * radius - cornerX * cornerX);
+    const leftCorner: Array<[number, number]> = [[-cornerX, baselineZ], [-cornerX, joinZ]];
+    const rightCorner: Array<[number, number]> = [[cornerX, baselineZ], [cornerX, joinZ]];
+    const arc: Array<[number, number]> = [];
+    // Sweep the front of the arc, toward the free-throw line.
+    const steps = 64;
+    for (let i = 0; i <= steps; i += 1) {
+      const angle = -Math.PI + (Math.PI * i) / steps;
+      const x = Math.cos(angle) * radius;
+      const z = centerZ + Math.sin(angle) * radius;
+      if (Math.abs(x) <= cornerX + 0.001) {
+        arc.push([x, z]);
+      }
+    }
+    addStrip(leftCorner);
+    addStrip(arc);
+    addStrip(rightCorner);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }, []);
+
+  return (
+    <mesh geometry={geometry} receiveShadow>
+      <meshStandardMaterial color="#fff8ee" emissive="#fff8ee" emissiveIntensity={0.25} roughness={0.45} side={THREE.DoubleSide} />
+    </mesh>
   );
 }
 
