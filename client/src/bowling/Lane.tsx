@@ -1,6 +1,8 @@
 import { blend, viewFor, type Angle, type View } from "./camera";
 import { Marquee } from "./Marquee";
-import { memo, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
+import { useThree } from "@react-three/fiber";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import { deck, distance, hz, path, type Roll, type Shot } from "./game";
@@ -12,8 +14,8 @@ const pinShape = [[0,0],[.145,0],[.165,.025],[.19,.13],[.24,.34],[.24,.46],[.206
   [.136,.78],[.096,.92],[.095,1.05],[.115,1.16],[.164,1.27],[.168,1.36],[.14,1.44],[.09,1.495],[0,1.52]];
 const profile = new T.SplineCurve(pinShape.map(([x,y])=>new T.Vector2(x,y))).getPoints(42);
 const pinGeo = new T.LatheGeometry(profile,32);
-const white = new T.MeshStandardMaterial({color:0xfffaf0,roughness:.23});
-const red = new T.MeshStandardMaterial({color:0xd31827,roughness:.27});
+const white = new T.MeshPhysicalMaterial({color:0xfffaf0,roughness:.2,clearcoat:1,clearcoatRoughness:.08});
+const red = new T.MeshPhysicalMaterial({color:0xd31827,roughness:.24,clearcoat:.8,clearcoatRoughness:.1});
 const dark = "#15162b";
 const gold = "#ffbc60";
 const cyan = "#58edff";
@@ -48,6 +50,67 @@ function maple() {
   return tex;
 }
 
+// Soft radial glow sprite used for pin-deck pools, lamp halos and neon bloom.
+function glowTexture(inner:string, outer:string) {
+  const size=128, pixels=new Uint8Array(size*size*4);
+  const a=new T.Color(inner), b=new T.Color(outer);
+  for(let y=0;y<size;y++) for(let x=0;x<size;x++){
+    const d=Math.min(1,Math.hypot(x-size/2+.5,y-size/2+.5)/(size/2));
+    const f=(1-d)**2;
+    const c=a.clone().lerp(b,d);
+    pixels.set([c.r*255,c.g*255,c.b*255,f*255],(y*size+x)*4);
+  }
+  const tex=new T.DataTexture(pixels,size,size);
+  tex.needsUpdate=true;
+  return tex;
+}
+
+// Polished-lane reflection: a faint mirror of the overhead strip lights stretching down the lane.
+function reflectionTexture() {
+  const w=64,h=512,pixels=new Uint8Array(w*h*4);
+  for(let y=0;y<h;y++){
+    const v=y/h;
+    for(let x=0;x<w;x++){
+      const u=Math.abs(x/w-.5)*2;
+      const core=Math.exp(-u*u*5.5);
+      const fade=Math.sin(Math.PI*v)**.6;
+      const shimmer=.82+.18*Math.sin(v*90+u*4);
+      const a=core*fade*shimmer;
+      pixels.set([255,244,222,a*255],(y*w+x)*4);
+    }
+  }
+  const tex=new T.DataTexture(pixels,w,h);
+  tex.needsUpdate=true;
+  return tex;
+}
+
+function LaneEnvironment(){
+  const gl=useThree(state=>state.gl);
+  const scene=useThree(state=>state.scene);
+  useEffect(()=>{
+    let target:T.WebGLRenderTarget|null=null;
+    const prevTone=gl.toneMapping, prevExposure=gl.toneMappingExposure;
+    gl.toneMapping=T.ACESFilmicToneMapping;
+    gl.toneMappingExposure=1.0;
+    try{
+      const generator=new T.PMREMGenerator(gl);
+      target=generator.fromScene(new RoomEnvironment(),.04);
+      scene.environment=target.texture;
+      scene.environmentIntensity=.18;
+      generator.dispose();
+    }catch{
+      // Reflections are optional on devices without float render targets.
+    }
+    return ()=>{
+      scene.environment=null;
+      target?.dispose();
+      gl.toneMapping=prevTone;
+      gl.toneMappingExposure=prevExposure;
+    };
+  },[gl,scene]);
+  return null;
+}
+
 function Box({at,size,color,lit=false}:{at:[number,number,number];size:[number,number,number];color:string;lit?:boolean}) {
   return <mesh position={at}><boxGeometry args={size}/>{lit?<meshBasicMaterial color={color}/>:<meshStandardMaterial color={color}/>}</mesh>;
 }
@@ -69,37 +132,107 @@ function Shadow({radius}:{radius:number}) {
 
 const Room = memo(function Room(){
   const wood=useMemo(maple,[]);
+  const glow=useMemo(()=>glowTexture("#fff1d2","#ff9a4a"),[]);
+  const neon=useMemo(()=>glowTexture("#bff8ff","#3a6bff"),[]);
+  const violetGlow=useMemo(()=>glowTexture("#e6d4ff","#7a3cff"),[]);
+  const mirror=useMemo(reflectionTexture,[]);
+  const lanes=[-2,-1,0,1,2];
   return <>
-    <color attach="background" args={["#100f23"]}/>
-    <hemisphereLight intensity={1.55} groundColor="#dfad89" color="#fff7ee"/>
-    <directionalLight position={[-4,9,5]} intensity={2.05}/>
-    <pointLight position={[0,5,1]} color="#fff3de" intensity={32}/>
-    <Box at={[0,-.8,36]} size={[36,.4,90]} color={dark}/>
-    <Box at={[0,5,-8]} size={[36,14,1]} color={dark}/>
-    <Box at={[0,9,36]} size={[36,.2,90]} color="#1d1d35"/>
-    {[-2,-1,0,1,2].map(n=><group key={n} position-x={n*6.25}>
+    <LaneEnvironment/>
+    <color attach="background" args={["#0b0a1c"]}/>
+    <fog attach="fog" args={["#0d0b20",46,120]}/>
+    <hemisphereLight intensity={1.05} groundColor="#c99a78" color="#fff4ea"/>
+    <directionalLight position={[-4,9,5]} intensity={1.35} color="#fff1e0"/>
+    <pointLight position={[0,5,1]} color="#fff3de" intensity={22}/>
+    {/* Warm key light over the pin deck so the pins read bright against the dark pit. */}
+    <spotLight position={[0,7.6,7]} angle={.62} penumbra={.7} intensity={260} distance={26} color="#fff0d6"
+      target-position={[0,0,-1]}/>
+    <pointLight position={[0,3.2,-3.2]} color="#ffd9a8" intensity={18} distance={14}/>
+    {/* Cool neon wash from the side walls. */}
+    <pointLight position={[-13,2.4,30]} color="#5a7dff" intensity={40} distance={30}/>
+    <pointLight position={[13,2.4,30]} color="#b35cff" intensity={40} distance={30}/>
+
+    <Box at={[0,-.8,36]} size={[36,.4,90]} color="#0e0d1d"/>
+    {/* Back wall with layered panels and a neon cove. */}
+    <Box at={[0,5,-8]} size={[36,14,1]} color="#12102a"/>
+    <Box at={[0,6.9,-7.45]} size={[36,.06,.04]} color="#7d5cff" lit/>
+    <Box at={[0,.9,-7.45]} size={[36,.05,.04]} color="#3fd8ff" lit/>
+    {/* Ceiling: deep coffered panels with warm downlight strips. */}
+    <Box at={[0,9,36]} size={[36,.2,90]} color="#14132a"/>
+    {Array.from({length:9},(_,i)=><Box key={i} at={[0,8.86,-4+i*9.5]} size={[36,.12,.5]} color="#1d1b38"/>)}
+    {[-15,-9,9,15].map(x=><Box key={x} at={[x,8.86,36]} size={[.4,.1,90]} color="#1d1b38"/>)}
+    {/* Mood cove lighting: warm centre spine with cool neon edges running the length of the hall. */}
+    <Box at={[0,8.84,36]} size={[.22,.05,90]} color="#ffd7a0" lit/>
+    {[-1,1].map(side=><group key={side}>
+      <Box at={[side*5.2,8.84,36]} size={[.09,.05,90]} color={side<0?"#58edff":"#c08bff"} lit/>
+      <mesh rotation-x={Math.PI/2} position={[side*5.2,8.78,30]}>
+        <planeGeometry args={[3.2,90]}/>
+        <meshBasicMaterial map={side<0?neon:violetGlow} transparent opacity={.2} depthWrite={false} blending={T.AdditiveBlending}/>
+      </mesh>
+    </group>)}
+    {/* Soft haze of coloured light hanging over the far end of the lanes. */}
+    <mesh position={[0,6.2,-4.6]}>
+      <planeGeometry args={[34,6]}/>
+      <meshBasicMaterial map={violetGlow} transparent opacity={.22} depthWrite={false} blending={T.AdditiveBlending}/>
+    </mesh>
+    {/* Side walls: dark acoustic panels framed by neon lines. */}
+    {[-1,1].map(side=><group key={side}>
+      <Box at={[side*16.4,4,36]} size={[.4,10,90]} color="#15132c"/>
+      {Array.from({length:12},(_,i)=><Box key={i} at={[side*16.15,4,-2+i*7]} size={[.08,9,.12]} color="#221d42"/>)}
+      <Box at={[side*16.1,6.6,36]} size={[.05,.07,90]} color={side<0?"#58edff":"#c08bff"} lit/>
+      <Box at={[side*16.1,1.4,36]} size={[.05,.05,90]} color="#ffb45c" lit/>
+      <mesh position={[side*15.9,4.2,24]} rotation-y={side<0?Math.PI/2:-Math.PI/2}>
+        <planeGeometry args={[60,7]}/>
+        <meshBasicMaterial map={side<0?neon:violetGlow} transparent opacity={.16} depthWrite={false} blending={T.AdditiveBlending}/>
+      </mesh>
+    </group>)}
+
+    {lanes.map(n=><group key={n} position-x={n*6.25}>
       <mesh rotation-x={-Math.PI/2} position-z={36}>
         <planeGeometry args={[4.28,82]}/>
-        <meshStandardMaterial map={wood} roughness={.29} color={n?"#aa91ad":"#fff4e5"}/>
+        <meshPhysicalMaterial map={wood} roughness={n?.34:.27} clearcoat={1} clearcoatRoughness={n?.16:.09}
+          envMapIntensity={n?.7:1} color={n?"#ad95b0":"#fff1dc"}/>
       </mesh>
+      {/* Mirror streaks of the ceiling lights on the polished boards. */}
+      {[0,1,2,3,4,5].map(i=><mesh key={i} rotation-x={-Math.PI/2} position={[0,.006,i*14+7]}>
+        <planeGeometry args={[1.5,12]}/>
+        <meshBasicMaterial map={mirror} transparent opacity={n?.07:.13} depthWrite={false} blending={T.AdditiveBlending}/>
+      </mesh>)}
       <Box at={[0,0,72.6]} size={[4.28,.012,.09]} color={dark}/>
-      <Box at={[0,3.73,-5.9]} size={[6.2,3,.4]} color="#30244d"/>
+      {/* Masking unit above the pins with a gold frame. */}
+      <Box at={[0,3.73,-5.9]} size={[6.2,3,.4]} color="#2a1f45"/>
+      <Box at={[0,2.2,-5.66]} size={[6.23,.1,.1]} color={gold} lit/>
+      <Box at={[0,5.24,-5.66]} size={[6.23,.06,.08]} color={n?"#8f6bff":"#58edff"} lit/>
       {[-1,1].map(side=><group key={side}>
-        <Box at={[side*2.58,-.31,36]} size={[.89,.08,82]} color="#34364a"/>
-        <Box at={[side*3.03,.13,36]} size={[.17,.75,82]} color={dark}/>
+        {/* Gutters: recessed channel with a dark base and a lit outer lip. */}
+        <Box at={[side*2.58,-.31,36]} size={[.89,.08,82]} color="#1b1c2c"/>
+        <Box at={[side*2.2,-.14,36]} size={[.05,.3,82]} color="#26273a"/>
+        <Box at={[side*3.03,.13,36]} size={[.17,.75,82]} color="#121124"/>
         <Box at={[side*3.03,.52,36]} size={[.065,.035,82]} color={n?purple:cyan} lit/>
       </group>)}
-      <Box at={[0,2.23,-5.62]} size={[6.23,.08,.09]} color={gold} lit/>
+      {/* Overhead fixtures: housing, glowing tube and halo. */}
       {[0,1,2,3,4,5].map(i=><group key={i}>
+        <Box at={[0,8.98,i*14]} size={[4.3,.12,.7]} color="#23213d"/>
         <Box at={[0,8.8,i*14]} size={[4,.08,.42]} color="#fff4df" lit/>
+        <mesh rotation-x={Math.PI/2} position={[0,8.74,i*14]}>
+          <planeGeometry args={[6,2.2]}/>
+          <meshBasicMaterial map={glow} transparent opacity={.32} depthWrite={false} blending={T.AdditiveBlending}/>
+        </mesh>
         <mesh rotation-x={-Math.PI/2} position={[0,.004,i*14+2]}>
-          <planeGeometry args={[3.9,.58]}/><meshBasicMaterial transparent opacity={.105} color="#fff7dd" depthWrite={false}/>
+          <planeGeometry args={[3.9,.58]}/><meshBasicMaterial transparent opacity={.07} color="#fff7dd" depthWrite={false}/>
         </mesh>
       </group>)}
+      {/* Pin deck: warm pool of light and a soft glow behind the rack. */}
+      <mesh rotation-x={-Math.PI/2} position={[0,.005,-1.4]}>
+        <planeGeometry args={[5.2,6.4]}/>
+        <meshBasicMaterial map={glow} transparent opacity={n?.26:.46} depthWrite={false} blending={T.AdditiveBlending}/>
+      </mesh>
+      <Box at={[0,.012,-4.55]} size={[4.28,.01,.05]} color="#ffe2ad" lit/>
       {n!==0 && deck.map((p,i)=><group key={i} position={[p.x,0,p.z]}><Pin/></group>)}
     </group>)}
+    {/* Approach dots and arrows */}
     {[-3,-2,-1,0,1,2,3].map(i=><mesh key={i} position={[i*.52,.008,52+Math.abs(i)*1.2]} rotation-x={-Math.PI/2}>
-      <circleGeometry args={[.15,3,Math.PI/2]}/><meshBasicMaterial color="#502d23"/>
+      <circleGeometry args={[.15,3,Math.PI/2]}/><meshBasicMaterial color="#5a3326"/>
     </mesh>)}
   </>;
 });

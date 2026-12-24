@@ -1,4 +1,5 @@
 import * as AuthSession from "expo-auth-session";
+import { Platform } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { apiRequest } from "./api";
 import { cookieRememberHeaders } from "./session";
@@ -102,13 +103,21 @@ export async function signInWithProvider(
     throw new Error(`${providerLabel(provider)} sign-in is not set up yet.`);
   }
 
-  const redirectUri = AuthSession.makeRedirectUri({ scheme: "minibasketball" });
+  // On web the popup returns to this same page (origin + path, no trailing slash), which is the
+  // redirect URI to register with each provider. Native builds keep the minibasketball:// scheme.
+  const redirectUri =
+    Platform.OS === "web" && typeof window !== "undefined"
+      ? `${window.location.origin}${window.location.pathname}`.replace(/\/+$/, "")
+      : AuthSession.makeRedirectUri({ scheme: "minibasketball" });
   const request = new AuthSession.AuthRequest({
     clientId: config.client_id,
     redirectUri,
     responseType:
       provider === "facebook" ? AuthSession.ResponseType.Token : AuthSession.ResponseType.IdToken,
-    scopes: provider === "facebook" ? ["public_profile"] : ["openid", "profile", "email"],
+    // Apple rejects response_mode=fragment when name or email is requested (it requires form_post,
+    // which a static page cannot read). The Apple ID token already carries the email when shared.
+    scopes:
+      provider === "facebook" ? ["public_profile"] : provider === "apple" ? [] : ["openid", "profile", "email"],
     usePKCE: false,
     extraParams:
       provider === "apple"
@@ -117,6 +126,13 @@ export async function signInWithProvider(
           ? { nonce: Math.random().toString(36).slice(2) }
           : undefined,
   });
+
+  // Web: a popup opened after an await loses the click's user activation, so browsers block it
+  // ("Popup window was blocked..."). Send this tab to the provider instead and finish sign-in
+  // with completeWebRedirectSignIn() when the provider redirects back.
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    return startWebRedirectSignIn(provider, config.client_id, redirectUri);
+  }
 
   const result = await request.promptAsync(discoveries[provider]);
   if (result.type !== "success") {
@@ -136,5 +152,182 @@ export async function signInWithProvider(
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await cookieRememberHeaders()) },
     body: JSON.stringify(body),
+  });
+}
+
+// ---------- Web: same-tab redirect sign-in ----------
+
+const PENDING_OAUTH_KEY = "game_arena_pending_oauth";
+// A pending redirect older than this is stale (for example the player closed the provider page).
+const PENDING_OAUTH_MAX_AGE_MS = 15 * 60 * 1000;
+
+type PendingOAuth = { provider: AuthProvider; state: string; nonce: string; ts: number };
+
+function randomToken(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function isProvider(value: unknown): value is AuthProvider {
+  return value === "google" || value === "facebook" || value === "apple";
+}
+
+function readPendingOAuth(): PendingOAuth | null {
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_OAUTH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingOAuth>;
+    if (!isProvider(parsed.provider) || typeof parsed.state !== "string") return null;
+    return {
+      provider: parsed.provider,
+      state: parsed.state,
+      nonce: typeof parsed.nonce === "string" ? parsed.nonce : "",
+      ts: typeof parsed.ts === "number" ? parsed.ts : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingOAuth() {
+  try {
+    window.sessionStorage.removeItem(PENDING_OAUTH_KEY);
+  } catch {
+    // Storage can be unavailable in private modes; nothing to clear then.
+  }
+}
+
+/** Builds the provider authorize URL with the same parameters AuthRequest used for the popup. */
+export function buildWebAuthUrl(provider: AuthProvider, clientId: string, redirectUri: string, state: string, nonce: string): string {
+  const params = new URLSearchParams();
+  params.set("client_id", clientId);
+  params.set("redirect_uri", redirectUri);
+  params.set("response_type", provider === "facebook" ? "token" : "id_token");
+  const scopes = provider === "facebook" ? ["public_profile"] : provider === "apple" ? [] : ["openid", "profile", "email"];
+  if (scopes.length) params.set("scope", scopes.join(" "));
+  params.set("state", state);
+  if (provider === "google") params.set("nonce", nonce);
+  if (provider === "apple") params.set("response_mode", "fragment");
+  return discoveries[provider].authorizationEndpoint + "?" + params.toString();
+}
+
+function startWebRedirectSignIn(provider: AuthProvider, clientId: string, redirectUri: string): Promise<LoginResponse> {
+  const state = provider + "." + randomToken();
+  const nonce = randomToken();
+  const url = buildWebAuthUrl(provider, clientId, redirectUri, state, nonce);
+  try {
+    const pending: PendingOAuth = { provider, state, nonce, ts: Date.now() };
+    window.sessionStorage.setItem(PENDING_OAUTH_KEY, JSON.stringify(pending));
+  } catch {
+    // Without sessionStorage the provider in the state prefix still identifies the sign-in.
+  }
+  window.location.assign(url);
+  // The page is navigating away; never resolve so the caller does not report a cancellation.
+  return new Promise<LoginResponse>(() => undefined);
+}
+
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    return JSON.parse(decodeURIComponent(escape(atob(padded)))) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** Removes the OAuth fragment and any error query parameters from the address bar. */
+function cleanRedirectUrl(query: URLSearchParams) {
+  query.delete("error");
+  query.delete("error_description");
+  query.delete("error_reason");
+  const search = query.toString();
+  window.history.replaceState(null, "", window.location.pathname + (search ? "?" + search : ""));
+}
+
+/**
+ * On web page load, finishes a sign-in that was started with a same-tab redirect.
+ * Returns the login result, null when no redirect sign-in is pending, or throws a friendly error.
+ */
+export async function completeWebRedirectSignIn(apiBase: string): Promise<LoginResponse | null> {
+  if (Platform.OS !== "web" || typeof window === "undefined") return null;
+
+  const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : window.location.hash;
+  const fragment = new URLSearchParams(hash);
+  const query = new URLSearchParams(window.location.search);
+  const hasToken = fragment.has("id_token") || fragment.has("access_token");
+  const errorCode = fragment.get("error") ?? query.get("error");
+  const pending = readPendingOAuth();
+
+  if (!pending && !hasToken) {
+    // An unrelated error in the URL is not ours to handle.
+    return null;
+  }
+  if (pending && !hasToken && !errorCode) {
+    // Came back without finishing (for example pressed Back on the provider page).
+    clearPendingOAuth();
+    return null;
+  }
+
+  const returnedState = fragment.get("state") ?? query.get("state");
+  clearPendingOAuth();
+  cleanRedirectUrl(query);
+
+  let provider: AuthProvider | null = pending?.provider ?? null;
+  if (!provider && returnedState) {
+    const prefix = returnedState.split(".")[0];
+    if (isProvider(prefix)) provider = prefix;
+  }
+  const label = provider ? providerLabel(provider) : "Sign-in";
+
+  if (pending && Date.now() - pending.ts > PENDING_OAUTH_MAX_AGE_MS) {
+    throw new Error(label + " sign-in took too long. Please try again.");
+  }
+  if (pending && returnedState !== null && returnedState !== pending.state) {
+    throw new Error(label + " sign-in could not be verified. Please try again.");
+  }
+  if (pending && returnedState === null && !errorCode) {
+    throw new Error(label + " sign-in could not be verified. Please try again.");
+  }
+  if (errorCode) {
+    if (errorCode === "access_denied" || errorCode === "user_cancelled_authorize") {
+      throw new Error(label + " sign-in was cancelled.");
+    }
+    const detail = fragment.get("error_description") ?? query.get("error_description");
+    throw new Error(label + " sign-in failed" + (detail ? ": " + detail : ". Please try again."));
+  }
+  if (!provider) {
+    throw new Error("Sign-in could not be completed. Please try signing in again.");
+  }
+
+  if (provider === "facebook") {
+    const accessToken = fragment.get("access_token");
+    if (!accessToken) throw new Error("Facebook sign-in did not return a token.");
+    return apiRequest<LoginResponse>(apiBase, "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await cookieRememberHeaders()) },
+      body: JSON.stringify({ provider, access_token: accessToken }),
+    });
+  }
+
+  const idToken = fragment.get("id_token");
+  if (!idToken) throw new Error(providerLabel(provider) + " sign-in did not return a token.");
+  if (provider === "google" && pending?.nonce) {
+    const claims = decodeJwtPayload(idToken);
+    if (claims && typeof claims.nonce === "string" && claims.nonce !== pending.nonce) {
+      throw new Error("Google sign-in could not be verified. Please try again.");
+    }
+  }
+  return apiRequest<LoginResponse>(apiBase, "/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await cookieRememberHeaders()) },
+    body: JSON.stringify({ provider, id_token: idToken }),
   });
 }

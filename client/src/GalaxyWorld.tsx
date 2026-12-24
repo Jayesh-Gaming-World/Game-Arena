@@ -112,6 +112,98 @@ function setFlash(copy: Copy, on: boolean) {
   }
 }
 
+
+// Layered deep-space backdrop: the painted planet and nebula, plus extra drifting nebula light,
+// a faint galactic dust band and two depths of crisp stars, drawn once into a canvas texture.
+function enrichSpace(image: CanvasImageSource, width: number, height: number): THREE.Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(image, 0, 0, width, height);
+  let seed = 11;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  const clouds: [number, number, number, string][] = [
+    [0.36, 0.42, 0.42, "rgba(150, 60, 220, 0.20)"],
+    [0.62, 0.62, 0.34, "rgba(30, 170, 190, 0.16)"],
+    [0.2, 0.7, 0.3, "rgba(70, 90, 230, 0.14)"],
+    [0.78, 0.28, 0.3, "rgba(220, 70, 150, 0.10)"],
+    [0.5, 0.2, 0.36, "rgba(90, 50, 200, 0.14)"],
+  ];
+  for (const [cx, cy, cr, color] of clouds) {
+    const x = cx * width;
+    const y = cy * height;
+    const r = cr * width;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // wispy filaments
+  for (let i = 0; i < 70; i += 1) {
+    const x = rnd() * width;
+    const y = rnd() * height;
+    const r = 20 + rnd() * 90;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const hue = rnd();
+    g.addColorStop(0, hue < 0.5 ? "rgba(170, 110, 255, 0.07)" : "rgba(80, 200, 230, 0.06)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rnd() * Math.PI);
+    ctx.scale(1, 0.35 + rnd() * 0.3);
+    ctx.translate(-x, -y);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.restore();
+  }
+  ctx.restore();
+  // distant star dust: many tiny stars, a few brighter with soft halos
+  for (let i = 0; i < 900; i += 1) {
+    const x = rnd() * width;
+    const y = rnd() * height;
+    const a = 0.25 + rnd() * 0.6;
+    const s = rnd() < 0.85 ? 1 : 1.6;
+    ctx.fillStyle = rnd() < 0.2 ? "rgba(190, 215, 255, " + a + ")" : "rgba(255, 250, 240, " + a + ")";
+    ctx.fillRect(x, y, s, s);
+  }
+  for (let i = 0; i < 26; i += 1) {
+    const x = rnd() * width;
+    const y = rnd() * height;
+    const r = 3 + rnd() * 5;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+    g.addColorStop(0.25, "rgba(200, 220, 255, 0.45)");
+    g.addColorStop(1, "rgba(160, 190, 255, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.fillRect(x - r * 1.6, y - 0.5, r * 3.2, 1);
+    ctx.fillRect(x - 0.5, y - r * 1.6, 1, r * 3.2);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+// A soft round star sprite so moving stars are crisp discs instead of squares.
+function starSprite() {
+  return canvasTexture(32, (ctx) => {
+    const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.35, "rgba(220,235,255,0.7)");
+    g.addColorStop(1, "rgba(180,210,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 32, 32);
+  });
+}
+
 function useSpaceBackground() {
   const scene = useThree((state) => state.scene);
   const size = useThree((state) => state.size);
@@ -122,7 +214,16 @@ function useSpaceBackground() {
     void asset.downloadAsync().then(async () => {
       const loaded = await new THREE.TextureLoader().loadAsync(asset.localUri ?? asset.uri);
       loaded.colorSpace = THREE.SRGBColorSpace;
-      if (!cancelled) setTexture(loaded);
+      let result: THREE.Texture = loaded;
+      const image = loaded.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+      if (typeof document !== "undefined" && image?.width) {
+        try {
+          result = enrichSpace(image, image.width, image.height);
+        } catch {
+          result = loaded;
+        }
+      }
+      if (!cancelled) setTexture(result);
     });
     return () => {
       cancelled = true;
@@ -212,6 +313,9 @@ export function GalaxyWorld({
   const flashRefs = useRef<(THREE.Mesh | null)[]>([]);
   const powerRefs = useRef<(THREE.Sprite | null)[]>([]);
   const starRef = useRef<THREE.Points>(null);
+  const farStarRef = useRef<THREE.Points>(null);
+  const nearStarRef = useRef<THREE.Points>(null);
+  const starMap = useMemo(() => starSprite(), []);
   const particles = useRef<Particle[]>([]);
   const flashes = useRef<Flash[]>([]);
   const shake = useRef(0);
@@ -224,6 +328,24 @@ export function GalaxyWorld({
     for (let i = 0; i < STARS; i += 1) {
       positions[i * 3] = (Math.random() - 0.5) * 44;
       positions[i * 3 + 1] = -2 - Math.random() * 7;
+      positions[i * 3 + 2] = -24 + Math.random() * 34;
+    }
+    return positions;
+  }, []);
+  const farStars = useMemo(() => {
+    const positions = new Float32Array(420 * 3);
+    for (let i = 0; i < 420; i += 1) {
+      positions[i * 3] = (Math.random() - 0.5) * 60;
+      positions[i * 3 + 1] = -9 - Math.random() * 3;
+      positions[i * 3 + 2] = -30 + Math.random() * 44;
+    }
+    return positions;
+  }, []);
+  const nearStars = useMemo(() => {
+    const positions = new Float32Array(70 * 3);
+    for (let i = 0; i < 70; i += 1) {
+      positions[i * 3] = (Math.random() - 0.5) * 40;
+      positions[i * 3 + 1] = -1.2 - Math.random() * 1.2;
       positions[i * 3 + 2] = -24 + Math.random() * 34;
     }
     return positions;
@@ -343,6 +465,19 @@ export function GalaxyWorld({
       }
       positions.needsUpdate = true;
     }
+    const drift = (ref: { current: THREE.Points | null }, speed: number, span: number, limit: number) => {
+      const points = ref.current;
+      if (!points) return;
+      const positions = points.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < positions.count; i += 1) {
+        let z = positions.getZ(i) + step * speed;
+        if (z > limit) z -= span;
+        positions.setZ(i, z);
+      }
+      positions.needsUpdate = true;
+    };
+    drift(farStarRef, 1.6, 44, 14);
+    drift(nearStarRef, 16, 34, 10);
 
     const ship = shipRef.current;
     if (ship) {
@@ -487,7 +622,19 @@ export function GalaxyWorld({
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[stars, 3]} />
         </bufferGeometry>
-        <pointsMaterial color="#cfe0ff" size={0.09} sizeAttenuation transparent opacity={0.85} depthWrite={false} />
+        <pointsMaterial map={starMap ?? undefined} color="#cfe0ff" size={0.16} sizeAttenuation transparent opacity={0.9} depthWrite={false} />
+      </points>
+      <points ref={farStarRef} frustumCulled={false}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[farStars, 3]} />
+        </bufferGeometry>
+        <pointsMaterial map={starMap ?? undefined} color="#9fb4e8" size={0.07} sizeAttenuation transparent opacity={0.6} depthWrite={false} />
+      </points>
+      <points ref={nearStarRef} frustumCulled={false}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[nearStars, 3]} />
+        </bufferGeometry>
+        <pointsMaterial map={starMap ?? undefined} color="#ffffff" size={0.26} sizeAttenuation transparent opacity={0.75} depthWrite={false} blending={THREE.AdditiveBlending} />
       </points>
 
       <group ref={shipRef}>

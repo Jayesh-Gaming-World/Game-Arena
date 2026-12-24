@@ -5,7 +5,6 @@ import {
   ACCURACY_WINDOW,
   IDEAL_POWER,
   isMakeCelebration,
-  POWER_WINDOW,
   readMeter,
   SHORT_POWER,
   SHOTS_PER_SESSION,
@@ -32,24 +31,20 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
   const reading = readMeter(practice);
   const shot = practice.lastShot;
   const shotNumber = Math.min(practice.shotIndex + 1, SHOTS_PER_SESSION);
-  const powerTop = 168;
-  const powerHeight = 220;
-  const powerY = powerTop + (1 - reading.power) * powerHeight;
-  const greenTop = powerTop + (1 - (IDEAL_POWER + POWER_WINDOW)) * powerHeight;
-  const greenHeight = POWER_WINDOW * 2 * powerHeight;
+  const powerY = POWER_TOP + (1 - reading.power) * POWER_HEIGHT;
   const accuracyX = 300 + ((reading.accuracy + 1) / 2) * 360;
 
   useEffect(() => {
     let frame = 0;
     const tick = () => {
       const current = readMeter(practice);
-      moveMarker("power", 0, powerTop + (1 - current.power) * powerHeight);
+      moveMarker("power", 0, POWER_TOP + (1 - current.power) * POWER_HEIGHT);
       moveMarker("accuracy", 300 + ((current.accuracy + 1) / 2) * 360, 0);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [practice, powerTop, powerHeight]);
+  }, [practice]);
   const accuracyGreenX = 300 + ((-ACCURACY_WINDOW + 1) / 2) * 360;
   const accuracyGreenW = ACCURACY_WINDOW * 360;
 
@@ -57,17 +52,7 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
     <Svg style={styles.hud} width="100%" height="100%" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} pointerEvents="none">
       {practice.phase === "ready" ? null : (
         <>
-          <Rect x="862" y={powerTop - 34} width="54" height={powerHeight + 44} rx="14" fill="rgba(8, 12, 24, 0.78)" stroke="rgba(255, 207, 107, 0.55)" />
-          <Rect x="874" y={powerTop} width="30" height={powerHeight} rx="6" fill="rgba(255, 255, 255, 0.1)" />
-          <Rect x="874" y={powerTop} width="30" height={(1 - STRONG_POWER) * powerHeight + 6} rx="6" fill="rgba(255, 96, 72, 0.55)" />
-          <Rect x="874" y={powerTop + (1 - SHORT_POWER) * powerHeight} width="30" height={SHORT_POWER * powerHeight} rx="6" fill="rgba(96, 156, 255, 0.4)" />
-          <Rect x="874" y={greenTop} width="30" height={greenHeight} fill="rgba(110, 230, 130, 0.85)" />
-          <G dataSet={{ meter: "power" } as never} transform={`translate(0 ${powerY})`}>
-            <Rect x="860" y="-3" width="58" height="6" fill="#ffe08a" />
-          </G>
-          <SvgText fontFamily={FONT} fontWeight="700" x="889" y="156" fill="#f6efe6" fontSize="14" textAnchor="middle">
-            {practice.phase === "power" ? "Power" : "Power locked"}
-          </SvgText>
+          <PowerBar markerY={powerY} live={practice.phase === "power"} />
           <Rect x="24" y="102" width="500" height="28" rx="14" fill="rgba(8, 12, 24, 0.7)" />
           <SvgText x="40" y="121" fill="#e8eeff" fontSize="14" fontFamily={FONT}>
             {practice.phase === "power"
@@ -99,6 +84,74 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
       ) : null}
       {isMakeCelebration(practice) ? <ScreenConfetti /> : null}
     </Svg>
+  );
+}
+
+// Vertical twin of the accuracy bar: same panel, recessed groove, warm track, green sweet spot,
+// glass gloss and gold-tipped needle, turned upright on the right side of the court.
+// The marker is moved every frame through its data attribute.
+const POWER_TOP = 196;
+const POWER_HEIGHT = 206;
+const POWER_CX = 890;
+
+function powerAt(power: number) {
+  return POWER_TOP + (1 - power) * POWER_HEIGHT;
+}
+
+function PowerBar({ markerY, live }: { markerY: number; live: boolean }) {
+  const top = POWER_TOP;
+  const strongY = powerAt(STRONG_POWER);
+  const shortY = powerAt(SHORT_POWER);
+  const idealY = powerAt(IDEAL_POWER);
+  const ticks = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
+    .map((mark) => top + mark * POWER_HEIGHT)
+    .filter((y) => y < strongY - 4 || y > shortY + 4);
+  return (
+    <>
+      <Defs>
+        <LinearGradient id="power-track" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#c9302e" />
+          <Stop offset="0.1" stopColor="#e0602f" />
+          <Stop offset="0.2" stopColor="#f3b23c" />
+          <Stop offset="0.3" stopColor="#f9e27a" />
+          <Stop offset="0.42" stopColor="#f6cf4a" />
+          <Stop offset="0.58" stopColor="#f08a2c" />
+          <Stop offset="0.8" stopColor="#d63a35" />
+          <Stop offset="1" stopColor="#c9302e" />
+        </LinearGradient>
+        <LinearGradient id="power-sweet" x1="0" y1="0" x2="1" y2="0">
+          <Stop offset="0" stopColor="#b6ffc4" />
+          <Stop offset="0.5" stopColor="#46d86a" />
+          <Stop offset="1" stopColor="#1d9c48" />
+        </LinearGradient>
+        <LinearGradient id="power-gloss" x1="0" y1="0" x2="1" y2="0">
+          <Stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
+          <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0.06" />
+          <Stop offset="1" stopColor="#000000" stopOpacity="0.3" />
+        </LinearGradient>
+      </Defs>
+      <Rect x="838" y="138" width="104" height="296" rx="20" fill="rgba(8, 12, 24, 0.86)" stroke="rgba(255, 207, 107, 0.75)" strokeWidth="1.5" />
+      <SvgText x={POWER_CX} y="160" fill="#ffe2a8" fontSize="14" fontWeight="900" letterSpacing="2.5" textAnchor="middle" fontFamily={FONT}>
+        POWER
+      </SvgText>
+      <SvgText x={POWER_CX} y="177" fill={live ? "#b8c8ee" : "#8ff0a4"} fontSize="11.5" fontWeight="700" textAnchor="middle" fontFamily={FONT}>
+        {live ? "Lock in the green" : "Locked"}
+      </SvgText>
+      <Rect x="871" y={top - 6} width="38" height={POWER_HEIGHT + 12} rx="19" fill="#05070f" stroke="rgba(255, 255, 255, 0.18)" />
+      <Rect x="877" y={top} width="26" height={POWER_HEIGHT} rx="13" fill="url(#power-track)" />
+      {ticks.map((y) => (
+        <Rect key={y} x="884" y={y - 0.75} width="12" height="1.5" fill="rgba(20, 8, 0, 0.45)" />
+      ))}
+      <Rect x="874" y={strongY} width="32" height={shortY - strongY} rx="7" fill="url(#power-sweet)" stroke="#eafff0" strokeWidth="1.5" />
+      <Rect x="878" y={idealY - 0.75} width="24" height="1.5" fill="rgba(4, 50, 20, 0.75)" />
+      <Rect x="877" y={top} width="26" height={POWER_HEIGHT} rx="13" fill="url(#power-gloss)" />
+      <G dataSet={{ meter: "power" } as never} transform={`translate(0 ${markerY})`}>
+        <Rect x={POWER_CX - 22} y="-8" width="44" height="16" rx="8" fill="rgba(255, 255, 255, 0.22)" />
+        <Rect x={POWER_CX - 20} y="-3.5" width="40" height="7" rx="3.5" fill="#ffffff" stroke="#2a1a05" strokeWidth="1.5" />
+        <Path d={`M${POWER_CX - 31} -8 L${POWER_CX - 31} 8 L${POWER_CX - 21} 0 Z`} fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
+        <Path d={`M${POWER_CX + 31} -8 L${POWER_CX + 31} 8 L${POWER_CX + 21} 0 Z`} fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
+      </G>
+    </>
   );
 }
 

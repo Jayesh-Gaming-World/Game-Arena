@@ -216,6 +216,18 @@ def wants_remembered_cookie(cookie_remember: str | None) -> bool:
     return (cookie_remember or "").strip().lower() == "yes"
 
 
+def _request_is_https(request: Request) -> bool:
+    """True when the browser reached the site over HTTPS, including behind a TLS-terminating proxy."""
+    if request.url.scheme == "https":
+        return True
+    # Proxies may send a list such as "https,http"; the first value is the browser-facing scheme.
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    if forwarded == "https":
+        return True
+    # Vercel serves every deployment over HTTPS and sets VERCEL=1 in the container.
+    return bool(os.environ.get("VERCEL"))
+
+
 def set_session_cookie(response: Response, request: Request, token: str, remember: bool = True) -> None:
     response.set_cookie(
         SESSION_COOKIE,
@@ -224,7 +236,7 @@ def set_session_cookie(response: Response, request: Request, token: str, remembe
         max_age=SESSION_DAYS * 24 * 60 * 60 if remember else None,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
+        secure=_request_is_https(request),
         path="/",
     )
 

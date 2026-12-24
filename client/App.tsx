@@ -12,11 +12,13 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import { apiRequest, clientPlatform, defaultApiBase, resolveApiBase } from "./src/api";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { loadOrCreateGuestId } from "./src/guest";
 import {
   loadProfile,
+  completeWebRedirectSignIn,
   loadProviders,
   logoutSession,
   saveDisplayName,
@@ -232,6 +234,29 @@ function renderUpcomingGame(
   );
 }
 
+
+function GoogleMark() {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 48 48">
+      <Path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <Path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <Path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <Path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </Svg>
+  );
+}
+
+function FacebookMark() {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24">
+      <Path
+        fill="#ffffff"
+        d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953h-1.513c-1.491 0-1.956.93-1.956 1.886v2.264h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"
+      />
+    </Svg>
+  );
+}
+
 export default function App() {
   const practiceRef = useRef(createPractice());
   const meterInputRef = useRef<MeterInput>({
@@ -359,6 +384,39 @@ export default function App() {
         setSavedName(saved.name);
       }
       setApiBase(nextApiBase);
+      // Back from a same-tab Google, Facebook or Apple sign-in: finish it before restoring a session.
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        try {
+          const redirected = await completeWebRedirectSignIn(nextApiBase);
+          if (redirected) {
+            await saveSessionToken(redirected.token);
+            setSessionToken(COOKIE_SESSION);
+            sessionTokenRef.current = COOKIE_SESSION;
+            setProfile(redirected.player);
+            setName(redirected.player.display_name);
+            setSavedName(redirected.player.display_name);
+            void savePreferences(redirected.player.display_name, nextApiBase.trim());
+            setGuestVisit(false);
+            setLoginOpen(false);
+            setAccountName(redirected.player.display_name);
+            if (redirected.new_account) {
+              setPickingAccountName(true);
+              setWelcomeBackName("");
+              setScreen("name");
+            } else {
+              setPickingAccountName(false);
+              setWelcomeBackName(redirected.player.display_name);
+              setScreen("arena");
+            }
+            setPrefsReady(true);
+            setAuthReady(true);
+            return;
+          }
+        } catch (error) {
+          setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
+          setLoginOpen(true);
+        }
+      }
       if (token) {
         try {
           const restored = await loadProfile(nextApiBase, token);
@@ -1084,12 +1142,13 @@ export default function App() {
           ]}
           pointerEvents="box-none"
         >
-          <View style={styles.currencyChip}>
+          <View nativeID="arena-wallet" style={styles.currencyChip}>
             <ArenaCurrencyAmount amount={acBalance} />
           </View>
           {screen === "arena" && walletReady ? (
             <Pressable
               accessibilityRole="button"
+              nativeID="arena-signin"
               style={styles.arenaActionButton}
               disabled={!authReady}
               onPress={() => (profile ? void signOut() : setLoginOpen(true))}
@@ -1131,7 +1190,7 @@ export default function App() {
                 Welcome back, {welcomeBackName}
               </Text>
             ) : null}
-            <View style={styles.arenaTitleRow}>
+            <View nativeID="arena-title" style={styles.arenaTitleRow}>
               <Image
                 source={titleArt}
                 resizeMode="contain"
@@ -1200,6 +1259,7 @@ export default function App() {
               </View>
             </View>
             <View
+              nativeID="arena-feedback-bar"
               style={[
                 styles.arenaFeedbackBar,
                 styles.arenaFeedbackWinter,
@@ -1207,7 +1267,7 @@ export default function App() {
               ]}
             >
               <Text style={styles.arenaFeedbackLabel}>Feedback</Text>
-              <Pressable accessibilityRole="button" style={styles.arenaFeedbackButton} onPress={() => openFeedback("arena")}>
+              <Pressable nativeID="arena-feedback-send" accessibilityRole="button" style={styles.arenaFeedbackButton} onPress={() => openFeedback("arena")}>
                 <Text style={styles.primaryLabel}>Send arena feedback</Text>
               </Pressable>
             </View>
@@ -1225,9 +1285,9 @@ export default function App() {
         ) : screen === "cricket" ? (
           <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
         ) : screen !== "leaderboard" ? (
-          <View style={styles.topbar}>
-            <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : screen === "bowling" ? "Strike Zone" : "Mini Basketball"}</Text>
-            <View style={styles.gameActions}>
+          <View nativeID="arena-topbar" style={styles.topbar}>
+            <Text nativeID="arena-game-title" style={styles.title}>{screen === "bullseye" ? "Bullseye" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : screen === "bowling" ? "Strike Zone" : "Mini Basketball"}</Text>
+            <View nativeID="arena-nav" style={styles.gameActions}>
               <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={openArena}>
                 <Text style={styles.secondaryLabel}>Game Arena</Text>
               </Pressable>
@@ -1286,7 +1346,7 @@ export default function App() {
         ) : null}
 
         {screen === "name" ? (
-          <View style={styles.card}>
+          <View nativeID="arena-panel" style={styles.card}>
             <Text style={styles.cardTitle}>
               {pickingAccountName
                 ? `Welcome, ${accountName}`
@@ -1320,13 +1380,14 @@ export default function App() {
               style={styles.input}
             />
             {nameError ? <Text style={styles.error}>{nameError}</Text> : null}
-            <Pressable style={styles.primaryButton} onPress={submitName}>
+            <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={submitName}>
               <Text style={styles.primaryLabel}>
                 {pickingAccountName ? "Continue" : changingName ? "Save name" : "Start game"}
               </Text>
             </Pressable>
             {pickingAccountName ? null : (
               <Pressable
+                accessibilityRole="button"
                 style={styles.secondaryButton}
                 onPress={() => {
                   setChangingName(false);
@@ -1379,16 +1440,16 @@ export default function App() {
               )}
             </View>
             {resultOpen ? (
-              <View style={styles.card}>
+              <View nativeID="arena-panel" style={styles.card}>
                 <Text style={styles.cardTitle}>Game over</Text>
                 <Text style={styles.copy}>{finalScore}</Text>
                 <Text style={styles.status}>{submitStatus}</Text>
-                <Pressable style={styles.primaryButton} onPress={() => beginPractice()}>
+                <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={() => beginPractice()}>
                   <Text style={styles.primaryLabel}>Play again</Text>
                 </Pressable>
               </View>
             ) : (
-              <Pressable style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
+              <Pressable accessibilityRole="button" style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
                 <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
               </Pressable>
             )}
@@ -1396,7 +1457,7 @@ export default function App() {
         ) : null}
 
         {screen === "leaderboard" ? (
-          <View style={styles.board}>
+          <View nativeID="arena-board" style={styles.board}>
             <Text style={styles.cardTitle}>Leaderboard</Text>
             {boardLoading ? <Text style={styles.copy}>Loading leaderboard…</Text> : null}
             {!boardLoading && boardError ? (
@@ -1407,7 +1468,7 @@ export default function App() {
             ) : null}
             {!boardLoading && !boardError
               ? leaderboard.map((entry) => (
-                  <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} style={styles.boardRow}>
+                  <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} nativeID="arena-board-row" style={styles.boardRow}>
                     {entry.rank}. {entry.player_name} — {entry.score} ({entry.platform})
                   </Text>
                 ))
@@ -1416,7 +1477,7 @@ export default function App() {
             <Text style={styles.hint}>{boardReturn.current === "bowling"
                 ? "Strike Zone scores from the FastAPI leaderboard. A game is 10 frames."
                 : "Scores come from the FastAPI leaderboard. A session is 10 free throws."}</Text>
-            <Pressable style={styles.secondaryButton} onPress={() => setScreen(boardReturn.current)}>
+            <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setScreen(boardReturn.current)}>
               <Text style={styles.secondaryLabel}>Back</Text>
             </Pressable>
           </View>
@@ -1425,7 +1486,7 @@ export default function App() {
       )}
 
       {Platform.OS === "web" && authReady && cookieChoiceLoaded && (cookieChoice === null || cookieSettingsOpen) ? (
-        <View style={styles.cookieMini} accessibilityRole="alert">
+        <View nativeID="arena-cookie" style={styles.cookieMini} accessibilityRole="alert">
           <Text style={styles.cookieMiniText}>Cookies to stay signed in?</Text>
           <Pressable
             accessibilityRole="button"
@@ -1449,6 +1510,7 @@ export default function App() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Cookie settings"
+          nativeID="arena-cookie-link"
           style={styles.cookieSettingsLink}
           onPress={() => setCookieSettingsOpen(true)}
         >
@@ -1463,35 +1525,30 @@ export default function App() {
         onRequestClose={continueAsGuest}
       >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.card, styles.feedbackCard]}>
+          <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
             <Text style={styles.cardTitle}>Sign in to Game Arena</Text>
             <Text style={styles.copy}>
               Sign in to restore games from a previous visit, or continue as a guest.
             </Text>
             <Pressable
-              style={[styles.providerButton, styles.googleButton]}
+              accessibilityRole="button"
+              nativeID="arena-provider-google" style={[styles.providerButton, styles.googleButton]}
               disabled={loginBusy}
               onPress={() => void finishLogin("google")}
             >
-              <Text style={styles.googleLabel}>Continue with Google</Text>
+              <View style={styles.providerContent}><View style={styles.providerIcon}><GoogleMark /></View><Text style={[styles.googleLabel, styles.providerLabel]}>Continue with Google</Text></View>
             </Pressable>
             <Pressable
-              style={[styles.providerButton, styles.facebookButton]}
+              accessibilityRole="button"
+              nativeID="arena-provider-facebook" style={[styles.providerButton, styles.facebookButton]}
               disabled={loginBusy}
               onPress={() => void finishLogin("facebook")}
             >
-              <Text style={styles.facebookLabel}>Continue with Facebook</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.providerButton, styles.appleButton]}
-              disabled={loginBusy}
-              onPress={() => void finishLogin("apple")}
-            >
-              <Text style={styles.appleLabel}>Continue with Apple</Text>
+              <View style={styles.providerContent}><View style={styles.providerIcon}><FacebookMark /></View><Text style={[styles.facebookLabel, styles.providerLabel]}>Continue with Facebook</Text></View>
             </Pressable>
             {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
             {loginBusy ? <Text style={styles.status}>Signing in…</Text> : null}
-            <Pressable onPress={continueAsGuest}>
+            <Pressable accessibilityRole="button" onPress={continueAsGuest}>
               <Text style={styles.link}>Continue as guest</Text>
             </Pressable>
           </View>
@@ -1500,7 +1557,7 @@ export default function App() {
 
       <Modal visible={howToOpen} transparent animationType="fade" onRequestClose={() => setHowToOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={[styles.card, styles.feedbackCard]}>
+          <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>
                 {screen === "bullseye" ? "How to play Bullseye" : screen === "galaxy" ? "How to play Galaxy Blitz" : screen === "turbo" ? "How to play Turbo Rush" : screen === "bowling" ? "How to play Strike Zone" : "How to play Mini Basketball"}
@@ -1510,7 +1567,7 @@ export default function App() {
                   • {line}
                 </Text>
               ))}
-              <Pressable style={styles.secondaryButton} onPress={() => setHowToOpen(false)}>
+              <Pressable nativeID="arena-modal-close" accessibilityRole="button" style={styles.secondaryButton} onPress={() => setHowToOpen(false)}>
                 <Text style={styles.secondaryLabel}>Close</Text>
               </Pressable>
             </ScrollView>
@@ -1520,7 +1577,7 @@ export default function App() {
 
       <Modal visible={badgesOpen} transparent animationType="fade" onRequestClose={() => setBadgesOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={[styles.card, styles.feedbackCard]}>
+          <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>
                 {ownChallenges ? `Today's ${ownName} Challenges` : "Today's Challenges"}
@@ -1579,7 +1636,7 @@ export default function App() {
               ) : (
                 <Text style={styles.copy}>Today&apos;s challenges load when you are signed in or playing as a guest.</Text>
               )}
-              <Pressable style={styles.secondaryButton} onPress={() => setBadgesOpen(false)}>
+              <Pressable nativeID="arena-modal-close" accessibilityRole="button" style={styles.secondaryButton} onPress={() => setBadgesOpen(false)}>
                 <Text style={styles.secondaryLabel}>Close</Text>
               </Pressable>
             </ScrollView>
@@ -1597,7 +1654,7 @@ export default function App() {
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={[styles.card, styles.feedbackCard]}>
+          <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>Send feedback</Text>
               <Text style={styles.copy}>Report a bug or ask for a new feature.</Text>
@@ -1606,6 +1663,7 @@ export default function App() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: feedbackKind === "bug" }}
+                  nativeID="arena-kind"
                   style={[styles.kindButton, feedbackKind === "bug" && styles.kindSelected]}
                   onPress={() => setFeedbackKind("bug")}
                 >
@@ -1614,6 +1672,7 @@ export default function App() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: feedbackKind === "feature" }}
+                  nativeID="arena-kind"
                   style={[styles.kindButton, feedbackKind === "feature" && styles.kindSelected]}
                   onPress={() => setFeedbackKind("feature")}
                 >
@@ -1647,7 +1706,7 @@ export default function App() {
                 <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setFeedbackOpen(false)}>
                   <Text style={styles.secondaryLabel}>Cancel</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" style={styles.primaryButton} onPress={() => void sendFeedback()}>
+                <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={() => void sendFeedback()}>
                   <Text style={styles.primaryLabel}>Send</Text>
                 </Pressable>
               </View>
@@ -1687,12 +1746,16 @@ const styles = StyleSheet.create({
     maxWidth: 220,
   },
   currencyChip: {
-    backgroundColor: "rgba(27, 18, 12, 0.9)",
+    backgroundColor: "rgba(30, 17, 9, 0.92)",
     borderColor: "#f0c36a",
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderRadius: 999,
     paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
+    shadowColor: "#000",
+    shadowOpacity: 0.5,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
   },
   badgeNoticeDock: {
     position: "absolute",
@@ -1808,10 +1871,14 @@ const styles = StyleSheet.create({
   arenaActionButton: {
     backgroundColor: "#3a2418",
     borderColor: "#f0c36a",
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    shadowColor: "#000",
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
   },
   arenaGrid: { width: "100%", gap: 16 },
   arenaRow: { flexDirection: "row", flexWrap: "wrap", gap: 16, width: "100%" },
@@ -1828,12 +1895,28 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 16,
   },
-  arenaCardWinter: { borderColor: "#f0c36a", borderWidth: 2 },
-  arenaCardActive: { borderColor: "#ffd27a", borderWidth: 3 },
-  arenaFeedbackWinter: { borderColor: "#f0c36a", borderWidth: 2, backgroundColor: "rgba(16, 20, 38, 0.9)" },
+  arenaCardWinter: {
+    borderColor: "#e9b95c",
+    borderWidth: 2,
+    borderRadius: 18,
+    shadowColor: "#0a0300",
+    shadowOpacity: 0.6,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+  },
+  arenaCardActive: { borderColor: "#ffd98a", borderWidth: 3 },
+  arenaFeedbackWinter: {
+    borderColor: "#e9b95c",
+    borderWidth: 2,
+    backgroundColor: "rgba(24, 15, 12, 0.9)",
+    shadowColor: "#0a0300",
+    shadowOpacity: 0.55,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+  },
   arenaCardPhoto: { padding: 0, overflow: "hidden", justifyContent: "flex-end" },
   arenaCardImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
-  arenaCardLabelBar: { width: "100%", backgroundColor: "rgba(12, 16, 32, 0.92)", borderTopWidth: 2, borderTopColor: "#f0c36a", paddingVertical: 7, paddingHorizontal: 6 },
+  arenaCardLabelBar: { width: "100%", backgroundColor: "rgba(20, 13, 14, 0.94)", borderTopWidth: 2, borderTopColor: "#f0c36a", paddingVertical: 7, paddingHorizontal: 6 },
   arenaArt: { width: "100%", flex: 1 },
   arenaTitleText: { color: "#fff4dc", fontSize: 17, fontWeight: "900", textAlign: "center" },
   arenaTitleTextCompact: { fontSize: 13 },
@@ -1881,12 +1964,14 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
   },
-  arenaFeedbackLabel: { color: "#f6efe6", fontSize: 16, fontWeight: "700" },
+  arenaFeedbackLabel: { color: "#ffe9c2", fontSize: 16, fontWeight: "800", letterSpacing: 0.3 },
   arenaFeedbackButton: {
     backgroundColor: "#e8772e",
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    borderColor: "#ffd18a",
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
     alignItems: "center",
   },
   link: { color: "#e8772e", fontWeight: "700", textDecorationLine: "underline" },
@@ -1896,48 +1981,70 @@ const styles = StyleSheet.create({
   error: { color: "#f0a8a0" },
   label: { color: "#f6efe6", marginTop: 4 },
   card: {
-    backgroundColor: "#151c30",
-    borderColor: "#384a75",
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 18,
+    backgroundColor: "#1f130c",
+    borderColor: "rgba(240, 195, 106, 0.75)",
+    borderWidth: 1.5,
+    borderRadius: 20,
+    padding: 20,
     gap: 10,
+    shadowColor: "#000",
+    shadowOpacity: 0.55,
+    shadowRadius: 28,
+    shadowOffset: { width: 0, height: 14 },
   },
-  cardTitle: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
+  cardTitle: { color: "#ffe2a8", fontSize: 23, fontWeight: "900", letterSpacing: 0.3 },
   input: {
-    borderColor: "#384a75",
+    borderColor: "rgba(240, 195, 106, 0.45)",
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     color: "#f6efe6",
-    backgroundColor: "#0c1222",
+    backgroundColor: "rgba(8, 5, 3, 0.6)",
   },
   textarea: { minHeight: 110, textAlignVertical: "top" },
   primaryButton: {
     backgroundColor: "#e8772e",
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    borderColor: "#ffd18a",
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 18,
     alignItems: "center",
   },
-  primaryLabel: { color: "#1b120c", fontWeight: "700" },
-  secondaryButton: { backgroundColor: "rgba(34, 44, 71, 0.95)", borderColor: "rgba(255, 207, 107, 0.35)", borderWidth: 1, borderRadius: 999, paddingVertical: 10, paddingHorizontal: 16 },
-  secondaryLabel: { color: "#f6efe6", fontWeight: "700" },
+  primaryLabel: { color: "#1b0f06", fontWeight: "900", letterSpacing: 0.2 },
+  secondaryButton: {
+    backgroundColor: "#33200f",
+    borderColor: "rgba(240, 195, 106, 0.7)",
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.4,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  secondaryLabel: { color: "#fff1d6", fontWeight: "800", letterSpacing: 0.2 },
   shootButton: { backgroundColor: "#f08232", borderColor: "#ffd18a", borderWidth: 2, borderRadius: 14, minHeight: 56, alignItems: "center", justifyContent: "center" },
   shootLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20, letterSpacing: 0.5 },
   board: {
-    backgroundColor: "#151c30",
-    borderColor: "#384a75",
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 18,
+    backgroundColor: "#1f130c",
+    borderColor: "rgba(240, 195, 106, 0.75)",
+    borderWidth: 1.5,
+    borderRadius: 20,
+    padding: 20,
     gap: 8,
+    shadowColor: "#000",
+    shadowOpacity: 0.55,
+    shadowRadius: 28,
+    shadowOffset: { width: 0, height: 14 },
   },
   boardRow: { color: "#f6efe6" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(20, 10, 6, 0.72)",
+    backgroundColor: "rgba(10, 5, 3, 0.76)",
     justifyContent: "center",
     alignItems: "center",
     padding: 20,
@@ -1946,26 +2053,44 @@ const styles = StyleSheet.create({
   feedbackModalBody: { gap: 10 },
   kindRow: { flexDirection: "row", gap: 8 },
   kindButton: {
-    borderColor: "#384a75",
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    borderColor: "rgba(240, 195, 106, 0.45)",
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    backgroundColor: "rgba(51, 32, 15, 0.8)",
   },
-  kindSelected: { backgroundColor: "#222c47", borderColor: "#e8772e" },
+  kindSelected: { backgroundColor: "#5a3416", borderColor: "#ffd98a" },
   kindLabel: { color: "#f6efe6", fontWeight: "700" },
   feedbackActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-  feedbackItem: { gap: 4, paddingVertical: 6, borderTopColor: "#384a75", borderTopWidth: 1 },
-  feedbackItemMeta: { color: "#e8772e", fontWeight: "700" },
+  feedbackItem: { gap: 4, paddingVertical: 8, borderTopColor: "rgba(240, 195, 106, 0.28)", borderTopWidth: 1 },
+  feedbackItemMeta: { color: "#f0c36a", fontWeight: "800" },
   providerButton: {
-    borderRadius: 10,
-    paddingVertical: 12,
+    borderRadius: 12,
+    paddingVertical: 11,
     paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  providerContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  providerIcon: {
+    width: 22,
+    height: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  providerLabel: {
+    minWidth: 168,
+    fontSize: 15,
+    letterSpacing: 0.2,
   },
   googleButton: { backgroundColor: "#ffffff" },
   googleLabel: { color: "#1b120c", fontWeight: "700" },
   facebookButton: { backgroundColor: "#1877f2" },
   facebookLabel: { color: "#ffffff", fontWeight: "700" },
-  appleButton: { backgroundColor: "#000000", borderColor: "#384a75", borderWidth: 1 },
-  appleLabel: { color: "#ffffff", fontWeight: "700" },
 });

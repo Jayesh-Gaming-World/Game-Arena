@@ -191,7 +191,249 @@ function enlargeBoard(scene: THREE.Group) {
   });
 }
 
+
+// Warmer pub lighting: richer wood and panelling, a varnished floor, and a deeper green slate.
+function warmPub(scene: THREE.Group) {
+  if (scene.userData.warmed) return;
+  scene.userData.warmed = true;
+  const seen = new Set<THREE.Material>();
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.receiveShadow = true;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      const m = material as THREE.MeshStandardMaterial;
+      if (seen.has(m)) continue;
+      seen.add(m);
+      if (m.name === "Wall") m.color.set("#ffd9b4");
+      if (m.name === "Wood") {
+        m.color.set("#ffd2a6");
+        m.roughness = 0.36;
+      }
+      if (m.name === "DarkWood") {
+        m.color.set("#c98a58");
+        m.roughness = 0.4;
+      }
+      if (m.name === "Floor") {
+        m.color.set("#ffd0a4");
+        m.roughness = 0.3;
+        m.metalness = 0.04;
+      }
+      if (m.name === "BoardSide") m.color.set("#3a2618");
+      if (m.name === "Wire") {
+        m.metalness = 0.7;
+        m.roughness = 0.24;
+      }
+      if (m.name === "Mug") {
+        m.roughness = 0.22;
+      }
+      if (m.name === "Bottle") {
+        m.roughness = 0.12;
+        m.metalness = 0.1;
+      }
+    }
+  });
+}
+
+// Slow dust drifting through the spotlight beams above the board.
+function DustMotes() {
+  const ref = useRef<THREE.Points>(null);
+  const positions = useMemo(() => {
+    const count = 140;
+    const array = new Float32Array(count * 3);
+    for (let i = 0; i < count; i += 1) {
+      array[i * 3] = (Math.random() - 0.5) * 7;
+      array[i * 3 + 1] = -2.6 + Math.random() * 5.6;
+      array[i * 3 + 2] = 0.2 + Math.random() * 4.2;
+    }
+    return array;
+  }, []);
+  const sprite = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 32;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+      g.addColorStop(0, "rgba(255, 236, 200, 1)");
+      g.addColorStop(0.4, "rgba(255, 214, 160, 0.45)");
+      g.addColorStop(1, "rgba(255, 200, 140, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 32, 32);
+    }
+    return new THREE.CanvasTexture(canvas);
+  }, []);
+  useFrame(({ clock }) => {
+    const points = ref.current;
+    if (!points) return;
+    const t = clock.getElapsedTime();
+    const attribute = points.geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < attribute.count; i += 1) {
+      let y = attribute.getY(i) - 0.0012;
+      if (y < -2.8) y = 3;
+      attribute.setY(i, y);
+      attribute.setX(i, attribute.getX(i) + Math.sin(t * 0.6 + i) * 0.0006);
+    }
+    attribute.needsUpdate = true;
+  });
+  return (
+    <points ref={ref} frustumCulled={false}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial map={sprite ?? undefined} color="#ffd9a6" size={0.035} sizeAttenuation transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} />
+    </points>
+  );
+}
+
+// Warm pools of light on the wall and floor, and a soft vignette glow around the board.
+function PubGlow() {
+  const glow = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+      g.addColorStop(0, "rgba(255, 214, 150, 0.9)");
+      g.addColorStop(0.35, "rgba(255, 176, 96, 0.38)");
+      g.addColorStop(1, "rgba(255, 140, 60, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 256);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }, []);
+  if (!glow) return null;
+  return (
+    <group>
+      <mesh position={[0, -0.1, -0.2]} renderOrder={1}>
+        <planeGeometry args={[7.2, 6.2]} />
+        <meshBasicMaterial map={glow} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, -3.17, 1.6]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+        <planeGeometry args={[6.5, 4.2]} />
+        <meshBasicMaterial map={glow} transparent opacity={0.2} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
 type Models = { scene: THREE.Group; dart: THREE.Group; arm: THREE.Group };
+
+
+// Gives the chalk lettering a dusty, hand-drawn grain.
+function chalkDust(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  let seed = 99;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 2600; i += 1) {
+    ctx.fillStyle = "rgba(0, 0, 0, " + (0.15 + rnd() * 0.35) + ")";
+    ctx.fillRect(rnd() * w, rnd() * h, 1, 1);
+  }
+  ctx.restore();
+}
+
+// Slate, chalk dust and a warm wooden frame painted behind the chalk message.
+function paintChalkSurface(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  ctx.save();
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const slate = ctx.createRadialGradient(w * 0.5, h * 0.18, h * 0.05, w * 0.5, h * 0.5, h * 0.85);
+  slate.addColorStop(0, "#2f6a4c");
+  slate.addColorStop(0.55, "#234f39");
+  slate.addColorStop(1, "#163626");
+  ctx.fillStyle = slate;
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 5200; i += 1) {
+    const a = rnd() * 0.09;
+    ctx.fillStyle = rnd() > 0.5 ? "rgba(220, 240, 225, " + a + ")" : "rgba(0, 12, 6, " + a * 1.6 + ")";
+    ctx.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd());
+  }
+  for (let i = 0; i < 26; i += 1) {
+    const x = rnd() * w;
+    const y = rnd() * h;
+    const rx = 30 + rnd() * 90;
+    const ry = 8 + rnd() * 22;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rx);
+    g.addColorStop(0, "rgba(226, 236, 222, " + (0.035 + rnd() * 0.05) + ")");
+    g.addColorStop(1, "rgba(226, 236, 222, 0)");
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
+    ctx.translate(-x, -y);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - rx, y - rx, rx * 2, rx * 2);
+    ctx.restore();
+  }
+  for (let i = 0; i < 900; i += 1) {
+    ctx.fillStyle = "rgba(240, 244, 232, " + (0.04 + rnd() * 0.12) + ")";
+    ctx.fillRect(rnd() * w, rnd() * h, 1, 1);
+  }
+  const inset = Math.round(w * 0.05);
+  ctx.strokeStyle = "rgba(240, 236, 214, 0.42)";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+  ctx.strokeStyle = "rgba(240, 236, 214, 0.2)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(inset + 7, inset + 7, w - inset * 2 - 14, h - inset * 2 - 14);
+  ctx.strokeStyle = "rgba(255, 224, 138, 0.55)";
+  ctx.lineWidth = 2.5;
+  const f = inset + 16;
+  const corners: [number, number, number, number][] = [[f, f, 1, 1], [w - f, f, -1, 1], [f, h - f, 1, -1], [w - f, h - f, -1, -1]];
+  for (const [cx, cy, sx, sy] of corners) {
+    ctx.beginPath();
+    ctx.moveTo(cx + sx * 22, cy);
+    ctx.quadraticCurveTo(cx, cy, cx, cy + sy * 22);
+    ctx.stroke();
+  }
+  const fw = Math.round(w * 0.034);
+  const wood = ctx.createLinearGradient(0, 0, w, h);
+  wood.addColorStop(0, "#8a5430");
+  wood.addColorStop(0.5, "#6a3c20");
+  wood.addColorStop(1, "#4a2814");
+  ctx.fillStyle = wood;
+  ctx.fillRect(0, 0, w, fw);
+  ctx.fillRect(0, h - fw, w, fw);
+  ctx.fillRect(0, 0, fw, h);
+  ctx.fillRect(w - fw, 0, fw, h);
+  ctx.strokeStyle = "rgba(40, 18, 8, 0.35)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 40; i += 1) {
+    const y = rnd() * fw;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y + (rnd() - 0.5) * 2);
+    ctx.stroke();
+    const y2 = h - fw + rnd() * fw;
+    ctx.beginPath();
+    ctx.moveTo(0, y2);
+    ctx.lineTo(w, y2 + (rnd() - 0.5) * 2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(255, 214, 160, 0.55)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 1);
+  ctx.lineTo(w, 1);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(20, 8, 4, 0.7)";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(fw - 1.5, fw - 1.5, w - fw * 2 + 3, h - fw * 2 + 3);
+  ctx.strokeStyle = "rgba(255, 196, 130, 0.28)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(fw + 2, fw + 2, w - fw * 2 - 4, h - fw * 2 - 4);
+  ctx.restore();
+}
 
 // Replaces the modelled 501 / 301 / Cricket lettering on the green board with our own message.
 function ChalkMessage({ scene }: { scene: THREE.Group }) {
@@ -214,6 +456,7 @@ function ChalkMessage({ scene }: { scene: THREE.Group }) {
     canvas.width = 512;
     canvas.height = Math.round((512 * size.y) / size.x);
     const ctx = canvas.getContext("2d");
+    if (ctx) paintChalkSurface(ctx, canvas.width, canvas.height);
     if (ctx) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -239,11 +482,12 @@ function ChalkMessage({ scene }: { scene: THREE.Group }) {
       ctx.moveTo(120, y + 14);
       ctx.quadraticCurveTo(256, y + 34, 392, y + 8);
       ctx.stroke();
+      chalkDust(ctx, canvas.width, canvas.height);
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
-    return { texture, position: [center.x, center.y, box.max.z + 0.012] as [number, number, number], width: size.x * 0.94, height: size.y * 0.94 };
+    return { texture, position: [center.x, center.y, box.max.z + 0.006] as [number, number, number], width: size.x, height: size.y };
   }, [scene]);
 
   if (!board) return null;
@@ -478,6 +722,7 @@ export function BullseyeWorld({
     Promise.all([loadCourtModel(sceneModel), loadCourtModel(dartModel), loadCourtModel(armModel)]).then(
       ([scene, dart, arm]) => {
         enlargeBoard(scene);
+        warmPub(scene);
         if (alive) setModels({ scene, dart, arm });
       },
     );
@@ -724,8 +969,13 @@ export function BullseyeWorld({
       <color attach="background" args={["#0b0f1a"]} />
       <ArenaEnvironment />
       <BoardSpotlights />
-      <hemisphereLight args={["#ffe2c0", "#3a2618", 0.55]} />
-      <ambientLight intensity={0.25} />
+      <hemisphereLight args={["#ffdcb4", "#4a2a16", 0.62]} />
+      <ambientLight intensity={0.2} color="#ffd8b0" />
+      <DustMotes />
+      <PubGlow />
+      <pointLight position={[-3.4, 0.6, 2.2]} intensity={5} distance={7} color="#ffb066" />
+      <pointLight position={[3.6, 0.2, 2.4]} intensity={4} distance={7} color="#ff9a52" />
+      <spotLight position={[0, 3.4, 3.2]} angle={0.55} penumbra={0.85} intensity={28} distance={12} color="#ffe3b8" />
       <spotLight
         position={[0, 2.2, 1.2]}
         angle={0.9}

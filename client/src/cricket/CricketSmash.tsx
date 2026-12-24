@@ -15,16 +15,57 @@ import {playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,ty
 
 function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>void;on?:boolean;disabled?:boolean;accent?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityState={{selected:on}} disabled={disabled} onPress={go}
-    style={({pressed})=>[s.key,on&&s.selected,accent&&s.accent,(pressed||disabled)&&{opacity:.52}]}>
-    <Text style={[s.label,(on||accent)&&{color:"#071b2e"}]}>{text}</Text>
+    style={({pressed})=>[s.key,on&&s.selected,accent&&s.accent,pressed&&s.keyPressed,disabled&&s.keyDisabled]}>
+    <View pointerEvents="none" style={[s.keyGloss,(on||accent)&&s.keyGlossBright]}/>
+    <Text style={[s.label,(on||accent)&&{color:"#071b2e"},accent&&s.accentLabel]}>{text}</Text>
   </Pressable>;
 }
 
 function TopButton({text,go}:{text:string;go:()=>void}){
   return <Pressable accessibilityRole="button" onPress={go}
-    style={({pressed})=>[s.topButton,pressed&&{opacity:.6}]}>
+    style={({pressed})=>[s.topButton,pressed&&{opacity:.6,transform:[{translateY:1}]}]}>
     <Text style={s.topLabel}>{text}</Text>
   </Pressable>;
+}
+
+// Painted dusk-stadium backdrop used behind the match setup card.
+function SetupBackdrop(){
+  return <View pointerEvents="none" style={s.setupBackdrop}>
+    <Svg width="100%" height="100%" viewBox="0 0 800 260" preserveAspectRatio="xMidYMid slice">
+      <Defs>
+        <LinearGradient id="cs-setup-sky" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#0a1d45"/>
+          <Stop offset="0.55" stopColor="#1d3f7a"/>
+          <Stop offset="1" stopColor="#0b2447"/>
+        </LinearGradient>
+        <LinearGradient id="cs-setup-beam" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#fff7dc" stopOpacity="0.34"/>
+          <Stop offset="1" stopColor="#fff7dc" stopOpacity="0"/>
+        </LinearGradient>
+        <LinearGradient id="cs-setup-grass" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#1f7a45"/>
+          <Stop offset="1" stopColor="#0d3d27"/>
+        </LinearGradient>
+      </Defs>
+      <Rect width="800" height="260" fill="url(#cs-setup-sky)"/>
+      <Path d="M120 0 L20 260 L250 260 Z" fill="url(#cs-setup-beam)"/>
+      <Path d="M680 0 L550 260 L780 260 Z" fill="url(#cs-setup-beam)"/>
+      <Path d="M0 118 Q400 70 800 118 L800 170 Q400 128 0 170 Z" fill="#0d2246"/>
+      <Path d="M0 124 Q400 78 800 124" stroke="#4fd2ff" strokeWidth="2" fill="none" opacity="0.7"/>
+      {Array.from({length:160},(_,i)=>{
+        const x=(i*53)%800, y=96+((i*29)%52)-Math.sin((x/800)*Math.PI)*22;
+        const c=["#ffd166","#ff6b6b","#f8f9fa","#4dabf7","#63e6be","#f783ac"][i%6];
+        return <Circle key={i} cx={x} cy={y} r={2.2} fill={c} opacity={0.85}/>;
+      })}
+      <Path d="M0 170 Q400 128 800 170 L800 260 L0 260 Z" fill="url(#cs-setup-grass)"/>
+      {[0,1,2,3].map(i=><Path key={i} d={"M0 "+(176+i*22)+" Q400 "+(134+i*22)+" 800 "+(176+i*22)} stroke="#ffffff" strokeWidth="10" fill="none" opacity={i%2?0.05:0.09}/>)}
+      {[[60,34],[740,34]].map(([x,y])=><G key={x}>
+        <Rect x={x-3} y={y} width="6" height="80" fill="#23395f"/>
+        <Rect x={x-26} y={y-14} width="52" height="22" rx="3" fill="#fffbe8"/>
+        <Circle cx={x} cy={y-3} r="30" fill="#fff4c2" opacity="0.18"/>
+      </G>)}
+    </Svg>
+  </View>;
 }
 
 function Shirt({team}:{team:Team}){
@@ -60,7 +101,8 @@ function FieldEditor({initial,behind,close}:{initial:Field;behind:boolean;close:
   }
   return <Modal transparent visible onRequestClose={()=>close()}>
     <ScrollView style={{backgroundColor:"#031222ed"}} contentContainerStyle={{flexGrow:1,justifyContent:"center",alignItems:"center",padding:12}}>
-      <View style={[s.panel,{width:Math.min(width-24,480)}]}>
+      <View style={[s.panel,s.modalPanel,{width:Math.min(width-24,480)}]}>
+        <Text style={s.kicker}>FIELD PLACEMENT</Text>
         <Text style={s.title}>Set field · #{selected+1}</Text>
         <Text style={s.copy}>Drag a fielder or select one and tap the grass. Cover gaps to stop ground shots.</Text>
         <View style={{alignSelf:"center",width:size,height:size,...Platform.select({web:{touchAction:"none"}})}}
@@ -68,13 +110,24 @@ function FieldEditor({initial,behind,close}:{initial:Field;behind:boolean;close:
           onResponderMove={e=>place(point(e))} onResponderTerminationRequest={()=>false}>
           <View pointerEvents="none">
             <Svg width={size} height={size} viewBox="-66 -66 132 132">
-              <Circle r={58} fill="#11634e" stroke="#ffcf53" strokeWidth={1}/>
-              <Circle r={27} fill="#19755a" stroke="#c4ffe099" strokeDasharray="2 2" strokeWidth={.5}/>
+              <Defs>
+                <LinearGradient id="cs-field-grass" x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0" stopColor="#1c8a5e"/>
+                  <Stop offset="1" stopColor="#0c5238"/>
+                </LinearGradient>
+              </Defs>
+              <Circle r={64} fill="#071a2e" stroke="#ffcf53" strokeOpacity={0.35} strokeWidth={.6}/>
+              {[58,50,42,34].map(r=><Circle key={r} r={r} fill="none" stroke="#ffffff" strokeOpacity={0.05} strokeWidth={4}/>)}
+              <Circle r={58} fill="url(#cs-field-grass)" stroke="#ffcf53" strokeWidth={1.4}/>
+              <Circle r={57} fill="none" stroke="#fff4c2" strokeOpacity={0.35} strokeWidth={.4}/>
+              <Circle r={27} fill="#ffffff" fillOpacity={0.07} stroke="#c4ffe0" strokeOpacity={0.7} strokeDasharray="2 2" strokeWidth={.6}/>
+              <Rect x={-2.2} y={-19.5} width={4.4} height={21} rx={.6} fill="#d8b27a" stroke="#f1d7a6" strokeWidth={.3}/>
               <Path d={`M0 0V${-18*sign}`} stroke="#dbba81" strokeWidth={4}/>
               <Circle r={2} fill="white"/>
               <Circle cy={-18*sign} r={2} fill="#fa7272"/>
               {draft.map(([x,z],i)=><Circle key={i} cx={sign*x} cy={sign*z} r={5}
-                fill={selected===i?"#ffcf53":"#09233d"} stroke="white" strokeWidth={.6}/>)}
+                fill={selected===i?"#ffcf53":"#09233d"} stroke={selected===i?"#fff6d6":"white"} strokeWidth={selected===i?1.2:.6}/>)}
+              {draft.map(([x,z],i)=>selected===i?<Circle key={"sel"+i} cx={sign*x} cy={sign*z} r={7.4} fill="none" stroke="#ffcf53" strokeOpacity={0.55} strokeWidth={.8}/>:null)}
               {draft.map(([x,z],i)=><SvgText key={i} x={sign*x} y={sign*z+2} fontSize={6} fontWeight="bold"
                 textAnchor="middle" fill={selected===i?"#09233d":"white"}>{i+1}</SvgText>)}
             </Svg>
@@ -217,14 +270,14 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
   const {team,card,runs,lost,deliveries}=innings;
   return <Modal transparent visible onRequestClose={close}>
     <View style={{flex:1,justifyContent:"center",alignItems:"center",padding:12,backgroundColor:"#031222ed"}}>
-      <View style={[s.panel,{width:"100%",maxWidth:570,maxHeight:"94%",borderTopWidth:5,borderColor:team.color}]}>
+      <View style={[s.panel,s.modalPanel,{width:"100%",maxWidth:570,maxHeight:"94%",borderTopWidth:5,borderColor:team.color}]}>
         <View style={s.row}>
           <Shirt team={team}/>
           <View style={{flex:1}}>
             <Text style={s.kicker}>SCOREBOARD</Text>
             <Text style={s.title}>{team.name}</Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={close} style={{padding:12}}>
+          <Pressable accessibilityRole="button" onPress={close} style={({pressed})=>[s.closePill,pressed&&{opacity:.6}]}>
             <Text style={s.label}>Close</Text>
           </Pressable>
         </View>
@@ -239,7 +292,7 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
         <ScrollView style={{flexShrink:1}} contentContainerStyle={{gap:3}}>
           {card.map((entry,i)=>{
             const unused=entry.status==="Did not bat";
-            return <View key={i} style={[s.row,{padding:8,borderRadius:6,backgroundColor:i%2?"#102842":"#193755"}]}>
+            return <View key={i} style={[s.row,{padding:8,borderRadius:6,backgroundColor:i%2?"#0e243d":"#173453",borderLeftWidth:3,borderLeftColor:unused?"transparent":entry.status==="Not out"?"#6fead4":"#ff7b7d"}]}>
               <Text style={[s.small,{width:17}]}>{i+1}</Text>
               <View style={{flex:1}}>
                 <Text style={[s.label,{textAlign:"left"}]}>{team.players[i][0]}</Text>
@@ -250,7 +303,7 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
             </View>;
           })}
         </ScrollView>
-        <View style={[s.row,{padding:10,backgroundColor:"#08192c",borderRadius:8}]}>
+        <View style={[s.row,s.totalRow]}>
           <Text style={s.label}>{formatOvers(deliveries)} overs</Text>
           <Text style={s.big}>Total {runs}/{lost}</Text>
         </View>
@@ -477,16 +530,21 @@ export function CricketSmash({name,onExit,onSettings,onFeedback}:{name:string;on
         </View>
       </View>
     </Modal>:null}
-    {setup?<View nativeID="cricket-panel" style={s.panel}>
+    {setup?<View nativeID="cricket-panel" style={[s.panel,s.setupPanel]}>
+      <SetupBackdrop/>
       <MaximizeButton/>
-      <Text style={s.kicker}>MATCH SETUP</Text>
+      <View style={s.setupHeading}>
+        <Text style={s.kicker}>MATCH SETUP</Text>
+        <Text style={s.setupTitle}>Choose your sides</Text>
+      </View>
       <View style={s.row}>
         {([home,away]).map((team,i)=><Pressable key={i} accessibilityRole="button" accessibilityLabel={i?"Choose opponent":"Choose your country"}
-          style={[s.team,{borderTopColor:team.color}]} onPress={()=>setPicker(picker===(i?"away":"home")?null:i?"away":"home")}>
+          style={({pressed})=>[s.team,{borderTopColor:team.color},picker===(i?"away":"home")&&s.teamOpen,pressed&&{opacity:.85}]} onPress={()=>setPicker(picker===(i?"away":"home")?null:i?"away":"home")}>
           <Shirt team={team}/>
           <Text style={s.small}>{i?"OPPONENT":"YOUR TEAM"}</Text>
           <Text style={s.label}>{team.name} ▾</Text>
         </Pressable>)}
+        <View pointerEvents="none" style={s.vsBadge}><Text style={s.vsText}>VS</Text></View>
       </View>
       {picker&&<ScrollView style={{maxHeight:215}} nestedScrollEnabled>
         <View style={s.grid}>{teams.filter(t=>picker==="home"||t!==home).map(t=>
@@ -520,7 +578,7 @@ export function CricketSmash({name,onExit,onSettings,onFeedback}:{name:string;on
         <Radar key={role} fielders={field} behind={behind}/>
         <MaximizeButton/>
         {!bowling&&!game.done&&<ShotStick behind={behind} aim={aim} onAim={setAim} disabled={running&&locked}/>}
-        <Text style={s.speed}>{phase==="ready"?role:play.delivery.speed+" km/h"}</Text>
+        <Text style={[s.speed,phase!=="ready"&&s.speedLive]}>{phase==="ready"?role.toUpperCase():play.delivery.speed+" km/h"}</Text>
         {running&&play.result?.caught&&fieldTime(play)>=play.result.caught.at&&feedback&&<Text accessibilityLiveRegion="polite"
           style={[s.speed,{top:undefined,bottom:12,right:12,left:undefined,color:"#ffcf53",fontSize:18}]}>{feedback}</Text>}
         {phase==="result"&&last&&<View pointerEvents="none" style={s.banner}>
@@ -585,29 +643,59 @@ const s=StyleSheet.create({
   topbar:{gap:12},
   pageTitle:{paddingRight:110,color:"#ffe2a8",fontSize:32,fontWeight:"900",letterSpacing:0.5,textShadowColor:"rgba(232, 119, 46, 0.55)",textShadowOffset:{width:0,height:2},textShadowRadius:14},
   gameActions:{flexDirection:"row",flexWrap:"wrap",gap:8},
-  topButton:{backgroundColor:"rgba(34, 44, 71, 0.95)",borderColor:"rgba(255, 207, 107, 0.35)",borderWidth:1,borderRadius:999,paddingVertical:10,paddingHorizontal:16,justifyContent:"center"},
+  topButton:{backgroundColor:"rgba(34, 44, 71, 0.95)",borderColor:"rgba(255, 207, 107, 0.35)",borderWidth:1,borderRadius:999,paddingVertical:10,paddingHorizontal:16,justifyContent:"center",
+    backgroundImage:"linear-gradient(180deg, rgba(52, 64, 98, 0.96) 0%, rgba(28, 36, 62, 0.96) 100%)",boxShadow:"0 2px 8px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08)"},
   topLabel:{color:"#f6efe6",fontWeight:"700"},
   column:{width:43,textAlign:"right",color:"white",fontWeight:"700",fontVariant:["tabular-nums"]},
   figures:{color:"#ffcf53",fontWeight:"800",fontVariant:["tabular-nums"]},
-  base:{gap:10,backgroundColor:"#08192c",padding:10,borderRadius:16},
-  panel:{backgroundColor:"#102842",padding:12,gap:10,borderRadius:12},
+  base:{gap:10,backgroundColor:"#08192c",padding:10,borderRadius:18,borderWidth:1,borderColor:"rgba(255, 207, 107, 0.16)",
+    backgroundImage:"linear-gradient(180deg, #0c2340 0%, #071628 100%)",boxShadow:"0 18px 48px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.05)"},
+  panel:{backgroundColor:"#102842",padding:12,gap:10,borderRadius:14,borderWidth:1,borderColor:"rgba(140, 190, 240, 0.14)",
+    backgroundImage:"linear-gradient(180deg, #153254 0%, #0e243d 100%)",boxShadow:"inset 0 1px 0 rgba(255,255,255,0.06)"},
+  modalPanel:{borderColor:"rgba(255, 207, 107, 0.45)",boxShadow:"0 24px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,207,107,0.12), inset 0 1px 0 rgba(255,255,255,0.08)"},
+  setupPanel:{overflow:"hidden",paddingTop:18,paddingBottom:16,borderColor:"rgba(255, 207, 107, 0.38)",boxShadow:"0 18px 44px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,226,168,0.18)"},
+  setupBackdrop:{position:"absolute",top:0,left:0,right:0,bottom:0,opacity:.55},
+  setupHeading:{alignItems:"center",gap:2},
+  setupTitle:{color:"#fff4dc",fontSize:24,fontWeight:"900",letterSpacing:.4,textShadowColor:"rgba(0,0,0,0.55)",textShadowOffset:{width:0,height:2},textShadowRadius:8},
+  teamOpen:{borderColor:"#ffcf53",boxShadow:"0 0 0 2px rgba(255,207,83,0.45), 0 10px 26px rgba(0,0,0,0.45)"},
+  vsBadge:{position:"absolute",left:"50%",marginLeft:-17,top:"50%",marginTop:-17,width:34,height:34,borderRadius:17,alignItems:"center",justifyContent:"center",
+    backgroundColor:"#ffcf53",borderWidth:2,borderColor:"#fff1c2",backgroundImage:"linear-gradient(180deg, #ffe49a 0%, #f2b63c 100%)",boxShadow:"0 4px 14px rgba(0,0,0,0.5)"},
+  vsText:{color:"#1b1204",fontWeight:"900",fontSize:12,letterSpacing:.5},
+  closePill:{paddingVertical:8,paddingHorizontal:14,borderRadius:999,borderWidth:1,borderColor:"rgba(255,207,107,0.45)",backgroundColor:"rgba(8,20,38,0.7)"},
+  totalRow:{padding:10,borderRadius:10,backgroundColor:"#08192c",borderWidth:1,borderColor:"rgba(255,207,107,0.3)",backgroundImage:"linear-gradient(90deg, #08192c 0%, #123055 50%, #08192c 100%)"},
   row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:7},
-  key:{flex:1,minHeight:44,justifyContent:"center",alignItems:"center",borderRadius:8,backgroundColor:"#234465",padding:5},
-  selected:{backgroundColor:"#6fead4"},accent:{backgroundColor:"#ffcf53"},
+  key:{flex:1,minHeight:44,justifyContent:"center",alignItems:"center",borderRadius:11,backgroundColor:"#234465",padding:5,overflow:"hidden",
+    borderWidth:1,borderColor:"rgba(170, 210, 255, 0.22)",borderBottomWidth:3,borderBottomColor:"#0c2238",
+    backgroundImage:"linear-gradient(180deg, #33597f 0%, #234465 55%, #1b3856 100%)",
+    boxShadow:"0 3px 8px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.12)"},
+  keyGloss:{position:"absolute",top:2,left:6,right:6,height:"42%",borderRadius:8,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0))"},
+  keyGlossBright:{backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.45), rgba(255,255,255,0))"},
+  keyPressed:{transform:[{translateY:1}],borderBottomWidth:1,opacity:.92},
+  keyDisabled:{opacity:.5},
+  selected:{backgroundColor:"#6fead4",borderColor:"#c9fff4",borderBottomColor:"#1f8f7c",
+    backgroundImage:"linear-gradient(180deg, #9df5e6 0%, #6fead4 55%, #45cdb6 100%)",boxShadow:"0 3px 12px rgba(80,230,205,0.35), inset 0 1px 0 rgba(255,255,255,0.55)"},
+  accent:{backgroundColor:"#ffcf53",borderColor:"#ffe9a8",borderBottomColor:"#b07a14",
+    backgroundImage:"linear-gradient(180deg, #ffe39a 0%, #ffcf53 52%, #f2b234 100%)",boxShadow:"0 4px 16px rgba(255,190,70,0.38), inset 0 1px 0 rgba(255,255,255,0.6)"},
+  accentLabel:{fontWeight:"900",letterSpacing:.4},
   label:{color:"#fff",fontWeight:"700",fontSize:13,textAlign:"center"},
   copy:{color:"#cfdfed",fontSize:13,lineHeight:19,textAlign:"center"},
   title:{color:"white",fontSize:20,fontWeight:"900",fontStyle:"italic"},
   kicker:{color:"#80e9df",fontSize:12,letterSpacing:1.4,fontWeight:"800"},
   small:{color:"#a9c4dd",fontSize:11,textAlign:"center"},
   big:{fontSize:23,fontWeight:"900",color:"#ffdb72"},
-  team:{flex:1,borderTopWidth:5,backgroundColor:"#081a30",borderRadius:10,alignItems:"center",padding:12,gap:6},
+  team:{flex:1,borderTopWidth:5,borderWidth:1,borderColor:"rgba(160,200,240,0.16)",backgroundColor:"#081a30",borderRadius:14,alignItems:"center",padding:12,gap:6,
+    backgroundImage:"linear-gradient(180deg, rgba(16, 44, 78, 0.92) 0%, rgba(6, 20, 38, 0.92) 100%)",boxShadow:"0 8px 22px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.08)"},
   grid:{flexDirection:"row",flexWrap:"wrap",gap:5},
-  option:{width:"48%",borderLeftWidth:5,padding:10,backgroundColor:"#1b3855",borderRadius:4},
-  field:{borderRadius:10,overflow:"hidden",backgroundColor:"#16345a"},
+  option:{width:"48%",borderLeftWidth:5,padding:10,backgroundColor:"#1b3855",borderRadius:8,borderWidth:1,borderColor:"rgba(160,200,240,0.14)",
+    backgroundImage:"linear-gradient(180deg, #24476b 0%, #18324e 100%)"},
+  field:{borderRadius:14,overflow:"hidden",backgroundColor:"#16345a",borderWidth:1,borderColor:"rgba(255, 207, 107, 0.32)",boxShadow:"0 12px 30px rgba(0,0,0,0.45)"},
   backdrop:{flex:1,backgroundColor:"rgba(20, 10, 6, 0.72)",justifyContent:"center",alignItems:"center",padding:20},
-  speed:{position:"absolute",left:9,top:9,fontWeight:"700",color:"white",backgroundColor:"#061630cc",padding:7,borderRadius:6},
-  banner:{position:"absolute",bottom:10,alignSelf:"center",backgroundColor:"#061630ea",paddingVertical:7,paddingHorizontal:24,alignItems:"center",borderRadius:8},
-  dot:{flex:1,textAlign:"center",backgroundColor:"#081d34",color:"white",paddingVertical:5,borderRadius:6,fontWeight:"700"},
+  speed:{position:"absolute",left:9,top:9,fontWeight:"800",color:"#eaf6ff",backgroundColor:"rgba(4, 14, 30, 0.78)",paddingVertical:6,paddingHorizontal:10,borderRadius:999,
+    borderWidth:1,borderColor:"rgba(160, 220, 255, 0.35)",overflow:"hidden",letterSpacing:.8,fontSize:12},
+  speedLive:{color:"#ffe2a8",borderColor:"rgba(255, 207, 107, 0.55)"},
+  banner:{position:"absolute",bottom:10,alignSelf:"center",backgroundColor:"rgba(4, 14, 30, 0.9)",paddingVertical:8,paddingHorizontal:26,alignItems:"center",borderRadius:14,
+    borderWidth:1,borderColor:"rgba(255, 207, 107, 0.55)",boxShadow:"0 10px 26px rgba(0,0,0,0.5)"},
+  dot:{flex:1,textAlign:"center",backgroundColor:"#081d34",color:"white",paddingVertical:5,borderRadius:8,fontWeight:"800",borderWidth:1,borderColor:"rgba(160,200,240,0.12)"},
   track:{height:13,borderRadius:8,backgroundColor:"#7d4760",marginHorizontal:4},
   green:{position:"absolute",height:13,left:"71%",width:"8%",backgroundColor:"#30ec95"},
   marker:{position:"absolute",backgroundColor:"white",height:21,width:4,top:-4,marginLeft:-2},

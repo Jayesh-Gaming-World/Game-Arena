@@ -186,6 +186,15 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     };
   }, []);
 
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const style = document.createElement("style");
+    style.id = "turbo-maximize-style";
+    style.textContent = TURBO_MAXIMIZE_CSS;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
+
   const playing = hud.phase === "playing";
   const onRoad = hud.phase !== "ready" && hud.phase !== "over";
   const small = width < 600;
@@ -206,11 +215,12 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
   return (
     <GameFrame game="turbo" gap={10}>
-      <View>
+      <View nativeID="turbo-stage-wrap">
         <View nativeID="turbo-stage" style={[styles.stage, small && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <TurboStage game={game} input={input} paused={paused || blocked} onEvents={onEvents} />
           </View>
+          <View style={styles.lens} pointerEvents="none" />
 
           {onRoad ? (
             <View style={styles.hud} pointerEvents="none">
@@ -235,11 +245,16 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
           {onRoad ? (
             <View style={[styles.dash, small && styles.dashSmall]} pointerEvents="none">
-              <View style={styles.speedBox}>
+              <View style={[styles.speedBox, styles.gauge, small && styles.gaugeSmall]}>
+                <View style={styles.gaugeTicks} pointerEvents="none">
+                  {Array.from({ length: 9 }, (_, index) => (
+                    <View key={index} style={[styles.gaugeTick, index % 2 === 0 && styles.gaugeTickMajor, index / 8 <= Math.min(1, hud.kmh / 320) && styles.gaugeTickLit]} />
+                  ))}
+                </View>
                 <Text style={[styles.speed, small && styles.speedSmall]}>{hud.kmh}</Text>
                 <Text style={styles.hudLabel}>KM/H</Text>
               </View>
-              <View style={styles.nitroBox}>
+              <View style={[styles.nitroBox, styles.gauge, hud.boosting && styles.gaugeBoost, small && styles.gaugeSmall]}>
                 <Text style={[styles.hudLabel, hud.boosting && styles.boostingLabel]}>{hud.boosting ? "BOOST  x2 POINTS" : "NITRO"}</Text>
                 <View style={[styles.nitroTrack, small && styles.nitroTrackSmall]}>
                   <View style={[styles.nitroFill, hud.boosting && styles.nitroBurning, { width: `${hud.nitro}%` }]} />
@@ -275,13 +290,19 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
           {hud.phase === "ready" ? (
             <View style={styles.startDock} pointerEvents="box-none">
               <View style={[styles.card, small && styles.cardSmall]}>
+                <View style={styles.stripe} pointerEvents="none">
+                  <View style={styles.stripeA} />
+                  <View style={styles.stripeB} />
+                </View>
+                <Text style={styles.eyebrow}>COASTAL SUNSET CIRCUIT</Text>
                 <Text style={[styles.title, small && styles.titleSmall]}>TURBO RUSH</Text>
                 <Text style={styles.copy}>Race the coast at sunset. Dodge the traffic, skim past cars for nitro, and boost.</Text>
                 <Text style={styles.copy}>
                   {small ? "Use the arrows or drag to steer. Hold Boost for speed." : "Arrows or A and D steer. Space or Up boosts. Down brakes."}
                 </Text>
-                <Pressable accessibilityRole="button" style={styles.button} onPress={start}>
-                  <Text style={styles.buttonLabel}>Start race</Text>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
+                  <View style={styles.buttonShine} pointerEvents="none" />
+                  <Text style={styles.buttonLabel}>START RACE</Text>
                 </Pressable>
                 {best > 0 ? <Text style={styles.best}>Best score {best}</Text> : null}
               </View>
@@ -295,8 +316,9 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                 {hud.km} km · top speed {hud.topKmh} km/h · {hud.near} near {hud.near === 1 ? "miss" : "misses"}
               </Text>
               <Text style={styles.best}>{newBest ? "New best score!" : `Best score ${best}`}</Text>
-              <Pressable accessibilityRole="button" style={styles.button} onPress={start}>
-                <Text style={styles.buttonLabel}>Play again</Text>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
+                <View style={styles.buttonShine} pointerEvents="none" />
+                <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
               </Pressable>
             </View>
           ) : null}
@@ -325,7 +347,42 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
 const shadow = { textShadowColor: "rgba(40, 6, 24, 0.9)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 8 };
 
+const TURBO_MAXIMIZE_CSS = [
+  "#turbo-stage-wrap > #maximize-button {",
+  "  background: linear-gradient(180deg, rgba(90, 24, 40, 0.92) 0%, rgba(30, 8, 26, 0.94) 100%) !important;",
+  "  border: 1.5px solid rgba(255, 170, 110, 0.9) !important;",
+  "  border-radius: 10px !important;",
+  "  box-shadow: inset 0 1px 0 rgba(255, 220, 180, 0.4), 0 0 16px rgba(255, 110, 70, 0.45) !important;",
+  "  transition: transform 120ms ease, box-shadow 120ms ease;",
+  "}",
+  "#turbo-stage-wrap > #maximize-button:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 235, 210, 0.55), 0 0 24px rgba(255, 140, 80, 0.75) !important; }",
+  "#turbo-stage-wrap > #maximize-button:active { transform: translateY(1px); }",
+].join("\n");
+
 const styles = StyleSheet.create({
+  lens: {
+    ...StyleSheet.absoluteFill,
+    boxShadow: "inset 0 0 110px rgba(30, 6, 26, 0.45), inset 0 -60px 80px rgba(20, 4, 18, 0.35)",
+  },
+  gauge: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: "rgba(22, 6, 26, 0.62)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 190, 120, 0.45)",
+    boxShadow: "inset 0 1px 0 rgba(255, 220, 180, 0.22), 0 8px 20px rgba(0, 0, 0, 0.35)",
+  },
+  gaugeSmall: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 11 },
+  gaugeBoost: { borderColor: "rgba(140, 225, 255, 0.85)", boxShadow: "inset 0 1px 0 rgba(200, 240, 255, 0.3), 0 0 22px rgba(60, 180, 255, 0.55)" },
+  gaugeTicks: { position: "absolute", left: 12, right: 12, top: 3, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  gaugeTick: { width: 2, height: 4, borderRadius: 1, backgroundColor: "rgba(255, 200, 160, 0.35)" },
+  gaugeTickMajor: { height: 7 },
+  gaugeTickLit: { backgroundColor: "#ffb15a", boxShadow: "0 0 6px rgba(255, 150, 70, 0.9)" },
+  stripe: { position: "absolute", top: 0, left: 0, right: 0, height: 6, flexDirection: "row", overflow: "hidden", borderTopLeftRadius: 18, borderTopRightRadius: 18 },
+  stripeA: { flex: 1, backgroundColor: "#ff4d3d" },
+  stripeB: { flex: 1, backgroundColor: "#ffb347" },
+  eyebrow: { color: "#ffb27a", fontSize: 11, fontWeight: "900", letterSpacing: 4, marginTop: 4 },
   stage: {
     width: "100%",
     aspectRatio: 940 / 580,
@@ -340,7 +397,7 @@ const styles = StyleSheet.create({
   stageTall: { aspectRatio: 4 / 5 },
   // The right padding leaves the corner free for the maximize button.
   hud: { position: "absolute", top: 10, left: 10, right: 58, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
-  panel: { backgroundColor: "rgba(20, 6, 24, 0.55)", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: "rgba(255, 190, 120, 0.3)" },
+  panel: { backgroundColor: "rgba(22, 6, 26, 0.64)", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1, borderColor: "rgba(255, 190, 120, 0.45)", borderTopWidth: 2, borderTopColor: "rgba(255, 120, 80, 0.8)", boxShadow: "inset 0 1px 0 rgba(255, 220, 180, 0.18), 0 8px 20px rgba(0, 0, 0, 0.35)" },
   center: { alignItems: "center" },
   right: { alignItems: "flex-end", gap: 5 },
   hudLabel: { color: "#ffc59a", fontSize: 11, fontWeight: "900", letterSpacing: 2 },
@@ -354,7 +411,7 @@ const styles = StyleSheet.create({
   dash: { position: "absolute", left: 12, right: 12, bottom: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
   // Above the thumb buttons on a phone.
   dashSmall: { bottom: 84 },
-  speedBox: { flexDirection: "row", alignItems: "baseline", gap: 6 },
+  speedBox: { flexDirection: "row", alignItems: "baseline", gap: 6, paddingTop: 8 },
   speed: { color: "#ffffff", fontSize: 44, fontWeight: "900", fontStyle: "italic", ...shadow },
   speedSmall: { fontSize: 28 },
   nitroBox: { alignItems: "flex-end", gap: 5 },
@@ -369,15 +426,15 @@ const styles = StyleSheet.create({
   countdown: { marginTop: 44, color: "#ffffff", fontSize: 84, fontWeight: "900", fontStyle: "italic", ...shadow },
   pads: { position: "absolute", left: 8, right: 8, bottom: 10, flexDirection: "row", justifyContent: "space-between" },
   padGroup: { flexDirection: "row", gap: 8 },
-  pad: { width: 62, height: 62, borderRadius: 31, borderWidth: 2, borderColor: "rgba(255, 220, 170, 0.75)", backgroundColor: "rgba(20, 6, 24, 0.55)", alignItems: "center", justifyContent: "center", userSelect: "none" },
+  pad: { width: 62, height: 62, borderRadius: 31, borderWidth: 2, borderColor: "rgba(255, 200, 140, 0.9)", backgroundColor: "rgba(34, 8, 32, 0.72)", alignItems: "center", justifyContent: "center", userSelect: "none", boxShadow: "inset 0 2px 0 rgba(255, 225, 190, 0.28), inset 0 -4px 0 rgba(0, 0, 0, 0.4), 0 6px 14px rgba(0, 0, 0, 0.45)" },
   padSmall: { width: 58, height: 58 },
   padWide: { width: 70 },
-  padDown: { backgroundColor: "rgba(240, 130, 50, 0.75)" },
+  padDown: { backgroundColor: "rgba(240, 100, 50, 0.85)", transform: [{ scale: 0.95 }], boxShadow: "inset 0 3px 8px rgba(60, 10, 10, 0.6), 0 0 18px rgba(255, 130, 60, 0.7)" },
   padLabel: { color: "#ffffff", fontSize: 34, fontWeight: "900", lineHeight: 36, userSelect: "none" },
   padLabelWide: { fontSize: 13, lineHeight: 16 },
   // The start card sits to one side so the car stays in view.
   startDock: { ...StyleSheet.absoluteFill, alignItems: "flex-start", justifyContent: "flex-start", padding: 14 },
-  card: { maxWidth: 360, gap: 8, padding: 18, borderRadius: 16, alignItems: "center", backgroundColor: "rgba(26, 8, 30, 0.74)", borderWidth: 1, borderColor: "rgba(255, 190, 120, 0.45)" },
+  card: { maxWidth: 360, gap: 8, padding: 18, paddingTop: 20, borderRadius: 18, alignItems: "center", overflow: "hidden", backgroundColor: "rgba(28, 8, 32, 0.78)", borderWidth: 1, borderColor: "rgba(255, 180, 120, 0.6)", boxShadow: "inset 0 1px 0 rgba(255, 220, 190, 0.22), 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(255, 110, 70, 0.25)" },
   cardSmall: { alignSelf: "center", padding: 12, gap: 6 },
   overlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 10, padding: 20, backgroundColor: "rgba(24, 6, 22, 0.66)" },
   title: { color: "#ffffff", fontSize: 40, fontWeight: "900", fontStyle: "italic", letterSpacing: 3, textAlign: "center", ...shadow },
@@ -385,7 +442,21 @@ const styles = StyleSheet.create({
   copy: { color: "#ffe9dc", fontSize: 14, textAlign: "center", maxWidth: 520 },
   finalScore: { color: "#ffe2a8", fontSize: 44, fontWeight: "900" },
   best: { color: "#f0c36a", fontSize: 15, fontWeight: "800" },
-  button: { marginTop: 4, backgroundColor: "#f08232", borderColor: "#ffd18a", borderWidth: 2, borderRadius: 14, paddingHorizontal: 40, paddingVertical: 12 },
-  buttonLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20 },
+  button: {
+    marginTop: 4,
+    backgroundColor: "#f0562e",
+    borderColor: "#ffd0a0",
+    borderWidth: 2,
+    borderRadius: 12,
+    paddingHorizontal: 42,
+    paddingVertical: 12,
+    overflow: "hidden",
+    alignItems: "center",
+    transform: [{ skewX: "-8deg" }],
+    boxShadow: "inset 0 2px 0 rgba(255, 236, 210, 0.55), inset 0 -4px 0 rgba(120, 26, 10, 0.55), 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 24px rgba(255, 100, 60, 0.45)",
+  },
+  buttonPressed: { transform: [{ skewX: "-8deg" }, { translateY: 2 }], boxShadow: "inset 0 3px 8px rgba(90, 16, 6, 0.6), 0 3px 8px rgba(0, 0, 0, 0.4)" },
+  buttonShine: { position: "absolute", left: 8, right: 8, top: 3, height: "42%", borderRadius: 8, backgroundColor: "rgba(255, 255, 255, 0.16)" },
+  buttonLabel: { color: "#fff6ea", fontWeight: "900", fontSize: 19, letterSpacing: 2.5, fontStyle: "italic" },
   hint: { color: "#e7d7c4", fontSize: 14 },
 });

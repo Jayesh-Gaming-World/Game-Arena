@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useEffect as useDomEffect } from "react";
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input, type PowerKind } from "./galaxy";
 import { GalaxyStage } from "./GalaxyStage";
 import { POWER_COLORS } from "./GalaxyWorld";
@@ -161,24 +162,38 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
     };
   }, []);
 
+  useDomEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const style = document.createElement("style");
+    style.id = "galaxy-maximize-style";
+    style.textContent = GALAXY_MAXIMIZE_CSS;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
+
   const playing = hud.phase === "playing";
   const small = width < 600;
 
   return (
     <GameFrame game="galaxy" gap={10}>
-      <View>
+      <View nativeID="galaxy-stage-wrap">
         <View nativeID="galaxy-stage" style={[styles.stage, small && styles.stageTall]} accessibilityLabel="3D space shooter">
           <View nativeID={playing && !paused ? "galaxy-flying" : "galaxy-idle"} style={StyleSheet.absoluteFill}>
             <GalaxyStage game={game} input={input} paused={paused || blocked} onEvents={onEvents} />
           </View>
 
+          <View style={styles.cockpit} pointerEvents="none" />
+          <View style={[styles.bracket, styles.bracketTL]} pointerEvents="none" />
+          <View style={[styles.bracket, styles.bracketBL]} pointerEvents="none" />
+          <View style={[styles.bracket, styles.bracketBR]} pointerEvents="none" />
+
           {hud.phase !== "ready" ? (
             <View style={styles.hud} pointerEvents="none">
-              <View>
+              <View style={styles.hudChip}>
                 <Text style={styles.hudLabel}>SCORE</Text>
                 <Text style={[styles.score, small && styles.scoreSmall]}>{hud.score}</Text>
               </View>
-              <View style={styles.hudMiddle}>
+              <View style={[styles.hudMiddle, styles.hudChip]}>
                 <Text style={styles.wave}>WAVE {hud.wave}</Text>
                 {hud.bossShare !== null ? (
                   <View style={[styles.bossTrack, small && styles.bossTrackSmall]}>
@@ -186,7 +201,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
                   </View>
                 ) : null}
               </View>
-              <View style={styles.hullBox}>
+              <View style={[styles.hullBox, styles.hudChip]}>
                 <Text style={styles.hudLabel}>HULL</Text>
                 <View style={styles.hull}>
                   {Array.from({ length: MAX_HULL }, (_, index) => (
@@ -217,13 +232,18 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
 
           {hud.phase === "ready" ? (
             <View style={styles.overlay}>
+              <View style={[styles.startCard, small && styles.startCardSmall]}>
+              <Text style={styles.eyebrow}>STARFIGHTER COMMAND</Text>
               <Text style={[styles.title, small && styles.titleSmall]}>GALAXY BLITZ</Text>
+              <View style={styles.titleRule} />
               <Text style={styles.copy}>Blast asteroids and alien fighters. A mothership arrives every third wave.</Text>
               <Text style={styles.copy}>Move with the mouse or arrow keys. Hold the mouse button or Space to fire.</Text>
-              <Pressable accessibilityRole="button" style={styles.button} onPress={start}>
-                <Text style={styles.buttonLabel}>Launch</Text>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
+                <View style={styles.buttonShine} pointerEvents="none" />
+                <Text style={styles.buttonLabel}>LAUNCH</Text>
               </Pressable>
               {best > 0 ? <Text style={styles.best}>Best score {best}</Text> : null}
+              </View>
             </View>
           ) : null}
           {hud.phase === "over" ? (
@@ -232,8 +252,9 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
               <Text style={styles.finalScore}>{hud.score}</Text>
               <Text style={styles.copy}>You reached wave {hud.wave}.</Text>
               <Text style={styles.best}>{newBest ? "New best score!" : `Best score ${best}`}</Text>
-              <Pressable accessibilityRole="button" style={styles.button} onPress={start}>
-                <Text style={styles.buttonLabel}>Play again</Text>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
+                <View style={styles.buttonShine} pointerEvents="none" />
+                <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
               </Pressable>
             </View>
           ) : null}
@@ -262,16 +283,59 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
 
 const glow = { textShadowColor: "rgba(80, 170, 255, 0.9)", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 14 };
 
+const GALAXY_MAXIMIZE_CSS = [
+  "#galaxy-stage-wrap > #maximize-button {",
+  "  background: linear-gradient(180deg, rgba(30, 60, 120, 0.92) 0%, rgba(8, 16, 40, 0.94) 100%) !important;",
+  "  border: 1.5px solid rgba(120, 210, 255, 0.85) !important;",
+  "  border-radius: 9px !important;",
+  "  box-shadow: inset 0 1px 0 rgba(200, 235, 255, 0.35), 0 0 16px rgba(70, 170, 255, 0.45) !important;",
+  "  transition: transform 120ms ease, box-shadow 120ms ease;",
+  "}",
+  "#galaxy-stage-wrap > #maximize-button:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(220, 245, 255, 0.5), 0 0 24px rgba(100, 200, 255, 0.75) !important; }",
+  "#galaxy-stage-wrap > #maximize-button:active { transform: translateY(1px); }",
+].join("\n");
+
 const styles = StyleSheet.create({
+  cockpit: {
+    ...StyleSheet.absoluteFill,
+    boxShadow: "inset 0 0 120px rgba(2, 4, 16, 0.75), inset 0 40px 80px rgba(40, 90, 200, 0.10), inset 0 -50px 90px rgba(90, 40, 180, 0.14)",
+  },
+  bracket: { position: "absolute", width: 26, height: 26, borderColor: "rgba(120, 210, 255, 0.75)" },
+  bracketTL: { top: 8, left: 8, borderTopWidth: 2, borderLeftWidth: 2, borderTopLeftRadius: 8 },
+  bracketBL: { bottom: 8, left: 8, borderBottomWidth: 2, borderLeftWidth: 2, borderBottomLeftRadius: 8 },
+  bracketBR: { bottom: 8, right: 8, borderBottomWidth: 2, borderRightWidth: 2, borderBottomRightRadius: 8 },
+  hudChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: "rgba(6, 12, 32, 0.55)",
+    borderWidth: 1,
+    borderColor: "rgba(110, 180, 255, 0.35)",
+    boxShadow: "inset 0 1px 0 rgba(180, 220, 255, 0.18), 0 0 18px rgba(60, 130, 255, 0.18)",
+  },
+  startCard: {
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 44,
+    paddingVertical: 26,
+    borderRadius: 22,
+    backgroundColor: "rgba(6, 10, 30, 0.62)",
+    borderWidth: 1,
+    borderColor: "rgba(120, 190, 255, 0.45)",
+    boxShadow: "inset 0 1px 0 rgba(200, 230, 255, 0.25), 0 20px 60px rgba(0, 0, 0, 0.55), 0 0 50px rgba(70, 120, 255, 0.28)",
+  },
+  startCardSmall: { paddingHorizontal: 18, paddingVertical: 18, borderRadius: 18 },
+  eyebrow: { color: "#7fd8ff", fontSize: 11, fontWeight: "900", letterSpacing: 5 },
+  titleRule: { width: 180, height: 2, borderRadius: 1, backgroundColor: "rgba(120, 200, 255, 0.7)", boxShadow: "0 0 12px rgba(90, 180, 255, 0.9)", marginBottom: 2 },
   stage: {
     width: "100%",
     aspectRatio: 940 / 580,
     backgroundColor: "#05060f",
     borderRadius: 16,
     borderWidth: 3,
-    borderColor: "#d9a441",
+    borderColor: "#c8903f",
     overflow: "hidden",
-    boxShadow: "0 0 0 1px rgba(255, 207, 107, 0.25), 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 36px rgba(72, 128, 255, 0.3)",
+    boxShadow: "0 0 0 1px rgba(160, 210, 255, 0.35), 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 44px rgba(72, 128, 255, 0.38)",
   },
   stageTall: { aspectRatio: 4 / 5 },
   // The right padding leaves the corner free for the maximize button.
@@ -293,13 +357,26 @@ const styles = StyleSheet.create({
   bannerDock: { position: "absolute", left: 0, right: 0, top: "34%", alignItems: "center" },
   banner: { color: "#ffffff", fontSize: 30, fontWeight: "900", letterSpacing: 3, textAlign: "center", ...glow },
   bannerSmall: { fontSize: 18 },
-  overlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 10, padding: 20, backgroundColor: "rgba(4, 6, 18, 0.62)" },
+  overlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 10, padding: 20, backgroundColor: "rgba(3, 5, 16, 0.42)" },
   title: { color: "#ffffff", fontSize: 46, fontWeight: "900", letterSpacing: 6, textAlign: "center", ...glow },
   titleSmall: { fontSize: 28, letterSpacing: 3 },
   copy: { color: "#dbe6ff", fontSize: 14, textAlign: "center", maxWidth: 520 },
   finalScore: { color: "#ffe2a8", fontSize: 44, fontWeight: "900" },
   best: { color: "#f0c36a", fontSize: 15, fontWeight: "800" },
-  button: { marginTop: 6, backgroundColor: "#f08232", borderColor: "#ffd18a", borderWidth: 2, borderRadius: 14, paddingHorizontal: 44, paddingVertical: 12 },
-  buttonLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20 },
+  button: {
+    marginTop: 6,
+    backgroundColor: "#1f7fe0",
+    borderColor: "#9fe3ff",
+    borderWidth: 2,
+    borderRadius: 12,
+    paddingHorizontal: 48,
+    paddingVertical: 12,
+    overflow: "hidden",
+    alignItems: "center",
+    boxShadow: "inset 0 2px 0 rgba(220, 245, 255, 0.55), inset 0 -4px 0 rgba(8, 40, 110, 0.6), 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 26px rgba(60, 170, 255, 0.55)",
+  },
+  buttonPressed: { transform: [{ translateY: 2 }], boxShadow: "inset 0 3px 8px rgba(4, 20, 70, 0.6), 0 0 14px rgba(60, 170, 255, 0.45)" },
+  buttonShine: { position: "absolute", left: 8, right: 8, top: 3, height: "42%", borderRadius: 9, backgroundColor: "rgba(255, 255, 255, 0.18)" },
+  buttonLabel: { color: "#f2fbff", fontWeight: "900", fontSize: 19, letterSpacing: 3 },
   hint: { color: "#e7d7c4", fontSize: 14 },
 });

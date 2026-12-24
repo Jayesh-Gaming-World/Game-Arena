@@ -144,18 +144,31 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
     <GameFrame game="bullseye" gap={10}>
       <BullseyeStage aim={aim} stuck={shown} flight={flight} flightStart={flightStart} done={done} onAim={pointAt} onThrow={throwDart} />
       <View style={styles.hud}>
-        <Text style={styles.score}>Score {total}</Text>
-        <Text style={styles.status}>
-          {done ? "Game over" : `Dart ${Math.min(DARTS, darts.length + 1)} / ${DARTS}`}
-          {last ? `  ·  ${last.label} +${last.score}` : ""}
-        </Text>
+        <View style={styles.plaque}>
+          <Text style={styles.plaqueLabel}>SCORE</Text>
+          <Text style={styles.score}>{total}</Text>
+        </View>
+        <View style={styles.darts}>
+          {Array.from({ length: DARTS }, (_, index) => (
+            <View key={index} style={[styles.dartPip, index < darts.length && styles.dartPipUsed, index === darts.length && !done && styles.dartPipNext]} />
+          ))}
+        </View>
+        <View style={[styles.plaque, styles.plaqueRight]}>
+          <Text style={styles.plaqueLabel}>{done ? "RESULT" : "DART"}</Text>
+          <Text style={styles.status}>
+            {done ? "Game over" : `${Math.min(DARTS, darts.length + 1)} / ${DARTS}`}
+            {last ? `  ·  ${last.label} +${last.score}` : ""}
+          </Text>
+        </View>
       </View>
       {done ? (
-        <Pressable accessibilityRole="button" style={styles.button} onPress={reset}>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={reset}>
+          <View style={styles.buttonShine} pointerEvents="none" />
           <Text style={styles.buttonLabel}>Play again</Text>
         </Pressable>
       ) : (
-        <Pressable accessibilityRole="button" style={styles.button} onPress={throwDart}>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={throwDart}>
+          <View style={styles.buttonShine} pointerEvents="none" />
           <Text style={styles.buttonLabel}>Throw dart</Text>
         </Pressable>
       )}
@@ -165,18 +178,38 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
 }
 
 const styles = StyleSheet.create({
-  hud: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  score: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
-  status: { color: "#f0c36a", fontSize: 16, fontWeight: "600" },
+  hud: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 },
+  plaque: {
+    minWidth: 96,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: "#2a170d",
+    borderWidth: 1,
+    borderColor: "rgba(232, 178, 96, 0.65)",
+    boxShadow: "inset 0 1px 0 rgba(255, 226, 170, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.45), 0 6px 16px rgba(0, 0, 0, 0.35)",
+  },
+  plaqueRight: { alignItems: "flex-end" },
+  plaqueLabel: { color: "#d9a45c", fontSize: 10, fontWeight: "900", letterSpacing: 2.4 },
+  score: { color: "#fff4dc", fontSize: 24, fontWeight: "900", textShadowColor: "rgba(255, 170, 70, 0.45)", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 10 },
+  status: { color: "#f6c978", fontSize: 16, fontWeight: "800" },
+  darts: { flexDirection: "row", gap: 7, alignItems: "center" },
+  dartPip: { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5, borderColor: "rgba(232, 178, 96, 0.55)", backgroundColor: "rgba(42, 23, 13, 0.8)" },
+  dartPipUsed: { backgroundColor: "#8a5a32", borderColor: "#c99a5a" },
+  dartPipNext: { backgroundColor: "#f08232", borderColor: "#ffd18a", boxShadow: "0 0 10px rgba(240, 130, 50, 0.8)" },
   button: {
-    backgroundColor: "#f08232",
-    borderColor: "#ffd18a",
+    backgroundColor: "#e8742a",
+    borderColor: "#ffd79a",
     borderWidth: 2,
-    borderRadius: 14,
-    minHeight: 56,
+    borderRadius: 16,
+    minHeight: 58,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+    boxShadow: "inset 0 2px 0 rgba(255, 236, 200, 0.55), inset 0 -4px 0 rgba(120, 46, 8, 0.55), 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 22px rgba(240, 130, 50, 0.28)",
   },
-  buttonLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20 },
+  buttonPressed: { transform: [{ translateY: 2 }], boxShadow: "inset 0 3px 6px rgba(90, 30, 4, 0.55), 0 3px 8px rgba(0, 0, 0, 0.4)" },
+  buttonShine: { position: "absolute", left: 10, right: 10, top: 4, height: "42%", borderRadius: 12, backgroundColor: "rgba(255, 255, 255, 0.16)" },
+  buttonLabel: { color: "#1f0f05", fontWeight: "900", fontSize: 20, letterSpacing: 0.6 },
   hint: { color: "#e7d7c4", fontSize: 14 },
 });

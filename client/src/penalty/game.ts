@@ -8,8 +8,21 @@ export const BALL_RADIUS = 0.15;
 export const KICKS = 10;
 export const NET_DEPTH = 2;
 export const RUNUP_SECONDS = 0.8;
+// Power timing matches Mini Basketball: the needle sweeps between these limits, one way in POWER_SWEEP_SECONDS.
+export const POWER_MIN = 0.05;
+export const POWER_MAX = 0.98;
+export const POWER_SWEEP_SECONDS = 1.35;
 export const SWEET_LOW = 0.58;
-export const SWEET_HIGH = 0.82;
+export const SWEET_HIGH = 0.86;
+
+/** Mini Basketball's triangle sweep: 0.05 -> 0.98 in 1.35 s, then back. */
+export function readPower(powerTime: number): number {
+  const span = POWER_MAX - POWER_MIN;
+  const cycle = POWER_SWEEP_SECONDS * 2;
+  const wrapped = ((powerTime % cycle) + cycle) % cycle;
+  const progress = wrapped <= POWER_SWEEP_SECONDS ? wrapped / POWER_SWEEP_SECONDS : (cycle - wrapped) / POWER_SWEEP_SECONDS;
+  return POWER_MIN + progress * span;
+}
 const KEEPER_Z = 0.45;
 const GRAVITY = 9.8;
 
@@ -148,7 +161,7 @@ export function start(game: Game, random: () => number = Math.random) {
 function nextKick(game: Game) {
   game.phase = "aim";
   game.timer = 0;
-  game.power = 0;
+  game.power = POWER_MIN;
   game.shot = null;
   game.loose = false;
   game.draw = newDraw();
@@ -156,29 +169,17 @@ function nextKick(game: Game) {
   game.crown = placeCrown(Math.random);
 }
 
-export function startCharge(game: Game) {
-  if (game.phase !== "aim") return;
-  // Nothing to shoot until a drawn path is locked in.
-  if (!pathLocked(game)) return;
-  game.phase = "charging";
-  game.charge = 0;
-  game.power = 0;
-}
-
-export function releaseCharge(game: Game, random: () => number = Math.random): boolean {
-  if (game.phase !== "charging") return false;
-  if (!pathLocked(game)) {
-    game.phase = "aim";
-    game.power = 0;
-    return false;
-  }
-  const drawn = game.draw.mode === "locked" && game.draw.path?.ready ? game.draw.path : null;
-  if (drawn) game.aim = { ...drawn.target };
-  game.shot = planShot(game, drawn ? drawn.target : game.aim, Math.max(0.08, game.power), random, drawn ? drawn.curve : 0);
+/** Tap to lock: one press freezes the sweeping needle and strikes the ball. */
+export function lockPower(game: Game, random: () => number = Math.random): boolean {
+  if (game.phase !== "charging" || !pathLocked(game)) return false;
+  const drawn = game.draw.path!;
+  game.aim = { ...drawn.target };
+  game.shot = planShot(game, drawn.target, Math.max(0.08, game.power), random, drawn.curve);
   game.phase = "runup";
   game.timer = 0;
   return true;
 }
+
 
 /** How far the ball can stray from the aim point at this power, in metres. */
 export function spread(power: number): number {
@@ -455,11 +456,23 @@ export function step(game: Game, input: Input, dt: number): GameEvent[] {
     input.target = null;
   }
 
+  if (game.phase === "aim" && pathLocked(game)) {
+    // The drawn path is locked: the power needle starts sweeping on its own.
+    game.phase = "charging";
+    game.charge = 0;
+    game.power = POWER_MIN;
+  } else if (game.phase === "charging" && !pathLocked(game)) {
+    // Redrawn or cleared: park the needle until a new path is locked.
+    game.phase = "aim";
+    game.power = POWER_MIN;
+  }
+
   if (game.phase === "charging") {
-    // The meter climbs and falls, so letting go at the right moment is part of the kick.
-    game.charge += dt / 1.05;
-    const cycle = game.charge % 2;
-    game.power = cycle <= 1 ? cycle : 2 - cycle;
+    // Sweeps back and forth like Mini Basketball's power meter until the player taps to lock it.
+    game.charge += dt;
+    game.power = readPower(game.charge);
+  } else if (game.phase === "aim") {
+    game.power = POWER_MIN;
   }
 
   const shot = game.shot;

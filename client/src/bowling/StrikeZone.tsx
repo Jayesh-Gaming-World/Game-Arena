@@ -20,8 +20,9 @@ function Button({title,action,disabled=false,primary=false,label}:{
   title:string;action:()=>void;disabled?:boolean;primary?:boolean;label?:string
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label??title} disabled={disabled} onPress={action}
-    style={({pressed})=>[styles.btn,primary&&styles.primary,(disabled||pressed)&&{opacity:.48}]}>
-    <Text style={[styles.txt,primary&&{color:"#251537",fontSize:17}]}>{title}</Text>
+    style={({pressed})=>[styles.btn,primary&&styles.primary,pressed&&styles.pressed,disabled&&styles.disabled]}>
+    <View pointerEvents="none" style={[styles.btnGloss,primary&&styles.primaryGloss]}/>
+    <Text style={[styles.txt,primary&&styles.primaryTxt]}>{title}</Text>
   </Pressable>;
 }
 
@@ -139,6 +140,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     {match.cards.map((c,p)=>{
       const values=totals(c);
       return <View key={p} style={styles.board}>
+        <View pointerEvents="none" style={styles.boardSheen}/>
         <View style={styles.row}>
           <Text style={styles.txt}>{!match.done&&match.player===p?"▶  ":""}Player {p+1}   ·   {scores[p]}</Text>
           <Text style={styles.gold}>{p===0?"Best  "+best:""}</Text>
@@ -163,6 +165,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
         <Text style={styles.chip}>{turn?.replay?"REPLAY":match.done?"FINAL":"P"+(match.player+1)+"   ·   Frame "+card.length+"   ·   Ball "+(frame.length+1)}</Text>
         <Text accessibilityLiveRegion="polite" style={styles.chip}>{turn?"":match.done?outcome:result}</Text>
       </View>
+      <View pointerEvents="none" style={styles.stageRim}/>
       <MaximizeButton />
     </View>
     <View nativeID="bowling-controls" style={styles.section}>
@@ -213,25 +216,46 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
 }
 const styles=StyleSheet.create({
   section:{gap:14},
-  gameOver:{backgroundColor:"#261f2e",borderRadius:10,borderWidth:1,borderColor:"#71527b",padding:12,gap:4,alignItems:"center"},
-  gameOverTitle:{color:"#fff0db",fontSize:21,fontWeight:"900"},
+  gameOver:{backgroundColor:"#241a33",borderRadius:14,borderWidth:1,borderColor:"#e0b066",padding:14,gap:4,alignItems:"center",
+    backgroundImage:"linear-gradient(180deg, #33234a 0%, #1d1429 100%)",boxShadow:"0 10px 28px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,226,168,0.25)"},
+  gameOverTitle:{color:"#ffe2a8",fontSize:22,fontWeight:"900",letterSpacing:1},
   row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:6},
-  btn:{flex:1,minHeight:42,backgroundColor:"#402f33",alignItems:"center",justifyContent:"center",borderRadius:9,paddingHorizontal:2},
-  primary:{backgroundColor:"#ffc16b",flex:2,minHeight:48},
-  txt:{color:"#fff5ee",fontWeight:"700",textAlign:"center",fontSize:13},
+  btn:{flex:1,minHeight:42,alignItems:"center",justifyContent:"center",borderRadius:11,paddingHorizontal:2,overflow:"hidden",
+    backgroundColor:"#3a2a3c",borderWidth:1,borderColor:"rgba(255,214,160,0.22)",borderBottomWidth:3,borderBottomColor:"#1d1220",
+    backgroundImage:"linear-gradient(180deg, #5a4150 0%, #3d2c3c 55%, #2c1f2e 100%)",
+    boxShadow:"0 3px 8px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.12)"},
+  primary:{flex:2,minHeight:48,borderColor:"#ffe3a6",borderBottomColor:"#a8641c",
+    backgroundImage:"linear-gradient(180deg, #ffe0a0 0%, #ffc16b 48%, #f0a040 100%)",
+    boxShadow:"0 4px 14px rgba(255,170,70,0.35), inset 0 1px 0 rgba(255,255,255,0.55)"},
+  btnGloss:{position:"absolute",top:2,left:6,right:6,height:"42%",borderRadius:9,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0))"},
+  primaryGloss:{backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.5), rgba(255,255,255,0))"},
+  pressed:{transform:[{translateY:1}],borderBottomWidth:1,opacity:.92},
+  disabled:{opacity:.42},
+  txt:{color:"#fff5ee",fontWeight:"800",textAlign:"center",fontSize:13,letterSpacing:.2},
+  primaryTxt:{color:"#2a1606",fontSize:17,fontWeight:"900",letterSpacing:.6},
   gold:{color:"#ffce84",fontSize:13,fontWeight:"800",textAlign:"center"},
   copy:{color:"#f8ecdc",lineHeight:21},
-  small:{color:"#f6ecdf",fontSize:12,textAlign:"center"},
-  board:{backgroundColor:"#261f2e",padding:6,gap:5,borderRadius:10},
-  cell:{alignItems:"center",borderLeftWidth:1,borderColor:"#59495c",paddingVertical:2},
-  active:{backgroundColor:"#624499",borderRadius:5},
-  frame:{fontSize:10,color:"#ffce84"},
-  mark:{fontSize:11,fontWeight:"700",color:"#fff"},
-  cameras:{flexDirection:"row",backgroundColor:"#251e35",padding:3,borderRadius:12},
-  camera:{flex:1,alignItems:"center",justifyContent:"center",minHeight:40,borderRadius:9},
-  selectedCamera:{backgroundColor:"#82e5ed"},
-  cameraLabel:{color:"#e5ddfa",fontSize:12,fontWeight:"700"},
-  stage:{overflow:"hidden",borderRadius:14,backgroundColor:"#161326",borderColor:"#71527b",borderWidth:1},
+  small:{color:"#f6ecdf",fontSize:12,textAlign:"center",fontWeight:"700",letterSpacing:.4},
+  board:{backgroundColor:"#221a2c",padding:8,gap:6,borderRadius:14,borderWidth:1,borderColor:"rgba(255,206,132,0.45)",overflow:"hidden",
+    backgroundImage:"linear-gradient(180deg, #34263f 0%, #221a2c 45%, #1a1322 100%)",
+    boxShadow:"0 8px 22px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,226,168,0.22), inset 0 0 0 3px rgba(20,12,28,0.6)"},
+  boardSheen:{position:"absolute",top:0,left:0,right:0,height:2,backgroundImage:"linear-gradient(90deg, rgba(255,206,132,0) 0%, rgba(255,214,150,0.95) 50%, rgba(255,206,132,0) 100%)"},
+  cell:{alignItems:"center",borderLeftWidth:1,borderColor:"rgba(255,206,132,0.18)",paddingVertical:3},
+  active:{backgroundColor:"#624499",borderRadius:6,backgroundImage:"linear-gradient(180deg, #7d5cc0 0%, #563a8c 100%)",
+    boxShadow:"0 0 0 1px rgba(255,214,150,0.55), 0 0 12px rgba(150,110,255,0.45)"},
+  frame:{fontSize:10,color:"#ffce84",fontWeight:"800"},
+  mark:{fontSize:11,fontWeight:"800",color:"#fff"},
+  cameras:{flexDirection:"row",backgroundColor:"#1d1730",padding:4,borderRadius:14,borderWidth:1,borderColor:"rgba(185,154,255,0.28)",
+    backgroundImage:"linear-gradient(180deg, #2a2140 0%, #1b1530 100%)",boxShadow:"inset 0 2px 6px rgba(0,0,0,0.45)"},
+  camera:{flex:1,alignItems:"center",justifyContent:"center",minHeight:40,borderRadius:10},
+  selectedCamera:{backgroundColor:"#82e5ed",backgroundImage:"linear-gradient(180deg, #b6f6fa 0%, #7fe0ea 55%, #55c6d4 100%)",
+    boxShadow:"0 2px 10px rgba(110,230,240,0.45), inset 0 1px 0 rgba(255,255,255,0.6)"},
+  cameraLabel:{color:"#e5ddfa",fontSize:12,fontWeight:"800",letterSpacing:.3},
+  stage:{overflow:"hidden",borderRadius:16,backgroundColor:"#161326",borderColor:"rgba(255,206,132,0.5)",borderWidth:1,
+    boxShadow:"0 14px 36px rgba(0,0,0,0.5), 0 0 0 1px rgba(120,80,200,0.25)"},
+  stageRim:{position:"absolute",top:0,left:0,right:0,bottom:0,borderRadius:16,borderWidth:1,borderColor:"rgba(255,255,255,0.06)",
+    boxShadow:"inset 0 0 60px rgba(5,3,16,0.55), inset 0 1px 0 rgba(255,226,168,0.25)"},
   overlay:{position:"absolute",top:8,left:8,right:56,flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:3},
-  chip:{backgroundColor:"#150f28cc",color:"#ffebc7",fontSize:12,fontWeight:"700",padding:6,borderRadius:6},
+  chip:{backgroundColor:"rgba(14,10,30,0.78)",color:"#ffebc7",fontSize:12,fontWeight:"800",paddingVertical:6,paddingHorizontal:9,borderRadius:999,
+    borderWidth:1,borderColor:"rgba(255,206,132,0.35)",overflow:"hidden"},
 });

@@ -2,7 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import { GameFrame, MaximizeButton } from "../GameFrame";
-import { KICKS, newDraw, newGame, pathLocked, newInput, releaseCharge, start, startCharge, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
+import { KICKS, newDraw, newGame, pathLocked, newInput, lockPower, start, POWER_MIN, POWER_MAX, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
+import Svg, { Defs, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
 import { effects } from "./sound";
 import { PenaltyStage } from "./Stage";
 import { SettingsButton } from "../SettingsPanel";
@@ -33,7 +34,7 @@ function snapshot(game: Game) {
     streak: game.streak,
     bestStreak: game.bestStreak,
     results: game.results.join(),
-    power: game.phase === "charging" || game.phase === "runup" ? Math.round(game.power * 100) : 0,
+    power: Math.round(game.power * 100),
     draw: game.draw.mode,
     drawReady: game.draw.mode === "locked" && Boolean(game.draw.path?.ready),
     curl: game.draw.path?.ready ? game.draw.path.label : "",
@@ -192,19 +193,16 @@ export function PenaltyKings({
     blur();
   }
 
-  function charge() {
+  // One tap or press locks the sweeping power needle and strikes the ball. No holding.
+  function tapShoot() {
     if (blockedRef.current) return;
     const g = gameRef.current;
-    if (g.phase === "aim" && !pathLocked(g)) {
+    if ((g.phase === "aim" || g.phase === "charging") && !pathLocked(g)) {
       setNudge(true);
       return;
     }
     soundRef.current.unlock();
-    startCharge(gameRef.current);
-  }
-
-  function release() {
-    releaseCharge(gameRef.current);
+    lockPower(g);
     blur();
   }
 
@@ -274,19 +272,16 @@ export function PenaltyKings({
         inputRef.current[direction] = true;
       } else if (event.code === "Space") {
         event.preventDefault();
-        if (!event.repeat) charge();
+        if (!event.repeat) tapShoot();
       }
     };
     const onUp = (event: KeyboardEvent) => {
       const direction = keys[event.code];
       if (direction) inputRef.current[direction] = false;
-      if (event.code === "Space" && !typing(event)) {
-        event.preventDefault();
-        release();
-      }
+      if (event.code === "Space" && !typing(event)) event.preventDefault();
     };
 
-    // Draw-only: hold and drag on the pitch to draw the shot, then hold Space or SHOOT and release in the green.
+    // Draw-only: drag on the pitch to draw the shot, then tap Space or SHOOT to lock the sweeping power in the green.
     const stage = document.getElementById("penalty-stage");
     const onCanvas = (event: PointerEvent) => (event.target as HTMLElement).tagName === "CANVAS";
     const move = (event: PointerEvent) => {
@@ -314,9 +309,13 @@ export function PenaltyKings({
       if ((event.target as HTMLElement).closest?.('[role="button"]')) return;
       if (!onCanvas(event)) return;
       const g = gameRef.current;
-      if (g.phase !== "aim") return;
+      if (g.phase !== "aim" && g.phase !== "charging") return;
       event.preventDefault();
       if (g.draw.mode === "locked") g.draw = newDraw();
+      if (g.phase === "charging") {
+        g.phase = "aim";
+        g.power = POWER_MIN;
+      }
       sketching = true;
       drawStroke.current = [local(event)];
       inputRef.current.stroke = [...drawStroke.current];
@@ -360,6 +359,8 @@ export function PenaltyKings({
   // ---------- Draw your shot ----------
   const drawStroke = useRef<{ x: number; y: number }[]>([]);
   const [nudge, setNudge] = useState(false);
+  const [stageH, setStageH] = useState(0);
+  const compactStage = small && stageH > 0 && stageH < 400;
   const [sketch, setSketch] = useState<{ x: number; y: number }[]>([]);
   const drawMode = hud.draw as "off" | "drawing" | "locked";
   const drawReady = hud.drawReady;
@@ -385,7 +386,7 @@ export function PenaltyKings({
     if (g.phase !== "aim" && g.phase !== "charging") return;
     g.draw = newDraw();
     g.phase = "aim";
-    g.power = 0;
+    g.power = POWER_MIN;
     drawStroke.current = [];
     setSketch([]);
     inputRef.current.stroke = null;
@@ -432,6 +433,7 @@ export function PenaltyKings({
             accessibilityLabel="3D penalty shootout"
             onLayout={(event) => {
               size.current = event.nativeEvent.layout;
+              setStageH(event.nativeEvent.layout.height);
             }}
           >
             <View style={StyleSheet.absoluteFill}>
@@ -482,19 +484,21 @@ export function PenaltyKings({
             {drawMode === "drawing" && sketch.length > 1 && canShoot ? <SketchOverlay points={sketch} width={size.current.width} height={size.current.height} /> : null}
 
             {playing && canShoot ? (
-              <View style={[styles.drawPrompt, small && styles.drawPromptSmall]} pointerEvents="none">
+              <View style={[styles.drawPrompt, small && styles.drawPromptSmall, compactStage && styles.drawPromptCompact]} pointerEvents="none">
                 <Text style={[styles.drawPromptText, small && styles.drawPromptTextSmall]}>
                   {drawMode === "drawing"
                     ? sketch.length > 1 ? "Keep drawing, release to lock it in" : nudge ? "Draw your shot first" : "1 · Hold & drag to draw your shot"
                     : drawReady
-                      ? (hud.curl ? hud.curl + " · " : "") + (hud.phase === "charging" ? "Release in the green!" : small ? "Path locked · hold SHOOT, release in the green" : "Path locked · hold Space or SHOOT, release in the green")
+                      ? (hud.curl ? hud.curl + " · " : "") + (hud.phase === "charging" ? (small ? "Tap SHOOT in the green!" : "Tap Space or SHOOT in the green!") : small ? "Path locked · tap SHOOT in the green" : "Path locked · tap Space or SHOOT in the green")
                       : "Locking in your path…"}
                 </Text>
               </View>
             ) : null}
 
+            {playing ? <PowerBar power={hud.power / 100} live={hud.phase === "charging"} locked={hud.phase !== "aim" && hud.phase !== "charging"} small={small} compact={compactStage} /> : null}
+
             {playing ? (
-              <View style={styles.controls} pointerEvents="box-none">
+              <View style={[styles.controls, compactStage && styles.controlsCompact]} pointerEvents="box-none">
                 {canShoot && drawMode === "locked" ? (
                   <View style={[styles.drawTools, small && styles.drawToolsSmall]}>
                     <Pressable
@@ -509,27 +513,14 @@ export function PenaltyKings({
                     </Pressable>
                   </View>
                 ) : null}
-                <View style={styles.meterBox} pointerEvents="none">
-                  <Text style={[styles.hudLabel, small && styles.meterLabelSmall]} numberOfLines={1}>
-                    {hud.phase === "charging"
-                      ? "RELEASE TO SHOOT"
-                      : drawMode === "locked"
-                        ? small ? "2 · HOLD SHOOT" : "2 · HOLD FOR POWER"
-                        : small ? "1 · DRAW PATH" : "1 · DRAW YOUR PATH"}
-                  </Text>
-                  <View style={styles.meter} accessibilityLabel={"Power " + hud.power + " percent"}>
-                    <View style={[styles.sweet, { left: `${SWEET_LOW * 100}%`, width: `${(SWEET_HIGH - SWEET_LOW) * 100}%` }]} />
-                    <View style={[styles.danger, { left: "86%", width: "14%" }]} />
-                    <View style={[styles.fill, { width: `${hud.power}%` }, hud.power > 86 ? styles.fillHot : hud.power >= SWEET_LOW * 100 ? styles.fillSweet : null]} />
-                  </View>
-                </View>
+                <View style={styles.meterSpacer} pointerEvents="none" />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Shoot"
                   nativeID="penalty-shoot"
-                  style={[styles.shoot, small && styles.shootSmall, hud.phase === "charging" && styles.shootDown, (!canShoot || !drawReady) && styles.shootOff]}
-                  onPressIn={charge}
-                  onPressOut={release}
+                  style={[styles.shoot, small && styles.shootSmall, (!canShoot || !drawReady) && styles.shootOff]}
+                  onPressIn={tapShoot}
+                  onPress={tapShoot}
                 >
                   <Text style={styles.shootLabel} selectable={false}>SHOOT</Text>
                 </Pressable>
@@ -543,8 +534,8 @@ export function PenaltyKings({
                   <Text style={styles.copy}>Ten penalties under the lights. Beat the keeper, hit the crown ring for +150, and keep your streak alive.</Text>
                   <Text style={styles.copy}>
                     {Platform.OS !== "web" || small
-                      ? "1. Drag on the pitch to draw a straight or curved line to the goal. 2. Hold SHOOT and release in the green."
-                      : "1. Hold left-click and drag to draw a straight or curved line to the goal. 2. Hold Space or SHOOT and release in the green."}
+                      ? "1. Drag on the pitch to draw a straight or curved line to the goal. 2. The power bar sweeps: tap SHOOT when the needle is in the green."
+                      : "1. Hold left-click and drag to draw a straight or curved line to the goal. 2. The power bar sweeps: tap Space or SHOOT when the needle is in the green."}
                   </Text>
                   <Pressable accessibilityRole="button" style={styles.button} onPress={begin}>
                     <Text style={styles.buttonLabel}>Start shootout</Text>
@@ -571,7 +562,7 @@ export function PenaltyKings({
           <MaximizeButton />
         </View>
         <Text style={styles.hint}>
-          1. Hold and drag on the pitch to draw a straight or curved line to the goal. 2. Hold Space or SHOOT, then let go in the green to bend the ball along your line. Red power flies over.
+          1. Hold and drag on the pitch to draw a straight or curved line to the goal. 2. Watch the sweeping power bar and tap Space or SHOOT when the needle is in the green to bend the ball along your line. Too much power flies over; too little is easy to save.
         </Text>
       </GameFrame>
     </View>
@@ -597,6 +588,85 @@ function SketchOverlay({ points, width, height }: { points: { x: number; y: numb
 }
 
 const shadow = { textShadowColor: "rgba(0, 16, 10, 0.95)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 8 };
+
+
+const FONT = Platform.select({ web: "system-ui, -apple-system, Segoe UI, sans-serif", default: undefined });
+
+/**
+ * Mini Basketball's vertical power bar, copied in design: recessed dark bevelled panel, warm
+ * red-orange-yellow gradient track, green sweet-spot band, glass gloss and a gold-tipped needle.
+ * The needle sweeps on its own once a drawn path is locked, and a tap freezes it.
+ */
+function PowerBar({ power, live, locked, small, compact }: { power: number; live: boolean; locked: boolean; small: boolean; compact: boolean }) {
+  const W = small ? 62 : 84;
+  const H = compact ? 142 : small ? 196 : 262;
+  const trackTop = small ? 34 : 44;
+  const trackH = H - trackTop - (small ? 10 : 12);
+  const cx = W / 2;
+  const tw = small ? 18 : 24;
+  const at = (p: number) => trackTop + (1 - (Math.min(POWER_MAX, Math.max(POWER_MIN, p)) - POWER_MIN) / (POWER_MAX - POWER_MIN)) * trackH;
+  const strongY = at(SWEET_HIGH);
+  const shortY = at(SWEET_LOW);
+  const idealY = at((SWEET_LOW + SWEET_HIGH) / 2);
+  const markerY = at(power);
+  const ticks = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
+    .map((mark) => trackTop + mark * trackH)
+    .filter((y) => y < strongY - 4 || y > shortY + 4);
+  const needle = small ? 15 : 20;
+  return (
+    <View
+      style={[styles.powerDock, small && styles.powerDockSmall, compact && styles.powerDockCompact]}
+      pointerEvents="none"
+      accessibilityLabel={"Power " + Math.round(power * 100) + " percent"}
+    >
+      <Svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+        <Defs>
+          <LinearGradient id="pk-power-track" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#c9302e" />
+            <Stop offset="0.1" stopColor="#e0602f" />
+            <Stop offset="0.2" stopColor="#f3b23c" />
+            <Stop offset="0.3" stopColor="#f9e27a" />
+            <Stop offset="0.42" stopColor="#f6cf4a" />
+            <Stop offset="0.58" stopColor="#f08a2c" />
+            <Stop offset="0.8" stopColor="#d63a35" />
+            <Stop offset="1" stopColor="#c9302e" />
+          </LinearGradient>
+          <LinearGradient id="pk-power-sweet" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor="#b6ffc4" />
+            <Stop offset="0.5" stopColor="#46d86a" />
+            <Stop offset="1" stopColor="#1d9c48" />
+          </LinearGradient>
+          <LinearGradient id="pk-power-gloss" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
+            <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0.06" />
+            <Stop offset="1" stopColor="#000000" stopOpacity="0.3" />
+          </LinearGradient>
+        </Defs>
+        <Rect x="1" y="1" width={W - 2} height={H - 2} rx={small ? 14 : 18} fill="rgba(8, 12, 24, 0.86)" stroke="rgba(255, 207, 107, 0.75)" strokeWidth="1.5" />
+        <SvgText x={cx} y={small ? 17 : 21} fill="#ffe2a8" fontSize={small ? 10 : 13} fontWeight="900" letterSpacing={small ? 1.6 : 2.5} textAnchor="middle" fontFamily={FONT}>
+          POWER
+        </SvgText>
+        <SvgText x={cx} y={small ? 28 : 35} fill={live ? "#b8c8ee" : locked ? "#8ff0a4" : "#8f9bbd"} fontSize={small ? 8 : 10.5} fontWeight="700" textAnchor="middle" fontFamily={FONT}>
+          {live ? "Lock in the green" : locked ? "Locked" : "Draw first"}
+        </SvgText>
+        <Rect x={cx - tw / 2 - 5} y={trackTop - 5} width={tw + 10} height={trackH + 10} rx={(tw + 10) / 2} fill="#05070f" stroke="rgba(255, 255, 255, 0.18)" />
+        <Rect x={cx - tw / 2} y={trackTop} width={tw} height={trackH} rx={tw / 2} fill="url(#pk-power-track)" />
+        {ticks.map((y) => (
+          <Rect key={y} x={cx - tw / 4} y={y - 0.75} width={tw / 2} height="1.5" fill="rgba(20, 8, 0, 0.45)" />
+        ))}
+        <Rect x={cx - tw / 2 - 3} y={strongY} width={tw + 6} height={shortY - strongY} rx="6" fill="url(#pk-power-sweet)" stroke="#eafff0" strokeWidth="1.5" />
+        <Rect x={cx - tw / 2 + 1} y={idealY - 0.75} width={tw - 2} height="1.5" fill="rgba(4, 50, 20, 0.75)" />
+        <Rect x={cx - tw / 2} y={trackTop} width={tw} height={trackH} rx={tw / 2} fill="url(#pk-power-gloss)" />
+        <G transform={`translate(0 ${markerY})`} opacity={live || locked ? 1 : 0.55}>
+          <Rect x={cx - needle - 2} y="-7" width={(needle + 2) * 2} height="14" rx="7" fill="rgba(255, 255, 255, 0.22)" />
+          <Rect x={cx - needle} y="-3.5" width={needle * 2} height="7" rx="3.5" fill="#ffffff" stroke="#2a1a05" strokeWidth="1.5" />
+          <Path d={`M${cx - needle - 10} -7 L${cx - needle - 10} 7 L${cx - needle - 1} 0 Z`} fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
+          <Path d={`M${cx + needle + 10} -7 L${cx + needle + 10} 7 L${cx + needle + 1} 0 Z`} fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
+        </G>
+      </Svg>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
@@ -638,6 +708,12 @@ const styles = StyleSheet.create({
   bannerSmall: { fontSize: 28 },
   bannerDetail: { color: "#ffffff", fontSize: 24, fontWeight: "900", ...shadow },
   bannerDetailSmall: { fontSize: 15 },
+  meterSpacer: { flex: 1 },
+  controlsCompact: { right: 74 },
+  drawPromptCompact: { right: 64 },
+  powerDock: { position: "absolute", right: 12, top: 92 },
+  powerDockSmall: { right: 6, top: 118 },
+  powerDockCompact: { top: 70 },
   controls: { position: "absolute", left: 12, right: 12, bottom: 10, flexDirection: "row", justifyContent: "flex-end", alignItems: "flex-end", gap: 14 },
   meterLabelSmall: { fontSize: 9, letterSpacing: 1 },
   meterBox: { flex: 1, maxWidth: 320, minWidth: 0, alignItems: "flex-end", gap: 5, paddingBottom: 8 },

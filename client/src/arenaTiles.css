@@ -251,3 +251,509 @@ body *:has([id^="game-max-"]) {
 #game-max-penalty #penalty-stage {
   aspect-ratio: 940 / 580 !important;
 }
+
+/* ======================================================================
+   Game Arena visual polish: home backdrop, cards, chrome, mini buttons, modals.
+   ====================================================================== */
+
+/* ---- Home backdrop: warm winter light, depth behind the header and grid ---- */
+#arena-vignette {
+  background:
+    radial-gradient(ellipse 58% 40% at 50% 24%, rgba(255, 200, 120, 0.22) 0%, rgba(255, 170, 90, 0.08) 48%, transparent 74%),
+    radial-gradient(ellipse 40% 34% at 8% 88%, rgba(255, 166, 70, 0.40) 0%, rgba(255, 140, 50, 0.14) 45%, transparent 76%),
+    radial-gradient(ellipse 30% 26% at 92% 72%, rgba(160, 196, 255, 0.12) 0%, transparent 70%),
+    radial-gradient(ellipse 70% 34% at 50% 64%, rgba(255, 206, 140, 0.10) 0%, transparent 72%),
+    radial-gradient(ellipse 120% 50% at 50% 110%, rgba(255, 230, 196, 0.14) 0%, transparent 70%),
+    radial-gradient(ellipse 95% 90% at 50% 52%, transparent 50%, rgba(6, 5, 16, 0.40) 82%, rgba(3, 3, 10, 0.62) 100%) !important;
+}
+
+#arena-title img {
+  filter: drop-shadow(0 3px 0 rgba(60, 24, 4, 0.55)) drop-shadow(0 0 18px rgba(255, 184, 84, 0.45)) drop-shadow(0 0 42px rgba(255, 150, 60, 0.22));
+}
+
+/* ---- Game cards: gold bevel, inner rim light, layered elevation ---- */
+[id^="arena-tile-"] {
+  border-color: #e9b95c !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 240, 200, 0.55),
+    inset 0 0 0 3px rgba(92, 48, 14, 0.85),
+    inset 0 2px 0 rgba(255, 248, 224, 0.35),
+    0 2px 0 rgba(70, 34, 8, 0.9),
+    0 14px 26px rgba(8, 3, 0, 0.58),
+    0 0 22px rgba(255, 186, 90, 0.10) !important;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease-out, border-color 180ms ease-out;
+}
+
+#arena-tile-basketball {
+  border-color: #ffd98a !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 246, 214, 0.7),
+    inset 0 0 0 4px rgba(120, 66, 16, 0.85),
+    inset 0 2px 0 rgba(255, 250, 230, 0.4),
+    0 2px 0 rgba(70, 34, 8, 0.9),
+    0 16px 30px rgba(8, 3, 0, 0.6),
+    0 0 28px rgba(255, 200, 100, 0.18) !important;
+}
+
+@media (hover: hover) {
+  [id^="arena-tile-"]:hover {
+    border-color: var(--tile-accent) !important;
+    transform: translateY(-4px);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 246, 214, 0.7),
+      inset 0 0 0 3px rgba(92, 48, 14, 0.85),
+      0 0 0 2px var(--tile-accent),
+      0 0 22px color-mix(in srgb, var(--tile-accent) 55%, transparent),
+      0 20px 34px rgba(8, 3, 0, 0.62) !important;
+  }
+}
+
+[id^="arena-tile-"]:active {
+  transform: translateY(-1px) scale(0.992);
+}
+
+/* Name plate: warm lacquered wood-glass with a gold rule and a soft top sheen. */
+[id^="arena-tile-"] > div:has(> div[dir="auto"]) {
+  background:
+    linear-gradient(180deg, rgba(255, 226, 170, 0.10) 0%, rgba(255, 226, 170, 0) 45%),
+    linear-gradient(180deg, rgba(48, 28, 18, 0.95) 0%, rgba(18, 11, 12, 0.97) 100%) !important;
+  border-top-color: #f3c977 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.35), 0 -6px 14px rgba(0, 0, 0, 0.35);
+}
+
+[id^="arena-tile-"] div[dir="auto"] {
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 0 10px rgba(255, 200, 120, 0.18);
+  letter-spacing: 0.2px;
+}
+
+/* Corner ribbons: satin finish with a folded shadow. */
+[id^="arena-tile-"] > div:last-child {
+  background-image: linear-gradient(180deg, #fff0a8 0%, #ffd24d 42%, #f2b52c 100%) !important;
+  border-top: 1px solid rgba(255, 252, 230, 0.9) !important;
+  border-bottom: 1px solid rgba(140, 84, 10, 0.7) !important;
+  box-shadow: 0 3px 8px rgba(20, 8, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+[id^="arena-tile-"][role="button"] > div:last-child {
+  background-image: linear-gradient(180deg, #b6ffd9 0%, #55ed9e 45%, #2fc97e 100%) !important;
+  border-bottom-color: rgba(10, 90, 50, 0.7) !important;
+}
+
+[id^="arena-tile-"] > div:last-child > div[dir="auto"] {
+  letter-spacing: 0.8px;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* ---- Shared mini-button finish: layered border, top sheen, elevation ---- */
+#arena-signin,
+#arena-wallet,
+#settings-button,
+#maximize-button,
+#arena-nav [role="button"],
+#cricket-topbar [role="button"],
+[aria-label="Turn lobby music on"],
+[aria-label="Turn lobby music off"],
+#arena-feedback-send,
+#arena-modal [role="button"],
+#arena-panel [role="button"],
+#arena-board [role="button"],
+#settings-close,
+#settings-music-mute,
+#settings-test-sound,
+#settings-name-save,
+#arena-cookie [role="button"] {
+  transition: transform 140ms ease-out, box-shadow 140ms ease-out, filter 140ms ease-out, border-color 140ms ease-out;
+}
+
+/* Top-right dock: wallet badge and Sign in / Settings pills */
+#arena-wallet {
+  background-image: linear-gradient(180deg, rgba(78, 48, 24, 0.95) 0%, rgba(30, 17, 9, 0.96) 100%) !important;
+  border-color: #f2c874 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 190, 0.45),
+    inset 0 0 0 1px rgba(80, 42, 12, 0.7),
+    0 4px 12px rgba(0, 0, 0, 0.5),
+    0 0 16px rgba(255, 190, 90, 0.16) !important;
+}
+
+#arena-signin,
+#arena-screen #settings-button {
+  background-image: linear-gradient(180deg, #5a3a22 0%, #3a2418 48%, #2c1a10 100%) !important;
+  border-color: #f0c36a !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 180, 0.42),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 3px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+#arena-signin div[dir="auto"],
+#settings-button div[dir="auto"] {
+  letter-spacing: 0.25px;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* Music toggle */
+[aria-label="Turn lobby music on"],
+[aria-label="Turn lobby music off"] {
+  background-image: linear-gradient(180deg, #4a2f1c 0%, #2a1a10 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 180, 0.38),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.3),
+    0 3px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* Game top-bar navigation pills */
+#arena-nav [role="button"],
+#cricket-topbar [role="button"] {
+  background-color: transparent !important;
+  background-image: linear-gradient(180deg, #4a3019 0%, #33200f 52%, #26170a 100%) !important;
+  border-color: rgba(240, 195, 106, 0.72) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 180, 0.34),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.32),
+    0 3px 8px rgba(0, 0, 0, 0.42) !important;
+}
+
+#arena-nav [role="button"] div[dir="auto"],
+#cricket-topbar [role="button"] div[dir="auto"] {
+  color: #fff1d6 !important;
+  letter-spacing: 0.25px;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* Maximize / minimize icon button */
+#maximize-button {
+  background-color: transparent !important;
+  background-image: linear-gradient(180deg, rgba(40, 30, 26, 0.92) 0%, rgba(10, 10, 18, 0.92) 100%) !important;
+  border-color: rgba(255, 214, 130, 0.85) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 190, 0.35),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 3px 10px rgba(0, 0, 0, 0.55) !important;
+  backdrop-filter: blur(4px);
+}
+
+/* Hover, press and keyboard focus for every mini button */
+@media (hover: hover) {
+  #arena-signin:hover,
+  #arena-screen #settings-button:hover,
+  #arena-nav [role="button"]:hover,
+  #cricket-topbar [role="button"]:hover,
+  [aria-label="Turn lobby music on"]:hover,
+  [aria-label="Turn lobby music off"]:hover,
+  #arena-modal [role="button"]:hover,
+  #arena-panel [role="button"]:hover,
+  #arena-board [role="button"]:hover {
+    filter: brightness(1.14);
+    border-color: #ffe2a8 !important;
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 240, 200, 0.5),
+      inset 0 -2px 0 rgba(0, 0, 0, 0.3),
+      0 5px 12px rgba(0, 0, 0, 0.5),
+      0 0 14px rgba(255, 196, 100, 0.22) !important;
+  }
+
+  #maximize-button:hover {
+    filter: brightness(1.18);
+    border-color: #ffe9b8 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 240, 200, 0.5),
+      0 4px 12px rgba(0, 0, 0, 0.6),
+      0 0 14px rgba(255, 206, 120, 0.35) !important;
+  }
+}
+
+#arena-signin:active,
+#settings-button:active,
+#arena-nav [role="button"]:active,
+#cricket-topbar [role="button"]:active,
+#maximize-button:active,
+#arena-feedback-send:active,
+#arena-modal [role="button"]:active,
+#arena-panel [role="button"]:active,
+#arena-board [role="button"]:active,
+#settings-name-save:active {
+  transform: translateY(1px) scale(0.985);
+  filter: brightness(0.96);
+}
+
+#arena-signin:focus-visible,
+#settings-button:focus-visible,
+#arena-nav [role="button"]:focus-visible,
+#cricket-topbar [role="button"]:focus-visible,
+#maximize-button:focus-visible,
+#arena-feedback-send:focus-visible,
+#arena-modal [role="button"]:focus-visible,
+#arena-panel [role="button"]:focus-visible,
+#arena-board [role="button"]:focus-visible,
+#settings-close:focus-visible,
+#settings-name-save:focus-visible,
+[id^="arena-tile-"][role="button"]:focus-visible {
+  outline: 3px solid #ffe2a8 !important;
+  outline-offset: 2px;
+}
+
+/* Game page title: warm gold with depth */
+#arena-game-title {
+  background-image: linear-gradient(180deg, #fff3d0 0%, #ffd98a 45%, #f0a94a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  filter: drop-shadow(0 2px 0 rgba(50, 20, 4, 0.7)) drop-shadow(0 0 16px rgba(232, 119, 46, 0.45));
+}
+
+/* Keep the game title clear of the Music toggle and wallet badge on phones. */
+@media (max-width: 640px) {
+  #arena-topbar {
+    padding-top: 40px;
+  }
+}
+
+/* ---- Home feedback bar ---- */
+#arena-feedback-bar {
+  background-image:
+    linear-gradient(180deg, rgba(255, 226, 170, 0.08) 0%, rgba(255, 226, 170, 0) 50%),
+    linear-gradient(180deg, rgba(52, 31, 18, 0.94) 0%, rgba(22, 13, 10, 0.95) 100%) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 190, 0.28),
+    inset 0 1px 0 rgba(255, 240, 200, 0.25),
+    0 10px 24px rgba(6, 2, 0, 0.55) !important;
+  backdrop-filter: blur(6px);
+}
+
+#arena-feedback-send {
+  background-image: linear-gradient(180deg, #ffb15a 0%, #f08a36 48%, #d9651f 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.7),
+    inset 0 -2px 0 rgba(120, 50, 8, 0.45),
+    0 3px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+@media (hover: hover) {
+  #arena-feedback-send:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+}
+
+/* ---- Modals, panels and the leaderboard: wood, gold and glass ---- */
+#arena-modal,
+#arena-panel,
+#arena-board {
+  background-color: #1f130c !important;
+  background-image:
+    radial-gradient(ellipse 90% 50% at 50% 0%, rgba(255, 196, 112, 0.12) 0%, transparent 70%),
+    linear-gradient(180deg, #2a1a10 0%, #1d120b 55%, #170e08 100%) !important;
+  border-color: rgba(240, 195, 106, 0.8) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 190, 0.18),
+    inset 0 1px 0 rgba(255, 240, 200, 0.28),
+    0 24px 60px rgba(0, 0, 0, 0.65),
+    0 0 40px rgba(255, 170, 70, 0.08) !important;
+}
+
+#arena-modal > div:first-child > div[dir="auto"]:first-child,
+#arena-modal > div[dir="auto"]:first-child,
+#arena-panel > div[dir="auto"]:first-child,
+#arena-board > div[dir="auto"]:first-child {
+  text-shadow: 0 2px 0 rgba(40, 16, 2, 0.6), 0 0 18px rgba(255, 184, 84, 0.28);
+}
+
+/* Secondary buttons inside panels */
+#arena-modal [role="button"],
+#arena-panel [role="button"],
+#arena-board [role="button"] {
+  background-image: linear-gradient(180deg, #4a3019 0%, #33200f 52%, #26170a 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 180, 0.32),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.32),
+    0 3px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* The leaderboard Back button should hug its label instead of stretching edge to edge. */
+#arena-board [role="button"] {
+  align-self: flex-start;
+  min-width: 120px;
+  margin-top: 6px;
+}
+
+#arena-board-row {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 226, 170, 0.05);
+  border: 1px solid rgba(240, 195, 106, 0.16);
+}
+
+/* Inputs */
+#arena-modal input,
+#arena-modal textarea,
+#arena-panel input {
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 226, 170, 0.04);
+}
+
+#arena-modal input:focus,
+#arena-modal textarea:focus,
+#arena-panel input:focus,
+#settings-name-input:focus {
+  border-color: #ffd98a !important;
+  outline: none;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(240, 195, 106, 0.25);
+}
+
+/* Provider buttons on the sign-in modal */
+#arena-modal [role="button"] {
+  border-radius: 12px;
+}
+
+/* Cookie prompt */
+#arena-cookie {
+  background-image: linear-gradient(180deg, rgba(62, 38, 22, 0.96) 0%, rgba(34, 21, 13, 0.96) 100%) !important;
+  border-color: #e9b95c !important;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 190, 0.3), 0 6px 16px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* ---- Settings panel refinements ---- */
+#settings-panel {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 190, 0.16),
+    inset 0 1px 0 rgba(255, 240, 200, 0.25),
+    0 26px 64px rgba(0, 0, 0, 0.68),
+    0 0 44px rgba(255, 170, 70, 0.08) !important;
+}
+
+#settings-name-save {
+  background-image: linear-gradient(180deg, #ffb15a 0%, #f08a36 48%, #d9651f 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.7),
+    inset 0 -2px 0 rgba(120, 50, 8, 0.45),
+    0 3px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+#settings-close,
+#settings-music-mute,
+#settings-test-sound {
+  box-shadow: inset 0 1px 0 rgba(255, 236, 190, 0.25), 0 2px 6px rgba(0, 0, 0, 0.35) !important;
+}
+
+@media (hover: hover) {
+  #settings-name-save:hover {
+    filter: brightness(1.08);
+  }
+  #settings-close:hover,
+  #settings-music-mute:hover,
+  #settings-test-sound:hover {
+    box-shadow: inset 0 1px 0 rgba(255, 236, 190, 0.4), 0 0 12px rgba(255, 200, 110, 0.25) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [id^="arena-tile-"],
+  #arena-signin,
+  #settings-button,
+  #arena-nav [role="button"],
+  #maximize-button {
+    transition: none !important;
+  }
+}
+
+/* Card bevel drawn above the artwork, since the photo covers inset shadows on the tile. */
+[id^="arena-tile-"] {
+  position: relative;
+}
+
+[id^="arena-tile-"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 4;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 244, 210, 0.62),
+    inset 0 0 0 3px rgba(96, 52, 14, 0.55),
+    inset 0 3px 0 rgba(255, 250, 232, 0.28),
+    inset 0 -10px 18px rgba(10, 4, 0, 0.28),
+    inset 0 0 26px rgba(255, 190, 90, 0.10);
+}
+
+#arena-tile-basketball::after {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 248, 220, 0.75),
+    inset 0 0 0 4px rgba(130, 72, 18, 0.55),
+    inset 0 3px 0 rgba(255, 252, 236, 0.32),
+    inset 0 -10px 18px rgba(10, 4, 0, 0.28),
+    inset 0 0 30px rgba(255, 200, 100, 0.14);
+}
+
+/* Close buttons in the Challenges and How to play modals hug their label. */
+#arena-modal-close {
+  align-self: center;
+  min-width: 140px;
+}
+
+
+/* Orange primary actions keep their warm gradient inside wood panels. */
+#arena-primary,
+#arena-feedback-send {
+  background-color: #e8772e !important;
+  background-image: linear-gradient(180deg, #ffb45e 0%, #f08a36 48%, #d9651f 100%) !important;
+  border-color: #ffd9a0 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.7),
+    inset 0 -2px 0 rgba(120, 50, 8, 0.45),
+    0 3px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+#arena-primary div[dir="auto"],
+#arena-feedback-send div[dir="auto"] {
+  color: #1b0f06 !important;
+  text-shadow: 0 1px 0 rgba(255, 226, 170, 0.35);
+}
+
+@media (hover: hover) {
+  #arena-primary:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+}
+
+/* Feedback kind tabs: the chosen tab glows gold. */
+#arena-kind {
+  background-image: linear-gradient(180deg, #4a3019 0%, #33200f 52%, #26170a 100%) !important;
+}
+
+
+/* The chosen feedback tab gets a gold rim and a warmer fill. */
+#arena-kind[style*="255, 217, 138"] {
+  background-image: linear-gradient(180deg, #8a5224 0%, #6a3c18 55%, #4e2a10 100%) !important;
+  border-color: #ffd98a !important;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 190, 0.45), 0 0 12px rgba(255, 196, 100, 0.28) !important;
+}
+
+/* Sign-in provider buttons keep their own brand colours and readable labels. */
+#arena-provider-google {
+  background-color: #ffffff !important;
+  background-image: linear-gradient(180deg, #ffffff 0%, #f3efe8 100%) !important;
+  border: 1px solid rgba(240, 195, 106, 0.55) !important;
+  box-shadow: inset 0 1px 0 #ffffff, 0 3px 8px rgba(0, 0, 0, 0.4) !important;
+}
+#arena-provider-google div[dir="auto"] { color: #1b120c !important; }
+#arena-provider-facebook {
+  background-color: #1877f2 !important;
+  background-image: linear-gradient(180deg, #3b8df5 0%, #1877f2 55%, #1264cf 100%) !important;
+  border: 1px solid rgba(160, 205, 255, 0.55) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 8px rgba(0, 0, 0, 0.4) !important;
+}
+#arena-provider-facebook div[dir="auto"] { color: #ffffff !important; }
+
+/* Mobile: keep the Cookies link clear of the home feedback bar. */
+@media (max-width: 600px) {
+  #arena-cookie-link {
+    bottom: auto !important;
+    top: 8px !important;
+    right: auto !important;
+    left: 50% !important;
+    transform: translateX(-50%);
+  }
+}

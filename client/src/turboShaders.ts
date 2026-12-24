@@ -32,6 +32,9 @@ vec3 skyColor(vec3 d, vec3 sun) {
   c = mix(c, vec3(0.05, 0.03, 0.16), smoothstep(0.24, 0.62, h));
   float s = max(dot(d, sun), 0.0);
   c += vec3(1.0, 0.55, 0.16) * pow(s, 14.0) * 0.55 + vec3(1.0, 0.72, 0.36) * pow(s, 180.0) * 1.1;
+  // a soft rose band above the horizon and a violet wash higher up
+  c = mix(c, c * vec3(1.08, 0.86, 1.02) + vec3(0.10, 0.02, 0.08), smoothstep(0.02, 0.08, h) * (1.0 - smoothstep(0.1, 0.2, h)) * 0.6);
+  c += vec3(0.05, 0.02, 0.10) * smoothstep(0.3, 0.8, h);
   return c;
 }
 `;
@@ -68,6 +71,15 @@ export function skyMaterial(shared: Shared): THREE.ShaderMaterial {
           float near = pow(max(dot(d, uSun), 0.0), 4.0);
           vec3 cloud = mix(vec3(0.16, 0.035, 0.17), mix(vec3(1.0, 0.24, 0.26), vec3(1.5, 0.72, 0.24), near), lit);
           c = mix(c, cloud, body * 0.92 * (1.0 - disc * 0.7));
+          // a second, higher layer of thin cirrus catching the last light
+          float n2 = fbm(uv * vec2(0.9, 3.2) + vec2(uTime * 0.004 + 3.0, 1.7));
+          float cirrus = smoothstep(0.56, 0.78, n2) * smoothstep(0.12, 0.25, d.y) * (1.0 - smoothstep(0.45, 0.75, d.y));
+          vec3 cirrusColor = mix(vec3(0.55, 0.18, 0.36), vec3(1.25, 0.62, 0.42), pow(max(dot(d, uSun), 0.0), 2.0));
+          c = mix(c, cirrusColor, cirrus * 0.38 * (1.0 - body));
+          // sun rays fanning through the cloud deck
+          float ang = atan(d.y - uSun.y, length(d.xz) - length(uSun.xz));
+          float rays = pow(0.5 + 0.5 * sin(ang * 38.0 + fbm(vec2(ang * 3.0, 0.0)) * 4.0), 6.0);
+          c += vec3(1.0, 0.6, 0.3) * rays * pow(max(dot(d, uSun), 0.0), 6.0) * 0.16 * (1.0 - disc);
           float stars = step(0.9975, hash(floor(uv * 90.0))) * smoothstep(0.35, 0.6, d.y);
           c += stars * 0.6;
         }
@@ -105,6 +117,15 @@ export function seaMaterial(shared: Shared): THREE.ShaderMaterial {
         vec3 c = mix(vec3(0.02, 0.035, 0.09), skyColor(r, uSun), fresnel);
         float glint = pow(max(dot(r, uSun), 0.0), 90.0);
         c += vec3(1.6, 0.85, 0.3) * glint * (0.6 + 1.4 * step(0.62, vnoise(p * 0.9 + uTime * 2.0)));
+        // fine ripples and a broad shimmering sun path stretching toward the shore
+        float ripple = vnoise(p * vec2(1.6, 3.4) + vec2(uTime * 0.7, -uTime * 1.1));
+        float ripple2 = vnoise(p * vec2(4.0, 7.0) - vec2(uTime * 0.9, uTime * 1.6));
+        c += vec3(0.10, 0.05, 0.08) * smoothstep(0.55, 0.85, ripple) * (0.4 + 0.6 * fresnel);
+        float path = pow(max(dot(r, uSun), 0.0), 18.0);
+        c += vec3(1.3, 0.62, 0.26) * path * smoothstep(0.45, 0.8, ripple2) * 0.55;
+        c += vec3(0.9, 0.4, 0.3) * pow(max(dot(r, uSun), 0.0), 6.0) * 0.12;
+        // sky tint in the troughs keeps the water from going flat
+        c = mix(c, c * vec3(1.05, 0.9, 1.1), 0.25);
         gl_FragColor = vec4(haze(c, length(vWorld - cameraPosition) * 0.8), 1.0);
         ${OUTPUT}
       }
@@ -160,6 +181,13 @@ export function roadMaterial(shared: Shared): THREE.ShaderMaterial {
         vec3 r = reflect(view, vec3(0.0, 1.0, 0.0));
         float sheen = pow(max(dot(r, uSun), 0.0), 24.0);
         c += vec3(1.0, 0.45, 0.14) * sheen * (0.35 + 0.35 * grain) + vec3(0.25, 0.08, 0.1) * pow(1.0 - abs(view.y), 6.0) * 0.4;
+        // coarse aggregate catching the low sun, and faint tar seams across the lanes
+        float aggregate = vnoise(vec2(vX * 38.0, s * 38.0));
+        c += vec3(0.10, 0.06, 0.05) * smoothstep(0.72, 0.95, aggregate) * fade * (0.5 + sheen);
+        float seam = 1.0 - smoothstep(0.0, 0.05, abs(fract(s / 23.0) - 0.5) - 0.47);
+        c *= 1.0 - 0.18 * seam * fade;
+        // polished patches in the wheel tracks reflect the sunset sky
+        c += vec3(0.16, 0.06, 0.09) * clamp(tracks, 0.0, 1.0) * (0.3 + sheen) * 0.5;
         gl_FragColor = vec4(haze(c, depth), 1.0);
         ${OUTPUT}
       }
@@ -206,6 +234,7 @@ export function landMaterial(shared: Shared, side: -1 | 1): THREE.ShaderMaterial
       varying vec3 vWorld; varying float vHeight; varying float vAcross;
       ${NOISE}
       ${HAZE_FRAG}
+      vec3 view0() { return normalize(cameraPosition - vWorld); }
       void main() {
         vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
         if (dot(n, cameraPosition - vWorld) < 0.0) n = -n;
@@ -222,6 +251,11 @@ export function landMaterial(shared: Shared, side: -1 | 1): THREE.ShaderMaterial
         c = c * (vec3(0.55, 0.38, 0.62) * sky + vec3(2.6, 1.15, 0.45) * lit);
         float crest = smoothstep(9.0, 26.0, vHeight);
         c += vec3(0.22, 0.06, 0.05) * crest;
+        // sedimentary strata across the cliff faces
+        float strata = vnoise(vec2(p.x * 0.05 + p.y * 0.02, vHeight * 1.1));
+        c *= 0.88 + 0.24 * smoothstep(0.35, 0.65, strata) * (1.0 - flat_);
+        // warm rim where the cliff edge meets the sky
+        c += vec3(0.35, 0.14, 0.06) * pow(1.0 - max(dot(n, -view0()), 0.0), 3.0) * lit * 0.35;
         gl_FragColor = vec4(haze(c, length(vWorld - cameraPosition)), 1.0);
         ${OUTPUT}
       }
