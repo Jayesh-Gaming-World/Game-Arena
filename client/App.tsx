@@ -51,6 +51,7 @@ import {
 } from "./src/wallet";
 import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
+import { LobbyMusic } from "./src/LobbyMusic";
 
 type LeaderboardEntry = {
   rank: number;
@@ -673,6 +674,7 @@ export default function App() {
     <View style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
+      {screen === "arena" ? <LobbyMusic /> : null}
       {walletReady && !loginOpen ? (
         <View
           style={[

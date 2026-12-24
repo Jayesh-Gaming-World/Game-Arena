@@ -230,6 +230,25 @@ function MovingHoop({
 }) {
   const group = useRef<THREE.Group>(null);
   const net = useMemo(() => hoop.getObjectByName("Net") as THREE.Mesh | undefined, [hoop]);
+  useMemo(() => {
+    const rim = hoop.getObjectByName("Rim");
+    rim?.scale.set(1.7, 1.35, 1.7);
+    net?.scale.set(1.7, 1.15, 1.7);
+    backboard.scale.set(1.45, 1.45, 1.2);
+    rim?.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        const standard = material as THREE.MeshStandardMaterial;
+        if (standard.color) {
+          standard.color.set("#ff5a1f");
+          standard.emissive = new THREE.Color("#ff4a12");
+          standard.emissiveIntensity = 0.55;
+        }
+      }
+    });
+  }, [hoop, backboard, net]);
   const rest = useMemo(() => {
     if (!net) {
       return null;
@@ -244,8 +263,8 @@ function MovingHoop({
 
   useFrame((_, delta) => {
     if (group.current) {
-      group.current.position.x = THREE.MathUtils.damp(group.current.position.x, practice.hoopX, 7, delta);
-      group.current.position.z = THREE.MathUtils.damp(group.current.position.z, practice.hoopZ, 7, delta);
+      group.current.position.x = practice.hoopX;
+      group.current.position.z = practice.hoopZ;
     }
 
     const shot = practice.lastShot;
@@ -258,7 +277,7 @@ function MovingHoop({
       Boolean(shot?.made) &&
       ball !== null &&
       ball.y < HOOP_Y + 0.02 &&
-      Math.hypot(ball.x - practice.hoopX, ball.z - practice.hoopZ) < 0.28;
+      Math.hypot(ball.x - practice.hoopX, ball.z - practice.hoopZ) < 0.45;
 
     if (throughNet && !sawMake.current) {
       swishing.current = true;

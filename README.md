@@ -4,12 +4,13 @@ Free-throw practice for web, Android, and iOS. A FastAPI backend stores scores, 
 
 ## Play
 
+- The Game Arena home page plays soft hotel-style lobby music, with a Music on/off button.
 - Stand at the free-throw line. There is no movement and no defender.
 - The court is a smooth 3D scene with a camera, lights, and Blender glTF models for the maple floor, classic game ball, orange rim with a white diamond net, and glass backboard. The web game draws that scene with React Three Fiber. Android and iOS use the same React Three Fiber scene through Expo GL. A make swishes the net, then the hoop slides to a new spot in the lane.
 - On the web, aim with A/D or the left/right arrow keys. Hold a key to keep aiming.
 - The power meter moves on its own. Press Shoot when it is in the green. That lock stops the power meter.
 - Then the accuracy needle moves. Press Shoot again when it is in the green. The ball launches only after that second lock, along a 3D arc.
-- A make is judged from the ball and the hoop: the ball has to come down through the rim. After a make, the ball falls fully through the hoop, bounces briefly on the floor, and only then does the next free throw start.
+- The rim and backboard are larger so the hoop is easier to see. A make is judged from the ball and the hoop: the ball has to come down through the rim. After a make, the ball falls fully through the hoop, bounces briefly on the floor, and only then does the next free throw start.
 - Stands and a cheering crowd wrap around all four sides of the maple court, under a roof with beams and lights. On a make, the crowd raises its arms, and tumbling confetti falls across the screen and from the stands onto the court. A miss does not celebrate. The crowd and court confetti are drawn as instanced meshes so the larger crowd stays smooth. The court is shown in first person, with the player's arms holding and releasing the ball. After three makes in a row, the ball picks up a small fire glow that grows a little with each further make and goes out after a miss.
 - After each free throw, the hoop moves to a new random spot inside the free-throw lane. The next shot needs a new aim.
 - On the web, Space also locks power and then accuracy.
