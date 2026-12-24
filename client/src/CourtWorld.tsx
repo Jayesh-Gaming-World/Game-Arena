@@ -16,8 +16,8 @@ import {
 import { loadCourtModel } from "./loadCourtModel";
 import { Stadium } from "./Stadium";
 
-const REST_BALL = { x: 0.28, y: 1.42, z: 0.7 };
-const RELEASE_BALL = { x: 0.28, y: 1.85, z: 0.4 };
+const REST_BALL = { x: 0.28, y: 1.38, z: 0.78 };
+const RELEASE_BALL = { x: 0.28, y: 1.55, z: 0.72 };
 const SHOOTER_X = 0.28;
 const SHOOTER_Z = 0.02;
 const ARM_DOWN = new THREE.Vector3(0, -1, 0);
@@ -119,78 +119,102 @@ function CameraRig({ practice }: { practice: PracticeState }) {
   return null;
 }
 
+const ARM_UP = new THREE.Vector3(0, 1, 0);
+
+function placeLimb(limb: THREE.Group, from: THREE.Vector3, to: THREE.Vector3, dir: THREE.Vector3) {
+  limb.position.copy(from);
+  dir.subVectors(to, from);
+  const length = Math.max(0.08, dir.length());
+  dir.divideScalar(length);
+  limb.quaternion.setFromUnitVectors(ARM_UP, dir);
+  limb.scale.set(1, length, 1);
+}
+
 function Shooter() {
-  const leftArm = useRef<THREE.Group>(null);
-  const rightArm = useRef<THREE.Group>(null);
+  const leftUpper = useRef<THREE.Group>(null);
+  const leftFore = useRef<THREE.Group>(null);
+  const rightUpper = useRef<THREE.Group>(null);
+  const rightFore = useRef<THREE.Group>(null);
+  const leftHand = useRef<THREE.Mesh>(null);
+  const rightHand = useRef<THREE.Mesh>(null);
   const body = useRef<THREE.Group>(null);
-  const hand = useMemo(() => new THREE.Vector3(), []);
-  const dir = useMemo(() => new THREE.Vector3(), []);
-  const ball = useMemo(() => new THREE.Vector3(), []);
+  const scratch = useMemo(
+    () => ({
+      ball: new THREE.Vector3(),
+      shoulder: new THREE.Vector3(),
+      elbow: new THREE.Vector3(),
+      hand: new THREE.Vector3(),
+      dir: new THREE.Vector3(),
+    }),
+    [],
+  );
 
   useFrame(() => {
     const raise = shooterPose.raise;
-    heldBall(raise, ball);
+    heldBall(raise, scratch.ball);
+    scratch.ball.x -= SHOOTER_X;
+    scratch.ball.z -= SHOOTER_Z;
     if (body.current) {
-      body.current.position.y = Math.sin(raise * Math.PI) * -0.04 + raise * 0.08;
+      body.current.position.y = -Math.sin(raise * Math.PI) * 0.05 + raise * 0.04;
     }
-    const arms: Array<[THREE.Group | null, number]> = [
-      [leftArm.current, -1],
-      [rightArm.current, 1],
+    const lift = body.current?.position.y ?? 0;
+    const sides: Array<[THREE.Group | null, THREE.Group | null, THREE.Mesh | null, number]> = [
+      [leftUpper.current, leftFore.current, leftHand.current, -1],
+      [rightUpper.current, rightFore.current, rightHand.current, 1],
     ];
-    for (const [arm, side] of arms) {
-      if (!arm) {
+    for (const [upper, fore, hand, side] of sides) {
+      if (!upper || !fore || !hand) {
         continue;
       }
-      // Hands sit on either side of the ball while holding, then extend up on release.
-      hand.set(ball.x + side * 0.13 - SHOOTER_X, ball.y - 0.04 - body.current!.position.y, ball.z - SHOOTER_Z);
-      dir.set(hand.x - arm.position.x, hand.y - arm.position.y, hand.z - arm.position.z);
-      const length = Math.max(0.2, dir.length());
-      dir.divideScalar(length);
-      arm.quaternion.setFromUnitVectors(ARM_DOWN, dir);
-      arm.scale.set(1, length / 0.42, 1);
+      const shootingHand = side > 0;
+      scratch.shoulder.set(side * 0.2, 1.02, 0.02);
+      scratch.elbow.set(side * (0.3 - raise * 0.04), 0.86 + raise * 0.12 - lift, 0.28 + raise * 0.08);
+      scratch.hand.set(
+        scratch.ball.x + side * (shootingHand ? 0.08 : 0.14),
+        scratch.ball.y - (shootingHand ? 0.12 : 0.02) - lift,
+        scratch.ball.z - (shootingHand ? 0.02 : 0.04),
+      );
+      placeLimb(upper, scratch.shoulder, scratch.elbow, scratch.dir);
+      placeLimb(fore, scratch.elbow, scratch.hand, scratch.dir);
+      hand.position.copy(scratch.hand);
+      hand.rotation.x = raise * 0.7;
     }
   });
 
   return (
     <group ref={body} position={[SHOOTER_X, 0, SHOOTER_Z]}>
-      <group visible={false}>
-      <mesh position={[-0.09, 0.28, 0]} castShadow>
-        <cylinderGeometry args={[0.06, 0.055, 0.56, 10]} />
-        <meshStandardMaterial color="#1b2a44" roughness={0.6} />
-      </mesh>
-      <mesh position={[0.09, 0.28, 0]} castShadow>
-        <cylinderGeometry args={[0.06, 0.055, 0.56, 10]} />
-        <meshStandardMaterial color="#1b2a44" roughness={0.6} />
-      </mesh>
-      <mesh position={[0, 0.82, 0]} castShadow>
-        <cylinderGeometry args={[0.16, 0.18, 0.58, 20]} />
-        <meshStandardMaterial color="#1f4e79" roughness={0.55} />
-      </mesh>
-      <mesh position={[0, 1.28, 0]} castShadow>
-        <sphereGeometry args={[0.15, 24, 18]} />
+      <group ref={leftUpper}>
+        <mesh position={[0, 0.5, 0]}>
+          <cylinderGeometry args={[0.034, 0.04, 1, 10]} />
+          <meshStandardMaterial color="#1f4e79" roughness={0.55} />
+        </mesh>
+      </group>
+      <group ref={leftFore}>
+        <mesh position={[0, 0.5, 0]}>
+          <cylinderGeometry args={[0.028, 0.034, 1, 10]} />
+          <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
+        </mesh>
+      </group>
+      <mesh ref={leftHand} scale={[0.045, 0.06, 0.03]}>
+        <sphereGeometry args={[1, 10, 8]} />
         <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
       </mesh>
-      </group>
-      <group ref={leftArm} position={[-0.2, 1.05, 0]}>
-        <mesh position={[0, -0.21, 0]} castShadow>
-          <cylinderGeometry args={[0.032, 0.036, 0.42, 8]} />
+      <group ref={rightUpper}>
+        <mesh position={[0, 0.5, 0]}>
+          <cylinderGeometry args={[0.034, 0.04, 1, 10]} />
           <meshStandardMaterial color="#1f4e79" roughness={0.55} />
         </mesh>
-        <mesh position={[0, -0.42, 0]} castShadow>
-          <sphereGeometry args={[0.04, 10, 8]} />
+      </group>
+      <group ref={rightFore}>
+        <mesh position={[0, 0.5, 0]}>
+          <cylinderGeometry args={[0.028, 0.034, 1, 10]} />
           <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
         </mesh>
       </group>
-      <group ref={rightArm} position={[0.2, 1.05, 0]}>
-        <mesh position={[0, -0.21, 0]} castShadow>
-          <cylinderGeometry args={[0.032, 0.036, 0.42, 8]} />
-          <meshStandardMaterial color="#1f4e79" roughness={0.55} />
-        </mesh>
-        <mesh position={[0, -0.42, 0]} castShadow>
-          <sphereGeometry args={[0.04, 10, 8]} />
-          <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
-        </mesh>
-      </group>
+      <mesh ref={rightHand} scale={[0.05, 0.07, 0.035]}>
+        <sphereGeometry args={[1, 10, 8]} />
+        <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
+      </mesh>
     </group>
   );
 }
@@ -285,8 +309,57 @@ function MovingHoop({
   );
 }
 
+function fireTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const glow = ctx.createRadialGradient(32, 36, 2, 32, 32, 30);
+    glow.addColorStop(0, "rgba(255, 244, 180, 1)");
+    glow.addColorStop(0.35, "rgba(255, 150, 40, 0.75)");
+    glow.addColorStop(0.7, "rgba(255, 70, 10, 0.28)");
+    glow.addColorStop(1, "rgba(255, 40, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const FIRE_FLAMES = 8;
+
 function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group }) {
   const group = useRef<THREE.Group>(null);
+  const spin = useRef<THREE.Group>(null);
+  const fire = useRef<THREE.Group>(null);
+  const light = useRef<THREE.PointLight>(null);
+  const strength = useRef(0);
+  const clock = useRef(0);
+  const texture = useMemo(() => fireTexture(), []);
+  const flames = useMemo(
+    () =>
+      Array.from({ length: FIRE_FLAMES }, (_, index) => {
+        const material = new THREE.SpriteMaterial({
+          map: texture,
+          color: index % 2 === 0 ? "#ffb347" : "#ff6a1a",
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          opacity: 0,
+        });
+        return material;
+      }),
+    [texture],
+  );
+
+  useEffect(() => {
+    return () => {
+      texture.dispose();
+      flames.forEach((material) => material.dispose());
+    };
+  }, [texture, flames]);
 
   useFrame((_, delta) => {
     if (!group.current) {
@@ -306,13 +379,46 @@ function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group
         : shot.arc[shot.arc.length - 1]
       : heldBall(shooterPose.raise, heldPoint);
     group.current.position.set(point.x, point.y, point.z);
-    group.current.rotation.x += delta * 2.4;
-    group.current.rotation.y += delta * 1.8;
+    if (spin.current) {
+      spin.current.rotation.x += delta * 2.4;
+      spin.current.rotation.y += delta * 1.8;
+    }
+
+    clock.current += delta;
+    const streak = practice.streak;
+    const desired = streak >= 3 ? Math.min(1, 0.45 + (streak - 3) * 0.14) : 0;
+    strength.current = THREE.MathUtils.damp(strength.current, desired, desired > strength.current ? 3 : 6, delta);
+    const heat = strength.current;
+    if (fire.current) {
+      fire.current.visible = heat > 0.01;
+      fire.current.children.forEach((child, index) => {
+        const flicker = 0.82 + Math.sin(clock.current * (9 + index) + index * 1.7) * 0.12 + Math.sin(clock.current * 17 + index) * 0.06;
+        const angle = (index / FIRE_FLAMES) * Math.PI * 2 + clock.current * 1.4;
+        const rise = (clock.current * 1.6 + index / FIRE_FLAMES) % 1;
+        const radius = 0.1 + heat * 0.03;
+        child.position.set(Math.cos(angle) * radius, 0.02 + rise * (0.12 + heat * 0.08), Math.sin(angle) * radius);
+        const size = (0.16 + heat * 0.1) * (1 - rise * 0.45) * flicker;
+        child.scale.set(size, size * 1.35, 1);
+        const material = (child as THREE.Sprite).material as THREE.SpriteMaterial;
+        material.opacity = heat * (0.55 - rise * 0.4) * flicker;
+      });
+    }
+    if (light.current) {
+      light.current.intensity = heat * (0.8 + Math.sin(clock.current * 11) * 0.15);
+    }
   });
 
   return (
     <group ref={group} position={[REST_BALL.x, REST_BALL.y, REST_BALL.z]}>
-      <primitive object={model} />
+      <group ref={spin}>
+        <primitive object={model} />
+      </group>
+      <group ref={fire} visible={false}>
+        {flames.map((material, index) => (
+          <sprite key={index} material={material} />
+        ))}
+      </group>
+      <pointLight ref={light} color="#ff8a2a" intensity={0} distance={1.4} decay={2} />
     </group>
   );
 }
