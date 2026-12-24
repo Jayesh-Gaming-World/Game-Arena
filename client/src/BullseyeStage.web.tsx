@@ -17,7 +17,7 @@ export function BullseyeStage(props: {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ fov: 50, near: 0.05, far: 60, position: [0.15, 0.25, 7.7] }}
+        camera={{ fov: 50, near: 0.05, far: 60, position: [0.15, 0.25, 8.9] }}
         gl={{ antialias: true, alpha: false, toneMapping: THREE.NoToneMapping }}
         style={styles.canvas}
       >
