@@ -28,6 +28,7 @@ export type PlayerProfile = {
 export type LoginResponse = {
   token: string;
   player: PlayerProfile;
+  new_account?: boolean;
 };
 
 const discoveries: Record<AuthProvider, AuthSession.DiscoveryDocument> = {

@@ -48,6 +48,8 @@ class PlayerProfile(BaseModel):
 class LoginResponse(BaseModel):
     token: str
     player: PlayerProfile
+    # True when this sign-in created the account (first time joining).
+    new_account: bool = False
 
 
 class NameUpdate(BaseModel):
@@ -225,7 +227,7 @@ def require_user(authorization: str | None) -> dict[str, Any]:
     return user
 
 
-def _upsert_identity(provider: Provider, identity: dict[str, str]) -> tuple[int, str]:
+def _upsert_identity(provider: Provider, identity: dict[str, str]) -> tuple[int, str, bool]:
     with get_connection() as connection:
         existing = connection.execute(
             """
@@ -238,7 +240,7 @@ def _upsert_identity(provider: Provider, identity: dict[str, str]) -> tuple[int,
             (provider, identity["provider_user_id"]),
         ).fetchone()
         if existing:
-            return int(existing["id"]), str(existing["display_name"])
+            return int(existing["id"]), str(existing["display_name"]), False
         created = connection.execute(
             """
             INSERT INTO users (display_name)
@@ -255,7 +257,7 @@ def _upsert_identity(provider: Provider, identity: dict[str, str]) -> tuple[int,
             (created["id"], provider, identity["provider_user_id"]),
         )
         connection.commit()
-        return int(created["id"]), str(created["display_name"])
+        return int(created["id"]), str(created["display_name"]), True
 
 
 def _create_session(user_id: int, provider: Provider) -> str:
@@ -293,11 +295,11 @@ def login(payload: LoginRequest) -> LoginResponse:
             raise HTTPException(status_code=422, detail="Apple sign-in needs an ID token.")
         identity = verify_apple(payload.id_token)
 
-    user_id, _display_name = _upsert_identity(payload.provider, identity)
+    user_id, _display_name, new_account = _upsert_identity(payload.provider, identity)
     token = _create_session(user_id, payload.provider)
     with get_connection() as connection:
         profile = _profile_for_user(connection, user_id, payload.provider)
-    return LoginResponse(token=token, player=profile)
+    return LoginResponse(token=token, player=profile, new_account=new_account)
 
 
 @router.get("/api/me", response_model=PlayerProfile)

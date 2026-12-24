@@ -188,6 +188,10 @@ export default function App() {
   const [prefsReady, setPrefsReady] = useState(false);
   const [savedName, setSavedName] = useState("");
   const [changingName, setChangingName] = useState(false);
+  // After an account sign-in, the player picks a name, prefilled with the one from their account.
+  const [pickingAccountName, setPickingAccountName] = useState(false);
+  const [firstAccountLogin, setFirstAccountLogin] = useState(false);
+  const [accountName, setAccountName] = useState("");
   const [resultOpen, setResultOpen] = useState(false);
   const [finalScore, setFinalScore] = useState("0 of 10 free throws");
   const [submitStatus, setSubmitStatus] = useState("");
@@ -609,6 +613,12 @@ export default function App() {
       void savePreferences(result.player.display_name, apiBase.trim());
       setGuestVisit(false);
       setLoginOpen(false);
+      setChangingName(false);
+      setNameError("");
+      setPickingAccountName(true);
+      setFirstAccountLogin(Boolean(result.new_account));
+      setAccountName(result.player.display_name);
+      setScreen("name");
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
     } finally {
@@ -687,6 +697,12 @@ export default function App() {
     const problem = usernameProblem(nextName);
     if (problem) {
       setNameError(problem);
+      return;
+    }
+    if (pickingAccountName) {
+      rememberName(nextName);
+      setPickingAccountName(false);
+      setScreen("arena");
       return;
     }
     if (changingName) {
@@ -941,11 +957,19 @@ export default function App() {
 
         {screen === "name" ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>{changingName ? "Change name" : "Enter your name"}</Text>
+            <Text style={styles.cardTitle}>
+              {pickingAccountName
+                ? `${firstAccountLogin ? "Welcome" : "Welcome back"}, ${accountName}`
+                : changingName
+                  ? "Change name"
+                  : "Enter your name"}
+            </Text>
             <Text style={styles.copy}>
-              {changingName
-                ? "This name is saved for later visits and for the leaderboard."
-                : "Type a name, then the game starts."}
+              {pickingAccountName
+                ? "This is the name from your account. Keep it, or change it to a name you like."
+                : changingName
+                  ? "This name is saved for later visits and for the leaderboard."
+                  : "Type a name, then the game starts."}
             </Text>
             <Text style={styles.label}>Name</Text>
             <TextInput
@@ -967,19 +991,23 @@ export default function App() {
             />
             {nameError ? <Text style={styles.error}>{nameError}</Text> : null}
             <Pressable style={styles.primaryButton} onPress={submitName}>
-              <Text style={styles.primaryLabel}>{changingName ? "Save name" : "Start game"}</Text>
+              <Text style={styles.primaryLabel}>
+                {pickingAccountName ? "Continue" : changingName ? "Save name" : "Start game"}
+              </Text>
             </Pressable>
-            <Pressable
-              style={styles.secondaryButton}
-              onPress={() => {
-                setChangingName(false);
-                setNameError("");
-                setName(savedName);
-                setScreen(changingName ? "game" : "arena");
-              }}
-            >
-              <Text style={styles.secondaryLabel}>Back</Text>
-            </Pressable>
+            {pickingAccountName ? null : (
+              <Pressable
+                style={styles.secondaryButton}
+                onPress={() => {
+                  setChangingName(false);
+                  setNameError("");
+                  setName(savedName);
+                  setScreen(changingName ? "game" : "arena");
+                }}
+              >
+                <Text style={styles.secondaryLabel}>Back</Text>
+              </Pressable>
+            )}
           </View>
         ) : null}
 
