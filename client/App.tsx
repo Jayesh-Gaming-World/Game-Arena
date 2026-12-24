@@ -63,6 +63,7 @@ import {
 import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
+import { CricketSmash } from "./src/cricket/CricketSmash";
 import { StrikeZone } from "./src/bowling/StrikeZone";
 import { Bullseye } from "./src/Bullseye";
 
@@ -99,7 +100,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "bowling" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "bullseye" | "bowling" | "cricket" | "leaderboard";
 type FeedbackSource = "arena" | "game";
 
 type FeedbackItem = {
@@ -715,6 +716,7 @@ export default function App() {
 
   function openGame(title: string) {
     if (title === "Bullseye") return () => setScreen("bullseye");
+    if (title === "Cricket Smash") return () => setScreen("cricket");
     if (title === "Strike Zone") return () => setScreen("bowling");
     return undefined;
   }
@@ -841,7 +843,7 @@ export default function App() {
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
-      {screen === "game" || screen === "bullseye" || screen === "bowling" ? <LobbyMusic volume={0.16} /> : null}
+      {screen === "game" || screen === "bullseye" || screen === "bowling" || screen === "cricket" ? <LobbyMusic volume={0.16} /> : null}
       {walletReady && !loginOpen ? (
         <View
           style={[
@@ -979,8 +981,8 @@ export default function App() {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={[styles.shell, (screen === "game" || screen === "bullseye" || screen === "bowling") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled">
-        {screen === "bowling" ? <StrikeZone onExit={openArena} /> : screen !== "leaderboard" ? (
+      <ScrollView contentContainerStyle={[styles.shell, (screen === "game" || screen === "bullseye" || screen === "bowling" || screen === "cricket") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled">
+        {screen === "cricket" ? <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} /> : screen === "bowling" ? <StrikeZone onExit={openArena} /> : screen !== "leaderboard" ? (
           <View style={styles.topbar}>
             <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : "Mini Basketball"}</Text>
             <View style={styles.gameActions}>
