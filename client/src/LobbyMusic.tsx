@@ -1,6 +1,7 @@
 import { Asset } from "expo-asset";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { getMusicVolume, isMusicMuted, setMusicMuted, subscribeAudioSettings } from "./audioSettings";
 import lobbyLounge from "../assets/lobby-lounge.mp3";
 import firesideWaltz from "../assets/lobby/fireside-waltz.mp3";
 import midnightConcierge from "../assets/lobby/midnight-concierge.mp3";
@@ -56,8 +57,10 @@ const ease = (x: number) => {
 
 export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
   const decksRef = useRef<Deck[]>([]);
-  const [muted, setMuted] = useState(false);
-  const mutedRef = useRef(false);
+  // Mute lives in the shared audio settings so the Settings panel stays in sync.
+  const [muted, setMuted] = useState(isMusicMuted);
+  const mutedRef = useRef(isMusicMuted());
+  const musicVolumeRef = useRef(getMusicVolume());
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
 
@@ -111,7 +114,8 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
         return;
       }
       const now = performance.now();
-      const level = volumeRef.current;
+      // Base level (lobby 0.35, in games 0.16) scaled by the Music volume setting.
+      const level = volumeRef.current * musicVolumeRef.current;
       const mountFade = ease((now - mountedAt) / 1000 / FADE_IN_ON_MOUNT);
 
       if (!handover) {
@@ -178,6 +182,26 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
     };
   }, []);
 
+  useEffect(() => {
+    const sync = () => {
+      musicVolumeRef.current = getMusicVolume();
+      const next = isMusicMuted();
+      if (next === mutedRef.current) {
+        return;
+      }
+      mutedRef.current = next;
+      setMuted(next);
+      for (const deck of decksRef.current) {
+        deck.audio.muted = next;
+        if (!next && !deck.audio.ended) {
+          void deck.audio.play().catch(() => undefined);
+        }
+      }
+    };
+    sync();
+    return subscribeAudioSettings(sync);
+  }, []);
+
   if (Platform.OS !== "web") {
     return null;
   }
@@ -190,6 +214,7 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
         style={styles.button}
         onPress={() => {
           const next = !mutedRef.current;
+          setMusicMuted(next);
           mutedRef.current = next;
           setMuted(next);
           for (const deck of decksRef.current) {

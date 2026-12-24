@@ -1,5 +1,6 @@
 import { Asset } from "expo-asset";
 import dartHit from "../assets/bullseye/dart-hit.mp3";
+import { getGameVolume } from "./audioSettings";
 
 // Bullseye dart impact: plays the short "thock" of a dart sticking in the board.
 // Web only, like the lobby music; native clients stay silent.
@@ -62,7 +63,7 @@ export function unlockDartHitSound() {
 /** Plays the board impact. Does nothing while the lobby music is turned off. */
 export function playDartHit() {
   const audio = context();
-  if (!audio || soundMuted()) return;
+  if (!audio || soundMuted() || getGameVolume() <= 0) return;
   const start = () => {
     if (!buffer || soundMuted()) return;
     const source = audio.createBufferSource();
@@ -70,7 +71,7 @@ export function playDartHit() {
     // Small variation so five darts in a row don't sound identical.
     source.playbackRate.value = 0.95 + Math.random() * 0.1;
     const gain = audio.createGain();
-    gain.gain.value = HIT_VOLUME;
+    gain.gain.value = HIT_VOLUME * getGameVolume();
     source.connect(gain).connect(audio.destination);
     source.start();
   };

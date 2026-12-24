@@ -192,7 +192,7 @@ def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerPro
             COALESCE(MAX(score), 0) AS best_score,
             COALESCE(AVG(score), 0) AS average_score
         FROM scores
-        WHERE user_id = %s
+        WHERE user_id = %s AND game = 'basketball'
         """,
         (user_id,),
     ).fetchone()

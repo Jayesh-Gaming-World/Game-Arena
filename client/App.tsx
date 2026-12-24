@@ -71,10 +71,12 @@ import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterAren
 import titleArt from "./assets/winter/title.png";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
+import { SettingsButton, SettingsPanel, cleanPlayerName, type NameSaveResult } from "./src/SettingsPanel";
 import { Bullseye } from "./src/Bullseye";
 import { GalaxyBlitz, type GalaxyReport } from "./src/GalaxyBlitz";
 import { TurboRush, type TurboReport } from "./src/TurboRush";
 import { CricketSmash } from "./src/cricket/CricketSmash";
+import { PenaltyKings } from "./src/penalty/PenaltyKings";
 import { StrikeZone, type BowlingReport, type BowlingResult } from "./src/bowling/StrikeZone";
 
 const BOWLING_HOW_TO = [
@@ -151,7 +153,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "leaderboard";
 type FeedbackSource = "arena" | "game";
 
 type FeedbackItem = {
@@ -288,6 +290,7 @@ export default function App() {
   const [bowlingChallenges, setBowlingChallenges] = useState<DailyChallenge[]>([]);
   const [howToOpen, setHowToOpen] = useState(false);
   const [badgeNotice, setBadgeNotice] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
   const shotQueueRef = useRef<ShotEvent[]>([]);
@@ -386,7 +389,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (screen !== "game" || feedbackOpen || badgesOpen || howToOpen || loginOpen || resultOpen) {
+    if (screen !== "game" || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
       return;
     }
     let frame = 0;
@@ -416,7 +419,7 @@ export default function App() {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, resultOpen]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -473,7 +476,7 @@ export default function App() {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (feedbackOpen || badgesOpen || howToOpen || loginOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -513,7 +516,7 @@ export default function App() {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, screen, resultOpen]);
+  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen]);
 
   function enteredUsername(): string {
     return name.trim().slice(0, 24);
@@ -772,6 +775,7 @@ export default function App() {
     if (title === "Turbo Rush") return () => setScreen("turbo");
     if (title === "Strike Zone") return () => setScreen("bowling");
     if (title === "Cricket Smash") return () => setScreen("cricket");
+    if (title === "Penalty Kings") return () => setScreen("penalty");
     return undefined;
   }
 
@@ -843,6 +847,27 @@ export default function App() {
     } catch {
       setSubmitStatus("Could not save score. You can still play again.");
     }
+  }
+
+  // Settings: save the player name everywhere it is used (UI, local storage, signed-in account).
+  async function saveSettingsName(value: string): Promise<NameSaveResult> {
+    const next = cleanPlayerName(value);
+    setName(next);
+    setSavedName(next);
+    setNameError("");
+    if (welcomeBackName) {
+      setWelcomeBackName(next);
+    }
+    await savePreferences(next, apiBase.trim());
+    if (sessionToken) {
+      try {
+        setProfile(await saveDisplayName(apiBase, sessionToken, next));
+      } catch {
+        return { ok: false, message: "Saved on this device as " + next + ". Your account could not be updated right now." };
+      }
+      return { ok: true, message: "Saved. You are now " + next + ", on this device and your account." };
+    }
+    return { ok: true, message: "Saved. You are now " + next + "." };
   }
 
   function rememberName(value: string) {
@@ -1038,8 +1063,8 @@ export default function App() {
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
-      {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" ? <LobbyMusic volume={0.16} /> : null}
-      {walletReady && !loginOpen ? (
+      {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" ? <LobbyMusic volume={0.16} /> : null}
+      {!loginOpen && (walletReady || prefsReady) ? (
         <View
           style={[
             styles.currencyDock,
@@ -1053,7 +1078,7 @@ export default function App() {
           <View style={styles.currencyChip}>
             <ArenaCurrencyAmount amount={acBalance} />
           </View>
-          {screen === "arena" ? (
+          {screen === "arena" && walletReady ? (
             <Pressable
               accessibilityRole="button"
               style={styles.arenaActionButton}
@@ -1062,6 +1087,9 @@ export default function App() {
             >
               <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
             </Pressable>
+          ) : null}
+          {screen === "arena" ? (
+            <SettingsButton compact={windowWidth < 520} onPress={() => setSettingsOpen(true)} />
           ) : null}
         </View>
       ) : null}
@@ -1177,9 +1205,16 @@ export default function App() {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={[styles.shell, screen === "cricket" && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
-        {screen === "cricket" ? (
-          <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} />
+      <ScrollView contentContainerStyle={[styles.shell, (screen === "cricket" || screen === "penalty") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
+        {screen === "penalty" ? (
+          <PenaltyKings
+            name={profile?.display_name || savedName || "Guest"}
+            blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen}
+            onExit={openArena}
+            onSettings={() => setSettingsOpen(true)}
+          />
+        ) : screen === "cricket" ? (
+          <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} onSettings={() => setSettingsOpen(true)} />
         ) : screen !== "leaderboard" ? (
           <View style={styles.topbar}>
             <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : screen === "bowling" ? "Strike Zone" : "Mini Basketball"}</Text>
@@ -1226,6 +1261,7 @@ export default function App() {
               >
                 <Text style={styles.secondaryLabel}>Challenges</Text>
               </Pressable>
+              <SettingsButton variant="game" onPress={() => setSettingsOpen(true)} />
               {screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "game" || screen === "bowling" ? (
                 <Pressable
                   accessibilityRole="button"
@@ -1541,6 +1577,14 @@ export default function App() {
           </View>
         </View>
       </Modal>
+
+      <SettingsPanel
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        currentName={savedName}
+        signedIn={Boolean(sessionToken && profile)}
+        onSaveName={saveSettingsName}
+      />
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>

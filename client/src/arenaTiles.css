@@ -199,3 +199,12 @@ body *:has([id^="game-max-"]) {
 #badge-notice {
   z-index: 1100 !important;
 }
+
+/* Penalty Kings: power meter and Shoot button sit on the stage, so they come along. */
+#game-max-penalty > #game-body {
+  width: min(calc(100vw - 24px), calc((100vh - 64px) * 940 / 580));
+}
+
+#game-max-penalty #penalty-stage {
+  aspect-ratio: 940 / 580 !important;
+}

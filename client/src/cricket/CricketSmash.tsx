@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {SettingsButton} from "../SettingsPanel";
 import {Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
 import {GameFrame,MaximizeButton} from "../GameFrame";
 import {clientPlatform} from "../api";
@@ -36,7 +37,7 @@ function Radar({behind}:{behind:boolean}){
   </View>;
 }
 function fresh():Play{return {delivery:delivery(0),time:0};}
-export function CricketSmash({name,onExit}:{name:string;onExit:()=>void}){
+export function CricketSmash({name,onExit,onSettings}:{name:string;onExit:()=>void;onSettings?:()=>void}){
   const [firstRole,setRole]=useState<Role>("Batting");
   const [opening,setOpening]=useState<Innings|null>(null);
   const role=currentRole(firstRole,opening);
@@ -219,7 +220,7 @@ export function CricketSmash({name,onExit}:{name:string;onExit:()=>void}){
     <View style={s.row}>
       <Key text={setup?"‹ Arena":"‹ Setup"} go={()=>{if(setup)onExit();else{setOpening(null);setPhase("setup");setPlay(fresh());setResults([]);}}}/>
       <Text style={s.title}>Cricket Smash</Text>
-      <Key text={help?"Close":"How to play"} go={()=>setHelp(!help)}/>
+      <View style={s.row}><Key text={help?"Close":"How to play"} go={()=>setHelp(!help)}/>{onSettings?<SettingsButton compact iconOnly={width<520} onPress={onSettings}/>:null}</View>
     </View>
     <CricketActions onLeaderboard={openBoard} onChallenges={openChallenges}/>
     <CricketChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={()=>setChallengesOpen(false)}/>

@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import { Asset } from "expo-asset";
 import dartThrow from "../assets/sounds/dart-throw.mp3";
+import { getGameVolume } from "./audioSettings";
 
 // Bullseye dart-throw whoosh. Web only, like the lobby music and Strike Zone effects;
 // native clients stay silent.
@@ -27,7 +28,7 @@ function getClip() {
   if (!clip) {
     clip = new Audio(Asset.fromModule(dartThrow).uri);
     clip.preload = "auto";
-    clip.volume = VOLUME;
+    clip.volume = VOLUME * getGameVolume();
   }
   return clip;
 }
@@ -44,12 +45,12 @@ export function preloadDartThrow() {
 
 /** Play the whoosh for a dart that has just been thrown. */
 export function playDartThrow() {
-  if (!webAudioAvailable() || soundMuted()) return;
+  if (!webAudioAvailable() || soundMuted() || getGameVolume() <= 0) return;
   try {
     const audio = getClip();
     audio.pause();
     audio.currentTime = 0;
-    audio.volume = VOLUME;
+    audio.volume = VOLUME * getGameVolume();
     audio.muted = false;
     void audio.play().catch(() => undefined);
   } catch {
