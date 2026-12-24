@@ -94,6 +94,7 @@ function renderUpcomingGame(
   return (
     <Pressable
       key={title}
+      nativeID={`arena-tile-${title.toLowerCase().replace(/ /g, "-")}`}
       accessible
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={onPress ? title : `${title}, coming soon`}
@@ -109,7 +110,8 @@ function renderUpcomingGame(
           flexBasis: layout.compact ? "46%" : 148,
         },
       ]}
-      pointerEvents={onPress ? "auto" : "none"}
+      disabled={!onPress}
+      pointerEvents={onPress ? "auto" : "box-only"}
     >
       <View style={styles.arenaArt}>
         <Image source={image} resizeMode="cover" style={styles.arenaCardImage} />
@@ -752,6 +754,7 @@ export default function App() {
                       flexBasis: arenaLayout.compact ? "46%" : 148,
                     },
                   ]}
+                  nativeID="arena-tile-basketball"
                   onPress={openMiniBasketball}
                   accessibilityRole="button"
                   accessibilityLabel="Mini Basketball"

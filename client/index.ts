@@ -1,6 +1,7 @@
 import { registerRootComponent } from 'expo';
 
 import App from './App';
+import './src/arenaTiles.css';
 
 if (typeof document !== 'undefined') {
   document.title = 'Game Arena';
