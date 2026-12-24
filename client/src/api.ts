@@ -50,7 +50,8 @@ export function resolveApiBase(saved: string | null): string {
 }
 
 export async function apiRequest<T>(base: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${base.replace(/\/$/, "")}${path}`, init);
+  // Include the HttpOnly session cookie, also when the web dev server calls the API on another port.
+  const response = await fetch(`${base.replace(/\/$/, "")}${path}`, { credentials: "include", ...init });
   if (!response.ok) {
     throw new Error(await response.text());
   }

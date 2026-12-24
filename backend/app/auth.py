@@ -6,7 +6,9 @@ from typing import Any, Literal
 
 import httpx
 import jwt
-from fastapi import APIRouter, Header, HTTPException
+from contextvars import ContextVar
+
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from jwt import PyJWKClient
 from pydantic import BaseModel, Field
 
@@ -15,6 +17,9 @@ from app.schemas import clean_player_name
 
 Provider = Literal["google", "facebook", "apple"]
 SESSION_DAYS = 30
+SESSION_COOKIE = "mb_session"
+# Session token from the HttpOnly cookie on this request, used when no bearer token is sent.
+session_cookie_token: ContextVar[str | None] = ContextVar("session_cookie_token", default=None)
 APPLE_JWKS = PyJWKClient("https://appleid.apple.com/auth/keys")
 
 router = APIRouter()
@@ -200,10 +205,26 @@ def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerPro
     )
 
 
+def _token_from_authorization(authorization: str | None) -> str:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization.split(" ", 1)[1].strip()
+    return ""
+
+
+def set_session_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_DAYS * 24 * 60 * 60,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https",
+        path="/",
+    )
+
+
 def user_from_authorization(authorization: str | None) -> dict[str, Any] | None:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        return None
-    token = authorization.split(" ", 1)[1].strip()
+    token = _token_from_authorization(authorization) or (session_cookie_token.get() or "")
     if not token:
         return None
     with get_connection() as connection:
@@ -281,7 +302,7 @@ def auth_providers() -> AuthProviders:
 
 
 @router.post("/api/auth/login", response_model=LoginResponse)
-def login(payload: LoginRequest) -> LoginResponse:
+def login(payload: LoginRequest, request: Request, response: Response) -> LoginResponse:
     if payload.provider == "google":
         if not payload.id_token:
             raise HTTPException(status_code=422, detail="Google sign-in needs an ID token.")
@@ -299,6 +320,8 @@ def login(payload: LoginRequest) -> LoginResponse:
     token = _create_session(user_id, payload.provider)
     with get_connection() as connection:
         profile = _profile_for_user(connection, user_id, payload.provider)
+    # The web app keeps this token only in an HttpOnly cookie, which page scripts cannot read.
+    set_session_cookie(response, request, token)
     return LoginResponse(token=token, player=profile, new_account=new_account)
 
 
@@ -326,11 +349,26 @@ def update_name(payload: NameUpdate, authorization: str | None = Header(default=
 
 
 @router.post("/api/auth/logout")
-def logout(authorization: str | None = Header(default=None)) -> dict[str, str]:
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-        if token:
-            with get_connection() as connection:
+def logout(response: Response, authorization: str | None = Header(default=None)) -> dict[str, str]:
+    tokens = {_token_from_authorization(authorization), session_cookie_token.get() or ""} - {""}
+    if tokens:
+        with get_connection() as connection:
+            for token in tokens:
                 connection.execute("DELETE FROM sessions WHERE token_hash = %s", (_hash_token(token),))
-                connection.commit()
+            connection.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/")
     return {"status": "signed_out"}
+
+
+@router.post("/api/auth/cookie")
+def remember_session_in_cookie(
+    request: Request,
+    response: Response,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    """Move a session the web app saved earlier in browser storage into the HttpOnly cookie."""
+    token = _token_from_authorization(authorization)
+    if not token or user_from_authorization(f"Bearer {token}") is None:
+        raise HTTPException(status_code=401, detail="That session is not valid.")
+    set_session_cookie(response, request, token)
+    return {"status": "remembered"}

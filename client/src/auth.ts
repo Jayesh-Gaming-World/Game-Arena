@@ -44,7 +44,8 @@ const discoveries: Record<AuthProvider, AuthSession.DiscoveryDocument> = {
 };
 
 export function authHeaders(token: string): Record<string, string> {
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  // Web sessions are sent automatically in the HttpOnly cookie.
+  return token && token !== "cookie-session" ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export async function loadProviders(apiBase: string): Promise<AuthProviders> {

@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.auth import router as auth_router
 from app.auth import user_from_authorization
+from app.auth import session_cookie_token
 from app.db import get_connection, init_db
 from app.schemas import LeaderboardEntry, ScoreCreate, ScoreOut, StatsOut
 from app.wallet import router as wallet_router
@@ -47,9 +48,19 @@ app.add_middleware(
     ],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Authorization", "X-Guest-Id"],
+    allow_credentials=True,
 )
 
 app.include_router(feedback_router)
+@app.middleware("http")
+async def read_session_cookie(request: Request, call_next):
+    marker = session_cookie_token.set(request.cookies.get("mb_session"))
+    try:
+        return await call_next(request)
+    finally:
+        session_cookie_token.reset(marker)
+
+
 app.include_router(auth_router)
 app.include_router(wallet_router)
 

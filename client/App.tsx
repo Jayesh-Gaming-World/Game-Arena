@@ -35,7 +35,7 @@ import {
   updatePractice,
   type MeterInput,
 } from "./src/freeThrow";
-import { clearSessionToken, loadSessionToken, saveSessionToken } from "./src/session";
+import { clearSessionToken, COOKIE_SESSION, loadSessionToken, saveSessionToken } from "./src/session";
 import { loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
 import {
   CURRENCY_CODE,
@@ -238,7 +238,15 @@ export default function App() {
   }, [guestId]);
 
   useEffect(() => {
-    void Promise.all([loadPreferences(), loadSessionToken(), loadOrCreateGuestId()]).then(async ([saved, token, nextGuestId]) => {
+    void loadPreferences()
+      .then(async (saved) => {
+        const [token, nextGuestId] = await Promise.all([
+          loadSessionToken(resolveApiBase(saved.apiBase)),
+          loadOrCreateGuestId(),
+        ]);
+        return [saved, token, nextGuestId] as const;
+      })
+      .then(async ([saved, token, nextGuestId]) => {
       setGuestId(nextGuestId);
       guestIdRef.current = nextGuestId;
       const nextApiBase = resolveApiBase(saved.apiBase);
@@ -258,7 +266,16 @@ export default function App() {
           setLoginOpen(false);
         } catch {
           await clearSessionToken();
-          setLoginOpen(true);
+          if (token === COOKIE_SESSION) {
+            // No signed-in cookie on this browser: continue as a guest would.
+            if (saved.name) {
+              setGuestVisit(true);
+            } else {
+              setLoginOpen(true);
+            }
+          } else {
+            setLoginOpen(true);
+          }
         }
       } else if (saved.name) {
         setGuestVisit(true);
@@ -606,8 +623,9 @@ export default function App() {
       const config = providers?.[provider] ?? { enabled: false, client_id: "" };
       const result = await signInWithProvider(apiBase, provider, config);
       await saveSessionToken(result.token);
-      setSessionToken(result.token);
-      sessionTokenRef.current = result.token;
+      const storedToken = Platform.OS === "web" ? COOKIE_SESSION : result.token;
+      setSessionToken(storedToken);
+      sessionTokenRef.current = storedToken;
       setProfile(result.player);
       setName(result.player.display_name);
       setSavedName(result.player.display_name);
