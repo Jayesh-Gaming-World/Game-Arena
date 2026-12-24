@@ -100,6 +100,12 @@ export function Bullseye() {
   }
 
   useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    document.documentElement.classList.add("bullseye-cursor");
+    return () => document.documentElement.classList.remove("bullseye-cursor");
+  }, []);
+
+  useEffect(() => {
     if (Platform.OS !== "web") return;
     const onKey = (event: KeyboardEvent) => {
       if (event.code === "Space") {
