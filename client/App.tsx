@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -154,6 +154,8 @@ type LeaderboardEntry = {
 };
 
 type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "leaderboard";
+const EMPTY_FEEDBACK_MESSAGE = "Please enter a message.";
+
 type FeedbackSource = "arena" | "game";
 
 type FeedbackItem = {
@@ -268,6 +270,7 @@ export default function App() {
   const [submitStatus, setSubmitStatus] = useState("");
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackKind, setFeedbackKind] = useState<"bug" | "feature">("bug");
+  const feedbackInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackStatus, setFeedbackStatus] = useState("");
   const [feedbackSource, setFeedbackSource] = useState<FeedbackSource>("game");
@@ -495,7 +498,7 @@ export default function App() {
       if (event.code !== "Space" && event.code !== "Enter") {
         return;
       }
-      if (event.target instanceof HTMLElement && event.target.closest("button")) {
+      if (event.target instanceof HTMLElement && event.target.closest('button,[role="button"]')) {
         return;
       }
       event.preventDefault();
@@ -1034,6 +1037,12 @@ export default function App() {
   }
 
   async function sendFeedback() {
+    const message = feedbackMessage.trim();
+    if (!message) {
+      setFeedbackStatus(EMPTY_FEEDBACK_MESSAGE);
+      feedbackInput.current?.focus();
+      return;
+    }
     setFeedbackStatus("Sending…");
     try {
       await apiRequest(apiBase, "/api/feedback", {
@@ -1041,7 +1050,7 @@ export default function App() {
         headers: { "Content-Type": "application/json", ...currentWalletHeaders() },
         body: JSON.stringify({
           kind: feedbackKind,
-          message: feedbackMessage,
+          message,
           player_name: enteredUsername() || "Player",
           platform: clientPlatform(),
           source: feedbackSource,
@@ -1198,7 +1207,7 @@ export default function App() {
               ]}
             >
               <Text style={styles.arenaFeedbackLabel}>Feedback</Text>
-              <Pressable style={styles.arenaFeedbackButton} onPress={() => openFeedback("arena")}>
+              <Pressable accessibilityRole="button" style={styles.arenaFeedbackButton} onPress={() => openFeedback("arena")}>
                 <Text style={styles.primaryLabel}>Send arena feedback</Text>
               </Pressable>
             </View>
@@ -1595,12 +1604,16 @@ export default function App() {
               <Text style={styles.status}>From {feedbackSource}</Text>
               <View style={styles.kindRow}>
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: feedbackKind === "bug" }}
                   style={[styles.kindButton, feedbackKind === "bug" && styles.kindSelected]}
                   onPress={() => setFeedbackKind("bug")}
                 >
                   <Text style={styles.kindLabel}>Bug report</Text>
                 </Pressable>
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: feedbackKind === "feature" }}
                   style={[styles.kindButton, feedbackKind === "feature" && styles.kindSelected]}
                   onPress={() => setFeedbackKind("feature")}
                 >
@@ -1609,20 +1622,32 @@ export default function App() {
               </View>
               <Text style={styles.label}>Message</Text>
               <TextInput
+                ref={feedbackInput}
+                accessibilityLabel="Message"
                 value={feedbackMessage}
-                onChangeText={setFeedbackMessage}
+                onChangeText={(value) => {
+                  setFeedbackMessage(value);
+                  if (feedbackStatus === EMPTY_FEEDBACK_MESSAGE && value.trim()) {
+                    setFeedbackStatus("");
+                  }
+                }}
                 maxLength={1000}
                 multiline
                 placeholder="What happened, or what should we add?"
                 placeholderTextColor="#8d7564"
                 style={[styles.input, styles.textarea]}
               />
-              <Text style={styles.status}>{feedbackStatus}</Text>
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.status, feedbackStatus === EMPTY_FEEDBACK_MESSAGE && styles.error]}
+              >
+                {feedbackStatus}
+              </Text>
               <View style={styles.feedbackActions}>
-                <Pressable style={styles.secondaryButton} onPress={() => setFeedbackOpen(false)}>
+                <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setFeedbackOpen(false)}>
                   <Text style={styles.secondaryLabel}>Cancel</Text>
                 </Pressable>
-                <Pressable style={styles.primaryButton} onPress={() => void sendFeedback()}>
+                <Pressable accessibilityRole="button" style={styles.primaryButton} onPress={() => void sendFeedback()}>
                   <Text style={styles.primaryLabel}>Send</Text>
                 </Pressable>
               </View>
