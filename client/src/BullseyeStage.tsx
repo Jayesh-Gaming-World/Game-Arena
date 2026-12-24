@@ -13,7 +13,7 @@ export function BullseyeStage(props: {
   onThrow: () => void;
 }) {
   return (
-    <View style={styles.stage} accessibilityLabel="3D first-person dartboard">
+    <View nativeID="bullseye-stage" style={styles.stage} accessibilityLabel="3D first-person dartboard">
       <Canvas
         shadows
         camera={{ fov: 50, near: 0.05, far: 60, position: [0.15, 0.25, 8.9] }}
