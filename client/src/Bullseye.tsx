@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { BullseyeStage } from "./BullseyeStage";
+import { BULL_THROW_MS } from "./BullseyeWorld";
 
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
-const DARTS = 9;
+const DARTS = 5;
 const CX = 300;
 const CY = 280;
 const R = 220;
@@ -16,12 +17,11 @@ function scoreAt(x: number, y: number): { score: number; label: string } {
   const r = Math.hypot(dx, dy) / R;
   if (r > 1) return { score: 0, label: "Miss" };
   if (r <= 0.045) return { score: 50, label: "Bullseye" };
-  if (r <= 0.1) return { score: 25, label: "Outer bull" };
+  if (r <= 0.1) return { score: 7, label: "Outer bull" };
   let angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90 + 9;
   angle = (angle + 360) % 360;
   const value = ORDER[Math.floor(angle / 18) % 20];
-  if (r >= 0.94) return { score: value * 2, label: `Double ${value}` };
-  if (r >= 0.58 && r <= 0.64) return { score: value * 3, label: `Triple ${value}` };
+  // No double or triple rings: every part of a segment scores its face value.
   return { score: value, label: `${value}` };
 }
 
@@ -79,7 +79,8 @@ export function Bullseye() {
     const started = performance.now();
     setFlightStart(started);
     const animate = (now: number) => {
-      if (now - started < 2700) {
+      // A bullseye plays the slower fin-separation and petal-fall animation.
+      if (now - started < (dart.label === "Bullseye" ? BULL_THROW_MS : 2700)) {
         requestAnimationFrame(animate);
         return;
       }
@@ -111,8 +112,8 @@ export function Bullseye() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const visible = darts.slice(Math.floor(Math.max(0, darts.length - 1) / 3) * 3);
-  const shown = done ? darts.slice(6) : darts.length % 3 === 0 && darts.length > 0 ? darts.slice(-3) : visible;
+  // All five darts of the game stay on the board.
+  const shown = darts;
 
   return (
     <View style={styles.wrap}>
@@ -133,7 +134,7 @@ export function Bullseye() {
           <Text style={styles.buttonLabel}>Throw dart</Text>
         </Pressable>
       )}
-      <Text style={styles.hint}>Move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Bullseye is 50.</Text>
+      <Text style={styles.hint}>Move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Throw 5 darts and get the highest score you can. Bullseye is 50.</Text>
     </View>
   );
 }

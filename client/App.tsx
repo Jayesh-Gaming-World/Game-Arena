@@ -54,6 +54,30 @@ import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
 import { Bullseye } from "./src/Bullseye";
 
+const BULLSEYE_HOW_TO = [
+  "You throw darts in 3D from a first-person view, with an overhand throw.",
+  "Move the mouse to aim. Your hand sways a little, and a red laser runs from the dart to the spot you are aiming at. The mouse cursor is hidden while it is over the play area.",
+  "Throw with the Throw dart button, the Space bar, or by clicking the board.",
+  "After each throw, the camera follows the dart and zooms in on where it lands.",
+  "A dart that misses the board hits the wall or cabinet and falls to the floor.",
+  "A bullseye makes the dart's fins come off like rocket stages separating, then they flutter down to the floor like flower petals. The camera stays zoomed in so you can watch it slowly.",
+  "There are no doubles or triples. Every segment scores its face value.",
+  "The bullseye is worth 50. The outer bull around it is worth only 7, so going for the bullseye is a gamble.",
+  "You get 5 darts per game. The goal is the highest total score.",
+];
+
+const BASKETBALL_HOW_TO = [
+  "You shoot free throws in 3D from a first-person view, holding the ball in your own arms. A game is 10 free throws.",
+  "Press Lock power (or Space or Enter) to lock the power meter when its marker is in the green zone.",
+  "Then press Shoot (or Space or Enter) to lock the accuracy meter when its marker is in the green zone and release the ball.",
+  "Use the left and right arrow keys, or A and D, to aim left or right. The hoop moves to a new spot in the lane before each shot.",
+  "The ball has to come down through the rim to count as a make. Your score is how many of the 10 shots you make.",
+  "The floor has a three-point line, but every make counts the same.",
+  "After three makes in a row, the ball catches fire, and the fire grows a little with each further make. A miss puts it out.",
+  "Makes bring confetti and a cheering crowd. When the game ends, the Game over screen shows your makes and saves your score to the leaderboard.",
+  "Open Challenges to see today's daily challenges, which earn Arena Currency (AC). Progress counts across your games for the day.",
+];
+
 type LeaderboardEntry = {
   rank: number;
   player_name: string;
@@ -182,6 +206,7 @@ export default function App() {
   const [guestId, setGuestId] = useState("");
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [badgesOpen, setBadgesOpen] = useState(false);
+  const [howToOpen, setHowToOpen] = useState(false);
   const [badgeNotice, setBadgeNotice] = useState("");
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
@@ -237,7 +262,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (screen !== "game" || feedbackOpen || badgesOpen || loginOpen || resultOpen) {
+    if (screen !== "game" || feedbackOpen || badgesOpen || howToOpen || loginOpen || resultOpen) {
       return;
     }
     let frame = 0;
@@ -267,7 +292,7 @@ export default function App() {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, loginOpen, resultOpen]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, resultOpen]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -324,7 +349,7 @@ export default function App() {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (feedbackOpen || badgesOpen || loginOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (feedbackOpen || badgesOpen || howToOpen || loginOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -364,7 +389,7 @@ export default function App() {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, badgesOpen, loginOpen, screen, resultOpen]);
+  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, screen, resultOpen]);
 
   function enteredUsername(): string {
     return name.trim().slice(0, 24);
@@ -847,6 +872,16 @@ export default function App() {
               >
                 <Text style={styles.secondaryLabel}>Challenges</Text>
               </Pressable>
+              {screen === "bullseye" || screen === "game" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="How to play"
+                  style={styles.secondaryButton}
+                  onPress={() => setHowToOpen(true)}
+                >
+                  <Text style={styles.secondaryLabel}>How to play</Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         ) : null}
@@ -993,6 +1028,26 @@ export default function App() {
             <Pressable onPress={continueAsGuest}>
               <Text style={styles.link}>Continue as guest</Text>
             </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={howToOpen} transparent animationType="fade" onRequestClose={() => setHowToOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.card, styles.feedbackCard]}>
+            <ScrollView contentContainerStyle={styles.feedbackModalBody}>
+              <Text style={styles.cardTitle}>
+                {screen === "bullseye" ? "How to play Bullseye" : "How to play Mini Basketball"}
+              </Text>
+              {(screen === "bullseye" ? BULLSEYE_HOW_TO : BASKETBALL_HOW_TO).map((line) => (
+                <Text key={line} style={styles.copy}>
+                  • {line}
+                </Text>
+              ))}
+              <Pressable style={styles.secondaryButton} onPress={() => setHowToOpen(false)}>
+                <Text style={styles.secondaryLabel}>Close</Text>
+              </Pressable>
+            </ScrollView>
           </View>
         </View>
       </Modal>
