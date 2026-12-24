@@ -1,0 +1,92 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
+
+const MaximizeContext = createContext<{ maximized: boolean; toggle: () => void } | null>(null);
+
+// Wraps a game and its controls so the whole block can fill the screen. It only restyles the
+// same views (see arenaTiles.css), so the 3D scene and the game in progress are never remounted.
+export function GameFrame({ game, gap, children }: { game: "basketball" | "bullseye" | "galaxy" | "turbo" | "cricket" | "bowling" | "penalty"; gap: number; children: ReactNode }) {
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!maximized || Platform.OS !== "web") return;
+    const onFullscreenChange = () => {
+      // Escape leaves browser full screen without sending a key press.
+      if (!document.fullscreenElement) setMaximized(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMaximized(false);
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      window.removeEventListener("keydown", onKey);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    };
+  }, [maximized]);
+
+  function toggle() {
+    // Drop focus so Space and Enter keep playing instead of pressing this button again.
+    if (Platform.OS === "web") (document.activeElement as HTMLElement | null)?.blur();
+    // True full screen where the browser allows it (it must be asked for during the click).
+    // Otherwise the game still fills the window.
+    if (Platform.OS === "web" && !maximized) void document.documentElement.requestFullscreen?.().catch(() => {});
+    setMaximized(!maximized);
+  }
+
+  return (
+    <MaximizeContext.Provider value={{ maximized, toggle }}>
+      <View nativeID={maximized ? `game-max-${game}` : `game-frame-${game}`}>
+        <View nativeID="game-body" style={{ gap }}>
+          {children}
+        </View>
+      </View>
+    </MaximizeContext.Provider>
+  );
+}
+
+export function MaximizeButton() {
+  const frame = useContext(MaximizeContext);
+  if (!frame || Platform.OS !== "web") return null;
+  const label = frame.maximized ? "Minimize" : "Maximize";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      nativeID="maximize-button"
+      style={styles.button}
+      onPress={frame.toggle}
+      {...({ title: frame.maximized ? "Minimize (Esc)" : "Maximize" } as object)}
+    >
+      <Svg width={20} height={20} viewBox="0 0 24 24">
+        <Path
+          d={frame.maximized ? "M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" : "M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"}
+          stroke="#ffe2a8"
+          strokeWidth={2.4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      </Svg>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  button: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    zIndex: 5,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(8, 12, 24, 0.82)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 207, 107, 0.7)",
+  },
+});

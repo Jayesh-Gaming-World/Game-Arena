@@ -1,0 +1,22 @@
+import { Canvas } from "@react-three/fiber";
+import { StyleSheet } from "react-native";
+import * as THREE from "three";
+import type { Game, GameEvent, Input } from "./game";
+import { PenaltyWorld } from "./World";
+
+export function PenaltyStage(props: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void; onFrame: () => void }) {
+  return (
+    <Canvas
+      dpr={[1, 2]}
+      camera={{ fov: 30, near: 0.3, far: 200, position: [0, 3.15, 19.6] }}
+      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.1 }}
+      style={styles.canvas}
+    >
+      <PenaltyWorld {...props} />
+    </Canvas>
+  );
+}
+
+const styles = StyleSheet.create({
+  canvas: { width: "100%", height: "100%" },
+});

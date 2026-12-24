@@ -116,3 +116,60 @@ export async function recordBullseyeDart(
     body: JSON.stringify(dart),
   });
 }
+
+export async function loadGalaxyChallenges(apiBase: string, token: string, guestId: string): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/galaxy", {
+    headers: walletHeaders(token, guestId),
+  });
+}
+
+export async function recordGalaxyProgress(
+  apiBase: string,
+  token: string,
+  guestId: string,
+  progress: { event_id: string; kills: number; bosses: number; game_finished: boolean; game_score: number },
+): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/galaxy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...walletHeaders(token, guestId) },
+    body: JSON.stringify(progress),
+  });
+}
+
+export async function loadTurboChallenges(apiBase: string, token: string, guestId: string): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/turbo", {
+    headers: walletHeaders(token, guestId),
+  });
+}
+
+export async function recordTurboProgress(
+  apiBase: string,
+  token: string,
+  guestId: string,
+  progress: { event_id: string; distance: number; near_misses: number; game_finished: boolean; game_score: number },
+): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/turbo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...walletHeaders(token, guestId) },
+    body: JSON.stringify(progress),
+  });
+}
+
+export async function loadBowlingChallenges(apiBase: string, token: string, guestId: string): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/bowling", {
+    headers: walletHeaders(token, guestId),
+  });
+}
+
+export async function recordBowlingRoll(
+  apiBase: string,
+  token: string,
+  guestId: string,
+  roll: { event_id: string; pins: number; strikes: number; spares: number; game_finished: boolean; game_score: number },
+): Promise<WalletState> {
+  return apiRequest<WalletState>(apiBase, "/api/wallet/bowling", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...walletHeaders(token, guestId) },
+    body: JSON.stringify(roll),
+  });
+}

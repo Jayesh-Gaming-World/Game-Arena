@@ -12,8 +12,11 @@ import {
   HOOP_Y,
   readMeter,
   type PracticeState,
+  FLIGHT_SECONDS,
 } from "./freeThrow";
 import { loadCourtModel } from "./loadCourtModel";
+import { AdBoards, CourtFloor } from "./ArenaFloor";
+import { ArenaEnvironment, ArenaLights, Scoreboard } from "./ArenaLights";
 import { Stadium } from "./Stadium";
 
 const REST_BALL = { x: 0.28, y: 1.38, z: 0.78 };
@@ -46,14 +49,14 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
 
   return (
     <>
-      <color attach="background" args={["#2a1c16"]} />
-      <fog attach="fog" args={["#2a1c16", 30, 54]} />
+      <color attach="background" args={["#070a12"]} />
+      <fog attach="fog" args={["#070a12", 26, 54]} />
       <CameraRig practice={practice} />
-      <hemisphereLight args={["#d7e6ff", "#6a4328", 0.9]} />
+      <hemisphereLight args={["#c3d4ff", "#4a2e1c", 0.75]} />
       <directionalLight
         castShadow
         color="#fff1d6"
-        intensity={1.4}
+        intensity={1.35}
         position={[-4.5, 8, -2]}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -69,14 +72,18 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       <directionalLight color="#9eb6d8" intensity={0.35} position={[5, 3, 4]} />
       {models ? (
         <>
-          <primitive object={models.court} />
+          <CourtFloor />
           <ThreePointLine />
           <MovingHoop practice={practice} hoop={models.hoop} backboard={models.backboard} />
           <Ball practice={practice} model={models.ball} />
         </>
       ) : null}
       <Stadium practice={practice} />
-      <Shooter />
+      <ArenaEnvironment />
+      <ArenaLights />
+      <Scoreboard practice={practice} />
+      <AdBoards />
+      <ShooterView practice={practice} />
       <AimArrow practice={practice} />
       <ShotArc practice={practice} />
     </>
@@ -170,15 +177,72 @@ function useCourtModels(): CourtModels | null {
   return models;
 }
 
+// While a shot is live the camera chases the ball, then steps aside at the hoop to show
+// what happened. It returns to the shooter for the next shot.
 function CameraRig({ practice }: { practice: PracticeState }) {
   const camera = useThree((state) => state.camera);
   const look = useRef(new THREE.Vector3(0, 2.15, 10.2));
-  const target = useMemo(() => new THREE.Vector3(), []);
+  const rig = useMemo(
+    () => ({ position: new THREE.Vector3(), look: new THREE.Vector3(), direction: new THREE.Vector3(), home: true }),
+    [],
+  );
 
   useFrame((_, delta) => {
-    camera.position.set(SHOOTER_X, 1.95, SHOOTER_Z - 0.55);
-    target.set(practice.hoopX * 0.35, 2.15, practice.hoopZ - 1.2);
-    look.current.lerp(target, 1 - Math.exp(-4 * delta));
+    const shot = practice.lastShot;
+    const following = Boolean(shot) && (practice.phase === "flying" || practice.phase === "result");
+    let positionRate = 7;
+    let lookRate = 4;
+    if (shot && following) {
+      const { hoopX, hoopZ } = practice;
+      const flying = practice.phase === "flying";
+      const ball = flying ? flightPoint(shot, practice.flightTime) : shot.arc[shot.arc.length - 1];
+      const first = shot.arc[0];
+      const impact = shot.arc[Math.min(48, shot.arc.length - 1)];
+      rig.direction.set(impact.x - first.x, 0, impact.z - first.z).normalize();
+      positionRate = 10;
+      lookRate = 14;
+      if (flying && practice.flightTime < FLIGHT_SECONDS) {
+        rig.position.set(
+          ball.x - rig.direction.x * 1.25,
+          THREE.MathUtils.clamp(ball.y + 0.3, 0.8, 4.6),
+          Math.min(ball.z - rig.direction.z * 1.25, hoopZ - 2.1),
+        );
+        const settle = THREE.MathUtils.smoothstep(practice.flightTime / FLIGHT_SECONDS, 0.45, 1) * 0.5;
+        rig.look.set(
+          THREE.MathUtils.lerp(ball.x, hoopX, settle),
+          THREE.MathUtils.lerp(ball.y, HOOP_Y, settle),
+          THREE.MathUtils.lerp(ball.z + 0.5, hoopZ, settle),
+        );
+      } else {
+        const side = hoopX > 0 ? -1 : 1;
+        // Stay ahead of a ball that comes back toward the shooter, and keep it in the middle of the frame.
+        rig.position.set(hoopX + side * 2.1, 3.3, Math.max(SHOOTER_Z, Math.min(hoopZ - 3.9, ball.z - 2.8)));
+        rig.look.set(
+          THREE.MathUtils.lerp(hoopX, ball.x, 0.75),
+          THREE.MathUtils.lerp(HOOP_Y, ball.y, 0.7),
+          THREE.MathUtils.lerp(hoopZ, ball.z, 0.75),
+        );
+        positionRate = 4.5;
+        lookRate = 11;
+      }
+      rig.home = false;
+    } else {
+      rig.position.set(SHOOTER_X, 1.95, SHOOTER_Z - 0.55);
+      rig.look.set(practice.hoopX * 0.35, 2.15, practice.hoopZ - 1.2);
+    }
+
+    if (!following && !rig.home) {
+      // Cut straight back to the shooter so the next power read is not delayed by a camera swoop.
+      camera.position.copy(rig.position);
+      look.current.copy(rig.look);
+      rig.home = true;
+    } else if (following) {
+      camera.position.lerp(rig.position, 1 - Math.exp(-positionRate * delta));
+      look.current.lerp(rig.look, 1 - Math.exp(-lookRate * delta));
+    } else {
+      camera.position.copy(rig.position);
+      look.current.lerp(rig.look, 1 - Math.exp(-lookRate * delta));
+    }
     camera.lookAt(look.current);
   });
   return null;
@@ -193,6 +257,19 @@ function placeLimb(limb: THREE.Group, from: THREE.Vector3, to: THREE.Vector3, di
   dir.divideScalar(length);
   limb.quaternion.setFromUnitVectors(ARM_UP, dir);
   limb.scale.set(1, length, 1);
+}
+
+// The arms would sit inside the chase camera, so they only show from the shooting spot.
+function ShooterView({ practice }: { practice: PracticeState }) {
+  const group = useRef<THREE.Group>(null);
+  useFrame(() => {
+    if (group.current) group.current.visible = practice.phase !== "flying" && practice.phase !== "result";
+  });
+  return (
+    <group ref={group}>
+      <Shooter />
+    </group>
+  );
 }
 
 function Shooter() {
@@ -641,7 +718,7 @@ function ShotArc({ practice }: { practice: PracticeState }) {
       return;
     }
     const shot = practice.lastShot;
-    if (!shot) {
+    if (!shot || practice.phase !== "result") {
       current.visible = false;
       return;
     }

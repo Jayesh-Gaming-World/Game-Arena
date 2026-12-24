@@ -6,6 +6,7 @@ import { Canvas } from "./Canvas";
 import { Lane } from "./Lane";
 import { advance, newMatch, simulate, symbols, totals, type Roll, type Shot } from "./game";
 import { effects } from "./sound";
+import { GameFrame, MaximizeButton } from "../GameFrame";
 
 const BEST="strike-zone-device-best";
 const initial:Shot={start:0,aim:0,hook:0,speed:30};
@@ -24,14 +25,36 @@ function Button({title,action,disabled=false,primary=false,label}:{
   </Pressable>;
 }
 
-export function StrikeZone({onExit}:{onExit:()=>void}) {
+// One report per real roll (never for replays). Challenges and the leaderboard follow Player 1,
+// the person signed in on this device.
+export type BowlingReport = {pins:number;strikes:number;spares:number;gameFinished:boolean;score:number};
+export type BowlingResult = {score:number;balls:number;marks:number;maxStrikeStreak:number};
+
+function summarize(card:number[][]):BowlingResult {
+  const marks=card.flatMap(f=>symbols(f).split(" ").filter(Boolean));
+  let run=0,maxStrikeStreak=0;
+  marks.forEach(m=>{run=m==="X"?run+1:0;maxStrikeStreak=Math.max(maxStrikeStreak,run);});
+  return {
+    score:totals(card).reduce<number>((v,n)=>n??v,0),
+    balls:marks.length,
+    marks:marks.filter(m=>m==="X"||m==="/").length,
+    maxStrikeStreak,
+  };
+}
+
+export function StrikeZone({blocked,onRoll,onGameOver}:{
+  blocked:boolean;
+  onRoll:(report:BowlingReport)=>void;
+  onGameOver:(result:BowlingResult)=>Promise<string>;
+}) {
   const [match,setMatch]=useState(()=>newMatch(1));
   const [shot,setShot]=useState(initial);
   const [turn,setTurn]=useState<Turn|null>(null);
   const [last,setLast]=useState<Turn|null>(null);
   const [result,setResult]=useState("Aim just off center for a strike");
   const [best,setBest]=useState(0);
-  const [help,setHelp]=useState(false);
+  const [saveStatus,setSaveStatus]=useState("");
+  const gameRef=useRef(0);
   const [angle,setAngle]=useState<Angle>("Classic");
   const [sound,setSound]=useState(true);
   const [color,setColor]=useState(0);
@@ -71,6 +94,18 @@ export function StrikeZone({onExit}:{onExit:()=>void}) {
     setMatch(next);
     setLast(turn);
     setShot(initial);
+    const mine=match.player===0;
+    const mark=mine?symbols(next.cards[0][card.length-1]).split(" ").pop():"";
+    const summary=summarize(next.cards[0]);
+    if(mine||next.done) onRoll({
+      pins:mine?count:0,strikes:mark==="X"?1:0,spares:mark==="/"?1:0,
+      gameFinished:next.done,score:summary.score,
+    });
+    if(next.done){
+      const game=gameRef.current;
+      setSaveStatus("Saving score…");
+      void onGameOver(summary).then(status=>{if(gameRef.current===game)setSaveStatus(status);});
+    }
     if(next.done){
       const high=Math.max(...next.cards.map(c=>totals(c)[9]??0));
       if(high>best){
@@ -82,11 +117,12 @@ export function StrikeZone({onExit}:{onExit:()=>void}) {
   function start(players:number){
     setMatch(newMatch(players));setShot(initial);setLast(null);setReset(false);
     setResult("Aim just off center for a strike");
+    gameRef.current+=1;setSaveStatus("");
   }
   useEffect(()=>{
     if(Platform.OS!=="web")return;
     function key(e:KeyboardEvent){
-      if(locked||e.altKey||e.ctrlKey||e.metaKey||help)return;
+      if(locked||blocked||e.altKey||e.ctrlKey||e.metaKey)return;
       if(e.key==="ArrowLeft"||e.key==="ArrowRight")change("aim",e.key==="ArrowLeft"?-.1:.1);
       else if(e.code==="Space" && !(e.target as HTMLElement)?.closest?.('button,[role="button"]')){
         if(!e.repeat)launch();
@@ -98,13 +134,8 @@ export function StrikeZone({onExit}:{onExit:()=>void}) {
   });
 
   const outcome=scores.length===1? scores[0]+" / 300":scores[0]===scores[1]?"Tie game":"Player "+(scores[0]>scores[1]?1:2)+" wins";
-  return <>
-    <View style={styles.row}>
-      <Button title="‹ Arena" action={onExit}/>
-      <Text style={styles.title}>Strike Zone</Text>
-      <Button title={help?"Close":"How to play"} action={()=>setHelp(!help)}/>
-    </View>
-    {help&&<Text style={styles.copy}>Set your starting position, aim and hook. The dots show the ball’s path. A red dot means gutter risk. Power changes the speed and impact. Use the arrows to aim and Space to roll, or tap the controls.{"\n"}A strike (X) adds the next two rolls. A spare (/) adds the next roll. Frame 10 awards bonus throws. Two players share the device and alternate after each frame. Best scores are saved on this device.{"\n"}Live switches angles during the roll. Classic follows the ball continuously and swings right during replay. Choose Follow, Rail, Above, Pins or Fixed to stay on one view. You can switch during replays too.</Text>}
+  return <GameFrame game="bowling" gap={14}>
+    <View nativeID="bowling-board" style={styles.section}>
     {match.cards.map((c,p)=>{
       const values=totals(c);
       return <View key={p} style={styles.board}>
@@ -121,7 +152,8 @@ export function StrikeZone({onExit}:{onExit:()=>void}) {
         </View>
       </View>;
     })}
-    <View style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
+    </View>
+    <View nativeID="bowling-stage" style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
       <Canvas camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}}>
         <Lane shot={shot} rack={match.rack} roll={turn?.roll??null} replay={!!turn?.replay}
           color={turn?.color??colors[color]} angle={angle} onFinish={finish}
@@ -131,20 +163,27 @@ export function StrikeZone({onExit}:{onExit:()=>void}) {
         <Text style={styles.chip}>{turn?.replay?"REPLAY":match.done?"FINAL":"P"+(match.player+1)+"   ·   Frame "+card.length+"   ·   Ball "+(frame.length+1)}</Text>
         <Text accessibilityLiveRegion="polite" style={styles.chip}>{turn?"":match.done?outcome:result}</Text>
       </View>
+      <MaximizeButton />
     </View>
-    <View style={[styles.cameras,width<440&&{flexWrap:"wrap"}]}>
+    <View nativeID="bowling-controls" style={styles.section}>
+    {match.done&&!turn?<View nativeID="bowling-gameover" style={styles.gameOver}>
+      <Text style={styles.gameOverTitle}>Game over</Text>
+      <Text style={styles.copy}>{match.cards.length===1?scores[0]+" of 300 points":outcome+" · "+scores.join(" – ")}</Text>
+      <Text style={styles.gold}>{saveStatus}</Text>
+    </View>:null}
+    <View nativeID="bowling-cameras" style={[styles.cameras,width<440&&{flexWrap:"wrap"}]}>
       {angles.map(option=><Pressable key={option} accessibilityRole="button"
         accessibilityLabel={option+" camera"} accessibilityState={{selected:angle===option}}
         style={[styles.camera,width<440&&{minWidth:"25%"},angle===option&&styles.selectedCamera]} onPress={()=>setAngle(option)}>
         <Text style={[styles.cameraLabel,angle===option&&{color:"#19132a"}]}>{option}</Text>
       </Pressable>)}
     </View>
-    {reset||match.done?<View style={styles.row}>
+    {reset||match.done?<View nativeID="bowling-newgame" style={styles.row}>
       <Button title="Solo" disabled={!!turn} action={()=>start(1)} primary/>
       <Button title="2 players" disabled={!!turn} action={()=>start(2)} primary/>
       {reset&&<Button title="Cancel" action={()=>setReset(false)}/>}
     </View>:<>
-      <View style={styles.row}>
+      <View nativeID="bowling-settings" style={styles.row}>
         {controls.map(([key,label,step,max])=><View key={key} style={{flex:1,gap:4}}>
           <Text style={styles.small}>{label}</Text>
           <Text style={styles.gold}>{key==="speed"?(shot.speed*.9).toFixed(1)+" km/h":shot[key]===0?"Center":(shot[key]<0?"L ":"R ")+Math.abs(shot[key]).toFixed(2)}</Text>
@@ -155,28 +194,31 @@ export function StrikeZone({onExit}:{onExit:()=>void}) {
           </View>
         </View>)}
       </View>
-      <View style={styles.row}>
+      <View nativeID="bowling-roll" style={styles.row}>
         <Button title={turn?"Rolling…":"Roll ball"} primary action={()=>launch()} disabled={locked}/>
         <Button title="Reset aim" action={()=>setShot(initial)} disabled={locked}/>
       </View>
     </>}
-    <View style={styles.row}>
+    <View nativeID="bowling-replay" style={styles.row}>
       <Button title="Replay" action={()=>launch(true)} disabled={!last||!!turn||reset}/>
       <Button title={last?"New game":match.cards.length===1?"2 players":"Solo"} disabled={!!turn||reset}
         action={()=>last?setReset(true):start(match.cards.length===1?2:1)}/>
     </View>
-    <View style={styles.row}>
+    <View nativeID="bowling-ball" style={styles.row}>
       <Button title={"Ball · "+["Violet","Ocean","Cherry"][color]} action={()=>setColor((color+1)%3)} disabled={!!turn}/>
       {Platform.OS==="web"&&<Button title={sound?"Sound on":"Sound off"} action={()=>{if(sound)audio.close();setSound(!sound);}}/>}
     </View>
-  </>;
+    </View>
+  </GameFrame>;
 }
 const styles=StyleSheet.create({
+  section:{gap:14},
+  gameOver:{backgroundColor:"#261f2e",borderRadius:10,borderWidth:1,borderColor:"#71527b",padding:12,gap:4,alignItems:"center"},
+  gameOverTitle:{color:"#fff0db",fontSize:21,fontWeight:"900"},
   row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:6},
   btn:{flex:1,minHeight:42,backgroundColor:"#402f33",alignItems:"center",justifyContent:"center",borderRadius:9,paddingHorizontal:2},
   primary:{backgroundColor:"#ffc16b",flex:2,minHeight:48},
   txt:{color:"#fff5ee",fontWeight:"700",textAlign:"center",fontSize:13},
-  title:{color:"#fff0db",fontSize:21,fontWeight:"900"},
   gold:{color:"#ffce84",fontSize:13,fontWeight:"800",textAlign:"center"},
   copy:{color:"#f8ecdc",lineHeight:21},
   small:{color:"#f6ecdf",fontSize:12,textAlign:"center"},
@@ -190,6 +232,6 @@ const styles=StyleSheet.create({
   selectedCamera:{backgroundColor:"#82e5ed"},
   cameraLabel:{color:"#e5ddfa",fontSize:12,fontWeight:"700"},
   stage:{overflow:"hidden",borderRadius:14,backgroundColor:"#161326",borderColor:"#71527b",borderWidth:1},
-  overlay:{position:"absolute",top:8,left:8,right:8,flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:3},
+  overlay:{position:"absolute",top:8,left:8,right:56,flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:3},
   chip:{backgroundColor:"#150f28cc",color:"#ffebc7",fontSize:12,fontWeight:"700",padding:6,borderRadius:6},
 });

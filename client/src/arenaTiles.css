@@ -34,3 +34,177 @@
 #bullseye-stage, #bullseye-stage * {
   cursor: none !important;
 }
+
+/* Arena night backdrop behind the game pages. */
+#game-screen {
+  background: radial-gradient(ellipse 900px 520px at 50% -8%, #2b3a6b 0%, #141b33 45%, #080b16 100%) !important;
+}
+
+#arena-vignette {
+  background: radial-gradient(ellipse 90% 85% at 50% 55%, transparent 55%, rgba(3, 6, 18, 0.55) 100%);
+}
+
+[id^="arena-tile-"] {
+  box-shadow: 0 10px 24px rgba(12, 4, 0, 0.55);
+}
+
+[id^="arena-tile-"] img, [id^="arena-tile-"] [style*="background-image"] {
+  transition: transform 260ms ease-out;
+}
+
+@media (hover: hover) {
+  [id^="arena-tile-"]:hover [style*="background-image"] {
+    transform: scale(1.06);
+  }
+}
+
+/* Maximized game: the frame covers the window and keeps the play view's shape. */
+[id^="game-max-"] {
+  position: fixed !important;
+  inset: 0;
+  z-index: 1000 !important;
+  display: flex !important;
+  overflow: auto;
+  padding: 12px;
+  box-sizing: border-box;
+  background: radial-gradient(ellipse at 50% 0%, #1d2850 0%, #0a0e1d 55%, #05070f 100%);
+}
+
+[id^="game-max-"] > #game-body {
+  margin: auto;
+  flex: 0 0 auto;
+}
+
+/* The reserved height is the room the controls under the play view need. */
+#game-max-basketball > #game-body {
+  width: min(calc(100vw - 24px), calc((100vh - 134px) * 960 / 540));
+}
+
+#game-max-bullseye > #game-body {
+  width: min(calc(100vw - 24px), calc((100vh - 156px) * 940 / 560));
+}
+
+#game-max-turbo > #game-body {
+  width: min(calc(100vw - 24px), calc((100vh - 64px) * 940 / 580));
+}
+
+#game-max-turbo #turbo-stage {
+  aspect-ratio: 940 / 580 !important;
+}
+
+#game-max-galaxy > #game-body {
+  width: min(calc(100vw - 24px), calc((100vh - 64px) * 940 / 580));
+}
+
+#game-max-galaxy #galaxy-stage {
+  aspect-ratio: 940 / 580 !important;
+}
+
+/* Cricket Smash: the match column, including the controls under the ground, fits the window. */
+#game-max-cricket > #game-body {
+  width: min(calc(100vw - 24px), 960px);
+}
+
+#game-max-cricket #cricket-ground {
+  height: clamp(110px, calc(100vh - 650px), 620px) !important;
+}
+
+/* Tighter spacing while maximized, so the scorecard and every control fit without scrolling. */
+#game-max-cricket #cricket-base {
+  gap: 6px !important;
+  padding: 6px !important;
+}
+
+#game-max-cricket #cricket-panel {
+  gap: 6px !important;
+  padding: 8px !important;
+}
+
+#game-max-cricket #cricket-over > * {
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
+}
+
+#game-max-cricket #cricket-base [role="button"] {
+  min-height: 38px !important;
+}
+
+/* The ship is the pointer while flying. */
+#galaxy-flying canvas {
+  cursor: none;
+}
+
+#game-max-bullseye #bullseye-stage {
+  aspect-ratio: 940 / 560 !important;
+  max-height: none !important;
+}
+
+/* Strike Zone: the lane takes the free height and every control stays along the bottom. */
+#game-max-bowling > #game-body {
+  width: min(calc(100vw - 24px), 720px);
+}
+
+#game-max-bowling #bowling-stage {
+  height: max(200px, calc(100vh - 500px)) !important;
+}
+
+@media (min-width: 900px) {
+  #game-max-bowling > #game-body {
+    width: min(calc(100vw - 24px), 1500px);
+  }
+
+  #game-max-bowling #bowling-stage {
+    height: max(220px, calc(100vh - 290px)) !important;
+  }
+
+  /* Two players: the score sheets sit side by side. */
+  #game-max-bowling #bowling-board {
+    flex-direction: row !important;
+  }
+
+  #game-max-bowling #bowling-board > * {
+    flex: 1;
+    min-width: 0;
+  }
+
+  #game-max-bowling #bowling-controls {
+    display: grid !important;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px !important;
+    align-items: end;
+  }
+
+  #game-max-bowling #bowling-gameover,
+  #game-max-bowling #bowling-cameras,
+  #game-max-bowling #bowling-newgame {
+    grid-column: 1 / -1;
+  }
+
+  #game-max-bowling #bowling-settings {
+    grid-column: 1;
+    grid-row: span 2;
+  }
+
+  #game-max-bowling #bowling-roll {
+    grid-column: 2 / 4;
+  }
+}
+
+/* Scrolling and stacking wrappers would otherwise trap the fixed frame inside the page. */
+body *:has([id^="game-max-"]) {
+  transform: none !important;
+  z-index: auto !important;
+}
+
+#badge-notice {
+  z-index: 1100 !important;
+}
+
+/* Penalty Kings: power meter and Shoot button sit on the stage, so they come along. */
+#game-max-penalty > #game-body {
+  width: min(calc(100vw - 24px), calc((100vh - 64px) * 940 / 580));
+}
+
+#game-max-penalty #penalty-stage {
+  aspect-ratio: 940 / 580 !important;
+}

@@ -562,3 +562,46 @@ def test_arena_feedback_does_not_award_ac(client: TestClient) -> None:
     assert created.status_code == 201
     wallet = client.get("/api/wallet", headers=GUEST_HEADERS)
     assert wallet.json()["balance"] == 0
+
+
+def test_galaxy_challenges_are_separate_and_award_once(client: TestClient) -> None:
+    headers = {"X-Guest-Id": "galaxy-pilot-0001"}
+    start = client.get("/api/wallet/galaxy", headers=headers)
+    assert start.status_code == 200
+    assert [item["id"] for item in start.json()["challenges"]] == [
+        "galaxy_kills_40",
+        "galaxy_game_1",
+        "galaxy_boss_1",
+        "galaxy_score_5000",
+    ]
+    report = {"event_id": "galaxy-event-1", "kills": 45, "bosses": 1, "game_finished": True, "game_score": 6200}
+    first = client.post("/api/wallet/galaxy", json=report, headers=headers).json()
+    assert first["balance"] == 50
+    assert len(first["newly_completed"]) == 4
+    again = client.post("/api/wallet/galaxy", json=report, headers=headers).json()
+    assert again["balance"] == 50
+    assert again["newly_completed"] == []
+    bullseye = client.get("/api/wallet/bullseye", headers=headers).json()
+    assert all(item["progress"] == 0 for item in bullseye["challenges"])
+
+
+def test_turbo_challenges_are_separate_and_award_once(client: TestClient) -> None:
+    headers = {"X-Guest-Id": "turbo-driver-0001"}
+    start = client.get("/api/wallet/turbo", headers=headers)
+    assert start.status_code == 200
+    assert [item["id"] for item in start.json()["challenges"]] == [
+        "turbo_distance_5000",
+        "turbo_game_1",
+        "turbo_near_15",
+        "turbo_score_5000",
+    ]
+    report = {"event_id": "turbo-event-1", "distance": 5200, "near_misses": 16, "game_finished": True, "game_score": 6400}
+    first = client.post("/api/wallet/turbo", json=report, headers=headers).json()
+    assert len(first["newly_completed"]) == 4
+    assert first["balance"] == start.json()["balance"] + 50
+    again = client.post("/api/wallet/turbo", json=report, headers=headers).json()
+    assert again["balance"] == first["balance"]
+    assert again["newly_completed"] == []
+    galaxy = client.get("/api/wallet/galaxy", headers=headers).json()
+    assert all(item["id"].startswith("galaxy_") for item in galaxy["challenges"])
+    assert not any(item["completed"] for item in galaxy["challenges"] if "completed" in item)

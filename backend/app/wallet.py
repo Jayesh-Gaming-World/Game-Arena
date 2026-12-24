@@ -319,6 +319,80 @@ def init_wallet() -> None:
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS galaxy_challenge_progress (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                kills INTEGER NOT NULL DEFAULT 0,
+                games_finished INTEGER NOT NULL DEFAULT 0,
+                bosses INTEGER NOT NULL DEFAULT 0,
+                best_score INTEGER NOT NULL DEFAULT 0,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, day)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS galaxy_challenge_claims (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                challenge_id TEXT NOT NULL,
+                awarded_ac INTEGER NOT NULL,
+                claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, day, challenge_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS galaxy_challenge_events (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                event_id TEXT NOT NULL,
+                day DATE NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, event_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS turbo_challenge_progress (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                distance INTEGER NOT NULL DEFAULT 0,
+                games_finished INTEGER NOT NULL DEFAULT 0,
+                near_misses INTEGER NOT NULL DEFAULT 0,
+                best_score INTEGER NOT NULL DEFAULT 0,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, day)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS turbo_challenge_claims (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                day DATE NOT NULL,
+                challenge_id TEXT NOT NULL,
+                awarded_ac INTEGER NOT NULL,
+                claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, day, challenge_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS turbo_challenge_events (
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                event_id TEXT NOT NULL,
+                day DATE NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (wallet_id, event_id)
+            )
+            """
+        )
         connection.commit()
 
 
@@ -1010,3 +1084,359 @@ def record_bullseye(
         payload.game_finished,
         payload.game_score,
     )
+
+
+# Galaxy Blitz also keeps its own daily challenges.
+GALAXY_CHALLENGES: list[dict[str, Any]] = [
+    {
+        "id": "galaxy_kills_40",
+        "name": "Target Practice",
+        "description": "Destroy 40 asteroids or ships in Galaxy Blitz today.",
+        "metric": "kills",
+        "target": 40,
+        "reward_ac": 10,
+    },
+    {
+        "id": "galaxy_game_1",
+        "name": "First Mission",
+        "description": "Finish 1 game of Galaxy Blitz today.",
+        "metric": "games_finished",
+        "target": 1,
+        "reward_ac": 10,
+    },
+    {
+        "id": "galaxy_boss_1",
+        "name": "Mothership Down",
+        "description": "Destroy 1 mothership in Galaxy Blitz today.",
+        "metric": "bosses",
+        "target": 1,
+        "reward_ac": 15,
+    },
+    {
+        "id": "galaxy_score_5000",
+        "name": "Ace Pilot",
+        "description": "Score 5000 points or higher in one Galaxy Blitz game today.",
+        "metric": "best_score",
+        "target": 5000,
+        "reward_ac": 15,
+    },
+]
+
+
+class GalaxyReport(BaseModel):
+    event_id: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9-]+$")
+    kills: int = Field(default=0, ge=0, le=1000)
+    bosses: int = Field(default=0, ge=0, le=50)
+    game_finished: bool = False
+    game_score: int = Field(default=0, ge=0, le=10_000_000)
+
+
+def _galaxy_state(connection: Any, wallet_id: int) -> tuple[list[ChallengeOut], list[ChallengeOut]]:
+    day, resets_at = _today(connection)
+    connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
+    connection.execute(
+        """
+        INSERT INTO galaxy_challenge_progress (wallet_id, day)
+        VALUES (%s, %s)
+        ON CONFLICT (wallet_id, day) DO NOTHING
+        """,
+        (wallet_id, day),
+    )
+    row = dict(
+        connection.execute(
+            "SELECT * FROM galaxy_challenge_progress WHERE wallet_id = %s AND day = %s FOR UPDATE",
+            (wallet_id, day),
+        ).fetchone()
+    )
+    claimed_ids = {
+        item["challenge_id"]
+        for item in connection.execute(
+            "SELECT challenge_id FROM galaxy_challenge_claims WHERE wallet_id = %s AND day = %s",
+            (wallet_id, day),
+        ).fetchall()
+    }
+    challenges: list[ChallengeOut] = []
+    newly: list[ChallengeOut] = []
+    for challenge in GALAXY_CHALLENGES:
+        claimed = challenge["id"] in claimed_ids
+        if not claimed and int(row[challenge["metric"]]) >= int(challenge["target"]):
+            inserted = connection.execute(
+                """
+                INSERT INTO galaxy_challenge_claims (wallet_id, day, challenge_id, awarded_ac)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (wallet_id, day, challenge_id) DO NOTHING
+                RETURNING challenge_id
+                """,
+                (wallet_id, day, challenge["id"], challenge["reward_ac"]),
+            ).fetchone()
+            if inserted is not None:
+                connection.execute(
+                    "UPDATE wallets SET balance = balance + %s WHERE id = %s",
+                    (challenge["reward_ac"], wallet_id),
+                )
+                claimed = True
+                newly.append(_challenge_out(challenge, row, day, resets_at, claimed=True))
+        challenges.append(_challenge_out(challenge, row, day, resets_at, claimed=claimed))
+    return challenges, newly
+
+
+def _galaxy_payload(connection: Any, wallet_id: int) -> WalletOut:
+    earned = _badge_rows(connection, wallet_id)
+    challenges, newly = _galaxy_state(connection, wallet_id)
+    balance = connection.execute("SELECT balance FROM wallets WHERE id = %s", (wallet_id,)).fetchone()
+    return WalletOut(
+        currency=CURRENCY_CODE,
+        currency_name=CURRENCY_NAME,
+        balance=int(balance["balance"]),
+        newly_earned=[],
+        badges=[_badge_out(badge, earned.get(badge["id"])) for badge in BADGES],
+        challenge=challenges[0],
+        challenges=challenges,
+        newly_completed=newly,
+    )
+
+
+def load_galaxy_wallet(user_id: int | None, guest_id: str | None) -> WalletOut:
+    with get_connection() as connection:
+        wallet = _ensure_wallet(connection, user_id, guest_id)
+        payload = _galaxy_payload(connection, int(wallet["id"]))
+        connection.commit()
+    return payload
+
+
+def record_galaxy_progress(user_id: int | None, guest_id: str | None, report: GalaxyReport) -> WalletOut:
+    with get_connection() as connection:
+        wallet = _ensure_wallet(connection, user_id, guest_id)
+        wallet_id = int(wallet["id"])
+        connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
+        day, _resets_at = _today(connection)
+        inserted = connection.execute(
+            """
+            INSERT INTO galaxy_challenge_events (wallet_id, event_id, day)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (wallet_id, event_id) DO NOTHING
+            RETURNING event_id
+            """,
+            (wallet_id, report.event_id, day),
+        ).fetchone()
+        if inserted is not None:
+            connection.execute(
+                """
+                INSERT INTO galaxy_challenge_progress (wallet_id, day)
+                VALUES (%s, %s)
+                ON CONFLICT (wallet_id, day) DO NOTHING
+                """,
+                (wallet_id, day),
+            )
+            connection.execute(
+                """
+                UPDATE galaxy_challenge_progress
+                SET kills = kills + %s,
+                    bosses = bosses + %s,
+                    best_score = GREATEST(best_score, %s),
+                    games_finished = games_finished + %s,
+                    updated_at = NOW()
+                WHERE wallet_id = %s AND day = %s
+                """,
+                (report.kills, report.bosses, report.game_score, 1 if report.game_finished else 0, wallet_id, day),
+            )
+        payload = _galaxy_payload(connection, wallet_id)
+        connection.commit()
+    return payload
+
+
+@router.get("/api/wallet/galaxy", response_model=WalletOut)
+def get_galaxy_wallet(
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return load_galaxy_wallet(user_id, guest_id)
+
+
+@router.post("/api/wallet/galaxy", response_model=WalletOut)
+def record_galaxy(
+    payload: GalaxyReport,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return record_galaxy_progress(user_id, guest_id, payload)
+
+
+# Turbo Rush has its own daily challenges too.
+TURBO_CHALLENGES: list[dict[str, Any]] = [
+    {
+        "id": "turbo_distance_5000",
+        "name": "Coast Cruiser",
+        "description": "Drive 5,000 metres in Turbo Rush today.",
+        "metric": "distance",
+        "target": 5000,
+        "reward_ac": 10,
+    },
+    {
+        "id": "turbo_game_1",
+        "name": "First Lap",
+        "description": "Finish 1 run of Turbo Rush today.",
+        "metric": "games_finished",
+        "target": 1,
+        "reward_ac": 10,
+    },
+    {
+        "id": "turbo_near_15",
+        "name": "Close Shave",
+        "description": "Make 15 near misses in Turbo Rush today.",
+        "metric": "near_misses",
+        "target": 15,
+        "reward_ac": 15,
+    },
+    {
+        "id": "turbo_score_5000",
+        "name": "Speed Demon",
+        "description": "Score 5000 points or higher in one Turbo Rush run today.",
+        "metric": "best_score",
+        "target": 5000,
+        "reward_ac": 15,
+    },
+]
+
+
+class TurboReport(BaseModel):
+    event_id: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9-]+$")
+    distance: int = Field(default=0, ge=0, le=100_000)
+    near_misses: int = Field(default=0, ge=0, le=1000)
+    game_finished: bool = False
+    game_score: int = Field(default=0, ge=0, le=10_000_000)
+
+
+def _turbo_state(connection: Any, wallet_id: int) -> tuple[list[ChallengeOut], list[ChallengeOut]]:
+    day, resets_at = _today(connection)
+    connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
+    connection.execute(
+        """
+        INSERT INTO turbo_challenge_progress (wallet_id, day)
+        VALUES (%s, %s)
+        ON CONFLICT (wallet_id, day) DO NOTHING
+        """,
+        (wallet_id, day),
+    )
+    row = dict(
+        connection.execute(
+            "SELECT * FROM turbo_challenge_progress WHERE wallet_id = %s AND day = %s FOR UPDATE",
+            (wallet_id, day),
+        ).fetchone()
+    )
+    claimed_ids = {
+        item["challenge_id"]
+        for item in connection.execute(
+            "SELECT challenge_id FROM turbo_challenge_claims WHERE wallet_id = %s AND day = %s",
+            (wallet_id, day),
+        ).fetchall()
+    }
+    challenges: list[ChallengeOut] = []
+    newly: list[ChallengeOut] = []
+    for challenge in TURBO_CHALLENGES:
+        claimed = challenge["id"] in claimed_ids
+        if not claimed and int(row[challenge["metric"]]) >= int(challenge["target"]):
+            inserted = connection.execute(
+                """
+                INSERT INTO turbo_challenge_claims (wallet_id, day, challenge_id, awarded_ac)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (wallet_id, day, challenge_id) DO NOTHING
+                RETURNING challenge_id
+                """,
+                (wallet_id, day, challenge["id"], challenge["reward_ac"]),
+            ).fetchone()
+            if inserted is not None:
+                connection.execute(
+                    "UPDATE wallets SET balance = balance + %s WHERE id = %s",
+                    (challenge["reward_ac"], wallet_id),
+                )
+                claimed = True
+                newly.append(_challenge_out(challenge, row, day, resets_at, claimed=True))
+        challenges.append(_challenge_out(challenge, row, day, resets_at, claimed=claimed))
+    return challenges, newly
+
+
+def _turbo_payload(connection: Any, wallet_id: int) -> WalletOut:
+    earned = _badge_rows(connection, wallet_id)
+    challenges, newly = _turbo_state(connection, wallet_id)
+    balance = connection.execute("SELECT balance FROM wallets WHERE id = %s", (wallet_id,)).fetchone()
+    return WalletOut(
+        currency=CURRENCY_CODE,
+        currency_name=CURRENCY_NAME,
+        balance=int(balance["balance"]),
+        newly_earned=[],
+        badges=[_badge_out(badge, earned.get(badge["id"])) for badge in BADGES],
+        challenge=challenges[0],
+        challenges=challenges,
+        newly_completed=newly,
+    )
+
+
+def load_turbo_wallet(user_id: int | None, guest_id: str | None) -> WalletOut:
+    with get_connection() as connection:
+        wallet = _ensure_wallet(connection, user_id, guest_id)
+        payload = _turbo_payload(connection, int(wallet["id"]))
+        connection.commit()
+    return payload
+
+
+def record_turbo_progress(user_id: int | None, guest_id: str | None, report: TurboReport) -> WalletOut:
+    with get_connection() as connection:
+        wallet = _ensure_wallet(connection, user_id, guest_id)
+        wallet_id = int(wallet["id"])
+        connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
+        day, _resets_at = _today(connection)
+        inserted = connection.execute(
+            """
+            INSERT INTO turbo_challenge_events (wallet_id, event_id, day)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (wallet_id, event_id) DO NOTHING
+            RETURNING event_id
+            """,
+            (wallet_id, report.event_id, day),
+        ).fetchone()
+        if inserted is not None:
+            connection.execute(
+                """
+                INSERT INTO turbo_challenge_progress (wallet_id, day)
+                VALUES (%s, %s)
+                ON CONFLICT (wallet_id, day) DO NOTHING
+                """,
+                (wallet_id, day),
+            )
+            connection.execute(
+                """
+                UPDATE turbo_challenge_progress
+                SET distance = distance + %s,
+                    near_misses = near_misses + %s,
+                    best_score = GREATEST(best_score, %s),
+                    games_finished = games_finished + %s,
+                    updated_at = NOW()
+                WHERE wallet_id = %s AND day = %s
+                """,
+                (report.distance, report.near_misses, report.game_score, 1 if report.game_finished else 0, wallet_id, day),
+            )
+        payload = _turbo_payload(connection, wallet_id)
+        connection.commit()
+    return payload
+
+
+@router.get("/api/wallet/turbo", response_model=WalletOut)
+def get_turbo_wallet(
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return load_turbo_wallet(user_id, guest_id)
+
+
+@router.post("/api/wallet/turbo", response_model=WalletOut)
+def record_turbo(
+    payload: TurboReport,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return record_turbo_progress(user_id, guest_id, payload)

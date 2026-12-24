@@ -1,9 +1,23 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 Platform = Literal["web", "android", "ios"]
+
+# Each game keeps its own leaderboard. Scores without a game are Mini Basketball.
+# Add a new game here (and its score limit) to give it a separate leaderboard, e.g. "penalty".
+Game = Literal["basketball", "strike_zone", "cricket", "penalty"]
+GAME_SCORE_LIMITS: dict[str, int] = {"basketball": 300, "strike_zone": 300, "cricket": 1000, "penalty": 4500}
+# Older names some clients may send.
+GAME_ALIASES: dict[str, str] = {"strike": "strike_zone", "bowling": "strike_zone", "mini_basketball": "basketball"}
+
+
+def normalize_game(value: object) -> object:
+    if isinstance(value, str):
+        cleaned = value.strip().lower()
+        return GAME_ALIASES.get(cleaned, cleaned)
+    return value
 
 
 def clean_player_name(value: str) -> str:
@@ -18,32 +32,37 @@ def clean_player_name(value: str) -> str:
 
 class ScoreCreate(BaseModel):
     player_name: str = Field(min_length=1, max_length=24)
-    score: int = Field(ge=0, le=300)
+    score: int = Field(ge=0, le=4500)
     platform: Platform
-    shots_made: int = Field(ge=0, le=200)
-    shots_taken: int = Field(ge=0, le=200)
+    # Mini Basketball requires both shot counts; other games may leave them out.
+    shots_made: int | None = Field(default=None, ge=0, le=200)
+    shots_taken: int | None = Field(default=None, ge=0, le=200)
     max_streak: int = Field(default=0, ge=0, le=200)
+    game: Game = "basketball"
+
+    @field_validator("game", mode="before")
+    @classmethod
+    def clean_game(cls, value: object) -> object:
+        return normalize_game(value)
 
     @field_validator("player_name")
     @classmethod
     def clean_name(cls, value: str) -> str:
         return clean_player_name(value)
 
-    @field_validator("shots_taken")
-    @classmethod
-    def shots_consistent(cls, shots_taken: int, info) -> int:
-        shots_made = info.data.get("shots_made")
-        if shots_made is not None and shots_made > shots_taken:
-            raise ValueError("shots_made cannot exceed shots_taken")
-        return shots_taken
-
-    @field_validator("max_streak")
-    @classmethod
-    def streak_consistent(cls, max_streak: int, info) -> int:
-        shots_made = info.data.get("shots_made")
-        if shots_made is not None and max_streak > shots_made:
-            raise ValueError("max_streak cannot exceed shots_made")
-        return max_streak
+    @model_validator(mode="after")
+    def check_for_game(self) -> "ScoreCreate":
+        limit = GAME_SCORE_LIMITS[self.game]
+        if self.score > limit:
+            raise ValueError(f"score cannot exceed {limit} for {self.game}")
+        if self.game == "basketball":
+            if self.shots_made is None or self.shots_taken is None:
+                raise ValueError("shots_made and shots_taken are required")
+            if self.shots_made > self.shots_taken:
+                raise ValueError("shots_made cannot exceed shots_taken")
+            if self.max_streak > self.shots_made:
+                raise ValueError("max_streak cannot exceed shots_made")
+        return self
 
 
 class ScoreOut(BaseModel):
@@ -51,6 +70,7 @@ class ScoreOut(BaseModel):
     player_name: str
     score: int
     platform: Platform
+    game: Game = "basketball"
     shots_made: int
     shots_taken: int
     created_at: str
@@ -61,7 +81,31 @@ class LeaderboardEntry(BaseModel):
     player_name: str
     score: int
     platform: Platform
+    game: Game = "basketball"
     created_at: str
+
+
+class CricketScoreCreate(BaseModel):
+    player_name: str = Field(min_length=1, max_length=24)
+    score: int = Field(ge=0, le=1000)
+    platform: Platform
+    runs: int = Field(default=0, ge=0, le=1000)
+    wickets: int = Field(default=0, ge=0, le=20)
+    sixes: int = Field(default=0, ge=0, le=200)
+    fours: int = Field(default=0, ge=0, le=200)
+    overs: Literal[2, 4, 6] | None = None
+    result: Literal["won", "lost", "tied"] | None = None
+    batted_first: bool | None = None
+
+    @field_validator("player_name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        return clean_player_name(value)
+
+
+class CricketLeaderboardEntry(LeaderboardEntry):
+    overs: int | None = None
+    result: str | None = None
 
 
 class StatsOut(BaseModel):

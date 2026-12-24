@@ -1,3 +1,5 @@
+import { getGameVolume } from "../audioSettings";
+
 // Web Audio is unlocked by the roll gesture. Native clients play silently.
 export function effects() {
   let ctx: AudioContext | undefined;
@@ -13,7 +15,7 @@ export function effects() {
     filter.type="bandpass";
     filter.frequency.value=hz;
     const gain=ctx.createGain();
-    gain.gain.setValueAtTime(volume,start);
+    gain.gain.setValueAtTime(Math.max(.0001,volume*getGameVolume()),start);
     gain.gain.exponentialRampToValueAtTime(.001,start+duration);
     source.connect(filter).connect(gain).connect(ctx.destination);
     source.start(start);

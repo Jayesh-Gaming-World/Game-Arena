@@ -25,6 +25,7 @@ import {
   type AuthProviders,
   type PlayerProfile,
 } from "./src/auth";
+import { GameFrame } from "./src/GameFrame";
 import { Court } from "./src/Court";
 import {
   createPractice,
@@ -55,17 +56,67 @@ import {
   recordShot,
   loadBullseyeChallenges,
   recordBullseyeDart,
+  loadGalaxyChallenges,
+  recordGalaxyProgress,
+  loadTurboChallenges,
+  recordTurboProgress,
+  loadBowlingChallenges,
+  recordBowlingRoll,
   walletHeaders,
   type DailyChallenge,
   type ShotEvent,
   type WalletState,
 } from "./src/wallet";
-import { WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
+import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
+import titleArt from "./assets/winter/title.png";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
-import { CricketSmash } from "./src/cricket/CricketSmash";
-import { StrikeZone } from "./src/bowling/StrikeZone";
+import { SettingsButton, SettingsPanel, cleanPlayerName, type NameSaveResult } from "./src/SettingsPanel";
 import { Bullseye } from "./src/Bullseye";
+import { GalaxyBlitz, type GalaxyReport } from "./src/GalaxyBlitz";
+import { TurboRush, type TurboReport } from "./src/TurboRush";
+import { CricketSmash } from "./src/cricket/CricketSmash";
+import { PenaltyKings } from "./src/penalty/PenaltyKings";
+import { StrikeZone, type BowlingReport, type BowlingResult } from "./src/bowling/StrikeZone";
+
+const BOWLING_HOW_TO = [
+  "Set your starting position, aim and hook. The dots show the ball's path, and a red dot means gutter risk.",
+  "Power changes the speed and impact.",
+  "Use the left and right arrow keys to aim and Space to roll, or tap the controls.",
+  "A strike (X) adds your next two rolls. A spare (/) adds your next roll. The 10th frame awards bonus throws.",
+  "Two players share the device and take turns after each frame.",
+  "Live camera views switch during the roll. Classic follows the ball and swings right during a replay. Follow, Rail, Above, Pins and Fixed stay on one view.",
+  "When a game ends, Player 1's score is saved to the Strike Zone leaderboard.",
+  "Open Challenges to see today's Strike Zone challenges, which earn Arena Currency (AC). Player 1's rolls count.",
+];
+
+const TURBO_HOW_TO = [
+  "You race a red sports car along a coastal road at sunset. Press Start race, then wait for the countdown.",
+  "The car speeds up by itself. Steer with the left and right arrow keys or A and D, or drag on the road. On a phone, use the arrow buttons.",
+  "Hold Space, Up or W (or the Boost button) to use nitro. Boosting is faster and scores double for distance.",
+  "Down, S or the Brake button slows you down.",
+  "Refill nitro by catching the blue bottles, or by passing close to another car.",
+  "Each near miss scores points, and several in a row build a combo of up to 5 times.",
+  "Every kilometre is a checkpoint worth 500 points. The road gets faster and busier as you go.",
+  "Watch for blinking lights: some cars change lanes.",
+  "Your car survives 2 crashes. The third crash ends the run.",
+  "Press P to pause. The race also pauses when you open Challenges, How to play or Feedback.",
+  "Open Challenges to see today's Turbo Rush challenges, which earn Arena Currency (AC). They are separate from the other games' challenges.",
+];
+
+const GALAXY_HOW_TO = [
+  "You fly a starfighter and blast asteroids and alien fighters as they come at you. Press Launch to start.",
+  "Fly with the mouse, or with the arrow keys or WASD. On a phone, drag your finger and the ship flies just above it.",
+  "Hold the mouse button or Space to fire. On a phone, the ship fires while you touch the screen.",
+  "Big asteroids split into two smaller ones.",
+  "Alien fighters weave from side to side and shoot at you.",
+  "Every third wave brings a mothership with a health bar. Keep hitting it while you dodge its volleys.",
+  "Your hull takes 3 hits. After a hit, the ship blinks and is safe for a moment.",
+  "Catch the glowing power-ups: W is wide shot, R is rapid fire, S is a shield that absorbs one hit, and + repairs your hull.",
+  "Small and large asteroids score 20 to 60, fighters 100, the mothership 1500, and clearing a wave earns a bonus.",
+  "Press P to pause. The game also pauses when you open Challenges, How to play or Feedback.",
+  "Open Challenges to see today's Galaxy Blitz challenges, which earn Arena Currency (AC). They are separate from the other games' challenges.",
+];
 
 const BULLSEYE_HOW_TO = [
   "You throw darts in 3D from a first-person view, with an overhand throw.",
@@ -85,6 +136,8 @@ const BASKETBALL_HOW_TO = [
   "Press Lock power (or Space or Enter) to lock the power meter when its marker is in the green zone.",
   "Then press Shoot (or Space or Enter) to lock the accuracy meter when its marker is in the green zone and release the ball.",
   "Use the left and right arrow keys, or A and D, to aim left or right. The hoop moves to a new spot in the lane before each shot.",
+  "Power matters: too little and the ball falls short of the hoop, far too much and it bounces off the backboard.",
+  "After you shoot, the camera follows the ball to the hoop, then returns to you for the next shot.",
   "The ball has to come down through the rim to count as a make. Your score is how many of the 10 shots you make.",
   "The floor has a three-point line, but every make counts the same.",
   "After three makes in a row, the ball catches fire, and the fire grows a little with each further make. A miss puts it out.",
@@ -100,7 +153,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "bowling" | "cricket" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "leaderboard";
 type FeedbackSource = "arena" | "game";
 
 type FeedbackItem = {
@@ -114,21 +167,22 @@ type FeedbackItem = {
   implementation: string | null;
 };
 
-const ARENA_CARDS = [
+const COMING_SOON_CARDS = [
   { title: "Bullseye", image: require("./assets/arena/bullseye.jpg") },
-  { title: "Penalty Kings", image: require("./assets/arena/penalty-kings.jpg") },
+  { title: "Galaxy Blitz", image: require("./assets/arena/galaxy-blitz.jpg") },
   { title: "Turbo Rush", image: require("./assets/arena/turbo-rush.jpg") },
+  { title: "Penalty Kings", image: require("./assets/arena/penalty-kings.jpg") },
   { title: "Strike Zone", image: require("./assets/arena/strike-zone.jpg") },
   { title: "Cricket Smash", image: require("./assets/arena/cricket-smash.jpg") },
   { title: "Ice Clash", image: require("./assets/arena/ice-clash.jpg") },
-  { title: "Galaxy Blitz", image: require("./assets/arena/galaxy-blitz.jpg") },
 ];
 
-function renderArenaGame(
-  { title, image }: (typeof ARENA_CARDS)[number],
+function renderUpcomingGame(
+  { title, image }: (typeof COMING_SOON_CARDS)[number],
   layout: { compact: boolean; cardHeight: number },
   onPress?: () => void,
 ) {
+  const snow = COMING_SOON_CARDS.findIndex((card) => card.title === title) + 1;
   return (
     <Pressable
       key={title}
@@ -154,6 +208,7 @@ function renderArenaGame(
       <View style={styles.arenaArt}>
         <Image source={image} resizeMode="cover" style={styles.arenaCardImage} />
       </View>
+      <TileSnow index={snow} />
       <View style={styles.arenaCardLabelBar}>
         <Text
           style={[styles.arenaTitleText, layout.compact && styles.arenaTitleTextCompact]}
@@ -194,7 +249,7 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [boardError, setBoardError] = useState(false);
   const [boardLoading, setBoardLoading] = useState(true);
-  const boardReturn = useRef<"game" | "name">("game");
+  const boardReturn = useRef<"game" | "name" | "bowling">("game");
   const [screen, setScreen] = useState<Screen>("arena");
   const [prefsReady, setPrefsReady] = useState(false);
   const [savedName, setSavedName] = useState("");
@@ -230,8 +285,12 @@ export default function App() {
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [badgesOpen, setBadgesOpen] = useState(false);
   const [bullseyeChallenges, setBullseyeChallenges] = useState<DailyChallenge[]>([]);
+  const [galaxyChallenges, setGalaxyChallenges] = useState<DailyChallenge[]>([]);
+  const [turboChallenges, setTurboChallenges] = useState<DailyChallenge[]>([]);
+  const [bowlingChallenges, setBowlingChallenges] = useState<DailyChallenge[]>([]);
   const [howToOpen, setHowToOpen] = useState(false);
   const [badgeNotice, setBadgeNotice] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
   const shotQueueRef = useRef<ShotEvent[]>([]);
@@ -251,6 +310,9 @@ export default function App() {
         ),
       }
     : baseArenaLayout;
+  // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
+  const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
+  const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
   const walletReady = Boolean(sessionToken || (guestVisit && guestId));
   const acBalance = wallet?.balance ?? 0;
 
@@ -327,7 +389,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (screen !== "game" || feedbackOpen || badgesOpen || howToOpen || loginOpen || resultOpen) {
+    if (screen !== "game" || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
       return;
     }
     let frame = 0;
@@ -357,7 +419,7 @@ export default function App() {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, resultOpen]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -414,7 +476,7 @@ export default function App() {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (feedbackOpen || badgesOpen || howToOpen || loginOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -454,7 +516,7 @@ export default function App() {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, screen, resultOpen]);
+  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen]);
 
   function enteredUsername(): string {
     return name.trim().slice(0, 24);
@@ -533,6 +595,11 @@ export default function App() {
   // Bullseye has its own daily challenges, separate from Mini Basketball's.
   function applyBullseyeWallet(next: WalletState) {
     setBullseyeChallenges(next.challenges ?? []);
+    applySideWallet(next);
+  }
+
+  // Shared by the games with their own challenges: update the balance and announce completions.
+  function applySideWallet(next: WalletState) {
     setWallet((current) => (current ? { ...current, balance: next.balance } : next));
     const completed = next.newly_completed ?? [];
     if (completed.length === 1) {
@@ -574,6 +641,144 @@ export default function App() {
       });
   }
 
+  function applyGalaxyWallet(next: WalletState) {
+    setGalaxyChallenges(next.challenges ?? []);
+    applySideWallet(next);
+  }
+
+  async function refreshGalaxyChallenges() {
+    if (!sessionTokenRef.current && !guestIdRef.current) {
+      return;
+    }
+    try {
+      applyGalaxyWallet(await loadGalaxyChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+    } catch {
+      // Keep the last Galaxy Blitz challenges if the request fails.
+    }
+  }
+
+  function reportGalaxyProgress(report: GalaxyReport) {
+    const token = sessionTokenRef.current;
+    const guestId = guestIdRef.current;
+    if (!token && !guestId) {
+      return;
+    }
+    void recordGalaxyProgress(apiBase, token, guestId, {
+      event_id: newShotEventId(),
+      kills: report.kills,
+      bosses: report.bosses,
+      game_finished: report.gameFinished,
+      game_score: report.score,
+    })
+      .then(applyGalaxyWallet)
+      .catch(() => {
+        // Challenge progress is best effort; the game itself carries on.
+      });
+  }
+
+  function applyTurboWallet(next: WalletState) {
+    setTurboChallenges(next.challenges ?? []);
+    applySideWallet(next);
+  }
+
+  async function refreshTurboChallenges() {
+    if (!sessionTokenRef.current && !guestIdRef.current) {
+      return;
+    }
+    try {
+      applyTurboWallet(await loadTurboChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+    } catch {
+      // Keep the last Turbo Rush challenges if the request fails.
+    }
+  }
+
+  function reportTurboProgress(report: TurboReport) {
+    const token = sessionTokenRef.current;
+    const guestId = guestIdRef.current;
+    if (!token && !guestId) {
+      return;
+    }
+    void recordTurboProgress(apiBase, token, guestId, {
+      event_id: newShotEventId(),
+      distance: report.distance,
+      near_misses: report.nearMisses,
+      game_finished: report.gameFinished,
+      game_score: report.score,
+    })
+      .then(applyTurboWallet)
+      .catch(() => {
+        // Challenge progress is best effort; the game itself carries on.
+      });
+  }
+
+  function applyBowlingWallet(next: WalletState) {
+    setBowlingChallenges(next.challenges ?? []);
+    applySideWallet(next);
+  }
+
+  async function refreshBowlingChallenges() {
+    if (!sessionTokenRef.current && !guestIdRef.current) {
+      return;
+    }
+    try {
+      applyBowlingWallet(await loadBowlingChallenges(apiBase, sessionTokenRef.current, guestIdRef.current));
+    } catch {
+      // Keep the last Strike Zone challenges if the request fails.
+    }
+  }
+
+  function reportBowlingRoll(report: BowlingReport) {
+    const token = sessionTokenRef.current;
+    const guestId = guestIdRef.current;
+    if (!token && !guestId) {
+      return;
+    }
+    void recordBowlingRoll(apiBase, token, guestId, {
+      event_id: newShotEventId(),
+      pins: report.pins,
+      strikes: report.strikes,
+      spares: report.spares,
+      game_finished: report.gameFinished,
+      game_score: report.score,
+    })
+      .then(applyBowlingWallet)
+      .catch(() => {
+        // Challenge progress is best effort; the game itself carries on.
+      });
+  }
+
+  async function submitBowlingScore(result: BowlingResult): Promise<string> {
+    try {
+      await apiRequest(apiBase, "/api/scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...currentWalletHeaders() },
+        body: JSON.stringify({
+          game: "strike_zone",
+          player_name: profile?.display_name || savedName || "Guest",
+          score: result.score,
+          platform: clientPlatform(),
+          shots_made: result.marks,
+          shots_taken: result.balls,
+          max_streak: result.maxStrikeStreak,
+        }),
+      });
+      return "Score saved.";
+    } catch {
+      return "Could not save score. You can still play again.";
+    }
+  }
+
+  // Cards with a game behind them say PLAY NOW; the rest say COMING SOON.
+  function openCard(title: string): (() => void) | undefined {
+    if (title === "Bullseye") return () => setScreen("bullseye");
+    if (title === "Galaxy Blitz") return () => setScreen("galaxy");
+    if (title === "Turbo Rush") return () => setScreen("turbo");
+    if (title === "Strike Zone") return () => setScreen("bowling");
+    if (title === "Cricket Smash") return () => setScreen("cricket");
+    if (title === "Penalty Kings") return () => setScreen("penalty");
+    return undefined;
+  }
+
   function challengeResetLabel(challenge: DailyChallenge): string {
     const reset = new Date(challenge.resets_at);
     if (Number.isNaN(reset.getTime())) {
@@ -597,9 +802,10 @@ export default function App() {
 
 
   async function refreshLeaderboard() {
+    const query = boardReturn.current === "bowling" ? "?game=strike_zone" : "";
     setBoardLoading(true);
     try {
-      const entries = await apiRequest<LeaderboardEntry[]>(apiBase, "/api/leaderboard");
+      const entries = await apiRequest<LeaderboardEntry[]>(apiBase, "/api/leaderboard" + query);
       setLeaderboard(entries);
       setBoardError(false);
     } catch {
@@ -641,6 +847,27 @@ export default function App() {
     } catch {
       setSubmitStatus("Could not save score. You can still play again.");
     }
+  }
+
+  // Settings: save the player name everywhere it is used (UI, local storage, signed-in account).
+  async function saveSettingsName(value: string): Promise<NameSaveResult> {
+    const next = cleanPlayerName(value);
+    setName(next);
+    setSavedName(next);
+    setNameError("");
+    if (welcomeBackName) {
+      setWelcomeBackName(next);
+    }
+    await savePreferences(next, apiBase.trim());
+    if (sessionToken) {
+      try {
+        setProfile(await saveDisplayName(apiBase, sessionToken, next));
+      } catch {
+        return { ok: false, message: "Saved on this device as " + next + ". Your account could not be updated right now." };
+      }
+      return { ok: true, message: "Saved. You are now " + next + ", on this device and your account." };
+    }
+    return { ok: true, message: "Saved. You are now " + next + "." };
   }
 
   function rememberName(value: string) {
@@ -712,13 +939,6 @@ export default function App() {
     setBadgeNotice("");
     setLoginOpen(true);
     setScreen("arena");
-  }
-
-  function openGame(title: string) {
-    if (title === "Bullseye") return () => setScreen("bullseye");
-    if (title === "Cricket Smash") return () => setScreen("cricket");
-    if (title === "Strike Zone") return () => setScreen("bowling");
-    return undefined;
   }
 
   function openArena() {
@@ -839,12 +1059,12 @@ export default function App() {
   }
 
   return (
-    <View style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
+    <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
-      {screen === "game" || screen === "bullseye" || screen === "bowling" || screen === "cricket" ? <LobbyMusic volume={0.16} /> : null}
-      {walletReady && !loginOpen ? (
+      {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" ? <LobbyMusic volume={0.16} /> : null}
+      {!loginOpen && (walletReady || prefsReady) ? (
         <View
           style={[
             styles.currencyDock,
@@ -858,7 +1078,7 @@ export default function App() {
           <View style={styles.currencyChip}>
             <ArenaCurrencyAmount amount={acBalance} />
           </View>
-          {screen === "arena" ? (
+          {screen === "arena" && walletReady ? (
             <Pressable
               accessibilityRole="button"
               style={styles.arenaActionButton}
@@ -868,10 +1088,13 @@ export default function App() {
               <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
             </Pressable>
           ) : null}
+          {screen === "arena" ? (
+            <SettingsButton compact={windowWidth < 520} onPress={() => setSettingsOpen(true)} />
+          ) : null}
         </View>
       ) : null}
       {badgeNotice ? (
-        <View style={styles.badgeNoticeDock} pointerEvents="none">
+        <View nativeID="badge-notice" style={styles.badgeNoticeDock} pointerEvents="none">
           <View style={styles.badgeNoticeRow}>
             <Text style={styles.badgeNotice}>{badgeNotice}</Text>
             <ArenaCoin size={16} />
@@ -900,13 +1123,13 @@ export default function App() {
               </Text>
             ) : null}
             <View style={styles.arenaTitleRow}>
-              <Text
-                style={[styles.arenaTitle, { fontSize: arenaLayout.titleSize }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-              >
-                Game Arena
-              </Text>
+              <Image
+                source={titleArt}
+                resizeMode="contain"
+                accessibilityRole="header"
+                accessibilityLabel="Game Arena"
+                style={{ height: arenaLayout.titleSize, width: arenaLayout.titleSize * TITLE_RATIO }}
+              />
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
@@ -936,6 +1159,7 @@ export default function App() {
                       accessibilityIgnoresInvertColors
                     />
                   </View>
+                  <TileSnow index={0} />
                   <View style={styles.arenaCardLabelBar}>
                     <Text
                       style={[styles.arenaTitleText, arenaLayout.compact && styles.arenaTitleTextCompact]}
@@ -960,10 +1184,10 @@ export default function App() {
                     </Text>
                   </View>
                 </Pressable>
-                {ARENA_CARDS.slice(0, 3).map((game) => renderArenaGame(game, arenaLayout, openGame(game.title)))}
+                {COMING_SOON_CARDS.slice(0, 3).map((game) => renderUpcomingGame(game, arenaLayout, openCard(game.title)))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
-                {ARENA_CARDS.slice(3).map((game) => renderArenaGame(game, arenaLayout, openGame(game.title)))}
+                {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout, openCard(game.title)))}
               </View>
             </View>
             <View
@@ -981,20 +1205,29 @@ export default function App() {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={[styles.shell, (screen === "game" || screen === "bullseye" || screen === "bowling" || screen === "cricket") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled">
-        {screen === "cricket" ? <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} /> : screen === "bowling" ? <StrikeZone onExit={openArena} /> : screen !== "leaderboard" ? (
+      <ScrollView contentContainerStyle={[styles.shell, (screen === "cricket" || screen === "penalty") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
+        {screen === "penalty" ? (
+          <PenaltyKings
+            name={profile?.display_name || savedName || "Guest"}
+            blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen}
+            onExit={openArena}
+            onSettings={() => setSettingsOpen(true)}
+          />
+        ) : screen === "cricket" ? (
+          <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} onSettings={() => setSettingsOpen(true)} />
+        ) : screen !== "leaderboard" ? (
           <View style={styles.topbar}>
-            <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : "Mini Basketball"}</Text>
+            <Text style={styles.title}>{screen === "bullseye" ? "Bullseye" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : screen === "bowling" ? "Strike Zone" : "Mini Basketball"}</Text>
             <View style={styles.gameActions}>
               <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={openArena}>
                 <Text style={styles.secondaryLabel}>Game Arena</Text>
               </Pressable>
-              {screen !== "bullseye" ? (
+              {screen !== "bullseye" && screen !== "galaxy" && screen !== "turbo" ? (
               <Pressable
                 accessibilityRole="button"
                 style={styles.secondaryButton}
                 onPress={() => {
-                  boardReturn.current = screen === "name" ? "name" : "game";
+                  boardReturn.current = screen === "name" ? "name" : screen === "bowling" ? "bowling" : "game";
                   setScreen("leaderboard");
                   void refreshLeaderboard();
                 }}
@@ -1013,13 +1246,23 @@ export default function App() {
                   if (screen === "bullseye") {
                     void refreshBullseyeChallenges();
                   }
+                  if (screen === "galaxy") {
+                    void refreshGalaxyChallenges();
+                  }
+                  if (screen === "turbo") {
+                    void refreshTurboChallenges();
+                  }
+                  if (screen === "bowling") {
+                    void refreshBowlingChallenges();
+                  }
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Challenges"
               >
                 <Text style={styles.secondaryLabel}>Challenges</Text>
               </Pressable>
-              {screen === "bullseye" || screen === "game" ? (
+              <SettingsButton variant="game" onPress={() => setSettingsOpen(true)} />
+              {screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "game" || screen === "bowling" ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="How to play"
@@ -1091,8 +1334,27 @@ export default function App() {
 
         {screen === "bullseye" ? <Bullseye onDart={reportBullseyeDart} /> : null}
 
+        {screen === "turbo" ? (
+          <TurboRush blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen} onProgress={reportTurboProgress} />
+        ) : null}
+
+        {/* Stays mounted behind its leaderboard so Back returns to the game in progress. */}
+        {screen === "bowling" || (screen === "leaderboard" && boardReturn.current === "bowling") ? (
+          <View style={screen === "bowling" ? null : { display: "none" }}>
+            <StrikeZone
+              blocked={screen !== "bowling" || howToOpen || badgesOpen || feedbackOpen || loginOpen}
+              onRoll={reportBowlingRoll}
+              onGameOver={submitBowlingScore}
+            />
+          </View>
+        ) : null}
+
+        {screen === "galaxy" ? (
+          <GalaxyBlitz blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen} onProgress={reportGalaxyProgress} />
+        ) : null}
+
         {screen === "game" ? (
-          <>
+          <GameFrame game="basketball" gap={14}>
             <Court practice={practice} />
             <View style={styles.playerRow}>
               <Text style={styles.status}>Playing as {savedName}</Text>
@@ -1121,7 +1383,7 @@ export default function App() {
                 <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
               </Pressable>
             )}
-          </>
+          </GameFrame>
         ) : null}
 
         {screen === "leaderboard" ? (
@@ -1142,7 +1404,9 @@ export default function App() {
                 ))
               : null}
             <Text style={styles.hint}>{apiStatus}</Text>
-            <Text style={styles.hint}>Scores come from the FastAPI leaderboard. A session is 10 free throws.</Text>
+            <Text style={styles.hint}>{boardReturn.current === "bowling"
+                ? "Strike Zone scores from the FastAPI leaderboard. A game is 10 frames."
+                : "Scores come from the FastAPI leaderboard. A session is 10 free throws."}</Text>
             <Pressable style={styles.secondaryButton} onPress={() => setScreen(boardReturn.current)}>
               <Text style={styles.secondaryLabel}>Back</Text>
             </Pressable>
@@ -1230,9 +1494,9 @@ export default function App() {
           <View style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>
-                {screen === "bullseye" ? "How to play Bullseye" : "How to play Mini Basketball"}
+                {screen === "bullseye" ? "How to play Bullseye" : screen === "galaxy" ? "How to play Galaxy Blitz" : screen === "turbo" ? "How to play Turbo Rush" : screen === "bowling" ? "How to play Strike Zone" : "How to play Mini Basketball"}
               </Text>
-              {(screen === "bullseye" ? BULLSEYE_HOW_TO : BASKETBALL_HOW_TO).map((line) => (
+              {(screen === "bullseye" ? BULLSEYE_HOW_TO : screen === "galaxy" ? GALAXY_HOW_TO : screen === "turbo" ? TURBO_HOW_TO : screen === "bowling" ? BOWLING_HOW_TO : BASKETBALL_HOW_TO).map((line) => (
                 <Text key={line} style={styles.copy}>
                   • {line}
                 </Text>
@@ -1250,20 +1514,20 @@ export default function App() {
           <View style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>
-                {screen === "bullseye" ? "Today's Bullseye Challenges" : "Today's Challenges"}
+                {ownChallenges ? `Today's ${ownName} Challenges` : "Today's Challenges"}
               </Text>
               <View style={styles.badgeCopyRow}>
                 <ArenaCoin size={18} />
                 <Text style={[styles.copy, styles.badgeCopyText]}>
-                  {screen === "bullseye"
-                    ? "Complete today's Bullseye challenges to earn " + CURRENCY_NAME + " (" + CURRENCY_CODE + "). Progress counts across your Bullseye games today."
+                  {ownChallenges
+                    ? "Complete today's " + ownName + " challenges to earn " + CURRENCY_NAME + " (" + CURRENCY_CODE + "). Progress counts across your " + ownName + " games today."
                     : "Complete today's challenges to earn " + CURRENCY_NAME + " (" + CURRENCY_CODE + "). Progress counts across all your games today."}
                 </Text>
               </View>
-              {(screen === "bullseye" ? bullseyeChallenges.length > 0 : Boolean(wallet?.challenge)) ? (
+              {(ownChallenges ? ownChallenges.length > 0 : Boolean(wallet?.challenge)) ? (
                 <>
-                  {(screen === "bullseye"
-                    ? bullseyeChallenges
+                  {(ownChallenges
+                    ? ownChallenges
                     : wallet!.challenges && wallet!.challenges.length > 0
                       ? wallet!.challenges
                       : [wallet!.challenge!]
@@ -1297,8 +1561,8 @@ export default function App() {
                       </View>
                     ),
                   )}
-                  {screen === "bullseye" ? (
-                    <Text style={styles.copy}>{challengeResetLabel(bullseyeChallenges[0])}</Text>
+                  {ownChallenges ? (
+                    <Text style={styles.copy}>{challengeResetLabel(ownChallenges[0])}</Text>
                   ) : (
                     <Text style={styles.copy}>{challengeResetLabel(wallet!.challenge!)}</Text>
                   )}
@@ -1313,6 +1577,14 @@ export default function App() {
           </View>
         </View>
       </Modal>
+
+      <SettingsPanel
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        currentName={savedName}
+        signedIn={Boolean(sessionToken && profile)}
+        onSaveName={saveSettingsName}
+      />
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -1377,7 +1649,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#1b120c" },
+  screen: { flex: 1, backgroundColor: "#0b0f1c" },
   arenaScreen: { backgroundColor: "#2a160c" },
   arenaFill: { flex: 1, overflow: "hidden" },
   currencyDock: {
@@ -1433,7 +1705,7 @@ const styles = StyleSheet.create({
   gameActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   playerRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 12 },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  title: { paddingRight: 110, color: "#f6efe6", fontSize: 26, fontWeight: "700" },
+  title: { paddingRight: 110, color: "#ffe2a8", fontSize: 32, fontWeight: "900", letterSpacing: 0.5, textShadowColor: "rgba(232, 119, 46, 0.55)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 14 },
   arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
   arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center", zIndex: 2 },
   arena: { alignItems: "center", gap: 12, width: "100%", flex: 1 },
@@ -1516,16 +1788,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 10,
   },
-  arenaTitle: {
-    flexShrink: 1,
-    color: "#ffd7a1",
-    fontSize: 48,
-    fontWeight: "700",
-    textAlign: "center",
-    textShadowColor: "rgba(42, 22, 10, 0.85)",
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 8,
-  },
   arenaGrid: { width: "100%", gap: 16 },
   arenaRow: { flexDirection: "row", flexWrap: "wrap", gap: 16, width: "100%" },
   arenaCard: {
@@ -1543,15 +1805,10 @@ const styles = StyleSheet.create({
   },
   arenaCardWinter: { borderColor: "#f0c36a", borderWidth: 2 },
   arenaCardActive: { borderColor: "#ffd27a", borderWidth: 3 },
-  arenaFeedbackWinter: { borderColor: "#d4a24a", borderWidth: 2 },
+  arenaFeedbackWinter: { borderColor: "#f0c36a", borderWidth: 2, backgroundColor: "rgba(16, 20, 38, 0.9)" },
   arenaCardPhoto: { padding: 0, overflow: "hidden", justifyContent: "flex-end" },
   arenaCardImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
-  arenaCardLabelBar: {
-    width: "100%",
-    backgroundColor: "rgba(27, 18, 12, 0.82)",
-    paddingVertical: 6,
-    paddingHorizontal: 6,
-  },
+  arenaCardLabelBar: { width: "100%", backgroundColor: "rgba(12, 16, 32, 0.92)", borderTopWidth: 2, borderTopColor: "#f0c36a", paddingVertical: 7, paddingHorizontal: 6 },
   arenaArt: { width: "100%", flex: 1 },
   arenaTitleText: { color: "#fff4dc", fontSize: 17, fontWeight: "900", textAlign: "center" },
   arenaTitleTextCompact: { fontSize: 13 },
@@ -1614,8 +1871,8 @@ const styles = StyleSheet.create({
   error: { color: "#f0a8a0" },
   label: { color: "#f6efe6", marginTop: 4 },
   card: {
-    backgroundColor: "#2a1b13",
-    borderColor: "#5a3a28",
+    backgroundColor: "#151c30",
+    borderColor: "#384a75",
     borderWidth: 1,
     borderRadius: 16,
     padding: 18,
@@ -1623,13 +1880,13 @@ const styles = StyleSheet.create({
   },
   cardTitle: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
   input: {
-    borderColor: "#5a3a28",
+    borderColor: "#384a75",
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     color: "#f6efe6",
-    backgroundColor: "#1a100c",
+    backgroundColor: "#0c1222",
   },
   textarea: { minHeight: 110, textAlignVertical: "top" },
   primaryButton: {
@@ -1640,24 +1897,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   primaryLabel: { color: "#1b120c", fontWeight: "700" },
-  secondaryButton: {
-    backgroundColor: "#3b261b",
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-  },
+  secondaryButton: { backgroundColor: "rgba(34, 44, 71, 0.95)", borderColor: "rgba(255, 207, 107, 0.35)", borderWidth: 1, borderRadius: 999, paddingVertical: 10, paddingHorizontal: 16 },
   secondaryLabel: { color: "#f6efe6", fontWeight: "700" },
-  shootButton: {
-    backgroundColor: "#3b261b",
-    borderRadius: 10,
-    minHeight: 52,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  shootLabel: { color: "#f6efe6", fontWeight: "700", fontSize: 18 },
+  shootButton: { backgroundColor: "#f08232", borderColor: "#ffd18a", borderWidth: 2, borderRadius: 14, minHeight: 56, alignItems: "center", justifyContent: "center" },
+  shootLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20, letterSpacing: 0.5 },
   board: {
-    backgroundColor: "#2a1b13",
-    borderColor: "#5a3a28",
+    backgroundColor: "#151c30",
+    borderColor: "#384a75",
     borderWidth: 1,
     borderRadius: 16,
     padding: 18,
@@ -1675,16 +1921,16 @@ const styles = StyleSheet.create({
   feedbackModalBody: { gap: 10 },
   kindRow: { flexDirection: "row", gap: 8 },
   kindButton: {
-    borderColor: "#5a3a28",
+    borderColor: "#384a75",
     borderWidth: 1,
     borderRadius: 10,
     paddingVertical: 10,
     paddingHorizontal: 12,
   },
-  kindSelected: { backgroundColor: "#3b261b", borderColor: "#e8772e" },
+  kindSelected: { backgroundColor: "#222c47", borderColor: "#e8772e" },
   kindLabel: { color: "#f6efe6", fontWeight: "700" },
   feedbackActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-  feedbackItem: { gap: 4, paddingVertical: 6, borderTopColor: "#5a3a28", borderTopWidth: 1 },
+  feedbackItem: { gap: 4, paddingVertical: 6, borderTopColor: "#384a75", borderTopWidth: 1 },
   feedbackItemMeta: { color: "#e8772e", fontWeight: "700" },
   providerButton: {
     borderRadius: 10,
@@ -1695,6 +1941,6 @@ const styles = StyleSheet.create({
   googleLabel: { color: "#1b120c", fontWeight: "700" },
   facebookButton: { backgroundColor: "#1877f2" },
   facebookLabel: { color: "#ffffff", fontWeight: "700" },
-  appleButton: { backgroundColor: "#000000", borderColor: "#5a3a28", borderWidth: 1 },
+  appleButton: { backgroundColor: "#000000", borderColor: "#384a75", borderWidth: 1 },
   appleLabel: { color: "#ffffff", fontWeight: "700" },
 });

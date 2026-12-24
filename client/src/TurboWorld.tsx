@@ -1,0 +1,681 @@
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import carModel from "../assets/models/turbo-car.glb";
+import sceneryModel from "../assets/models/turbo-scenery.glb";
+import trafficModel from "../assets/models/turbo-traffic.glb";
+import { loadCourtModel } from "./loadCourtModel";
+import { step, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
+import { glowMaterial, HAZE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
+
+const PAINTS = ["#d9dde6", "#14171f", "#1b4f9c", "#f2a511", "#0f6b5c", "#7a2a86"];
+const KINDS: Record<VehicleKind, string> = { sedan: "TrafficSedan", suv: "TrafficSuv", truck: "TrafficTruck", coupe: "TrafficCoupe" };
+const WHEELS = ["FL", "FR", "RL", "RR"];
+const MAX_PARTICLES = 260;
+const STREAKS = 70;
+const VISIBLE = 300;
+
+type Particle = { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; total: number; size: number; grow: number; color: THREE.Color };
+type Models = { car: THREE.Group; traffic: THREE.Group; scenery: THREE.Group };
+
+/** A repeating roadside prop: it stays fixed to the ground while the car drives past. */
+type Prop = { offset: number; x: number; y: number; scale: number; turn: number };
+
+function rand(seed: number) {
+  let value = seed;
+  return () => {
+    value = (value * 16807) % 2147483647;
+    return (value - 1) / 2147483646;
+  };
+}
+
+function scatter(seed: number, count: number, length: number, place: (r: () => number) => Omit<Prop, "offset">): Prop[] {
+  const r = rand(seed);
+  return Array.from({ length: count }, (_, i) => ({ offset: ((i + r() * 0.7) * length) / count, ...place(r) }));
+}
+
+/** Draws one model many times along the road with instancing. */
+function Roadside({ source, props, length, game, shared, geometry, material }: {
+  source?: THREE.Object3D;
+  geometry?: THREE.BufferGeometry;
+  material?: THREE.Material;
+  props: Prop[];
+  length: number;
+  game: Game;
+  shared: Shared;
+}) {
+  const parts = useMemo(() => {
+    if (!source) return [{ geometry: geometry!, material: material! }];
+    const found: { geometry: THREE.BufferGeometry; material: THREE.Material }[] = [];
+    source.updateMatrixWorld(true);
+    const inverse = new THREE.Matrix4().copy(source.matrixWorld).invert();
+    source.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const local = mesh.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld));
+      found.push({ geometry: local, material: mesh.material as THREE.Material });
+    });
+    return found;
+  }, [source, geometry, material]);
+  const meshes = useRef<(THREE.InstancedMesh | null)[]>([]);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  useFrame(() => {
+    const travel = shared.uTravel.value;
+    const bend = shared.uBend.value;
+    let count = 0;
+    for (const prop of props) {
+      // metres ahead of the car, wrapping back to the horizon once passed
+      const ahead = ((((prop.offset - travel + 25) % length) + length) % length) - 25;
+      if (ahead > VISIBLE) continue;
+      const d = Math.max(ahead, 0);
+      dummy.position.set(prop.x + bend * d * d, prop.y, -ahead);
+      dummy.rotation.set(0, prop.turn - 2 * bend * d, 0);
+      dummy.scale.setScalar(prop.scale);
+      dummy.updateMatrix();
+      for (const mesh of meshes.current) mesh?.setMatrixAt(count, dummy.matrix);
+      count += 1;
+    }
+    for (const mesh of meshes.current) {
+      if (!mesh) continue;
+      mesh.count = count;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  return (
+    <>
+      {parts.map((part, index) => (
+        <instancedMesh
+          key={index}
+          ref={(mesh) => {
+            meshes.current[index] = mesh;
+          }}
+          args={[part.geometry, part.material, props.length]}
+          frustumCulled={false}
+        />
+      ))}
+    </>
+  );
+}
+
+/** Layered far mountains. They sit on the horizon and never get closer. */
+function Mountains() {
+  const layers = useMemo(() => {
+    const build = (seed: number, radius: number, from: number, to: number, height: number, base: number) => {
+      const r = rand(seed);
+      const peaks = Array.from({ length: 24 }, () => r());
+      const steps = 140;
+      const positions: number[] = [];
+      const index: number[] = [];
+      for (let i = 0; i <= steps; i += 1) {
+        const u = i / steps;
+        const angle = from + (to - from) * u;
+        const k = u * 22;
+        const a = Math.floor(k);
+        const t = k - a;
+        const rough = peaks[a % 24] * (1 - t) + peaks[(a + 1) % 24] * t + Math.sin(u * 97 + seed) * 0.06 + Math.sin(u * 231) * 0.03;
+        const edge = Math.min(1, u * 5, (1 - u) * 5);
+        const x = Math.sin(angle) * radius;
+        const z = -Math.cos(angle) * radius;
+        positions.push(x, -10, z, x, base + Math.max(0.05, rough) * height * edge, z);
+        if (i < steps) index.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setIndex(index);
+      return geometry;
+    };
+    return [
+      { geometry: build(3, 520, -1.7, -0.02, 92, 6), color: "#6e2b5c" },
+      { geometry: build(11, 470, -1.8, -0.2, 62, 2), color: "#48193f" },
+      { geometry: build(29, 540, 0.34, 1.7, 46, 1), color: "#7a2c55" },
+      { geometry: build(47, 430, 0.5, 1.6, 26, -4), color: "#451a3c" },
+    ];
+  }, []);
+  return (
+    <>
+      {layers.map((layer, i) => (
+        <mesh key={i} geometry={layer.geometry} frustumCulled={false}>
+          <meshBasicMaterial color={layer.color} fog={false} side={THREE.DoubleSide} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
+function prepare(model: THREE.Group, envIntensity: number) {
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    material.envMapIntensity = envIntensity;
+  });
+  return model;
+}
+
+/** A copy of a traffic model with its own paint colour. */
+function paintCopy(source: THREE.Object3D, paint: number) {
+  const copy = source.clone(true);
+  const made = new Map<THREE.Material, THREE.Material>();
+  copy.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    if (material.name !== "Paint") return;
+    let own = made.get(material) as THREE.MeshStandardMaterial | undefined;
+    if (!own) {
+      own = material.clone();
+      own.color.set(PAINTS[paint % PAINTS.length]);
+      made.set(material, own);
+    }
+    mesh.material = own;
+  });
+  return copy;
+}
+
+export function TurboWorld({ game, input, paused, onEvents }: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void }) {
+  const { camera: baseCamera, gl, size, scene } = useThree();
+  const camera = baseCamera as THREE.PerspectiveCamera;
+  const [models, setModels] = useState<Models | null>(null);
+  const shared = useMemo(sharedUniforms, []);
+
+  const materials = useMemo(
+    () => ({
+      sky: skyMaterial(shared),
+      sea: seaMaterial(shared),
+      road: roadMaterial(shared),
+      cliffs: landMaterial(shared, -1),
+      shore: landMaterial(shared, 1),
+      shadow: shadowMaterial(),
+      smoke: smokeMaterial(),
+      tail: glowMaterial("#ff2412", 0.8),
+      lamp: glowMaterial("#ffc46a", 0.9),
+      nitro: glowMaterial("#36a6ff", 0.9),
+      sun: glowMaterial("#ff9a3c", 0.55),
+      flame: new THREE.MeshBasicMaterial({ color: "#46b4ff", transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
+      flameCore: new THREE.MeshBasicMaterial({ color: "#eafaff", transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
+      streak: new THREE.MeshBasicMaterial({ color: "#ffd9b0", transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }),
+      spark: new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.92, depthWrite: false }),
+      metal: new THREE.MeshStandardMaterial({ color: "#8d8a92", roughness: 0.35, metalness: 0.85 }),
+      pole: new THREE.MeshStandardMaterial({ color: "#2a2430", roughness: 0.5, metalness: 0.6 }),
+      bulb: new THREE.MeshBasicMaterial({ color: "#ffe6b0" }),
+    }),
+    [shared],
+  );
+
+  const geometries = useMemo(() => {
+    const strip = (x0: number, x1: number, columns: number) => {
+      const plane = new THREE.PlaneGeometry(x1 - x0, 460, columns, 230);
+      plane.rotateX(-Math.PI / 2);
+      plane.translate((x0 + x1) / 2, 0, -200);
+      return plane;
+    };
+    // guardrail: one 4 m piece with its post
+    const rail = new THREE.BoxGeometry(0.09, 0.3, 4.15).translate(0, 0.72, 0);
+    const post = new THREE.BoxGeometry(0.12, 0.8, 0.12).translate(0.07, 0.4, 0);
+    const lampPole = new THREE.CylinderGeometry(0.07, 0.11, 5.6, 8).translate(0, 2.8, 0);
+    const lampArm = new THREE.BoxGeometry(1.5, 0.09, 0.12).translate(0.7, 5.6, 0);
+    const bulb = new THREE.SphereGeometry(0.16, 8, 6).translate(1.4, 5.48, 0);
+    const glow = new THREE.PlaneGeometry(1, 1);
+    glow.scale(3.2, 3.2, 1);
+    return { road: strip(-7.9, 7.9, 8), cliffs: strip(-1, 0, 48), shore: strip(0, 1, 20), rail, post, lampPole, lampArm, bulb, glow };
+  }, []);
+
+  const props = useMemo(
+    () => ({
+      rail: Array.from({ length: 80 }, (_, i) => ({ offset: i * 4, x: 8.15, y: 0, scale: 1, turn: 0 })),
+      lamps: Array.from({ length: 8 }, (_, i) => ({ offset: i * 42 + 12, x: -8.7, y: 0, scale: 1, turn: 0 })),
+      lampGlow: Array.from({ length: 8 }, (_, i) => ({ offset: i * 42 + 12, x: -7.3, y: 5.48, scale: 1, turn: 0 })),
+      palmsLeft: scatter(5, 18, 360, (r) => ({ x: -9.4 - r() * 2.6, y: -0.1, scale: 0.85 + r() * 0.45, turn: r() * 6.28 })),
+      palmsRight: scatter(9, 11, 360, (r) => ({ x: 9.3 + r() * 0.7, y: -0.1, scale: 0.75 + r() * 0.35, turn: r() * 6.28 })),
+      bushesLeft: scatter(13, 70, 330, (r) => ({ x: -8.7 - r() * 3.4, y: -0.1, scale: 0.5 + r() * 0.9, turn: r() * 6.28 })),
+      bushesRight: scatter(17, 45, 330, (r) => ({ x: 8.7 + r() * 1.3, y: -0.2, scale: 0.35 + r() * 0.55, turn: r() * 6.28 })),
+      rocksA: scatter(19, 30, 340, (r) => ({ x: -10.5 - r() * 3, y: 0, scale: 0.5 + r() * 1.3, turn: r() * 6.28 })),
+      rocksB: scatter(23, 24, 340, (r) => ({ x: -13 - r() * 4, y: 0.3, scale: 1 + r() * 2, turn: r() * 6.28 })),
+      rocksSea: scatter(31, 14, 360, (r) => ({ x: 20 + r() * 34, y: -6.6, scale: 1.2 + r() * 3.4, turn: r() * 6.28 })),
+    }),
+    [],
+  );
+
+  const playerRef = useRef<THREE.Group>(null);
+  const bodyRef = useRef<THREE.Group>(null);
+  const flames = useRef<(THREE.Group | null)[]>([]);
+  const trafficRoot = useRef<THREE.Group>(null);
+  const pickupRoot = useRef<THREE.Group>(null);
+  const particleMesh = useRef<THREE.InstancedMesh>(null);
+  const streakMesh = useRef<THREE.InstancedMesh>(null);
+  const smokeMesh = useRef<THREE.InstancedMesh>(null);
+  const skyRef = useRef<THREE.Mesh>(null);
+  const horizonRef = useRef<THREE.Group>(null);
+  const particles = useRef<Particle[]>([]);
+  const cars = useRef(new Map<number, { node: THREE.Group; key: string }>());
+  const spare = useRef(new Map<string, THREE.Group[]>());
+  const pickups = useRef(new Map<number, THREE.Group>());
+  const shake = useRef(0);
+  const clock = useRef(0);
+  const idle = useRef(0);
+  const view = useRef({ x: 0, fov: 0 });
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const streaks = useMemo(() => {
+    const r = rand(77);
+    return Array.from({ length: STREAKS }, () => ({ angle: r() * Math.PI * 2, radius: 4 + r() * 7, z: r() * 40, length: 1.5 + r() * 3.5 }));
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([loadCourtModel(carModel), loadCourtModel(trafficModel), loadCourtModel(sceneryModel)]).then(([car, traffic, scenery]) => {
+      if (alive) setModels({ car: prepare(car, 1.25), traffic: prepare(traffic, 1), scenery: prepare(scenery, 0.55) });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Sunset reflections for the paint and glass, made from the same sky the player sees.
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const env = new THREE.Scene();
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(20, 48, 24), skyMaterial(sharedUniforms()));
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(19, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#1a0f16" }));
+    ground.position.y = -0.6;
+    // soft boxes give the paint long highlights
+    const box = (x: number, y: number, z: number, w: number, h: number, color: string) => {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(3), side: THREE.DoubleSide }));
+      panel.position.set(x, y, z);
+      panel.lookAt(0, 0, 0);
+      env.add(panel);
+    };
+    box(-9, 7, 5, 3, 9, "#ffb08a");
+    box(10, 5, 7, 2, 8, "#a9b8ff");
+    box(0, 12, 2, 10, 2, "#ffd9c0");
+    env.add(sky, ground);
+    const target = pmrem.fromScene(env, 0.02);
+    scene.environment = target.texture;
+    return () => {
+      scene.environment = null;
+      target.dispose();
+      pmrem.dispose();
+    };
+  }, [gl, scene]);
+
+  // Drag on the road to steer (a finger or a held mouse button).
+  useEffect(() => {
+    const element = gl.domElement as HTMLCanvasElement | undefined;
+    if (!element?.addEventListener) return;
+    let held: { id: number; from: number; car: number } | null = null;
+    const down = (event: PointerEvent) => {
+      event.preventDefault();
+      held = { id: event.pointerId, from: event.clientX, car: game.x };
+      input.targetX = game.x;
+    };
+    const move = (event: PointerEvent) => {
+      if (!held || event.pointerId !== held.id) return;
+      const width = element.getBoundingClientRect().width || 1;
+      input.targetX = Math.max(-6.3, Math.min(6.3, held.car + ((event.clientX - held.from) / width) * 24));
+    };
+    const up = (event: PointerEvent) => {
+      if (!held || event.pointerId !== held.id) return;
+      held = null;
+      input.targetX = null;
+    };
+    element.style.touchAction = "none";
+    element.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      element.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [gl, game, input]);
+
+  function emit(x: number, y: number, z: number, count: number, spread: number, size: number, life: number, colors: string[], drift = 0, grow = 0) {
+    for (let i = 0; i < count && particles.current.length < MAX_PARTICLES; i += 1) {
+      const total = life * (0.5 + Math.random() * 0.7);
+      particles.current.push({
+        x,
+        y,
+        z,
+        vx: (Math.random() - 0.5) * spread,
+        vy: Math.random() * spread * 0.6,
+        vz: (Math.random() - 0.5) * spread + drift,
+        life: total,
+        total,
+        size: size * (0.5 + Math.random()),
+        grow,
+        color: new THREE.Color(colors[Math.floor(Math.random() * colors.length)]),
+      });
+    }
+  }
+
+  function react(events: GameEvent[]) {
+    for (const event of events) {
+      if (event.type === "crash") {
+        shake.current = 1;
+        emit(event.x, 0.8, -2, 60, 14, 0.14, 0.9, ["#ffd36a", "#ff8a2a", "#ff4d1c", "#fff2c4"], 6);
+        emit(event.x, 0.6, -1.6, 26, 4, 0.5, 1.4, ["#3a2c33", "#55444a"], 8, 1.6);
+      }
+      if (event.type === "scrape") emit(event.side * 7.4, 0.4, 0.6, 3, 5, 0.09, 0.35, ["#ffd36a", "#fff2c4"], 14);
+      if (event.type === "nitro") emit(game.x, 0.9, 0, 26, 7, 0.16, 0.6, ["#8ad8ff", "#36a6ff", "#eafaff"]);
+    }
+  }
+
+  useFrame((state, delta) => {
+    const dt = paused ? 0 : Math.min(delta, 1 / 30);
+    clock.current += dt;
+    idle.current += Math.min(delta, 1 / 30);
+    step(game, input, dt);
+    if (game.events.length) {
+      const events = game.events.splice(0);
+      react(events);
+      onEvents(events);
+    }
+
+    const driving = game.phase === "playing";
+    shared.uTime.value = idle.current;
+    // On the start screen the road rolls slowly so the scene is alive.
+    if (game.phase === "ready") shared.uTravel.value += Math.min(delta, 1 / 30) * 9;
+    else shared.uTravel.value = game.distance;
+    const travel = shared.uTravel.value;
+    const bend = 0.00018 * Math.sin(travel / 330) + 0.00009 * Math.sin(travel / 137);
+    shared.uBend.value += (bend - shared.uBend.value) * Math.min(1, dt * 2 + 0.01);
+
+    // ----- the player's car
+    const player = playerRef.current;
+    if (player) {
+      const wreck = game.phase === "wrecking" || game.phase === "over" ? Math.min(1, Math.max(0, 1.8 - (game.phase === "over" ? 0 : game.timer)) / 1.1) : 0;
+      player.position.set(game.x, 0, 0);
+      player.rotation.set(0, -game.vx * 0.016 + wreck * wreck * 2.4, 0);
+      player.visible = !(driving && game.safe > 0 && Math.floor(game.safe * 12) % 2 === 0);
+      const body = bodyRef.current;
+      if (body) {
+        body.rotation.z = game.vx * 0.006;
+        body.rotation.x = game.boosting ? 0.012 : input.brake && driving ? -0.012 : 0;
+        body.position.y = game.speed > 1 ? Math.sin(clock.current * 41) * 0.006 : 0;
+      }
+      if (wreck > 0 && dt > 0) emit(game.x + (Math.random() - 0.5), 0.9, 0.6, 1, 1.6, 0.55, 1.5, ["#2c2228", "#4a3b42", "#6a5358"], 1, 2.2);
+      for (const tag of WHEELS) {
+        const wheel = player.getObjectByName(`PlayerWheel_${tag}`);
+        if (!wheel) continue;
+        wheel.rotation.order = "YXZ";
+        wheel.rotation.x -= ((game.phase === "ready" ? 0 : game.speed) * dt) / 0.39;
+        wheel.rotation.y = tag.startsWith("F") ? -game.vx * 0.025 : 0;
+      }
+    }
+    flames.current.forEach((flame, i) => {
+      if (!flame) return;
+      flame.visible = game.boosting && driving;
+      const flicker = 0.8 + Math.random() * 0.5;
+      flame.scale.set(1, 1, flicker + i * 0);
+    });
+
+    // ----- traffic
+    const root = trafficRoot.current;
+    if (root && models) {
+      const live = new Set<number>();
+      for (const car of game.traffic) {
+        const ahead = car.s - game.distance;
+        if (ahead > VISIBLE || ahead < -30) continue;
+        live.add(car.id);
+        let entry = cars.current.get(car.id);
+        if (!entry) entry = adopt(car, root);
+        if (!entry) continue;
+        const d = Math.max(ahead, 0);
+        const b = shared.uBend.value;
+        const node = entry.node;
+        node.position.set(car.x + b * d * d, 0, -ahead);
+        const sideways = car.target !== car.lane && car.signal <= 0 ? Math.sign(car.target - car.lane) : 0;
+        node.rotation.y = -2 * b * d - sideways * 0.09;
+        const blinker = node.getObjectByName("blinker");
+        if (blinker) {
+          blinker.visible = car.target !== car.lane && Math.floor(clock.current * 6) % 2 === 0;
+          blinker.position.x = Math.sign(car.target - car.lane) * 0.85;
+        }
+      }
+      for (const [id, entry] of cars.current) {
+        if (live.has(id)) continue;
+        entry.node.visible = false;
+        const list = spare.current.get(entry.key) ?? [];
+        list.push(entry.node);
+        spare.current.set(entry.key, list);
+        cars.current.delete(id);
+      }
+    }
+
+    // ----- nitro bottles
+    const bottles = pickupRoot.current;
+    const bottle = models?.scenery.getObjectByName("Nitro");
+    if (bottles && bottle) {
+      const live = new Set<number>();
+      for (const item of game.pickups) {
+        const ahead = item.s - game.distance;
+        if (ahead > VISIBLE) continue;
+        live.add(item.id);
+        let node = pickups.current.get(item.id);
+        if (!node) {
+          node = new THREE.Group();
+          const copy = bottle.clone(true);
+          copy.position.set(0, -0.55, 0);
+          const glow = new THREE.Mesh(geometries.glow, materials.nitro);
+          glow.scale.setScalar(0.85);
+          node.add(copy, glow);
+          bottles.add(node);
+          pickups.current.set(item.id, node);
+        }
+        const d = Math.max(ahead, 0);
+        node.position.set(item.x + shared.uBend.value * d * d, 1.05 + Math.sin(clock.current * 4 + item.id) * 0.14, -ahead);
+        node.rotation.y = clock.current * 3;
+      }
+      for (const [id, node] of pickups.current) {
+        if (live.has(id)) continue;
+        bottles.remove(node);
+        pickups.current.delete(id);
+      }
+    }
+
+    // ----- sparks and smoke
+    const mesh = particleMesh.current;
+    const smoke = smokeMesh.current;
+    if (mesh && smoke) {
+      particles.current = particles.current.filter((p) => (p.life -= dt) > 0);
+      let i = 0;
+      let puffs = 0;
+      for (const p of particles.current) {
+        p.x += p.vx * dt;
+        p.y = Math.max(0.05, p.y + p.vy * dt);
+        p.z += p.vz * dt;
+        p.vy -= (p.grow ? -0.5 : 9) * dt;
+        const age = 1 - p.life / p.total;
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(age * 5, age * 7, 0);
+        dummy.scale.setScalar(p.grow ? p.size * (0.6 + age * p.grow) * (1 - age * age * age) * 1.5 : p.size * (1 - age));
+        dummy.updateMatrix();
+        if (p.grow) {
+          smoke.setMatrixAt(puffs++, dummy.matrix);
+          continue;
+        }
+        mesh.setMatrixAt(i, dummy.matrix);
+        mesh.setColorAt(i, p.color);
+        i += 1;
+      }
+      mesh.count = i;
+      smoke.count = puffs;
+      smoke.instanceMatrix.needsUpdate = true;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+
+    // ----- speed lines
+    const lines = streakMesh.current;
+    if (lines) {
+      const amount = driving ? Math.max(0, (game.speed - 52) / 34) : 0;
+      lines.visible = amount > 0.05;
+      materials.streak.opacity = Math.min(0.42, amount * 0.42);
+      streaks.forEach((line, i) => {
+        line.z += game.speed * dt * 1.4;
+        if (line.z > 14) line.z -= 46;
+        dummy.position.set(game.x * 0.7 + Math.cos(line.angle) * line.radius, 2.2 + Math.abs(Math.sin(line.angle)) * line.radius * 0.6, line.z - 24);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(0.018, 0.018, line.length * (0.5 + amount));
+        dummy.updateMatrix();
+        lines.setMatrixAt(i, dummy.matrix);
+      });
+      lines.instanceMatrix.needsUpdate = true;
+    }
+
+    // ----- camera: chase the car, pull wide on boost
+    const aspect = state.size.width / Math.max(1, state.size.height);
+    const boost = game.boosting ? 1 : 0;
+    const base = aspect >= 1.2 ? 50 : Math.min(72, 50 + (1.2 - aspect) * 56);
+    const fov = base + boost * 11 + Math.min(6, Math.max(0, game.speed - 40) * 0.2);
+    view.current.fov += (fov - view.current.fov) * Math.min(1, dt * 4 + (view.current.fov ? 0 : 1));
+    camera.fov = view.current.fov;
+    shake.current = Math.max(0, shake.current - dt * 2.2);
+    const jitter = shake.current * shake.current * 0.45 + (boost && !paused ? 0.018 : 0);
+    if (game.phase === "ready") {
+      // A slow look around the car before the start.
+      const swing = Math.sin(idle.current * 0.22);
+      camera.position.set(game.x - 4.6 + swing * 0.9, 1.75, 6.2);
+      camera.lookAt(game.x + 0.4, 0.95, -2.2);
+      view.current.x = game.x - 4.6;
+    } else {
+      const follow = game.phase === "countdown" ? Math.min(1, dt * 3) : Math.min(1, dt * 9);
+      view.current.x += (game.x * 0.82 - view.current.x) * follow;
+      const lift = game.phase === "countdown" ? Math.max(0, game.timer - 1.4) : 0;
+      camera.position.set(view.current.x + (Math.random() - 0.5) * jitter, 3.15 + lift * 0.4 + (Math.random() - 0.5) * jitter, 8.1 - boost * 0.5 + lift);
+      camera.lookAt(view.current.x * 0.9 + game.x * 0.1 + shared.uBend.value * 900, 1.05, -11);
+    }
+    camera.updateProjectionMatrix();
+    skyRef.current?.position.copy(camera.position);
+    horizonRef.current?.position.set(camera.position.x, 0, camera.position.z);
+  });
+
+  function adopt(car: Vehicle, parent: THREE.Group) {
+    if (!models) return undefined;
+    const key = `${car.kind}-${car.paint}`;
+    let node = spare.current.get(key)?.pop();
+    if (!node) {
+      const source = models.traffic.getObjectByName(KINDS[car.kind]);
+      if (!source) return undefined;
+      node = new THREE.Group();
+      const body = paintCopy(source, car.paint);
+      body.position.set(0, 0, 0);
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), materials.shadow);
+      shadow.position.y = 0.03;
+      shadow.scale.set(2.9, 1, car.kind === "truck" ? 6.4 : 5.3);
+      const rear = car.kind === "truck" ? 2.7 : 2.3;
+      for (const side of [-0.55, 0.55]) {
+        const glow = new THREE.Mesh(geometries.glow, materials.tail);
+        glow.position.set(side * (car.kind === "truck" ? 1.5 : 1), car.kind === "suv" ? 1 : 0.82, rear);
+        glow.scale.setScalar(0.3);
+        node.add(glow);
+      }
+      const blinker = new THREE.Mesh(geometries.glow, materials.lamp);
+      blinker.name = "blinker";
+      blinker.position.set(0, 0.95, rear);
+      blinker.scale.setScalar(0.45);
+      blinker.visible = false;
+      node.add(body, shadow, blinker);
+      parent.add(node);
+    }
+    node.visible = true;
+    const entry = { node, key };
+    cars.current.set(car.id, entry);
+    return entry;
+  }
+
+  const scenery = models?.scenery;
+  const part = (name: string) => scenery?.getObjectByName(name);
+
+  return (
+    <>
+      <color attach="background" args={["#3a1442"]} />
+      <fog attach="fog" args={[HAZE, 80, 360]} />
+      <hemisphereLight args={["#ff9fb4", "#2a1420", 1.15]} />
+      <directionalLight position={[SUN_DIR.x * 30, 9, SUN_DIR.z * 30]} intensity={2.6} color="#ffab55" />
+      <directionalLight position={[-6, 8, 10]} intensity={1.25} color="#ffc4b0" />
+      <directionalLight position={[10, 4, 2]} intensity={0.8} color="#8f9dff" />
+
+      <mesh ref={skyRef} material={materials.sky} renderOrder={-2} frustumCulled={false}>
+        <sphereGeometry args={[700, 48, 32]} />
+      </mesh>
+      <group ref={horizonRef}>
+        <Mountains />
+        <mesh material={materials.sun} position={[SUN_DIR.x * 400, SUN_DIR.y * 400, SUN_DIR.z * 400]} scale={[150, 120, 1]} frustumCulled={false}>
+          <planeGeometry args={[1, 1]} />
+        </mesh>
+      </group>
+      <mesh material={materials.sea} rotation={[-Math.PI / 2, 0, 0]} position={[0, -6, -250]}>
+        <planeGeometry args={[1100, 760]} />
+      </mesh>
+      <mesh geometry={geometries.road} material={materials.road} frustumCulled={false} />
+      <mesh geometry={geometries.cliffs} material={materials.cliffs} frustumCulled={false} />
+      <mesh geometry={geometries.shore} material={materials.shore} frustumCulled={false} />
+
+      <Roadside geometry={geometries.rail} material={materials.metal} props={props.rail} length={320} game={game} shared={shared} />
+      <Roadside geometry={geometries.post} material={materials.pole} props={props.rail} length={320} game={game} shared={shared} />
+      <Roadside geometry={geometries.lampPole} material={materials.pole} props={props.lamps} length={336} game={game} shared={shared} />
+      <Roadside geometry={geometries.lampArm} material={materials.pole} props={props.lamps} length={336} game={game} shared={shared} />
+      <Roadside geometry={geometries.bulb} material={materials.bulb} props={props.lamps} length={336} game={game} shared={shared} />
+      <Roadside geometry={geometries.glow} material={materials.lamp} props={props.lampGlow} length={336} game={game} shared={shared} />
+      {models ? (
+        <>
+          <Roadside source={part("Palm")} props={props.palmsLeft} length={360} game={game} shared={shared} />
+          <Roadside source={part("Palm")} props={props.palmsRight} length={360} game={game} shared={shared} />
+          <Roadside source={part("Bush")} props={props.bushesLeft} length={330} game={game} shared={shared} />
+          <Roadside source={part("Bush")} props={props.bushesRight} length={330} game={game} shared={shared} />
+          <Roadside source={part("RockA")} props={props.rocksA} length={340} game={game} shared={shared} />
+          <Roadside source={part("RockB")} props={props.rocksB} length={340} game={game} shared={shared} />
+          <Roadside source={part("RockC")} props={props.rocksSea} length={360} game={game} shared={shared} />
+        </>
+      ) : null}
+
+      <group ref={playerRef}>
+        <group ref={bodyRef}>
+          {models ? <primitive object={models.car} /> : null}
+          {[-0.27, 0.27].map((x, i) => (
+            <group
+              key={x}
+              position={[x, 0.45, 2.4]}
+              visible={false}
+              ref={(node) => {
+                flames.current[i] = node;
+              }}
+            >
+              <mesh material={materials.flame} position={[0, 0, 0.55]} rotation={[Math.PI / 2, 0, 0]}>
+                <coneGeometry args={[0.13, 1.1, 14, 1, true]} />
+              </mesh>
+              <mesh material={materials.flameCore} position={[0, 0, 0.28]} rotation={[Math.PI / 2, 0, 0]}>
+                <coneGeometry args={[0.065, 0.56, 10, 1, true]} />
+              </mesh>
+              <mesh geometry={geometries.glow} material={materials.nitro} scale={0.36} />
+            </group>
+          ))}
+          {[-0.55, 0.55].map((x) => (
+            <mesh key={x} geometry={geometries.glow} material={materials.tail} position={[x, 0.7, 2.42]} scale={0.26} />
+          ))}
+        </group>
+        <mesh material={materials.shadow} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[3.1, 5.6]} />
+        </mesh>
+      </group>
+
+      <group ref={trafficRoot} />
+      <group ref={pickupRoot} />
+      <instancedMesh ref={particleMesh} args={[undefined, undefined, MAX_PARTICLES]} material={materials.spark} frustumCulled={false}>
+        <boxGeometry args={[1, 1, 1]} />
+      </instancedMesh>
+      <instancedMesh ref={smokeMesh} args={[undefined, undefined, MAX_PARTICLES]} material={materials.smoke} frustumCulled={false}>
+        <planeGeometry args={[1, 1]} />
+      </instancedMesh>
+      <instancedMesh ref={streakMesh} args={[undefined, undefined, STREAKS]} material={materials.streak} frustumCulled={false}>
+        <boxGeometry args={[1, 1, 1]} />
+      </instancedMesh>
+    </>
+  );
+}

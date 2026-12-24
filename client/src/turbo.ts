@@ -1,0 +1,303 @@
+// Turbo Rush rules. Pure game logic on a straight road: x is left and right, s is metres
+// travelled along the road. The 3D view only draws this state (and bends the road for looks).
+
+export const LANES = [-5.4, -1.8, 1.8, 5.4];
+export const ROAD_EDGE = 6.3;
+export const MAX_HULL = 3;
+export const CHECKPOINT = 1000;
+export const TRAFFIC_SPEED = 20;
+const STEER_SPEED = 13;
+const SPAWN_AHEAD = 280;
+const CAR_HALF_WIDTH = 1.0;
+const CAR_HALF_LENGTH = 2.25;
+const NEAR_GAP = 1.5;
+
+export type Phase = "ready" | "countdown" | "playing" | "wrecking" | "over";
+export type VehicleKind = "sedan" | "suv" | "truck" | "coupe";
+export const VEHICLE_SIZES: Record<VehicleKind, { w: number; l: number }> = {
+  sedan: { w: 0.93, l: 2.2 },
+  suv: { w: 0.99, l: 2.17 },
+  truck: { w: 1.04, l: 2.65 },
+  coupe: { w: 0.95, l: 2.07 },
+};
+
+export type Vehicle = {
+  id: number;
+  kind: VehicleKind;
+  paint: number;
+  x: number;
+  s: number;
+  lane: number;
+  /** The lane this vehicle's row leaves open. It never changes into it. */
+  open: number;
+  target: number;
+  signal: number;
+  changer: boolean;
+  passed: boolean;
+};
+export type Pickup = { id: number; x: number; s: number };
+
+export type GameEvent =
+  | { type: "go" }
+  | { type: "near"; points: number; combo: number; x: number }
+  | { type: "checkpoint"; km: number; points: number }
+  | { type: "nitro" }
+  | { type: "crash"; x: number; hull: number }
+  | { type: "scrape"; side: number }
+  | { type: "over" };
+
+export type Input = {
+  steer: number;
+  /** Where a finger or held mouse wants the car, or null when steering with keys or buttons. */
+  targetX: number | null;
+  boost: boolean;
+  brake: boolean;
+};
+
+export type Game = {
+  phase: Phase;
+  time: number;
+  timer: number;
+  distance: number;
+  speed: number;
+  x: number;
+  vx: number;
+  score: number;
+  bonus: number;
+  hull: number;
+  nitro: number;
+  boosting: boolean;
+  safe: number;
+  combo: number;
+  comboTime: number;
+  nearMisses: number;
+  checkpoints: number;
+  topSpeed: number;
+  traffic: Vehicle[];
+  pickups: Pickup[];
+  nextRow: number;
+  openLane: number;
+  nextPickup: number;
+  nextId: number;
+  events: GameEvent[];
+};
+
+export function newGame(): Game {
+  return {
+    phase: "ready",
+    time: 0,
+    timer: 0,
+    distance: 0,
+    speed: 0,
+    x: LANES[2],
+    vx: 0,
+    score: 0,
+    bonus: 0,
+    hull: MAX_HULL,
+    nitro: 0.6,
+    boosting: false,
+    safe: 0,
+    combo: 0,
+    comboTime: 0,
+    nearMisses: 0,
+    checkpoints: 0,
+    topSpeed: 0,
+    traffic: [],
+    pickups: [],
+    nextRow: 90,
+    openLane: 2,
+    nextPickup: 180,
+    nextId: 1,
+    events: [],
+  };
+}
+
+export function launch(game: Game): void {
+  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: 2.4, nextId: game.nextId });
+  fill(game);
+}
+
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+export function cruiseSpeed(distance: number): number {
+  return 40 + Math.min(30, distance / 130);
+}
+
+function pick<T>(list: T[]): T {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+/** Adds rows of traffic ahead. Every row leaves a lane open, next to the open lane before it. */
+function fill(game: Game) {
+  while (game.nextRow < game.distance + SPAWN_AHEAD) {
+    const s = game.nextRow;
+    const hard = Math.min(1, s / 5000);
+    const moves = [-1, 0, 1].map((step) => game.openLane + step).filter((lane) => lane >= 0 && lane <= 3);
+    const open = pick(moves);
+    const others = [0, 1, 2, 3].filter((lane) => lane !== open).sort(() => Math.random() - 0.5);
+    const roll = Math.random();
+    const count = s < 200 ? 1 : roll < 0.12 + hard * 0.3 ? 3 : roll < 0.6 + hard * 0.25 ? 2 : 1;
+    for (const lane of others.slice(0, count)) {
+      const kind = pick<VehicleKind>(["sedan", "sedan", "suv", "coupe", "coupe", "truck"]);
+      game.traffic.push({
+        id: game.nextId++,
+        kind,
+        paint: Math.floor(Math.random() * 6),
+        x: LANES[lane],
+        s: s + (Math.random() - 0.5) * 5,
+        lane,
+        open,
+        target: lane,
+        signal: 0,
+        changer: s > 1500 && Math.random() < 0.1 + hard * 0.12,
+        passed: false,
+      });
+    }
+    if (s >= game.nextPickup) {
+      game.pickups.push({ id: game.nextId++, x: LANES[open], s: s + 14 });
+      game.nextPickup = s + 260 + Math.random() * 180;
+    }
+    game.openLane = open;
+    const gap = 46 - hard * 14;
+    game.nextRow = s + gap + Math.random() * 24;
+  }
+}
+
+function changeLanes(game: Game, dt: number) {
+  for (const car of game.traffic) {
+    const ahead = car.s - game.distance;
+    if (car.changer && car.target === car.lane && ahead > 45 && ahead < 110) {
+      car.changer = false;
+      const choices = [car.lane - 1, car.lane + 1].filter(
+        (lane) =>
+          lane >= 0 &&
+          lane <= 3 &&
+          lane !== car.open &&
+          !game.traffic.some((other) => other !== car && (other.lane === lane || other.target === lane) && Math.abs(other.s - car.s) < 24),
+      );
+      if (choices.length) {
+        car.target = pick(choices);
+        car.signal = 1;
+      }
+    }
+    if (car.target !== car.lane) {
+      if (car.signal > 0) car.signal -= dt;
+      else {
+        const goal = LANES[car.target];
+        car.x += clamp(goal - car.x, -3.2 * dt, 3.2 * dt);
+        if (Math.abs(goal - car.x) < 0.01) car.lane = car.target;
+      }
+    }
+  }
+}
+
+export function step(game: Game, input: Input, dt: number): void {
+  if (game.phase === "ready" || game.phase === "over") return;
+  game.time += dt;
+
+  if (game.phase === "countdown") {
+    game.timer -= dt;
+    if (game.timer <= 0) {
+      game.phase = "playing";
+      game.speed = 22;
+      game.events.push({ type: "go" });
+    }
+    return;
+  }
+
+  if (game.phase === "wrecking") {
+    game.timer -= dt;
+    game.speed *= Math.exp(-2.4 * dt);
+    game.distance += game.speed * dt;
+    for (const car of game.traffic) car.s += TRAFFIC_SPEED * dt;
+    if (game.timer <= 0) {
+      game.phase = "over";
+      game.events.push({ type: "over" });
+    }
+    return;
+  }
+
+  // Speed. The car accelerates by itself; boost and brake push it either way.
+  game.boosting = input.boost && game.nitro > 0 && !input.brake;
+  if (game.boosting) game.nitro = Math.max(0, game.nitro - 0.26 * dt);
+  const cruise = cruiseSpeed(game.distance);
+  const goal = input.brake ? cruise * 0.5 : game.boosting ? cruise * 1.42 : cruise;
+  const rate = input.brake ? 2.6 : game.boosting ? 2.0 : game.speed > goal ? 0.9 : 0.75;
+  game.speed += (goal - game.speed) * Math.min(1, rate * dt);
+  game.topSpeed = Math.max(game.topSpeed, game.speed);
+
+  // Steering.
+  const steer = input.targetX !== null ? clamp((input.targetX - game.x) * 0.55, -1, 1) : input.steer;
+  game.vx += (steer * STEER_SPEED - game.vx) * Math.min(1, 11 * dt);
+  game.x += game.vx * dt;
+  if (Math.abs(game.x) > ROAD_EDGE) {
+    const side = Math.sign(game.x);
+    game.x = side * ROAD_EDGE;
+    game.vx = 0;
+    game.speed *= Math.exp(-0.35 * dt);
+    game.events.push({ type: "scrape", side });
+  }
+
+  const moved = game.speed * dt;
+  game.distance += moved;
+  game.safe = Math.max(0, game.safe - dt);
+  game.comboTime = Math.max(0, game.comboTime - dt);
+  if (game.comboTime === 0) game.combo = 0;
+
+  changeLanes(game, dt);
+  for (const car of game.traffic) {
+    const before = car.s - (game.distance - moved);
+    car.s += TRAFFIC_SPEED * dt;
+    const ahead = car.s - game.distance;
+    const size = VEHICLE_SIZES[car.kind];
+    const gap = Math.abs(car.x - game.x) - size.w - CAR_HALF_WIDTH;
+    if (game.safe === 0 && gap < -0.12 && Math.abs(ahead) < size.l + CAR_HALF_LENGTH - 0.15) {
+      game.hull -= 1;
+      game.safe = 2.2;
+      game.speed = Math.max(16, game.speed * 0.45);
+      game.combo = 0;
+      game.boosting = false;
+      car.s = -1e6;
+      game.events.push({ type: "crash", x: game.x, hull: game.hull });
+      if (game.hull <= 0) {
+        game.phase = "wrecking";
+        game.timer = 1.8;
+      }
+      continue;
+    }
+    if (!car.passed && before >= 0 && ahead < 0) {
+      car.passed = true;
+      if (gap >= -0.12 && gap < NEAR_GAP && game.safe === 0) {
+        game.combo += 1;
+        game.comboTime = 3.5;
+        game.nearMisses += 1;
+        const points = 100 * Math.min(5, game.combo);
+        game.bonus += points;
+        game.nitro = Math.min(1, game.nitro + 0.13);
+        game.events.push({ type: "near", points, combo: game.combo, x: car.x });
+      }
+    }
+  }
+  game.traffic = game.traffic.filter((car) => car.s - game.distance > -30);
+
+  game.pickups = game.pickups.filter((item) => {
+    const ahead = item.s - game.distance;
+    if (Math.abs(ahead) < 2.6 + moved && Math.abs(item.x - game.x) < 1.6) {
+      game.nitro = Math.min(1, game.nitro + 0.4);
+      game.events.push({ type: "nitro" });
+      return false;
+    }
+    return ahead > -12;
+  });
+
+  // Boosting doubles the points for distance.
+  if (game.boosting) game.bonus += moved;
+  const km = Math.floor(game.distance / CHECKPOINT);
+  if (km > game.checkpoints && game.phase === "playing") {
+    game.checkpoints = km;
+    game.bonus += 500;
+    game.events.push({ type: "checkpoint", km, points: 500 });
+  }
+  game.score = Math.floor(game.distance + game.bonus);
+  fill(game);
+}

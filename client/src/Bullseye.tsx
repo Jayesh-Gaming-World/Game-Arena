@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { BullseyeStage } from "./BullseyeStage";
+import { GameFrame } from "./GameFrame";
 import { BULL_THROW_MS } from "./BullseyeWorld";
+import { playDartThrow, preloadDartThrow } from "./bullseyeSound";
+import { DART_LAND_S, dartSticksInBoard, playDartHit, unlockDartHitSound } from "./bullseyeHitSound";
 
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const DARTS = 5;
@@ -44,10 +47,15 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
   const busy = useRef(false);
   const dartsRef = useRef<Dart[]>([]);
   const onDartRef = useRef(onDart);
+  const hitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   onDartRef.current = onDart;
   const done = darts.length >= DARTS && !flight;
   const total = darts.reduce((sum, dart) => sum + dart.score, 0);
   const last = darts[darts.length - 1];
+
+  useEffect(() => {
+    preloadDartThrow();
+  }, []);
 
   useEffect(() => {
     let frame = 0;
@@ -78,8 +86,14 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
     const result = scoreAt(point.x, point.y);
     const dart = { ...point, ...result };
     setFlight(dart);
+    playDartThrow();
     const started = performance.now();
     setFlightStart(started);
+    // Play the board impact at the moment the dart lands (LAND seconds into the throw).
+    unlockDartHitSound();
+    if (dartSticksInBoard(dart.x, dart.y)) {
+      hitTimer.current = setTimeout(playDartHit, DART_LAND_S * 1000);
+    }
     const animate = (now: number) => {
       // A bullseye plays the slower fin-separation and petal-fall animation.
       if (now - started < (dart.label === "Bullseye" ? BULL_THROW_MS : 2700)) {
@@ -95,6 +109,14 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
     };
     requestAnimationFrame(animate);
   }
+
+  useEffect(() => {
+    // Preload the impact sound; drop a pending one if the game closes mid-flight.
+    unlockDartHitSound();
+    return () => {
+      if (hitTimer.current) clearTimeout(hitTimer.current);
+    };
+  }, []);
 
   function reset() {
     dartsRef.current = [];
@@ -119,7 +141,7 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
   const shown = darts;
 
   return (
-    <View style={styles.wrap}>
+    <GameFrame game="bullseye" gap={10}>
       <BullseyeStage aim={aim} stuck={shown} flight={flight} flightStart={flightStart} done={done} onAim={pointAt} onThrow={throwDart} />
       <View style={styles.hud}>
         <Text style={styles.score}>Score {total}</Text>
@@ -138,22 +160,23 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
         </Pressable>
       )}
       <Text style={styles.hint}>Move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Throw 5 darts and get the highest score you can. Bullseye is 50.</Text>
-    </View>
+    </GameFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 10 },
   hud: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   score: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },
   status: { color: "#f0c36a", fontSize: 16, fontWeight: "600" },
   button: {
-    backgroundColor: "#3b261b",
-    borderRadius: 10,
-    minHeight: 52,
+    backgroundColor: "#f08232",
+    borderColor: "#ffd18a",
+    borderWidth: 2,
+    borderRadius: 14,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
   },
-  buttonLabel: { color: "#f6efe6", fontWeight: "700", fontSize: 18 },
+  buttonLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20 },
   hint: { color: "#e7d7c4", fontSize: 14 },
 });
