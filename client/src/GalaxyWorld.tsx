@@ -3,7 +3,6 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { Asset } from "expo-asset";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import asteroidsModel from "../assets/models/galaxy-asteroids.glb";
 import bossModel from "../assets/models/galaxy-boss.glb";
 import droneModel from "../assets/models/galaxy-drone.glb";
@@ -265,19 +264,44 @@ function useSpaceBackground() {
   }, [scene, size, texture]);
 }
 
+/**
+ * Deep-space reflections for the PBR hulls, like Hyper Puck's neon studio: a dark space lit by a warm
+ * key panel, a cobalt fill, a violet nebula bounce from below and two crisp white strip lights that
+ * draw bright rim lines along bevelled armor edges and the glass canopy.
+ */
 function useEnvironment() {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   useEffect(() => {
-    const generator = new THREE.PMREMGenerator(gl);
-    const room = new RoomEnvironment();
-    const target = generator.fromScene(room, 0.04);
-    scene.environment = target.texture;
-    scene.environmentIntensity = 0.45;
+    let target: THREE.WebGLRenderTarget | null = null;
+    try {
+      const studio = new THREE.Scene();
+      studio.background = new THREE.Color("#070a1c");
+      const hdr = (color: string, strength: number) => new THREE.Color(color).multiplyScalar(strength);
+      const panel = (color: string, strength: number, w: number, h: number, x: number, y: number, z: number) => {
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: hdr(color, strength), side: THREE.DoubleSide }));
+        mesh.position.set(x, y, z);
+        mesh.lookAt(0, 0, 0);
+        studio.add(mesh);
+      };
+      panel("#fff1dc", 3.2, 6, 4, -6, 8, 4);
+      panel("#3f6dff", 2.2, 2, 10, 9, 3, -2);
+      panel("#8a4dff", 1.1, 10, 6, 0, -8, -2);
+      panel("#22c8ff", 1.4, 8, 1.2, 0, 2, -10);
+      panel("#ffffff", 6, 0.6, 9, -3, 9, -4);
+      panel("#dce8ff", 4.5, 0.5, 9, 4, 8, 5);
+      panel("#ff7a3c", 0.6, 3, 3, 7, -2, 7);
+      const pmrem = new THREE.PMREMGenerator(gl);
+      target = pmrem.fromScene(studio, 0.03);
+      pmrem.dispose();
+      scene.environment = target.texture;
+      scene.environmentIntensity = 0.85;
+    } catch {
+      // Without float render targets the ships are simply lit by the scene lights.
+    }
     return () => {
       scene.environment = null;
-      target.dispose();
-      generator.dispose();
+      target?.dispose();
     };
   }, [gl, scene]);
 }
@@ -637,9 +661,11 @@ export function GalaxyWorld({
 
   return (
     <group>
-      <hemisphereLight args={["#9db8ff", "#2a1030", 0.7]} />
-      <directionalLight position={[-7, 10, 4]} intensity={2.3} color="#ffe6cc" />
-      <directionalLight position={[8, 3, -6]} intensity={1.6} color="#5f8dff" />
+      <hemisphereLight args={["#9db8ff", "#2a1030", 0.55]} />
+      <directionalLight position={[-7, 10, 4]} intensity={2.5} color="#fff0dc" />
+      <directionalLight position={[8, 3, -6]} intensity={1.5} color="#5f8dff" />
+      {/* Low rim light from the far edge of the flight plane, catching hull silhouettes and rock facets. */}
+      <directionalLight position={[2, 1.2, -12]} intensity={1.3} color="#8fd8ff" />
 
       <points ref={starRef} frustumCulled={false}>
         <bufferGeometry>

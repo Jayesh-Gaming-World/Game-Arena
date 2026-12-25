@@ -141,6 +141,192 @@ def export(filename):
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_apply=True)
 
 
+
+# ---------------------------------------------------------------- upgrade detail
+# Extra sculpted, bevelled greebles layered onto the ships: raised armor plates with dark
+# panel gaps, canopy frames, vents and engine hardware. Silhouettes and sizes stay the same
+# so the existing hitboxes still line up with what the player sees.
+def box(name, center, size, material, bevel=0.006, rot=(0, 0, 0), segments=2):
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=size, verts=bm.verts)
+    if bevel:
+        bmesh.ops.bevel(bm, geom=list(bm.edges) + list(bm.verts), offset=bevel, segments=segments, affect="EDGES", clamp_overlap=True)
+    o = obj(name, bm, material, angle=35)
+    o.rotation_euler = rot
+    o.location = center
+    return o
+
+
+def cyl(name, center, radius, depth, material, axis="Y", segs=20, r2=None, bevel=0.0):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=segs, radius1=radius, radius2=radius if r2 is None else r2, depth=depth)
+    if axis == "Y":
+        bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 2, 3, "X"), verts=bm.verts)
+    elif axis == "X":
+        bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 2, 3, "Y"), verts=bm.verts)
+    if bevel:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.translate(bm, vec=center, verts=bm.verts)
+    return obj(name, bm, material, angle=40)
+
+
+def ring(name, center, radii, thick, material, segs=40, sides=8):
+    """Flat elliptical ring lying in the XY plane (a canopy frame)."""
+    bm = bmesh.new()
+    rx, ry = radii
+    rings = []
+    for i in range(segs):
+        a = TAU * i / segs
+        n = Vector((math.cos(a) / rx, math.sin(a) / ry, 0)).normalized()
+        base = Vector((math.cos(a) * rx, math.sin(a) * ry, 0))
+        loop = []
+        for k in range(sides):
+            b = TAU * k / sides
+            loop.append(bm.verts.new(base + n * math.cos(b) * thick + Vector((0, 0, math.sin(b) * thick * 0.8)) + Vector(center)))
+        rings.append(loop)
+    for i in range(segs):
+        p, q = rings[i], rings[(i + 1) % segs]
+        for k in range(sides):
+            j = (k + 1) % sides
+            bm.faces.new((p[k], p[j], q[j], q[k]))
+    return obj(name, bm, material, angle=60)
+
+
+def strip(name, a, b, width, z, material, side=1, height=0.008):
+    """A thin raised strip from top-view point a to point b, mirrored by side."""
+    (x0, y0), (x1, y1) = a, b
+    dx, dy = x1 - x0, y1 - y0
+    length = math.hypot(dx, dy)
+    mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+    return box(name, (side * mx, my, z), (width, length, height), material, min(width, height) * 0.3, rot=(0, 0, math.atan2(-side * dx, dy)))
+
+
+def player_detail():
+    panel = mat("Panel", (0.018, 0.022, 0.035), 0.55, 0.6)
+    trim = mat("Trim", (0.8, 0.84, 0.92), 0.16, 1.0)
+    armor = mat("Armor", (0.42, 0.48, 0.6), 0.24, 0.95)
+    cobalt = mat("Cobalt", (0.015, 0.09, 0.5), 0.18, 0.55, coat=1.0)
+    frame = mat("Frame", (0.06, 0.07, 0.1), 0.26, 0.95)
+    glow = bpy.data.materials["EngineGlow"]
+    lamp = bpy.data.materials["Lamp"]
+    dark = bpy.data.materials["Dark"]
+
+    # Canopy: a bevelled metal frame and two slim ribs over the tinted glass.
+    ring("canopy_frame", (0, 0.27, 0.145), (0.13, 0.365), 0.02, frame, segs=48)
+    for y in (0.2, 0.36):
+        k = math.sqrt(max(0.0, 1 - ((y - 0.27) / 0.36) ** 2))
+        box("canopy_rib", (0, y, 0.125 + 0.13 * k - 0.003), (0.25 * k + 0.01, 0.016, 0.012), frame, 0.003)
+    cyl("nose_probe", (0, 1.2, -0.03), 0.012, 0.16, trim, segs=10, r2=0.004)
+
+    for side in (1, -1):
+        # Nose: raised cheek armor with a dark seam.
+        box("nose_cheek", (side * 0.075, 0.84, 0.07), (0.07, 0.36, 0.018), armor, 0.006, rot=(0, -side * 0.35, side * 0.1))
+        strip("nose_seam", (0.125, 0.66), (0.06, 1.06), 0.01, 0.088, panel, side)
+        # Dorsal armor behind the canopy with a cobalt spine stripe.
+        box("dorsal_plate", (side * 0.1, -0.45, 0.16), (0.11, 0.36, 0.022), armor, 0.007)
+        box("dorsal_inlay", (side * 0.1, -0.45, 0.173), (0.045, 0.28, 0.006), cobalt, 0.002)
+        # Engine nacelles: heat-shield armor, cooling fins, intake lip, nozzle petals, cobalt inner ring.
+        x = side * 0.34
+        box("nacelle_armor", (x, -0.36, 0.165), (0.16, 0.3, 0.02), armor, 0.007)
+        for k in range(5):
+            box("fin", (x, -0.8 + k * 0.085, 0.168), (0.22, 0.024, 0.02), trim, 0.004)
+        torus("intake_lip", (x, 0.07, 0.02), 0.062, 0.014, trim, segs=24, sides=8)
+        for k in range(10):
+            a = TAU * k / 10
+            box("petal", (x + math.cos(a) * 0.124, -1.005, 0.02 + math.sin(a) * 0.124), (0.034, 0.08, 0.02), frame, 0.004, rot=(0, -a, 0))
+        torus("inner_ring", (x, -0.998, 0.02), 0.072, 0.011, glow, segs=24, sides=6)
+        # Wings: layered armor plates separated by dark panel gaps, cobalt squadron band, leading-edge trim.
+        droop = lambda xx: 0.07 * abs(xx) - 0.01
+        for (cx, cy, sx, sy, ang) in ((0.42, -0.2, 0.2, 0.3, 0.55), (0.66, -0.36, 0.2, 0.26, 0.62), (0.86, -0.58, 0.16, 0.16, 0.2)):
+            box("wing_gap", (side * cx, cy, 0.03 + droop(cx)), (sx + 0.03, sy + 0.03, 0.006), panel, 0.002, rot=(0, 0, -side * ang))
+            box("wing_plate", (side * cx, cy, 0.036 + droop(cx)), (sx, sy, 0.012), armor, 0.004, rot=(0, 0, -side * ang))
+        strip("wing_band", (0.8, -0.3), (1.0, -0.66), 0.05, 0.04 + droop(0.9), cobalt, side, 0.01)
+        strip("leading_edge", (0.24, 0.27), (1.1, -0.5), 0.022, 0.0, trim, side, 0.03)
+        box("wing_root", (side * 0.25, -0.2, 0.075), (0.07, 0.78, 0.045), cobalt, 0.012)
+        # Wingtip cannon: barrel bands, muzzle brake with slots, cyan muzzle lamp, pylon mount.
+        tip = side * 1.14
+        for y in (-0.62, -0.46, -0.3):
+            cyl("barrel_band", (tip, y, -0.09), 0.056, 0.03, trim, segs=16)
+        cyl("muzzle_brake", (tip, -0.02, -0.09), 0.04, 0.1, frame, segs=16)
+        for k in range(3):
+            box("brake_slot", (tip + side * 0.036, -0.04 + k * 0.025, -0.09), (0.012, 0.012, 0.03), panel, 0.002)
+        cyl("cannon_mount", (tip, -0.66, -0.075), 0.05, 0.2, dark, axis="Z", segs=14)
+        ball("tail_lamp", (side * 0.2, -0.9, 0.3), (0.014, 0.03, 0.014), lamp, 2)
+
+
+def drone_detail():
+    plate_m = mat("DronePlate", (0.42, 0.07, 0.11), 0.24, 0.85, coat=0.6)
+    panel = mat("DronePanel", (0.012, 0.01, 0.016), 0.5, 0.7)
+    amber = mat("DroneAmber", (1.0, 0.55, 0.08), 0.2, emit=(1.0, 0.42, 0.04), power=4.5)
+    bone = bpy.data.materials["DroneTrim"]
+    dark = bpy.data.materials["DroneDark"]
+    eye = bpy.data.materials["DroneEye"]
+    for side in (1, -1):
+        # Layered carapace armor with dark seams.
+        box("carapace_gap", (side * 0.2, 0.02, 0.196), (0.2, 0.56, 0.02), panel, 0.006, rot=(0, side * 0.42, 0))
+        box("carapace_plate", (side * 0.2, 0.02, 0.206), (0.17, 0.52, 0.03), plate_m, 0.01, rot=(0, side * 0.42, 0))
+        box("carapace_seam", (side * 0.2, 0.02, 0.224), (0.012, 0.46, 0.006), panel, 0.002, rot=(0, side * 0.42, 0))
+        # Claw armor segments and a forward gun barrel under each claw tip.
+        for (x, y, a) in ((0.46, -0.02, 0.2), (0.58, -0.24, 0.35), (0.68, -0.46, 0.45)):
+            box("claw_plate", (side * x, y, 0.08 - 0.05 * x), (0.14, 0.13, 0.03), plate_m, 0.008, rot=(0, 0, -side * a))
+        cyl("claw_gun", (side * 0.7, -0.62, -0.06), 0.032, 0.34, dark, segs=12)
+        cyl("claw_gun_band", (side * 0.7, -0.72, -0.06), 0.04, 0.03, bone, segs=12)
+        ball("claw_muzzle", (side * 0.7, -0.8, -0.06), (0.022, 0.02, 0.022), amber, 2)
+        torus("drone_nozzle", (side * 0.17, 0.57, 0), 0.075, 0.018, bone, segs=20, sides=8)
+        box("side_intake", (side * 0.36, 0.2, 0.02), (0.05, 0.18, 0.1), panel, 0.01, rot=(0, 0, side * 0.3))
+    # Brow armor above the eye and a crimson sensor slit.
+    box("brow", (0, -0.36, 0.15), (0.34, 0.12, 0.04), plate_m, 0.012, rot=(0.35, 0, 0))
+    box("sensor_slit", (0, -0.4, 0.172), (0.2, 0.018, 0.01), eye, 0.003, rot=(0.35, 0, 0))
+    for k in range(3):
+        box("spine_ridge", (0, 0.2 + k * 0.12, 0.2 - k * 0.03), (0.1 - k * 0.02, 0.05, 0.05), plate_m, 0.008)
+
+
+def boss_detail():
+    plate_m = mat("BossPlate2", (0.36, 0.25, 0.42), 0.22, 0.95)
+    panel = mat("BossPanel", (0.01, 0.008, 0.016), 0.5, 0.7)
+    amber = mat("BossAmber", (1.0, 0.6, 0.1), 0.2, emit=(1.0, 0.45, 0.05), power=4.0)
+    trim = mat("BossTrim", (0.58, 0.52, 0.62), 0.2, 1.0)
+    armor = bpy.data.materials["BossArmor"]
+    dark = bpy.data.materials["BossDark"]
+    core = bpy.data.materials["BossCore"]
+    # Segmented armor ring: bevelled plates sitting in dark panel gaps.
+    for k in range(16):
+        a = TAU * (k + 0.5) / 16
+        x, y = math.cos(a) * 1.2, math.sin(a) * 0.88
+        top = 0.34 * math.sqrt(max(0.05, 1 - (x / 1.7) ** 2 - (y / 1.25) ** 2))
+        box("armor_gap", (x, y, top + 0.006), (0.4, 0.25, 0.02), panel, 0.006, rot=(0, 0, a + math.pi / 2))
+        box("armor_seg", (x, y, top + 0.02), (0.35, 0.2, 0.035), plate_m, 0.01, rot=(0, 0, a + math.pi / 2))
+    # Outer rim armor blocks.
+    for k in range(24):
+        a = TAU * k / 24
+        x, y = math.cos(a) * 1.66, math.sin(a) * 1.21
+        if y < -0.9:
+            continue
+        box("rim_block", (x, y, 0.0), (0.1, 0.16, 0.2), armor if k % 2 else dark, 0.012, rot=(0, 0, a))
+    # Core housing: radial spokes and an amber halo.
+    torus("core_halo", (0, -0.14, 0.47), 0.44, 0.025, amber, axis="Z", segs=48, sides=8)
+    for k in range(6):
+        a = TAU * k / 6
+        box("core_spoke", (math.cos(a) * 0.56, -0.14 + math.sin(a) * 0.56, 0.4), (0.2, 0.05, 0.04), trim, 0.008, rot=(0, 0, a))
+    # Bridge tower behind the core with amber slit windows.
+    cyl("bridge", (0, 0.42, 0.5), 0.26, 0.2, plate_m, axis="Z", segs=8, r2=0.2, bevel=0.01)
+    for k in range(4):
+        a = TAU * k / 4 + 0.4
+        box("bridge_window", (math.cos(a) * 0.225, 0.42 + math.sin(a) * 0.225, 0.52), (0.08, 0.08, 0.025), amber, 0.004, rot=(0, 0, a))
+    for side in (1, -1):
+        for k in range(4):
+            box("pincer_rib", (side * (2.12 - k * 0.02), -0.1 - k * 0.24, 0.11), (0.2, 0.05, 0.03), trim, 0.006, rot=(0, 0, side * 0.08))
+        cyl("heavy_cannon", (side * 0.8, -1.35, -0.12), 0.075, 0.7, dark, segs=16)
+        for y in (-1.2, -1.5):
+            cyl("heavy_band", (side * 0.8, y, -0.12), 0.088, 0.04, trim, segs=16)
+        ball("heavy_muzzle", (side * 0.8, -1.71, -0.12), (0.05, 0.03, 0.05), core, 2)
+        for x in (0.3, 0.9):
+            cyl("engine_housing", (side * x, 1.02, 0.02), 0.12, 0.22, dark, segs=18)
+            torus("engine_ring", (side * x, 1.14, 0.02), 0.1, 0.022, trim, segs=20, sides=8)
+            ball("engine_core", (side * x, 1.13, 0.02), (0.075, 0.03, 0.075), amber, 2)
+
+
 # ---------------------------------------------------------------- ships
 def player():
     hull = mat("Hull", (0.62, 0.68, 0.78), 0.3, 0.85)
@@ -224,14 +410,14 @@ def mothership():
 
 def asteroid(seed):
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=5, radius=1.0)
+    bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1.0)
     random.seed(seed)
     offset = Vector((seed * 3.1, seed * 1.7, seed * 5.3))
     craters = [(Vector((random.gauss(0, 1), random.gauss(0, 1), random.gauss(0, 1))).normalized(), random.uniform(0.2, 0.5)) for _ in range(11)]
     shade = []
     for v in bm.verts:
         n = v.co.normalized()
-        height = 1.0 + 0.34 * noise.fractal(n * 1.25 + offset, 0.9, 2.0, 3) + 0.075 * noise.fractal(n * 5.0 + offset, 0.8, 2.2, 3)
+        height = 1.0 + 0.36 * noise.fractal(n * 1.25 + offset, 0.9, 2.0, 3) + 0.11 * noise.fractal(n * 4.0 + offset, 0.8, 2.2, 2)
         pit = 0.0
         for center, size in craters:
             d = (n - center).length / size
@@ -242,15 +428,18 @@ def asteroid(seed):
         v.co = n * (height + pit)
         tone = 0.5 + 0.5 * noise.fractal(n * 3.2 + offset, 0.8, 2.0, 4)
         shade.append(max(0.0, min(1.0, tone + pit * 2.4 + (height - 1.0) * 0.6)))
-    warm = Vector((0.34, 0.24, 0.17))
-    cold = Vector((0.045, 0.036, 0.042))
+    warm = Vector((0.40, 0.29, 0.20))
+    cold = Vector((0.03, 0.026, 0.034))
     layer = bm.loops.layers.float_color.new("Col")
     bm.verts.index_update()
     for face in bm.faces:
         for loop in face.loops:
             c = cold.lerp(warm, shade[loop.vert.index] ** 1.4)
             loop[layer] = (c.x, c.y, c.z, 1)
-    o = obj("Asteroid%d" % seed, bm, rock_mat(), angle=28)
+    # Flat shaded facets read as chipped, craggy cliff faces under the rim lights.
+    for f in bm.faces:
+        f.smooth = False
+    o = obj("Asteroid%d" % seed, bm, rock_mat(), smooth=False)
     o.location = ((seed - 2) * 3.0, 0, 0)
     return o
 
@@ -267,9 +456,10 @@ def rock_mat():
 
 
 def models():
-    for label, build in (("Player", player), ("Drone", drone), ("Boss", mothership)):
+    for label, build, detail in (("Player", player, player_detail), ("Drone", drone, drone_detail), ("Boss", mothership, boss_detail)):
         clear()
         build()
+        detail()
         join_by_material(label)
         export("galaxy-%s.glb" % label.lower())
     clear()
