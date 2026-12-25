@@ -41,7 +41,7 @@ import { GameGate } from "./src/GameGate";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
-import { GameTabs } from "./src/GameTabs";
+import { GameTabs, MobileMenuContext } from "./src/GameTabs";
 import {
   createPractice,
   nudgeMeter,
@@ -527,7 +527,11 @@ function Arena({ signOut }: { signOut: () => void }) {
   const gameTitle = GAME_TITLES[titledScreen];
   const howTo = HOW_TO[titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
-  const paused = howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
+  const scrollDock = Platform.OS === "web" && screen !== "arena" && (windowWidth <= 640 || windowHeight <= 500);
+  const compactNav = scrollDock && screen !== "leaderboard" && !pickingGuestName;
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [screen, compactNav]);
+  const paused = menuOpen || howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
 
   // The Arena Currency dialog steps aside whenever Sign in, Settings or another dialog opens.
   const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice || cookieSettingsOpen;
@@ -642,7 +646,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (screen !== "game" || courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
+    if (screen !== "game" || courtLoading || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
       return;
     }
     let frame = 0;
@@ -676,7 +680,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen, courtLoading]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, menuOpen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen, courtLoading]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -733,7 +737,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (courtLoading || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -773,13 +777,13 @@ function Arena({ signOut }: { signOut: () => void }) {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen, courtLoading]);
+  }, [menuOpen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen, courtLoading]);
 
   // Space on the Game over card plays again, like the Play again button.
   useSpacebarStartReplay(
     screen === "game" && resultOpen,
     () => beginPractice(),
-    courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || acInfoOpen,
+    courtLoading || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || acInfoOpen,
   );
 
   function enteredUsername(): string {
@@ -1442,16 +1446,15 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
   }
 
-  const scrollDock = Platform.OS === "web" && screen !== "arena" && (windowWidth < 640 || windowHeight <= 500);
   const playerDock = (
-      <View nativeID="arena-player-dock" style={styles.playerDock} pointerEvents="box-none">
+      <View nativeID="arena-player-dock" style={[styles.playerDock, scrollDock && styles.inlineDock]} pointerEvents="box-none">
         {playerLabel && !(Platform.OS === "web" && screen === "arena" && windowWidth < 460) ? (
           <View
             nativeID="arena-player-badge"
             pointerEvents="none"
-            style={[styles.currencyChip, { maxWidth: badgeWidth, flexShrink: 1, minWidth: 0, paddingHorizontal: 10 }]}
+            style={[styles.currencyChip, { maxWidth: compactNav ? undefined : badgeWidth, flexShrink: 1, minWidth: 0, paddingHorizontal: 10 }]}
           >
-            <Text accessibilityLabel={playerLabel} numberOfLines={1} style={styles.playerLabel}>
+            <Text accessibilityLabel={playerLabel} numberOfLines={compactNav ? 2 : 1} style={styles.playerLabel}>
               {playerLabel}
             </Text>
           </View>
@@ -1478,16 +1481,17 @@ function Arena({ signOut }: { signOut: () => void }) {
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 styles.currencyChip,
                 styles.walletButton,
+                compactNav && { minHeight: 44, paddingHorizontal: 8 },
                 hovered && styles.walletButtonHover,
                 pressed && styles.walletButtonPressed,
                 acInfoOpen && styles.walletButtonOpen,
               ]}
               accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + acBalance + " AC. About Arena Currency"}
               accessibilityHint="Opens details about Arena Currency"
-              onPress={() => setAcInfoOpen((open) => !open)}
+              onPress={() => { setMenuOpen(false); setAcInfoOpen((open) => !open); }}
             >
               <Text nativeID="arena-wallet-owner" style={styles.walletOwnerLabel}>
-                {sessionToken ? "Account wallet" : "Guest wallet"}
+                {compactNav ? "Wallet" : sessionToken ? "Account wallet" : "Guest wallet"}
               </Text>
               <ArenaCurrencyAmount amount={acBalance} />
               <View nativeID="arena-wallet-info" style={styles.walletInfoDot} pointerEvents="none">
@@ -1524,7 +1528,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       >
         <HyperPuckQueuePill inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
       </View>
-      {syncNotice && !badgeNotice ? (
+      {syncNotice && !badgeNotice && !compactNav ? (
         <View style={styles.badgeNoticeDock} pointerEvents="none">
           <Text accessibilityLiveRegion="polite" style={styles.badgeNotice}>{syncNotice}</Text>
         </View>
@@ -1623,13 +1627,14 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       ) : (
+      <MobileMenuContext.Provider value={compactNav ? { open: menuOpen, setOpen: setMenuOpen, dock: playerDock, syncNotice } : null}>
       <ScrollView
         nativeID="game-scroll"
-        contentContainerStyle={[styles.shell, scrollDock && { paddingHorizontal: 8, gap: 8 }]}
+        contentContainerStyle={[styles.shell, scrollDock && { paddingHorizontal: 8, paddingTop: 4, gap: 8 }]}
         keyboardShouldPersistTaps="handled"
         style={[styles.arenaScroll, reserveBadgeSpace && !scrollDock ? { marginTop: 36 } : null]}
       >
-        {scrollDock && playerDock}
+        {scrollDock && !compactNav && playerDock}
         {screen === "hyperpuck" ? (
           <GameGate key="hyperpuck" game="hyperpuck" onExit={openArena}>
             {(loading) => (
@@ -1845,6 +1850,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         ) : null}
       </ScrollView>
+      </MobileMenuContext.Provider>
       )}
 
       {Platform.OS === "web" && authReady && cookieChoiceLoaded && ((screen === "arena" && cookieChoice === null) || cookieSettingsOpen) ? (
@@ -2258,6 +2264,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 10,
   },
+  inlineDock: { position: "relative", top: 0, left: 0, right: 0, alignItems: "center" },
   currencyDock: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 12 },
   stackedWallet: { flexDirection: "column", alignItems: "flex-end", gap: 10 },
   playerLabel: { color: "#ffe2a8", fontSize: 13, lineHeight: 17, fontWeight: "700" },
