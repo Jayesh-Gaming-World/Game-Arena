@@ -161,7 +161,7 @@ export function roadMaterial(shared: Shared): THREE.ShaderMaterial {
       void main() {
         float s = uTravel - vWorld.z;
         float depth = length(vWorld - cameraPosition);
-        float grain = vnoise(vec2(vX * 9.0, s * 5.0)) * 0.55 + vnoise(vec2(vX * 2.2, s * 0.7)) * 0.45;
+        float grain = vnoise(vec2(vX * 9.0, s * 5.0)) * 0.4 + vnoise(vec2(vX * 2.2, s * 0.7)) * 0.3 + vnoise(vec2(vX * 24.0, s * 24.0)) * 0.3;
         float fade = 1.0 - smoothstep(25.0, 90.0, depth);
         vec3 c = vec3(0.038, 0.030, 0.042) * (0.82 + 0.4 * mix(0.5, grain, fade));
         float tracks = 0.0;
@@ -180,7 +180,15 @@ export function roadMaterial(shared: Shared): THREE.ShaderMaterial {
         vec3 view = normalize(vWorld - cameraPosition);
         vec3 r = reflect(view, vec3(0.0, 1.0, 0.0));
         float sheen = pow(max(dot(r, uSun), 0.0), 24.0);
-        c += vec3(1.0, 0.45, 0.14) * sheen * (0.35 + 0.35 * grain) + vec3(0.25, 0.08, 0.1) * pow(1.0 - abs(view.y), 6.0) * 0.4;
+        c += vec3(1.0, 0.45, 0.14) * sheen * (0.42 + 0.4 * grain) + vec3(0.25, 0.08, 0.1) * pow(1.0 - abs(view.y), 6.0) * 0.4;
+        // wet-looking specular glints: fine asphalt chips mirror the low sun and the magenta sky
+        float chip = vnoise(vec2(vX * 70.0, s * 70.0));
+        float glintMask = smoothstep(0.78, 0.97, chip) * fade;
+        c += vec3(1.4, 0.7, 0.3) * glintMask * pow(max(dot(r, uSun), 0.0), 60.0) * 1.6;
+        c += vec3(0.32, 0.08, 0.26) * glintMask * pow(1.0 - abs(view.y), 3.0) * 0.5;
+        // long streaks of reflected sunset stretching toward the camera along the polished lanes
+        float streak = vnoise(vec2(vX * 3.0, s * 0.12));
+        c += vec3(0.55, 0.2, 0.16) * smoothstep(0.55, 0.85, streak) * sheen * 0.35;
         // coarse aggregate catching the low sun, and faint tar seams across the lanes
         float aggregate = vnoise(vec2(vX * 38.0, s * 38.0));
         c += vec3(0.10, 0.06, 0.05) * smoothstep(0.72, 0.95, aggregate) * fade * (0.5 + sheen);

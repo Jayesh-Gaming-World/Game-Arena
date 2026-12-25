@@ -152,6 +152,13 @@ function prepare(model: THREE.Group, envIntensity: number) {
     mesh.receiveShadow = false;
     const material = mesh.material as THREE.MeshStandardMaterial;
     material.envMapIntensity = envIntensity;
+    // Clearcoat paint and glass pick up the long sunset highlights, like the Hyper Puck lacquer.
+    const physical = material as THREE.MeshPhysicalMaterial;
+    if (physical.isMeshPhysicalMaterial && material.name.startsWith("Paint")) {
+      physical.clearcoat = 1;
+      physical.clearcoatRoughness = 0.06;
+      physical.envMapIntensity = envIntensity * 1.15;
+    }
   });
   return model;
 }
@@ -164,7 +171,7 @@ function paintCopy(source: THREE.Object3D, paint: number) {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     const material = mesh.material as THREE.MeshStandardMaterial;
-    if (material.name !== "Paint") return;
+    if (!material.name.startsWith("Paint")) return;
     let own = made.get(material) as THREE.MeshStandardMaterial | undefined;
     if (!own) {
       own = material.clone();
@@ -226,7 +233,8 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
 
   const props = useMemo(
     () => ({
-      rail: Array.from({ length: 80 }, (_, i) => ({ offset: i * 4, x: 8.15, y: 0, scale: 1, turn: 0 })),
+      rail: Array.from({ length: 80 }, (_, i) => ({ offset: i * 4, x: 8.2, y: 0, scale: 1, turn: 0 })),
+      gantries: Array.from({ length: 3 }, (_, i) => ({ offset: i * 120 + 70, x: 0, y: 0, scale: 1, turn: 0 })),
       lamps: Array.from({ length: 8 }, (_, i) => ({ offset: i * 42 + 12, x: -8.7, y: 0, scale: 1, turn: 0 })),
       lampGlow: Array.from({ length: 8 }, (_, i) => ({ offset: i * 42 + 12, x: -7.3, y: 5.48, scale: 1, turn: 0 })),
       palmsLeft: scatter(5, 18, 360, (r) => ({ x: -9.4 - r() * 2.6, y: -0.1, scale: 0.85 + r() * 0.45, turn: r() * 6.28 })),
@@ -596,10 +604,11 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
     <>
       <color attach="background" args={["#3a1442"]} />
       <fog attach="fog" args={[HAZE, 80, 360]} />
-      <hemisphereLight args={["#ff9fb4", "#2a1420", 1.15]} />
-      <directionalLight position={[SUN_DIR.x * 30, 9, SUN_DIR.z * 30]} intensity={2.6} color="#ffab55" />
-      <directionalLight position={[-6, 8, 10]} intensity={1.25} color="#ffc4b0" />
-      <directionalLight position={[10, 4, 2]} intensity={0.8} color="#8f9dff" />
+      <hemisphereLight args={["#ffb0a8", "#3a1626", 1.05]} />
+      <directionalLight position={[SUN_DIR.x * 30, 9, SUN_DIR.z * 30]} intensity={3.0} color="#ffb15c" />
+      <directionalLight position={[-6, 8, 10]} intensity={1.35} color="#ffc9a8" />
+      <directionalLight position={[10, 4, 2]} intensity={0.9} color="#c58cff" />
+      <directionalLight position={[0, 3, -14]} intensity={0.55} color="#ff7a4a" />
 
       <mesh ref={skyRef} material={materials.sky} renderOrder={-2} frustumCulled={false}>
         <sphereGeometry args={[700, 48, 32]} />
@@ -617,8 +626,15 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       <mesh geometry={geometries.cliffs} material={materials.cliffs} frustumCulled={false} />
       <mesh geometry={geometries.shore} material={materials.shore} frustumCulled={false} />
 
-      <Roadside geometry={geometries.rail} material={materials.metal} props={props.rail} length={320} game={game} shared={shared} />
-      <Roadside geometry={geometries.post} material={materials.pole} props={props.rail} length={320} game={game} shared={shared} />
+      {part("Guardrail") ? (
+        <Roadside source={part("Guardrail")} props={props.rail} length={320} game={game} shared={shared} />
+      ) : (
+        <>
+          <Roadside geometry={geometries.rail} material={materials.metal} props={props.rail} length={320} game={game} shared={shared} />
+          <Roadside geometry={geometries.post} material={materials.pole} props={props.rail} length={320} game={game} shared={shared} />
+        </>
+      )}
+      {part("Gantry") ? <Roadside source={part("Gantry")} props={props.gantries} length={360} game={game} shared={shared} /> : null}
       <Roadside geometry={geometries.lampPole} material={materials.pole} props={props.lamps} length={336} game={game} shared={shared} />
       <Roadside geometry={geometries.lampArm} material={materials.pole} props={props.lamps} length={336} game={game} shared={shared} />
       <Roadside geometry={geometries.bulb} material={materials.bulb} props={props.lamps} length={336} game={game} shared={shared} />

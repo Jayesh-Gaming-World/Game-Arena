@@ -398,6 +398,8 @@ def build_supercar():
             (2.38, 0.19, 0.64, 0.73, 0.27, 0.36, 0.50, 0.40, 0.37),
         ],
         arches=(-1.45, 1.45),
+        arch_radius=0.41,
+        arch_z=0.33,
     )
     body.build("Body", car)
     cabin("Cabin", [(-1.62, 0.56, 0.86, 0.40, 0.90), (-1.05, 0.68, 0.83, 0.46, 1.05), (-0.50, 0.75, 0.75, 0.53, 1.20), (-0.05, 0.76, 0.73, 0.54, 1.22), (0.45, 0.75, 0.73, 0.50, 1.07), (1.02, 0.66, 0.73, 0.42, 0.765)], car, roof=(-0.55, 0.02))
@@ -415,7 +417,11 @@ def build_supercar():
     body.patch("Crease", "Black", (-0.1, 1.0), (0.555, 0.567), 0.005, car, nt=1)
     body.patch("BeltLine", "Black", (-2.2, -1.9), (0.60, 0.62), 0.006, car, nt=1)
     # hood vents and rear deck louvres
-    body.patch("HoodVent", "Black", (1.22, 1.78), lambda u: (0.79 + 0.04 * u, 0.905 - 0.02 * u), 0.008, car)
+    # sculpted hood vents: a dark recess with three crisp louvre blades, kept clear of the fender tops
+    body.patch("HoodVent", "Black", (1.26, 1.74), lambda u: (0.845 + 0.02 * u, 0.905 - 0.012 * u), 0.006, car, nt=6)
+    for k in range(3):
+        y = 1.36 + k * 0.12
+        body.patch(f"HoodBlade{k}", "Carbon", (y, y + 0.035), lambda u: (0.85 + 0.02 * u, 0.90 - 0.012 * u), 0.014, car, ny=2, nt=4)
     for k in range(5):
         y = -1.72 - k * 0.095
         body.patch(f"Louvre{k}", "Black", (y - 0.05, y), (0.80 + k * 0.012, 0.999), 0.008, car, ny=2, nt=10)
@@ -539,6 +545,97 @@ def build_coupe():
     return car
 
 
+def traffic_materials():
+    """Distinct PBR paint finishes per rival; names start with Paint so the game still recolours them."""
+    mat("PaintMuscle", (0.62, 0.004, 0.006), 0.2, 0.7, coat=1.0)
+    mat("PaintSuv", (0.62, 0.004, 0.006), 0.42, 0.25, coat=0.7)
+    mat("PaintCoupe", (0.62, 0.004, 0.006), 0.14, 0.6, coat=1.0)
+    mat("LampRing", (0.7, 0.72, 0.76), 0.15, 1.0)
+    mat("TailGlow", (0.45, 0.0, 0.0), 0.18, emit=(1.0, 0.015, 0.005), power=2.6)
+
+
+def refinish(car, material):
+    for o in [car] + list(car.children_recursive):
+        if o.type != "MESH":
+            continue
+        for i, m in enumerate(o.data.materials):
+            if m and m.name == "Paint":
+                o.data.materials[i] = M(material)
+
+
+def disc_y(name, center, radius, depth, material, parent, segs=24):
+    """A short cylinder facing along Y (a round lamp)."""
+    bm = bmesh.new()
+    x, y, z = center
+    a = [bm.verts.new((x + math.cos(TAU * i / segs) * radius, y - depth / 2, z + math.sin(TAU * i / segs) * radius)) for i in range(segs)]
+    b = [bm.verts.new((x + math.cos(TAU * i / segs) * radius, y + depth / 2, z + math.sin(TAU * i / segs) * radius)) for i in range(segs)]
+    for i in range(segs):
+        j = (i + 1) % segs
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+    bm.faces.new(a[::-1])
+    bm.faces.new(b)
+    return finish(name, bm, [material], parent, angle=40)
+
+
+def upgrade_sedan_to_muscle(car):
+    """Muscle-car cues: twin racing stripes, a bonnet scoop, round quad tail lamps, twin exhausts and a lip spoiler."""
+    body_stripes = [(-0.2, 0.2)]
+    for x in (-0.19, 0.19):
+        box("Stripe", (0.16, 1.25, 0.012), (x, 1.55, 0.905), "Carbon", car, 0.004, (math.radians(-7), 0, 0))
+        box("RoofStripe", (0.16, 1.25, 0.012), (x, -0.3, 1.478), "Carbon", car, 0.004)
+        box("DeckStripe", (0.16, 0.62, 0.012), (x, -1.86, 1.0), "Carbon", car, 0.004, (math.radians(4), 0, 0))
+    box("ScoopBase", (0.46, 0.62, 0.05), (0, 1.45, 0.9), "Carbon", car, 0.02, (math.radians(-6), 0, 0))
+    box("ScoopMouth", (0.36, 0.04, 0.07), (0, 1.15, 0.925), "Black", car, 0.01)
+    # round quad tail lamps with chrome rings
+    for side in (-1, 1):
+        for dx in (0.42, 0.68):
+            disc_y("TailRing", (side * dx, -2.2, 0.8), 0.125, 0.05, "LampRing", car)
+            disc_y("TailRound", (side * dx, -2.225, 0.8), 0.095, 0.05, "TailGlow", car)
+        box("Exhaust", (0.12, 0.16, 0.09), (side * 0.55, -2.24, 0.36), "Chrome", car, 0.03)
+        box("SideScoop", (0.04, 0.42, 0.12), (side * 0.935, -0.55, 0.62), "Black", car, 0.015)
+        box("Mirror", (0.2, 0.1, 0.08), (side * 0.98, 0.62, 1.02), "PaintMuscle", car, 0.03)
+    box("LipSpoiler", (1.5, 0.16, 0.05), (0, -2.12, 1.0), "PaintMuscle", car, 0.015, (math.radians(8), 0, 0))
+    box("RearValance", (1.6, 0.06, 0.12), (0, -2.22, 0.5), "Black", car, 0.02)
+    refinish(car, "PaintMuscle")
+    return body_stripes
+
+
+def upgrade_coupe(car):
+    for side in (-1, 1):
+        box("TailBlade", (0.5, 0.025, 0.035), (side * 0.5, -2.075, 0.8), "TailGlow", car, 0.01)
+        box("Mirror", (0.2, 0.11, 0.07), (side * 0.97, 0.6, 0.9), "PaintCoupe", car, 0.03)
+        box("Sill", (0.05, 1.7, 0.07), (side * 0.93, 0.0, 0.27), "Carbon", car, 0.015)
+        tube("Exhaust", [(side * 0.5, -2.05, 0.34), (side * 0.5, -2.2, 0.34)], 0.06, "Chrome", car, 16)
+    box("Diffuser", (1.5, 0.25, 0.1), (0, -2.02, 0.3), "Carbon", car, 0.02)
+    for x in (-0.5, -0.25, 0, 0.25, 0.5):
+        box("DiffFin", (0.02, 0.24, 0.1), (x, -2.05, 0.28), "Black", car, 0.005)
+    box("SpoilerLip", (1.52, 0.05, 0.05), (0, -2.09, 1.0), "Carbon", car, 0.012)
+    refinish(car, "PaintCoupe")
+
+
+def upgrade_suv(car):
+    for side in (-1, 1):
+        box("TailTall", (0.12, 0.04, 0.42), (side * 0.82, -2.17, 1.12), "TailGlow", car, 0.02)
+        box("Mirror", (0.22, 0.12, 0.1), (side * 1.02, 0.75, 1.22), "PaintSuv", car, 0.035)
+        box("Cladding", (0.04, 2.6, 0.12), (side * 0.99, 0.0, 0.5), "Black", car, 0.02)
+        box("Step", (0.12, 2.0, 0.05), (side * 1.02, 0.0, 0.42), "Chrome", car, 0.015)
+    box("SkidPlate", (1.2, 0.06, 0.16), (0, -2.19, 0.52), "Chrome", car, 0.02)
+    box("RearScreen", (1.2, 0.02, 0.02), (0, -2.1, 1.36), "Black", car, 0.004)
+    refinish(car, "PaintSuv")
+
+
+def upgrade_truck(car):
+    for x in (-0.66, -0.01, 0.66):
+        box("DoorBar", (0.05, 0.05, 1.7), (x * 1.0 + 0.33, -2.63, 1.65), "Chrome", car, 0.012)
+    box("RearBumper", (2.0, 0.16, 0.18), (0, -2.66, 0.55), "Chrome", car, 0.03)
+    for side in (-1, 1):
+        box("TailTall", (0.16, 0.04, 0.36), (side * 0.86, -2.64, 0.86), "TailGlow", car, 0.02)
+        box("Mirror", (0.08, 0.16, 0.34), (side * 1.12, 2.2, 1.75), "Black", car, 0.02)
+        tube("MirrorArm", [(side * 0.92, 2.2, 1.95), (side * 1.12, 2.2, 1.92)], 0.02, "Black", car, 6)
+    for k in range(6):
+        box("RoofMarker", (0.1, 0.03, 0.05), (-0.75 + k * 0.3, 1.02, 2.3), "Amber", car, 0.01)
+
+
 # ---------------------------------------------------------------- scenery
 
 def build_scenery():
@@ -616,6 +713,118 @@ def build_scenery():
         tube("NitroRing", [(math.cos(TAU * i / 24) * 0.25, math.sin(TAU * i / 24) * 0.25, z) for i in range(25)], 0.028, "NitroBand", nitro, 6)
 
 
+# ---------------------------------------------------------------- coastal highway furniture
+
+def prism(name, profile, y0, y1, material, parent=None, caps=True):
+    """Extrude a closed (x, z) profile along Y."""
+    bm = bmesh.new()
+    a = [bm.verts.new((x, y0, z)) for x, z in profile]
+    b = [bm.verts.new((x, y1, z)) for x, z in profile]
+    n = len(profile)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+    if caps:
+        bm.faces.new(a[::-1])
+        bm.faces.new(b)
+    return finish(name, bm, [material], parent, angle=30)
+
+
+def build_guardrail():
+    """A 4 m galvanised W-beam guardrail section with its sigma post, spacer block and bolts."""
+    rail = root("Guardrail")
+    w = [
+        (-0.045, 0.56), (-0.012, 0.585), (-0.030, 0.64), (-0.004, 0.70), (-0.034, 0.755),
+        (-0.006, 0.80), (-0.040, 0.845), (0.000, 0.865),
+        (0.012, 0.845), (0.030, 0.80), (0.006, 0.755), (0.036, 0.70), (0.010, 0.64), (0.030, 0.585), (0.000, 0.56),
+    ]
+    prism("RailBeam", w, -2.04, 2.04, "GuardSteel", rail)
+    tube("RailLipTop", [(0.0, -2.04, 0.865), (0.0, 2.04, 0.865)], 0.014, "GuardSteel", rail, 6)
+    post = [(0.04, 0.0), (0.16, 0.0), (0.16, 0.78), (0.04, 0.78)]
+    prism("RailPost", post, -0.06, 0.06, "GuardPost", rail)
+    box("RailBlock", (0.07, 0.20, 0.22), (0.035, 0.0, 0.71), "GuardPost", rail, 0.012)
+    for z in (0.64, 0.78):
+        tube("RailBolt", [(-0.052, 0.0, z), (-0.036, 0.0, z)], 0.018, "Chrome", rail, 8)
+    box("RailReflector", (0.012, 0.10, 0.06), (-0.05, 1.3, 0.71), "Amber", rail, 0.004)
+    return rail
+
+
+def build_gantry():
+    """A highway gantry straddling the road: lattice legs, a truss beam, a sign panel and neon sunset strips."""
+    g = root("Gantry")
+    span = 9.3
+    top = 7.0
+    for side in (-1, 1):
+        x = side * span
+        for dx in (-0.22, 0.22):
+            tube("GantryLeg", [(x + dx, 0, 0.0), (x + dx * 0.8, 0, top)], 0.07, "GantrySteel", g, 8)
+        steps = 9
+        for k in range(steps):
+            z0 = top * k / steps
+            z1 = top * (k + 1) / steps
+            s0 = 0.22 - 0.044 * k / steps
+            s1 = 0.22 - 0.044 * (k + 1) / steps
+            tube("GantryBrace", [(x - s0, 0, z0), (x + s1, 0, z1)], 0.028, "GantrySteel", g, 5)
+            tube("GantryRung", [(x - s1, 0, z1), (x + s1, 0, z1)], 0.026, "GantrySteel", g, 5)
+        box("GantryFoot", (0.8, 0.8, 0.25), (x, 0, 0.12), "Concrete", g, 0.03)
+    for dy in (-0.28, 0.28):
+        for z in (top - 0.05, top + 0.75):
+            tube("GantryChord", [(-span - 0.3, dy, z), (span + 0.3, dy, z)], 0.06, "GantrySteel", g, 8)
+    bays = 24
+    for k in range(bays):
+        x0 = -span + 2 * span * k / bays
+        x1 = -span + 2 * span * (k + 1) / bays
+        for dy in (-0.28, 0.28):
+            za = top - 0.05 if k % 2 == 0 else top + 0.75
+            zb = top + 0.75 if k % 2 == 0 else top - 0.05
+            tube("GantryDiag", [(x0, dy, za), (x1, dy, zb)], 0.025, "GantrySteel", g, 5)
+        if k % 2 == 0:
+            tube("GantryCross", [(x0, -0.28, top + 0.75), (x0, 0.28, top + 0.75)], 0.022, "GantrySteel", g, 5)
+            tube("GantryCross", [(x0, -0.28, top - 0.05), (x0, 0.28, top - 0.05)], 0.022, "GantrySteel", g, 5)
+    # sign panel on the side facing approaching cars (game forward is -Z, which is -Y in Blender)
+    box("GantrySign", (4.6, 0.08, 1.25), (0, 0.36, top + 0.35), "SignFace", g, 0.03)
+    box("GantrySignTrim", (4.75, 0.05, 0.06), (0, 0.41, top + 0.93), "NeonGold", g, 0.01)
+    box("GantrySignTrim", (4.75, 0.05, 0.06), (0, 0.41, top - 0.23), "NeonGold", g, 0.01)
+    for k, (w_, x) in enumerate(((2.6, -0.6), (1.8, -1.0), (3.0, -0.4))):
+        box("SignText", (w_, 0.02, 0.13), (x, 0.41, top + 0.68 - k * 0.32), "SignText", g, 0.01)
+    box("SignArrow", (0.42, 0.02, 0.42), (1.7, 0.41, top + 0.35), "SignText", g, 0.02, (0, math.radians(45), 0))
+    # neon sunset arch crowning the gantry
+    arch_base = top + 0.8
+    rise = 2.6
+    def arch_pts(dy, lift):
+        pts = []
+        for k in range(41):
+            a = math.pi * k / 40
+            pts.append((-(span + 0.2) * math.cos(a), dy, arch_base + lift + rise * math.sin(a)))
+        return pts
+    tube("ArchRib", arch_pts(0.0, 0.0), 0.07, "GantrySteel", g, 8)
+    tube("ArchNeon", arch_pts(-0.1, 0.03), 0.085, "NeonMagenta", g, 8)
+    tube("ArchNeonGold", arch_pts(0.1, 0.03), 0.06, "NeonGold", g, 8)
+    for k in range(1, 12):
+        a = math.pi * k / 12
+        x = -(span + 0.2) * math.cos(a)
+        z = arch_base + rise * math.sin(a)
+        if abs(x) < 2.5 and z < top + 1.0:
+            continue
+        tube("ArchHanger", [(x, 0.0, top + 0.75), (x, 0.0, max(z, top + 0.78))], 0.022, "GantrySteel", g, 5)
+    tube("NeonStrip", [(-span, -0.37, top - 0.12), (span, -0.37, top - 0.12)], 0.065, "NeonMagenta", g, 8)
+    tube("NeonStripGold", [(-span, -0.36, top + 0.82), (span, -0.36, top + 0.82)], 0.04, "NeonGold", g, 8)
+    for side in (-1, 1):
+        tube("NeonLeg", [(side * (span - 0.27), -0.05, 0.6), (side * (span - 0.22), -0.05, top - 0.1)], 0.04, "NeonMagenta", g, 6)
+    return g
+
+
+def coastal_materials():
+    mat("GuardSteel", (0.62, 0.64, 0.68), 0.28, 0.95)
+    mat("GuardPost", (0.38, 0.39, 0.42), 0.45, 0.85)
+    mat("GantrySteel", (0.30, 0.31, 0.36), 0.38, 0.9)
+    mat("Concrete", (0.42, 0.38, 0.36), 0.9)
+    mat("SignFace", (0.01, 0.09, 0.045), 0.35, 0.2, coat=0.6)
+    mat("SignText", (0.9, 0.9, 0.86), 0.4, emit=(0.9, 0.86, 0.75), power=0.6)
+    mat("NeonMagenta", (1.0, 0.15, 0.65), 0.2, emit=(1.0, 0.1, 0.6), power=7.0)
+    mat("NeonGold", (1.0, 0.66, 0.22), 0.2, emit=(1.0, 0.55, 0.14), power=6.0)
+
+
 # ---------------------------------------------------------------- export and preview
 
 def join_by_material():
@@ -688,7 +897,12 @@ def main():
     if only in (None, "traffic"):
         clear()
         materials()
+        traffic_materials()
         cars = [build_sedan(), build_suv(), build_truck(), build_coupe()]
+        upgrade_sedan_to_muscle(cars[0])
+        upgrade_suv(cars[1])
+        upgrade_truck(cars[2])
+        upgrade_coupe(cars[3])
         export("turbo-traffic.glb")
         if sheet:
             for i, car in enumerate(cars):
@@ -698,7 +912,10 @@ def main():
     if only in (None, "scenery"):
         clear()
         materials()
+        coastal_materials()
         build_scenery()
+        build_guardrail()
+        build_gantry()
         export("turbo-scenery.glb")
 
 
