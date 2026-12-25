@@ -33,6 +33,7 @@ import {
 } from "./src/auth";
 import ChallengeStorage from "@react-native-async-storage/async-storage";
 import { challengeQueue } from "./src/challengeQueue";
+import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
 import { GameGate } from "./src/GameGate";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
@@ -420,6 +421,8 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [boardError, setBoardError] = useState(false);
   const [boardLoading, setBoardLoading] = useState(true);
   const boardReturn = useRef<"game" | "name" | "bowling" | "bullseye" | "galaxy" | "turbo">("game");
+  // Monotonic id of the newest leaderboard request; older responses are dropped.
+  const leaderboardRequestRef = useRef(0);
   const [screen, setScreen] = useState<Screen>("arena");
   const [prefsReady, setPrefsReady] = useState(false);
   const [savedName, setSavedName] = useState("");
@@ -1067,16 +1070,23 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   async function refreshLeaderboard() {
-    const query = "?game=" + LEADERBOARDS[boardReturn.current].key;
+    const targetGame = boardReturn.current;
+    const request = { id: ++leaderboardRequestRef.current, game: targetGame };
+    const isCurrent = () => isCurrentLeaderboardRequest(request, leaderboardRequestRef.current, boardReturn.current);
+    const query = "?game=" + LEADERBOARDS[targetGame].key;
     setBoardLoading(true);
     try {
       const entries = await apiRequest<LeaderboardEntry[]>(apiBase, "/api/leaderboard" + query);
+      // A late response for an older request or another game must not overwrite the current board.
+      if (!isCurrent()) return;
       setLeaderboard(entries);
       setBoardError(false);
     } catch {
+      if (!isCurrent()) return;
       setBoardError(true);
     } finally {
-      setBoardLoading(false);
+      // Only the newest request for the game on screen may clear the loading state.
+      if (isCurrent()) setBoardLoading(false);
     }
   }
 
