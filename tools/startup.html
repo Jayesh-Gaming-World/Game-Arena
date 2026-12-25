@@ -18,9 +18,31 @@
     next.searchParams.set(key, String(Date.now()));
     location.replace(next.href);
   };
+  // Report categories only. Never send page URLs, stack traces, names or cookies.
+  const seen = new Set();
+  let mounted = false;
+  const report = (kind) => {
+    try {
+      if (seen.has(kind)) return;
+      seen.add(kind);
+      const build = document.querySelector('meta[name="arena-build"]').content;
+      void fetch("/api/client-error", {
+        method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
+        mode: "same-origin", redirect: "error", keepalive: true,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({kind, build, retry, phase: mounted ? "runtime" : "startup"}),
+      }).catch(() => {});
+    } catch { /* Reporting must never block recovery. */ }
+  };
+  window.addEventListener("error", event => {
+    if (event.target?.tagName === "SCRIPT") report("script_load");
+    else if (event.target === window) report("exception");
+  }, true);
+  window.addEventListener("unhandledrejection", () => report("rejection"));
   const observer = new MutationObserver(finish);
   function finish() {
     if (!ready()) return false;
+    mounted = true;
     clearTimeout(timer);
     observer.disconnect();
     panel.remove();
@@ -33,6 +55,7 @@
   }
   const timer = setTimeout(() => {
     if (finish()) return;
+    report("timeout");
     console.error("Game Arena startup timeout", retry ? "retry" : "initial");
     if (!retry) return fresh();
     document.getElementById("arena-startup-id").textContent = "Startup timeout · " + new Date().toISOString();

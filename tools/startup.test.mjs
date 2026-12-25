@@ -8,6 +8,7 @@ const tags = paths.map(path => '<script src="' + path + '" defer></script>').joi
 const html = installStartup('<body><div id="root"></div>' + tags + '</body>');
 
 function run(href = "https://example.org/?lang=en#play") {
+  const events = {}, reports = [];
   const scripts = [], navigations = [], button = {}, panel = {
     hidden: true, remove() { this.removed = true; }, querySelector: () => button,
   };
@@ -18,9 +19,11 @@ function run(href = "https://example.org/?lang=en#play") {
     "arena-recovery": panel, "arena-startup-id": {},
   };
   vm.runInNewContext(html.split("<script>")[1].split("</script>")[0], {
+    window: {addEventListener(name, cb) { events[name] = cb; }},
+    fetch: async (path, options) => { reports.push({path, options}); },
     URL, location: {href, replace: next => navigations.push(next)},
     history: {replaceState: (_, __, next) => { cleaned = next; }},
-    document: {getElementById: id => elements[id], createElement: () => ({}),
+    document: {querySelector: () => ({content: "build1"}), getElementById: id => elements[id], createElement: () => ({}),
       body: {appendChild: script => scripts.push(script)}},
     MutationObserver: class {
       constructor(fn) { notify = fn; }
@@ -30,7 +33,7 @@ function run(href = "https://example.org/?lang=en#play") {
     setTimeout(fn, ms) { assert.equal(ms, 8000); timer = fn; return 1; },
     clearTimeout() { timer = undefined; },
   });
-  return { scripts, navigations, panel, button, expire: () => timer?.(),
+  return { events, reports, scripts, navigations, panel, button, expire: () => timer?.(),
     mount() { rendered = true; notify?.(); return cleaned; } };
 }
 
@@ -69,4 +72,22 @@ test("persistent failure waits for manual retry, late success clears the panel",
 
 test("unexpected export format fails the build", () => {
   assert.throws(() => installStartup("<body></body>"), /Unexpected Expo/);
+});
+
+test("telemetry deduplicates events and excludes private details", () => {
+  const page = run("https://example.org/?code=secret");
+  const event = {target: {tagName: "SCRIPT", src: "private"}, message: "private"};
+  page.events.error(event);
+  page.events.error(event);
+  page.mount();
+  page.events.unhandledrejection({reason: "private"});
+  assert.deepEqual(page.reports.map(({options}) => JSON.parse(options.body)), [
+    {kind: "script_load", build: "build1", retry: false, phase: "startup"},
+    {kind: "rejection", build: "build1", retry: false, phase: "runtime"},
+  ]);
+  for (const {path, options} of page.reports) {
+    assert.equal(path, "/api/client-error");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.referrerPolicy, "no-referrer");
+  }
 });

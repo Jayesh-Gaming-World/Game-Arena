@@ -28,6 +28,7 @@ from app.schemas import (
 from app.wallet import router as wallet_router
 from app import game_challenges  # noqa: F401 - registers per-game challenge routes
 from app.version import router as version_router
+from app.client_errors import router as client_errors_router
 from app.hyper_puck_online import hub as hyper_puck_hub
 from app.hyper_puck_online import router as hyper_puck_online_router
 from tools import feedback_router
@@ -65,6 +66,7 @@ app.add_middleware(
 )
 
 app.include_router(version_router)
+app.include_router(client_errors_router)
 app.include_router(feedback_router)
 
 
