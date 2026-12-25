@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import { GameFrame, MaximizeButton } from "../GameFrame";
-import { SettingsButton } from "../SettingsPanel";
+import { GameTabs } from "../GameTabs";
 import { StagePoster } from "../StagePoster";
 import type { DailyChallenge, WalletState } from "../wallet";
 import {
@@ -36,20 +36,12 @@ const blur = () => {
 
 type Banner = { title: string; detail?: string; color: string; id: number };
 
-function TopButton({ text, go }: { text: string; go: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={text} style={styles.topButton} onPress={go}>
-      <Text style={styles.topLabel}>{text}</Text>
-    </Pressable>
-  );
-}
-
 export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBrowseGames }: {
   blocked: boolean;
   onExit: () => void;
   name: string;
-  onSettings?: () => void;
-  onFeedback?: () => void;
+  onSettings: () => void;
+  onFeedback: () => void;
   onBrowseGames?: () => void;
 }) {
   const gameRef = useRef<Game>(newGame());
@@ -498,17 +490,16 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     <GameFrame game="hyperpuck" gap={10}>
       <View nativeID="hyperpuck-base" style={styles.wrap}>
         <HyperPuckNotice text={notice} />
-        <View nativeID="hyperpuck-topbar" style={styles.topbar}>
-          <Text accessibilityRole="header" style={styles.heading}>Hyper Puck</Text>
-          <View style={styles.actions}>
-            <TopButton text="Game Arena" go={onExit} />
-            <TopButton text="Leaderboard" go={() => { setBoardOpen(true); void refreshBoard(); }} />
-            {onFeedback ? <TopButton text="Feedback" go={onFeedback} /> : null}
-            <TopButton text="Challenges" go={() => { setChallengesOpen(true); void refreshChallenges(); }} />
-            {onSettings ? <SettingsButton variant="game" onPress={onSettings} /> : null}
-            <TopButton text="How to play" go={() => setHelp(true)} />
-          </View>
-        </View>
+        <GameTabs
+          id="hyperpuck-topbar"
+          title="Hyper Puck"
+          onArena={onExit}
+          onLeaderboard={() => { setBoardOpen(true); void refreshBoard(); }}
+          onFeedback={onFeedback}
+          onChallenges={() => { setChallengesOpen(true); void refreshChallenges(); }}
+          onSettings={onSettings}
+          onHowToPlay={() => setHelp(true)}
+        />
 
         <View
           ref={stageRef}
@@ -716,11 +707,6 @@ const shadow = { textShadowColor: "rgba(0, 0, 0, 0.85)", textShadowOffset: { wid
 
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
-  topbar: { gap: 12 },
-  heading: { paddingRight: 110, color: "#7fe9ff", fontSize: 32, fontWeight: "900", fontStyle: "italic", letterSpacing: 1, textShadowColor: "rgba(0, 180, 255, 0.7)", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 16 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  topButton: { backgroundColor: "#131c36", borderColor: "rgba(64, 196, 255, 0.65)", borderWidth: 1.5, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 16, alignItems: "center" },
-  topLabel: { color: "#eaf6ff", fontWeight: "800", letterSpacing: 0.2 },
   stage: {
     width: "100%",
     aspectRatio: 16 / 10,

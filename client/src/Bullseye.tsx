@@ -36,7 +36,7 @@ function swayAt(t: number, base: { x: number; y: number }) {
   };
 }
 
-export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boolean, gameScore: number) => void }) {
+export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDart?: (dart: Dart, gameFinished: boolean, gameScore: number) => void }) {
   const [darts, setDarts] = useState<Dart[]>([]);
   const [aim, setAim] = useState({ x: CX, y: CY });
   const [flight, setFlight] = useState<Dart | null>(null);
@@ -49,6 +49,8 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
   const onDartRef = useRef(onDart);
   const hitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   onDartRef.current = onDart;
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
   const done = darts.length >= DARTS && !flight;
   const total = darts.reduce((sum, dart) => sum + dart.score, 0);
   const last = darts[darts.length - 1];
@@ -128,6 +130,9 @@ export function Bullseye({ onDart }: { onDart?: (dart: Dart, gameFinished: boole
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const onKey = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      // Space belongs to the open panel or text box, not the dart.
+      if (blockedRef.current || tag === "INPUT" || tag === "TEXTAREA") return;
       if (event.code === "Space") {
         event.preventDefault();
         throwDart();

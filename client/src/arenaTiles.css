@@ -568,8 +568,20 @@ body *:has([id^="game-max-"]) {
 
 /* Keep the game title clear of the Music toggle and wallet badge on phones. */
 @media (max-width: 640px) {
-  #arena-topbar {
+  #arena-topbar,
+  #cricket-topbar,
+  #hyperpuck-topbar {
     padding-top: 40px;
+  }
+
+  #game-max-cricket #cricket-topbar,
+  #game-max-hyperpuck #hyperpuck-topbar {
+    padding-top: 0;
+  }
+
+  /* The top padding already clears the wallet, so long titles can use the full width. */
+  #arena-game-title {
+    padding-right: 0 !important;
   }
 }
 

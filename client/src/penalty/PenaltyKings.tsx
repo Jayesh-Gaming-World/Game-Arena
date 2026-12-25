@@ -7,8 +7,8 @@ import { KICKS, newDraw, newGame, pathLocked, newInput, lockPower, start, POWER_
 import Svg, { Defs, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
 import { effects } from "./sound";
 import { PenaltyStage } from "./Stage";
-import { SettingsButton } from "../SettingsPanel";
-import { PenaltyActions, PenaltyChallenges, PenaltyLeaderboard, PenaltyNotice } from "./PenaltyPanels";
+import { GameTabs } from "../GameTabs";
+import { PenaltyChallenges, PenaltyLeaderboard, PenaltyNotice } from "./PenaltyPanels";
 import {
   loadPenaltyChallenges,
   loadPenaltyIdentity,
@@ -65,12 +65,16 @@ export function PenaltyKings({
   blocked,
   onExit,
   name,
+  onFeedback,
   onSettings,
+  onHowToPlay,
 }: {
   blocked: boolean;
   onExit: () => void;
   name: string;
-  onSettings?: () => void;
+  onFeedback: () => void;
+  onSettings: () => void;
+  onHowToPlay: () => void;
 }) {
   const gameRef = useRef<Game>(newGame());
   const inputRef = useRef(newInput());
@@ -408,14 +412,15 @@ export function PenaltyKings({
   return (
     <View style={styles.wrap}>
       <PenaltyNotice text={notice} />
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" style={styles.back} onPress={onExit}>
-          <Text style={styles.backLabel}>‹ Arena</Text>
-        </Pressable>
-        <Text style={styles.heading}>Penalty Kings</Text>
-        {onSettings ? <SettingsButton compact iconOnly={width < 520} onPress={onSettings} /> : null}
-      </View>
-      <PenaltyActions onLeaderboard={openBoard} onChallenges={openChallenges} />
+      <GameTabs
+        title="Penalty Kings"
+        onArena={onExit}
+        onLeaderboard={openBoard}
+        onFeedback={onFeedback}
+        onChallenges={openChallenges}
+        onSettings={onSettings}
+        onHowToPlay={onHowToPlay}
+      />
       <PenaltyChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={() => setChallengesOpen(false)} />
       {boardOpen ? (
         <Modal visible transparent animationType="fade" onRequestClose={() => setBoardOpen(false)}>
@@ -672,10 +677,6 @@ function PowerBar({ power, live, locked, small, compact }: { power: number; live
 
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
-  header: { flexDirection: "row", alignItems: "center", gap: 14, paddingRight: 110 },
-  back: { backgroundColor: "rgba(34, 44, 71, 0.95)", borderColor: "rgba(255, 207, 107, 0.35)", borderWidth: 1, borderRadius: 999, paddingVertical: 10, paddingHorizontal: 16 },
-  backLabel: { color: "#f4f6ff", fontWeight: "800" },
-  heading: { color: "#ffe2a8", fontSize: 28, fontWeight: "900", textShadowColor: "rgba(232, 119, 46, 0.55)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 14 },
   stage: {
     width: "100%",
     aspectRatio: 940 / 580,

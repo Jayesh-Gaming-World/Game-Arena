@@ -30,6 +30,7 @@ import {
   type PlayerProfile,
 } from "./src/auth";
 import { GameFrame } from "./src/GameFrame";
+import { GameTabs } from "./src/GameTabs";
 import { Court } from "./src/Court";
 import {
   createPractice,
@@ -75,7 +76,7 @@ import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterAren
 import titleArt from "./assets/winter/title.png";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
-import { SettingsButton, SettingsPanel, cleanPlayerName, type NameSaveResult } from "./src/SettingsPanel";
+import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import { Bullseye } from "./src/Bullseye";
 import { GalaxyBlitz, type GalaxyReport } from "./src/GalaxyBlitz";
 import { TurboRush, type TurboReport } from "./src/TurboRush";
@@ -150,6 +151,29 @@ const BASKETBALL_HOW_TO = [
   "Makes bring confetti and a cheering crowd. When the game ends, the Game over screen shows your makes and saves your score to the leaderboard.",
   "Open Challenges to see today's daily challenges, which earn Arena Currency (AC). Progress counts across your games for the day.",
 ];
+
+const PENALTY_HOW_TO = [
+  "You take a shootout of 10 penalties against a 3D keeper.",
+  "Hold and drag on the pitch to draw your shot. A curved line curls the ball. Draw again to replace it.",
+  "Then press SHOOT or Space while the power needle is in the green zone.",
+  "Each goal scores 100 points, plus bonuses for placing it wide or high.",
+  "Hit the crown target in the goal for 150 extra points.",
+  "Goals in a row add a streak bonus of up to 100 points. A save or a miss resets the streak.",
+  "When the shootout ends, your score is saved to the Penalty Kings leaderboard.",
+  "Open Challenges to see today's Penalty Kings challenges, which earn Arena Currency (AC).",
+];
+
+// Titles, How to play text and leaderboard notes for the games whose screens this file draws.
+const GAME_TITLES = { game: "Mini Basketball", name: "Mini Basketball", bullseye: "Bullseye", galaxy: "Galaxy Blitz", turbo: "Turbo Rush", bowling: "Strike Zone", penalty: "Penalty Kings" } as const;
+const HOW_TO = { game: BASKETBALL_HOW_TO, name: BASKETBALL_HOW_TO, bullseye: BULLSEYE_HOW_TO, galaxy: GALAXY_HOW_TO, turbo: TURBO_HOW_TO, bowling: BOWLING_HOW_TO, penalty: PENALTY_HOW_TO } as const;
+const LEADERBOARDS = {
+  game: { key: "basketball", note: "A session is 10 free throws." },
+  name: { key: "basketball", note: "A session is 10 free throws." },
+  bullseye: { key: "bullseye", note: "A game is 5 darts." },
+  galaxy: { key: "galaxy_blitz", note: "Each score is one flight." },
+  turbo: { key: "turbo_rush", note: "Each score is one race." },
+  bowling: { key: "strike_zone", note: "A game is 10 frames." },
+} as const;
 
 type LeaderboardEntry = {
   rank: number;
@@ -312,7 +336,7 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [boardError, setBoardError] = useState(false);
   const [boardLoading, setBoardLoading] = useState(true);
-  const boardReturn = useRef<"game" | "name" | "bowling">("game");
+  const boardReturn = useRef<"game" | "name" | "bowling" | "bullseye" | "galaxy" | "turbo">("game");
   const [screen, setScreen] = useState<Screen>("arena");
   const [prefsReady, setPrefsReady] = useState(false);
   const [savedName, setSavedName] = useState("");
@@ -372,6 +396,11 @@ export default function App() {
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
+  const titledScreen = screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "leaderboard" ? "game" : screen;
+  const gameTitle = GAME_TITLES[titledScreen];
+  const howTo = HOW_TO[titledScreen];
+  const board = LEADERBOARDS[boardReturn.current];
+  const paused = howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen;
   const walletReady = Boolean(sessionToken || (guestVisit && guestId));
   const acBalance = wallet?.balance ?? 0;
 
@@ -715,6 +744,7 @@ export default function App() {
   }
 
   function reportBullseyeDart(dart: { score: number; label: string }, gameFinished: boolean, gameScore: number) {
+    if (gameFinished) void submitSideScore("bullseye", gameScore);
     const token = sessionTokenRef.current;
     const guestId = guestIdRef.current;
     if (!token && !guestId) {
@@ -750,6 +780,7 @@ export default function App() {
   }
 
   function reportGalaxyProgress(report: GalaxyReport) {
+    if (report.gameFinished) void submitSideScore("galaxy_blitz", report.score);
     const token = sessionTokenRef.current;
     const guestId = guestIdRef.current;
     if (!token && !guestId) {
@@ -785,6 +816,7 @@ export default function App() {
   }
 
   function reportTurboProgress(report: TurboReport) {
+    if (report.gameFinished) void submitSideScore("turbo_rush", report.score);
     const token = sessionTokenRef.current;
     const guestId = guestIdRef.current;
     if (!token && !guestId) {
@@ -894,8 +926,45 @@ export default function App() {
   }
 
 
+  function openLeaderboard() {
+    if (screen === "arena" || screen === "leaderboard" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck") return;
+    boardReturn.current = screen;
+    setLeaderboard([]);
+    setScreen("leaderboard");
+    void refreshLeaderboard();
+  }
+
+  function openChallenges() {
+    setBadgesOpen(true);
+    void refreshWallet();
+    if (screen === "bullseye") void refreshBullseyeChallenges();
+    if (screen === "galaxy") void refreshGalaxyChallenges();
+    if (screen === "turbo") void refreshTurboChallenges();
+    if (screen === "bowling") void refreshBowlingChallenges();
+  }
+
+  // Bullseye, Galaxy Blitz and Turbo Rush save each finished game to their own leaderboard.
+  async function submitSideScore(game: "bullseye" | "galaxy_blitz" | "turbo_rush", score: number) {
+    if (score <= 0) return;
+    const playerName = profile?.display_name || savedName;
+    try {
+      await apiRequest(apiBase, "/api/scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...currentWalletHeaders() },
+        body: JSON.stringify({
+          game,
+          player_name: playerNameProblem(playerName) ? "Guest" : cleanPlayerName(playerName),
+          score,
+          platform: clientPlatform(),
+        }),
+      });
+    } catch {
+      // Saving is best effort; the game itself carries on.
+    }
+  }
+
   async function refreshLeaderboard() {
-    const query = boardReturn.current === "bowling" ? "?game=strike_zone" : "";
+    const query = "?game=" + LEADERBOARDS[boardReturn.current].key;
     setBoardLoading(true);
     try {
       const entries = await apiRequest<LeaderboardEntry[]>(apiBase, "/api/leaderboard" + query);
@@ -1364,11 +1433,11 @@ export default function App() {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={[styles.shell, (screen === "cricket" || screen === "penalty" || screen === "hyperpuck") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
+      <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
         {screen === "hyperpuck" ? (
           <HyperPuck
             name={profile?.display_name || savedName || "Guest"}
-            blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen}
+            blocked={paused}
             onExit={openArena}
             onSettings={() => setSettingsOpen(true)}
             onFeedback={() => openFeedback("game")}
@@ -1377,71 +1446,24 @@ export default function App() {
         ) : screen === "penalty" ? (
           <PenaltyKings
             name={profile?.display_name || savedName || "Guest"}
-            blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen}
+            blocked={paused}
             onExit={openArena}
+            onFeedback={() => openFeedback("game")}
             onSettings={() => setSettingsOpen(true)}
+            onHowToPlay={() => setHowToOpen(true)}
           />
         ) : screen === "cricket" ? (
-          <CricketSmash name={profile?.display_name || savedName || "Guest"} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
+          <CricketSmash name={profile?.display_name || savedName || "Guest"} blocked={paused} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
         ) : screen !== "leaderboard" ? (
-          <View nativeID="arena-topbar" style={styles.topbar}>
-            <Text nativeID="arena-game-title" style={styles.title}>{screen === "bullseye" ? "Bullseye" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : screen === "bowling" ? "Strike Zone" : "Mini Basketball"}</Text>
-            <View nativeID="arena-nav" style={styles.gameActions}>
-              <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={openArena}>
-                <Text style={styles.secondaryLabel}>Game Arena</Text>
-              </Pressable>
-              {screen !== "bullseye" && screen !== "galaxy" && screen !== "turbo" ? (
-              <Pressable
-                accessibilityRole="button"
-                style={styles.secondaryButton}
-                onPress={() => {
-                  boardReturn.current = screen === "name" ? "name" : screen === "bowling" ? "bowling" : "game";
-                  setScreen("leaderboard");
-                  void refreshLeaderboard();
-                }}
-              >
-                <Text style={styles.secondaryLabel}>Leaderboard</Text>
-              </Pressable>
-              ) : null}
-              <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => openFeedback("game")}>
-                <Text style={styles.secondaryLabel}>Feedback</Text>
-              </Pressable>
-              <Pressable
-                style={styles.secondaryButton}
-                onPress={() => {
-                  setBadgesOpen(true);
-                  void refreshWallet();
-                  if (screen === "bullseye") {
-                    void refreshBullseyeChallenges();
-                  }
-                  if (screen === "galaxy") {
-                    void refreshGalaxyChallenges();
-                  }
-                  if (screen === "turbo") {
-                    void refreshTurboChallenges();
-                  }
-                  if (screen === "bowling") {
-                    void refreshBowlingChallenges();
-                  }
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Challenges"
-              >
-                <Text style={styles.secondaryLabel}>Challenges</Text>
-              </Pressable>
-              <SettingsButton variant="game" onPress={() => setSettingsOpen(true)} />
-              {screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "game" || screen === "bowling" ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="How to play"
-                  style={styles.secondaryButton}
-                  onPress={() => setHowToOpen(true)}
-                >
-                  <Text style={styles.secondaryLabel}>How to play</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
+          <GameTabs
+            title={gameTitle}
+            onArena={openArena}
+            onLeaderboard={openLeaderboard}
+            onFeedback={() => openFeedback("game")}
+            onChallenges={openChallenges}
+            onSettings={() => setSettingsOpen(true)}
+            onHowToPlay={() => setHowToOpen(true)}
+          />
         ) : null}
 
         {screen === "name" ? (
@@ -1501,25 +1523,34 @@ export default function App() {
           </View>
         ) : null}
 
-        {screen === "bullseye" ? <Bullseye onDart={reportBullseyeDart} /> : null}
+        {/* Each stays mounted behind its leaderboard so Back returns to the game in progress. */}
+        {screen === "bullseye" || (screen === "leaderboard" && boardReturn.current === "bullseye") ? (
+          <View style={screen === "bullseye" ? null : { display: "none" }}>
+            <Bullseye blocked={screen !== "bullseye" || paused} onDart={reportBullseyeDart} />
+          </View>
+        ) : null}
 
-        {screen === "turbo" ? (
-          <TurboRush blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen} onProgress={reportTurboProgress} />
+        {screen === "turbo" || (screen === "leaderboard" && boardReturn.current === "turbo") ? (
+          <View style={screen === "turbo" ? null : { display: "none" }}>
+            <TurboRush blocked={screen !== "turbo" || paused} onProgress={reportTurboProgress} />
+          </View>
         ) : null}
 
         {/* Stays mounted behind its leaderboard so Back returns to the game in progress. */}
         {screen === "bowling" || (screen === "leaderboard" && boardReturn.current === "bowling") ? (
           <View style={screen === "bowling" ? null : { display: "none" }}>
             <StrikeZone
-              blocked={screen !== "bowling" || howToOpen || badgesOpen || feedbackOpen || loginOpen}
+              blocked={screen !== "bowling" || paused}
               onRoll={reportBowlingRoll}
               onGameOver={submitBowlingScore}
             />
           </View>
         ) : null}
 
-        {screen === "galaxy" ? (
-          <GalaxyBlitz blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen} onProgress={reportGalaxyProgress} />
+        {screen === "galaxy" || (screen === "leaderboard" && boardReturn.current === "galaxy") ? (
+          <View style={screen === "galaxy" ? null : { display: "none" }}>
+            <GalaxyBlitz blocked={screen !== "galaxy" || paused} onProgress={reportGalaxyProgress} />
+          </View>
         ) : null}
 
         {screen === "game" ? (
@@ -1557,7 +1588,7 @@ export default function App() {
 
         {screen === "leaderboard" ? (
           <View nativeID="arena-board" style={styles.board}>
-            <Text style={styles.cardTitle}>Leaderboard</Text>
+            <Text style={styles.cardTitle}>{GAME_TITLES[boardReturn.current]} Leaderboard</Text>
             {boardLoading ? <Text style={styles.copy}>Loading leaderboard…</Text> : null}
             {!boardLoading && boardError ? (
               <Text style={styles.copy}>Leaderboard unavailable.</Text>
@@ -1573,9 +1604,7 @@ export default function App() {
                 ))
               : null}
             <Text style={styles.hint}>{apiStatus}</Text>
-            <Text style={styles.hint}>{boardReturn.current === "bowling"
-                ? "Strike Zone scores from the FastAPI leaderboard. A game is 10 frames."
-                : "Scores come from the FastAPI leaderboard. A session is 10 free throws."}</Text>
+            <Text style={styles.hint}>Scores come from the FastAPI leaderboard. {board.note}</Text>
             <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setScreen(boardReturn.current)}>
               <Text style={styles.secondaryLabel}>Back</Text>
             </Pressable>
@@ -1657,9 +1686,9 @@ export default function App() {
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>
-                {screen === "bullseye" ? "How to play Bullseye" : screen === "galaxy" ? "How to play Galaxy Blitz" : screen === "turbo" ? "How to play Turbo Rush" : screen === "bowling" ? "How to play Strike Zone" : "How to play Mini Basketball"}
+                How to play {gameTitle}
               </Text>
-              {(screen === "bullseye" ? BULLSEYE_HOW_TO : screen === "galaxy" ? GALAXY_HOW_TO : screen === "turbo" ? TURBO_HOW_TO : screen === "bowling" ? BOWLING_HOW_TO : BASKETBALL_HOW_TO).map((line) => (
+              {howTo.map((line) => (
                 <Text key={line} style={styles.copy}>
                   • {line}
                 </Text>
@@ -1896,11 +1925,8 @@ const styles = StyleSheet.create({
   challengeFill: { height: 10, borderRadius: 5, backgroundColor: "#f5b942" },
   arenaScroll: { backgroundColor: "transparent" },
   shell: { padding: 20, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
-  topbar: { gap: 12 },
-  gameActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   playerRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 12 },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  title: { paddingRight: 110, color: "#ffe2a8", fontSize: 32, fontWeight: "900", letterSpacing: 0.5, textShadowColor: "rgba(232, 119, 46, 0.55)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 14 },
   arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
   arenaContentPad: { paddingHorizontal: 20, maxWidth: "100%", width: "100%", alignSelf: "center", zIndex: 2 },
   arena: { alignItems: "center", gap: 12, width: "100%", flex: 1 },

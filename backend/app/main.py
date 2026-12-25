@@ -17,6 +17,7 @@ from app.db import get_connection, init_db
 from app.schemas import (
     CricketLeaderboardEntry,
     CricketScoreCreate,
+    GAME_SCORE_LIMITS,
     Game,
     LeaderboardEntry,
     ScoreCreate,
@@ -257,7 +258,7 @@ def leaderboard(
 
 def _checked_game(game: str) -> str:
     selected = normalize_game(game)
-    if selected not in ("basketball", "strike_zone", "cricket", "penalty", "hyper_puck"):
+    if selected not in GAME_SCORE_LIMITS:
         raise HTTPException(status_code=422, detail="Unknown game")
     return str(selected)
 

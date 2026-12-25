@@ -261,3 +261,34 @@ def test_side_game_challenges_require_identity_and_valid_reports(client: TestCli
     assert client.post("/api/wallet/bowling", json=roll("strike-bad-1", 3, score=301), headers=headers).status_code == 422
     assert client.post("/api/wallet/bowling", json=roll("strike-bad-2", 11), headers=headers).status_code == 422
     assert client.post("/api/wallet/cricket", json={"event_id": "bad id!", "runs": 1}, headers=headers).status_code == 422
+
+
+def side(client: TestClient, game: str, name: str, score: int):
+    return client.post("/api/scores", json={"game": game, "player_name": name, "score": score, "platform": "web"})
+
+
+@pytest.mark.parametrize(("game", "best"), [("bullseye", 250), ("galaxy_blitz", 48_210), ("turbo_rush", 73_905)])
+def test_new_side_leaderboards_are_separate(client: TestClient, game: str, best: int) -> None:
+    saved = side(client, game, "Ace", best)
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["game"] == game
+
+    board = client.get("/api/leaderboard", params={"game": game})
+    assert board.status_code == 200
+    assert [(row["player_name"], row["score"]) for row in board.json()] == [("Ace", best)]
+    assert client.get("/api/stats", params={"game": game}).json()["best_score"] == best
+
+    for other in ("basketball", "strike_zone", "penalty", "bullseye", "galaxy_blitz", "turbo_rush"):
+        if other != game:
+            assert client.get("/api/leaderboard", params={"game": other}).json() == []
+
+
+def test_bullseye_score_cannot_exceed_five_bullseyes(client: TestClient) -> None:
+    assert side(client, "bullseye", "Ace", 251).status_code == 422
+
+
+@pytest.mark.parametrize("path", ["bullseye", "galaxy", "turbo"])
+def test_new_side_games_serve_daily_challenges(client: TestClient, path: str) -> None:
+    response = client.get(f"/api/wallet/{path}", headers={"X-Guest-Id": "0f8fad5b-d9cb-469f-a165-70867728950e"})
+    assert response.status_code == 200, response.text
+    assert response.json()["challenges"]
