@@ -15,7 +15,7 @@ from app.api_security import DEV_MODE, DEV_ORIGINS, permitted_write
 from app.auth import router as auth_router
 from app.auth import user_from_authorization
 from app.auth import session_cookie_token
-from app.db import get_connection, init_db
+from app.db import check_database_ready, get_connection, init_db
 from app.schemas import (
     CricketLeaderboardEntry,
     CricketScoreCreate,
@@ -87,6 +87,7 @@ class ServiceGate:
             path = scope["path"]
             public = scope.get("method") in {"GET", "HEAD"} and (
                 path in {"/", "/index.html", "/favicon.ico", "/api/version"}
+                or path in {"/ready", "/api/ready"}
                 or path.startswith(("/assets/", "/_expo/"))
             )
             if not public:
@@ -236,6 +237,28 @@ def _enforce_rate_limit(request: Request) -> None:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+def _readiness_response() -> JSONResponse:
+    """Database readiness: 200 when Postgres answers a bounded SELECT 1, else a generic 503."""
+    headers = {"Cache-Control": "no-store"}
+    try:
+        ready = check_database_ready()
+    except Exception:  # noqa: BLE001 - never expose failure details to probes
+        ready = False
+    if ready:
+        return JSONResponse({"status": "ready"}, headers=headers)
+    return JSONResponse({"status": "unavailable"}, status_code=503, headers=headers)
+
+
+@app.get("/ready")
+def readiness() -> JSONResponse:
+    return _readiness_response()
+
+
+@app.get("/api/ready")
+def api_readiness() -> JSONResponse:
+    return _readiness_response()
 
 
 def _player_for_score(authorization: str | None, fallback_name: str) -> tuple[str, int | None]:

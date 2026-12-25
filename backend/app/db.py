@@ -16,6 +16,29 @@ def get_connection() -> psycopg.Connection:
     return psycopg.connect(database_url(), row_factory=dict_row)
 
 
+# Readiness probes must answer quickly even when Postgres is down or hung.
+READINESS_TIMEOUT_SECONDS = 2
+
+
+def check_database_ready(timeout_seconds: int = READINESS_TIMEOUT_SECONDS) -> bool:
+    """Run a bounded ``SELECT 1``. True when Postgres answers, False on any failure.
+
+    Never raises and never returns error details, so callers cannot leak
+    connection strings, hostnames or SQL errors.
+    """
+    try:
+        timeout = max(1, int(timeout_seconds))
+        with psycopg.connect(
+            database_url(),
+            connect_timeout=timeout,
+            options=f"-c statement_timeout={timeout * 1000}",
+        ) as connection:
+            row = connection.execute("SELECT 1").fetchone()
+        return row is not None and row[0] == 1
+    except Exception:  # noqa: BLE001 - any failure means "not ready"; details stay server-side
+        return False
+
+
 def init_db() -> None:
     last_error: Exception | None = None
     for attempt in range(1, 21):
