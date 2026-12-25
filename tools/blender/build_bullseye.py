@@ -289,7 +289,7 @@ def sisal_texture(img):
     mottle = value_noise(H, W, 18, rng) * 0.6 + value_noise(H, W, 60, rng) * 0.4
     fibre = (streak - 0.5) * 0.16 + (streak2 - 0.5) * 0.08 + (grain - 0.5) * 0.10 + (mottle - 0.5) * 0.16
 
-    # Old dart holes: tiny dark pin pricks, denser around the treble 20 (top) and trebles / bull.
+    # (Former old dart-hole pin pricks removed at the user's request; the board stays clean.)
     holes = np.zeros((H, W), dtype=np.float32)
     ppu = UV_PER_UNIT * W  # pixels per board unit
 
@@ -343,9 +343,7 @@ def sisal_texture(img):
     out[m] = out[m] * np.array([0.86, 1.0, 0.9], dtype=np.float32)
     m = is_cream
     out[m] = out[m] * np.array([1.0, 0.985, 0.94], dtype=np.float32)
-    # holes darken the sisal
-    hb = board & (r < 1.0)
-    out[hb] = out[hb] * (1.0 - holes[hb])[:, None]
+    # Keep the sisal clean: the old dart-hole pin pricks are intentionally not applied.
 
     # Surround: deep black band, then the dark outer ring with a fine turned texture.
     ring = surround & (r < 1.135 + 0.002)
