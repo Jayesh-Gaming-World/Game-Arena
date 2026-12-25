@@ -17,7 +17,7 @@ unchanged.
 | `GITHUB_MCP_CLIENT_ID` | OAuth App client ID |
 | `GITHUB_MCP_CLIENT_SECRET` | OAuth App client secret (Sensitive) |
 | `FEEDBACK_MCP_TOKEN_SECRET` | At least 32 random characters, e.g. `openssl rand -hex 32` (Sensitive) |
-| `FEEDBACK_MCP_WRITERS` | GitHub usernames, comma separated: read, triage, close |
+| `FEEDBACK_MCP_WRITERS` | GitHub usernames, comma separated: read, create, triage, close |
 | `FEEDBACK_MCP_READERS` | GitHub usernames, comma separated: read only |
 
 Optional: `FEEDBACK_MCP_PUBLIC_ORIGIN=https://game-arena-live.vercel.app` pins the OAuth issuer
@@ -31,7 +31,9 @@ Add `https://game-arena-live.vercel.app/mcp` as a custom MCP server (ChatGPT, Co
 Grok Bot). Choose OAuth; no client ID or secret is needed. Sign in with GitHub, check the app and
 destination on the approval screen, and press Allow.
 
-Tools: `who_am_i`, `list_feedback`, `triage_feedback`, `close_feedback`. Reports have no game field,
+Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`.
+`create_feedback` needs writer access. It files a new open report; only `message` is required, and
+`player_name` defaults to the signed-in GitHub username. Reports have no game field,
 so `list_feedback`'s `game` filter matches text in the message.
 
 ## Access control

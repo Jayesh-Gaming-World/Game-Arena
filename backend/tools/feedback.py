@@ -23,7 +23,9 @@ FeedbackPriority = Literal["P0", "P1", "P2", "P3"]
 
 
 FeedbackStatus = Literal["open", "in_progress", "fixed", "deployed", "closed"]
-FeedbackSource = Literal["arena", "game"]
+FeedbackSource = Literal["arena", "game", "mcp"]
+# Players submit from the arena or a game; "mcp" is reserved for reports filed by developers.
+PlayerFeedbackSource = Literal["arena", "game"]
 
 CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 FEEDBACK_COLUMNS = (
@@ -41,7 +43,7 @@ class FeedbackCreate(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     player_name: str = Field(default="Player", max_length=24)
     platform: Platform
-    source: FeedbackSource = "game"
+    source: PlayerFeedbackSource = "game"
 
     @field_validator("message")
     @classmethod
@@ -109,6 +111,53 @@ class FeedbackOut(BaseModel):
     client_build: str | None
     server_build: str | None
     created_at: str
+
+
+class FeedbackMcpCreate(BaseModel):
+    """A report filed by a signed-in developer through the Feedback MCP."""
+    kind: FeedbackKind = "bug"
+    priority: FeedbackPriority = "P2"
+    message: str = Field(min_length=1, max_length=1000)
+    player_name: str | None = Field(default=None, max_length=24)
+    platform: Platform = "web"
+    source: FeedbackSource = "mcp"
+
+    @field_validator("message")
+    @classmethod
+    def clean_message(cls, value: str) -> str:
+        return FeedbackCreate.clean_message(value)
+
+    @field_validator("player_name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str | None:
+        if value is None or not " ".join(value.split()):
+            return None
+        return FeedbackCreate.clean_name(value)
+
+
+def create_report(payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
+    """Store a new open report from an MCP writer. Callers must authorize first."""
+    player_name = payload.player_name or FeedbackCreate.clean_name(author[:24])
+    with get_connection() as connection:
+        row = connection.execute(
+            f"""
+            INSERT INTO private_feedback (id, owner_key, kind, priority, message, player_name, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at)
+            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), NULL, %s, %s, %s, %s, %s, %s, %s, NULL, %s, 'open', NULL, NULL, NOW())
+            RETURNING {FEEDBACK_COLUMNS}
+            """,
+            (
+                payload.kind,
+                payload.priority,
+                payload.message,
+                player_name,
+                payload.platform,
+                payload.source,
+                "mcp:" + author.lower(),
+                build_label(),
+            ),
+        ).fetchone()
+        connection.commit()
+    return FeedbackOut(**row)
 
 
 def init_feedback() -> None:
