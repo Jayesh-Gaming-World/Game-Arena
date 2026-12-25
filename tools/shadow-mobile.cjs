@@ -110,6 +110,23 @@ async function run() {
                         e.scrollWidth <= e.clientWidth && e.firstElementChild.scrollWidth <= e.firstElementChild.clientWidth &&
                         e.firstElementChild.scrollHeight <= e.firstElementChild.clientHeight), 'Test guest name clipped');
                     await shot('menu');
+                    if (game === 'basketball') {
+                        assert.equal(await p.locator('#hoops-player').count(), 0);
+                        const edit = menu.locator('#arena-player-badge');
+                        const field = p.locator('#settings-name-input');
+                        await edit.tap();
+                        await field.fill('Discard');
+                        await tap('Cancel');
+                        await tap('Game menu');
+                        await edit.tap();
+                        assert.equal(await field.inputValue(), 'ArenaTester');
+                        await field.fill('Arena Fan');
+                        await tap('Save name');
+                        await field.waitFor({ state: 'hidden' });
+                        await button('Lock power').waitFor();
+                        await tap('Game menu');
+                        await menu.getByRole('button', { name: 'Edit guest name, Arena Fan' }).waitFor();
+                    }
                     await tap('Close menu');
                     await menu.waitFor({ state: 'hidden' });
                     await tap('Game menu');

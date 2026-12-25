@@ -61,7 +61,6 @@
   width: min(100%, calc((100vh - 24px) * 16 / 9));
   width: min(100%, calc((100dvh - 24px) * 16 / 9));
 }
-#game-max-basketball #hoops-player { display: none !important; }
 #game-max-basketball #arena-panel {
   position: absolute !important;
   inset: 0;
@@ -1210,7 +1209,6 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     width: min(100%, calc(var(--play-height) * 16 / 9));
     align-self: center;
   }
-  #game-frame-basketball #hoops-player { display: none !important; }
   #bullseye-stage-wrap {
     grid-column: 1;
     grid-row: 1 / span 3;
