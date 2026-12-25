@@ -30,12 +30,16 @@ async function probe(browser) {
   try {
     const failures = new Set();
     page.on("pageerror", () => failures.add("exception"));
-    page.on("requestfailed", request => {
-      if (request.resourceType() === "script") failures.add("script");
-    });
+    function assetFailure(request, reason) {
+      const path = new URL(request.url()).pathname;
+      if (["script", "stylesheet", "image", "font", "media"].includes(request.resourceType()) ||
+          path.startsWith("/assets/") || path.startsWith("/_expo/")) {
+        failures.add(reason + " " + path);
+      }
+    }
+    page.on("requestfailed", request => assetFailure(request, request.failure()?.errorText));
     page.on("response", response => {
-      if (response.request().resourceType() === "script" && response.status() >= 400)
-        failures.add("script");
+      if (response.status() >= 400) assetFailure(response.request(), response.status());
     });
     page.on("framenavigated", frame => {
       if (frame === page.mainFrame() && new URL(frame.url()).searchParams.has("__arena_retry"))
@@ -55,7 +59,23 @@ async function probe(browser) {
     assert.equal(await page.locator('meta[name="arena-build"]').getAttribute("content", {timeout: 5000}), encodeURIComponent(buildId));
     if (failures.has("startup_timeout") && await page.locator("#arena-recovery").isVisible()) return false;
     assert.equal(await page.locator("#arena-recovery").count(), 0);
+    const readyMs = await page.evaluate(() => Math.round(performance.now()));
+    await page.waitForFunction(() => document.images.length > 0 &&
+      Array.from(document.images).every(image => image.complete), null, {timeout: 15000});
+    const metrics = await page.evaluate(() => {
+      const images = Array.from(document.images);
+      const resources = performance.getEntriesByType("resource");
+      return {
+        images: images.length,
+        broken: images.filter(image => !image.naturalWidth).map(image => new URL(image.src).pathname),
+        transferKB: Math.round(resources.reduce((sum, item) => sum + item.transferSize, 0) / 1024),
+        slow: resources.filter(item => item.duration > 1000)
+          .map(item => [new URL(item.name).pathname, Math.round(item.duration)]),
+      };
+    });
+    console.log("Lobby load", {readyMs, ...metrics});
     assert.deepEqual([...failures], []);
+    assert.deepEqual(metrics.broken, []);
     return true;
   } finally {
     await page.close();
