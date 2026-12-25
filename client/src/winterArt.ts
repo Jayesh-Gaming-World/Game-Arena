@@ -1,0 +1,10 @@
+export { default as snowBeamArt } from "../assets/winter/snow-beam.png";
+export { default as ornamentBlue } from "../assets/winter/orb-blue.png";
+export { default as ornamentGreen } from "../assets/winter/orb-green.png";
+export { default as ornamentRed } from "../assets/winter/orb-red.png";
+export { default as snowflakeA } from "../assets/winter/snowflake-a.png";
+export { default as snowflakeB } from "../assets/winter/snowflake-b.png";
+export { default as nightBackdrop } from "../assets/winter/night-backdrop.jpg";
+export { default as snowCapA } from "../assets/winter/snow-cap-a.png";
+export { default as snowCapB } from "../assets/winter/snow-cap-b.png";
+export { default as titleArt } from "../assets/winter/title.png";

@@ -2,6 +2,7 @@
   "expo": {
     "name": "Mini Basketball",
     "slug": "mini-basketball",
+    "experiments": { "chunking": { "mode": "granular" } },
     "scheme": "minibasketball",
     "version": "2.0.0",
     "orientation": "default",
