@@ -19,7 +19,8 @@ export type MatchState = {
   opponent: string;
   opponent_connected: boolean;
   winner: Seat | null;
-  reason: "score" | "forfeit" | "disconnect" | null;
+  reason: "score" | "forfeit" | "disconnect" | "canceled_restart" | null;
+  match_status?: "active" | "reconnecting" | "finished" | "canceled_restart" | "forfeited";
   events: OnlineEvent[];
   event_seq: number;
 };

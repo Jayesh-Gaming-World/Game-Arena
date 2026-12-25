@@ -28,6 +28,7 @@ from app.schemas import (
 from app.wallet import router as wallet_router
 from app import game_challenges  # noqa: F401 - registers per-game challenge routes
 from app.version import router as version_router
+from app.hyper_puck_online import hub as hyper_puck_hub
 from app.hyper_puck_online import router as hyper_puck_online_router
 from tools import feedback_router
 
@@ -40,7 +41,9 @@ CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     init_db()
+    hyper_puck_hub.startup()
     yield
+    hyper_puck_hub.shutdown()
 
 
 app = FastAPI(

@@ -11,14 +11,10 @@ from app.main import app
 
 @pytest.fixture()
 def client(disposable_database):
-    hp.hub.queue.clear()
-    hp.hub.players.clear()
-    hp.hub.matches.clear()
+    hp.hub.reset_for_tests()
     with TestClient(app) as test_client:
         yield test_client
-    hp.hub.queue.clear()
-    hp.hub.players.clear()
-    hp.hub.matches.clear()
+    hp.hub.reset_for_tests()
 
 
 def join(client, pid, name):

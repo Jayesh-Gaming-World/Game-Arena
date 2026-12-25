@@ -13,7 +13,7 @@ import { DIFFICULTIES, WIN_GOALS, newGame, newInput, start, type Difficulty, typ
 import { HyperPuckChallenges, HyperPuckLeaderboard, HyperPuckNotice } from "./Panels";
 import { mirrorKeys, predictMallet, type OnlineEvent } from "./online";
 import {
-  cancelQueue as storeCancel, getOnlineSession, interp as storeInterp, leaveMatch as storeLeave,
+  cancelQueue as storeCancel, getOnlineSession, interp as storeInterp, leaveMatch as storeLeave, resumeOnlineIfActive,
   predicted as storePredicted, queueClock, seenEvents as storeSeen, sendOnlineInput, startQueue,
   useOnlineSession,
 } from "./onlineStore";
@@ -176,8 +176,13 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
 
   // Coming back from another game while queued or mid-match lands straight in Online 1v1.
   useEffect(() => {
+    resumeOnlineIfActive();
     if (getOnlineSession().phase !== "idle") setMode("online");
   }, []);
+
+  useEffect(() => {
+    if (onlinePhase !== "idle" && mode !== "online") setMode("online");
+  }, [onlinePhase, mode]);
 
   async function findMatch() {
     soundRef.current.unlock();

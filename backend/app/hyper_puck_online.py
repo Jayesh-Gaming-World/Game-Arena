@@ -1,8 +1,8 @@
 """Hyper Puck online 1v1: live matchmaking queue and a server-authoritative match engine.
 
 The physics mirror client/src/hyperpuck/game.ts (same table, radii, bounces, goal mouth and
-first-to-7 rules) so both players see the same fair game. Queue and matches live in memory;
-the process runs as one long-lived container both in Docker and on Vercel.
+first-to-7 rules) so both players see the same fair game. Queue, matches and reward claims are stored in Postgres (hyper_puck_store) so every
+worker shares them and a restart or redeploy loses nothing.
 """
 
 from __future__ import annotations
@@ -13,7 +13,12 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+import psycopg
+
+from app.hyper_puck_store import decode_json, store
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
@@ -40,10 +45,14 @@ TICK_HZ = 60
 TICK = 1 / TICK_HZ
 SNAPSHOT_EVERY = 2  # broadcast state at 30 Hz
 QUEUE_STALE_SECONDS = 12.0  # a waiter not heard from for this long leaves the queue
-MATCH_GRACE_SECONDS = 5.0  # disconnect grace before the opponent wins by forfeit
+MATCH_GRACE_SECONDS = 15.0  # reconnect grace before the opponent wins by forfeit
 SOCKET_IDLE_SECONDS = 8.0  # an open socket silent this long counts as gone
 MATCH_KEEP_SECONDS = 120.0
 COUNTDOWN_SECONDS = 3.2  # "Match found" banner plus 3-2-1
+LEASE_SECONDS = 2.0  # a match owner that stops renewing its lease is replaced
+WORKER_ALIVE_SECONDS = 5.0  # no worker heartbeat for this long means the service was down
+RESTART_GAP_SECONDS = 3.0  # a checkpoint older than this on takeover means an outage
+RESTART_GRACE_SECONDS = 15.0  # reconnect window after a restart before disconnect rules apply
 
 router = APIRouter()
 
@@ -113,6 +122,14 @@ class Match:
         self.created = now
         self.ended_at: float | None = None
         self.faceoff_puck_z = 0.7
+        self.rev: int | None = None
+        self.changed = True
+        self.sim_at = now
+        self.restart_grace_until = 0.0
+        self.owner_worker: str | None = None
+        self.owner_lease_until = 0.0
+        self.input_seq = [0, 0]
+        self.saved_status = "active"
 
     # ---- physics -------------------------------------------------------
     def _emit(self, event: dict[str, Any]) -> None:
@@ -332,13 +349,13 @@ class Match:
         self.phase = "over"
         self.winner = winner
         self.reason = reason
-        self.ended_at = time.monotonic()
+        self.ended_at = time.time()
         self._emit({"type": "end", "winner": winner, "reason": reason})
 
     def snapshot(self, seat: int) -> dict[str, Any]:
         me = self.players[seat - 1]
         other = self.players[2 - seat]
-        now = time.monotonic()
+        now = time.time()
         return {
             "type": "state",
             "match_id": self.id,
@@ -357,6 +374,7 @@ class Match:
             "left": [p.left for p in self.players],
             "events": list(self.events[-24:]),
             "event_seq": self.event_seq,
+            "match_status": _db_status(self, now),
         }
 
 
@@ -372,6 +390,8 @@ class Player:
     sockets: int = 0
     disconnected_at: float | None = None
     left: bool = False
+    rev: int | None = None
+    db_status: str = "waiting"
     outbox: list[dict[str, Any]] = field(default_factory=list)
 
     def present(self, now: float) -> bool:
@@ -395,13 +415,436 @@ def clean_id(value: Any) -> str:
     return text
 
 
+
+def _body_dump(b: Body) -> list[float]:
+    return [b.x, b.z, b.vx, b.vz]
+
+
+def _body_load(v: Any) -> Body:
+    return Body(float(v[0]), float(v[1]), float(v[2]), float(v[3]))
+
+
+def _dump_state(m: Match) -> dict[str, Any]:
+    return {
+        "phase": m.phase,
+        "timer": m.timer,
+        "time": m.time,
+        "tick": m.tick,
+        "puck": _body_dump(m.puck),
+        "mallets": [_body_dump(b) for b in m.mallets],
+        "controls": [
+            {"target": list(c.target) if c.target is not None else None, "keys": list(c.keys)} for c in m.controls
+        ],
+        "goals": list(m.goals),
+        "last_hitter": m.last_hitter,
+        "banked": m.banked,
+        "smashed": m.smashed,
+        "last_goal": m.last_goal,
+        "slow": m.slow,
+        "winner": m.winner,
+        "reason": m.reason,
+        "events": list(m.events[-24:]),
+        "event_seq": m.event_seq,
+        "ended_at": m.ended_at,
+        "faceoff_puck_z": m.faceoff_puck_z,
+    }
+
+
+def _restore_state(m: Match, s: dict[str, Any]) -> None:
+    m.phase = str(s["phase"])
+    m.timer = float(s["timer"])
+    m.time = float(s["time"])
+    m.tick = int(s["tick"])
+    m.puck = _body_load(s["puck"])
+    m.mallets = [_body_load(b) for b in s["mallets"]]
+    controls = []
+    for c in s["controls"]:
+        target = c.get("target")
+        controls.append(Control(tuple(target) if target is not None else None, tuple(c.get("keys") or (0.0, 0.0))))
+    m.controls = controls
+    m.goals = [int(g) for g in s["goals"]]
+    m.last_hitter = s.get("last_hitter")
+    m.banked = bool(s.get("banked"))
+    m.smashed = bool(s.get("smashed"))
+    m.last_goal = s.get("last_goal")
+    m.slow = float(s.get("slow") or 0.0)
+    m.winner = s.get("winner")
+    m.reason = s.get("reason")
+    m.events = list(s.get("events") or [])
+    m.event_seq = int(s.get("event_seq") or 0)
+    m.ended_at = s.get("ended_at")
+    m.faceoff_puck_z = float(s.get("faceoff_puck_z") or 0.7)
+
+
+def _db_status(m: Match, now: float) -> str:
+    if m.phase != "over":
+        if m.restart_grace_until > now or any(not p.present(now) for p in m.players):
+            return "reconnecting"
+        return "active"
+    if m.reason == "canceled_restart":
+        return "canceled_restart"
+    if m.reason in ("forfeit", "disconnect"):
+        return "forfeited"
+    return "finished"
+
+
+def _outcome(m: Match, seat: int) -> str:
+    if m.reason == "canceled_restart":
+        return "none"
+    if m.winner is None:
+        return "draw"
+    return "win" if m.winner == seat else "loss"
+
+
 class Hub:
-    def __init__(self) -> None:
+    """Matchmaking and matches for one worker.
+
+    In-memory objects are a working cache of the Postgres rows (see hyper_puck_store). Every
+    public operation runs in one advisory-locked transaction: pull rows other workers changed,
+    apply the operation, simulate owned matches, then write this worker's changes back.
+    """
+
+    def __init__(self, worker_id: str | None = None) -> None:
         self.lock = threading.RLock()
         self.queue: list[Player] = []
         self.players: dict[str, Player] = {}
         self.matches: dict[str, Match] = {}
         self.loop_task: asyncio.Task | None = None
+        self.worker_id = worker_id or secrets.token_hex(8)
+        self.boot_id = secrets.token_hex(6)
+        self.started = False
+        self.deleted_players: set[str] = set()
+        self.deleted_matches: set[str] = set()
+        self.dirty_players: set[str] = set()
+        self.pending_inputs: list[tuple[str, int, dict[str, Any]]] = []
+        self.last_worker_heartbeat = 0.0
+
+    # ---- persistence ---------------------------------------------------
+    def startup(self) -> None:
+        """Register this worker and recover state left behind by a restart."""
+        with self.lock:
+            now = time.time()
+            with store.tx() as conn:
+                previous = store.newest_other_heartbeat(conn, self.worker_id)
+                store.register_worker(conn, self.worker_id, self.boot_id, now)
+                outage = previous is None or now - previous > WORKER_ALIVE_SECONDS
+                if outage:
+                    # No worker was serving recently: the service restarted. Nobody loses their
+                    # queue slot or match because the server was down.
+                    store.refresh_waiting_heartbeats(conn, now)
+                    for row in store.matches(conn):
+                        if row["status"] in ("active", "reconnecting"):
+                            conn.execute(
+                                """
+                                UPDATE hyper_puck_matches SET status = 'reconnecting', restart_grace_until = %s,
+                                    host_last_seen_at = %s, guest_last_seen_at = %s, owner_lease_until = 0,
+                                    sim_at = %s, rev = rev + 1
+                                WHERE match_id = %s
+                                """,
+                                (now + RESTART_GRACE_SECONDS, now, now, now, row["match_id"]),
+                            )
+                self._pull(conn, now)
+            self.started = True
+            self.last_worker_heartbeat = now
+
+    def shutdown(self) -> None:
+        """Graceful stop: release leases so another worker resumes at once."""
+        with self.lock:
+            if not self.started:
+                return
+            try:
+                with store.tx() as conn:
+                    self._push(conn, time.time())
+                    store.forget_worker(conn, self.worker_id)
+            except Exception:  # noqa: BLE001 - shutdown must not fail the process
+                pass
+            self.started = False
+
+    def _ensure_started(self) -> None:
+        if not self.started:
+            self.startup()
+
+    def _pull(self, conn: psycopg.Connection, now: float) -> None:
+        rows = store.players(conn)
+        seen_ids = set()
+        for row in rows:
+            pid = row["player_id"]
+            seen_ids.add(pid)
+            local = self.players.get(pid)
+            if local is None:
+                if pid in self.deleted_players:
+                    continue
+                p = Player(pid, row["display_name"], row["token"], float(row["joined_at"]), float(row["last_heartbeat_at"]))
+                p.rev = int(row["rev"])
+                self.players[pid] = p
+                local = p
+            elif int(row["rev"]) != local.rev:
+                local.name = row["display_name"]
+                local.token = row["token"]
+                local.joined_at = float(row["joined_at"])
+                local.seen_at = float(row["last_heartbeat_at"])
+                local.rev = int(row["rev"])
+            local.left = bool(row["left_match"])
+            local.match_id = row["matched_match_id"] if row["status"] in ("matched", "ended") else None
+            local.seat = int(row["seat"] or 0)
+            local.db_status = row["status"]
+        for pid, p in list(self.players.items()):
+            if pid not in seen_ids and p.rev is not None and pid not in self.deleted_players:
+                # Removed by another worker (cancel, stale sweep or cleanup).
+                self.players.pop(pid, None)
+        self.deleted_players.clear()
+
+        match_rows = store.matches(conn)
+        seen_matches = set()
+        for row in match_rows:
+            mid = row["match_id"]
+            seen_matches.add(mid)
+            local_m = self.matches.get(mid)
+            if local_m is None:
+                if mid in self.deleted_matches:
+                    continue
+                local_m = self._load_match(row, now)
+                if local_m is None:
+                    continue
+                self.matches[mid] = local_m
+            elif int(row["rev"]) != local_m.rev:
+                restored = self._load_match(row, now, local_m)
+                if restored is None:
+                    continue
+            local_m.owner_worker = row["owner_worker"]
+            local_m.owner_lease_until = float(row["owner_lease_until"] or 0)
+            local_m.restart_grace_until = max(local_m.restart_grace_until, float(row["restart_grace_until"] or 0))
+            self._apply_remote_inputs(local_m, row)
+            for i, col in enumerate(("host", "guest")):
+                if bool(row[f"{col}_left"]):
+                    local_m.players[i].left = True
+            self._attach_players(local_m, row)
+        for mid, m in list(self.matches.items()):
+            if mid not in seen_matches and m.rev is not None and mid not in self.deleted_matches:
+                self.matches.pop(mid, None)
+        self.deleted_matches.clear()
+
+        waiting = [p for p in self.players.values() if getattr(p, "db_status", "waiting") == "waiting" and not p.match_id]
+        waiting.sort(key=lambda p: (p.joined_at, p.player_id))
+        self.queue = waiting
+
+    def _load_match(self, row: dict[str, Any], now: float, into: Match | None = None) -> Match | None:
+        mid = row["match_id"]
+        state = decode_json(row["state_json"])
+        host = self.players.get(row["host_id"])
+        guest = self.players.get(row["guest_id"])
+        if host is None:
+            host = Player(row["host_id"], row["host_name"], row["host_token"], now, float(row["host_last_seen_at"]))
+            host.rev = None
+            self.players[host.player_id] = host
+        if guest is None:
+            guest = Player(row["guest_id"], row["guest_name"], row["guest_token"], now, float(row["guest_last_seen_at"]))
+            guest.rev = None
+            self.players[guest.player_id] = guest
+        match = into or Match(mid, [host, guest], now)
+        match.players = [host, guest]
+        try:
+            if not isinstance(state, dict) or "phase" not in state:
+                raise ValueError("bad checkpoint")
+            _restore_state(match, state)
+        except Exception:  # noqa: BLE001 - unreadable checkpoint: cancel cleanly, never forfeit
+            match.phase = "over"
+            match.winner = None
+            match.reason = "canceled_restart"
+            match.ended_at = now
+        match.rev = int(row["rev"])
+        match.sim_at = float(row["sim_at"])
+        match.restart_grace_until = float(row["restart_grace_until"] or 0)
+        match.owner_worker = row["owner_worker"]
+        match.owner_lease_until = float(row["owner_lease_until"] or 0)
+        # Re-apply the latest stored inputs: they may be newer than this checkpoint.
+        match.input_seq = [0, 0]
+        match.saved_status = row["status"]
+        return match
+
+    def _attach_players(self, match: Match, row: dict[str, Any]) -> None:
+        for i, pid in enumerate((row["host_id"], row["guest_id"])):
+            p = self.players.get(pid)
+            if p is not None and p.match_id in (None, match.id) and getattr(p, "db_status", "") in ("matched", "ended", ""):
+                match.players[i] = p
+                p.seat = i + 1
+                if p.match_id is None and getattr(p, "db_status", "") in ("matched", "ended"):
+                    p.match_id = match.id
+
+    def _apply_remote_inputs(self, match: Match, row: dict[str, Any]) -> None:
+        for i, col in enumerate(("host", "guest")):
+            seq = int(row[f"{col}_input_seq"] or 0)
+            if seq > match.input_seq[i]:
+                data = decode_json(row[f"{col}_input"]) or {}
+                control = match.controls[i]
+                target = data.get("target")
+                control.target = tuple(target) if isinstance(target, (list, tuple)) and len(target) == 2 else None
+                keys = data.get("keys") or [0.0, 0.0]
+                control.keys = (float(keys[0]), float(keys[1]))
+                match.input_seq[i] = seq
+
+    def _apply_remote_seen(self, match: Match, row: dict[str, Any]) -> None:
+        for i, col in enumerate(("host", "guest")):
+            p = match.players[i]
+            remote = float(row[f"{col}_last_seen_at"])
+            if remote > p.seen_at and p.rev is not None:
+                p.seen_at = remote
+            if bool(row[f"{col}_left"]):
+                p.left = True
+
+    def _owns(self, match: Match, now: float) -> bool:
+        if match.owner_worker == self.worker_id:
+            return True
+        return match.owner_worker is None or match.owner_lease_until < now
+
+    def _push(self, conn: psycopg.Connection, now: float) -> None:
+        for mid, seat, control in self.pending_inputs:
+            store.write_input(conn, mid, seat, control)
+            m = self.matches.get(mid)
+            if m is not None:
+                row = conn.execute(
+                    "SELECT host_input_seq, guest_input_seq FROM hyper_puck_matches WHERE match_id = %s", (mid,)
+                ).fetchone()
+                if row:
+                    m.input_seq = [int(row["host_input_seq"]), int(row["guest_input_seq"])]
+        self.pending_inputs.clear()
+
+        queued_ids = {p.player_id for p in self.queue}
+        for p in self.players.values():
+            if p.match_id and p.match_id in self.matches:
+                status = "ended" if self.matches[p.match_id].phase == "over" else "matched"
+            elif p.player_id in queued_ids:
+                status = "waiting"
+            else:
+                status = "idle"
+            record = {
+                "player_id": p.player_id,
+                "display_name": p.name,
+                "token": p.token,
+                "session_key": p.player_id,
+                "joined_at": p.joined_at,
+                "last_heartbeat_at": p.seen_at,
+                "status": status,
+                "matched_match_id": p.match_id,
+                "seat": p.seat,
+                "left_match": p.left,
+            }
+            if p.rev is None or p.player_id in self.dirty_players or status != getattr(p, "db_status", None):
+                p.rev = store.save_player(conn, record)
+                p.db_status = status
+            else:
+                # Heartbeats are cheap updates that still bump rev so other workers reload them.
+                conn.execute(
+                    "UPDATE hyper_puck_queue SET last_heartbeat_at = %s, rev = rev + 1 WHERE player_id = %s AND last_heartbeat_at < %s",
+                    (p.seen_at, p.player_id, p.seen_at),
+                )
+                row = conn.execute("SELECT rev FROM hyper_puck_queue WHERE player_id = %s", (p.player_id,)).fetchone()
+                if row:
+                    p.rev = int(row["rev"])
+        self.dirty_players.clear()
+        store.delete_players(conn, [pid for pid in self.deleted_players if pid not in self.players])
+        self.deleted_players.clear()
+
+        for m in self.matches.values():
+            host, guest = m.players
+            payload = {
+                "match_id": m.id,
+                "host_id": host.player_id,
+                "guest_id": guest.player_id,
+                "host_token": host.token,
+                "guest_token": guest.token,
+                "host_name": host.name,
+                "guest_name": guest.name,
+                "status": _db_status(m, now),
+                "host_score": m.goals[0],
+                "guest_score": m.goals[1],
+                "state_json": _dump_state(m),
+                "winner_side": m.winner,
+                "reason": m.reason,
+                "host_last_seen_at": host.seen_at,
+                "guest_last_seen_at": guest.seen_at,
+                "host_left": host.left,
+                "guest_left": guest.left,
+                "owner_worker": m.owner_worker,
+                "owner_lease_until": m.owner_lease_until,
+                "sim_at": m.sim_at or now,
+                "restart_grace_until": m.restart_grace_until,
+                "done": m.phase == "over",
+            }
+            if m.rev is None:
+                m.owner_worker = self.worker_id
+                m.owner_lease_until = now + LEASE_SECONDS
+                payload["owner_worker"] = m.owner_worker
+                payload["owner_lease_until"] = m.owner_lease_until
+                m.rev = store.insert_match(conn, payload)
+            elif m.changed:
+                m.rev = store.save_match_state(conn, payload)
+            m.changed = False
+            conn.execute(
+                "UPDATE hyper_puck_matches SET owner_worker = %s, owner_lease_until = %s, sim_at = %s WHERE match_id = %s",
+                (m.owner_worker, m.owner_lease_until, m.sim_at, m.id),
+            )
+            if m.phase == "over":
+                self._record_claims(conn, m)
+        store.delete_matches(conn, list(self.deleted_matches))
+        self.deleted_matches.clear()
+
+    def _record_claims(self, conn: psycopg.Connection, m: Match) -> None:
+        for p in m.players:
+            store.claim(conn, m.id, p.player_id, _outcome(m, p.seat))
+
+    @contextmanager
+    def _op(self) -> Iterator[float]:
+        self._ensure_started()
+        with self.lock:
+            now = time.time()
+            with store.tx() as conn:
+                if now - self.last_worker_heartbeat > 1.0:
+                    store.heartbeat_worker(conn, self.worker_id, now)
+                    self.last_worker_heartbeat = now
+                self._pull(conn, now)
+                self._simulate(conn, now, None)
+                self._sweep(now)
+                yield now
+                self._sweep(now)
+                store.lock_waiting(conn)
+                self._pair(now)
+                self._push(conn, now)
+
+    # ---- simulation ----------------------------------------------------
+    def _simulate(self, conn: psycopg.Connection, now: float, dt: float | None) -> None:
+        for m in self.matches.values():
+            if m.phase == "over":
+                continue
+            if not self._owns(m, now):
+                continue
+            took_over = m.owner_worker != self.worker_id
+            if took_over and m.sim_at and now - m.sim_at > RESTART_GAP_SECONDS:
+                # The previous owner stopped a while ago (restart or outage). Resume from the
+                # checkpoint and give both players a fresh grace window instead of forfeiting.
+                m.restart_grace_until = now + RESTART_GRACE_SECONDS
+                for p in m.players:
+                    p.seen_at = max(p.seen_at, now)
+                    self.dirty_players.add(p.player_id)
+            m.owner_worker = self.worker_id
+            m.owner_lease_until = now + LEASE_SECONDS
+            if dt is not None:
+                m.step(dt)
+                m.changed = True
+                m.sim_at = now
+            elif m.sim_at and 0.25 < now - m.sim_at <= RESTART_GAP_SECONDS:
+                # The tick loop is not running (frozen or serverless instance): advance by wall clock.
+                remaining = now - m.sim_at
+                while remaining > 1e-6 and m.phase != "over":
+                    h = min(TICK, remaining)
+                    m.step(h)
+                    remaining -= h
+                m.changed = True
+                m.sim_at = now
+            elif took_over:
+                m.sim_at = now
+            if took_over:
+                m.changed = True
 
     # ---- queue ---------------------------------------------------------
     def _sweep(self, now: float) -> None:
@@ -411,20 +854,30 @@ class Hub:
                 alive.append(p)
             else:
                 self.players.pop(p.player_id, None)
+                self.deleted_players.add(p.player_id)
         self.queue = alive
         for mid, match in list(self.matches.items()):
             if match.phase != "over":
+                if now < match.restart_grace_until:
+                    continue
+                if not self._owns(match, now) and match.owner_lease_until >= now:
+                    # The owner decides forfeits; it sees heartbeats written by every worker.
+                    continue
                 gone = [not p.present(now) for p in match.players]
                 if all(gone):
                     match.finish(None, "disconnect")
+                    match.changed = True
                 elif any(gone):
                     i = gone.index(True)
                     match.finish(match.players[1 - i].seat, "disconnect")
+                    match.changed = True
             elif match.ended_at is not None and now - match.ended_at > MATCH_KEEP_SECONDS:
                 for p in match.players:
                     if self.players.get(p.player_id) is p:
                         self.players.pop(p.player_id, None)
+                        self.deleted_players.add(p.player_id)
                 self.matches.pop(mid, None)
+                self.deleted_matches.add(mid)
 
     def _pair(self, now: float) -> None:
         while len(self.queue) >= 2:
@@ -433,7 +886,13 @@ class Hub:
             match = Match(secrets.token_urlsafe(9), [a, b], now)
             a.seat, b.seat = 1, 2
             a.match_id = b.match_id = match.id
+            a.db_status = b.db_status = "matched"
+            match.owner_worker = self.worker_id
+            match.owner_lease_until = now + LEASE_SECONDS
+            match.sim_at = now
+            match.changed = True
             self.matches[match.id] = match
+            self.dirty_players.update((a.player_id, b.player_id))
 
     def _status(self, p: Player, now: float) -> dict[str, Any]:
         if p.match_id and p.match_id in self.matches:
@@ -458,21 +917,22 @@ class Hub:
         return {"status": "idle", "player_id": p.player_id}
 
     def join(self, player_id: str, name: str) -> dict[str, Any]:
-        now = time.monotonic()
-        with self.lock:
-            self._sweep(now)
+        with self._op() as now:
             p = self.players.get(player_id)
             if p is not None:
                 # Duplicate join: keep the existing queue slot or match.
                 if p in self.queue or (p.match_id in self.matches and self.matches[p.match_id].phase != "over"):
                     p.seen_at = now
                     p.name = clean_name(name) if name else p.name
+                    self.dirty_players.add(player_id)
                     self._pair(now)
                     return self._status(p, now)
                 self.players.pop(player_id, None)
+                self.deleted_players.add(player_id)
             p = Player(player_id, clean_name(name), secrets.token_urlsafe(12), now, now)
             self.players[player_id] = p
             self.queue.append(p)
+            self.dirty_players.add(player_id)
             self._pair(now)
             return self._status(p, now)
 
@@ -483,8 +943,7 @@ class Hub:
         return p
 
     def poll(self, player_id: str, token: str | None) -> dict[str, Any]:
-        now = time.monotonic()
-        with self.lock:
+        with self._op() as now:
             p = self._auth(player_id, token)
             p.seen_at = now
             if p.disconnected_at is not None and p.sockets == 0:
@@ -496,12 +955,12 @@ class Hub:
             return self._status(p, now)
 
     def cancel(self, player_id: str, token: str | None) -> dict[str, Any]:
-        now = time.monotonic()
-        with self.lock:
+        with self._op() as now:
             p = self._auth(player_id, token)
             if p in self.queue:
                 self.queue.remove(p)
                 self.players.pop(player_id, None)
+                self.deleted_players.add(player_id)
                 return {"status": "idle", "player_id": player_id}
             return self._status(p, now)
 
@@ -513,8 +972,7 @@ class Hub:
         return match, p
 
     def input(self, match_id: str, player_id: str, token: str | None, target: Any, keys: Any) -> dict[str, Any]:
-        now = time.monotonic()
-        with self.lock:
+        with self._op() as now:
             match, p = self._match_player(match_id, player_id, token)
             p.seen_at = now
             control = match.controls[p.seat - 1]
@@ -531,11 +989,16 @@ class Hub:
                     control.keys = (_clamp(float(keys.get("x", 0)), -1, 1), _clamp(float(keys.get("z", 0)), -1, 1))
                 except (TypeError, ValueError):
                     pass
+            self.pending_inputs.append((match.id, p.seat, {
+                "target": list(control.target) if control.target is not None else None,
+                "keys": list(control.keys),
+            }))
+            if self._owns(match, now):
+                match.changed = True
             return match.snapshot(p.seat)
 
     def state(self, match_id: str, player_id: str, token: str | None) -> dict[str, Any]:
-        now = time.monotonic()
-        with self.lock:
+        with self._op() as now:
             match, p = self._match_player(match_id, player_id, token)
             p.seen_at = now
             if p.sockets == 0:
@@ -544,22 +1007,25 @@ class Hub:
             return match.snapshot(p.seat)
 
     def leave(self, match_id: str, player_id: str, token: str | None) -> dict[str, Any]:
-        with self.lock:
+        with self._op() as now:
             match, p = self._match_player(match_id, player_id, token)
             self._leave_match(match, p)
             snap = match.snapshot(p.seat)
             if self.players.get(player_id) is p:
                 self.players.pop(player_id, None)
+                self.deleted_players.add(player_id)
             return snap
 
     def _leave_match(self, match: Match, p: Player) -> None:
         p.left = True
+        match.changed = True
+        self.dirty_players.add(p.player_id)
         if match.phase != "over":
             other = match.players[2 - p.seat]
             match.finish(other.seat, "forfeit")
 
     def disconnect_socket(self, player_id: str, token: str) -> None:
-        now = time.monotonic()
+        now = time.time()
         with self.lock:
             p = self.players.get(player_id)
             if p is None or p.token != token:
@@ -570,20 +1036,68 @@ class Hub:
                 p.disconnected_at = now
 
     def advance(self, dt: float) -> None:
+        self._ensure_started()
         with self.lock:
-            now = time.monotonic()
-            self._sweep(now)
-            self._pair(now)
-            for match in self.matches.values():
-                before = match.event_seq
-                match.step(dt)
-                del before
+            now = time.time()
+            with store.tx() as conn:
+                if now - self.last_worker_heartbeat > 1.0:
+                    store.heartbeat_worker(conn, self.worker_id, now)
+                    self.last_worker_heartbeat = now
+                self._pull(conn, now)
+                self._simulate(conn, now, dt)
+                self._sweep(now)
+                store.lock_waiting(conn)
+                self._pair(now)
+                self._push(conn, now)
+
+    def reward(self, match_id: str, player_id: str, token: str | None) -> dict[str, Any]:
+        """Idempotent reward claim. The first call records the claim; retries are no-ops."""
+        with self._op() as now:
+            p = self._auth(player_id, token)
+            match = self.matches.get(match_id)
+            if match is None:
+                with store.tx() as conn:
+                    rows = [r for r in store.claims(conn, match_id) if r["player_key"] == player_id]
+                if rows:
+                    return {"match_id": match_id, "claimed": False, "duplicate": True, "outcome": rows[0]["outcome"],
+                            "reward": rows[0]["outcome"] == "win"}
+                raise HTTPException(status_code=404, detail="Match not found")
+            if p.player_id not in (match.players[0].player_id, match.players[1].player_id):
+                raise HTTPException(status_code=404, detail="Match not found")
+            if match.phase != "over":
+                raise HTTPException(status_code=409, detail="Match is still in progress")
+            seat = 1 if match.players[0].player_id == player_id else 2
+            outcome = _outcome(match, seat)
+            with store.tx() as conn:
+                fresh = store.claim(conn, match_id, player_id, outcome)
+            return {"match_id": match_id, "claimed": fresh, "duplicate": not fresh, "outcome": outcome,
+                    "reward": outcome == "win"}
 
     def stats(self) -> dict[str, Any]:
-        with self.lock:
-            self._sweep(time.monotonic())
-            return {"waiting": len(self.queue), "matches": sum(1 for m in self.matches.values() if m.phase != "over"), "tick_hz": TICK_HZ}
+        with self._op() as now:
+            return {
+                "waiting": len(self.queue),
+                "matches": sum(1 for m in self.matches.values() if m.phase != "over"),
+                "tick_hz": TICK_HZ,
+                "storage": "postgres",
+            }
 
+    def reset_for_tests(self) -> None:
+        with self.lock:
+            self.queue.clear()
+            self.players.clear()
+            self.matches.clear()
+            self.deleted_players.clear()
+            self.deleted_matches.clear()
+            self.started = False
+            with store.tx() as conn:
+                conn.execute("DELETE FROM hyper_puck_queue")
+                conn.execute("DELETE FROM hyper_puck_matches")
+                conn.execute("DELETE FROM hyper_puck_reward_claims")
+                conn.execute("DELETE FROM hyper_puck_workers")
+
+
+HyperPuckOnlineManager = Hub
 
 hub = Hub()
 
@@ -598,7 +1112,10 @@ async def _run_loop() -> None:
         # Catch up in fixed steps so physics stays stable under scheduling jitter.
         while dt > 0:
             h = min(TICK, dt)
-            hub.advance(h)
+            try:
+                hub.advance(h)
+            except Exception:  # noqa: BLE001 - a database hiccup must not kill the loop
+                break
             dt -= h
 
 
@@ -665,6 +1182,11 @@ async def http_state(match_id: str, payload: PlayerAuth) -> dict[str, Any]:
 @router.post("/api/hyper-puck/match/{match_id}/leave")
 async def http_leave(match_id: str, payload: PlayerAuth) -> dict[str, Any]:
     return hub.leave(match_id, clean_id(payload.player_id), payload.token)
+
+
+@router.post("/api/hyper-puck/match/{match_id}/reward")
+async def http_reward(match_id: str, payload: PlayerAuth) -> dict[str, Any]:
+    return hub.reward(match_id, clean_id(payload.player_id), payload.token)
 
 
 def _origin_ok(ws: WebSocket) -> bool:

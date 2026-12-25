@@ -77,6 +77,20 @@ export function useOnlineSession(): OnlineSession {
   return value;
 }
 
+const ACTIVE_KEY = "hyper-puck-online-active";
+let lastApiBase = "";
+let lastName = "Guest";
+let requeuedAfterCancel = false;
+
+function rememberActive(active: boolean) {
+  try {
+    if (active) sessionStorage.setItem(ACTIVE_KEY, JSON.stringify({ name: lastName, apiBase: lastApiBase }));
+    else sessionStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function onlinePlayerId(): string {
   try {
     const saved = sessionStorage.getItem("hyper-puck-online-id");
@@ -119,7 +133,8 @@ function onMessage(message: QueueStatus | MatchState | { type: "error"; detail: 
     if ("status" in message && message.status === "queued" && session.phase === "searching") {
       update({ position: message.position, waiting: message.waiting });
     } else if ("status" in message && message.status === "idle" && session.phase === "searching") {
-      // Server dropped us from the queue (e.g. it restarted): stop showing a stale queue.
+      // Server dropped us from the queue: stop showing a stale queue.
+      rememberActive(false);
       update({ phase: "idle", error: "You left the queue. Press Queue to try again." });
     }
     return;
@@ -146,10 +161,25 @@ function onMessage(message: QueueStatus | MatchState | { type: "error"; detail: 
   const them = state.goals[2 - session.seat];
   if (session.score.you !== you || session.score.them !== them) update({ score: { you, them } });
   if (session.phase === "found" && state.phase !== "countdown") update({ phase: "playing" });
-  if (state.phase === "over" && session.phase !== "over") finish(state);
+  if (state.phase === "over" && session.phase !== "over") {
+    finish(state);
+    rememberActive(false);
+    if (state.reason === "canceled_restart" && !requeuedAfterCancel) {
+      // Server restart made the match unrecoverable: put the player straight back in the queue.
+      requeuedAfterCancel = true;
+      const apiBase = lastApiBase;
+      const name = lastName;
+      setTimeout(() => {
+        if (session.phase === "over") void startQueue(apiBase, name);
+      }, 2500);
+    }
+  }
 }
 
 export async function startQueue(apiBase: string, name: string): Promise<void> {
+  lastApiBase = apiBase;
+  lastName = name || "Guest";
+  rememberActive(true);
   link?.close();
   link = null;
   session = { ...initial(), phase: "searching", since: Date.now() };
@@ -161,6 +191,7 @@ export async function startQueue(apiBase: string, name: string): Promise<void> {
 }
 
 export function cancelQueue(): void {
+  rememberActive(false);
   link?.close();
   link = null;
   session = initial();
@@ -168,6 +199,7 @@ export function cancelQueue(): void {
 }
 
 export function leaveMatch(): void {
+  rememberActive(false);
   link?.leave();
   link?.close();
   link = null;
@@ -184,3 +216,21 @@ export function queueClock(since: number, now = Date.now()): string {
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 
+
+/**
+ * After a page reload the in-memory session is gone, but the server keeps the queue ticket
+ * and match in Postgres. If this tab was queued or playing, rejoin with the same player id;
+ * the server returns the existing ticket or match instead of creating a new one.
+ */
+export function resumeOnlineIfActive(): void {
+  if (session.phase !== "idle") return;
+  let saved: { name?: string; apiBase?: string } | null = null;
+  try {
+    const raw = sessionStorage.getItem(ACTIVE_KEY);
+    saved = raw ? JSON.parse(raw) : null;
+  } catch {
+    saved = null;
+  }
+  if (!saved) return;
+  void startQueue(saved.apiBase || "", saved.name || "Guest");
+}
