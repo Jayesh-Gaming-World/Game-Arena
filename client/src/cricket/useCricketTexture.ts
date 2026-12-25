@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Asset } from "expo-asset";
 import * as T from "three";
+import { isLowQualityMode, useGraphicsQuality } from "../graphicsQuality";
 
 const sources = {
   outfield: require("../../assets/cricket/outfield.jpg") as number,
@@ -43,15 +44,19 @@ function load(name: CricketTexture) {
 
 /** Every ground texture, awaited by the loading screen before a match can start. */
 export function loadCricketTextures(): Promise<unknown> {
+  // Low Quality (Data Saver) plays on flat colours and downloads none of these.
+  if (isLowQualityMode()) return Promise.resolve();
   return Promise.all((Object.keys(sources) as CricketTexture[]).map(load));
 }
 
 export function useCricketTexture(name: CricketTexture): T.Texture | null {
+  const { low } = useGraphicsQuality();
   const [texture, setTexture] = useState<T.Texture | null>(null);
   useEffect(() => {
+    if (low) return;
     let live = true;
     load(name).then((loaded) => { if (live) setTexture(loaded); }).catch(() => {});
     return () => { live = false; };
-  }, [name]);
-  return texture;
+  }, [name, low]);
+  return low ? null : texture;
 }

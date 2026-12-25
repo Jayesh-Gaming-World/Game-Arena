@@ -1,94 +1,25 @@
-// Shared Low Quality (Data Saver) guard for WebGL rendering and page effects.
-//
-// There is no single shared <Canvas> helper: every game creates its own react-three-fiber canvas.
-// Instead of editing each game's stage file, this module patches the shared three.js renderer
-// prototype once at startup, so every game's renderer picks up Low mode:
-//   - device pixel ratio is capped at 1 (a 2x/3x phone screen shades 4x-9x fewer pixels),
-//   - shadow maps are switched off,
-//   - MSAA antialiasing is not requested when the WebGL context is created.
-// It also sets <html data-low-quality="true"> and injects CSS that removes backdrop blur and
-// expensive filters in Low mode. Switching modes applies live to renderers already on screen.
+// Page-wide parts of Low Quality (Data Saver) mode. Each game's <Canvas> sets its own resolution
+// and shadows through useCanvasQuality; this module covers what a canvas prop cannot:
+//   - MSAA antialiasing is not requested when a WebGL context is created,
+//   - CSS drops backdrop blur, filters, glows and transitions across the page.
 
-import * as THREE from "three";
-import { isLowQualityMode, subscribeGraphicsQuality } from "./graphicsQuality";
+import { isLowQualityMode } from "./graphicsQuality";
+
+const LOW = 'html[data-graphics-quality="low"]';
 
 const LOW_QUALITY_CSS = `
-html[data-low-quality="true"] *,
-html[data-low-quality="true"] *::before,
-html[data-low-quality="true"] *::after {
+${LOW} *, ${LOW} *::before, ${LOW} *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+  transition: none !important;
+}
+${LOW} #arena-screen *, ${LOW} #arena-screen *::before, ${LOW} #arena-screen *::after {
+  animation: none !important;
 }
 `;
-
-type TrackedRenderer = THREE.WebGLRenderer & { __arenaRequestedPixelRatio?: number; __arenaShadowsBeforeLow?: boolean };
-
-const renderers = new Set<TrackedRenderer>();
-let installed = false;
-
-function applyPixelRatio(renderer: TrackedRenderer) {
-  const requested = renderer.__arenaRequestedPixelRatio ?? renderer.getPixelRatio();
-  const target = isLowQualityMode() ? Math.min(requested, 1) : requested;
-  if (renderer.getPixelRatio() !== target) {
-    originalSetPixelRatio.call(renderer, target);
-    // Keep the drawing buffer in sync with the new ratio.
-    const size = renderer.getSize(new THREE.Vector2());
-    originalSetSize.call(renderer, size.x, size.y, false);
-  }
-}
-
-function applyShadows(renderer: TrackedRenderer) {
-  const shadowMap = renderer.shadowMap;
-  if (!shadowMap) return;
-  if (isLowQualityMode()) {
-    if (renderer.__arenaShadowsBeforeLow === undefined) renderer.__arenaShadowsBeforeLow = shadowMap.enabled;
-    shadowMap.enabled = false;
-  } else if (renderer.__arenaShadowsBeforeLow !== undefined) {
-    shadowMap.enabled = renderer.__arenaShadowsBeforeLow;
-    renderer.__arenaShadowsBeforeLow = undefined;
-    shadowMap.needsUpdate = true;
-  }
-}
-
-let originalSetPixelRatio: THREE.WebGLRenderer["setPixelRatio"];
-let originalSetSize: THREE.WebGLRenderer["setSize"];
-
-function patchRenderers() {
-  const proto = THREE.WebGLRenderer.prototype as THREE.WebGLRenderer & { __arenaPatched?: boolean };
-  if (proto.__arenaPatched) return;
-  proto.__arenaPatched = true;
-  originalSetPixelRatio = proto.setPixelRatio;
-  originalSetSize = proto.setSize;
-  const originalRender = proto.render;
-  const originalDispose = proto.dispose;
-
-  proto.setPixelRatio = function (this: TrackedRenderer, value: number) {
-    this.__arenaRequestedPixelRatio = value;
-    renderers.add(this);
-    return originalSetPixelRatio.call(this, isLowQualityMode() ? Math.min(value, 1) : value);
-  };
-
-  proto.render = function (this: TrackedRenderer, scene: THREE.Object3D, camera: THREE.Camera) {
-    if (!renderers.has(this)) {
-      renderers.add(this);
-      if (isLowQualityMode()) applyPixelRatio(this);
-    }
-    if (isLowQualityMode()) {
-      if (this.shadowMap && this.shadowMap.enabled) {
-        if (this.__arenaShadowsBeforeLow === undefined) this.__arenaShadowsBeforeLow = true;
-        this.shadowMap.enabled = false;
-      }
-    } else if (this.__arenaShadowsBeforeLow !== undefined) {
-      applyShadows(this);
-    }
-    return originalRender.call(this, scene, camera);
-  };
-
-  proto.dispose = function (this: TrackedRenderer) {
-    renderers.delete(this);
-    return originalDispose.call(this);
-  };
-}
 
 function patchContextCreation() {
   if (typeof HTMLCanvasElement === "undefined") return;
@@ -113,27 +44,12 @@ function injectCss() {
   document.head.appendChild(style);
 }
 
-function refreshAll() {
-  for (const renderer of renderers) {
-    try {
-      applyPixelRatio(renderer);
-      applyShadows(renderer);
-    } catch {
-      // A renderer that is being torn down must not break the others.
-    }
-  }
-}
-
-/** Install the shared Low Quality guard. Safe to call more than once. */
+/** Install the page-wide Low Quality rules. Safe to call more than once. */
 export function installLowQualityGuard() {
-  if (installed) return;
-  installed = true;
   try {
-    patchRenderers();
     patchContextCreation();
     injectCss();
   } catch {
     // Graphics guards are best-effort; never block the app from starting.
   }
-  subscribeGraphicsQuality(() => refreshAll());
 }

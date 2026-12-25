@@ -2,6 +2,8 @@ import { createContext, createElement, useContext, useEffect, useMemo, type Reac
 import { useThree } from "@react-three/fiber";
 import * as T from "three";
 import { useModel } from "../ArenaLights";
+import { useGraphicsQuality } from "../graphicsQuality";
+import { rope } from "./match";
 
 const batModel = require("../../assets/models/cricket-bat.glb") as number;
 const ballModel = require("../../assets/models/cricket-ball.glb") as number;
@@ -101,7 +103,13 @@ export function WicketModel({onBails}:{onBails:(bails:T.Object3D|null)=>void}) {
 /** Twisted white boundary rope ring. */
 export function RopeModel() {
   const model = useModel(ropeModel);
+  const { low } = useGraphicsQuality();
   useMemo(() => { if (model) tune(model, 0.7); }, [model]);
+  // Low Quality never downloads the sculpted rope: a plain ring marks the same boundary.
+  if (low) return <mesh rotation-x={Math.PI / 2} position-y={0.15}>
+    <torusGeometry args={[rope, 0.16, 6, 128]}/>
+    <meshStandardMaterial color="#e8eef8" roughness={0.8}/>
+  </mesh>;
   return model ? <primitive object={model}/> : null;
 }
 

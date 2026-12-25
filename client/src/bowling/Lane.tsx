@@ -7,6 +7,8 @@ import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import { deck, distance, hz, path, type Roll, type Shot } from "./game";
 import { useModel } from "../ArenaLights";
+import { useGraphicsQuality } from "../graphicsQuality";
+import { LiteRoom } from "./LiteRoom";
 
 const pinModel = require("../../assets/models/strike-zone-pin.glb") as number;
 const ballModel = require("../../assets/models/strike-zone-ball.glb") as number;
@@ -79,7 +81,10 @@ function KeyLight({follow}:{follow:{current:T.Group|null}}) {
 
 const Room = memo(function Room({alley,pin}:{alley:T.Group|null;pin:T.Group|null}){
   const lanes=[-2,-1,1,2];
+  const {low}=useGraphicsQuality();
   const [deckTarget]=useState(()=>{const o=new T.Object3D();o.position.set(0,0,1);o.updateMatrixWorld();return o;});
+  // Data Saver: a plain procedural alley instead of the sculpted model, lights and neighbour pins.
+  if(low) return <LiteRoom/>;
   return <>
     <LaneEnvironment/>
     <color attach="background" args={["#08071a"]}/>
@@ -109,6 +114,7 @@ export type SceneProps = {
 
 export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:SceneProps){
   const transition=useRef<{angle:Angle; from:View; current:View; elapsed:number}|null>(null);
+  const {low}=useGraphicsQuality();
   const ball=useRef<T.Group>(null);
   const shade=useRef<T.Group>(null);
   const pins=useRef<(T.Group|null)[]>([]);
@@ -231,7 +237,7 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
     <Room alley={alley} pin={pin}/>
     <KeyLight follow={ball}/>
     <Impact roll={roll} time={()=>clock.current.time}/>
-    {Platform.OS==="web" && <Studio/>}
+    {Platform.OS==="web" && !low && <Studio/>}
     <Marquee roll={roll} replay={replay} time={()=>clock.current.time}/>
     {deck.map((p,i)=><group key={i} ref={obj=>{pins.current[i]=obj;}} position={[p.x,0,p.z]}>
       <group><Pin model={pin}/></group><Shadow radius={.27} texture={blob}/>

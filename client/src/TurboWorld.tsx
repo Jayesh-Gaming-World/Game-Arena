@@ -733,10 +733,10 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       <instancedMesh ref={particleMesh} args={[undefined, undefined, MAX_PARTICLES]} material={materials.spark} frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
       </instancedMesh>
-      <instancedMesh ref={smokeMesh} args={[undefined, undefined, MAX_PARTICLES]} material={materials.smoke} frustumCulled={false}>
+      <instancedMesh ref={smokeMesh} userData={{ lowHide: true }} args={[undefined, undefined, MAX_PARTICLES]} material={materials.smoke} frustumCulled={false}>
         <planeGeometry args={[1, 1]} />
       </instancedMesh>
-      <instancedMesh ref={streakMesh} args={[undefined, undefined, STREAKS]} material={materials.streak} frustumCulled={false}>
+      <instancedMesh ref={streakMesh} userData={{ lowHide: true }} args={[undefined, undefined, STREAKS]} material={materials.streak} frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
       </instancedMesh>
     </>

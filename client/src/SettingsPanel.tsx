@@ -342,7 +342,7 @@ function GraphicsQualityRow({ compact }: { compact: boolean }) {
     graphics.preference === "auto"
       ? `Currently ${effective}, picked from your connection and device`
       : graphics.quality === "low"
-        ? "Low is on for every game"
+        ? "Flat lobby, simpler 3D, no lobby music"
         : "Full 3D models, shadows and effects";
   return (
     <View style={styles.row}>

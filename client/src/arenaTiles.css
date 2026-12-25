@@ -879,3 +879,28 @@ canvas {
   [id^="arena-tile-"]:focus-visible { transform: none; }
   [id^="arena-tile-"]::before { display: none; }
 }
+
+/* ======================================================================
+   Low Quality (Data Saver): a flat lobby. No artwork, snow, aurora or shine.
+   ====================================================================== */
+html[data-graphics-quality="low"] #arena-screen {
+  background: linear-gradient(180deg, #121a33 0%, #080b16 100%) !important;
+}
+html[data-graphics-quality="low"] [id^="arena-tile-"],
+html[data-graphics-quality="low"] [id^="arena-tile-"]:hover,
+html[data-graphics-quality="low"] [id^="arena-tile-"]:focus-visible,
+html[data-graphics-quality="low"] [id^="arena-tile-"]:active {
+  transform: none;
+}
+html[data-graphics-quality="low"] [id^="arena-tile-"]::before,
+html[data-graphics-quality="low"] [id^="arena-tile-"]::after,
+html[data-graphics-quality="low"] #arena-title::before {
+  display: none;
+}
+html[data-graphics-quality="low"] #arena-screen #arena-player-badge,
+html[data-graphics-quality="low"] #arena-screen #arena-wallet,
+html[data-graphics-quality="low"] #arena-screen #arena-signin,
+html[data-graphics-quality="low"] #arena-screen #settings-button,
+html[data-graphics-quality="low"] #arena-screen #arena-feedback-bar {
+  background: #161d38 !important;
+}

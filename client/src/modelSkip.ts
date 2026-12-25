@@ -11,8 +11,13 @@ export const LOW_QUALITY_SKIPPED_MODELS: ReadonlySet<string> = new Set([
   // Strike Zone: lathe-turned pins and the procedural ball are drawn until the models load.
   "strike-zone-pin",
   "strike-zone-ball",
-  // Strike Zone: "strike-zone-alley" is deliberately NOT skipped. It holds the lanes themselves,
-  // so without it Low mode shows a ball floating in the dark.
+  // Strike Zone: bowling/LiteRoom draws the lanes, gutters and pin deck without the alley model.
+  "strike-zone-alley",
+  // Cricket Smash: a plain ring stands in for the rope; the floodlight towers are decoration.
+  "cricket-rope",
+  "cricket-floodlight",
+  // Hyper Puck: the light arch over the far goal is decoration.
+  "hyper-puck-arch",
   // Fast Hoops: "court" is deliberately NOT skipped. CourtWorld waits on Promise.all of
   // ball, court, hoop and backboard, so holding back court.glb would also hide the ball,
   // hoop and backboard.

@@ -1,3 +1,4 @@
+import { useCanvasQuality, useGraphicsQuality } from "./graphicsQuality";
 import { StagePoster } from "./StagePoster";
 import { useEffect } from "react";
 import { Canvas } from "@react-three/fiber";
@@ -17,6 +18,8 @@ export function BullseyeStage(props: {
   onAim: (x: number, y: number) => void;
   onThrow: () => void;
 }) {
+  const quality = useCanvasQuality("percentage");
+  const { low } = useGraphicsQuality();
   useEffect(() => {
     // Dress the shared maximize button as a brass pub fitting while Bullseye is open.
     if (typeof document === "undefined") return;
@@ -33,8 +36,7 @@ export function BullseyeStage(props: {
     <View nativeID="bullseye-stage" style={styles.stage} accessibilityLabel="3D first-person dartboard">
       <StagePoster source={require("../assets/arena/bullseye.jpg")} />
       <Canvas
-        shadows="percentage"
-        dpr={[1, 2]}
+        {...quality}
         camera={{ fov: 50, near: 0.05, far: 60, position: [0.15, 0.25, 8.9] }}
         gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.14 }}
         style={styles.canvas}
@@ -42,7 +44,7 @@ export function BullseyeStage(props: {
       >
         <BullseyeWorld {...props} />
         <WarmShaders />
-        <BullseyeBloom />
+        {low ? null : <BullseyeBloom />}
       </Canvas>
       <View pointerEvents="none" style={styles.vignette} />
       <View pointerEvents="none" style={styles.innerFrame} />

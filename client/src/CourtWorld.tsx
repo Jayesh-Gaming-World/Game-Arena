@@ -22,6 +22,7 @@ import { AdBoards, CourtFloor } from "./ArenaFloor";
 import { ArenaPostFx, CourtReflection } from "./courtFx";
 import { ArenaEnvironment, ArenaLights, Scoreboard } from "./ArenaLights";
 import { Stadium } from "./Stadium";
+import { useGraphicsQuality } from "./graphicsQuality";
 
 const REST_BALL = { x: 0.28, y: 1.38, z: 0.78 };
 const RELEASE_BALL = { x: 0.28, y: 1.55, z: 0.72 };
@@ -49,6 +50,7 @@ type CourtModels = {
 };
 
 export function CourtWorld({ practice }: { practice: PracticeState }) {
+  const { low } = useGraphicsQuality();
   const models = useCourtModels();
 
   return (
@@ -68,7 +70,7 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       {models ? (
         <>
           <CourtFloor model={models.court} />
-          <CourtReflection />
+          {low ? null : <CourtReflection />}
           <MovingHoop practice={practice} hoop={models.hoop} backboard={models.backboard} />
           <Ball practice={practice} model={models.ball} />
         </>
@@ -82,7 +84,7 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       <ShooterView practice={practice} />
       <AimArrow practice={practice} />
       <ShotArc practice={practice} />
-      <ArenaPostFx />
+      {low ? null : <ArenaPostFx />}
     </>
   );
 }

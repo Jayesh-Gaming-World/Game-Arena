@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import { FloodlightTowers, RopeModel } from "./Models";
 import { useCricketTexture } from "./useCricketTexture";
+import { useGraphicsQuality } from "../graphicsQuality";
 
 type V = [number,number,number];
 export function Block({at, size, color, lit=false, tilt=0}:{
@@ -196,6 +197,7 @@ export const fielders: [number,number][] = [
 ];
 
 export const Ground=memo(function Ground(){
+  const {low}=useGraphicsQuality();
   const sky=useMemo(skyTexture,[]);
   const halo=useMemo(haloTexture,[]);
   return <>
@@ -212,8 +214,7 @@ export const Ground=memo(function Ground(){
       <cylinderGeometry args={[60.7,60.7,.07,160,1,true]}/>
       <meshBasicMaterial color={[1.5,1.6,1.8]} side={T.DoubleSide}/>
     </mesh>
-    <Crowd/>
-    <Flashes/>
+    {low?null:<><Crowd/><Flashes/></>}
     <Band r={64} y={.5} h={1} color="#0a2c4c"/>
     {[0,1,2].map(i=><group key={i}>
       <Band r={65+i*5.44} y={.6+i*5.57} h={1.4} color="#111f42"/>

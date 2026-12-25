@@ -76,6 +76,8 @@ import {
 } from "./src/wallet";
 import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import { titleArt } from "./src/winterArt";
+import { LiteTileArt, LiteTitle } from "./src/LiteLobby";
+import { useGraphicsQuality } from "./src/graphicsQuality";
 import { LobbyMusic } from "./src/LobbyMusic";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
@@ -233,6 +235,7 @@ function renderArenaCard(
   { title, slug, tag, image }: (typeof ARENA_CARDS)[number],
   layout: ArenaTileLayout,
   onPress?: () => void,
+  lite = false,
 ) {
   const snow = ARENA_CARDS.findIndex((card) => card.title === title);
   // Wide cards spell out the genre and the play pill; phone-sized cards keep just the play disc.
@@ -260,10 +263,16 @@ function renderArenaCard(
       disabled={!onPress}
       pointerEvents={onPress ? "auto" : "box-only"}
     >
-      <View {...part("art")} style={styles.arenaArt}>
-        <Image source={image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
-      </View>
-      <TileSnow index={snow} height={layout.snowHeight} />
+      {lite ? (
+        <LiteTileArt slug={slug} size={Math.round(Math.max(24, Math.min(layout.cardWidth, layout.cardHeight) * 0.42))} />
+      ) : (
+        <>
+          <View {...part("art")} style={styles.arenaArt}>
+            <Image source={image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
+          </View>
+          <TileSnow index={snow} height={layout.snowHeight} />
+        </>
+      )}
       <View {...part("plate")} style={[styles.arenaCardPlate, { paddingBottom: layout.labelPadV + 3, paddingTop: layout.labelPadV * 3 }]}>
         {roomy ? (
           <Text {...part("tag")} style={[styles.arenaTagText, { fontSize: tagFont, lineHeight: Math.round(tagFont * 1.4) }]} numberOfLines={1}>
@@ -401,6 +410,7 @@ export default function App() {
 }
 
 function Arena({ signOut }: { signOut: () => void }) {
+  const liteLobby = useGraphicsQuality().low;
   const practiceRef = useRef(createPractice());
   const meterInputRef = useRef<MeterInput>({
     left: false,
@@ -1471,20 +1481,22 @@ function Arena({ signOut }: { signOut: () => void }) {
               ) : null}
             </View>
             <View nativeID="arena-title" style={styles.arenaTitleRow}>
-              <Image
-                source={titleArt}
-                resizeMode="contain"
-                accessibilityRole="header"
-                accessibilityLabel="Game Arena"
-                style={{ height: arenaLayout.titleSize, width: arenaLayout.titleSize * TITLE_RATIO }}
-              />
+              {liteLobby ? <LiteTitle size={arenaLayout.titleSize} /> : (
+                <Image
+                  source={titleArt}
+                  resizeMode="contain"
+                  accessibilityRole="header"
+                  accessibilityLabel="Game Arena"
+                  style={{ height: arenaLayout.titleSize, width: arenaLayout.titleSize * TITLE_RATIO }}
+                />
+              )}
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title)))}
+                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title)))}
+                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby))}
               </View>
             </View>
             <View

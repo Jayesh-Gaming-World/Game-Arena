@@ -82,7 +82,8 @@ const started = new Set<PreloadGame>();
 
 /** Download, parse and cache everything a game needs so opening it does not wait on the network. */
 export function preloadGame(game: PreloadGame): void {
-  if (started.has(game)) {
+  // Low Quality (Data Saver) downloads only what the player actually opens.
+  if (isLowQualityMode() || started.has(game)) {
     return;
   }
   started.add(game);

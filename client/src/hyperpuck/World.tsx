@@ -8,6 +8,7 @@ import {
 } from "./game";
 import { IceReflection } from "./Reflection";
 import { BLUE, RED, glowTexture, iceGeometry, iceSurfaceMaps, iceTexture, lineGeometry } from "./rink";
+import { useGraphicsQuality } from "../graphicsQuality";
 
 const tableModel = require("../../assets/models/hyper-puck-table.glb") as number;
 const malletModel = require("../../assets/models/hyper-puck-mallet.glb") as number;
@@ -133,6 +134,7 @@ function Rig({ effects }: { effects: Effects }) {
 }
 
 function Ice() {
+  const { low } = useGraphicsQuality();
   const texture = useMemo(() => iceTexture(), []);
   const geometry = useMemo(() => iceGeometry(), []);
   const blue = useMemo(() => lineGeometry(BLUE), []);
@@ -170,7 +172,7 @@ function Ice() {
       <mesh geometry={redCore} position={[0, 0.0075, 0]}>
         <meshBasicMaterial color={hdr("#ff9db2", 1.1)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
-      {surface ? <IceReflection wear={surface.rough} /> : null}
+      {surface && !low ? <IceReflection wear={surface.rough} /> : null}
     </group>
   );
 }
@@ -498,13 +500,13 @@ function Atmosphere({ effects }: { effects: Effects }) {
   return (
     <group>
       {puffs.map((puff, i) => (
-        <sprite key={i} ref={(o) => { clouds.current[i] = o; }} scale={[puff.size, puff.size * 0.55, 1]} renderOrder={-2}>
+        <sprite key={i} userData={{ lowHide: true }} ref={(o) => { clouds.current[i] = o; }} scale={[puff.size, puff.size * 0.55, 1]} renderOrder={-2}>
           <spriteMaterial map={haze} color={puff.color} opacity={0.17} depthTest={false} {...additive} />
         </sprite>
       ))}
       {lamps.map((lamp, i) => (
         <group key={i}>
-          <mesh ref={(o) => { cones.current[i] = o; }} material={lamp.beam}>
+          <mesh userData={{ lowHide: true }} ref={(o) => { cones.current[i] = o; }} material={lamp.beam}>
             <cylinderGeometry args={[0.07, 1.25, 1, 32, 1, true]} />
           </mesh>
           <group ref={(o) => { groups.current[i] = o; }}>

@@ -8,6 +8,7 @@ import bossModel from "../assets/models/galaxy-boss.glb";
 import droneModel from "../assets/models/galaxy-drone.glb";
 import playerModel from "../assets/models/galaxy-player.glb";
 import spaceArt from "../assets/galaxy/space.jpg";
+import { useGraphicsQuality } from "./graphicsQuality";
 import { useModel } from "./ArenaLights";
 import {
   boltTexture,
@@ -177,8 +178,11 @@ export function loadSpaceBackground(): Promise<THREE.Texture> {
 function useSpaceBackground() {
   const scene = useThree((state) => state.scene);
   const size = useThree((state) => state.size);
-  const [texture, setTexture] = useState<THREE.Texture | null>(spaceTexture);
+  const { low } = useGraphicsQuality();
+  const [loaded, setTexture] = useState<THREE.Texture | null>(spaceTexture);
+  const texture = low ? null : loaded;
   useEffect(() => {
+    if (low) return;
     if (spaceTexture) {
       setTexture(spaceTexture);
       return;
@@ -190,7 +194,7 @@ function useSpaceBackground() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [low]);
   useEffect(() => {
     if (!texture) {
       scene.background = new THREE.Color("#05060f");
@@ -215,7 +219,9 @@ function useCinematicRender() {
   const size = useThree((state) => state.size);
   const dpr = useThree((state) => state.viewport.dpr);
   const composer = useRef<Composer | null>(null);
+  const { low } = useGraphicsQuality();
   useEffect(() => {
+    if (low) return;
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = THREE.PCFShadowMap;
     composer.current = createComposer(gl, scene, camera);
@@ -225,10 +231,10 @@ function useCinematicRender() {
       gl.shadowMap.enabled = false;
       scene.backgroundIntensity = 1;
     };
-  }, [gl, scene, camera]);
+  }, [gl, scene, camera, low]);
   useEffect(() => {
     composer.current?.setSize(size.width, size.height, Math.min(dpr, 1.75));
-  }, [size, dpr, gl, scene, camera]);
+  }, [size, dpr, gl, scene, camera, low]);
   // A priority above zero hands rendering to us, after the scene has been updated.
   useFrame(() => {
     if (composer.current) composer.current.render();
@@ -879,19 +885,19 @@ export function GalaxyWorld({
         <pointLight key={index} ref={(node) => { lightRefs.current[index] = node; }} intensity={0} distance={9} decay={1.7} />
       ))}
 
-      <points ref={starRef} frustumCulled={false}>
+      <points ref={starRef} userData={{ lowKeep: true }} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[stars, 3]} />
         </bufferGeometry>
         <pointsMaterial map={starMap ?? undefined} color="#cfe0ff" size={0.16} sizeAttenuation transparent opacity={0.9} depthWrite={false} />
       </points>
-      <points ref={farStarRef} frustumCulled={false}>
+      <points ref={farStarRef} userData={{ lowKeep: true }} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[farStars, 3]} />
         </bufferGeometry>
         <pointsMaterial map={starMap ?? undefined} color="#9fb4e8" size={0.07} sizeAttenuation transparent opacity={0.6} depthWrite={false} />
       </points>
-      <points ref={nearStarRef} frustumCulled={false}>
+      <points ref={nearStarRef} userData={{ lowKeep: true }} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[nearStars, 3]} />
         </bufferGeometry>

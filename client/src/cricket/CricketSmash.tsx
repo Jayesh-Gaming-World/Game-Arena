@@ -16,6 +16,7 @@ import {teams,opponent,lineup,type Team} from "./teams";
 import {playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation} from "./match";
 import { WarmShaders } from "../warmShaders";
 import {useGameScene} from "../gameGate";
+import {useCanvasQuality} from "../graphicsQuality";
 
 function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>void;on?:boolean;disabled?:boolean;accent?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityState={{selected:on}} disabled={disabled} onPress={go}
@@ -310,6 +311,7 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
 }
 
 export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:string;blocked:boolean;onExit:()=>void;onSettings:()=>void;onFeedback:()=>void}){
+  const quality=useCanvasQuality("percentage");
   const [firstRole,setRole]=useState<Role>("Batting");
   const [opening,setOpening]=useState<BattingCard|null>(null);
   const [showCard,setShowCard]=useState(false);
@@ -572,7 +574,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
       <View style={s.row}><Key accent text="Start match" go={begin}/></View>
     </View>:<>
       <View nativeID="cricket-ground" style={[s.field,{height:Math.max(225,Math.min(520,height*.47,(width-40)*.86))}]}>
-        <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas shadows="percentage" camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false,toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:1.02}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#14213f",1)}}>
+        <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas {...quality} camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false,toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:1.02}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#14213f",1)}}>
           <World fielders={field} play={play} behind={behind} running={running} paused={held} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
         <WarmShaders /></Canvas>
         <Radar key={role} fielders={field} behind={behind}/>

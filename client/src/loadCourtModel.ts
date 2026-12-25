@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { isLowQualityMode, subscribeGraphicsQuality } from "./graphicsQuality";
 import { isModelSkipped } from "./modelSkip";
+import { LOW_MODELS } from "./lowModels";
 
 const loader = new GLTFLoader();
 
@@ -15,8 +16,8 @@ const cache = new Map<number, Promise<THREE.Group>>();
 // Low mode; the load simply waits, so the game keeps showing its procedural fallback. If the
 // player switches back to High, the waiting loads continue and the detailed models appear.
 //
-// Other games only render once their .glb models arrive (no fallback), so their models always
-// load; Low mode still saves GPU work there through the shared renderer guard.
+// Other games only render once their .glb models arrive (no fallback), so Low mode loads the
+// small copies listed in lowModels.ts instead. A game already open keeps what it has loaded.
 
 function modelName(moduleId: number): string {
   try {
@@ -129,7 +130,9 @@ function cloneForCaller(source: THREE.Group): THREE.Group {
 }
 
 /** Download and parse a model into the cache without making a copy of it. */
-export function fetchCourtModel(moduleId: number): Promise<THREE.Group> {
+export function fetchCourtModel(fullModel: number): Promise<THREE.Group> {
+  // Low Quality (Data Saver) fetches the small copy where there is one.
+  const moduleId = (isLowQualityMode() && LOW_MODELS.get(fullModel)) || fullModel;
   let pending = cache.get(moduleId);
   if (!pending) {
     pending = parseCourtModel(moduleId);

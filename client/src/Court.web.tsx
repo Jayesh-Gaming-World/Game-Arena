@@ -1,3 +1,4 @@
+import { useCanvasQuality } from "./graphicsQuality";
 import { StagePoster } from "./StagePoster";
 import { Canvas } from "@react-three/fiber";
 import { memo } from "react";
@@ -12,12 +13,12 @@ import { WarmShaders } from "./warmShaders";
 const MemoWorld = memo(CourtWorld);
 
 export function Court({ practice }: { practice: PracticeState }) {
+  const quality = useCanvasQuality("percentage");
   return (
     <View style={styles.court} accessibilityLabel="3D free-throw practice court">
       <StagePoster source={require("../assets/mini-basketball-card.png")} />
       <Canvas
-        shadows="percentage"
-        dpr={[1, 2]}
+        {...quality}
         camera={{ fov: 62, near: 0.05, far: 60, position: [0.28, 1.95, -0.53] }}
         gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05, powerPreference: "high-performance" }}
         style={styles.canvas}

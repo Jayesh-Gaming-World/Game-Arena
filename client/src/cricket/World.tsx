@@ -6,6 +6,7 @@ import { Ground } from "./Ground";
 import { Effects } from "./Effects";
 import { BallModel, BatModel, Part, PlayerParts, useStadiumEnvironment, WicketModel } from "./Models";
 import { advanceDelivery, catchAngle, decisionDelay, contact, fieldTime, runnerMotion, incoming, position, resolve, swingTime, windup, type Field, type Play, type Result } from "./match";
+import { useGraphicsQuality } from "../graphicsQuality";
 
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 const ease=(t:number)=>clamp(t)**2*(3-2*clamp(t));
@@ -282,6 +283,7 @@ function Trail({play}:{play:Play}){
 
 export function World({play,behind,running,paused=false,onTick,onResult,batKit,bowlKit,fielders}:{fielders:Field;batKit:Country;bowlKit:Country;play:Play;behind:boolean;running:boolean;paused?:boolean;
   onTick:(t:number)=>void;onResult:(r:Result)=>void}){
+  const { low } = useGraphicsQuality();
   const gloves=useRef<T.Group>(null);
   const keeper=useRef<T.Group>(null);
   const keeperArms=useRef<(T.Group|null)[]>([]);
@@ -397,6 +399,6 @@ export function World({play,behind,running,paused=false,onTick,onResult,batKit,b
       <ringGeometry args={[.31,.39,48]}/><meshBasicMaterial color={[0,2.1,1.7]} transparent opacity={.9} depthWrite={false}/>
     </mesh>}
     <Trail play={play}/>
-    <Effects/>
+    {low?null:<Effects/>}
   </PlayerParts>;
 }

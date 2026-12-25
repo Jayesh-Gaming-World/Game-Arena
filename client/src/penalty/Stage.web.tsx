@@ -1,3 +1,4 @@
+import { useCanvasQuality } from "../graphicsQuality";
 import { Canvas } from "@react-three/fiber";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";
@@ -6,10 +7,10 @@ import { PenaltyWorld } from "./World";
 import { WarmShaders } from "../warmShaders";
 
 export function PenaltyStage(props: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void; onFrame: () => void }) {
+  const quality = useCanvasQuality("percentage");
   return (
     <Canvas
-      dpr={[1, 2]}
-      shadows="percentage"
+      {...quality}
       camera={{ fov: 30, near: 0.3, far: 200, position: [0, 3.15, 19.6] }}
       gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08 }}
       style={styles.canvas}

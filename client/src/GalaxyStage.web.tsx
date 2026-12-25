@@ -1,3 +1,4 @@
+import { useCanvasQuality } from "./graphicsQuality";
 import { Canvas } from "@react-three/fiber";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";
@@ -6,9 +7,10 @@ import { GalaxyWorld } from "./GalaxyWorld";
 import { WarmShaders } from "./warmShaders";
 
 export function GalaxyStage(props: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void }) {
+  const { dpr } = useCanvasQuality(false);
   return (
     <Canvas
-      dpr={[1, 2]}
+      dpr={dpr}
       camera={{ fov: 42, near: 0.1, far: 80, position: [0, 13, 10] }}
       gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.15 }}
       style={styles.canvas}

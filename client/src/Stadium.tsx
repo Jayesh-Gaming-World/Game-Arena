@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useSpectatorGeometry } from "./ArenaLights";
 import { isMakeCelebration, type PracticeState } from "./freeThrow";
+import { useGraphicsQuality } from "./graphicsQuality";
 
 // Deep, low-key stands: the crowd sits back in shadow so the lit court and hoop lead the picture.
 const SEAT_COLORS = ["#14284f", "#19315e", "#102142"];
@@ -50,6 +51,7 @@ type CourtConfettiPiece = {
 };
 
 export function Stadium({ practice }: { practice: PracticeState }) {
+  const { low } = useGraphicsQuality();
   const seats = useMemo(() => buildSeats(), []);
   const crowd = useMemo(() => seats.filter((seat) => seat.occupied), [seats]);
 
@@ -94,9 +96,13 @@ export function Stadium({ practice }: { practice: PracticeState }) {
       <Roof />
       <UpperWalls />
       <Seats seats={seats} />
-      <Crowd crowd={crowd} practice={practice} />
-      <StandConfetti practice={practice} crowd={crowd} />
-      <CameraFlashes practice={practice} crowd={crowd} />
+      {low ? null : (
+        <>
+          <Crowd crowd={crowd} practice={practice} />
+          <StandConfetti practice={practice} crowd={crowd} />
+          <CameraFlashes practice={practice} crowd={crowd} />
+        </>
+      )}
       <UpperRibbon />
     </group>
   );
