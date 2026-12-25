@@ -28,9 +28,50 @@
   flex: 0 0 auto;
 }
 
-/* The reserved height is the room the controls under the play view need. */
+/* The court sets the row height. The shot controls share its bottom edge. */
+:is(#game-frame-basketball, #game-max-basketball) > #game-body {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+:is(#game-frame-basketball, #game-max-basketball) > #game-body > :first-child,
+#hoops-controls {
+  grid-area: 1 / 1;
+}
+#hoops-controls {
+  z-index: 3;
+  place-self: end center;
+  width: min(74%, 400px);
+  margin-bottom: clamp(6px, 1.4cqw, 18px);
+  pointer-events: none;
+}
+#hoops-controls [role="button"] {
+  pointer-events: auto;
+  min-height: clamp(44px, 7cqw, 56px) !important;
+  box-shadow: 0 3px 10px #0008;
+}
+#hoops-controls > [role="button"] {
+  width: clamp(44px, 9cqw, 56px) !important;
+}
+@container (max-width: 440px) {
+  #hoops-controls { gap: 4px !important; }
+  #hoops-controls [role="button"] > div { font-size: 15px !important; }
+}
 #game-max-basketball > #game-body {
-  width: min(calc(100vw - 24px), calc((100vh - 134px) * 960 / 540));
+  width: min(100%, calc((100vh - 24px) * 16 / 9));
+  width: min(100%, calc((100dvh - 24px) * 16 / 9));
+}
+#game-max-basketball #hoops-player { display: none !important; }
+#game-max-basketball #arena-panel {
+  position: absolute !important;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  z-index: 4;
+  width: min(94%, 460px);
+  max-height: 90%;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 #game-max-bullseye > #game-body {
@@ -1157,7 +1198,7 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     width: min(100%, calc(var(--play-height) * 1.85)) !important;
     align-self: center;
   }
-  #game-frame-basketball #game-body, #game-frame-bullseye #game-body,
+  #game-frame-bullseye #game-body,
   #game-frame-bowling #game-body, #cricket-base:has(#cricket-ground) {
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) var(--side);
@@ -1165,7 +1206,12 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     align-content: center;
     align-items: center;
   }
-  #game-frame-basketball #game-body > :first-child, #bullseye-stage-wrap {
+  #game-frame-basketball #game-body {
+    width: min(100%, calc(var(--play-height) * 16 / 9));
+    align-self: center;
+  }
+  #game-frame-basketball #hoops-player { display: none !important; }
+  #bullseye-stage-wrap {
     grid-column: 1;
     grid-row: 1 / span 3;
     width: 100%;
@@ -1199,6 +1245,4 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   #game-max-cricket #cricket-base:has(#cricket-ground) { height: auto; }
   #game-max-cricket #cricket-ground { height: var(--play-height) !important; }
   #game-max-hyperpuck #hyperpuck-stage { min-height: 240px; }
-  #game-frame-basketball #hoops-controls { gap: 4px !important; }
-  #game-frame-basketball #hoops-controls > [role="button"] { width: 46px !important; }
 }

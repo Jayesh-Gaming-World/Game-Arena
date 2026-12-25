@@ -1804,7 +1804,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             {() => (
               <GameFrame game="basketball" gap={14}>
                 <Court practice={practice} />
-                <View style={styles.playerRow}>
+                <View nativeID="hoops-player" style={styles.playerRow}>
                   <Text style={styles.status}>Playing as {savedName}</Text>
                   {profile ? null : (
                     <Pressable accessibilityRole="button" onPress={() => {

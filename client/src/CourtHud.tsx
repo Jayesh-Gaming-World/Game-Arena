@@ -19,50 +19,48 @@ const SHOT_LABELS = { make: "MAKE!", short: "TOO SHORT", strong: "TOO STRONG", r
 const VIEW_W = 960;
 const VIEW_H = 540;
 
-function moveMarker(name: string, x: number, y: number) {
+function moveMarker(name: "power" | "accuracy", y: number) {
   if (typeof document === "undefined") {
     return;
   }
-  const element = document.querySelector(`[data-meter="${name}"]`);
-  element?.setAttribute("transform", `translate(${x} ${y})`);
+  const element = document.querySelector(`#hoops-${name}-marker`);
+  element?.setAttribute("transform", `translate(0 ${y})`);
 }
 
 export function CourtHud({ practice }: { practice: PracticeState }) {
   const reading = readMeter(practice);
   const shot = practice.lastShot;
   const shotNumber = Math.min(practice.shotIndex + 1, SHOTS_PER_SESSION);
-  const powerY = POWER_TOP + (1 - reading.power) * POWER_HEIGHT;
-  const accuracyX = 300 + ((reading.accuracy + 1) / 2) * 360;
+  const powerY = meterAt(reading.power);
+  const accuracyY = accuracyAt(reading.accuracy);
 
   useEffect(() => {
     let frame = 0;
     const tick = () => {
       const current = readMeter(practice);
-      moveMarker("power", 0, POWER_TOP + (1 - current.power) * POWER_HEIGHT);
-      moveMarker("accuracy", 300 + ((current.accuracy + 1) / 2) * 360, 0);
+      moveMarker("power", meterAt(current.power));
+      moveMarker("accuracy", accuracyAt(current.accuracy));
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [practice]);
-  const accuracyGreenX = 300 + ((-ACCURACY_WINDOW + 1) / 2) * 360;
-  const accuracyGreenW = ACCURACY_WINDOW * 360;
 
   return (
     <Svg style={styles.hud} width="100%" height="100%" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} pointerEvents="none">
       {practice.phase === "ready" ? null : (
         <>
-          <PowerBar markerY={powerY} live={practice.phase === "power"} />
+          <SideMeter name="power" markerY={powerY} live={practice.phase === "power"} />
           <Rect x="24" y="102" width="500" height="28" rx="14" fill="rgba(8, 12, 24, 0.7)" />
           <SvgText x="40" y="121" fill="#e8eeff" fontSize="14" fontFamily={FONT}>
             {practice.phase === "power"
-              ? "Time Shoot to lock power on the green. Left/right aim."
+              ? "Lock power in the green on the right. Left/right aim."
               : practice.phase === "accuracy"
-                ? "Power is locked. Time Shoot to lock accuracy. Left/right aim."
+                ? "Shoot in the green on the left. Left/right aim."
                 : "Shot released"}
           </SvgText>
           {practice.phase === "power" ? null : (
-            <AccuracyBar markerX={accuracyX} greenX={accuracyGreenX} greenWidth={accuracyGreenW} live={practice.phase === "accuracy"} />
+            <SideMeter name="accuracy" markerY={accuracyY} live={practice.phase === "accuracy"} />
           )}
         </>
       )}
@@ -87,121 +85,70 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
   );
 }
 
-// Vertical twin of the accuracy bar: same panel, recessed groove, warm track, green sweet spot,
-// glass gloss and gold-tipped needle, turned upright on the right side of the court.
-// The marker is moved every frame through its data attribute.
-const POWER_TOP = 196;
-const POWER_HEIGHT = 206;
-const POWER_CX = 890;
+const METER_TOP = 196;
+const METER_HEIGHT = 206;
+const METER_CX = 890;
 
-function powerAt(power: number) {
-  return POWER_TOP + (1 - power) * POWER_HEIGHT;
+function meterAt(power: number) {
+  return METER_TOP + (1 - power) * METER_HEIGHT;
 }
 
-function PowerBar({ markerY, live }: { markerY: number; live: boolean }) {
-  const top = POWER_TOP;
-  const strongY = powerAt(STRONG_POWER);
-  const shortY = powerAt(SHORT_POWER);
-  const idealY = powerAt(IDEAL_POWER);
+function accuracyAt(value: number) {
+  return meterAt((value + 1) / 2);
+}
+
+function SideMeter({ name, markerY, live }: { name: "accuracy" | "power"; markerY: number; live: boolean }) {
+  const accuracy = name === "accuracy";
+  const top = METER_TOP;
+  const greenTop = accuracy ? accuracyAt(ACCURACY_WINDOW) : meterAt(STRONG_POWER);
+  const greenBottom = accuracy ? accuracyAt(-ACCURACY_WINDOW) : meterAt(SHORT_POWER);
+  const center = accuracy ? accuracyAt(0) : meterAt(IDEAL_POWER);
   const ticks = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
-    .map((mark) => top + mark * POWER_HEIGHT)
-    .filter((y) => y < strongY - 4 || y > shortY + 4);
+    .map((mark) => top + mark * METER_HEIGHT)
+    .filter((y) => y < greenTop - 4 || y > greenBottom + 4);
   return (
-    <>
+    <G transform={accuracy ? "translate(-820 0)" : undefined}>
       <Defs>
-        <LinearGradient id="power-track" x1="0" y1="0" x2="0" y2="1">
+        <LinearGradient id={name + "-track"} x1="0" y1="0" x2="0" y2="1">
           <Stop offset="0" stopColor="#c9302e" />
-          <Stop offset="0.1" stopColor="#e0602f" />
-          <Stop offset="0.2" stopColor="#f3b23c" />
-          <Stop offset="0.3" stopColor="#f9e27a" />
-          <Stop offset="0.42" stopColor="#f6cf4a" />
-          <Stop offset="0.58" stopColor="#f08a2c" />
-          <Stop offset="0.8" stopColor="#d63a35" />
+          <Stop offset={accuracy ? "0.27" : "0.1"} stopColor="#f08a2c" />
+          <Stop offset={accuracy ? "0.5" : "0.3"} stopColor="#f9e27a" />
+          <Stop offset={accuracy ? "0.73" : "0.58"} stopColor="#f08a2c" />
           <Stop offset="1" stopColor="#c9302e" />
         </LinearGradient>
-        <LinearGradient id="power-sweet" x1="0" y1="0" x2="1" y2="0">
+        <LinearGradient id={name + "-sweet"} x1="0" y1="0" x2="1" y2="0">
           <Stop offset="0" stopColor="#b6ffc4" />
           <Stop offset="0.5" stopColor="#46d86a" />
           <Stop offset="1" stopColor="#1d9c48" />
         </LinearGradient>
-        <LinearGradient id="power-gloss" x1="0" y1="0" x2="1" y2="0">
+        <LinearGradient id={name + "-gloss"} x1="0" y1="0" x2="1" y2="0">
           <Stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
           <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0.06" />
           <Stop offset="1" stopColor="#000000" stopOpacity="0.3" />
         </LinearGradient>
       </Defs>
       <Rect x="838" y="138" width="104" height="296" rx="20" fill="rgba(8, 12, 24, 0.86)" stroke="rgba(255, 207, 107, 0.75)" strokeWidth="1.5" />
-      <SvgText x={POWER_CX} y="160" fill="#ffe2a8" fontSize="14" fontWeight="900" letterSpacing="2.5" textAnchor="middle" fontFamily={FONT}>
-        POWER
+      <SvgText x={METER_CX} y="160" fill="#ffe2a8" fontSize="14" fontWeight="900" letterSpacing={accuracy ? 1 : 2.5} textAnchor="middle" fontFamily={FONT}>
+        {name.toUpperCase()}
       </SvgText>
-      <SvgText x={POWER_CX} y="177" fill={live ? "#b8c8ee" : "#8ff0a4"} fontSize="11.5" fontWeight="700" textAnchor="middle" fontFamily={FONT}>
+      <SvgText x={METER_CX} y="177" fill={live ? "#b8c8ee" : "#8ff0a4"} fontSize="11.5" fontWeight="700" textAnchor="middle" fontFamily={FONT}>
         {live ? "Lock in the green" : "Locked"}
       </SvgText>
-      <Rect x="871" y={top - 6} width="38" height={POWER_HEIGHT + 12} rx="19" fill="#05070f" stroke="rgba(255, 255, 255, 0.18)" />
-      <Rect x="877" y={top} width="26" height={POWER_HEIGHT} rx="13" fill="url(#power-track)" />
+      <Rect x="871" y={top - 6} width="38" height={METER_HEIGHT + 12} rx="19" fill="#05070f" stroke="rgba(255, 255, 255, 0.18)" />
+      <Rect x="877" y={top} width="26" height={METER_HEIGHT} rx="13" fill={`url(#${name}-track)`} />
       {ticks.map((y) => (
         <Rect key={y} x="884" y={y - 0.75} width="12" height="1.5" fill="rgba(20, 8, 0, 0.45)" />
       ))}
-      <Rect x="874" y={strongY} width="32" height={shortY - strongY} rx="7" fill="url(#power-sweet)" stroke="#eafff0" strokeWidth="1.5" />
-      <Rect x="878" y={idealY - 0.75} width="24" height="1.5" fill="rgba(4, 50, 20, 0.75)" />
-      <Rect x="877" y={top} width="26" height={POWER_HEIGHT} rx="13" fill="url(#power-gloss)" />
-      <G dataSet={{ meter: "power" } as never} transform={`translate(0 ${markerY})`}>
-        <Rect x={POWER_CX - 22} y="-8" width="44" height="16" rx="8" fill="rgba(255, 255, 255, 0.22)" />
-        <Rect x={POWER_CX - 20} y="-3.5" width="40" height="7" rx="3.5" fill="#ffffff" stroke="#2a1a05" strokeWidth="1.5" />
-        <Path d={`M${POWER_CX - 31} -8 L${POWER_CX - 31} 8 L${POWER_CX - 21} 0 Z`} fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
-        <Path d={`M${POWER_CX + 31} -8 L${POWER_CX + 31} 8 L${POWER_CX + 21} 0 Z`} fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
+      <Rect x="874" y={greenTop} width="32" height={greenBottom - greenTop} rx="7" fill={`url(#${name}-sweet)`} stroke="#eafff0" strokeWidth="1.5" />
+      <Rect x="878" y={center - 0.75} width="24" height="1.5" fill="rgba(4, 50, 20, 0.75)" />
+      <Rect x="877" y={top} width="26" height={METER_HEIGHT} rx="13" fill={`url(#${name}-gloss)`} />
+      <G id={`hoops-${name}-marker`} transform={`translate(0 ${markerY})`}>
+        <Rect x={METER_CX - 22} y="-8" width="44" height="16" rx="8" fill="rgba(255, 255, 255, 0.22)" />
+        <Rect x={METER_CX - 20} y="-3.5" width="40" height="7" rx="3.5" fill="#ffffff" stroke="#2a1a05" strokeWidth="1.5" />
+        <Path d={`M${METER_CX - 31} -8 L${METER_CX - 31} 8 L${METER_CX - 21} 0 Z`} fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
+        <Path d={`M${METER_CX + 31} -8 L${METER_CX + 31} 8 L${METER_CX + 21} 0 Z`} fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
       </G>
-    </>
-  );
-}
-
-// The marker is moved every frame through its data attribute, between x = 300 and x = 660.
-function AccuracyBar({ markerX, greenX, greenWidth, live }: { markerX: number; greenX: number; greenWidth: number; live: boolean }) {
-  return (
-    <>
-      <Defs>
-        <LinearGradient id="accuracy-track" x1="0" y1="0" x2="1" y2="0">
-          <Stop offset="0" stopColor="#d63a35" />
-          <Stop offset="0.27" stopColor="#f08a2c" />
-          <Stop offset="0.43" stopColor="#f6cf4a" />
-          <Stop offset="0.5" stopColor="#f9e27a" />
-          <Stop offset="0.57" stopColor="#f6cf4a" />
-          <Stop offset="0.73" stopColor="#f08a2c" />
-          <Stop offset="1" stopColor="#d63a35" />
-        </LinearGradient>
-        <LinearGradient id="accuracy-sweet" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#b6ffc4" />
-          <Stop offset="0.5" stopColor="#46d86a" />
-          <Stop offset="1" stopColor="#1d9c48" />
-        </LinearGradient>
-        <LinearGradient id="accuracy-gloss" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
-          <Stop offset="0.5" stopColor="#ffffff" stopOpacity="0.06" />
-          <Stop offset="1" stopColor="#000000" stopOpacity="0.3" />
-        </LinearGradient>
-      </Defs>
-      <Rect x="274" y="442" width="412" height="88" rx="20" fill="rgba(8, 12, 24, 0.86)" stroke="rgba(255, 207, 107, 0.75)" strokeWidth="1.5" />
-      <SvgText x="300" y="465" fill="#ffe2a8" fontSize="14" fontWeight="900" letterSpacing="2.5" fontFamily={FONT}>
-        ACCURACY
-      </SvgText>
-      <SvgText x="660" y="465" fill={live ? "#b8c8ee" : "#8ff0a4"} fontSize="13" fontWeight="700" textAnchor="end" fontFamily={FONT}>
-        {live ? "Stop it in the green" : "Locked"}
-      </SvgText>
-      <Rect x="294" y="478" width="372" height="34" rx="17" fill="#05070f" stroke="rgba(255, 255, 255, 0.18)" />
-      <Rect x="300" y="483" width="360" height="24" rx="12" fill="url(#accuracy-track)" />
-      {[0.125, 0.25, 0.375, 0.625, 0.75, 0.875].map((mark) => (
-        <Rect key={mark} x={300 + mark * 360 - 0.75} y="489" width="1.5" height="12" fill="rgba(20, 8, 0, 0.45)" />
-      ))}
-      <Rect x={greenX} y="480" width={greenWidth} height="30" rx="7" fill="url(#accuracy-sweet)" stroke="#eafff0" strokeWidth="1.5" />
-      <Rect x="479.25" y="484" width="1.5" height="22" fill="rgba(4, 50, 20, 0.75)" />
-      <Rect x="300" y="483" width="360" height="24" rx="12" fill="url(#accuracy-gloss)" />
-      <G dataSet={{ meter: "accuracy" } as never} transform={`translate(${markerX} 0)`}>
-        <Rect x="-8" y="475" width="16" height="40" rx="8" fill="rgba(255, 255, 255, 0.22)" />
-        <Rect x="-3.5" y="477" width="7" height="36" rx="3.5" fill="#ffffff" stroke="#2a1a05" strokeWidth="1.5" />
-        <Path d="M-8 470 L8 470 L0 480 Z" fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
-        <Path d="M-8 520 L8 520 L0 510 Z" fill="#ffd86b" stroke="#2a1a05" strokeWidth="1.2" />
-      </G>
-    </>
+    </G>
   );
 }
 
