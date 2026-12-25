@@ -4,7 +4,10 @@ from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+
+from app.api_security import DEV_MODE, DEV_ORIGINS, permitted_write
 
 from app.auth import router as auth_router
 from app.auth import user_from_authorization
@@ -42,21 +45,14 @@ app = FastAPI(
     description="Scores, leaderboard, and feedback for the Mini Basketball web, Android, and iOS games.",
     version="2.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if DEV_MODE else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if DEV_MODE else None,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:8000",
-        "http://localhost:8000",
-        "http://127.0.0.1:5173",
-        "http://localhost:5173",
-        "http://127.0.0.1:8081",
-        "http://localhost:8081",
-        "http://127.0.0.1:19006",
-        "http://localhost:19006",
-        "http://10.0.2.2:8000",
-    ],
+    allow_origins=DEV_ORIGINS,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Authorization", "X-Guest-Id", "X-Feedback-Session", "X-Cookie-Remember"],
     allow_credentials=True,
@@ -64,8 +60,12 @@ app.add_middleware(
 
 app.include_router(version_router)
 app.include_router(feedback_router)
+
+
 @app.middleware("http")
 async def read_session_cookie(request: Request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and not permitted_write(request):
+        return JSONResponse({"detail": "Untrusted request origin"}, status_code=403)
     marker = session_cookie_token.set(request.cookies.get("mb_session"))
     try:
         return await call_next(request)
@@ -96,6 +96,12 @@ def _is_html_entry(request: Request, response) -> bool:
 async def no_store_html_entry(request: Request, call_next):
     """Never let browsers reuse a cached index.html that points at an old hashed bundle."""
     response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/wallet", "/api/feedback", "/api/version/upstream")):
+        response.headers["Cache-Control"] = "private, no-store"
     if _is_html_entry(request, response):
         response.headers["Cache-Control"] = HTML_NO_STORE
         response.headers["Pragma"] = "no-cache"
@@ -112,6 +118,7 @@ def _client_key(request: Request) -> str:
 def _enforce_rate_limit(request: Request) -> None:
     key = _client_key(request)
     with get_connection() as connection:
+        connection.execute("SELECT pg_advisory_xact_lock(1, hashtext(%s))", (key,))
         connection.execute(
             "DELETE FROM score_posts WHERE posted_at < NOW() - (%s * INTERVAL '1 second')",
             (RATE_WINDOW_SECONDS,),

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 from jwt import PyJWKClient
 from pydantic import BaseModel, Field
 
+from app.api_security import limit_login
 from app.db import get_connection
 from app.schemas import clean_player_name
 
@@ -326,6 +327,7 @@ def login(
     response: Response,
     x_cookie_remember: str | None = Header(default=None),
 ) -> LoginResponse:
+    limit_login(request)
     if payload.provider == "google":
         if not payload.id_token:
             raise HTTPException(status_code=422, detail="Google sign-in needs an ID token.")
@@ -343,8 +345,9 @@ def login(
     token = _create_session(user_id, payload.provider)
     with get_connection() as connection:
         profile = _profile_for_user(connection, user_id, payload.provider)
-    # The web app keeps this token only in an HttpOnly cookie, which page scripts cannot read.
-    set_session_cookie(response, request, token, remember=wants_remembered_cookie(x_cookie_remember))
+    if request.headers.get("origin") or request.headers.get("sec-fetch-mode"):
+        set_session_cookie(response, request, token, remember=wants_remembered_cookie(x_cookie_remember))
+        return LoginResponse(token="cookie-session", player=profile, new_account=new_account)
     return LoginResponse(token=token, player=profile, new_account=new_account)
 
 

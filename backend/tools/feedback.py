@@ -201,6 +201,7 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
     owner = _owner(request, response)
     client_key = _client_key(request)
     with get_connection() as connection:
+        connection.execute("SELECT pg_advisory_xact_lock(2, hashtext(%s))", (client_key,))
         recent = connection.execute(
             """
             SELECT COUNT(*) AS count
