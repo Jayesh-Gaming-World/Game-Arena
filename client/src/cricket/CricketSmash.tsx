@@ -9,6 +9,7 @@ import {CricketChallenges,CricketLeaderboard,CricketNotice} from "./CricketPanel
 import {cricketScore,loadCricketChallenges,loadCricketIdentity,loadCricketLeaderboard,newShotEventId,recordCricketProgress,submitCricketScore,type CricketIdentity,type CricketLeaderboardEntry} from "./cricketApi";
 import Svg,{Circle,Defs,G,LinearGradient,Path,Rect,Stop,Text as SvgText} from "react-native-svg";
 import {Canvas} from "./Canvas";
+import * as T from "three";
 import {World} from "./World";
 import {fielders} from "./Ground";
 import {teams,opponent,lineup,type Team} from "./teams";
@@ -566,7 +567,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
       <View style={s.row}><Key accent text="Start match" go={begin}/></View>
     </View>:<>
       <View nativeID="cricket-ground" style={[s.field,{height:Math.max(225,Math.min(520,height*.47,(width-40)*.86))}]}>
-        <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#7f9cc0",1)}}>
+        <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false,toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:1.08}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#7f9cc0",1)}}>
           <World fielders={field} play={play} behind={behind} running={running} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
         <WarmShaders /></Canvas>
         <Radar key={role} fielders={field} behind={behind}/>

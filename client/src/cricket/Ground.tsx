@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import { rope } from "./match";
+import { FloodlightTowers, RopeModel } from "./Models";
 
 type V = [number,number,number];
 export function Block({at, size, color, lit=false, tilt=0}:{
@@ -163,8 +164,8 @@ export const Ground=memo(function Ground(){
       <meshBasicMaterial map={sky} side={T.BackSide} fog={false} depthWrite={false}/>
     </mesh>
     <fog attach="fog" args={["#7f9cc0",70,200]}/>
-    <hemisphereLight intensity={1.55} color="#f4f7ff" groundColor="#7fa06a"/>
-    <directionalLight position={[-12,24,8]} intensity={1.7} color="#fff4e2"/>
+    <hemisphereLight intensity={1.05} color="#dfe9ff" groundColor="#5f7f52"/>
+    <directionalLight position={[-12,24,8]} intensity={2.3} color="#fff4e2"/>
     <directionalLight position={[18,20,-14]} intensity={.55} color="#d6e4ff"/>
     {/* Warm floodlight spill across the square. */}
     <spotLight position={[0,30,40]} angle={.7} penumbra={.8} intensity={900} distance={120} color="#fff6e0"/>
@@ -177,9 +178,10 @@ export const Ground=memo(function Ground(){
       <Block at={[0,.022,-1.22]} size={[3.9,.015,.05]} color="white"/>
       {[-1,1].map(n=><Block key={n} at={[n*1.31,.022,.08]} size={[.04,.015,2.65]} color="white"/>)}
     </group>)}
-    {[27,rope].map(r=><mesh key={r} rotation-x={-Math.PI/2} position-y={.027}>
-      <ringGeometry args={[r-.14,r,128]}/><meshBasicMaterial color={r===rope?"#fff0a8":"#e2f2d8"}/>
-    </mesh>)}
+    <mesh rotation-x={-Math.PI/2} position-y={.027}>
+      <ringGeometry args={[27-.14,27,128]}/><meshBasicMaterial color="#e2f2d8"/>
+    </mesh>
+    <RopeModel/>
     {/* Boundary rope shadow line for depth. */}
     <mesh rotation-x={-Math.PI/2} position-y={.02}>
       <ringGeometry args={[rope,rope+.5,128]}/><meshBasicMaterial color="#1d4a1c" transparent opacity={.35}/>
@@ -216,19 +218,10 @@ export const Ground=memo(function Ground(){
       <cylinderGeometry args={[70.6,70.6,.22,96,1,true]}/>
       <meshBasicMaterial color="#9fd8ff" side={T.DoubleSide}/>
     </mesh>
-    {Array.from({length:12},(_,i)=><group key={i} rotation-y={(i+.5)*Math.PI/6}>
-      <Block at={[0,21.5,76]} size={[.55,14,.55]} color="#1b3354"/>
-      <Block at={[0,28.2,76]} size={[9.4,4.6,.6]} color="#0f1d36"/>
-      <Block at={[0,30.7,75.9]} size={[9.6,.18,.7]} color="#2c4670"/>
-      {[0,1,2,3].map(j=><group key={j}>
-        <Block at={[0,27.1+j*.78,75.6]} size={[8.4,.6,.2]} color="#fffdf4" lit/>
-      </group>)}
-      {[-3,-1.5,0,1.5,3].map(x=><Block key={x} at={[x,28.2,75.45]} size={[.08,3.4,.05]} color="#8d99ad"/>)}
-      {/* Floodlight glare halos. */}
-      <sprite position={[0,28.2,74.6]} scale={[13,7,1]}>
-        <spriteMaterial map={halo} transparent opacity={.55} depthWrite={false} blending={T.AdditiveBlending}/>
-      </sprite>
-    </group>)}
+    <FloodlightTowers/>
+    {Array.from({length:12},(_,i)=><sprite key={i} position={[Math.sin((i+.5)*Math.PI/6)*75.2,28.4,Math.cos((i+.5)*Math.PI/6)*75.2]} scale={[13,7,1]}>
+      <spriteMaterial map={halo} transparent opacity={.55} depthWrite={false} blending={T.AdditiveBlending}/>
+    </sprite>)}
     {/* Sight screens behind each bowling end. */}
     {[-1,1].map(n=><group key={n} position-z={n*62}>
       <Block at={[0,3.4,0]} size={[13,6.6,.3]} color="#f3f1ea"/>

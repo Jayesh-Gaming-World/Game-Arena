@@ -1,8 +1,9 @@
-import { memo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import type { Team as Country } from "./teams";
 import { Block, Ground } from "./Ground";
+import { BallModel, BatModel, useStadiumEnvironment, WicketModel } from "./Models";
 import { catchAngle, decisionDelay, contact, fieldTime, runnerMotion, incoming, position, resolve, swingTime, windup, type Field, type Play, type Result } from "./match";
 
 const skin="#ae6842", navy="#102144";
@@ -183,10 +184,7 @@ function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:bo
         <Oval y={-.15} w={.1} h={.21} c={kit}/><Oval y={-.43} w={.078} h={.22} c={skin}/>
       </group>
       <group ref={arm} position={[.32,1.01,-.16]}>
-        <Block at={[0,-.15,0]} size={[.054,.49,.052]} color="#c92631"/>
-        <Oval y={0} w={.092} h={.13} c="white"/>
-        <Block at={[0,-.623,0]} size={[.16,.63,.085]} color="#f4cd8b"/>
-        <Block at={[0,-.46,0]} size={[.13,.16,.09]} color="#f73535"/>
+        <BatModel/>
       </group>
     </group>:<group ref={arm} position={[-.25,1.45,0]}>
       <Oval y={-.15} w={.1} h={.215} c={kit}/>
@@ -197,18 +195,20 @@ function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:bo
 }
 
 function Stumps({play,far=false}:{play:Play;far?:boolean}){
-  const bails=useRef<T.Group>(null);
+  const modelBails=useRef<T.Object3D|null>(null);
+  const bindBails=useMemo(()=>(node:T.Object3D|null)=>{modelBails.current=node;},[]);
   useFrame(()=>{
-    if(!bails.current)return;
+    const led=modelBails.current;
+    if(!led)return;
     const c=play.result?.chase;
     const broken=play.result?.out && !play.result.caught && far===(c?.end===-19);
     const t=broken?Math.max(0,(fieldTime(play)-(c?.arrival??.1))/1.65):0;
-    bails.current.position.set(t,.78+Math.max(-.73,3*t-6*t*t),t);
-    bails.current.rotation.z=t*12;
+    // The Blender bails already sit at their resting height, so they fly from the origin.
+    led.position.set(t,Math.max(-.73,3*t-6*t*t),t);
+    led.rotation.z=t*12;
   });
   return <group position-z={far?-19:1}>
-    {[-.105,0,.105].map(x=><Block key={x} at={[x,.39,0]} size={[.041,.76,.041]} color="#fff3bc"/>)}
-    <group ref={bails} position-y={.78}><Block at={[0,0,0]} size={[.27,.04,.04]} color="#ff5632"/></group>
+    <WicketModel onBails={bindBails}/>
   </group>;
 }
 
@@ -221,6 +221,7 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielde
   const finished=useRef<Play|null>(null);
   const d=play.delivery;
   const mark=incoming(d,windup+(contact(d)-windup)*d.bounce);
+  useStadiumEnvironment();
   useFrame(({camera,size},dt)=>{
     if(!ball.current||!shadow.current)return;
     if(running&&finished.current!==play){
@@ -303,8 +304,7 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielde
     </group>
     <Player play={play} bat country={batKit}/><Player play={play} country={bowlKit}/>
     <group ref={ball}>
-      <mesh><sphereGeometry args={[.084,24,16]}/><meshStandardMaterial color="#ed142c" roughness={.25}/></mesh>
-      <mesh><torusGeometry args={[.084,.006,6,32]}/><meshBasicMaterial color="white"/></mesh>
+      <BallModel/>
     </group>
     <group ref={shadow}><Shadow width={.14}/></group>
     {!play.result&&<mesh position={[mark.x,.045,mark.z]} rotation-x={-Math.PI/2}>
