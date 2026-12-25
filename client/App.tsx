@@ -33,9 +33,9 @@ import {
 } from "./src/auth";
 import ChallengeStorage from "@react-native-async-storage/async-storage";
 import { challengeQueue } from "./src/challengeQueue";
+import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { GameTabs } from "./src/GameTabs";
-import { Court } from "./src/Court";
 import {
   createPractice,
   nudgeMeter,
@@ -73,18 +73,14 @@ import {
   type WalletState,
 } from "./src/wallet";
 import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
-import titleArt from "./assets/winter/title.png";
+import { titleArt } from "./src/winterArt";
 import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
-import { Bullseye } from "./src/Bullseye";
-import { GalaxyBlitz, type GalaxyReport } from "./src/GalaxyBlitz";
-import { TurboRush, type TurboReport } from "./src/TurboRush";
-import { CricketSmash } from "./src/cricket/CricketSmash";
-import { PenaltyKings } from "./src/penalty/PenaltyKings";
-import { HyperPuck } from "./src/hyperpuck/HyperPuck";
+import type { GalaxyReport } from "./src/GalaxyBlitz";
+import type { TurboReport } from "./src/TurboRush";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill } from "./src/hyperpuck/QueueOverlay";
-import { StrikeZone, type BowlingReport, type BowlingResult } from "./src/bowling/StrikeZone";
+import type { BowlingReport, BowlingResult } from "./src/bowling/StrikeZone";
 
 const BOWLING_HOW_TO = [
   "Set your starting position, aim and hook. The dots show the ball's path, and a red dot means gutter risk.",
