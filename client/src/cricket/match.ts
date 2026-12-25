@@ -115,6 +115,17 @@ export function fieldTime(play:Play){
   return (play.time-contact(play.delivery))*1.65;
 }
 
+/** Largest simulation step per frame, so a slow frame cannot skip past the shot. */
+export const maxDeliveryStep=.05;
+/**
+ * Advance a live delivery clock by one frame. While a modal blocks the game
+ * (Feedback, Settings, the loading screen, ...) the clock is frozen, so the
+ * bowler's run-up, the ball, the shot-timing meter and the result all wait.
+ */
+export function advanceDelivery(time:number,dt:number,paused:boolean){
+  return paused?time:time+Math.min(maxDeliveryStep,dt);
+}
+
 export const decisionDelay=1.65;
 export function catchAngle(elapsed:number){
   return Math.PI/2+Math.min(1,Math.max(0,(elapsed-.18)/.62))*1.02;

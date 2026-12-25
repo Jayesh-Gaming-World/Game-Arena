@@ -5,7 +5,7 @@ import type { Team as Country } from "./teams";
 import { Ground } from "./Ground";
 import { Effects } from "./Effects";
 import { BallModel, BatModel, Part, PlayerParts, useStadiumEnvironment, WicketModel } from "./Models";
-import { catchAngle, decisionDelay, contact, fieldTime, runnerMotion, incoming, position, resolve, swingTime, windup, type Field, type Play, type Result } from "./match";
+import { advanceDelivery, catchAngle, decisionDelay, contact, fieldTime, runnerMotion, incoming, position, resolve, swingTime, windup, type Field, type Play, type Result } from "./match";
 
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 const ease=(t:number)=>clamp(t)**2*(3-2*clamp(t));
@@ -280,7 +280,7 @@ function Trail({play}:{play:Play}){
   </mesh>)}</>;
 }
 
-export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielders}:{fielders:Field;batKit:Country;bowlKit:Country;play:Play;behind:boolean;running:boolean;
+export function World({play,behind,running,paused=false,onTick,onResult,batKit,bowlKit,fielders}:{fielders:Field;batKit:Country;bowlKit:Country;play:Play;behind:boolean;running:boolean;paused?:boolean;
   onTick:(t:number)=>void;onResult:(r:Result)=>void}){
   const gloves=useRef<T.Group>(null);
   const keeper=useRef<T.Group>(null);
@@ -293,8 +293,9 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielde
   useStadiumEnvironment();
   useFrame(({camera,size},dt)=>{
     if(!ball.current||!shadow.current)return;
-    if(running&&finished.current!==play){
-      play.time+=Math.min(.05,dt);
+    // A blocking modal freezes the delivery: no clock, no result, no wicket.
+    if(running&&!paused&&finished.current!==play){
+      play.time=advanceDelivery(play.time,dt,paused);
       onTick(play.time);
       if(play.time>=contact(d)&&!play.result)play.result=resolve(d,play.swing,fielders);
       if(play.result&&play.time>=contact(d)+play.result.duration){
