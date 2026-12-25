@@ -22,6 +22,7 @@ from app.schemas import (
 )
 from app.wallet import router as wallet_router
 from app import game_challenges  # noqa: F401 - registers per-game challenge routes
+from app.version import router as version_router
 from tools import feedback_router
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
@@ -61,6 +62,7 @@ app.add_middleware(
     allow_credentials=True,
 )
 
+app.include_router(version_router)
 app.include_router(feedback_router)
 @app.middleware("http")
 async def read_session_cookie(request: Request, call_next):

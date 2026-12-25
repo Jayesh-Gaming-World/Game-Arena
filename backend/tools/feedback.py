@@ -4,12 +4,14 @@ import re
 import secrets
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.auth import user_from_authorization
 from app.db import get_connection
 from app.schemas import Platform
+from app.version import BUILD, build_label
 
 router = APIRouter()
 
@@ -33,12 +35,13 @@ CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 FEEDBACK_COLUMNS = (
     "id, kind, priority, message, player_name, platform, "
     "COALESCE(NULLIF(source, ''), 'game') AS source, "
-    "status, pr_details, implementation, "
+    "status, pr_details, implementation, client_build, server_build, "
     f"{CREATED_AT} AS created_at"
 )
 
 
 class FeedbackCreate(BaseModel):
+    client_build: str | None = Field(default=None, max_length=160, pattern=r"^[A-Za-z0-9@.:_+-]+$")
     kind: FeedbackKind
     priority: FeedbackPriority = "P2"
     message: str = Field(min_length=1, max_length=1000)
@@ -109,6 +112,8 @@ class FeedbackOut(BaseModel):
     status: FeedbackStatus
     pr_details: str | None
     implementation: str | None
+    client_build: str | None
+    server_build: str | None
     created_at: str
 
 
@@ -146,6 +151,7 @@ def init_feedback() -> None:
         connection.execute(
             "ALTER TABLE feedback ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'P2'"
         )
+        connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS client_build TEXT, ADD COLUMN IF NOT EXISTS server_build TEXT")
         # Older deployed clients list every row in feedback. Keep restricted reports isolated.
         connection.execute(
             "CREATE TABLE IF NOT EXISTS private_feedback (LIKE feedback, PRIMARY KEY (id))"
@@ -154,7 +160,7 @@ def init_feedback() -> None:
             "CREATE INDEX IF NOT EXISTS idx_private_feedback_client ON private_feedback (client_key, created_at)"
         )
         connection.execute(
-            "ALTER TABLE private_feedback ADD COLUMN IF NOT EXISTS owner_key TEXT"
+            "ALTER TABLE private_feedback ADD COLUMN IF NOT EXISTS owner_key TEXT, ADD COLUMN IF NOT EXISTS client_build TEXT, ADD COLUMN IF NOT EXISTS server_build TEXT"
         )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_private_feedback_owner ON private_feedback (owner_key, id)"
@@ -212,8 +218,8 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
             raise HTTPException(status_code=429, detail="Too many feedback submissions. Try again shortly.")
         row = connection.execute(
             f"""
-            INSERT INTO private_feedback (id, owner_key, kind, priority, message, player_name, platform, source, client_key, status, pr_details, implementation, created_at)
-            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), %s, %s, %s, %s, %s, %s, %s, %s, 'open', NULL, NULL, NOW())
+            INSERT INTO private_feedback (id, owner_key, kind, priority, message, player_name, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at)
+            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', NULL, NULL, NOW())
             RETURNING {FEEDBACK_COLUMNS}
             """,
             (
@@ -225,6 +231,8 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
                 payload.platform,
                 payload.source,
                 client_key,
+                payload.client_build,
+                build_label(),
             ),
         ).fetchone()
         connection.commit()
@@ -287,3 +295,27 @@ def close_feedback(feedback_id: int, payload: FeedbackClose, request: Request, r
     if payload.status not in ("fixed", "closed"):
         raise HTTPException(status_code=422, detail="Expected fixed or closed.")
     return _update(feedback_id, payload.model_dump(exclude_none=True))
+
+
+@router.get("/api/version/upstream")
+def check_upstream(request: Request, response: Response):
+    """Compare on demand, without sending player or reviewer data to GitHub."""
+    _require_reviewer(request, response)
+    try:
+        result = httpx.get(
+            "https://api.github.com/repos/Jayesh-Gaming-World/Game-Arena/commits/main",
+            headers={"Accept": "application/vnd.github.sha"},
+            timeout=5,
+        )
+        result.raise_for_status()
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=502, detail="Upstream unavailable") from error
+    latest = result.text.strip()
+    if not re.fullmatch(r"[a-f0-9]{40}", latest):
+        raise HTTPException(status_code=502, detail="Unknown upstream revision")
+    revision = BUILD["revision"]
+    return {
+        "deployed": revision,
+        "main": latest,
+        "matches": revision == latest and not BUILD["dirty"] if revision else None,
+    }

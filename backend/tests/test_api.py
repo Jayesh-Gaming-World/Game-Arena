@@ -121,12 +121,16 @@ def test_feedback_is_stored_in_postgres(client: TestClient) -> None:
         json={
             "kind": "bug",
             "message": "The shot meter froze after the third free throw.",
+            "client_build": "abcd123@sample",
+            "server_build": "spoofed",
             "player_name": "Jayesh",
             "platform": "web",
         },
     )
     assert bug.status_code == 201
     assert bug.json()["kind"] == "bug"
+    assert bug.json()["client_build"] == "abcd123@sample"
+    assert bug.json()["server_build"] and bug.json()["server_build"] != "spoofed"
     assert bug.json()["status"] == "open"
     assert bug.json()["pr_details"] is None
     assert bug.json()["source"] == "game"
@@ -687,3 +691,26 @@ def test_feedback_account_isolation(client, monkeypatch):
     assert saved.status_code == 201
     assert client.get("/api/feedback/mine", headers=login("token-two")).json() == []
     assert client.get("/api/feedback/mine", headers=login("token-one")).json() == [saved.json()]
+
+
+def test_version(client, reviewer, monkeypatch):
+    from tools import feedback
+
+    response = client.get("/api/version")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["protocol"] == 1
+    assert "FEEDBACK_REVIEW_TOKEN" not in response.text
+    path = "/api/version/upstream"
+    assert client.get(path).status_code == 403
+    monkeypatch.setitem(feedback.BUILD, "revision", "a" * 40)
+    monkeypatch.setitem(feedback.BUILD, "dirty", False)
+
+    def github(url, headers, timeout):
+        assert "X-Feedback-Review-Token" not in headers
+        return feedback.httpx.Response(200, text="a" * 40, request=feedback.httpx.Request("GET", url))
+
+    monkeypatch.setattr(feedback.httpx, "get", github)
+    assert client.get(path, headers=reviewer).json()["matches"] is True
+    monkeypatch.setitem(feedback.BUILD, "dirty", True)
+    assert client.get(path, headers=reviewer).json()["matches"] is False

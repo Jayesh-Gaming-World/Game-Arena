@@ -14,7 +14,11 @@ services:
       retries: 10
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        ARENA_SHA: ${ARENA_SHA:-}
+        ARENA_DIRTY: ${ARENA_DIRTY:-0}
     ports:
       - "8000:8000"
     environment:

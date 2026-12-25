@@ -317,12 +317,14 @@ export function SettingsPanel({
   onClose,
   currentName,
   signedIn,
+  buildDetails,
   onSaveName,
 }: {
   visible: boolean;
   onClose: () => void;
   currentName: string;
   signedIn: boolean;
+  buildDetails: React.ReactNode;
   onSaveName: (name: string) => Promise<NameSaveResult>;
 }) {
   const audio = useAudioSettings();
@@ -436,6 +438,10 @@ export function SettingsPanel({
           </View>
           <View style={styles.goldLine} />
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            <View style={styles.section}>
+              <Text style={styles.sectionLabel}>BUILD INFORMATION</Text>
+              {buildDetails}
+            </View>
             <View style={styles.section}>
               <Text style={styles.sectionLabel}>AUDIO</Text>
               <VolumeRow

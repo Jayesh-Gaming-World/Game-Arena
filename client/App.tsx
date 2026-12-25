@@ -1,3 +1,4 @@
+import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
 import { randomUUID } from "expo-crypto";
 import { StatusBar } from "expo-status-bar";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
@@ -288,6 +289,7 @@ export default function App() {
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
   const [apiBase, setApiBase] = useState(defaultApiBase());
+  const build = useBuildInfo(apiBase);
   const [apiStatus, setApiStatus] = useState("Checking API…");
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [boardError, setBoardError] = useState(false);
@@ -1154,6 +1156,7 @@ export default function App() {
           player_name: enteredUsername() || "Player",
           platform: clientPlatform(),
           source: feedbackSource,
+          client_build: clientBuild,
         }),
       });
       if (request !== feedbackRequest.current) return;
@@ -1224,7 +1227,7 @@ export default function App() {
               styles.arenaContentPad,
               {
                 paddingHorizontal: arenaLayout.sidePad,
-                paddingBottom: 8,
+                paddingBottom: Platform.OS === "web" ? 34 : 8,
                 gap: arenaLayout.titleGap,
                 flex: 1,
               },
@@ -1552,15 +1555,13 @@ export default function App() {
         </View>
       ) : null}
       {Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Cookie settings"
-          nativeID="arena-cookie-link"
-          style={styles.cookieSettingsLink}
-          onPress={() => setCookieSettingsOpen(true)}
-        >
-          <Text style={styles.cookieSettingsText}>Cookies</Text>
-        </Pressable>
+        <View style={styles.cookieSettingsLink}>
+          <BuildBadge info={build} compact={windowWidth < 455} open={() => setSettingsOpen(true)} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Cookie settings" nativeID="arena-cookie-link"
+            onPress={() => setCookieSettingsOpen(true)}>
+            <Text style={styles.cookieSettingsText}>Cookies</Text>
+          </Pressable>
+        </View>
       ) : null}
 
       <Modal
@@ -1694,6 +1695,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         currentName={savedName}
         signedIn={Boolean(sessionToken && profile)}
+        buildDetails={<BuildDetails info={build} guest={!sessionToken} />}
         onSaveName={saveSettingsName}
       />
 
@@ -1903,6 +1905,7 @@ const styles = StyleSheet.create({
   cookieMiniDecline: { borderRadius: 6, borderWidth: 1, borderColor: "#5a3a28", paddingVertical: 3, paddingHorizontal: 8 },
   cookieMiniDeclineText: { color: "#f6efe6", fontSize: 13, fontWeight: "700" },
   cookieSettingsLink: {
+    flexDirection: "row", alignItems: "center", gap: 12, maxWidth: "96%",
     position: "absolute",
     right: 8,
     bottom: 6,
