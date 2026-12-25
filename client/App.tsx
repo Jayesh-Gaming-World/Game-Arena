@@ -1968,7 +1968,20 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       </Modal>
-      <HyperPuckQueueOverlay inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
+      <HyperPuckQueueOverlay
+        inHyperPuck={screen === "hyperpuck"}
+        onReturn={() => {
+          // Force both matched players into the live match: switch to Hyper Puck and close any
+          // panel that would otherwise cover the table.
+          setScreen("hyperpuck");
+          setSettingsOpen(false);
+          setFeedbackOpen(false);
+          setHowToOpen(false);
+          setBadgesOpen(false);
+          setLoginOpen(false);
+          setCookieSettingsOpen(false);
+        }}
+      />
     </View>
   );
 }
