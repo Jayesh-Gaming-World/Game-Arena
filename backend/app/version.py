@@ -12,7 +12,15 @@ ROOT = Path(__file__).resolve().parents[2]
 def read_build():
     manifest = ROOT / "web" / "build-info.json"
     if manifest.is_file():
-        return json.loads(manifest.read_text())
+        build = json.loads(manifest.read_text())
+        # Container builds may only receive Vercel metadata at runtime.
+        # Keep the embedded ID so stale clients still detect a new bundle.
+        if os.getenv("VERCEL_ENV"):
+            build["environment"] = os.environ["VERCEL_ENV"]
+            sha = os.getenv("VERCEL_GIT_COMMIT_SHA", "")
+            if not build.get("revision") and re.fullmatch("[a-f0-9]{40}", sha):
+                build["revision"] = sha
+        return build
     # Serverless functions may be packaged separately from the web output.
     package = ROOT / "package.json"
     sha = os.getenv("VERCEL_GIT_COMMIT_SHA", "")
