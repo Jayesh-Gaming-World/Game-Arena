@@ -20,6 +20,7 @@ export type AuthProviders = {
 };
 
 export type PlayerProfile = {
+  progress_scope: string;
   display_name: string;
   provider: AuthProvider;
   games_played: number;

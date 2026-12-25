@@ -29,6 +29,7 @@ from app.wallet import (
     _challenge_out,
     _ensure_wallet,
     _today,
+    QueuedReport,
     require_wallet_owner,
     router,
 )
@@ -190,7 +191,7 @@ class CricketMatchReport(BaseModel):
     score: int = Field(default=0, ge=0, le=1000)
 
 
-class BowlingRollReport(BaseModel):
+class BowlingRollReport(QueuedReport):
     """Sent once per Player 1 roll in Strike Zone."""
 
     event_id: str = EVENT_ID
@@ -426,6 +427,7 @@ def record_bowling(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
     return record_game_progress(
         "strike_zone",
         user_id,

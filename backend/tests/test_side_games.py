@@ -261,3 +261,16 @@ def test_side_game_challenges_require_identity_and_valid_reports(client: TestCli
     assert client.post("/api/wallet/bowling", json=roll("strike-bad-1", 3, score=301), headers=headers).status_code == 422
     assert client.post("/api/wallet/bowling", json=roll("strike-bad-2", 11), headers=headers).status_code == 422
     assert client.post("/api/wallet/cricket", json={"event_id": "bad id!", "runs": 1}, headers=headers).status_code == 422
+
+
+def test_replay_requires_original_wallet_and_deduplicates(client):
+    url = "/api/wallet/galaxy"
+    body = {"event_id": "delayed-123", "kills": 1, "expected_scope": "guest:guest-one"}
+    headers = {"X-Guest-Id": "guest-one"}
+    assert client.post(url, json=body, headers={"X-Guest-Id": "guest-two"}).status_code == 409
+    first = client.post(url, json=body, headers=headers)
+    replay = client.post(url, json=body, headers=headers)
+    assert first.status_code == replay.status_code == 200
+    assert first.json()["balance"] == replay.json()["balance"]
+    assert first.json()["challenges"] == replay.json()["challenges"]
+    assert not replay.json()["newly_completed"]
