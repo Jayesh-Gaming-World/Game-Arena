@@ -12,6 +12,20 @@ const CAR_HALF_WIDTH = 1.0;
 const CAR_HALF_LENGTH = 2.25;
 const NEAR_GAP = 1.5;
 
+/** Slow road roll on the pre-race screen, in metres per second. */
+export const INTRO_ROAD_SPEED = 9;
+/** Rolling radius used to turn road speed into wheel spin (front tyres 0.425 m, rear 0.44 m). */
+export const WHEEL_RADIUS = 0.43;
+
+/**
+ * Ground speed the player's wheels roll at. On the start screen the car is parked
+ * (speed 0) while the road scrolls past at INTRO_ROAD_SPEED, so the wheels roll with
+ * that scroll instead of staying frozen, which made the car look like it was floating.
+ */
+export function wheelGroundSpeed(phase: Phase, speed: number): number {
+  return phase === "ready" ? INTRO_ROAD_SPEED : speed;
+}
+
 export type Phase = "ready" | "countdown" | "playing" | "wrecking" | "over";
 export type VehicleKind = "sedan" | "suv" | "truck" | "coupe";
 export const VEHICLE_SIZES: Record<VehicleKind, { w: number; l: number }> = {

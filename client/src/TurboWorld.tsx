@@ -5,7 +5,7 @@ import carModel from "../assets/models/turbo-car.glb";
 import sceneryModel from "../assets/models/turbo-scenery.glb";
 import trafficModel from "../assets/models/turbo-traffic.glb";
 import { loadCourtModel } from "./loadCourtModel";
-import { step, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
+import { INTRO_ROAD_SPEED, step, WHEEL_RADIUS, wheelGroundSpeed, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
 import { flameMaterial, glowMaterial, HAZE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
 
 const PAINTS = ["#d9dde6", "#14171f", "#1b4f9c", "#f2a511", "#0f6b5c", "#7a2a86"];
@@ -416,7 +416,7 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
     const driving = game.phase === "playing";
     shared.uTime.value = idle.current;
     // On the start screen the road rolls slowly so the scene is alive.
-    if (game.phase === "ready") shared.uTravel.value += Math.min(delta, 1 / 30) * 9;
+    if (game.phase === "ready") shared.uTravel.value += Math.min(delta, 1 / 30) * INTRO_ROAD_SPEED;
     else shared.uTravel.value = game.distance;
     const travel = shared.uTravel.value;
     const bend = 0.00018 * Math.sin(travel / 330) + 0.00009 * Math.sin(travel / 137);
@@ -440,7 +440,9 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
         const wheel = player.getObjectByName(`PlayerWheel_${tag}`);
         if (!wheel) continue;
         wheel.rotation.order = "YXZ";
-        wheel.rotation.x -= ((game.phase === "ready" ? 0 : game.speed) * dt) / 0.43;
+        // The start-screen road keeps rolling even while the race clock is paused, so match its clock.
+        const wheelDt = game.phase === "ready" ? Math.min(delta, 1 / 30) : dt;
+        wheel.rotation.x -= (wheelGroundSpeed(game.phase, game.speed) * wheelDt) / WHEEL_RADIUS;
         wheel.rotation.y = tag.startsWith("F") ? -game.vx * 0.025 : 0;
       }
     }
