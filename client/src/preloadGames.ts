@@ -98,33 +98,6 @@ export function preloadGame(game: PreloadGame): void {
   }
 }
 
-type IdleWindow = Window & {
-  requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-};
-
-function whenIdle(callback: () => void, timeout: number): void {
-  const idle = (window as IdleWindow).requestIdleCallback;
-  if (typeof idle === "function") {
-    idle(callback, { timeout });
-  } else {
-    window.setTimeout(callback, Math.min(timeout, 400));
-  }
-}
-
-// Warm the games one at a time, in the order they appear on the home screen, yielding to the
-// browser between games so the home screen itself stays responsive.
-const IDLE_ORDER: PreloadGame[] = ["bullseye", "basketball", "turbo", "galaxy", "penalty", "bowling", "cricket", "hyperpuck"];
-
-function warmNext(index: number): void {
-  if (index >= IDLE_ORDER.length) {
-    return;
-  }
-  whenIdle(() => {
-    preloadGame(IDLE_ORDER[index]);
-    warmNext(index + 1);
-  }, 2500);
-}
-
 function gameForEvent(event: Event): PreloadGame | null {
   const target = event.target as Element | null;
   const tile = target && typeof target.closest === "function" ? target.closest("[id^='arena-tile-']") : null;
@@ -133,10 +106,7 @@ function gameForEvent(event: Event): PreloadGame | null {
 
 let installed = false;
 
-/**
- * Web only: after the home screen has loaded, warm every game's models while the browser is idle,
- * and start warming a game as soon as the pointer reaches (or presses) its tile.
- */
+// Only warm the game a player points to, presses or focuses.
 export function installGamePreloading(): void {
   if (installed || Platform.OS !== "web" || typeof window === "undefined" || typeof document === "undefined") {
     return;
@@ -152,11 +122,4 @@ export function installGamePreloading(): void {
   document.addEventListener("pointerdown", warmTile, { capture: true, passive: true });
   document.addEventListener("touchstart", warmTile, { capture: true, passive: true });
   document.addEventListener("focusin", warmTile, { capture: true });
-
-  const start = () => window.setTimeout(() => warmNext(0), 1500);
-  if (document.readyState === "complete") {
-    start();
-  } else {
-    window.addEventListener("load", start, { once: true });
-  }
 }
