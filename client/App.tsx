@@ -83,7 +83,8 @@ import { titleArt } from "./src/winterArt";
 import { LiteTileArt, LiteTitle } from "./src/LiteLobby";
 import { useGraphicsQuality } from "./src/graphicsQuality";
 import { LobbyMusic } from "./src/LobbyMusic";
-import { CloseIcon, SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
+import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
+import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
 import type { TurboReport } from "./src/TurboRush";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill } from "./src/hyperpuck/QueueOverlay";
@@ -1091,6 +1092,10 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
 
+  function closeLeaderboard() {
+    setScreen(boardReturn.current);
+  }
+
   function openLeaderboard() {
     if (screen === "arena" || screen === "leaderboard" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck") return;
     boardReturn.current = screen;
@@ -1798,33 +1803,42 @@ function Arena({ signOut }: { signOut: () => void }) {
             )}
           </GameGate>
         ) : null}
-
-        {screen === "leaderboard" ? (
-          <View nativeID="arena-board" style={styles.board}>
-            <Text style={styles.cardTitle}>{GAME_TITLES[boardReturn.current]} Leaderboard</Text>
-            {boardLoading ? <Text style={styles.copy}>Loading leaderboard…</Text> : null}
-            {!boardLoading && boardError ? (
-              <Text style={styles.copy}>Leaderboard unavailable.</Text>
-            ) : null}
-            {!boardLoading && !boardError && leaderboard.length === 0 ? (
-              <Text style={styles.copy}>No scores yet. Be the first.</Text>
-            ) : null}
-            {!boardLoading && !boardError
-              ? leaderboard.map((entry) => (
-                  <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} nativeID="arena-board-row" style={styles.boardRow}>
-                    {entry.rank}. {entry.player_name} — {entry.score} ({entry.platform})
-                  </Text>
-                ))
-              : null}
-            <Text style={styles.hint}>{apiStatus}</Text>
-            <Text style={styles.hint}>Scores come from the FastAPI leaderboard. {board.note}</Text>
-            <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setScreen(boardReturn.current)}>
-              <Text style={styles.secondaryLabel}>Back</Text>
-            </Pressable>
-          </View>
-        ) : null}
       </ScrollView>
       </MobileMenuContext.Provider>
+      )}
+
+      {screen === "leaderboard" && (
+        <Modal visible transparent animationType="fade" onRequestClose={closeLeaderboard}>
+          <View style={styles.modalBackdrop}>
+            <PanelBackdrop onClose={closeLeaderboard} />
+            <View nativeID="arena-board" style={styles.board}>
+              <PanelHeader label="Close leaderboard" onClose={closeLeaderboard}>
+                <Text style={styles.cardTitle}>{GAME_TITLES[boardReturn.current]} Leaderboard</Text>
+              </PanelHeader>
+              <ScrollView contentContainerStyle={styles.boardBody}>
+                {boardLoading ? <Text style={styles.copy}>Loading leaderboard…</Text> : null}
+                {!boardLoading && boardError ? (
+                  <Text style={styles.copy}>Leaderboard unavailable.</Text>
+                ) : null}
+                {!boardLoading && !boardError && leaderboard.length === 0 ? (
+                  <Text style={styles.copy}>No scores yet. Be the first.</Text>
+                ) : null}
+                {!boardLoading && !boardError
+                  ? leaderboard.map((entry) => (
+                      <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} nativeID="arena-board-row" style={styles.boardRow}>
+                        {entry.rank}. {entry.player_name} — {entry.score} ({entry.platform})
+                      </Text>
+                    ))
+                  : null}
+                <Text style={styles.hint}>{apiStatus}</Text>
+                <Text style={styles.hint}>Scores come from the FastAPI leaderboard. {board.note}</Text>
+                <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={closeLeaderboard}>
+                  <Text style={styles.secondaryLabel}>Back</Text>
+                </Pressable>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
       )}
 
       {screen === "arena" || cookiePromptOpen ? (
@@ -1914,43 +1928,46 @@ function Arena({ signOut }: { signOut: () => void }) {
                   <Text style={styles.acStatusLabel}>Still in progress</Text>
                 </View>
               </View>
+              <PanelClose label="Close arena currency" onClose={() => setAcInfoOpen(false)} />
             </View>
             <View style={styles.acGoldLine} />
-            <View nativeID="arena-ac-balance" style={styles.acBalancePanel}>
-              <View>
-                <Text style={styles.acBalanceLabel}>Your balance</Text>
-                <Text style={styles.acBalanceOwner}>{sessionToken ? "Account wallet" : "Guest wallet"}</Text>
+            <ScrollView contentContainerStyle={styles.feedbackModalBody}>
+              <View nativeID="arena-ac-balance" style={styles.acBalancePanel}>
+                <View>
+                  <Text style={styles.acBalanceLabel}>Your balance</Text>
+                  <Text style={styles.acBalanceOwner}>{sessionToken ? "Account wallet" : "Guest wallet"}</Text>
+                </View>
+                <ArenaCurrencyAmount amount={acBalance} size={30} textStyle={styles.acBalanceAmount} />
               </View>
-              <ArenaCurrencyAmount amount={acBalance} size={30} textStyle={styles.acBalanceAmount} />
-            </View>
-            <View style={styles.acPoints}>
-              <View style={styles.acPoint}>
-                <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>1</Text></View>
-                <Text style={[styles.copy, styles.acPointText]}>
-                  Arena Currency (AC) isn&apos;t a usable currency yet. It&apos;s still in progress.
-                </Text>
+              <View style={styles.acPoints}>
+                <View style={styles.acPoint}>
+                  <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>1</Text></View>
+                  <Text style={[styles.copy, styles.acPointText]}>
+                    Arena Currency (AC) isn&apos;t a usable currency yet. It&apos;s still in progress.
+                  </Text>
+                </View>
+                <View style={styles.acPoint}>
+                  <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>2</Text></View>
+                  <Text style={[styles.copy, styles.acPointText]}>
+                    We&apos;re still deciding what the best uses for AC should be. Have an idea? Share it with us through Feedback.
+                  </Text>
+                </View>
+                <View style={styles.acPoint}>
+                  <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>3</Text></View>
+                  <Text style={[styles.copy, styles.acPointText]}>
+                    When AC gets a use, your entire AC balance will carry over and stay the same. No wipe will occur.
+                  </Text>
+                </View>
               </View>
-              <View style={styles.acPoint}>
-                <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>2</Text></View>
-                <Text style={[styles.copy, styles.acPointText]}>
-                  We&apos;re still deciding what the best uses for AC should be. Have an idea? Share it with us through Feedback.
-                </Text>
-              </View>
-              <View style={styles.acPoint}>
-                <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>3</Text></View>
-                <Text style={[styles.copy, styles.acPointText]}>
-                  When AC gets a use, your entire AC balance will carry over and stay the same. No wipe will occur.
-                </Text>
-              </View>
-            </View>
-            <Pressable
-              nativeID="arena-modal-close"
-              accessibilityRole="button"
-              style={styles.secondaryButton}
-              onPress={() => setAcInfoOpen(false)}
-            >
-              <Text style={styles.secondaryLabel}>Close</Text>
-            </Pressable>
+              <Pressable
+                nativeID="arena-modal-close"
+                accessibilityRole="button"
+                style={styles.secondaryButton}
+                onPress={() => setAcInfoOpen(false)}
+              >
+                <Text style={styles.secondaryLabel}>Close</Text>
+              </Pressable>
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -1962,58 +1979,68 @@ function Arena({ signOut }: { signOut: () => void }) {
         onRequestClose={() => { if (guestVisit) setLoginOpen(false); }}
       >
         <View style={styles.modalBackdrop}>
+          {guestVisit && <PanelBackdrop onClose={() => setLoginOpen(false)} />}
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
-            <Text style={styles.cardTitle}>Sign in to Game Arena</Text>
-            <Text style={styles.copy}>
-              Sign in to restore games from a previous visit, or continue as a guest.
-            </Text>
-            <View nativeID="arena-wallet-explainer" style={styles.walletExplainer}>
-              <Text style={styles.walletExplainerTitle}>
-                {sessionToken ? "Active: Account wallet" : guestVisit ? "Active: Guest wallet" : "Guest wallet vs. Account wallet"}
-              </Text>
+            {guestVisit ? (
+              <PanelHeader label="Close sign in" onClose={() => setLoginOpen(false)}>
+                <Text style={styles.cardTitle}>Sign in to Game Arena</Text>
+              </PanelHeader>
+            ) : (
+              <Text style={styles.cardTitle}>Sign in to Game Arena</Text>
+            )}
+            <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.copy}>
-                Guest AC belongs to a Guest wallet tied to a guest ID saved on this device. Signing in switches you to your account&apos;s Account wallet, so the displayed balance can change.
+                Sign in to restore games from a previous visit, or continue as a guest.
               </Text>
-              <Text style={styles.copy}>
-                Guest AC transfers only when you create a new account for the first time. If you already have an account and sign back in, your guest AC does not transfer and your account keeps its own saved AC. Account AC stays with your account when you sign out.
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              nativeID="arena-provider-google" style={[styles.providerButton, styles.googleButton]}
-              disabled={loginBusy}
-              onPress={() => void finishLogin("google")}
-            >
-              <View style={styles.providerContent}><View style={styles.providerIcon}><GoogleMark /></View><Text style={[styles.googleLabel, styles.providerLabel]}>Continue with Google</Text></View>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              nativeID="arena-provider-facebook" style={[styles.providerButton, styles.facebookButton]}
-              disabled={loginBusy}
-              onPress={() => void finishLogin("facebook")}
-            >
-              <View style={styles.providerContent}><View style={styles.providerIcon}><FacebookMark /></View><Text style={[styles.facebookLabel, styles.providerLabel]}>Continue with Facebook</Text></View>
-            </Pressable>
-            {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
-            {loginBusy ? <Text style={styles.status}>Signing in…</Text> : null}
-            <Pressable
-              accessibilityRole="button"
-              disabled={loginBusy}
-              onPress={() => continueAsGuest(savedName)}
-            >
-              <Text style={styles.link}>Continue as guest</Text>
-            </Pressable>
+              <View nativeID="arena-wallet-explainer" style={styles.walletExplainer}>
+                <Text style={styles.walletExplainerTitle}>
+                  {sessionToken ? "Active: Account wallet" : guestVisit ? "Active: Guest wallet" : "Guest wallet vs. Account wallet"}
+                </Text>
+                <Text style={styles.copy}>
+                  Guest AC belongs to a Guest wallet tied to a guest ID saved on this device. Signing in switches you to your account&apos;s Account wallet, so the displayed balance can change.
+                </Text>
+                <Text style={styles.copy}>
+                  Guest AC transfers only when you create a new account for the first time. If you already have an account and sign back in, your guest AC does not transfer and your account keeps its own saved AC. Account AC stays with your account when you sign out.
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                nativeID="arena-provider-google" style={[styles.providerButton, styles.googleButton]}
+                disabled={loginBusy}
+                onPress={() => void finishLogin("google")}
+              >
+                <View style={styles.providerContent}><View style={styles.providerIcon}><GoogleMark /></View><Text style={[styles.googleLabel, styles.providerLabel]}>Continue with Google</Text></View>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                nativeID="arena-provider-facebook" style={[styles.providerButton, styles.facebookButton]}
+                disabled={loginBusy}
+                onPress={() => void finishLogin("facebook")}
+              >
+                <View style={styles.providerContent}><View style={styles.providerIcon}><FacebookMark /></View><Text style={[styles.facebookLabel, styles.providerLabel]}>Continue with Facebook</Text></View>
+              </Pressable>
+              {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
+              {loginBusy ? <Text style={styles.status}>Signing in…</Text> : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={loginBusy}
+                onPress={() => continueAsGuest(savedName)}
+              >
+                <Text style={styles.link}>Continue as guest</Text>
+              </Pressable>
+            </ScrollView>
           </View>
         </View>
       </Modal>
 
       <Modal visible={howToOpen} transparent animationType="fade" onRequestClose={() => setHowToOpen(false)}>
         <View style={styles.modalBackdrop}>
+          <PanelBackdrop onClose={() => setHowToOpen(false)} />
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
+            <PanelHeader label="Close how to play" onClose={() => setHowToOpen(false)}>
+              <Text style={styles.cardTitle}>How to play {gameTitle}</Text>
+            </PanelHeader>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
-              <Text style={styles.cardTitle}>
-                How to play {gameTitle}
-              </Text>
               {howTo.map((line) => (
                 <Text key={line} style={styles.copy}>
                   • {line}
@@ -2029,11 +2056,12 @@ function Arena({ signOut }: { signOut: () => void }) {
 
       <Modal visible={badgesOpen} transparent animationType="fade" onRequestClose={() => setBadgesOpen(false)}>
         <View style={styles.modalBackdrop}>
+          <PanelBackdrop onClose={() => setBadgesOpen(false)} />
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
+            <PanelHeader label="Close challenges" onClose={() => setBadgesOpen(false)}>
+              <Text style={styles.cardTitle}>{ownChallenges ? `Today's ${ownName} Challenges` : "Today's Challenges"}</Text>
+            </PanelHeader>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
-              <Text style={styles.cardTitle}>
-                {ownChallenges ? `Today's ${ownName} Challenges` : "Today's Challenges"}
-              </Text>
               <View style={styles.badgeCopyRow}>
                 <ArenaCoin size={18} />
                 <Text style={[styles.copy, styles.badgeCopyText]}>
@@ -2111,8 +2139,11 @@ function Arena({ signOut }: { signOut: () => void }) {
 
       <Modal visible={accountDeletedNotice} transparent animationType="fade" onRequestClose={() => setAccountDeletedNotice(false)}>
         <View style={styles.modalBackdrop}>
+          <PanelBackdrop onClose={() => setAccountDeletedNotice(false)} />
           <View nativeID="account-deleted-notice" style={[styles.card, styles.feedbackCard]}>
-            <Text style={styles.cardTitle} accessibilityLiveRegion="polite">Account deleted</Text>
+            <PanelHeader label="Close account deleted notice" onClose={() => setAccountDeletedNotice(false)}>
+              <Text style={styles.cardTitle} accessibilityLiveRegion="polite">Account deleted</Text>
+            </PanelHeader>
             <Text style={styles.copy}>
               Your Game Arena account was deleted. You are signed out, and that account can no longer be used.
             </Text>
@@ -2131,19 +2162,11 @@ function Arena({ signOut }: { signOut: () => void }) {
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
+          <PanelBackdrop onClose={() => setFeedbackOpen(false)} />
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
-            <View style={styles.feedbackHeader}>
-              <Text style={[styles.cardTitle, styles.feedbackTitle]}>Send feedback</Text>
-              <Pressable
-                nativeID="feedback-close"
-                accessibilityRole="button"
-                accessibilityLabel="Close feedback"
-                onPress={() => setFeedbackOpen(false)}
-                style={styles.feedbackClose}
-              >
-                <CloseIcon size={24} />
-              </Pressable>
-            </View>
+            <PanelHeader nativeID="feedback-close" label="Close feedback" onClose={() => setFeedbackOpen(false)}>
+              <Text style={styles.cardTitle}>Send feedback</Text>
+            </PanelHeader>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.label}>Type</Text>
               <View style={styles.kindRow}>
@@ -2594,7 +2617,9 @@ const styles = StyleSheet.create({
   secondaryLabel: { color: "#fff1d6", fontWeight: "800", letterSpacing: 0.2 },
   shootButton: { backgroundColor: "#f08232", borderColor: "#ffd18a", borderWidth: 2, borderRadius: 14, minHeight: 56, alignItems: "center", justifyContent: "center" },
   shootLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 20, letterSpacing: 0.5 },
+  boardBody: { gap: 8 },
   board: {
+    width: "100%", maxWidth: 980, maxHeight: "90%",
     backgroundColor: "#1f130c",
     borderColor: "rgba(240, 195, 106, 0.75)",
     borderWidth: 1.5,
@@ -2615,13 +2640,6 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   feedbackCard: { width: "100%", maxWidth: 440, maxHeight: "90%" },
-  feedbackHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  feedbackTitle: { flex: 1 },
-  feedbackClose: {
-    width: 44, height: 44, alignItems: "center", justifyContent: "center",
-    borderRadius: 12, borderWidth: 1, borderColor: "rgba(240, 195, 106, 0.55)",
-    backgroundColor: "#33200f",
-  },
   feedbackModalBody: { gap: 10 },
   kindRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   priorityButton: { flexGrow: 1, alignItems: "center", paddingHorizontal: 5 },

@@ -8,6 +8,8 @@ const ts = require("typescript");
 const PressResponder = require("react-native-web/dist/cjs/modules/usePressEvents/PressResponder");
 const app = ts.createSourceFile("App.tsx", readFileSync(new URL("../client/App.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 
+const panel = ts.createSourceFile("PanelHeader.tsx", readFileSync(new URL("../client/src/PanelHeader.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+
 test("feedback buttons support Space and Enter once per press", (t) => {
   const labels = new Set(["Send arena feedback", "{feedbackTypes[kind]}", "{level}", "Close feedback", "Cancel", "Send"]);
   let release;
@@ -19,8 +21,8 @@ test("feedback buttons support Space and Enter once per press", (t) => {
   function visit(node) {
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText() === "Pressable") {
       const text = node.children.find(ts.isJsxElement);
-      const label = text?.children[0]?.getText() ??
-        node.openingElement.attributes.properties.find(p => p.name?.getText() === "accessibilityLabel")?.initializer?.text;
+      const label = node.getSourceFile() === panel && node.getText().includes("accessibilityLabel={label}")
+        ? "Close feedback" : text?.children[0]?.getText();
       if (labels.delete(label)) {
         const role = node.openingElement.attributes.properties.find(p => p.name?.getText() === "accessibilityRole")?.initializer?.text;
         assert.equal(role, "button", label);
@@ -41,6 +43,7 @@ test("feedback buttons support Space and Enter once per press", (t) => {
     ts.forEachChild(node, visit);
   }
   visit(app);
+  visit(panel);
   assert.equal(labels.size, 0, [...labels].join(", "));
 });
 
@@ -49,9 +52,6 @@ test("Close feedback stays above the scroll area and dismisses without submittin
   const modal = source.slice(source.indexOf("<Modal visible={feedbackOpen}"));
   const header = modal.slice(0, modal.indexOf("<ScrollView"));
   assert.match(header, /Send feedback/);
-  const close = header.match(/<Pressable\s+nativeID="feedback-close"[\s\S]*?<\/Pressable>/)?.[0];
-  assert.ok(close, "expected a persistent close button");
-  assert.match(close, /accessibilityLabel="Close feedback"/);
-  assert.match(close, /onPress=\{\(\) => setFeedbackOpen\(false\)\}/);
-  assert.match(close, /<CloseIcon/);
+  assert.match(header, /<PanelHeader nativeID="feedback-close" label="Close feedback" onClose=\{\(\) => setFeedbackOpen\(false\)\}/);
+  assert.match(header, /<PanelBackdrop onClose=\{\(\) => setFeedbackOpen\(false\)\}/);
 });

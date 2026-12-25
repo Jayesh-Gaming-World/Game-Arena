@@ -16,7 +16,8 @@ export function GameFrame({ game, gap, children }: { game: "basketball" | "bulls
       if (!document.fullscreenElement) setMaximized(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMaximized(false);
+      // The active React Native modal handles Escape on keyup.
+      if (event.key === "Escape" && !document.querySelector('[role="dialog"][aria-modal="true"]')) setMaximized(false);
     };
     document.addEventListener("fullscreenchange", onFullscreenChange);
     window.addEventListener("keydown", onKey);
