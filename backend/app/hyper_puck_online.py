@@ -300,6 +300,7 @@ class Match:
             return
 
         puck = self.puck
+        events_before = self.event_seq
         steps = max(1, math.ceil(dt / SUBSTEP))
         h = dt / steps
         starts = [moves[0][0], moves[1][0]]
@@ -326,10 +327,13 @@ class Match:
                 self._score_goal(1 if puck.z < 0 else 2)
                 break
 
+        # One clack per mallet/wall per tick, however many sub-steps touched. Only events from
+        # this tick are deduplicated: earlier hits stay in the list so clients still receive
+        # every later hit (and its power-smash flag).
         heard: set[str] = set()
         kept = []
         for event in self.events:
-            if event["type"] in ("hit", "wall"):
+            if event["type"] in ("hit", "wall") and int(event.get("id", 0)) > events_before:
                 key = f"hit{event['by']}" if event["type"] == "hit" else f"wall{event['nx']},{event['nz']}"
                 if key in heard:
                     continue

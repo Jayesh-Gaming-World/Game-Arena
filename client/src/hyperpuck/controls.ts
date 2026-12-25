@@ -65,7 +65,13 @@ export function reconcileLocalMallet(
   server: { x: number; z: number },
   phase: string,
 ): { x: number; z: number } {
-  if (phase === "play" || phase === "goal" || phase === "over") return predicted;
+  // The local mallet is always driven by the player's own input. Any pull toward a delayed
+  // server position (even the gentle faceoff ease) fights the pointer and makes the handle
+  // vibrate, so the server never moves it. Server push-outs off the puck are shown by
+  // separating the puck visually instead.
+  void server;
+  void phase;
+  return predicted;
   const gap = Math.hypot(server.x - predicted.x, server.z - predicted.z);
   if (gap > 1.2) return { x: server.x, z: server.z };
   return { x: predicted.x + (server.x - predicted.x) * 0.15, z: predicted.z + (server.z - predicted.z) * 0.15 };
