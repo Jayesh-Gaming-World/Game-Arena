@@ -141,7 +141,7 @@ export function iceTexture(): THREE.Texture | null {
     const r = 20 + random() * 110;
     const blot = g.createRadialGradient(x, y, 0, x, y, r);
     const light = random() < 0.55;
-    blot.addColorStop(0, light ? "rgba(120,160,220,0.055)" : "rgba(1,4,14,0.11)");
+    blot.addColorStop(0, light ? "rgba(120,170,235,0.085)" : "rgba(1,4,14,0.11)");
     blot.addColorStop(1, "rgba(0,0,0,0)");
     g.fillStyle = blot;
     g.fillRect(x - r, y - r, r * 2, r * 2);
@@ -155,7 +155,7 @@ export function iceTexture(): THREE.Texture | null {
     const len = long ? 70 + random() * 260 : 6 + random() * 40;
     const a = random() * Math.PI * 2;
     const bend = (random() - 0.5) * len * 0.45;
-    g.strokeStyle = "rgba(175,208,255," + (long ? 0.05 + random() * 0.13 : 0.04 + random() * 0.12) + ")";
+    g.strokeStyle = "rgba(175,208,255," + (long ? 0.1 + random() * 0.22 : 0.08 + random() * 0.2) + ")";
     g.lineWidth = random() < 0.07 ? 1.8 : 0.7;
     g.beginPath();
     g.moveTo(x, y);
@@ -172,7 +172,7 @@ export function iceTexture(): THREE.Texture | null {
     let x = random() * W;
     let y = random() * H;
     let a = random() * Math.PI * 2;
-    g.strokeStyle = "rgba(140,185,255," + (0.05 + random() * 0.08) + ")";
+    g.strokeStyle = "rgba(140,185,255," + (0.09 + random() * 0.14) + ")";
     g.lineWidth = 0.8;
     g.beginPath();
     g.moveTo(x, y);

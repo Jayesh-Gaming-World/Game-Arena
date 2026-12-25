@@ -20,7 +20,7 @@ function Bloom() {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     const next = new EffectComposer(gl, target);
     next.addPass(new RenderPass(scene, camera));
-    next.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.62, 0.5, 0.82));
+    next.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.42, 0.92));
     next.addPass(new OutputPass());
     return next;
   }, [gl, scene, camera]);
@@ -38,7 +38,7 @@ export function HyperPuckStage(props: WorldProps) {
     <Canvas
       dpr={[1, 1.75]}
       camera={{ fov: 50, near: 0.3, far: 80, position: [0, 4.6, 6.8] }}
-      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
       style={styles.canvas}
     >
       <HyperPuckWorld {...props} />

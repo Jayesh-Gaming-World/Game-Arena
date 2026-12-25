@@ -50,13 +50,13 @@ function useArenaEnvironment() {
         mesh.lookAt(0, 0, 0);
         studio.add(mesh);
       };
-      panel(BLUE, 3, 1.2, 9, -9, 3, 1);
-      panel(RED, 3, 1.2, 9, 9, 3, -3);
+      panel(BLUE, 1.8, 1.2, 9, -9, 3, 1);
+      panel(RED, 1.8, 1.2, 9, 9, 3, -3);
       panel(RED, 2, 8, 1, 0, 2.5, -10);
-      panel(BLUE, 1.5, 8, 1, 0, 3, 10);
+      panel(BLUE, 0.7, 8, 1, 0, 3, 10);
       panel("#dbe8ff", 4, 1.4, 1.4, -4, 8, -3);
       panel("#dbe8ff", 3, 1.4, 1.4, 4, 8, 3);
-      panel("#8aa4d8", 0.8, 7, 7, 0, 10, 0);
+      panel("#8aa4d8", 0.35, 7, 7, 0, 10, 0);
       const pmrem = new THREE.PMREMGenerator(gl);
       target = pmrem.fromScene(studio, 0.03);
       pmrem.dispose();
@@ -99,7 +99,7 @@ function Rig({ effects }: { effects: Effects }) {
     }
     // Leave headroom above the table for the spotlights and scoreboard.
     const bottom = -0.985;
-    const top = 0.66 - 0.04 * tall;
+    const top = 0.7 - 0.06 * tall;
     const half = Math.max((maxY - minY) / (top - bottom), maxX / (0.985 * aspect));
     const center = (minY + maxY) / 2 - (half * (top + bottom)) / 2;
     const near = 0.3;
@@ -127,17 +127,17 @@ function Ice() {
           map={texture}
           emissive="#ffffff"
           emissiveMap={texture}
-          emissiveIntensity={texture ? 0.42 : 0}
-          roughness={0.2}
-          metalness={0.25}
-          envMapIntensity={0.55}
+          emissiveIntensity={texture ? 0.3 : 0}
+          roughness={0.24}
+          metalness={0.3}
+          envMapIntensity={0.3}
         />
       </mesh>
       <mesh geometry={blue} position={[0, 0.006, 0]}>
-        <meshBasicMaterial color={hdr(BLUE, 1.7)} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={hdr(BLUE, 1.25)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
       <mesh geometry={red} position={[0, 0.006, 0]}>
-        <meshBasicMaterial color={hdr(RED, 1.8)} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={hdr(RED, 1.35)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
     </group>
   );
@@ -227,16 +227,16 @@ function Table({ onLoaded }: { onLoaded: () => void }) {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       const material = mesh.material as THREE.MeshStandardMaterial;
-      material.envMapIntensity = 1.25;
+      material.envMapIntensity = 0.9;
       if (material.name === "LEDCyan") {
         material.emissive.set("#12b4ff");
-        material.emissiveIntensity = 2.6;
+        material.emissiveIntensity = 1.5;
       } else if (material.name === "LEDRed") {
         material.emissive.set("#ff1a45");
-        material.emissiveIntensity = 2.8;
+        material.emissiveIntensity = 1.8;
       } else if (material.name === "LEDAmber") {
         material.emissive.set("#ff6a1a");
-        material.emissiveIntensity = 2.4;
+        material.emissiveIntensity = 1.6;
       }
     });
     return model;
@@ -267,7 +267,7 @@ function Floor() {
       {[[-2.6, 2.4, BLUE], [2.6, -2.4, RED], [-2.6, -2.6, "#1a4fff"], [2.6, 2.6, "#1a6bff"]].map(([x, z, color]) => (
         <mesh key={x + "/" + z} position={[x as number, -1.78, z as number]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[5.5, 5.5]} />
-          <meshBasicMaterial map={glow} color={color as string} opacity={0.3} {...additive} />
+          <meshBasicMaterial map={glow} color={color as string} opacity={0.2} {...additive} />
         </mesh>
       ))}
     </group>
@@ -399,10 +399,10 @@ function teamMallet(model: THREE.Group, color: string): THREE.Group {
     const name = (mesh.material as THREE.Material).name;
     if (name === "MalletShell") {
       mesh.material = new THREE.MeshPhysicalMaterial({
-        color, emissive: color, emissiveIntensity: 0.55, roughness: 0.08, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.93, envMapIntensity: 1.6,
+        color, emissive: color, emissiveIntensity: 0.32, roughness: 0.08, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.93, envMapIntensity: 1.1,
       });
     } else if (name === "MalletCoreGlow") {
-      mesh.material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.6, roughness: 0.3 });
+      mesh.material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.05, roughness: 0.3 });
     } else {
       mesh.material = new THREE.MeshStandardMaterial({ color: "#0b1220", emissive: color, emissiveIntensity: 0.2, roughness: 0.4, metalness: 0.7 });
     }
@@ -433,9 +433,9 @@ const Mallet = React.forwardRef<THREE.Group, { model: THREE.Group | null; color:
       {mesh ? <primitive object={mesh} /> : <FallbackMallet color={color} />}
       <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[1.55, 1.55]} />
-        <meshBasicMaterial map={glow} color={hdr(color, 1.2)} opacity={0.75} {...additive} />
+        <meshBasicMaterial map={glow} color={color} opacity={0.5} {...additive} />
       </mesh>
-      <pointLight position={[0, 0.55, 0]} color={color} intensity={2.4} distance={3} decay={2} />
+      <pointLight position={[0, 0.55, 0]} color={color} intensity={1.1} distance={2.6} decay={2} />
     </group>
   );
 });
@@ -472,8 +472,8 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       const name = (mesh.material as THREE.Material).name;
-      const glow = name === "PuckRingGlow" ? ["#ffc23d", 3.2] as const : name === "PuckEdgeGlow" ? [ORANGE, 3] as const : ["#ff5200", 0.85] as const;
-      mesh.material = new THREE.MeshStandardMaterial({ color: "#ff8a1e", emissive: glow[0], emissiveIntensity: glow[1], roughness: 0.2, metalness: 0.2 });
+      const glow = name === "PuckRingGlow" ? ["#ffa81f", 1.45] as const : name === "PuckEdgeGlow" ? [ORANGE, 1.35] as const : ["#ff4a00", 0.55] as const;
+      mesh.material = new THREE.MeshStandardMaterial({ color: "#9a3c00", emissive: glow[0], emissiveIntensity: glow[1], roughness: 0.2, metalness: 0.2 });
     });
     return clone;
   }, [puckSource]);
@@ -491,6 +491,7 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
   const ribbon = useMemo(makeRibbon, []);
   const aura = useMemo(makeRibbon, []);
   const history = useRef<{ x: number; z: number; t: number }[]>([]);
+  const simTime = useRef(0);
   const sparks = useMemo(() => {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(SPARKS * 6), 3));
@@ -586,7 +587,7 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     const heat = clamp01((speed - 1.2) / 7);
     puckRef.current?.position.set(px, py, pz);
     if (spin.current) spin.current.rotation.y += dt * (1 + speed * 1.6);
-    if (puckLight.current) puckLight.current.intensity = game.phase === "goal" ? 0.5 : 3.2 + heat * 5 + Math.sin(clock.elapsedTime * 9) * 0.2;
+    if (puckLight.current) puckLight.current.intensity = game.phase === "goal" ? 0.5 : 1.5 + heat * 2.4 + Math.sin(clock.elapsedTime * 9) * 0.15;
     if (haloRef.current) {
       haloRef.current.visible = game.phase !== "goal";
       haloRef.current.position.set(px, 0.014, pz);
@@ -594,12 +595,13 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     }
 
     // Trail history, about a third of a second long.
-    const now = clock.elapsedTime;
+    if (!paused) simTime.current += dt;
+    const now = simTime.current;
     const trail = history.current;
     if (game.phase !== "play") trail.length = 0;
     else if (!paused) trail.unshift({ x: puck.x, z: puck.z, t: now });
-    while (trail.length && (now - trail[trail.length - 1].t > 0.34 || trail.length > TRAIL_POINTS)) trail.pop();
-    for (const [geometry, width, strength] of [[ribbon, 0.85, 1.9], [aura, 2, 0.45]] as const) {
+    while (trail.length && (now - trail[trail.length - 1].t > 0.46 || trail.length > TRAIL_POINTS)) trail.pop();
+    for (const [geometry, width, strength] of [[ribbon, 0.95, 1.7], [aura, 2.3, 0.45]] as const) {
       const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
       const col = geometry.getAttribute("color") as THREE.BufferAttribute;
       for (let i = 0; i < TRAIL_POINTS; i += 1) {
@@ -611,7 +613,7 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
         const len = Math.hypot(dx, dz) || 1;
         dx /= len;
         dz /= len;
-        const age = clamp01((now - at.t) / 0.34);
+        const age = clamp01((now - at.t) / 0.46);
         const w = PUCK_RADIUS * width * (1 - age);
         pos.setXYZ(i * 3, at.x - dz * w, 0.035, at.z + dx * w);
         pos.setXYZ(i * 3 + 1, at.x, 0.04, at.z);
@@ -672,8 +674,8 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
 
   return (
     <group>
-      <Mallet ref={playerRef} model={malletSource} color={CYAN} />
-      <Mallet ref={aiRef} model={malletSource} color={CRIMSON} />
+      <Mallet ref={playerRef} model={malletSource} color="#0090ff" />
+      <Mallet ref={aiRef} model={malletSource} color="#ff1440" />
       <group ref={puckRef}>
         <group ref={spin}>
           {puckMesh ? (
@@ -685,11 +687,11 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
             </mesh>
           )}
         </group>
-        <pointLight ref={puckLight} position={[0, 0.35, 0]} color={ORANGE} distance={3.4} decay={2} />
+        <pointLight ref={puckLight} position={[0, 0.55, 0]} color={ORANGE} distance={3.4} decay={2} />
       </group>
       <mesh ref={haloRef} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[1.25, 1.25]} />
-        <meshBasicMaterial map={glow} color={hdr(ORANGE, 1.6)} opacity={0.85} {...additive} />
+        <meshBasicMaterial map={glow} color={ORANGE} opacity={0.75} {...additive} />
       </mesh>
       <mesh geometry={aura} frustumCulled={false}>
         <meshBasicMaterial vertexColors side={THREE.DoubleSide} {...additive} />
@@ -733,8 +735,8 @@ export function HyperPuckWorld({ onReady, ...props }: WorldProps) {
       <Rig effects={effects} />
       <hemisphereLight args={["#8fb4ff", "#12040c", 0.55]} />
       <directionalLight position={[-3, 7, 3]} intensity={0.9} color="#cfe0ff" />
-      <pointLight position={[-3.6, 1.8, 1.2]} color={BLUE} intensity={14} distance={9} />
-      <pointLight position={[3.6, 1.8, -2.4]} color={RED} intensity={16} distance={9} />
+      <pointLight position={[-3.6, 1.8, 1.2]} color={BLUE} intensity={7} distance={9} />
+      <pointLight position={[3.6, 1.8, -2.4]} color={RED} intensity={9} distance={9} />
       <Atmosphere effects={effects} />
       <Floor />
       <Table onLoaded={bump} />

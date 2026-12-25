@@ -379,15 +379,15 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
             onFrame={refresh}
             onReady={() => setReady(true)}
           />
-          {!ready ? <StagePoster source={poster} /> : null}
+          {!ready ? <View pointerEvents="none" style={styles.cover}><StagePoster source={poster} /></View> : null}
 
           {playing ? (
             <View pointerEvents="none" style={styles.hud}>
-              <View style={styles.side}>
+              <View style={[styles.side, small && styles.sideSmall]}>
                 <Text style={styles.hudLabel}>SCORE</Text>
                 <Text style={[styles.points, small && styles.pointsSmall]}>{hud.score}</Text>
               </View>
-              <View style={styles.board} accessibilityLabel={"You " + hud.goals + ", CPU " + hud.aiGoals}>
+              <View style={[styles.board, small && styles.boardSmall]} accessibilityLabel={"You " + hud.goals + ", CPU " + hud.aiGoals}>
                 <View style={styles.team}>
                   <Text style={[styles.teamLabel, styles.cyan]}>YOU</Text>
                   <Text style={[styles.goals, styles.cyanGlow, small && styles.goalsSmall]}>{hud.goals}</Text>
@@ -398,7 +398,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
                   <Text style={[styles.teamLabel, styles.red]}>CPU</Text>
                 </View>
               </View>
-              <View style={[styles.side, styles.sideRight]}>
+              <View style={[styles.side, styles.sideRight, small && styles.sideSmall]}>
                 <Text style={styles.hudLabel}>STREAK</Text>
                 <Text style={[styles.points, small && styles.pointsSmall]}>{hud.streak > 1 ? "🔥 " : ""}{hud.streak}</Text>
               </View>
@@ -509,8 +509,12 @@ const styles = StyleSheet.create({
   },
   stageTall: { aspectRatio: 3 / 4.5 },
   // The right padding leaves the corner free for the maximize button.
-  hud: { position: "absolute", top: 10, left: 12, right: 56, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  cover: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 2 },
+  // The canvas is raised to z-index 1 by the arena styles, so everything drawn over it sits higher.
+  hud: { zIndex: 3, position: "absolute", top: 10, left: 12, right: 56, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
   side: { minWidth: 70, backgroundColor: "rgba(5, 10, 26, 0.7)", borderRadius: 10, borderWidth: 1, borderColor: "rgba(90, 170, 255, 0.35)", paddingHorizontal: 10, paddingVertical: 4 },
+  sideSmall: { minWidth: 52, paddingHorizontal: 6 },
+  boardSmall: { gap: 6, paddingHorizontal: 8 },
   sideRight: { alignItems: "flex-end" },
   hudLabel: { color: "#9fc4ff", fontSize: 10, fontWeight: "900", letterSpacing: 2 },
   points: { color: "#ffffff", fontSize: 24, fontWeight: "900", ...shadow },
@@ -525,14 +529,14 @@ const styles = StyleSheet.create({
   cyanGlow: { textShadowColor: "#00d4ff" },
   redGlow: { textShadowColor: "#ff1e4d" },
   dash: { color: "#8fa0c8", fontSize: 22, fontWeight: "900" },
-  bannerDock: { position: "absolute", left: 0, right: 0, top: "36%", alignItems: "center" },
+  bannerDock: { zIndex: 3, position: "absolute", left: 0, right: 0, top: "36%", alignItems: "center" },
   banner: { fontSize: 62, fontWeight: "900", fontStyle: "italic", letterSpacing: 3, textAlign: "center", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 26 },
   bannerSmall: { fontSize: 36 },
   bannerDetail: { color: "#ffffff", fontSize: 20, fontWeight: "900", textAlign: "center", ...shadow },
   bannerDetailSmall: { fontSize: 13 },
   // The start card sits low so the table stays in view.
-  startDock: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center", padding: 12 },
-  overlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", padding: 12, backgroundColor: "rgba(3, 5, 14, 0.55)" },
+  startDock: { zIndex: 3, position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center", padding: 12 },
+  overlay: { zIndex: 4, position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", padding: 12, backgroundColor: "rgba(3, 5, 14, 0.55)" },
   card: { maxWidth: 560, gap: 8, paddingVertical: 14, paddingHorizontal: 22, borderRadius: 18, alignItems: "center", backgroundColor: "rgba(6, 10, 28, 0.86)", borderWidth: 1.5, borderColor: "rgba(80, 190, 255, 0.6)" },
   cardSmall: { paddingVertical: 10, paddingHorizontal: 12, gap: 6 },
   title: { color: "#ffffff", fontSize: 38, fontWeight: "900", fontStyle: "italic", letterSpacing: 4, textAlign: "center", textShadowColor: "#00b4ff", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 22 },

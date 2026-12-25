@@ -1,5 +1,5 @@
-// Synthesized arcade air-hockey sounds. They follow the Game volume and stay quiet while music is muted.
-import { getGameVolume, isMusicMuted } from "../audioSettings";
+// Synthesized arcade air-hockey sounds. They scale with the Game volume only; muting lobby music leaves them on.
+import { getGameVolume } from "../audioSettings";
 
 type Ctx = AudioContext;
 
@@ -14,7 +14,7 @@ export function hyperPuckSounds() {
     if (!Audio) return null;
     ctx ??= new Audio();
     if (ctx.state === "suspended") void ctx.resume();
-    const level = isMusicMuted() ? 0 : getGameVolume();
+    const level = getGameVolume();
     return level > 0 ? { audio: ctx, level } : null;
   }
 
