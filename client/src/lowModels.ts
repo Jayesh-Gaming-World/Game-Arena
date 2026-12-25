@@ -1,0 +1,25 @@
+// Low Quality (Data Saver) copies of the models a game cannot run without: the same nodes and
+// materials with small textures and simpler meshes. Rebuild with tools/build-low-models.sh.
+export const LOW_MODELS: ReadonlyMap<number, number> = new Map<number, number>([
+  [require("../assets/models/ball.glb") as number, require("../assets/models/low/ball.glb") as number],
+  [require("../assets/models/court.glb") as number, require("../assets/models/low/court.glb") as number],
+  [require("../assets/models/hoop.glb") as number, require("../assets/models/low/hoop.glb") as number],
+  [require("../assets/models/backboard.glb") as number, require("../assets/models/low/backboard.glb") as number],
+  [require("../assets/models/bullseye-scene.glb") as number, require("../assets/models/low/bullseye-scene.glb") as number],
+  [require("../assets/models/bullseye-dart.glb") as number, require("../assets/models/low/bullseye-dart.glb") as number],
+  [require("../assets/models/bullseye-arm.glb") as number, require("../assets/models/low/bullseye-arm.glb") as number],
+  [require("../assets/models/galaxy-player.glb") as number, require("../assets/models/low/galaxy-player.glb") as number],
+  [require("../assets/models/galaxy-drone.glb") as number, require("../assets/models/low/galaxy-drone.glb") as number],
+  [require("../assets/models/galaxy-boss.glb") as number, require("../assets/models/low/galaxy-boss.glb") as number],
+  [require("../assets/models/galaxy-asteroids.glb") as number, require("../assets/models/low/galaxy-asteroids.glb") as number],
+  [require("../assets/models/turbo-car.glb") as number, require("../assets/models/low/turbo-car.glb") as number],
+  [require("../assets/models/turbo-traffic.glb") as number, require("../assets/models/low/turbo-traffic.glb") as number],
+  [require("../assets/models/turbo-scenery.glb") as number, require("../assets/models/low/turbo-scenery.glb") as number],
+  [require("../assets/models/hyper-puck-table.glb") as number, require("../assets/models/low/hyper-puck-table.glb") as number],
+  [require("../assets/models/hyper-puck-mallet.glb") as number, require("../assets/models/low/hyper-puck-mallet.glb") as number],
+  [require("../assets/models/hyper-puck-puck.glb") as number, require("../assets/models/low/hyper-puck-puck.glb") as number],
+  [require("../assets/models/cricket-bat.glb") as number, require("../assets/models/low/cricket-bat.glb") as number],
+  [require("../assets/models/cricket-ball.glb") as number, require("../assets/models/low/cricket-ball.glb") as number],
+  [require("../assets/models/cricket-wicket.glb") as number, require("../assets/models/low/cricket-wicket.glb") as number],
+  [require("../assets/models/cricket-player.glb") as number, require("../assets/models/low/cricket-player.glb") as number],
+]);

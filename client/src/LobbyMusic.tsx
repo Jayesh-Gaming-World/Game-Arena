@@ -1,5 +1,6 @@
 import { Asset } from "expo-asset";
 import { useEffect, useRef } from "react";
+import { isLowQualityMode, subscribeGraphicsQuality } from "./graphicsQuality";
 import { Platform } from "react-native";
 import { getMusicVolume, subscribeAudioSettings } from "./audioSettings";
 import lobbyLounge from "../assets/lobby-lounge.mp3";
@@ -152,7 +153,8 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
 
     // Only create an audio element after a gesture, and never while starting muted.
     const sync = () => {
-      musicVolumeRef.current = getMusicVolume();
+      // Low Quality (Data Saver) does not stream the lobby tracks (about 1 MB each).
+      musicVolumeRef.current = isLowQualityMode() ? 0 : getMusicVolume();
       if (!interacted || disposed) return;
       if (!musicVolumeRef.current) {
         if (timer === undefined) return;
@@ -177,6 +179,7 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
       sync();
     };
     const unsubscribe = subscribeAudioSettings(sync);
+    const unsubscribeQuality = subscribeGraphicsQuality(sync);
     sync();
     window.addEventListener("pointerdown", activate);
     window.addEventListener("keydown", activate);
@@ -185,6 +188,7 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
     return () => {
       disposed = true;
       unsubscribe();
+      unsubscribeQuality();
       clearTimeout(timer);
       window.removeEventListener("pointerdown", activate);
       window.removeEventListener("keydown", activate);

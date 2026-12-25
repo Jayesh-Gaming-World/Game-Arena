@@ -1,4 +1,5 @@
 import { Canvas } from "./ArenaCanvas";
+import { useCanvasQuality, useGraphicsQuality } from "./graphicsQuality";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";
 import type { Game, GameEvent, Input } from "./turbo";
@@ -7,10 +8,11 @@ import { TurboWorld } from "./TurboWorld";
 import { WarmShaders } from "./warmShaders";
 
 export function TurboStage(props: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void }) {
+  const quality = useCanvasQuality("percentage");
+  const { low } = useGraphicsQuality();
   return (
     <Canvas
-      dpr={[1, 2]}
-      shadows="percentage"
+      {...quality}
       camera={{ fov: 50, near: 0.3, far: 900, position: [0, 3.2, 8] }}
       gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.94 }}
       style={styles.canvas}
@@ -18,7 +20,7 @@ export function TurboStage(props: { game: Game; input: Input; paused: boolean; o
     >
       <TurboWorld {...props} />
       <WarmShaders />
-      <TurboEffects />
+      {low ? null : <TurboEffects />}
     </Canvas>
   );
 }

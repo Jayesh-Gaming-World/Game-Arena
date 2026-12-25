@@ -64,6 +64,7 @@ test("Data Saver caps resolution and shadows, then restores game settings", () =
   assert.equal(Canvas(props).shadows, "percentage");
   low = true;
   assert.equal(Canvas(props).dpr, 1);
+  assert.equal(Canvas({ ...props, dpr: 0.66 }).dpr, 0.66);
   assert.equal(Canvas(props).shadows, false);
   low = false;
   assert.equal(Canvas(props).dpr, props.dpr);
@@ -74,6 +75,7 @@ test("music checks steady playback four times per second and stops when muted", 
   let now = 0, delay, tick, volume = 1, sync, cleanup, count = 0;
   const events = {};
   const { LobbyMusic } = load("LobbyMusic.tsx", {
+    "./graphicsQuality": { isLowQualityMode: () => false, subscribeGraphicsQuality: () => () => {} },
     react: { useRef: current => ({ current }), useEffect: effect => { cleanup = effect(); } },
     "expo-asset": { Asset: { fromModule: uri => ({ uri }) } },
     "react-native": { Platform: { OS: "web" } },
@@ -126,6 +128,8 @@ test("scene readiness waits for assets and stable rendered frames, and stops on 
     sceneReady() { ready++; },
   };
   const { WarmShaders } = load("warmShaders.tsx", {
+    "./LowDetail": { LowDetail: () => null },
+    "react/jsx-runtime": { jsx: () => null },
     react: { useContext: () => gate, useEffect: fn => { cleanup = fn(); } },
     "@react-three/fiber": { useThree: fn => fn({ gl, scene }) },
     "./gameGateContext": { GameGateContext: {} },

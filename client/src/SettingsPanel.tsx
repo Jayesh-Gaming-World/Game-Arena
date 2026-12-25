@@ -23,6 +23,7 @@ import {
   useGraphicsQuality,
   type GraphicsQualityPreference,
 } from "./graphicsQuality";
+import { AccountDataSection } from "./AccountDataSection";
 
 export const PLAYER_NAME_MAX = 24;
 
@@ -342,7 +343,7 @@ function GraphicsQualityRow({ compact }: { compact: boolean }) {
     graphics.preference === "auto"
       ? `Currently ${effective}, picked from your connection and device`
       : graphics.quality === "low"
-        ? "Low is on for every game"
+        ? "Flat lobby, simpler 3D, no lobby music"
         : "Full 3D models, shadows and effects";
   return (
     <View style={styles.row}>
@@ -409,6 +410,9 @@ export function SettingsPanel({
   signedIn,
   buildDetails,
   onSaveName,
+  apiBase = "",
+  sessionToken = "",
+  onAccountDeleted,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -416,6 +420,9 @@ export function SettingsPanel({
   signedIn: boolean;
   buildDetails: React.ReactNode;
   onSaveName: (name: string) => Promise<NameSaveResult>;
+  apiBase?: string;
+  sessionToken?: string;
+  onAccountDeleted?: () => void;
 }) {
   const audio = useAudioSettings();
   const { width, height } = useWindowDimensions();
@@ -651,6 +658,13 @@ export function SettingsPanel({
               ) : (
                 <Text style={styles.nameNote}>Up to {PLAYER_NAME_MAX} characters: letters, numbers, spaces, _ and -.</Text>
               )}
+              <AccountDataSection
+                visible={visible}
+                signedIn={signedIn}
+                apiBase={apiBase}
+                sessionToken={sessionToken}
+                onDeleted={() => onAccountDeleted?.()}
+              />
             </View>
             <View style={styles.section} nativeID="settings-age-guidance">
               <Text style={styles.sectionLabel} accessibilityRole="header">AGE &amp; PARENTS</Text>
@@ -661,7 +675,7 @@ export function SettingsPanel({
                 Guest play does not ask for personal information. Please use a nickname, not your real name: player names can appear on public leaderboards.
               </Text>
               <Text style={styles.ageNote}>
-                Parents and guardians: to ask about a child&apos;s data or request deletion, open Send feedback and choose the Privacy category.
+                Parents and guardians: signed-in players can download or delete account data in Settings → Player. You can also open Send feedback and choose the Privacy category.
               </Text>
             </View>
           </ScrollView>

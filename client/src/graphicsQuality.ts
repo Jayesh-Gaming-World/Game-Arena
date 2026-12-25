@@ -7,10 +7,10 @@
 // The choice is saved in localStorage on the web (AsyncStorage on native) and mirrored into a
 // first-party 1-year cookie, the same way the Music and Game volume settings persist.
 //
-// In Low mode the shared model loader skips downloading the heavy Blender .glb models for games
-// that already draw lightweight procedural fallbacks, and the shared renderer guard caps the
-// pixel ratio, turns off shadow maps and antialiasing, and marks <html data-low-quality="true">
-// so CSS can drop blur and backdrop filters.
+// In Low mode the lobby draws flat tiles with no artwork, snow or effects; games render at a
+// reduced pixel ratio without shadows, antialiasing, bloom or mirrors; the model loader fetches
+// the small copies in assets/models/low (or nothing, where a procedural stand-in exists); and
+// <html data-graphics-quality="low"> lets CSS drop blur, glows and transitions.
 
 import { useEffect, useState } from "react";
 
@@ -100,6 +100,7 @@ function writeStored(value: string) {
 function applyDocumentFlag() {
   try {
     if (typeof document === "undefined" || !document.documentElement) return;
+    document.documentElement.setAttribute("data-graphics-quality", resolved);
     if (resolved === "low") document.documentElement.setAttribute("data-low-quality", "true");
     else document.documentElement.removeAttribute("data-low-quality");
   } catch {
@@ -220,4 +221,19 @@ export function useGraphicsQuality(): GraphicsQualityState {
     return subscribeGraphicsQuality(() => setState(read()));
   }, []);
   return state;
+}
+
+/** Share of CSS pixels Low mode renders in each direction: 0.66 shades under half the pixels of 1x. */
+export const LOW_PIXEL_RATIO = 0.66;
+
+/**
+ * Resolution and shadow settings for a game's <Canvas>. React Three Fiber applies them again
+ * whenever they change, so switching modes takes effect on a stage that is already open.
+ */
+export function useCanvasQuality<S extends boolean | "percentage">(shadows: S) {
+  const { low } = useGraphicsQuality();
+  return {
+    dpr: (low ? LOW_PIXEL_RATIO : [1, 2]) as number | [number, number],
+    shadows: (low ? false : shadows) as S | false,
+  };
 }

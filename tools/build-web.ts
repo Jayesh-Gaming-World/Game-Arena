@@ -1,3 +1,4 @@
+import { artPreloadScript } from "./art-preload.mjs";
 import { installStartup } from "./startup.mjs";
 import { buildInfo } from "./build-info.mjs";
 import { spawnSync } from "node:child_process";
@@ -50,13 +51,11 @@ function addInstantBackdrop(html: string): string {
   if (html.includes('id="arena-instant-backdrop"')) {
     return html;
   }
-  const preloads = [
+  const art = [
     exportedAsset("night-backdrop", ".webp"),
     exportedAsset("title", ".webp"),
-  ]
-    .filter((href): href is string => Boolean(href))
-    .map((href) => `<link rel="preload" href="${href}" as="image" />`)
-    .join("\n    ");
+  ].filter((href): href is string => Boolean(href));
+  const preloads = artPreloadScript(art);
   const head = [
     `<meta name="arena-build" content="${build.id ? encodeURIComponent(build.id) : ""}" />`,
     `<meta name="theme-color" content="#080b16" />`,

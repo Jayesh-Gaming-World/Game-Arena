@@ -15,7 +15,7 @@ import { activeKeys, newSteer, reconcileLocalMallet, steerKeyDown, steerPointer 
 import { mirrorKeys, predictMallet, type OnlineEvent } from "./online";
 import {
   cancelQueue as storeCancel, getOnlineSession, interp as storeInterp, leaveMatch as storeLeave, resumeOnlineIfActive,
-  predicted as storePredicted, queueClock, seenEvents as storeSeen, sendOnlineInput, startQueue,
+  predicted as storePredicted, puckPredictor as storePuckPredictor, queueClock, seenEvents as storeSeen, sendOnlineInput, startQueue,
   useOnlineSession,
 } from "./onlineStore";
 import { hyperPuckSounds } from "./sound";
@@ -246,7 +246,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     };
     put(seat === 1 ? game.player : game.ai, mine);
     put(seat === 1 ? game.ai : game.player, them);
-    put(game.puck, view.puck);
+    put(game.puck, storePuckPredictor.update(view.puck, state, mine, seat, dt));
     game.phase = state.phase === "play" ? "play" : state.phase === "goal" ? "goal" : state.phase === "over" ? "over" : "faceoff";
     game.timer = state.timer;
     game.goals = state.goals[seat - 1];

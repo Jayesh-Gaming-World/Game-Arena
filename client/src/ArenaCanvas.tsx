@@ -8,7 +8,7 @@ export function Canvas(props: ComponentProps<typeof FiberCanvas>) {
   return (
     <FiberCanvas
       {...props}
-      dpr={low ? 1 : props.dpr}
+      dpr={low ? Math.min(1, typeof props.dpr === "number" ? props.dpr : 1) : props.dpr}
       shadows={low ? false : props.shadows}
     />
   );

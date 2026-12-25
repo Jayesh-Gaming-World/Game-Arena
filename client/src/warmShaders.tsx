@@ -2,6 +2,7 @@ import { useThree } from "@react-three/fiber";
 import { useContext, useEffect } from "react";
 import type * as THREE from "three";
 import { GameGateContext } from "./gameGateContext";
+import { LowDetail } from "./LowDetail";
 
 function meshCount(scene: THREE.Object3D): number {
   let count = 0;
@@ -59,5 +60,6 @@ export function WarmShaders() {
     };
   }, [gate, gl, scene]);
 
-  return null;
+  // Every web stage mounts this component, so Low Quality scene trimming lives here too.
+  return <LowDetail />;
 }

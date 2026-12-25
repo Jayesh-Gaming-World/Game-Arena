@@ -1,12 +1,23 @@
-// Keep lobby effects and WebGL context setup independent of the 3D engine.
+// Page-wide parts of Low Quality (Data Saver) mode. Each game's <Canvas> sets its own resolution
+// and shadows through useCanvasQuality; this module covers what a canvas prop cannot:
+//   - MSAA antialiasing is not requested when a WebGL context is created,
+//   - CSS drops backdrop blur, filters, glows and transitions across the page.
+
 import { isLowQualityMode } from "./graphicsQuality";
 
+const LOW = 'html[data-graphics-quality="low"]';
+
 const LOW_QUALITY_CSS = `
-html[data-low-quality="true"] *,
-html[data-low-quality="true"] *::before,
-html[data-low-quality="true"] *::after {
+${LOW} *, ${LOW} *::before, ${LOW} *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+  transition: none !important;
+}
+${LOW} #arena-screen *, ${LOW} #arena-screen *::before, ${LOW} #arena-screen *::after {
+  animation: none !important;
 }
 `;
 
@@ -33,7 +44,12 @@ function injectCss() {
   document.head.appendChild(style);
 }
 
+/** Install the page-wide Low Quality rules. Safe to call more than once. */
 export function installLowQualityGuard() {
-  patchContextCreation();
-  injectCss();
+  try {
+    patchContextCreation();
+    injectCss();
+  } catch {
+    // Graphics guards are best-effort; never block the app from starting.
+  }
 }

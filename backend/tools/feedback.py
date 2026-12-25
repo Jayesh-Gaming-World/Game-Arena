@@ -1,13 +1,12 @@
 import hashlib
-import os
 import re
-import secrets
 from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
+from app.feedback_access import is_reader, is_reviewer
 from app.auth import user_from_authorization
 from app.db import get_connection
 from app.schemas import Platform
@@ -21,11 +20,6 @@ FeedbackKind = Literal["bug", "feature", "ui", "gameplay", "accessibility", "per
                        "security", "privacy", "compliance", "operations"]
 FeedbackPriority = Literal["P0", "P1", "P2", "P3"]
 
-
-
-def is_reviewer(token: str | None) -> bool:
-    expected = os.environ.get("FEEDBACK_REVIEW_TOKEN")
-    return bool(expected and token and secrets.compare_digest(expected.encode(), token.encode()))
 
 
 FeedbackStatus = Literal["open", "in_progress", "fixed", "deployed", "closed"]
@@ -256,7 +250,9 @@ def list_feedback(request: Request, response: Response) -> list[FeedbackOut]:
 
 @router.get("/api/feedback/private", response_model=list[FeedbackOut])
 def review_feedback(request: Request, response: Response) -> list[FeedbackOut]:
-    _require_reviewer(request, response)
+    response.headers["Cache-Control"] = "private, no-store"
+    if not is_reader(request.headers.get("x-feedback-read-token")):
+        _require_reviewer(request, response)
     with get_connection() as connection:
         rows = connection.execute(
             f"""SELECT {FEEDBACK_COLUMNS} FROM private_feedback

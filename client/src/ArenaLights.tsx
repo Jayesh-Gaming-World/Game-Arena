@@ -202,7 +202,7 @@ export function ArenaLights() {
       {trusses?.map((segment, index) => <primitive key={`truss-${index}`} object={segment} />)}
       {models?.map((model, index) => <primitive key={`fixture-${index}`} object={model} />)}
       {rigs.map((rig, index) => (
-        <group key={`glow-${index}`}>
+        <group key={`glow-${index}`} userData={{ lowHide: true }}>
           <mesh
             geometry={beamGeometry}
             material={rig.material}
@@ -220,8 +220,10 @@ export function ArenaLights() {
           </mesh>
         </group>
       ))}
-      <CourtSpot from={[-3.4, 5.6, 8.2]} to={[0, 1.2, 11.4]} color={WARM} intensity={34} />
-      <CourtSpot from={[3.6, 5.8, 13.8]} to={[0.4, 0, 10]} color={COOL} intensity={20} />
+      <group userData={{ lowHide: true }}>
+        <CourtSpot from={[-3.4, 5.6, 8.2]} to={[0, 1.2, 11.4]} color={WARM} intensity={34} />
+        <CourtSpot from={[3.6, 5.8, 13.8]} to={[0.4, 0, 10]} color={COOL} intensity={20} />
+      </group>
     </group>
   );
 }

@@ -2,6 +2,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useModel } from "../ArenaLights";
+import { useGraphicsQuality } from "../graphicsQuality";
 import {
   BALL_RADIUS, diveReach, GOAL_HALF, GOAL_HEIGHT, keeperRig, NET_DEPTH, RUNUP_SECONDS,
   SPOT_Z, spread, step, curlAt, flightPoint, type Game, type GameEvent, type Input,
@@ -805,6 +806,7 @@ function Pitch({ turf }: { turf: THREE.MeshStandardMaterial | null }) {
 }
 
 function Stadium({ game }: { game: Game }) {
+  const { low } = useGraphicsQuality();
   const model = useModel(stadiumModel);
   const sculpted = useMemo(() => {
     if (!model) return null;
@@ -857,15 +859,19 @@ function Stadium({ game }: { game: Game }) {
       </mesh>
       <Pitch turf={sculpted?.turf ?? null} />
       {sculpted ? <primitive object={sculpted.clone} /> : null}
-      {sculpted?.atlas ? <Crowd game={game} atlas={sculpted.atlas} /> : null}
-      <Flashes game={game} />
-      {[-1, 1].map((side) => (
-        <group key={side}>
-          <Glow position={[side * 9.4, 8.15, -14.6]} size={7.5} tint="#bfdcff" strength={0.85} />
-          <Glow position={[side * 9.4, 8.15, -14.5]} size={2.6} tint="#ffffff" strength={0.6} />
-          <LightShaft from={[side * 9.4, 8.0, -14.4]} to={[side * 1.5, 0, 1]} />
-        </group>
-      ))}
+      {sculpted?.atlas && !low ? <Crowd game={game} atlas={sculpted.atlas} /> : null}
+      {low ? null : <Flashes game={game} />}
+      {low ? null : (
+        <>
+          {[-1, 1].map((side) => (
+            <group key={side}>
+              <Glow position={[side * 9.4, 8.15, -14.6]} size={7.5} tint="#bfdcff" strength={0.85} />
+              <Glow position={[side * 9.4, 8.15, -14.5]} size={2.6} tint="#ffffff" strength={0.6} />
+              <LightShaft from={[side * 9.4, 8.0, -14.4]} to={[side * 1.5, 0, 1]} />
+            </group>
+          ))}
+        </>
+      )}
     </group>
   );
 }
@@ -1338,6 +1344,7 @@ function Confetti({ game }: { game: Game }) {
 // ---------- scene ----------
 
 export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) {
+  const { low } = useGraphicsQuality();
   const keeper = useRef<Rig>(null);
   const striker = useRef<Rig>(null);
   const keeperShadow = useRef<THREE.Mesh>(null);
@@ -1450,7 +1457,7 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
       <Reticle game={game} />
       <DrawnPath game={game} />
       <Ball game={game} />
-      <Confetti game={game} />
+      {low ? null : <Confetti game={game} />}
     </>
   );
 }

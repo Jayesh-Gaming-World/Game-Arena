@@ -1,5 +1,6 @@
 import { Canvas } from "../ArenaCanvas";
 import { useFrame, useThree } from "@react-three/fiber";
+import { useCanvasQuality, useGraphicsQuality } from "../graphicsQuality";
 import { useEffect, useMemo } from "react";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";
@@ -60,16 +61,17 @@ function Bloom() {
 }
 
 export function HyperPuckStage(props: WorldProps) {
+  const quality = useCanvasQuality("percentage");
+  const { low } = useGraphicsQuality();
   return (
     <Canvas
-      dpr={[1, 2]}
-      shadows="percentage"
+      {...quality}
       camera={{ fov: 50, near: 0.3, far: 80, position: [0, 4.6, 6.8] }}
       gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1 }}
       style={styles.canvas}
     >
       <HyperPuckWorld {...props} />
-      <Bloom />
+      {low ? null : <Bloom />}
       <WarmShaders />
     </Canvas>
   );

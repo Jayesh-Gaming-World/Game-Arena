@@ -11,6 +11,7 @@ import {
   snowCapA,
   snowCapB,
 } from "./winterArt";
+import { useGraphicsQuality } from "./graphicsQuality";
 
 type OrnamentTint = "red" | "blue" | "green";
 
@@ -290,6 +291,9 @@ export function TileSnow({ index, height }: { index: number; height?: number }) 
 }
 
 export function WinterArenaBackdrop() {
+  const { low } = useGraphicsQuality();
+  // Data Saver: the screen's CSS gradient is the whole backdrop.
+  if (low) return null;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clip]}>
       <Image source={nightBackdrop} resizeMode="cover" style={styles.wood} accessibilityIgnoresInvertColors />
@@ -304,6 +308,9 @@ export function WinterArenaBackdrop() {
 export function WinterArenaTrim() {
   const { width, height } = useWindowDimensions();
   const layout = winterArenaLayout(width, height);
+  const { low } = useGraphicsQuality();
+  // Keep the same clearance for the header chips, without the beam or ornaments.
+  if (low) return <View style={{ height: layout.contentTop }} pointerEvents="none" />;
 
   return (
     <View

@@ -6,6 +6,9 @@ This module removes only records that are past their retention window and never 
 active sessions, reports that are not closed, or reports placed on retention hold.
 
 See docs/data-retention.md for the policy, schedule, exceptions and owner.
+
+Account deletion is a separate request path. It removes the account immediately
+and keeps only private reports that this policy still requires.
 """
 
 from __future__ import annotations
@@ -122,6 +125,71 @@ ELIGIBLE_CLOSED_REPORTS = """
     AND COALESCE(closed_at, created_at) < NOW() - (%s * INTERVAL '1 day')
 """
 HELD_CLOSED_REPORTS = "status = 'closed' AND retention_hold"
+UNRESOLVED_REPORT_STATUSES = ("open", "in_progress", "fixed", "deployed")
+DELETED_ACCOUNT_PLAYER_NAME = "Deleted player"
+
+
+def account_owner_key(user_id: int) -> str:
+    return f"user:{int(user_id)}"
+
+
+def retention_policy_summary() -> dict:
+    """Player-facing retention summary included in a self-service data export."""
+    days = closed_report_days()
+    return {
+        "sessions": (
+            "Sign-in sessions last 30 days or until logout. "
+            "Account deletion ends every session for the account immediately."
+        ),
+        "private_feedback": (
+            "Private reports stay while they are open, in progress, fixed, or deployed. "
+            f"Closed reports stay for {days} days after closure. "
+            "A report with retention_hold is kept until the hold is released. "
+            "After account deletion, reports that must still be kept are unlinked from the "
+            "account and the stored player name is replaced with "
+            f"'{DELETED_ACCOUNT_PLAYER_NAME}'."
+        ),
+        "closed_report_days": days,
+        "accounts_wallets_scores": (
+            "Account profile, linked sign-in providers, Arena Currency, challenge progress, "
+            "and scores saved to the account are deleted immediately when the account is deleted."
+        ),
+        "guest_data": (
+            "Guest play has no server account. Guest scores, wallets, and data stored on the "
+            "device are not part of an account export or account deletion."
+        ),
+        "legacy_feedback": "Legacy public feedback rows are product history and are not account-linked.",
+    }
+
+
+def apply_account_deletion_to_private_feedback(connection, user_id: int) -> dict[str, int]:
+    """Keep reports the retention policy still requires; delete the rest of this account's reports.
+
+    Reports that survive are unlinked (`owner_key` cleared) and the stored player name is
+    replaced so the deleted account is no longer identified. Eligible aged closed reports
+    without a hold are deleted with the account.
+    """
+    owner = account_owner_key(user_id)
+    days = closed_report_days()
+    retained = connection.execute(
+        """
+        UPDATE private_feedback
+        SET owner_key = NULL,
+            player_name = %s
+        WHERE owner_key = %s
+          AND (
+            retention_hold
+            OR status <> 'closed'
+            OR COALESCE(closed_at, created_at) >= NOW() - (%s * INTERVAL '1 day')
+          )
+        """,
+        (DELETED_ACCOUNT_PLAYER_NAME, owner, days),
+    ).rowcount
+    deleted = connection.execute(
+        "DELETE FROM private_feedback WHERE owner_key = %s",
+        (owner,),
+    ).rowcount
+    return {"retained": int(retained or 0), "deleted": int(deleted or 0)}
 
 
 def run_retention_cleanup(*, dry_run: bool = False, closed_days: int | None = None) -> RetentionResult:

@@ -76,6 +76,8 @@ import {
 } from "./src/wallet";
 import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import { titleArt } from "./src/winterArt";
+import { LiteTileArt, LiteTitle } from "./src/LiteLobby";
+import { useGraphicsQuality } from "./src/graphicsQuality";
 import { LobbyMusic } from "./src/LobbyMusic";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
@@ -233,6 +235,7 @@ function renderArenaCard(
   { title, slug, tag, image }: (typeof ARENA_CARDS)[number],
   layout: ArenaTileLayout,
   onPress?: () => void,
+  lite = false,
 ) {
   const snow = ARENA_CARDS.findIndex((card) => card.title === title);
   // Wide cards spell out the genre and the play pill; phone-sized cards keep just the play disc.
@@ -260,10 +263,16 @@ function renderArenaCard(
       disabled={!onPress}
       pointerEvents={onPress ? "auto" : "box-only"}
     >
-      <View {...part("art")} style={styles.arenaArt}>
-        <Image source={image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
-      </View>
-      <TileSnow index={snow} height={layout.snowHeight} />
+      {lite ? (
+        <LiteTileArt slug={slug} size={Math.round(Math.max(24, Math.min(layout.cardWidth, layout.cardHeight) * 0.42))} />
+      ) : (
+        <>
+          <View {...part("art")} style={styles.arenaArt}>
+            <Image source={image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
+          </View>
+          <TileSnow index={snow} height={layout.snowHeight} />
+        </>
+      )}
       <View {...part("plate")} style={[styles.arenaCardPlate, { paddingBottom: layout.labelPadV + 3, paddingTop: layout.labelPadV * 3 }]}>
         {roomy ? (
           <Text {...part("tag")} style={[styles.arenaTagText, { fontSize: tagFont, lineHeight: Math.round(tagFont * 1.4) }]} numberOfLines={1}>
@@ -401,6 +410,7 @@ export default function App() {
 }
 
 function Arena({ signOut }: { signOut: () => void }) {
+  const liteLobby = useGraphicsQuality().low;
   const practiceRef = useRef(createPractice());
   const meterInputRef = useRef<MeterInput>({
     left: false,
@@ -459,6 +469,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [providers, setProviders] = useState<AuthProviders | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [accountDeletedNotice, setAccountDeletedNotice] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [guestVisit, setGuestVisit] = useState(false);
@@ -1160,6 +1171,17 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
   }
 
+  async function handleAccountDeleted() {
+    setSettingsOpen(false);
+    await clearSessionToken();
+    setSessionToken("");
+    sessionTokenRef.current = "";
+    setProfile(null);
+    setGuestVisit(false);
+    setLoginOpen(true);
+    setAccountDeletedNotice(true);
+  }
+
   async function finishLogin(provider: AuthProvider) {
     setLoginBusy(true);
     setLoginError("");
@@ -1472,20 +1494,22 @@ function Arena({ signOut }: { signOut: () => void }) {
               ) : null}
             </View>
             <View nativeID="arena-title" style={styles.arenaTitleRow}>
-              <Image
-                source={titleArt}
-                resizeMode="contain"
-                accessibilityRole="header"
-                accessibilityLabel="Game Arena"
-                style={{ height: arenaLayout.titleSize, width: arenaLayout.titleSize * TITLE_RATIO }}
-              />
+              {liteLobby ? <LiteTitle size={arenaLayout.titleSize} /> : (
+                <Image
+                  source={titleArt}
+                  resizeMode="contain"
+                  accessibilityRole="header"
+                  accessibilityLabel="Game Arena"
+                  style={{ height: arenaLayout.titleSize, width: arenaLayout.titleSize * TITLE_RATIO }}
+                />
+              )}
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title)))}
+                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title)))}
+                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby))}
               </View>
             </View>
             <View
@@ -1772,7 +1796,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       ) : null}
 
       <Modal
-        visible={authReady && loginOpen && !feedbackOpen}
+        visible={authReady && loginOpen && !feedbackOpen && !accountDeletedNotice}
         transparent
         animationType="fade"
         onRequestClose={() => { if (guestVisit) setLoginOpen(false); }}
@@ -1919,7 +1943,30 @@ function Arena({ signOut }: { signOut: () => void }) {
         signedIn={Boolean(sessionToken && profile)}
         buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy /></>}
         onSaveName={saveSettingsName}
+        apiBase={apiBase}
+        sessionToken={sessionToken}
+        onAccountDeleted={() => void handleAccountDeleted()}
       />
+
+      <Modal visible={accountDeletedNotice} transparent animationType="fade" onRequestClose={() => setAccountDeletedNotice(false)}>
+        <View style={styles.modalBackdrop}>
+          <View nativeID="account-deleted-notice" style={[styles.card, styles.feedbackCard]}>
+            <Text style={styles.cardTitle} accessibilityLiveRegion="polite">Account deleted</Text>
+            <Text style={styles.copy}>
+              Your Game Arena account was deleted. You are signed out, and that account can no longer be used.
+            </Text>
+            <Pressable
+              nativeID="account-deleted-close"
+              accessibilityRole="button"
+              accessibilityLabel="Close account deleted confirmation"
+              style={styles.secondaryButton}
+              onPress={() => setAccountDeletedNotice(false)}
+            >
+              <Text style={styles.secondaryLabel}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -2413,7 +2460,7 @@ function FeedbackPrivacy() {
         <View style={{ gap: 8 }}>
           <Text style={styles.copy}>When you send a report, Game Arena stores your message, player name, category, priority, screen, platform, time and app and server versions to investigate issues. We also record your network address when available to limit repeated submissions.</Text>
           <Text style={styles.copy}>Reports are private to you and authorized reviewers. Signed-in reports link to your account. Guest access uses a temporary session. Refreshing ends guest access but does not delete the report.</Text>
-          <Text style={styles.copy}>Reports stay on the server after closure. There is no automatic deletion date specified. To contact reviewers about your data, choose Privacy in Send feedback and include the report number if known. Leave out sensitive details.</Text>
+          <Text style={styles.copy}>Closed reports stay for 90 days after closure unless a retention hold is set. Open, in-progress, fixed, and deployed reports stay until they are closed. Signed-in players can download or delete account data in Settings → Player. To contact reviewers about your data, choose Privacy in Send feedback and include the report number if known. Leave out sensitive details.</Text>
         </View>
       ) : null}
     </View>
