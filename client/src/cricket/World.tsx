@@ -2,25 +2,40 @@ import { memo, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import type { Team as Country } from "./teams";
-import { Block, Ground } from "./Ground";
-import { BallModel, BatModel, useStadiumEnvironment, WicketModel } from "./Models";
+import { Ground } from "./Ground";
+import { Effects } from "./Effects";
+import { BallModel, BatModel, Part, PlayerParts, useStadiumEnvironment, WicketModel } from "./Models";
 import { catchAngle, decisionDelay, contact, fieldTime, runnerMotion, incoming, position, resolve, swingTime, windup, type Field, type Play, type Result } from "./match";
 
-const skin="#ae6842", navy="#102144";
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 const ease=(t:number)=>clamp(t)**2*(3-2*clamp(t));
 
-function Oval({x=0,y,z=0,w,h,d=w,c}:{x?:number;y:number;z?:number;w:number;h:number;d?:number;c:string}){
-  return <mesh position={[x,y,z]} scale={[w,h,d]}>
-    <sphereGeometry args={[1,16,12]}/><meshStandardMaterial color={c}/>
-  </mesh>;
+const tones=["#a9683f","#8a5232","#c4875c","#6e3f26","#b57449"];
+let shadowMap:T.DataTexture|null=null;
+// Soft contact shadow under everyone's boots, on top of the floodlight shadow maps.
+function contactShadow(){
+  if(shadowMap)return shadowMap;
+  const size=64,data=new Uint8Array(size*size*4);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const r=Math.min(1,Math.hypot(x-31.5,y-31.5)/32);
+    data.set([8,14,8,255*(1-r*r)**1.7],(y*size+x)*4);
+  }
+  shadowMap=new T.DataTexture(data,size,size);
+  shadowMap.magFilter=T.LinearFilter;
+  shadowMap.needsUpdate=true;
+  return shadowMap;
 }
 function Shadow({width=.48}:{width?:number}){
-  return <mesh position-y={.039} rotation-x={-Math.PI/2} scale={[width,width*.52,1]}>
-    <circleGeometry args={[1,20]}/><meshBasicMaterial color="#2c1b14" transparent opacity={.33} depthWrite={false}/>
+  return <mesh position-y={.033} rotation-x={-Math.PI/2} scale={[width,width*.7,1]} renderOrder={2}>
+    <circleGeometry args={[1,28]}/><meshBasicMaterial map={contactShadow()} transparent opacity={.62} depthWrite={false}/>
   </mesh>;
 }
+/** A head with its cap or helmet, centred at head height. */
+function Head({skin,helmet=false,kit,trim}:{skin:string;helmet?:boolean;kit:string;trim:string}){
+  return <><Part name="Head" skin={skin}/><Part name={helmet?"Helmet":"Cap"} trim={trim} kit={kit}/></>;
+}
 function Fielder({play,x,z,index,gold,trim}:{play:Play;x:number;z:number;index:number;gold:string;trim:string}){
+  const skin=tones[index%tones.length];
   const root=useRef<T.Group>(null),torso=useRef<T.Group>(null);
   const arms=useRef<T.Group>(null),legs=useRef<T.Group>(null);
   useFrame(()=>{
@@ -54,20 +69,17 @@ function Fielder({play,x,z,index,gold,trim}:{play:Play;x:number;z:number;index:n
   return <group ref={root}>
     <Shadow/>
     <group ref={legs}>
-      {[-1,1].map(side=><group key={side} position-x={side*.14}>
-        <Block at={[0,-.43,0]} size={[.16,.86,.2]} color={navy}/>
-        <Oval y={-.79} z={.06} w={.1} h={.08} d={.17} c="white"/>
+      {[-1,1].map(side=><group key={side} position-x={side*.12}>
+        <Part name="Leg" kit={gold} trim={trim}/>
+        <group position={[0,-.8,.01]}><Part name="Shoe" trim={trim}/></group>
       </group>)}
     </group>
     <group ref={torso}>
-      <Block at={[0,.29,0]} size={[.46,.65,.28]} color={gold}/>
-      <Block at={[0,.51,0]} size={[.48,.09,.3]} color={trim}/>
-      <Oval y={.77} w={.14} h={.18} c={skin}/>
-      <Oval y={.91} w={.16} h={.08} c={navy}/>
+      <group position-y={-.88}><Part name="Torso" kit={gold} trim={trim} skin={skin}/></group>
+      <group position-y={.8}><Head skin={skin} kit={gold} trim={trim}/></group>
       <group ref={arms} position-y={.55}>
         {[-1,1].map(side=><group key={side} position-x={side*.29}>
-          <Block at={[0,-.35,0]} size={[.13,.71,.15]} color={skin}/>
-          <Oval y={-.73} w={.09} h={.1} c={skin}/>
+          <group scale={[1,.93,1]} rotation-y={side>0?Math.PI:0}><Part name="Arm" kit={gold} trim={trim} skin={skin}/></group>
         </group>)}
       </group>
     </group>
@@ -85,30 +97,66 @@ const Team=memo(function Team({gold,trim,fielders,play}:{play:Play;fielders:Fiel
     {fielders.map(([x,z],i)=><Fielder key={i} index={i} play={play} x={x} z={z} gold={gold} trim={trim}/>)}
     <group position={[0,0,-21]}>
       <Shadow/>
-      <Block at={[0,1.16,0]} size={[.48,.72,.3]} color="#ee386a"/>
-      <Oval y={1.67} w={.15} h={.18} c={skin}/>
-      <Oval y={1.8} w={.29} h={.04} c="white"/>
-      <Oval y={1.86} w={.17} h={.1} c="white"/>
+      <Part name="Torso" kit="#d8325c" trim="#141a30" pants="#161b2e" skin={tones[2]}/>
+      <group position-y={1.68}><Part name="Head" skin={tones[2]}/><Part name="Cap" trim="#ffffff"/></group>
+      <group position-y={1.75} scale={[1.45,.18,1.45]}><Part name="Cap" trim="#d8325c"/></group>
       {[-1,1].map(s=><group key={s}>
-        <Block at={[s*.12,.48,0]} size={[.19,.92,.23]} color="#12162a"/>
-        <group ref={s===1?signal:undefined} position={[s*.31,1.48,0]}>
-          <Block at={[0,-.29,0]} size={[.14,.58,.17]} color="#ee386a"/>
-          <Oval y={-.64} w={.085} h={.105} c={skin}/>
-          <Block at={[0,-.78,0]} size={[.044,.15,.045]} color={skin}/>
+        <group position={[s*.12,.9,0]} scale={[1,1.04,1]}>
+          <Part name="Leg" kit="#161b2e" trim="#2a3252"/>
+          <group position={[0,-.81,.01]}><Part name="Shoe" trim="#161b2e"/></group>
+        </group>
+        <group ref={s===1?signal:undefined} position={[s*.29,1.45,0]} rotation-z={s*.07}>
+          <group rotation-y={s>0?Math.PI:0}><Part name="Arm" kit="#d8325c" trim="#141a30" skin={tones[2]}/></group>
         </group>
       </group>)}
     </group>
   </>;
 });
 
+const UP=new T.Vector3(0,-1,0),SHOULDER=new T.Vector3(),HAND=new T.Vector3(),ELBOW=new T.Vector3(),DIR=new T.Vector3(),SIDE=new T.Vector3(),MID=new T.Vector3();
+/** Stretch a unit-length limb segment between two points. */
+function span(node:T.Object3D,from:T.Vector3,to:T.Vector3){
+  DIR.subVectors(to,from);
+  const length=Math.max(.01,DIR.length());
+  node.position.copy(from);
+  node.quaternion.setFromUnitVectors(UP,DIR.divideScalar(length));
+  node.scale.set(1,length,1);
+}
+
 function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:boolean;play:Play;country:Country}){
   const kit=country.color;
   const body=useRef<T.Group>(null);
   const arm=useRef<T.Group>(null);
   const legs=useRef<T.Group>(null);
+  const held=useRef<T.Group>(null);
+  const limbs=useRef<(T.Group|null)[]>([]);
 
+  // Two-bone arms that keep both gloves on the handle wherever the bat swings.
+  function grip(){
+    const blade=arm.current!;
+    const yaw=Math.PI+(reserve?0:-.55);
+    // The torso's local +X shoulder ends up on the far side once it has turned.
+    for(const i of [0,1]){
+      const upper=limbs.current[i*3],fore=limbs.current[i*3+1],glove=limbs.current[i*3+2];
+      if(!upper||!fore||!glove)continue;
+      const side=i?-1:1;
+      HAND.set(0,i?-.215:-.085,0).applyQuaternion(blade.quaternion).add(blade.position);
+      SHOULDER.set(Math.cos(yaw)*-side*.235,1.45,-Math.sin(yaw)*-side*.235);
+      DIR.subVectors(HAND,SHOULDER);
+      const reach=DIR.length();
+      MID.copy(SHOULDER).addScaledVector(DIR,.5);
+      SIDE.set(side*-.6,-.75,.35).normalize();
+      const bend=Math.sqrt(Math.max(0,.32*.32-reach*reach/4));
+      ELBOW.copy(MID).addScaledVector(SIDE,bend);
+      span(upper,SHOULDER,ELBOW);
+      span(fore,ELBOW,HAND);
+      glove.position.copy(HAND);
+      glove.quaternion.copy(blade.quaternion);
+    }
+  }
   useFrame(()=>{
     if(!body.current||!arm.current||!legs.current)return;
+    if(held.current)held.current.visible=play.time<windup;
     const c=play.result?.chase;
     const clock=fieldTime(play);
     const t=reserve?0:play.time;
@@ -125,6 +173,7 @@ function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:bo
         body.current.rotation.y=returning!==reserve?Math.PI:0;
         legs.current.children.forEach((leg,i)=>leg.rotation.x=(i?1:-1)*stride);
         arm.current.rotation.x=.8+stride*.36;
+        grip();
         return;
       }
     }
@@ -139,6 +188,7 @@ function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:bo
       arm.current.position.x=.32+play.delivery.line*load;
       arm.current.rotation.z=-.1+swing*.32;
       body.current.rotation.y=reserve?Math.PI:.15-.26*swing;
+      grip();
     } else {
       const step=clamp(t/windup);
       const run=Math.sin(step*Math.PI);
@@ -156,41 +206,40 @@ function Player({bat=false,reserve=false,play,country}:{bat?:boolean;reserve?:bo
       legs.current.children.forEach((leg,i)=>{leg.rotation.x=(i?1:-1)*run*Math.sin(step*11)*.72;});
     }
   });
+  const skin=bat?tones[reserve?1:0]:tones[3];
+  // The striker stands side-on; everyone else is square to the pitch.
+  const yaw=bat?Math.PI+(reserve?0:-.55):0;
   return <group ref={body} position={bat?[-.34,0,.28]:[.88,0,-22]}>
     <Shadow/>
     <group ref={legs} position-y={.88}>
-      {[-1,1].map(s=><group key={s} position={[s*.13,0,bat?s*.15:0]}>
-        <Oval y={-.23} w={.124} h={.295} c={kit}/>
-        <Oval y={-.62} w={.098} h={.26} c={kit}/>
-        {bat&&<Block at={[0,-.56,-.095]} size={[.177,.5,.089]} color="#f2f8ff"/>}
-        <Oval y={-.8} z={bat?-.05:.05} w={.11} h={.08} d={.19} c="white"/>
+      {[-1,1].map(s=><group key={s} position={[s*.135,0,bat?s*.15:0]}>
+        <Part name="Leg" kit={kit} trim={country.trim}/>
+        {bat&&<group position={[0,-.54,-.075]} rotation-y={Math.PI}><Part name="Pad" trim={country.trim}/></group>}
+        <group position={[0,-.8,bat?-.02:.02]} rotation-y={bat?Math.PI+s*.18:0}><Part name="Shoe" trim={country.trim}/></group>
       </group>)}
     </group>
-    <mesh position-y={1.18}><cylinderGeometry args={[.265,.195,.65,12]}/><meshStandardMaterial color={kit}/></mesh>
-    <Oval y={1.46} w={.3} h={.13} d={.19} c={kit}/>
-    <mesh position-y={1.4}><cylinderGeometry args={[.26,.255,.077,16]}/><meshStandardMaterial color={country.trim}/></mesh>
-    {[-1,1].map(side=><Block key={side} at={[side*.19,1.51,0]} size={[.16,.055,.29]} color={country.trim} tilt={-side*.24}/>)}
-    <Oval y={1.68} w={.143} h={.19} c={skin}/>
-    <Oval y={1.79} w={.17} h={.139} c={navy}/>
-    <Block at={[0,1.75,bat?-.14:.14]} size={[.31,.034,.19]} color={navy}/>
-    <Block at={[0,1.16,bat?.24:-.24]} size={[.055,.25,.028]} color="white" tilt={-.14}/>
-    <Block at={[.095,1.16,bat?.22:-.22]} size={[.055,.25,.028]} color="white" tilt={-.14}/>
-    <group position={[.26,1.45,0]} rotation-z={.24}>
-      <Oval y={-.115} w={.102} h={.2} c={kit}/>
-      <Oval y={-.37} w={.074} h={.185} c={skin}/>
+    <group rotation-y={yaw}><Part name="Torso" kit={kit} trim={country.trim} skin={skin}/></group>
+    <group position-y={1.68} rotation-y={bat?Math.PI+(reserve?0:-.18):0}>
+      <Head skin={skin} helmet={bat} kit={kit} trim={country.trim}/>
     </group>
     {bat?<group>
-      <group rotation-x={.58} rotation-z={.78} position={[-.21,1.44,0]}>
-        <Oval y={-.15} w={.1} h={.21} c={kit}/><Oval y={-.43} w={.078} h={.22} c={skin}/>
-      </group>
       <group ref={arm} position={[.32,1.01,-.16]}>
         <BatModel/>
       </group>
-    </group>:<group ref={arm} position={[-.25,1.45,0]}>
-      <Oval y={-.15} w={.1} h={.215} c={kit}/>
-      <Oval y={-.48} w={.07} h={.235} c={skin}/>
-      <Oval y={-.71} w={.075} h={.089} c={skin}/>
-    </group>}
+      {[0,1].map(i=><group key={i}>
+        <group ref={node=>{limbs.current[i*3]=node;}}><Part name="Upper" kit={kit} trim={country.trim}/></group>
+        <group ref={node=>{limbs.current[i*3+1]=node;}}><Part name="Fore" skin={skin}/></group>
+        <group ref={node=>{limbs.current[i*3+2]=node;}}><group rotation-y={i?Math.PI*.9:Math.PI*.75}><Part name="Glove" trim={country.trim}/></group></group>
+      </group>)}
+    </group>:<>
+      <group position={[.27,1.45,0]} rotation-z={.2}>
+        <group rotation-y={Math.PI}><Part name="Arm" kit={kit} trim={country.trim} skin={skin}/></group>
+      </group>
+      <group ref={arm} position={[-.27,1.45,0]}>
+        <group scale={[1,1.04,1]}><Part name="Arm" kit={kit} trim={country.trim} skin={skin}/></group>
+        <group ref={held} position={[0,-.79,0]} scale={.8}><BallModel/></group>
+      </group>
+    </>}
   </group>;
 }
 
@@ -212,10 +261,30 @@ function Stumps({play,far=false}:{play:Play;far?:boolean}){
   </group>;
 }
 
+// A short red streak behind a ball struck off the bat.
+function Trail({play}:{play:Play}){
+  const beads=useRef<(T.Mesh|null)[]>([]);
+  useFrame(()=>{
+    const struck=play.result?.pace&&play.time>contact(play.delivery)&&play.time<contact(play.delivery)+play.result.duration;
+    beads.current.forEach((bead,i)=>{
+      if(!bead)return;
+      const time=play.time-(i+1)*.022;
+      bead.visible=!!struck&&time>contact(play.delivery);
+      if(!bead.visible)return;
+      const p=position({...play,time});
+      bead.position.set(p.x,p.y,p.z);
+    });
+  });
+  return <>{Array.from({length:9},(_,i)=><mesh key={i} visible={false} ref={node=>{beads.current[i]=node;}} scale={.075*(1-i/11)}>
+    <sphereGeometry args={[1,10,8]}/><meshBasicMaterial color="#ff3b3b" transparent opacity={.5*(1-i/9)} depthWrite={false} blending={T.AdditiveBlending}/>
+  </mesh>)}</>;
+}
+
 export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielders}:{fielders:Field;batKit:Country;bowlKit:Country;play:Play;behind:boolean;running:boolean;
   onTick:(t:number)=>void;onResult:(r:Result)=>void}){
   const gloves=useRef<T.Group>(null);
   const keeper=useRef<T.Group>(null);
+  const keeperArms=useRef<(T.Group|null)[]>([]);
   const ball=useRef<T.Group>(null);
   const shadow=useRef<T.Group>(null);
   const finished=useRef<Play|null>(null);
@@ -243,19 +312,32 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielde
     ball.current.rotation.x=play.time*14;
     shadow.current.position.set(p.x,0,p.z);
     const lens=camera as T.PerspectiveCamera;
-    const fov=Math.max(behind?34:37,2*Math.atan(.41*size.height/size.width)*180/Math.PI);
+    const fov=Math.max(behind?38:37,2*Math.atan(.41*size.height/size.width)*180/Math.PI);
     if(lens.fov!==fov){lens.fov=fov;lens.updateProjectionMatrix();}
     const hit=play.result?.pace?ease((play.time-contact(d))/.42):0;
     const origin=behind?[1.08,3.65,7.25]:[-.75,7.35,-33.8];
-    const aim=behind?[0,.66,-5.8]:[0,.27,-13.35];
+    const aim=behind?[0,.95,-5.8]:[0,.27,-13.35];
     // Cut across the pitch on contact without passing through the players.
     const c=play.result?.chase;
     const clock=fieldTime(play);
     if(keeper.current)keeper.current.position.set(0,0,3.6-(c?.end===1?2.2*ease(clock/.95):0));
     if(gloves.current){
       const reach=c?.end===1?ease((clock-c.arrival+.45)/.45):0;
-      gloves.current.position.set(0,.8+.32*reach,-.14-.37*reach);
+      gloves.current.position.set(0,.8+.32*reach,-.34-.17*reach);
       gloves.current.scale.x=1-.58*reach;
+      for(const i of [0,1]){
+        const upper=keeperArms.current[i*2],fore=keeperArms.current[i*2+1];
+        if(!upper||!fore)continue;
+        const side=i?1:-1;
+        SHOULDER.set(side*.22,1.35,-.26);
+        HAND.copy(gloves.current.position);
+        HAND.x+=side*.13*gloves.current.scale.x;
+        HAND.y-=.1;HAND.z+=.06;
+        ELBOW.addVectors(SHOULDER,HAND).multiplyScalar(.5);
+        ELBOW.x+=side*.14;ELBOW.z-=.02;ELBOW.y-=.04;
+        span(upper,SHOULDER,ELBOW);
+        span(fore,ELBOW,HAND);
+      }
     }
     const caught=play.result?.caught;
     if(caught && clock>=caught.at+decisionDelay-.26){
@@ -284,22 +366,25 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielde
     }
     ball.current.scale.setScalar(Math.max(1,camera.position.distanceTo(ball.current.position)*.095));
   });
-  return <>
+  return <PlayerParts>
     <Ground/><Team play={play} fielders={fielders} gold={bowlKit.color} trim={bowlKit.trim}/>
     <Stumps play={play}/><Stumps play={play} far/>
     <Player play={play} bat reserve country={batKit}/>
-    <group ref={keeper} scale={[1,.78,1]}>
+    <group ref={keeper} scale={[1,.8,1]}>
       <Shadow/>
-      <Oval y={1.09} w={.285} h={.46} c={bowlKit.color}/>
-      <Oval y={1.68} w={.16} h={.2} c={skin}/>
-      <Oval y={1.81} w={.18} h={.125} c={bowlKit.trim}/>
+      <group position={[0,-.06,.02]} rotation={[-.2,Math.PI,0]}><Part name="Torso" kit={bowlKit.color} trim={bowlKit.trim} skin={tones[4]}/></group>
+      <group position={[0,1.63,-.2]} rotation-y={Math.PI}><Part name="Head" skin={tones[4]}/><Part name="Helmet" trim={bowlKit.trim}/></group>
+      {[0,1].map(i=><group key={i}>
+        <group ref={node=>{keeperArms.current[i*2]=node;}}><Part name="Upper" kit={bowlKit.color} trim={bowlKit.trim}/></group>
+        <group ref={node=>{keeperArms.current[i*2+1]=node;}}><Part name="Fore" skin={tones[4]}/></group>
+      </group>)}
       <group ref={gloves}>
-        {[-1,1].map(n=><Oval key={n} x={.24*n} y={0} w={.13} h={.15} c="white"/>)}
+        {[-1,1].map(n=><group key={n} position-x={.13*n} rotation={[0,Math.PI,-.25*n]} scale={[n,1,1]}><Part name="KeeperGlove" trim={bowlKit.trim}/></group>)}
       </group>
-      {[-1,1].map(n=><group key={n}>
-        <Block at={[.19*n,.45,0]} size={[.16,.85,.2]} color={bowlKit.color} tilt={.15*n}/>
-        <Oval x={.24*n} y={.9} z={-.14} w={.09} h={.35} c={bowlKit.color}/>
-
+      {[-1,1].map(n=><group key={n} position={[.19*n,.9,0]} rotation-z={.1*n}>
+        <Part name="Leg" kit={bowlKit.color} trim={bowlKit.trim}/>
+        <group position={[0,-.54,-.075]} rotation-y={Math.PI}><Part name="Pad" trim={bowlKit.trim}/></group>
+        <group position={[0,-.82,-.03]} rotation-y={Math.PI}><Part name="Shoe" trim={bowlKit.trim}/></group>
       </group>)}
     </group>
     <Player play={play} bat country={batKit}/><Player play={play} country={bowlKit}/>
@@ -308,7 +393,9 @@ export function World({play,behind,running,onTick,onResult,batKit,bowlKit,fielde
     </group>
     <group ref={shadow}><Shadow width={.14}/></group>
     {!play.result&&<mesh position={[mark.x,.045,mark.z]} rotation-x={-Math.PI/2}>
-      <ringGeometry args={[.31,.39,36]}/><meshBasicMaterial color="#00ffdd"/>
+      <ringGeometry args={[.31,.39,48]}/><meshBasicMaterial color={[0,2.1,1.7]} transparent opacity={.9} depthWrite={false}/>
     </mesh>}
-  </>;
+    <Trail play={play}/>
+    <Effects/>
+  </PlayerParts>;
 }

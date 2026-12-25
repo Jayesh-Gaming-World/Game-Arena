@@ -1,0 +1,52 @@
+import { useEffect, useState } from "react";
+import { Asset } from "expo-asset";
+import * as T from "three";
+
+const sources = {
+  outfield: require("../../assets/cricket/outfield.jpg") as number,
+  turfNormal: require("../../assets/cricket/turf_n.jpg") as number,
+  pitch: require("../../assets/cricket/pitch.png") as number,
+  pitchNormal: require("../../assets/cricket/pitch_n.jpg") as number,
+  boards: require("../../assets/cricket/boards.jpg") as number,
+  screen: require("../../assets/cricket/screen.jpg") as number,
+};
+export type CricketTexture = keyof typeof sources;
+
+// Kept for the life of the page so re-entering a match never downloads or decodes twice.
+const cache = new Map<CricketTexture, Promise<T.Texture>>();
+
+function load(name: CricketTexture) {
+  let pending = cache.get(name);
+  if (!pending) {
+    pending = (async () => {
+      const asset = Asset.fromModule(sources[name]);
+      await asset.downloadAsync();
+      const texture = await new T.TextureLoader().loadAsync(asset.localUri ?? asset.uri);
+      texture.colorSpace = name.endsWith("Normal") ? T.NoColorSpace : T.SRGBColorSpace;
+      texture.anisotropy = 16;
+      if (name === "turfNormal") {
+        texture.wrapS = texture.wrapT = T.RepeatWrapping;
+        texture.repeat.set(70, 70);
+      }
+      if (name === "boards") {
+        texture.wrapS = T.RepeatWrapping;
+        // The boards are read from inside the ring, so mirror them back the right way round.
+        texture.repeat.set(-10, 1);
+      }
+      return texture;
+    })();
+    cache.set(name, pending);
+    pending.catch(() => { if (cache.get(name) === pending) cache.delete(name); });
+  }
+  return pending;
+}
+
+export function useCricketTexture(name: CricketTexture): T.Texture | null {
+  const [texture, setTexture] = useState<T.Texture | null>(null);
+  useEffect(() => {
+    let live = true;
+    load(name).then((loaded) => { if (live) setTexture(loaded); }).catch(() => {});
+    return () => { live = false; };
+  }, [name]);
+  return texture;
+}

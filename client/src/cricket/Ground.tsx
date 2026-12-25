@@ -1,7 +1,8 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as T from "three";
-import { rope } from "./match";
 import { FloodlightTowers, RopeModel } from "./Models";
+import { useCricketTexture } from "./useCricketTexture";
 
 type V = [number,number,number];
 export function Block({at, size, color, lit=false, tilt=0}:{
@@ -13,57 +14,26 @@ export function Block({at, size, color, lit=false, tilt=0}:{
   </mesh>;
 }
 
-function turf(pitch:boolean) {
-  let seed = 159;
-  const rand = () => (seed=seed*16807%2147483647)/2147483647;
-  const data = new Uint8Array(512*512*4);
-  for(let i=0;i<512*512;i++){
-    const x = (i%512)/512, y = Math.floor(i/512)/512;
-    if(pitch){
-      // Rolled clay: fine roller lines, dry patches and darker foot-hole wear at each end.
-      const end = Math.abs(y-.5)>.32 && Math.abs(x-.5)<.23;
-      const wear = end ? rand()*30+8 : 0;
-      const dry = 7*Math.sin(x*9+y*3)*Math.sin(y*7.3);
-      const shade = rand()*20-wear+4*Math.sin(x*140)+dry;
-      const c = [196,154,98];
-      data.set([c[0]+shade,c[1]+shade*.9,c[2]+shade*.7,255],4*i);
-      continue;
-    }
-    // Stadium outfield: concentric mowing rings with alternating blade direction, fine blade noise.
-    const dx=(x-.5)*135, dy=(y-.5)*135, r=Math.hypot(dx,dy);
-    const ring=Math.floor(r/6.2)%2;
-    const blade=(rand()-.5)*16;
-    const fibre=4*Math.sin(dx*7.1+dy*2.3)*Math.sin(dy*5.7-dx*1.9);
-    const stripe=ring?11:-7;
-    // Slightly darker, lusher tone toward the boundary rope.
-    const edge=Math.min(1,Math.max(0,(r-30)/30))*-6;
-    const shade=blade+fibre+stripe+edge;
-    const c=[40,116,44];
-    data.set([c[0]+shade*.8,c[1]+shade,c[2]+shade*.7,255],4*i);
-  }
-  const texture = new T.DataTexture(data,512,512);
-  texture.colorSpace=T.SRGBColorSpace;
-  texture.magFilter=T.LinearFilter;
-  texture.minFilter=T.LinearMipmapLinearFilter;
-  texture.generateMipmaps=true;
-  texture.anisotropy=8;
-  texture.needsUpdate=true;
-  return texture;
-}
-
-// Evening-match sky: deep blue zenith fading to a warm glow at the horizon.
+// Night sky: near-black navy overhead fading to a floodlit haze at the horizon, with a few stars.
 function skyTexture(){
-  const w=4,h=256,data=new Uint8Array(w*h*4);
-  const stops:[number,number[]][]=[[0,[8,16,44]],[.42,[20,44,96]],[.72,[62,96,150]],[.9,[150,150,170]],[1,[214,160,120]]];
+  const w=2048,h=1024,data=new Uint8Array(w*h*4);
+  const stops:[number,number[]][]=[[0,[2,4,16]],[.45,[7,16,44]],[.7,[20,38,82]],[.88,[52,70,118]],[1,[88,96,140]]];
+  let seed=7;const rand=()=>(seed=seed*16807%2147483647)/2147483647;
   for(let y=0;y<h;y++){
-    const t=1-y/(h-1);
+    // The top image row maps to the bottom of the sphere, so row h/2 is the horizon.
+    const t=Math.min(1,Math.max(0,(1-y/(h-1))*2));
     let k=0; while(k<stops.length-2 && t>stops[k+1][0]) k++;
     const [t0,c0]=stops[k],[t1,c1]=stops[k+1];
     const f=Math.min(1,Math.max(0,(t-t0)/(t1-t0)));
-    for(let x=0;x<w;x++) data.set([0,1,2].map(j=>c0[j]+(c1[j]-c0[j])*f).concat([255]),(y*w+x)*4);
+    const c=[0,1,2].map(j=>c0[j]+(c1[j]-c0[j])*f);
+    for(let x=0;x<w;x++){
+      const star=y>h*.56&&rand()>.9995?rand()*120:0;
+      data.set([c[0]+star,c[1]+star,c[2]+star,255],(y*w+x)*4);
+    }
   }
   const tex=new T.DataTexture(data,w,h);
   tex.colorSpace=T.SRGBColorSpace;
+  tex.flipY=false;
   tex.magFilter=T.LinearFilter;
   tex.needsUpdate=true;
   return tex;
@@ -82,26 +52,98 @@ function haloTexture(){
   return tex;
 }
 
-// LED advertising hoarding: dark panels with bright brand-colour blocks and a thin top highlight.
-function hoardingTexture(){
-  const w=1024,h=64,data=new Uint8Array(w*h*4);
-  const palette=[[18,52,110],[196,42,58],[240,176,40],[20,120,96],[96,40,150],[230,230,236],[24,84,160],[214,92,36]];
-  let seed=91; const rand=()=> (seed=seed*16807%2147483647)/2147483647;
-  const panel=64;
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const idx=Math.floor(x/panel);
-    const c=palette[(idx*3+Math.floor(rand()*0))%palette.length];
-    const edge=x%panel<2||y<3||y>h-4;
-    const gloss=y<h*.45?14:-8;
-    const stripe=((x%panel)>panel*.62&&(x%panel)<panel*.7)?28:0;
-    const col=edge?[6,12,26]:[c[0]+gloss+stripe,c[1]+gloss+stripe,c[2]+gloss+stripe];
-    data.set([Math.min(255,col[0]),Math.min(255,col[1]),Math.min(255,col[2]),255],(y*w+x)*4);
-  }
-  const tex=new T.DataTexture(data,w,h);
-  tex.colorSpace=T.SRGBColorSpace;
-  tex.wrapS=T.RepeatWrapping;
-  tex.needsUpdate=true;
-  return tex;
+// Volumetric-style glare: light shafts falling from each floodlight head toward the square.
+const beamShader={
+  vertexShader:"varying vec2 vUv;varying vec3 vN;varying vec3 vV;void main(){vUv=uv;vec4 mv=modelViewMatrix*vec4(position,1.0);vN=normalize(normalMatrix*normal);vV=-mv.xyz;gl_Position=projectionMatrix*mv;}",
+  fragmentShader:"varying vec2 vUv;varying vec3 vN;varying vec3 vV;void main(){float edge=pow(clamp(abs(dot(normalize(vN),normalize(vV))),0.0,1.0),2.2);float fall=pow(clamp(vUv.y,0.0,1.0),2.4);gl_FragColor=vec4(vec3(.72,.82,1.0),edge*fall*.12);}",
+};
+function Beams(){
+  const beams=useMemo(()=>Array.from({length:12},(_,i)=>{
+    const a=(i+.5)*Math.PI/6;
+    const from=new T.Vector3(Math.sin(a)*75.5,28,Math.cos(a)*75.5);
+    const to=new T.Vector3(Math.sin(a)*34,0,Math.cos(a)*34);
+    const length=from.distanceTo(to);
+    return {length,middle:from.clone().add(to).multiplyScalar(.5),
+      turn:new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),from.clone().sub(to).normalize())};
+  }),[]);
+  return <>{beams.map((beam,i)=><mesh key={i} position={beam.middle} quaternion={beam.turn}>
+    <cylinderGeometry args={[2.6,11,beam.length,24,1,true]}/>
+    <shaderMaterial args={[beamShader]} transparent depthWrite={false} side={T.DoubleSide} blending={T.AdditiveBlending}/>
+  </mesh>)}</>;
+}
+
+// Camera flashes popping around the stands.
+function Flashes(){
+  const points=useRef<T.Points>(null);
+  const positions=useMemo(()=>new Float32Array(42*3),[]);
+  const clock=useRef(0);
+  useFrame((_,dt)=>{
+    clock.current+=dt;
+    if(clock.current<.11||!points.current)return;
+    clock.current=0;
+    const attribute=points.current.geometry.attributes.position as T.BufferAttribute;
+    for(let k=0;k<4;k++){
+      const i=Math.floor(Math.random()*42),row=Math.floor(Math.random()*22),a=Math.random()*Math.PI*2;
+      const radius=64.4+row*.68;
+      attribute.setXYZ(i,Math.sin(a)*radius,2+row*.49+Math.floor(row/8)*1.65,Math.cos(a)*radius);
+    }
+    attribute.needsUpdate=true;
+  });
+  return <points ref={points} frustumCulled={false}>
+    <bufferGeometry><bufferAttribute attach="attributes-position" args={[positions,3]}/></bufferGeometry>
+    <pointsMaterial color={[4,4.2,5]} size={.34} sizeAttenuation/>
+  </points>;
+}
+
+function Boards(){
+  const map=useCricketTexture("boards");
+  useFrame((_,dt)=>{if(map)map.offset.x=(map.offset.x+dt*.018)%1;});
+  return <mesh position-y={.66}>
+    <cylinderGeometry args={[60.6,60.6,1.2,160,1,true]}/>
+    <meshBasicMaterial key={map?1:0} map={map} color={map?[1.12,1.12,1.12]:"#12346e"} side={T.BackSide}/>
+  </mesh>;
+}
+
+// Giant replay screens at both ends.
+function Screens(){
+  const map=useCricketTexture("screen");
+  return <>{[-1,1].map(n=><group key={n} position={[0,10.6,n*63.6]} rotation-y={n>0?Math.PI:0}>
+    <mesh position-z={-.25}><boxGeometry args={[14.8,7.8,.4]}/><meshStandardMaterial color="#0b1020" metalness={.6} roughness={.4}/></mesh>
+    <mesh><planeGeometry args={[14,7]}/><meshBasicMaterial key={map?1:0} map={map} color={map?[1.15,1.15,1.15]:"#0c1c4a"} fog={false}/></mesh>
+    {[-5,5].map(x=><mesh key={x} position={[x,-5.6,-.3]}><boxGeometry args={[.35,3.6,.35]}/><meshStandardMaterial color="#394258" metalness={.8} roughness={.4}/></mesh>)}
+  </group>)}</>;
+}
+
+function Field(){
+  const grass=useCricketTexture("outfield"),turfNormal=useCricketTexture("turfNormal");
+  const clay=useCricketTexture("pitch"),clayNormal=useCricketTexture("pitchNormal");
+  return <>
+    <mesh rotation-x={-Math.PI/2} receiveShadow>
+      <planeGeometry args={[135,135]}/>
+      <meshStandardMaterial key={grass&&turfNormal?1:0} map={grass} normalMap={turfNormal} normalScale={[.55,.55]}
+        color={grass?"#ffffff":"#35702a"} roughness={.86} envMapIntensity={.45}/>
+    </mesh>
+    <mesh rotation-x={-Math.PI/2} position={[0,.012,-9]} receiveShadow renderOrder={1}>
+      <planeGeometry args={[3.35,23]}/>
+      <meshStandardMaterial key={clay&&clayNormal?1:0} map={clay} normalMap={clayNormal} color={clay?"#ffffff":"#b8955f"}
+        roughness={.8} envMapIntensity={.5} transparent={!!clay} depthWrite={false} polygonOffset polygonOffsetFactor={-2}/>
+    </mesh>
+  </>;
+}
+
+// Floodlight rig: two shadow-casting keys from opposite towers, like a real night match.
+function Lights(){
+  const target=useMemo(()=>{const o=new T.Object3D();o.position.set(0,0,-9);o.updateMatrixWorld();return o;},[]);
+  return <>
+    <hemisphereLight intensity={.75} color="#cfdcff" groundColor="#3d5a34"/>
+    {([[[-16,30,10],2.05,"#fff5e6",2048],[[20,26,-30],.85,"#dce8ff",1024]] as const).map(([at,power,color,map],i)=>
+      <directionalLight key={i} position={at as unknown as V} target={target} intensity={power} color={color} castShadow
+        shadow-mapSize={[map,map]} shadow-bias={-.0004} shadow-normalBias={.025} shadow-radius={3}
+        shadow-camera-left={-16} shadow-camera-right={16} shadow-camera-top={18} shadow-camera-bottom={-18}
+        shadow-camera-near={8} shadow-camera-far={75}/>)}
+    <directionalLight position={[10,14,30]} intensity={.55} color="#fff1dc"/>
+    <spotLight position={[0,34,44]} angle={.7} penumbra={.85} intensity={750} distance={125} color="#fff2d8"/>
+  </>;
 }
 
 const Crowd = memo(function Crowd(){
@@ -111,7 +153,8 @@ const Crowd = memo(function Crowd(){
     if(!people.current||!heads.current)return;
     const transform=new T.Object3D();
     const color=new T.Color();
-    const kit=["#ffc86b","#ff765f","#f5ece6","#64ccff","#15589e","#fefbdb","#27a59a","#d3446b"];
+    // Night crowd: mostly deep tones with pockets of bright shirts and banners.
+    const kit=["#1b2f5c","#23365f","#7a2634","#2d4a6e","#1f5a56","#c98a32","#a9b4c8","#b8432f","#2a2f45","#38699c"];
     for(let i=0;i<14400;i++){
       const row=Math.floor(i/600), angle=(i%600+.5*(row%2))*Math.PI/300;
       const radius=65+row*.68;
@@ -125,7 +168,7 @@ const Crowd = memo(function Crowd(){
       transform.scale.setScalar(.133);
       transform.updateMatrix();
       heads.current.setMatrixAt(i,transform.matrix);
-      heads.current.setColorAt(i,color.set(["#552e22","#e8b990","#875337","#c88151"][i%4]));
+      heads.current.setColorAt(i,color.set(["#3d2119","#a8815f","#5e3a26","#8a5a3a"][i%4]));
       people.current.setColorAt(i,color.set(kit[Math.floor(Math.random()*kit.length)]));
     }
     heads.current.instanceMatrix.needsUpdate=true;
@@ -153,81 +196,58 @@ export const fielders: [number,number][] = [
 ];
 
 export const Ground=memo(function Ground(){
-  const grass=useMemo(()=>turf(false),[]);
-  const clay=useMemo(()=>turf(true),[]);
   const sky=useMemo(skyTexture,[]);
   const halo=useMemo(haloTexture,[]);
-  const hoarding=useMemo(hoardingTexture,[]);
   return <>
     <mesh>
-      <sphereGeometry args={[205,32,20]}/>
+      <sphereGeometry args={[188,48,32]}/>
       <meshBasicMaterial map={sky} side={T.BackSide} fog={false} depthWrite={false}/>
     </mesh>
-    <fog attach="fog" args={["#7f9cc0",70,200]}/>
-    <hemisphereLight intensity={1.05} color="#dfe9ff" groundColor="#5f7f52"/>
-    <directionalLight position={[-12,24,8]} intensity={2.3} color="#fff4e2"/>
-    <directionalLight position={[18,20,-14]} intensity={.55} color="#d6e4ff"/>
-    {/* Warm floodlight spill across the square. */}
-    <spotLight position={[0,30,40]} angle={.7} penumbra={.8} intensity={900} distance={120} color="#fff6e0"/>
-    <mesh rotation-x={-Math.PI/2}><planeGeometry args={[135,135]}/><meshStandardMaterial map={grass} roughness={.92}/></mesh>
-    {/* Pitch: clay strip with a slightly raised edge shadow. */}
-    <mesh rotation-x={-Math.PI/2} position={[0,.004,-9]}><planeGeometry args={[3.75,23.4]}/><meshBasicMaterial color="#6e5230" transparent opacity={.35}/></mesh>
-    <mesh rotation-x={-Math.PI/2} position={[0,.009,-9]}><planeGeometry args={[3.35,23]}/><meshStandardMaterial map={clay} roughness={.85}/></mesh>
-    {[-19,1].map(z=><group key={z} position-z={z} rotation-y={z===1?0:Math.PI}>
-      <Block at={[0,.022,0]} size={[2.7,.015,.044]} color="white"/>
-      <Block at={[0,.022,-1.22]} size={[3.9,.015,.05]} color="white"/>
-      {[-1,1].map(n=><Block key={n} at={[n*1.31,.022,.08]} size={[.04,.015,2.65]} color="white"/>)}
-    </group>)}
-    <mesh rotation-x={-Math.PI/2} position-y={.027}>
-      <ringGeometry args={[27-.14,27,128]}/><meshBasicMaterial color="#e2f2d8"/>
-    </mesh>
+    <fog attach="fog" args={["#33477a",85,230]}/>
+    <Lights/>
+    <Field/>
     <RopeModel/>
-    {/* Boundary rope shadow line for depth. */}
-    <mesh rotation-x={-Math.PI/2} position-y={.02}>
-      <ringGeometry args={[rope,rope+.5,128]}/><meshBasicMaterial color="#1d4a1c" transparent opacity={.35}/>
-    </mesh>
-    {/* LED advertising hoardings ringing the boundary. */}
-    <mesh position-y={.62}>
-      <cylinderGeometry args={[60.6,60.6,1.15,128,1,true]}/>
-      <meshBasicMaterial map={hoarding} side={T.BackSide}/>
-    </mesh>
-    <mesh position-y={1.23}>
-      <cylinderGeometry args={[60.7,60.7,.08,128,1,true]}/>
-      <meshBasicMaterial color="#f4fbff" side={T.DoubleSide}/>
+    <Boards/>
+    <mesh position-y={1.29}>
+      <cylinderGeometry args={[60.7,60.7,.07,160,1,true]}/>
+      <meshBasicMaterial color={[1.5,1.6,1.8]} side={T.DoubleSide}/>
     </mesh>
     <Crowd/>
-    <Band r={64} y={.5} h={1} color="#0a3f66"/>
+    <Flashes/>
+    <Band r={64} y={.5} h={1} color="#0a2c4c"/>
     {[0,1,2].map(i=><group key={i}>
-      <Band r={65+i*5.44} y={.6+i*5.57} h={1.4} color="#132952"/>
-      <Band r={64.9+i*5.44} y={1.1+i*5.57} h={.23} color={i===1?"#ff653a":"#51d4ff"} lit/>
+      <Band r={65+i*5.44} y={.6+i*5.57} h={1.4} color="#111f42"/>
+      <Band r={64.9+i*5.44} y={1.1+i*5.57} h={.2} color={i===1?"#ff6a3d":"#3fc4ff"} lit/>
       <mesh position-y={2.6+i*5.57}>
         <cylinderGeometry args={[71+i*5.44,65+i*5.44,4.4,96,1,true]}/>
-        <meshStandardMaterial side={T.DoubleSide} color="#162c47"/>
+        <meshStandardMaterial side={T.DoubleSide} color="#131f36"/>
       </mesh>
       {/* Tier front rail highlight. */}
-      <Band r={64.85+i*5.44} y={1.34+i*5.57} h={.06} color="#dfeeff" lit/>
+      <Band r={64.85+i*5.44} y={1.34+i*5.57} h={.05} color="#cfe2ff" lit/>
     </group>)}
-    <Band r={79} y={16.9} h={1.3} color="#101d36"/>
+    <Band r={79} y={16.9} h={1.3} color="#0c1630"/>
     <Band r={78.9} y={16.3} h={.16} color="#f1fcff" lit/>
     {/* Cantilever roof canopy over the top tier. */}
     <mesh position-y={18.6}>
       <cylinderGeometry args={[70.5,80.5,1.1,96,1,true]}/>
-      <meshStandardMaterial side={T.DoubleSide} color="#1b2c4a"/>
+      <meshStandardMaterial side={T.DoubleSide} color="#1b2c4a" metalness={.5} roughness={.5}/>
     </mesh>
     <mesh position-y={18.05}>
       <cylinderGeometry args={[70.6,70.6,.22,96,1,true]}/>
-      <meshBasicMaterial color="#9fd8ff" side={T.DoubleSide}/>
+      <meshBasicMaterial color={[.9,1.7,2.4]} side={T.DoubleSide}/>
     </mesh>
     <FloodlightTowers/>
-    {Array.from({length:12},(_,i)=><sprite key={i} position={[Math.sin((i+.5)*Math.PI/6)*75.2,28.4,Math.cos((i+.5)*Math.PI/6)*75.2]} scale={[13,7,1]}>
-      <spriteMaterial map={halo} transparent opacity={.55} depthWrite={false} blending={T.AdditiveBlending}/>
+    <Beams/>
+    {Array.from({length:12},(_,i)=><sprite key={i} position={[Math.sin((i+.5)*Math.PI/6)*75,28.4,Math.cos((i+.5)*Math.PI/6)*75]} scale={[17,10,1]}>
+      <spriteMaterial map={halo} transparent opacity={.68} fog={false} depthWrite={false} blending={T.AdditiveBlending}/>
     </sprite>)}
-    {/* Sight screens behind each bowling end. */}
+    <Screens/>
+    {/* Slatted sight screens behind each bowling end. */}
     {[-1,1].map(n=><group key={n} position-z={n*62}>
-      <Block at={[0,3.4,0]} size={[13,6.6,.3]} color="#f3f1ea"/>
-      <Block at={[0,6.8,0]} size={[13.4,.25,.4]} color="#1d3558"/>
+      {Array.from({length:10},(_,i)=><Block key={i} at={[0,.55+i*.6,0]} size={[13,.52,.14]} color="#dfe3ea"/>)}
+      <Block at={[0,6.55,0]} size={[13.4,.25,.4]} color="#1d3558"/>
       <Block at={[0,.2,0]} size={[13.4,.3,.4]} color="#1d3558"/>
-      {[-6.6,6.6].map(x=><Block key={x} at={[x,3.4,0]} size={[.25,6.8,.4]} color="#1d3558"/>)}
+      {[-6.6,0,6.6].map(x=><Block key={x} at={[x,3.35,-.12]} size={[.22,6.6,.26]} color="#1d3558"/>)}
     </group>)}
   </>;
 });

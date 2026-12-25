@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { createContext, createElement, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useThree } from "@react-three/fiber";
 import * as T from "three";
 import { useModel } from "../ArenaLights";
@@ -8,6 +8,7 @@ const ballModel = require("../../assets/models/cricket-ball.glb") as number;
 const wicketModel = require("../../assets/models/cricket-wicket.glb") as number;
 const floodlightModel = require("../../assets/models/cricket-floodlight.glb") as number;
 const ropeModel = require("../../assets/models/cricket-rope.glb") as number;
+const playerModel = require("../../assets/models/cricket-player.glb") as number;
 
 /** Night-match reflections: a dusk sky with bright floodlight panels, baked into an environment map. */
 export function useStadiumEnvironment() {
@@ -47,10 +48,12 @@ export function useStadiumEnvironment() {
   }, [gl, scene]);
 }
 
-function tune(root: T.Object3D, env: number, glow: Record<string, number> = {}) {
+function tune(root: T.Object3D, env: number, glow: Record<string, number> = {}, cast = false) {
   root.traverse((object) => {
     const mesh = object as T.Mesh;
     if (!mesh.isMesh) return;
+    mesh.castShadow = cast;
+    mesh.receiveShadow = false;
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const material of materials) {
       const std = material as T.MeshStandardMaterial;
@@ -68,14 +71,14 @@ function tune(root: T.Object3D, env: number, glow: Record<string, number> = {}) 
 /** English willow bat from Blender; hangs down -Y from the grip, matching the old block bat. */
 export function BatModel() {
   const model = useModel(batModel);
-  useMemo(() => { if (model) tune(model, 0.8); }, [model]);
+  useMemo(() => { if (model) tune(model, 0.95, {}, true); }, [model]);
   return model ? <primitive object={model}/> : null;
 }
 
 /** Glossy crimson leather ball with a raised stitched seam. */
 export function BallModel() {
   const model = useModel(ballModel);
-  useMemo(() => { if (model) tune(model, 1.1); }, [model]);
+  useMemo(() => { if (model) tune(model, 1.2, {}, true); }, [model]);
   return model ? <primitive object={model}/> : null;
 }
 
@@ -86,7 +89,7 @@ export function BallModel() {
 export function WicketModel({onBails}:{onBails:(bails:T.Object3D|null)=>void}) {
   const model = useModel(wicketModel);
   useMemo(() => {
-    if (model) tune(model, 0.9, {StumpLED: 1.6, BailLED: 2.4});
+    if (model) tune(model, 1, {StumpLED: 1.5, BailLED: 1.9}, true);
   }, [model]);
   useEffect(() => {
     onBails(model ? model.getObjectByName("Bails") ?? null : null);
@@ -98,7 +101,7 @@ export function WicketModel({onBails}:{onBails:(bails:T.Object3D|null)=>void}) {
 /** Twisted white boundary rope ring. */
 export function RopeModel() {
   const model = useModel(ropeModel);
-  useMemo(() => { if (model) tune(model, 0.6); }, [model]);
+  useMemo(() => { if (model) tune(model, 0.7); }, [model]);
   return model ? <primitive object={model}/> : null;
 }
 
@@ -118,4 +121,56 @@ export function FloodlightTowers() {
     });
   }, [model]);
   return <>{towers.map((tower, i) => <primitive key={i} object={tower}/>)}</>;
+}
+
+type Library = { model: T.Group; material: (template: T.Material, color?: string) => T.Material } | null;
+const PlayerLibrary = createContext<Library>(null);
+
+/** Loads the Blender player parts once and hands out team-coloured copies of their materials. */
+export function PlayerParts({children}:{children:ReactNode}) {
+  const model = useModel(playerModel);
+  const library = useMemo<Library>(() => {
+    if (!model) return null;
+    const cache = new Map<string, T.Material>();
+    return {
+      model,
+      material(template, color) {
+        const key = template.name + "|" + (color ?? "");
+        let own = cache.get(key);
+        if (!own) {
+          own = template.clone();
+          const std = own as T.MeshStandardMaterial;
+          if (color) std.color.set(color);
+          std.envMapIntensity = template.name === "Grille" ? 1.4 : 0.85;
+          cache.set(key, own);
+        }
+        return own;
+      },
+    };
+  }, [model]);
+  return createElement(PlayerLibrary.Provider, {value: library}, children);
+}
+
+export type PartName = "Torso" | "Head" | "Cap" | "Helmet" | "Leg" | "Shoe" | "Pad" | "Arm" | "Upper" | "Fore" | "Glove" | "KeeperGlove";
+
+/** One body part; geometry is shared between every player, colours are per kit. */
+export function Part({name, kit, trim, skin, pants = kit}:{name:PartName; kit?:string; trim?:string; skin?:string; pants?:string}) {
+  const library = useContext(PlayerLibrary);
+  const object = useMemo(() => {
+    const source = library?.model.getObjectByName(name);
+    if (!library || !source) return null;
+    const copy = source.clone(true);
+    copy.position.set(0, 0, 0);
+    const colors: Record<string, string | undefined> = {Kit: kit, Trim: trim, Skin: skin, Pants: pants};
+    copy.traverse((node) => {
+      const mesh = node as T.Mesh;
+      if (!mesh.isMesh) return;
+      const template = mesh.material as T.Material;
+      mesh.material = library.material(template, colors[template.name]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = false;
+    });
+    return copy;
+  }, [library, name, kit, trim, skin, pants]);
+  return object ? createElement("primitive", {object}) : null;
 }
