@@ -1,3 +1,4 @@
+import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
@@ -714,17 +715,19 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
         {boardOpen ? (
           <Modal visible transparent animationType="fade" onRequestClose={() => setBoardOpen(false)}>
             <View style={styles.backdrop}>
-              <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetBody}>
-                <HyperPuckLeaderboard entries={board} loading={boardLoading} error={boardError} onBack={() => setBoardOpen(false)} />
-              </ScrollView>
+              <PanelBackdrop onClose={() => setBoardOpen(false)} />
+              <HyperPuckLeaderboard entries={board} loading={boardLoading} error={boardError} onBack={() => setBoardOpen(false)} />
             </View>
           </Modal>
         ) : null}
         {help ? (
           <Modal visible transparent animationType="fade" onRequestClose={() => setHelp(false)}>
             <View style={styles.backdrop}>
+              <PanelBackdrop onClose={() => setHelp(false)} />
               <View style={[styles.card, styles.helpCard]}>
-                <Text style={styles.helpTitle}>How to play Hyper Puck</Text>
+                <PanelHeader label="Close how to play" onClose={() => setHelp(false)}>
+                  <Text style={styles.helpTitle}>How to play Hyper Puck</Text>
+                </PanelHeader>
                 <ScrollView style={{ flexShrink: 1 }}>
                   <Text style={styles.helpCopy}>
                     {"Knock the puck into the red goal and protect your cyan goal. First to 7 goals wins.\n\n"
@@ -829,8 +832,6 @@ const styles = StyleSheet.create({
   play: { backgroundColor: "#ff7a00", borderColor: "#ffd18a", borderWidth: 2, borderRadius: 14, paddingVertical: 11, paddingHorizontal: 34, alignItems: "center" },
   playLabel: { color: "#1b0b02", fontSize: 17, fontWeight: "900", letterSpacing: 1.5 },
   backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 16, backgroundColor: "rgba(3, 5, 12, 0.8)" },
-  sheet: { width: "100%", maxWidth: 560, maxHeight: "90%" },
-  sheetBody: { flexGrow: 1, justifyContent: "center" },
   helpCard: { width: "100%", maxHeight: "90%", alignItems: "stretch" },
   helpTitle: { color: "#ffffff", fontSize: 22, fontWeight: "900" },
   helpCopy: { color: "#d6e4ff", lineHeight: 21 },

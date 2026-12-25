@@ -1,7 +1,8 @@
+import { PanelBackdrop } from "../PanelHeader";
 import { StagePoster } from "../StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
-import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
+import { Image, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import { GameFrame, MaximizeButton } from "../GameFrame";
 import { KICKS, newDraw, newGame, pathLocked, newInput, lockPower, start, POWER_MIN, POWER_MAX, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
 import Svg, { Defs, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
@@ -437,9 +438,8 @@ export function PenaltyKings({
       {boardOpen ? (
         <Modal visible transparent animationType="fade" onRequestClose={() => setBoardOpen(false)}>
           <View style={styles.backdrop}>
-            <ScrollView style={{ width: "100%", maxWidth: 560, maxHeight: "90%" }} contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
-              <PenaltyLeaderboard entries={board} loading={boardLoading} error={boardError} onBack={() => setBoardOpen(false)} />
-            </ScrollView>
+            <PanelBackdrop onClose={() => setBoardOpen(false)} />
+            <PenaltyLeaderboard entries={board} loading={boardLoading} error={boardError} onBack={() => setBoardOpen(false)} />
           </View>
         </Modal>
       ) : null}

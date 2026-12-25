@@ -1,3 +1,4 @@
+import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ArenaCoin } from "../ArenaCoin";
 import { CURRENCY_CODE, CURRENCY_NAME, type DailyChallenge } from "../wallet";
@@ -29,21 +30,25 @@ export function HyperPuckLeaderboard({ entries, loading, error, onBack }: {
   const empty = !loading && !error && entries.length === 0;
   return (
     <View style={p.board}>
-      <Text style={p.cardTitle}>Hyper Puck Leaderboard</Text>
-      {loading ? <Text style={p.copy}>Loading leaderboard…</Text> : null}
-      {!loading && error ? <Text style={p.copy}>Leaderboard unavailable.</Text> : null}
-      {empty ? <Text style={p.copy}>No scores yet. Be the first.</Text> : null}
-      {!loading && !error
-        ? entries.map((entry) => (
-            <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} style={p.boardRow}>
-              {entry.rank}. {entry.player_name} — {entry.score} ({entry.platform})
-            </Text>
-          ))
-        : null}
-      <Text style={p.hint}>Scores come from the FastAPI leaderboard. Your score is your points from one match to 7 goals.</Text>
-      <View style={{ alignSelf: "flex-start" }}>
-        <Pill text="Back" go={onBack} />
-      </View>
+      <PanelHeader label="Close leaderboard" onClose={onBack}>
+        <Text style={p.cardTitle}>Hyper Puck Leaderboard</Text>
+      </PanelHeader>
+      <ScrollView contentContainerStyle={p.boardBody}>
+        {loading ? <Text style={p.copy}>Loading leaderboard…</Text> : null}
+        {!loading && error ? <Text style={p.copy}>Leaderboard unavailable.</Text> : null}
+        {empty ? <Text style={p.copy}>No scores yet. Be the first.</Text> : null}
+        {!loading && !error
+          ? entries.map((entry) => (
+              <Text key={`${entry.rank}-${entry.player_name}-${entry.created_at}`} style={p.boardRow}>
+                {entry.rank}. {entry.player_name} — {entry.score} ({entry.platform})
+              </Text>
+            ))
+          : null}
+        <Text style={p.hint}>Scores come from the FastAPI leaderboard. Your score is your points from one match to 7 goals.</Text>
+        <View style={{ alignSelf: "flex-start" }}>
+          <Pill text="Back" go={onBack} />
+        </View>
+      </ScrollView>
     </View>
   );
 }
@@ -63,9 +68,12 @@ export function HyperPuckChallenges({ open, challenges, loading, error, onClose 
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
       <View style={p.modalBackdrop}>
+        <PanelBackdrop onClose={onClose} />
         <View style={[p.card, p.feedbackCard]}>
-          <ScrollView contentContainerStyle={p.modalBody}>
+          <PanelHeader label="Close challenges" onClose={onClose}>
             <Text style={p.cardTitle}>Today&apos;s Hyper Puck Challenges</Text>
+          </PanelHeader>
+          <ScrollView contentContainerStyle={p.modalBody}>
             <View style={p.copyRow}>
               <ArenaCoin size={18} />
               <Text style={[p.copy, { flex: 1 }]}>
@@ -132,7 +140,8 @@ const p = StyleSheet.create({
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" },
   pill: { backgroundColor: "rgba(34, 44, 71, 0.95)", borderColor: "rgba(255, 207, 107, 0.35)", borderWidth: 1, borderRadius: 999, paddingVertical: 10, paddingHorizontal: 16 },
   pillLabel: { color: "#f6efe6", fontWeight: "700" },
-  board: { backgroundColor: "#151c30", borderColor: "#384a75", borderWidth: 1, borderRadius: 16, padding: 18, gap: 8 },
+  boardBody: { gap: 8 },
+  board: { width: "100%", maxWidth: 560, maxHeight: "90%", backgroundColor: "#151c30", borderColor: "#384a75", borderWidth: 1, borderRadius: 16, padding: 18, gap: 8 },
   boardRow: { color: "#f6efe6" },
   card: { backgroundColor: "#151c30", borderColor: "#384a75", borderWidth: 1, borderRadius: 16, padding: 18, gap: 10 },
   cardTitle: { color: "#f6efe6", fontSize: 22, fontWeight: "700" },

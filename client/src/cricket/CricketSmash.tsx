@@ -1,3 +1,4 @@
+import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { StagePoster } from "../StagePoster";
 import {useEffect,useRef,useState} from "react";
 import {GameTabs} from "../GameTabs";
@@ -99,47 +100,52 @@ function FieldEditor({initial,behind,close}:{initial:Field;behind:boolean;close:
     }
   }
   return <Modal transparent visible onRequestClose={()=>close()}>
-    <ScrollView style={{backgroundColor:"#031222ed"}} contentContainerStyle={{flexGrow:1,justifyContent:"center",alignItems:"center",padding:12}}>
-      <View style={[s.panel,s.modalPanel,{width:Math.min(width-24,480)}]}>
-        <Text style={s.kicker}>FIELD PLACEMENT</Text>
-        <Text style={s.title}>Set field · #{selected+1}</Text>
-        <Text style={s.copy}>Drag a fielder or select one and tap the grass. Cover gaps to stop ground shots.</Text>
-        <View style={{alignSelf:"center",width:size,height:size,...Platform.select({web:{touchAction:"none"}})}}
-          onStartShouldSetResponder={()=>true} onResponderGrant={start}
-          onResponderMove={e=>place(point(e))} onResponderTerminationRequest={()=>false}>
-          <View pointerEvents="none">
-            <Svg width={size} height={size} viewBox="-66 -66 132 132">
-              <Defs>
-                <LinearGradient id="cs-field-grass" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor="#1c8a5e"/>
-                  <Stop offset="1" stopColor="#0c5238"/>
-                </LinearGradient>
-              </Defs>
-              <Circle r={64} fill="#071a2e" stroke="#ffcf53" strokeOpacity={0.35} strokeWidth={.6}/>
-              {[58,50,42,34].map(r=><Circle key={r} r={r} fill="none" stroke="#ffffff" strokeOpacity={0.05} strokeWidth={4}/>)}
-              <Circle r={58} fill="url(#cs-field-grass)" stroke="#ffcf53" strokeWidth={1.4}/>
-              <Circle r={57} fill="none" stroke="#fff4c2" strokeOpacity={0.35} strokeWidth={.4}/>
-              <Circle r={27} fill="#ffffff" fillOpacity={0.07} stroke="#c4ffe0" strokeOpacity={0.7} strokeDasharray="2 2" strokeWidth={.6}/>
-              <Rect x={-2.2} y={-19.5} width={4.4} height={21} rx={.6} fill="#d8b27a" stroke="#f1d7a6" strokeWidth={.3}/>
-              <Path d={`M0 0V${-18*sign}`} stroke="#dbba81" strokeWidth={4}/>
-              <Circle r={2} fill="white"/>
-              <Circle cy={-18*sign} r={2} fill="#fa7272"/>
-              {draft.map(([x,z],i)=><Circle key={i} cx={sign*x} cy={sign*z} r={5}
-                fill={selected===i?"#ffcf53":"#09233d"} stroke={selected===i?"#fff6d6":"white"} strokeWidth={selected===i?1.2:.6}/>)}
-              {draft.map(([x,z],i)=>selected===i?<Circle key={"sel"+i} cx={sign*x} cy={sign*z} r={7.4} fill="none" stroke="#ffcf53" strokeOpacity={0.55} strokeWidth={.8}/>:null)}
-              {draft.map(([x,z],i)=><SvgText key={i} x={sign*x} y={sign*z+2} fontSize={6} fontWeight="bold"
-                textAnchor="middle" fill={selected===i?"#09233d":"white"}>{i+1}</SvgText>)}
-            </Svg>
+    <View style={{flex:1,justifyContent:"center",alignItems:"center",padding:12,backgroundColor:"#031222ed"}}>
+      <PanelBackdrop onClose={()=>close()} />
+      <View style={[s.panel,s.modalPanel,{width:Math.min(width-24,480),maxHeight:"100%"}]}>
+        <PanelHeader label="Close field placement" onClose={()=>close()}>
+          <Text style={s.kicker}>FIELD PLACEMENT</Text>
+          <Text style={s.title}>Set field · #{selected+1}</Text>
+        </PanelHeader>
+        <ScrollView contentContainerStyle={{gap:10}}>
+          <Text style={s.copy}>Drag a fielder or select one and tap the grass. Cover gaps to stop ground shots.</Text>
+          <View style={{alignSelf:"center",width:size,height:size,...Platform.select({web:{touchAction:"none"}})}}
+            onStartShouldSetResponder={()=>true} onResponderGrant={start}
+            onResponderMove={e=>place(point(e))} onResponderTerminationRequest={()=>false}>
+            <View pointerEvents="none">
+              <Svg width={size} height={size} viewBox="-66 -66 132 132">
+                <Defs>
+                  <LinearGradient id="cs-field-grass" x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0" stopColor="#1c8a5e"/>
+                    <Stop offset="1" stopColor="#0c5238"/>
+                  </LinearGradient>
+                </Defs>
+                <Circle r={64} fill="#071a2e" stroke="#ffcf53" strokeOpacity={0.35} strokeWidth={.6}/>
+                {[58,50,42,34].map(r=><Circle key={r} r={r} fill="none" stroke="#ffffff" strokeOpacity={0.05} strokeWidth={4}/>)}
+                <Circle r={58} fill="url(#cs-field-grass)" stroke="#ffcf53" strokeWidth={1.4}/>
+                <Circle r={57} fill="none" stroke="#fff4c2" strokeOpacity={0.35} strokeWidth={.4}/>
+                <Circle r={27} fill="#ffffff" fillOpacity={0.07} stroke="#c4ffe0" strokeOpacity={0.7} strokeDasharray="2 2" strokeWidth={.6}/>
+                <Rect x={-2.2} y={-19.5} width={4.4} height={21} rx={.6} fill="#d8b27a" stroke="#f1d7a6" strokeWidth={.3}/>
+                <Path d={`M0 0V${-18*sign}`} stroke="#dbba81" strokeWidth={4}/>
+                <Circle r={2} fill="white"/>
+                <Circle cy={-18*sign} r={2} fill="#fa7272"/>
+                {draft.map(([x,z],i)=><Circle key={i} cx={sign*x} cy={sign*z} r={5}
+                  fill={selected===i?"#ffcf53":"#09233d"} stroke={selected===i?"#fff6d6":"white"} strokeWidth={selected===i?1.2:.6}/>)}
+                {draft.map(([x,z],i)=>selected===i?<Circle key={"sel"+i} cx={sign*x} cy={sign*z} r={7.4} fill="none" stroke="#ffcf53" strokeOpacity={0.55} strokeWidth={.8}/>:null)}
+                {draft.map(([x,z],i)=><SvgText key={i} x={sign*x} y={sign*z+2} fontSize={6} fontWeight="bold"
+                  textAnchor="middle" fill={selected===i?"#09233d":"white"}>{i+1}</SvgText>)}
+              </Svg>
+            </View>
           </View>
-        </View>
-        <Text style={s.copy}>White · Batter     Red · Bowler</Text>
-        <View style={s.row}>
-          <Key text="Reset" go={()=>setDraft(fielders)}/>
-          <Key text="Cancel" go={()=>close()}/>
-          <Key accent text="Apply" go={()=>close(draft)}/>
-        </View>
+          <Text style={s.copy}>White · Batter     Red · Bowler</Text>
+          <View style={s.row}>
+            <Key text="Reset" go={()=>setDraft(fielders)}/>
+            <Key text="Cancel" go={()=>close()}/>
+            <Key accent text="Apply" go={()=>close(draft)}/>
+          </View>
+        </ScrollView>
       </View>
-    </ScrollView>
+    </View>
   </Modal>;
 }
 
@@ -269,6 +275,7 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
   const {team,card,runs,lost,deliveries}=innings;
   return <Modal transparent visible onRequestClose={close}>
     <View style={{flex:1,justifyContent:"center",alignItems:"center",padding:12,backgroundColor:"#031222ed"}}>
+      <PanelBackdrop onClose={close} />
       <View style={[s.panel,s.modalPanel,{width:"100%",maxWidth:570,maxHeight:"94%",borderTopWidth:5,borderColor:team.color}]}>
         <View style={s.row}>
           <Shirt team={team}/>
@@ -521,16 +528,18 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
     <CricketChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={()=>setChallengesOpen(false)}/>
     {boardOpen?<Modal visible transparent animationType="fade" onRequestClose={()=>setBoardOpen(false)}>
       <View style={s.backdrop}>
-        <ScrollView style={{width:"100%",maxWidth:560,maxHeight:"90%"}} contentContainerStyle={{flexGrow:1,justifyContent:"center"}}>
-          <CricketLeaderboard entries={board} loading={boardLoading} error={boardError} onBack={()=>setBoardOpen(false)}/>
-        </ScrollView>
+        <PanelBackdrop onClose={()=>setBoardOpen(false)} />
+        <CricketLeaderboard entries={board} loading={boardLoading} error={boardError} onBack={()=>setBoardOpen(false)}/>
       </View>
     </Modal>:null}
     {help?<Modal visible transparent animationType="fade" onRequestClose={()=>setHelp(false)}>
       <View style={s.backdrop}>
+        <PanelBackdrop onClose={()=>setHelp(false)} />
         <View style={[s.panel,{width:"100%",maxWidth:620,maxHeight:"90%",borderWidth:1,borderColor:"rgba(255, 207, 107, 0.45)"}]}>
           <Text style={s.kicker}>HOW TO PLAY</Text>
-          <Text style={s.title}>How to play Cricket Smash</Text>
+          <PanelHeader label="Close how to play" onClose={() => setHelp(false)}>
+            <Text style={s.title}>How to play Cricket Smash</Text>
+          </PanelHeader>
           <ScrollView style={{flexShrink:1}}><Text style={[s.copy,{textAlign:"left"}]}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Drag the joystick to aim anywhere, even behind you. Release to keep your aim across balls. Tap the center for automatic direction. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A fielder who catches it before the first bounce can appeal for a wicket. A missed ball that hits the stumps costs a wicket. Both teams run automatically. Fielders chase ground shots and throw to the end where they have the best chance of a run-out. Only completed runs count on a run-out. After a boundary or three runs in the same area within six balls, watch the radar for a field change. When bowling, tap Close gap to accept the suggested move or Set field to place players yourself. Vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings.</Text></ScrollView>
           <View style={s.row}><Key accent text="Close" go={()=>setHelp(false)}/></View>
         </View>

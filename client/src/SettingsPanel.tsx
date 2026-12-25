@@ -1,3 +1,4 @@
+import { CloseIcon, PanelBackdrop, PanelHeader } from "./PanelHeader";
 import { useEffect, useRef, useState } from "react";
 import {
   Modal,
@@ -128,15 +129,6 @@ function CheckIcon({ size = 16, color = "#9be7b0" }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M5 12.5l4.5 4.5L19 7.5" stroke={color} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-    </Svg>
-  );
-}
-
-export function CloseIcon({ size = 18, color = CREAM }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Line x1={6} y1={6} x2={18} y2={18} stroke={color} strokeWidth={2.2} strokeLinecap="round" />
-      <Line x1={18} y1={6} x2={6} y2={18} stroke={color} strokeWidth={2.2} strokeLinecap="round" />
     </Svg>
   );
 }
@@ -560,9 +552,12 @@ export function SettingsPanel({
     return (
       <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
         <View style={styles.backdrop}>
-          <View style={[styles.card, { maxHeight: "100%" }]} accessibilityViewIsModal>
-            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          <PanelBackdrop onClose={onClose} />
+          <View style={[styles.card, { maxHeight: "100%", paddingTop: 12, paddingHorizontal: 12 }]} accessibilityViewIsModal>
+            <PanelHeader label="Close guest name editor" onClose={onClose}>
               <Text accessibilityRole="header" style={styles.title}>Edit guest name</Text>
+            </PanelHeader>
+            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
               <Text style={styles.rowHint}>Use a nickname. It may appear on public leaderboards.</Text>
               {nameForm}
               <Pressable accessibilityRole="button" onPress={onClose} style={styles.cancelName}>
