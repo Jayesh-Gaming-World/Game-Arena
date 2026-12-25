@@ -1356,10 +1356,11 @@ function Arena({ signOut }: { signOut: () => void }) {
         style={[
           styles.queueDock,
           {
-            top: screen === "arena" ? Math.round(Math.max(8, 10 * arenaLayout.dockScale)) : 12,
-            right: (!loginOpen && (walletReady || prefsReady) ? 16 + Math.round(96 * (screen === "arena" ? arenaLayout.dockScale : 1)) : 16),
+            // Centered above the "Game Arena" title, nudged slightly below the very top edge.
+            top: screen === "arena" ? Math.round(Math.max(16, 20 * arenaLayout.dockScale)) : 6,
+            left: 0,
+            right: 0,
           },
-          screen === "arena" ? { transform: [{ scale: arenaLayout.dockScale }], transformOrigin: "top right" } : null,
         ]}
       >
         <HyperPuckQueuePill inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
@@ -1953,7 +1954,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#0b0f1c" },
   arenaScreen: { backgroundColor: "#2a160c" },
   arenaFill: { flex: 1, overflow: "hidden" },
-  queueDock: { position: "absolute", zIndex: 31, alignItems: "flex-end", maxWidth: 420 },
+  queueDock: { position: "absolute", zIndex: 31, alignItems: "center" },
   currencyDock: {
     position: "absolute",
     top: 12,
