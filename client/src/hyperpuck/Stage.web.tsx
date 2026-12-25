@@ -1,5 +1,6 @@
+import { Canvas } from "../ArenaCanvas";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useCanvasQuality, useGraphicsQuality } from "../graphicsQuality";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";

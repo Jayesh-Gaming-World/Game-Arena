@@ -29,7 +29,12 @@ function skyTexture(){
     const c=[0,1,2].map(j=>c0[j]+(c1[j]-c0[j])*f);
     for(let x=0;x<w;x++){
       const star=y>h*.56&&rand()>.9995?rand()*120:0;
-      data.set([c[0]+star,c[1]+star,c[2]+star,255],(y*w+x)*4);
+      // Write the same RGBA bytes without allocating two million temporary arrays.
+      const offset=(y*w+x)*4;
+      data[offset]=c[0]+star;
+      data[offset+1]=c[1]+star;
+      data[offset+2]=c[2]+star;
+      data[offset+3]=255;
     }
   }
   const tex=new T.DataTexture(data,w,h);
@@ -147,7 +152,15 @@ function Lights(){
   </>;
 }
 
+// Keep all 14,400 spectators. Separate bounds allow the renderer to cull
+// sections outside the camera instead of drawing the entire stadium every frame.
+const sections=12;
+const perSection=14400/sections;
 const Crowd = memo(function Crowd(){
+  return <>{Array.from({length:sections},(_,index)=><CrowdSection key={index} index={index}/>)}</>;
+});
+
+function CrowdSection({index}:{index:number}){
   const heads=useRef<T.InstancedMesh>(null);
   const people=useRef<T.InstancedMesh>(null);
   useLayoutEffect(()=>{
@@ -156,7 +169,8 @@ const Crowd = memo(function Crowd(){
     const color=new T.Color();
     // Night crowd: mostly deep tones with pockets of bright shirts and banners.
     const kit=["#1b2f5c","#23365f","#7a2634","#2d4a6e","#1f5a56","#c98a32","#a9b4c8","#b8432f","#2a2f45","#38699c"];
-    for(let i=0;i<14400;i++){
+    for(let slot=0;slot<perSection;slot++){
+      const i=Math.floor(slot/50)*600+index*50+slot%50;
       const row=Math.floor(i/600), angle=(i%600+.5*(row%2))*Math.PI/300;
       const radius=65+row*.68;
       transform.position.set(Math.sin(angle)*radius,1.43+row*.49+Math.floor(row/8)*1.65,Math.cos(angle)*radius);
@@ -164,27 +178,27 @@ const Crowd = memo(function Crowd(){
       const height=.51+Math.random()*.2;
       transform.scale.set(.47,height,.32);
       transform.updateMatrix();
-      people.current.setMatrixAt(i,transform.matrix);
+      people.current.setMatrixAt(slot,transform.matrix);
       transform.position.y+=height*.5+.1;
       transform.scale.setScalar(.133);
       transform.updateMatrix();
-      heads.current.setMatrixAt(i,transform.matrix);
-      heads.current.setColorAt(i,color.set(["#3d2119","#a8815f","#5e3a26","#8a5a3a"][i%4]));
-      people.current.setColorAt(i,color.set(kit[Math.floor(Math.random()*kit.length)]));
+      heads.current.setMatrixAt(slot,transform.matrix);
+      heads.current.setColorAt(slot,color.set(["#3d2119","#a8815f","#5e3a26","#8a5a3a"][i%4]));
+      people.current.setColorAt(slot,color.set(kit[Math.floor(Math.random()*kit.length)]));
     }
     heads.current.instanceMatrix.needsUpdate=true;
     if(heads.current.instanceColor) heads.current.instanceColor.needsUpdate=true;
     people.current.instanceMatrix.needsUpdate=true;
     if(people.current.instanceColor) people.current.instanceColor.needsUpdate=true;
-  },[]);
+  },[index]);
   return <>
-  <instancedMesh ref={heads} args={[undefined,undefined,14400]}>
+  <instancedMesh ref={heads} args={[undefined,undefined,perSection]}>
     <octahedronGeometry/><meshStandardMaterial/>
   </instancedMesh>
-  <instancedMesh ref={people} args={[undefined,undefined,14400]}>
+  <instancedMesh ref={people} args={[undefined,undefined,perSection]}>
     <cylinderGeometry args={[.57,.41,1,6]}/><meshStandardMaterial/>
   </instancedMesh></>;
-});
+}
 
 function Band({r,y,h,color,lit=false}:{r:number;y:number;h:number;color:string;lit?:boolean}){
   return <mesh position-y={y}>

@@ -1,6 +1,6 @@
 import { useCanvasQuality } from "./graphicsQuality";
 import { StagePoster } from "./StagePoster";
-import { Canvas } from "@react-three/fiber";
+import { Canvas } from "./ArenaCanvas";
 import { memo } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import * as THREE from "three";

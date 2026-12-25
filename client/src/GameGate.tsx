@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { GAME_ASSETS, type GateGame } from "./gameAssets";
-import { GameGateContext, type GateHandle } from "./gameGate";
+import { GameGateContext, type GateHandle } from "./gameGateContext";
 import { useGraphicsQuality } from "./graphicsQuality";
 
 const SLOW_AFTER_MS = 30000;
@@ -63,9 +63,17 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
     let live = true;
     setFailed(false);
     void (async () => {
-      const { fetchCourtModel, willLoadModel } = await import("./loadCourtModel");
       const { models, extras } = GAME_ASSETS[game];
-      const tasks: Promise<unknown>[] = [...models.filter(willLoadModel).map(fetchCourtModel), ...(extras?.() ?? [])];
+      // Texture modules can start alongside the model loader.
+      const [{ fetchCourtModel, willLoadModel }, extraTasks] = await Promise.all([
+        import("./loadCourtModel"),
+        Promise.resolve((extras?.() ?? []).map(task => task.then(() => true, () => false))),
+      ]);
+      if (!live) return;
+      const tasks: Promise<unknown>[] = [
+        ...models.filter(willLoadModel).map(fetchCourtModel),
+        ...extraTasks.map(async task => { if (!await task) throw new Error("Texture load failed"); }),
+      ];
       let done = 0;
       if (live) setProgress({ done, total: tasks.length });
       await Promise.all(tasks.map((task) => task.then(() => {

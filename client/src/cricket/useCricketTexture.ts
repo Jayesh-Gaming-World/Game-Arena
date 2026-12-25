@@ -16,6 +16,10 @@ export type CricketTexture = keyof typeof sources;
 // Kept for the life of the page so re-entering a match never downloads or decodes twice.
 const cache = new Map<CricketTexture, Promise<T.Texture>>();
 
+// The setup screen already awaits these textures. Bind them on the first
+// stadium render so Three never compiles a temporary untextured material.
+const decoded = new Map<CricketTexture, T.Texture>();
+
 function load(name: CricketTexture) {
   let pending = cache.get(name);
   if (!pending) {
@@ -34,6 +38,7 @@ function load(name: CricketTexture) {
         // The boards are read from inside the ring, so mirror them back the right way round.
         texture.repeat.set(-10, 1);
       }
+      decoded.set(name, texture);
       return texture;
     })();
     cache.set(name, pending);
@@ -51,7 +56,7 @@ export function loadCricketTextures(): Promise<unknown> {
 
 export function useCricketTexture(name: CricketTexture): T.Texture | null {
   const { low } = useGraphicsQuality();
-  const [texture, setTexture] = useState<T.Texture | null>(null);
+  const [texture, setTexture] = useState<T.Texture | null>(() => decoded.get(name) ?? null);
   useEffect(() => {
     if (low) return;
     let live = true;

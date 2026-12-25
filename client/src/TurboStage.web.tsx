@@ -1,5 +1,5 @@
+import { Canvas } from "./ArenaCanvas";
 import { useCanvasQuality, useGraphicsQuality } from "./graphicsQuality";
-import { Canvas } from "@react-three/fiber";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";
 import type { Game, GameEvent, Input } from "./turbo";

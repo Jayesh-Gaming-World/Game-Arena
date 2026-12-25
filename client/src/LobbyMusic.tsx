@@ -72,7 +72,7 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
     let mountedAt = 0;
     let pausedAt = 0;
     let handover: Handover | null = null;
-    let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
 
     const makeDeck = (track: number, time: number): Deck => {
@@ -144,9 +144,11 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
       }
 
       for (const deck of decksRef.current) {
-        deck.audio.volume = Math.min(1, Math.max(0, level * deck.gain));
+        const target = Math.min(1, Math.max(0, level * deck.gain));
+        if (deck.audio.volume !== target) deck.audio.volume = target;
       }
-      frame = requestAnimationFrame(tick);
+      // Only fades need frequent volume updates. Steady playback needs an occasional end check.
+      timer = setTimeout(tick, handover || mountFade < 1 ? 32 : 250);
     };
 
     // Only create an audio element after a gesture, and never while starting muted.
@@ -155,20 +157,20 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
       musicVolumeRef.current = isLowQualityMode() ? 0 : getMusicVolume();
       if (!interacted || disposed) return;
       if (!musicVolumeRef.current) {
-        if (!frame) return;
+        if (timer === undefined) return;
         pausedAt = performance.now();
-        cancelAnimationFrame(frame);
-        frame = 0;
+        clearTimeout(timer);
+        timer = undefined;
         for (const deck of decksRef.current) deck.audio.pause();
         return;
       }
       if (!decksRef.current.length) {
         decksRef.current = [makeDeck(position.track, position.time)];
       }
-      if (!frame) {
+      if (timer === undefined) {
         mountedAt = performance.now();
         if (handover) handover.start += mountedAt - pausedAt;
-        frame = requestAnimationFrame(tick);
+        timer = setTimeout(tick, 0);
       }
       playAll();
     };
@@ -187,7 +189,7 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
       disposed = true;
       unsubscribe();
       unsubscribeQuality();
-      cancelAnimationFrame(frame);
+      clearTimeout(timer);
       window.removeEventListener("pointerdown", activate);
       window.removeEventListener("keydown", activate);
       window.removeEventListener("click", activate);

@@ -1,7 +1,7 @@
 import { useCanvasQuality, useGraphicsQuality } from "./graphicsQuality";
 import { StagePoster } from "./StagePoster";
 import { useEffect } from "react";
-import { Canvas } from "@react-three/fiber";
+import { Canvas } from "./ArenaCanvas";
 import { Image, StyleSheet, View } from "react-native";
 import * as THREE from "three";
 import { MaximizeButton } from "./GameFrame";
