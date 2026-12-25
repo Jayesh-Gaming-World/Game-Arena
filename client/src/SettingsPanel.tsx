@@ -132,7 +132,7 @@ function CheckIcon({ size = 16, color = "#9be7b0" }: IconProps) {
   );
 }
 
-function CloseIcon({ size = 18, color = CREAM }: IconProps) {
+export function CloseIcon({ size = 18, color = CREAM }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Line x1={6} y1={6} x2={18} y2={18} stroke={color} strokeWidth={2.2} strokeLinecap="round" />

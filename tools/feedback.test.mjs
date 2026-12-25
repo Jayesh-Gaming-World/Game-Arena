@@ -9,7 +9,7 @@ const PressResponder = require("react-native-web/dist/cjs/modules/usePressEvents
 const app = ts.createSourceFile("App.tsx", readFileSync(new URL("../client/App.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 
 test("feedback buttons support Space and Enter once per press", (t) => {
-  const labels = new Set(["Send arena feedback", "{feedbackTypes[kind]}", "{level}", "Cancel", "Send"]);
+  const labels = new Set(["Send arena feedback", "{feedbackTypes[kind]}", "{level}", "Close feedback", "Cancel", "Send"]);
   let release;
   t.after(() => { delete globalThis.document; });
   globalThis.document = {
@@ -19,7 +19,8 @@ test("feedback buttons support Space and Enter once per press", (t) => {
   function visit(node) {
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText() === "Pressable") {
       const text = node.children.find(ts.isJsxElement);
-      const label = text?.children[0]?.getText();
+      const label = text?.children[0]?.getText() ??
+        node.openingElement.attributes.properties.find(p => p.name?.getText() === "accessibilityLabel")?.initializer?.text;
       if (labels.delete(label)) {
         const role = node.openingElement.attributes.properties.find(p => p.name?.getText() === "accessibilityRole")?.initializer?.text;
         assert.equal(role, "button", label);
@@ -41,4 +42,16 @@ test("feedback buttons support Space and Enter once per press", (t) => {
   }
   visit(app);
   assert.equal(labels.size, 0, [...labels].join(", "));
+});
+
+test("Close feedback stays above the scroll area and dismisses without submitting or clearing the draft", () => {
+  const source = app.getText();
+  const modal = source.slice(source.indexOf("<Modal visible={feedbackOpen}"));
+  const header = modal.slice(0, modal.indexOf("<ScrollView"));
+  assert.match(header, /Send feedback/);
+  const close = header.match(/<Pressable\s+nativeID="feedback-close"[\s\S]*?<\/Pressable>/)?.[0];
+  assert.ok(close, "expected a persistent close button");
+  assert.match(close, /accessibilityLabel="Close feedback"/);
+  assert.match(close, /onPress=\{\(\) => setFeedbackOpen\(false\)\}/);
+  assert.match(close, /<CloseIcon/);
 });

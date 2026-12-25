@@ -83,7 +83,7 @@ import { titleArt } from "./src/winterArt";
 import { LiteTileArt, LiteTitle } from "./src/LiteLobby";
 import { useGraphicsQuality } from "./src/graphicsQuality";
 import { LobbyMusic } from "./src/LobbyMusic";
-import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
+import { CloseIcon, SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
 import type { TurboReport } from "./src/TurboRush";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill } from "./src/hyperpuck/QueueOverlay";
@@ -2132,8 +2132,19 @@ function Arena({ signOut }: { signOut: () => void }) {
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
+            <View style={styles.feedbackHeader}>
+              <Text style={[styles.cardTitle, styles.feedbackTitle]}>Send feedback</Text>
+              <Pressable
+                nativeID="feedback-close"
+                accessibilityRole="button"
+                accessibilityLabel="Close feedback"
+                onPress={() => setFeedbackOpen(false)}
+                style={styles.feedbackClose}
+              >
+                <CloseIcon size={24} />
+              </Pressable>
+            </View>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
-              <Text style={styles.cardTitle}>Send feedback</Text>
               <Text style={styles.label}>Type</Text>
               <View style={styles.kindRow}>
                 {(Object.keys(feedbackTypes) as FeedbackKind[]).map(kind => (
@@ -2604,6 +2615,13 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   feedbackCard: { width: "100%", maxWidth: 440, maxHeight: "90%" },
+  feedbackHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  feedbackTitle: { flex: 1 },
+  feedbackClose: {
+    width: 44, height: 44, alignItems: "center", justifyContent: "center",
+    borderRadius: 12, borderWidth: 1, borderColor: "rgba(240, 195, 106, 0.55)",
+    backgroundColor: "#33200f",
+  },
   feedbackModalBody: { gap: 10 },
   kindRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   priorityButton: { flexGrow: 1, alignItems: "center", paddingHorizontal: 5 },
