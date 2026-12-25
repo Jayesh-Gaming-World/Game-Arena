@@ -1,7 +1,7 @@
 import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
 import { randomUUID } from "expo-crypto";
 import { StatusBar } from "expo-status-bar";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -35,6 +35,8 @@ import {
 import ChallengeStorage from "@react-native-async-storage/async-storage";
 import { challengeQueue } from "./src/challengeQueue";
 import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
+import { selectGame } from "./src/gamePerformance";
+
 import { GameGate } from "./src/GameGate";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
@@ -254,7 +256,7 @@ function renderArenaCard(
       accessible
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={onPress ? title : `${title}, coming soon`}
-      onPress={onPress}
+      onPress={onPress ? () => { selectGame(title); onPress(); } : undefined}
       style={[
         styles.arenaCard,
         {
@@ -411,6 +413,10 @@ export default function App() {
     </View>
   );
 }
+
+const PerformancePanel = lazy<React.ComponentType>(() => import("./src/PerformancePanel")
+  .then(module => ({ default: module.PerformancePanel }))
+  .catch(() => ({ default: () => <Text style={{ color: "#ffd77d" }}>Performance dashboard unavailable</Text> })));
 
 function Arena({ signOut }: { signOut: () => void }) {
   const { low: liteLobby, medium: mediumLobby } = useGraphicsQuality();
@@ -1422,6 +1428,19 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
   }
 
+  // Web only: the small cookie prompt is showing (no choice yet, or Cookie settings reopened it).
+  // It is pinned to the bottom-right corner, where game pages put in-game controls (Cricket Smash's
+  // "View from bowler" / "View from batter", Penalty Kings' SHOOT, Turbo Rush's NITRO and touch pads),
+  // so it only shows on the lobby and the name screen, never over a game or the leaderboard.
+  // Until a choice is made it comes back whenever the player returns to the lobby.
+  const cookieSafeScreen = screen === "arena" || screen === "name";
+  const cookiePromptOpen =
+    Platform.OS === "web" &&
+    authReady &&
+    cookieChoiceLoaded &&
+    (cookieChoice === null || cookieSettingsOpen) &&
+    (cookieSafeScreen || cookieSettingsOpen);
+
   return (
     <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
       <StatusBar style="light" />
@@ -1810,7 +1829,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       </ScrollView>
       )}
 
-      {Platform.OS === "web" && authReady && cookieChoiceLoaded && (cookieChoice === null || cookieSettingsOpen) ? (
+      {cookiePromptOpen ? (
         <View nativeID="arena-cookie" style={styles.cookieMini} accessibilityRole="alert">
           <Text style={styles.cookieMiniText}>Cookies to stay signed in?</Text>
           <Pressable
@@ -2063,7 +2082,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         onClose={() => setSettingsOpen(false)}
         currentName={savedName}
         signedIn={Boolean(sessionToken && profile)}
-        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy /></>}
+        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy />{settingsOpen && Platform.OS === "web" && <Suspense fallback={null}><PerformancePanel /></Suspense>}</>}
         onSaveName={saveSettingsName}
         apiBase={apiBase}
         sessionToken={sessionToken}
