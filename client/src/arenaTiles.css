@@ -252,6 +252,39 @@ body *:has([id^="game-max-"]) {
   aspect-ratio: 940 / 580 !important;
 }
 
+/* Hyper Puck: maximized, the stage takes all the height the top bar leaves. */
+#game-max-hyperpuck > #game-body {
+  width: calc(100vw - 24px);
+  height: calc(100vh - 24px);
+  margin: 0;
+}
+
+#game-max-hyperpuck #hyperpuck-base {
+  height: 100%;
+}
+
+#game-max-hyperpuck #hyperpuck-topbar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#game-max-hyperpuck #hyperpuck-topbar > * {
+  padding-right: 0 !important;
+}
+
+/* Leave the lobby music button its corner. */
+#game-max-hyperpuck #hyperpuck-topbar {
+  padding-right: 120px;
+}
+
+#game-max-hyperpuck #hyperpuck-stage {
+  flex: 1 1 0 !important;
+  min-height: 0;
+  aspect-ratio: auto !important;
+}
+
 /* ======================================================================
    Game Arena visual polish: home backdrop, cards, chrome, mini buttons, modals.
    ====================================================================== */
@@ -313,7 +346,7 @@ body *:has([id^="game-max-"]) {
 }
 
 /* Name plate: warm lacquered wood-glass with a gold rule and a soft top sheen. */
-/* :not(:last-child) keeps this off the corner ribbon, which also holds a text div (Ice Clash's COMING SOON ribbon would otherwise turn dark). */
+/* :not(:last-child) keeps this off the corner ribbon, which also holds a text div (a COMING SOON ribbon would otherwise turn dark). */
 [id^="arena-tile-"] > div:has(> div[dir="auto"]):not(:last-child) {
   background:
     linear-gradient(180deg, rgba(255, 226, 170, 0.10) 0%, rgba(255, 226, 170, 0) 45%),

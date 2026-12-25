@@ -81,6 +81,7 @@ import { GalaxyBlitz, type GalaxyReport } from "./src/GalaxyBlitz";
 import { TurboRush, type TurboReport } from "./src/TurboRush";
 import { CricketSmash } from "./src/cricket/CricketSmash";
 import { PenaltyKings } from "./src/penalty/PenaltyKings";
+import { HyperPuck } from "./src/hyperpuck/HyperPuck";
 import { StrikeZone, type BowlingReport, type BowlingResult } from "./src/bowling/StrikeZone";
 
 const BOWLING_HOW_TO = [
@@ -157,7 +158,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "leaderboard";
 const EMPTY_FEEDBACK_MESSAGE = "Please enter a message.";
 
 type FeedbackSource = "arena" | "game";
@@ -207,7 +208,7 @@ const COMING_SOON_CARDS = [
   { title: "Penalty Kings", image: require("./assets/arena/penalty-kings.jpg") },
   { title: "Strike Zone", image: require("./assets/arena/strike-zone.jpg") },
   { title: "Cricket Smash", image: require("./assets/arena/cricket-smash.jpg") },
-  { title: "Ice Clash", image: require("./assets/arena/ice-clash.jpg") },
+  { title: "Hyper Puck", image: require("./assets/arena/hyper-puck.jpg") },
 ];
 
 function renderUpcomingGame(
@@ -866,6 +867,7 @@ export default function App() {
     if (title === "Strike Zone") return () => setScreen("bowling");
     if (title === "Cricket Smash") return () => setScreen("cricket");
     if (title === "Penalty Kings") return () => setScreen("penalty");
+    if (title === "Hyper Puck") return () => setScreen("hyperpuck");
     return undefined;
   }
 
@@ -1185,7 +1187,7 @@ export default function App() {
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
-      {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" ? <LobbyMusic volume={0.16} /> : null}
+      {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" ? <LobbyMusic volume={0.16} /> : null}
       {!loginOpen && (walletReady || prefsReady) ? (
         <View
           style={[
@@ -1360,8 +1362,16 @@ export default function App() {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={[styles.shell, (screen === "cricket" || screen === "penalty") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
-        {screen === "penalty" ? (
+      <ScrollView contentContainerStyle={[styles.shell, (screen === "cricket" || screen === "penalty" || screen === "hyperpuck") && { paddingTop: 54 }]} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
+        {screen === "hyperpuck" ? (
+          <HyperPuck
+            name={profile?.display_name || savedName || "Guest"}
+            blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen}
+            onExit={openArena}
+            onSettings={() => setSettingsOpen(true)}
+            onFeedback={() => openFeedback("game")}
+          />
+        ) : screen === "penalty" ? (
           <PenaltyKings
             name={profile?.display_name || savedName || "Guest"}
             blocked={howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen}

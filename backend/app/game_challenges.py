@@ -138,6 +138,40 @@ GAME_CHALLENGES: dict[str, list[dict[str, Any]]] = {
             "reward_ac": 15,
         },
     ],
+    "hyper_puck": [
+        {
+            "id": "hyper_puck_goals_5",
+            "name": "Score Goals",
+            "description": "Score 5 goals in Hyper Puck today.",
+            "metric": "goals",
+            "target": 5,
+            "reward_ac": 10,
+        },
+        {
+            "id": "hyper_puck_bank_2",
+            "name": "Bank Shot Master",
+            "description": "Score 2 bank shots off the rails in Hyper Puck today.",
+            "metric": "bank_shots",
+            "target": 2,
+            "reward_ac": 15,
+        },
+        {
+            "id": "hyper_puck_smash_3",
+            "name": "Power Surge",
+            "description": "Score 3 Power Smash goals in Hyper Puck today.",
+            "metric": "power_smashes",
+            "target": 3,
+            "reward_ac": 15,
+        },
+        {
+            "id": "hyper_puck_win_1",
+            "name": "Win a Match",
+            "description": "Win 1 Hyper Puck match today.",
+            "metric": "matches_won",
+            "target": 1,
+            "reward_ac": 20,
+        },
+    ],
 }
 
 
@@ -444,6 +478,50 @@ def record_penalty(
             "goals": payload.goals,
             "crowns": payload.crowns,
             "games_finished": 1 if payload.game_finished else 0,
+        },
+        maximum={"best_score": payload.game_score},
+    )
+
+
+class HyperPuckReport(BaseModel):
+    """Sent after each goal you score in Hyper Puck, and once when a match ends."""
+
+    event_id: str = EVENT_ID
+    goals: int = Field(default=0, ge=0, le=7)
+    bank_shots: int = Field(default=0, ge=0, le=7)
+    power_smashes: int = Field(default=0, ge=0, le=7)
+    matches_finished: int = Field(default=0, ge=0, le=1)
+    matches_won: int = Field(default=0, ge=0, le=1)
+    game_score: int = Field(default=0, ge=0, le=10000)
+
+
+@router.get("/api/wallet/hyper_puck", response_model=WalletOut)
+def get_hyper_puck_wallet(
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return load_game_wallet("hyper_puck", user_id, guest_id)
+
+
+@router.post("/api/wallet/hyper_puck", response_model=WalletOut)
+def record_hyper_puck(
+    payload: HyperPuckReport,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return record_game_progress(
+        "hyper_puck",
+        user_id,
+        guest_id,
+        payload.event_id,
+        add={
+            "goals": payload.goals,
+            "bank_shots": payload.bank_shots,
+            "power_smashes": payload.power_smashes,
+            "matches_finished": payload.matches_finished,
+            "matches_won": payload.matches_won,
         },
         maximum={"best_score": payload.game_score},
     )

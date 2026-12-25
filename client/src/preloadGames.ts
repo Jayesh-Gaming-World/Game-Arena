@@ -21,6 +21,10 @@ import galaxyPlayerModel from "../assets/models/galaxy-player.glb";
 import turboCarModel from "../assets/models/turbo-car.glb";
 import turboSceneryModel from "../assets/models/turbo-scenery.glb";
 import turboTrafficModel from "../assets/models/turbo-traffic.glb";
+import hyperPuckTable from "../assets/models/hyper-puck-table.glb";
+import hyperPuckMallet from "../assets/models/hyper-puck-mallet.glb";
+import hyperPuckPuck from "../assets/models/hyper-puck-puck.glb";
+import hyperPuckArt from "../assets/arena/hyper-puck.jpg";
 import spaceArt from "../assets/galaxy/space.jpg";
 import dartHitSound from "../assets/bullseye/dart-hit.mp3";
 import dartThrowSound from "../assets/sounds/dart-throw.mp3";
@@ -32,7 +36,8 @@ export type PreloadGame =
   | "turbo"
   | "bowling"
   | "cricket"
-  | "penalty";
+  | "penalty"
+  | "hyperpuck";
 
 // Home-screen tile ids (nativeID becomes the DOM id on web) mapped to the game they open.
 const TILE_GAMES: Record<string, PreloadGame> = {
@@ -43,6 +48,7 @@ const TILE_GAMES: Record<string, PreloadGame> = {
   "arena-tile-penalty-kings": "penalty",
   "arena-tile-strike-zone": "bowling",
   "arena-tile-cricket-smash": "cricket",
+  "arena-tile-hyper-puck": "hyperpuck",
 };
 
 const GAME_MODELS: Record<PreloadGame, number[]> = {
@@ -63,11 +69,13 @@ const GAME_MODELS: Record<PreloadGame, number[]> = {
   bowling: [],
   cricket: [],
   penalty: [],
+  hyperpuck: [hyperPuckTable, hyperPuckMallet, hyperPuckPuck],
 };
 
 const GAME_FILES: Partial<Record<PreloadGame, number[]>> = {
   galaxy: [spaceArt],
   bullseye: [dartHitSound, dartThrowSound],
+  hyperpuck: [hyperPuckArt],
 };
 
 const started = new Set<PreloadGame>();
@@ -105,7 +113,7 @@ function whenIdle(callback: () => void, timeout: number): void {
 
 // Warm the games one at a time, in the order they appear on the home screen, yielding to the
 // browser between games so the home screen itself stays responsive.
-const IDLE_ORDER: PreloadGame[] = ["bullseye", "basketball", "turbo", "galaxy", "penalty", "bowling", "cricket"];
+const IDLE_ORDER: PreloadGame[] = ["bullseye", "basketball", "turbo", "galaxy", "penalty", "bowling", "cricket", "hyperpuck"];
 
 function warmNext(index: number): void {
   if (index >= IDLE_ORDER.length) {

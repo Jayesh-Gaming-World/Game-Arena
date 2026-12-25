@@ -19,7 +19,7 @@ The Game Arena home shows two rows of four game cards. Cards with a game behind 
 | **Penalty Kings** | 3D 10-kick penalty shootout where you draw straight or curved shots and time the green power bar to bend the ball past the keeper. |
 | **Strike Zone** | Bowling with its own leaderboard, daily challenges, and fullscreen play. |
 | **Cricket Smash** | Interactive cricket with 360-degree batting, customizable field placements, bowling, live stats and team scorecards, its own leaderboard, and daily challenges. |
-| **Ice Clash** | Coming soon. |
+| **Hyper Puck** | 3D arcade air hockey against the computer (Rookie, Pro, Legend). First to 7, with bank shot and power smash bonuses. |
 
 ### Mini Basketball
 

@@ -7,8 +7,8 @@ Platform = Literal["web", "android", "ios"]
 
 # Each game keeps its own leaderboard. Scores without a game are Mini Basketball.
 # Add a new game here (and its score limit) to give it a separate leaderboard, e.g. "penalty".
-Game = Literal["basketball", "strike_zone", "cricket", "penalty"]
-GAME_SCORE_LIMITS: dict[str, int] = {"basketball": 300, "strike_zone": 300, "cricket": 1000, "penalty": 4500}
+Game = Literal["basketball", "strike_zone", "cricket", "penalty", "hyper_puck"]
+GAME_SCORE_LIMITS: dict[str, int] = {"basketball": 300, "strike_zone": 300, "cricket": 1000, "penalty": 4500, "hyper_puck": 10000}
 # Older names some clients may send.
 GAME_ALIASES: dict[str, str] = {"strike": "strike_zone", "bowling": "strike_zone", "mini_basketball": "basketball"}
 
@@ -32,7 +32,7 @@ def clean_player_name(value: str) -> str:
 
 class ScoreCreate(BaseModel):
     player_name: str = Field(min_length=1, max_length=24)
-    score: int = Field(ge=0, le=4500)
+    score: int = Field(ge=0, le=10000)
     platform: Platform
     # Mini Basketball requires both shot counts; other games may leave them out.
     shots_made: int | None = Field(default=None, ge=0, le=200)
