@@ -1,3 +1,4 @@
+import { installStartup } from "./startup.mjs";
 import { buildInfo } from "./build-info.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +14,8 @@ if (!existsSync(resolve(client, "package.json"))) {
 }
 
 rmSync(output, { recursive: true, force: true });
-const metadata = JSON.stringify(buildInfo(root));
+const build = buildInfo(root);
+const metadata = JSON.stringify(build);
 const result = spawnSync(
   "npx",
   ["expo", "export", "--platform", "web", "--output-dir", output],
@@ -57,6 +59,7 @@ function addInstantBackdrop(html: string): string {
     .map((href) => `<link rel="preload" href="${href}" as="image" />`)
     .join("\n    ");
   const head = [
+    `<meta name="arena-build" content="${build.id ? encodeURIComponent(build.id) : ""}" />`,
     `<meta name="theme-color" content="#080b16" />`,
     `<meta name="color-scheme" content="dark" />`,
     `<style id="arena-instant-backdrop">
@@ -88,5 +91,5 @@ function addInstantBackdrop(html: string): string {
   return next;
 }
 
-writeFileSync(indexPath, addInstantBackdrop(readFileSync(indexPath, "utf8")));
+writeFileSync(indexPath, installStartup(addInstantBackdrop(readFileSync(indexPath, "utf8"))));
 console.log("Exported the Expo web game to web/ with the instant dark backdrop.");

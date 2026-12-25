@@ -1,0 +1,56 @@
+<section id="arena-recovery" hidden role="alert" style="position:fixed;inset:0;z-index:9999;background:#0b0f1c;color:#ffe2a8;text-align:center;padding:20vh 20px;font:16px system-ui">
+  <h1>Game Arena couldn’t start</h1>
+  <p>Check your connection and try again.</p>
+  <button type="button" style="padding:12px 24px;border:0;border-radius:12px;background:#ffca74;color:#39220d;font:bold 16px system-ui">Try again</button>
+  <p><small id="arena-startup-id"></small></p>
+</section>
+<script>
+(() => {
+  // A URL marker bounds automatic retries even when browser storage is blocked.
+  const key = "__arena_retry";
+  const url = new URL(location.href);
+  const retry = url.searchParams.has(key);
+  const panel = document.getElementById("arena-recovery");
+  const root = document.getElementById("root");
+  const ready = () => root.querySelector("#arena-screen, #game-screen, [role=alert], [aria-live=polite]");
+  const fresh = () => {
+    const next = new URL(location.href);
+    next.searchParams.set(key, String(Date.now()));
+    location.replace(next.href);
+  };
+  const observer = new MutationObserver(finish);
+  function finish() {
+    if (!ready()) return false;
+    clearTimeout(timer);
+    observer.disconnect();
+    panel.remove();
+    if (retry) {
+      const clean = new URL(location.href);
+      clean.searchParams.delete(key);
+      history.replaceState(history.state, "", clean.href);
+    }
+    return true;
+  }
+  const timer = setTimeout(() => {
+    if (finish()) return;
+    console.error("Game Arena startup timeout", retry ? "retry" : "initial");
+    if (!retry) return fresh();
+    document.getElementById("arena-startup-id").textContent = "Startup timeout · " + new Date().toISOString();
+    panel.querySelector("button").onclick = fresh;
+    panel.hidden = false;
+    // A slow script may still finish. Keep observing so the panel can disappear.
+  }, 8000);
+  observer.observe(root, {childList: true, subtree: true});
+
+  // Fetch in parallel but execute in Metro order. A document reload alone
+  // would reuse the same immutable script URLs from the browser cache.
+  for (const entry of document.getElementById("arena-entry").content.querySelectorAll("script")) {
+    const script = document.createElement("script");
+    script.async = false;
+    const src = new URL(entry.getAttribute("src"), location.href);
+    if (retry) src.searchParams.set(key, String(Date.now()));
+    script.src = src.href;
+    document.body.appendChild(script);
+  }
+})();
+</script>
