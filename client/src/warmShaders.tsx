@@ -1,4 +1,4 @@
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useContext, useEffect } from "react";
 import type * as THREE from "three";
 import { GameGateContext } from "./gameGateContext";
@@ -19,6 +19,7 @@ export function WarmShaders() {
   const gl = useThree(state => state.gl);
   const scene = useThree(state => state.scene);
   const gate = useContext(GameGateContext);
+  useFrame(() => gate?.frame());
 
   useEffect(() => {
     const canvas = gl.domElement;

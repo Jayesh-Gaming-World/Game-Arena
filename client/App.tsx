@@ -1,7 +1,7 @@
 import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
 import { randomUUID } from "expo-crypto";
 import { StatusBar } from "expo-status-bar";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -35,6 +35,8 @@ import {
 import ChallengeStorage from "@react-native-async-storage/async-storage";
 import { challengeQueue } from "./src/challengeQueue";
 import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
+import { selectGame } from "./src/gamePerformance";
+
 import { GameGate } from "./src/GameGate";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
@@ -253,7 +255,7 @@ function renderArenaCard(
       accessible
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={onPress ? title : `${title}, coming soon`}
-      onPress={onPress}
+      onPress={onPress ? () => { selectGame(title); onPress(); } : undefined}
       style={[
         styles.arenaCard,
         {
@@ -410,6 +412,10 @@ export default function App() {
     </View>
   );
 }
+
+const PerformancePanel = lazy<React.ComponentType>(() => import("./src/PerformancePanel")
+  .then(module => ({ default: module.PerformancePanel }))
+  .catch(() => ({ default: () => <Text style={{ color: "#ffd77d" }}>Performance dashboard unavailable</Text> })));
 
 function Arena({ signOut }: { signOut: () => void }) {
   const { low: liteLobby, medium: mediumLobby } = useGraphicsQuality();
@@ -2055,7 +2061,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         onClose={() => setSettingsOpen(false)}
         currentName={savedName}
         signedIn={Boolean(sessionToken && profile)}
-        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy /></>}
+        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy />{settingsOpen && Platform.OS === "web" && <Suspense fallback={null}><PerformancePanel /></Suspense>}</>}
         onSaveName={saveSettingsName}
         apiBase={apiBase}
         sessionToken={sessionToken}

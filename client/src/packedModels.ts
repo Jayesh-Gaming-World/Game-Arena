@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 type ImageData = { width: number; height: number; pixels: Uint8Array<ArrayBuffer> };
-type Result = { glb: ArrayBuffer; images: Record<number, ImageData> };
+type Result = { transfer: number; unpackMs: number; glb: ArrayBuffer; images: Record<number, ImageData> };
 type Manifest = { worker: string; models: Record<string, string> };
 let worker: Worker | undefined;
 let disabled = false;
@@ -47,6 +47,7 @@ export async function loadPackedModel(uri: string): Promise<GLTF | undefined> {
   const url = manifest.models[new URL(uri, window.location.href).pathname];
   if (!url) return;
   try {
+    const start = performance.now();
     const result = await decode(manifest.worker, url);
     if (!result) return;
     const loader = new GLTFLoader();
@@ -68,7 +69,11 @@ export async function loadPackedModel(uri: string): Promise<GLTF | undefined> {
         return parser.loadTextureImage(index, source, raw);
       },
     }));
-    return await loader.parseAsync(result.glb, "");
+    const model = await loader.parseAsync(result.glb, "");
+    window.dispatchEvent?.(new CustomEvent("arena:model", {
+      detail: { start, bytes: result.transfer, ms: result.unpackMs },
+    }));
+    return model;
   } catch {
     return undefined;
   }

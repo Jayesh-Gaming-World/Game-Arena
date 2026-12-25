@@ -131,7 +131,7 @@ test("scene readiness waits for assets and stable rendered frames, and stops on 
     "./LowDetail": { LowDetail: () => null },
     "react/jsx-runtime": { jsx: () => null },
     react: { useContext: () => gate, useEffect: fn => { cleanup = fn(); } },
-    "@react-three/fiber": { useThree: fn => fn({ gl, scene }) },
+    "@react-three/fiber": { useFrame: () => {}, useThree: fn => fn({ gl, scene }) },
     "./gameGateContext": { GameGateContext: {} },
   }, {
     requestAnimationFrame(fn) { check = fn; return 1; },
@@ -188,7 +188,7 @@ test("worker failure and missing packs fall back to the original model", async (
     three: {},
     "three/examples/jsm/loaders/GLTFLoader.js": {},
   }, {
-    Worker, URL, setTimeout, clearTimeout,
+    Worker, URL, performance, setTimeout, clearTimeout,
     window: {
       location: { href: "http://localhost/" },
       __arenaModels: { worker: "/worker.mjs", models: { "/full.glb": "/full.bin" } },
