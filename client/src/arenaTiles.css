@@ -997,3 +997,56 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     padding: 18px !important;
   }
 }
+
+/* Keep every row reachable when browser chrome or a short screen limits height. */
+#arena-lobby {
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain;
+}
+@supports (height: 100dvh) {
+  #root { height: 100dvh !important; }
+  [id^="game-max-"] { height: 100dvh; overflow-y: auto !important; }
+  #game-max-hyperpuck > #game-body, #game-max-cricket > #game-body {
+    height: calc(100dvh - 24px);
+  }
+}
+
+@media (any-pointer: coarse) {
+  #game-body [role="button"], #arena-nav [role="button"], #maximize-button {
+    min-height: 44px;
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+  #maximize-button { min-width: 44px; }
+  #hoops-controls [role="button"], #turbo-pads [role="button"], #bullseye-stage canvas {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #arena-nav { gap: 4px !important; }
+  #arena-nav [role="button"] { padding-inline: 8px !important; }
+  #arena-game-title { font-size: 22px !important; }
+  #game-max-hyperpuck #hyperpuck-topbar { padding-right: 0; }
+  #game-max-hyperpuck #hyperpuck-stage { min-height: 300px; }
+  #game-max-cricket #cricket-over, #cricket-over { gap: 3px !important; }
+  #cricket-over > * { flex-shrink: 1; }
+}
+@media (max-width: 599px) and (orientation: portrait) {
+  /* Preserve the portrait playfield after pressing Maximize. */
+  #game-max-turbo #turbo-stage, #game-max-galaxy #galaxy-stage,
+  #game-max-penalty #penalty-stage { aspect-ratio: 4 / 5 !important; }
+}
+@media (max-width: 420px) {
+  #bullseye-hud { gap: 5px !important; }
+  #bullseye-hud > :first-child, #bullseye-hud > :last-child {
+    min-width: 0 !important;
+    flex-shrink: 1;
+    padding-inline: 7px !important;
+  }
+  #turbo-pads [role="button"] { width: clamp(48px, 16vw, 62px) !important; }
+  #turbo-pads > :last-child [role="button"] > * { font-size: 12px; }
+}
+
+@media (min-width: 641px) and (pointer: fine) and (hover: hover) {
+  #hoops-controls > [role="button"] { display: none !important; }
+}

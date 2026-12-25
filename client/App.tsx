@@ -1,5 +1,5 @@
 import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
-import { randomUUID } from "expo-crypto";
+import { HoopsControls } from "./src/HoopsControls";
 import { StatusBar } from "expo-status-bar";
 import { lazy, Suspense, type ComponentRef, useEffect, useRef, useState } from "react";
 import {
@@ -19,7 +19,7 @@ import { apiRequest, clientPlatform, defaultApiBase, feedbackCharacterCount, fee
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
-import { loadOrCreateGuestId } from "./src/guest";
+import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
 import { guestTransferNotice } from "./src/guestTransfer";
 import {
   loadProfile,
@@ -130,7 +130,7 @@ const GALAXY_HOW_TO = [
 
 const BULLSEYE_HOW_TO = [
   "You throw darts in 3D from a first-person view, with an overhand throw.",
-  "Move the mouse to aim. Your hand sways a little, and a red laser runs from the dart to the spot you are aiming at. The mouse cursor is hidden while it is over the play area.",
+  "Tap the board to throw, or move the mouse to aim. Your hand sways a little, and a red laser runs from the dart to the spot you are aiming at. The mouse cursor is hidden while it is over the play area.",
   "Throw with the Throw dart button, the Space bar, or by clicking the board.",
   "After each throw, the camera follows the dart and zooms in on where it lands.",
   "A dart that misses the board hits the wall or cabinet and falls to the floor.",
@@ -145,7 +145,7 @@ const BASKETBALL_HOW_TO = [
   "You shoot free throws in 3D from a first-person view, holding the ball in your own arms. A game is 10 free throws.",
   "Press Lock power (or Space or Enter) to lock the power meter when its marker is in the green zone.",
   "Then press Shoot (or Space or Enter) to lock the accuracy meter when its marker is in the green zone and release the ball.",
-  "Use the left and right arrow keys, or A and D, to aim left or right. The hoop moves to a new spot in the lane before each shot.",
+  "Tap the arrows to adjust aim or hold to keep moving. On a keyboard, use the arrow keys or A and D. The hoop moves to a new spot in the lane before each shot.",
   "Power matters: too little and the ball falls short of the hoop, far too much and it bounces off the backboard.",
   "After you shoot, the camera follows the ball to the hoop, then returns to you for the next shot.",
   "The ball has to come down through the rim to count as a make. Your score is how many of the 10 shots you make.",
@@ -666,6 +666,10 @@ function Arena({ signOut }: { signOut: () => void }) {
       hudPhaseRef.current = current.phase;
       hudShotRef.current = current.shotIndex;
       if (phaseChanged) {
+        if (current.phase === "flying") {
+          meterInputRef.current.left = false;
+          meterInputRef.current.right = false;
+        }
         setFrame((value) => value + 1);
       }
       frame = requestAnimationFrame(tick);
@@ -1355,7 +1359,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function feedbackHeaders() {
     if (sessionToken) return currentWalletHeaders();
-    guestFeedbackSession.current ||= randomUUID();
+    guestFeedbackSession.current ||= newGuestUuid();
     return { "X-Feedback-Session": guestFeedbackSession.current };
   }
 
@@ -1520,12 +1524,13 @@ function Arena({ signOut }: { signOut: () => void }) {
         </View>
       ) : null}
       {screen === "arena" ? (
-        <View style={styles.arenaFill}>
+        <View nativeID="arena-lobby" style={styles.arenaFill}>
           <WinterArenaTrim />
           <View
             style={[
               styles.arena,
               styles.arenaContentPad,
+              Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight },
               {
                 paddingHorizontal: arenaLayout.sidePad,
                 // Keep main's responsive bottom padding, and on web keep PR #33's 34px so the build status beside Cookies never covers the feedback bar.
@@ -1557,12 +1562,15 @@ function Arena({ signOut }: { signOut: () => void }) {
               )}
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
-              <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
-              </View>
-              <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
-              </View>
+              {Array.from({ length: Math.ceil(ARENA_CARDS.length / arenaLayout.columns) }, (_, row) => {
+                const start = row * arenaLayout.columns;
+                return (
+                  <View key={start} style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
+                    {ARENA_CARDS.slice(start, start + arenaLayout.columns).map((game) =>
+                      renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
+                  </View>
+                );
+              })}
             </View>
             <View
               nativeID="arena-feedback-bar"
@@ -1600,7 +1608,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled" style={[styles.arenaScroll, reserveBadgeSpace ? { marginTop: 36 } : null]}>
+      <ScrollView contentContainerStyle={[styles.shell, Platform.OS === "web" && windowWidth < 640 && { paddingHorizontal: 8, gap: 8 }]} keyboardShouldPersistTaps="handled" style={[styles.arenaScroll, reserveBadgeSpace ? { marginTop: 36 } : null]}>
         {screen === "hyperpuck" ? (
           <GameGate key="hyperpuck" game="hyperpuck" onExit={openArena}>
             {(loading) => (
@@ -1780,9 +1788,11 @@ function Arena({ signOut }: { signOut: () => void }) {
                     </Pressable>
                   </View>
                 ) : (
-                  <Pressable accessibilityRole="button" style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
-                    <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
-                  </Pressable>
+                  <HoopsControls practice={practice} input={meterInputRef}>
+                    <Pressable accessibilityRole="button" style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
+                      <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
+                    </Pressable>
+                  </HoopsControls>
                 )}
               </GameFrame>
             )}

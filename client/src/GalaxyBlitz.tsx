@@ -243,7 +243,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
               <Text style={[styles.title, small && styles.titleSmall]}>GALAXY BLITZ</Text>
               <View style={styles.titleRule} />
               <Text style={styles.copy}>Blast asteroids and alien fighters. A mothership arrives every third wave.</Text>
-              <Text style={styles.copy}>Move with the mouse or arrow keys. Hold the mouse button or Space to fire.</Text>
+              <Text style={styles.copy}>Touch and drag to fly and fire. With a keyboard, steer with arrows and hold Space.</Text>
               <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
                 <View style={styles.buttonShine} pointerEvents="none" />
                 <Text style={styles.buttonLabel}>LAUNCH</Text>
@@ -282,7 +282,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
         </View>
         <MaximizeButton />
       </View>
-      <Text style={styles.hint}>Mouse or arrow keys (WASD) to fly. Hold the mouse button or Space to fire. P pauses.</Text>
+      <Text style={styles.hint}>Drag to fly and fire. Mouse or arrow keys (WASD) to fly. Hold the mouse button or Space to fire. P pauses.</Text>
     </GameFrame>
   );
 }

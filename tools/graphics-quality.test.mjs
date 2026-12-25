@@ -145,3 +145,12 @@ test("a saved Medium choice wins over Data Saver, and auto never picks Medium", 
   assert.equal(load(makeBrowser({}, { arena_graphics_quality: "medium" })).getGraphicsQuality(), "medium");
   assert.equal(load(makeBrowser({}, {}, { effectiveType: "3g" })).getGraphicsQuality(), "high");
 });
+
+test("touch-first auto uses Medium, respecting Data Saver and explicit settings", () => {
+  const phone = makeBrowser();
+  phone.window.matchMedia = query => ({ matches: query === "(pointer: coarse)" });
+  const q = load(phone);
+  assert.equal(q.getGraphicsQuality(), "medium");
+  assert.equal(q.resolveGraphicsQuality("auto", { saveData: true }, true), "low");
+  assert.equal(q.resolveGraphicsQuality("high", {}, true), "high");
+});
