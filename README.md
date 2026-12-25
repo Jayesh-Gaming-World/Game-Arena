@@ -163,12 +163,16 @@ Server tools live in `backend/tools/`. The first tool is feedback.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/feedback` | Save a bug report or feature request |
-| `GET` | `/api/feedback` | List saved feedback |
-| `POST` | `/api/feedback/{id}/close` | Close one feedback item and record the pull request details |
+| `GET` | `/api/feedback` | List only the current reporter’s submissions (also available at `/api/feedback/mine`) |
+| `POST` | `/api/feedback/private` | Submit any category privately, including audit findings |
+| `GET` | `/api/feedback/private` | List private reports with reviewer credentials |
+| `POST` | `/api/feedback/{id}/close` | Reviewer records a fix or closure with PR details |
+| `POST` | `/api/feedback/{id}/triage` | Reviewer updates priority or moves a report to open, in_progress or deployed |
 
 ```json
 {
-  "kind": "bug",
+  "kind": "ui",
+  "priority": "P1",
   "message": "The shot meter froze after the third free throw.",
   "player_name": "Jayesh",
   "platform": "web",
@@ -176,7 +180,13 @@ Server tools live in `backend/tools/`. The first tool is feedback.
 }
 ```
 
-`kind` is `bug` or `feature`. `source` is `arena` or `game` and records which screen sent the item. If `source` is omitted, it is stored as `game`. New feedback starts with `status` `open` and empty `pr_details` and `implementation` values. Feedback is stored in Postgres.
+All categories are private. Kinds are `bug`, `feature`, `ui`, `gameplay`, `accessibility`, `performance`, `security`, `privacy`, `compliance` and `operations`. Priority is P0 (critical), P1 (high), P2 (medium, default) or P3 (low).
+
+Signed-in users see their own reports. Guests use a random UUID v4 in X-Feedback-Session held in app memory. Refreshing or leaving the guest session clears access. Submissions without an account or session key remain reviewer-only. Names, IPs and wallet IDs do not grant access. Earlier reports have no verified owner and remain reviewer-only. New submissions use a separate table with the original ID sequence. Retire old deployments connected to the same database, since their old endpoints can still expose legacy rows.
+
+Set a separate random `FEEDBACK_REVIEW_TOKEN` on each API server. Without it, reviewer operations are disabled. Use the `X-Feedback-Review-Token` header over HTTPS for the complete backlog and all triage and resolution calls. Never put it in the web client or feedback text. The reporter sees PR and implementation details. Use `fixed` for a submitted PR and `closed` after verification. Deploy the backend before the client. For private audit submissions use POST `/api/feedback/private` and never fall back to the legacy URL.
+
+`source` is `arena` or `game` and records which screen sent the item. If `source` is omitted, it is stored as `game`. New feedback starts with `status` `open` and empty `pr_details` and `implementation` values. Feedback is stored in Postgres.
 
 Close payload:
 

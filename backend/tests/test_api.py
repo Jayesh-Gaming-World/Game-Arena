@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +15,7 @@ def client() -> TestClient:
     db.init_db()
     with db.get_connection() as connection:
         connection.execute(
-            "TRUNCATE scores, score_posts, feedback, wallet_badges, wallets, sessions, user_identities, users RESTART IDENTITY CASCADE"
+            "TRUNCATE scores, score_posts, feedback, private_feedback, wallet_badges, wallets, sessions, user_identities, users RESTART IDENTITY CASCADE"
         )
         connection.commit()
     with TestClient(app) as test_client:
@@ -144,13 +145,14 @@ def test_feedback_is_stored_in_postgres(client: TestClient) -> None:
 
     with db.get_connection() as connection:
         rows = connection.execute(
-            "SELECT kind, platform FROM feedback ORDER BY id"
+            "SELECT kind, platform FROM private_feedback ORDER BY id"
         ).fetchall()
     assert [row["kind"] for row in rows] == ["bug", "feature"]
     assert rows[1]["platform"] == "ios"
 
 
-def test_lists_and_closes_feedback(client: TestClient) -> None:
+def test_lists_and_closes_feedback(client: TestClient, reviewer) -> None:
+    client.headers["X-Feedback-Session"] = str(uuid4())
     created = client.post(
         "/api/feedback",
         json={
@@ -173,6 +175,7 @@ def test_lists_and_closes_feedback(client: TestClient) -> None:
 
     closed = client.post(
         f"/api/feedback/{feedback_id}/close",
+        headers=reviewer,
         json={
             "status": "closed",
             "pr_details": "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6",
@@ -188,16 +191,17 @@ def test_lists_and_closes_feedback(client: TestClient) -> None:
     assert listed_after.json()[0]["status"] == "closed"
 
 
-def test_close_missing_feedback(client: TestClient) -> None:
+def test_close_missing_feedback(client: TestClient, reviewer) -> None:
     response = client.post(
         "/api/feedback/999/close",
+        headers=reviewer,
         json={"status": "closed", "pr_details": "PR 6"},
     )
     assert response.status_code == 404
     assert response.json()["detail"] == "Feedback not found"
 
 
-def test_existing_feedback_rows_gain_open_status(client: TestClient) -> None:
+def test_existing_feedback_rows_gain_open_status(client: TestClient, reviewer) -> None:
     from tools.feedback import init_feedback
 
     with db.get_connection() as connection:
@@ -223,7 +227,8 @@ def test_existing_feedback_rows_gain_open_status(client: TestClient) -> None:
         )
         connection.commit()
     init_feedback()
-    listed = client.get("/api/feedback")
+    assert client.get("/api/feedback").json() == []
+    listed = client.get("/api/feedback/private", headers=reviewer)
     assert listed.status_code == 200
     row = listed.json()[0]
     assert row["message"] == "Older row from before the status columns."
@@ -231,9 +236,11 @@ def test_existing_feedback_rows_gain_open_status(client: TestClient) -> None:
     assert row["pr_details"] is None
     assert row["implementation"] is None
     assert row["source"] == "game"
+    assert row["priority"] == "P2"
 
 
 def test_feedback_records_arena_and_game_sources(client: TestClient) -> None:
+    client.headers["X-Feedback-Session"] = str(uuid4())
     arena = client.post(
         "/api/feedback",
         json={
@@ -281,7 +288,8 @@ def test_rejects_unknown_feedback_source(client: TestClient) -> None:
     assert response.status_code == 422
 
 
-def test_close_rejects_implementation_longer_than_five_sentences(client: TestClient) -> None:
+def test_close_rejects_implementation_longer_than_five_sentences(client: TestClient, reviewer) -> None:
+    client.headers["X-Feedback-Session"] = str(uuid4())
     created = client.post(
         "/api/feedback",
         json={
@@ -294,6 +302,7 @@ def test_close_rejects_implementation_longer_than_five_sentences(client: TestCli
     feedback_id = created.json()["id"]
     rejected = client.post(
         f"/api/feedback/{feedback_id}/close",
+        headers=reviewer,
         json={
             "status": "closed",
             "pr_details": "PR 12",
@@ -307,6 +316,7 @@ def test_close_rejects_implementation_longer_than_five_sentences(client: TestCli
 
     accepted = client.post(
         f"/api/feedback/{feedback_id}/close",
+        headers=reviewer,
         json={
             "status": "closed",
             "pr_details": "PR 12",
@@ -605,3 +615,75 @@ def test_turbo_challenges_are_separate_and_award_once(client: TestClient) -> Non
     galaxy = client.get("/api/wallet/galaxy", headers=headers).json()
     assert all(item["id"].startswith("galaxy_") for item in galaxy["challenges"])
     assert not any(item["completed"] for item in galaxy["challenges"] if "completed" in item)
+
+
+def test_feedback_triage(client: TestClient) -> None:
+    client.headers["X-Feedback-Session"] = str(uuid4())
+    payload = {"message": "Test layout", "source": "arena", "platform": "web"}
+    for kind, priority in zip(
+        ["ui", "gameplay", "performance", "accessibility"], ["P0", "P1", "P2", "P3"]
+    ):
+        response = client.post("/api/feedback", json={**payload, "kind": kind, "priority": priority})
+        assert response.status_code == 201
+        assert response.json()["priority"] == priority
+    assert [item["priority"] for item in client.get("/api/feedback").json()] == ["P0", "P1", "P2", "P3"]
+    for invalid in [{"kind": "unknown"}, {"kind": "bug", "priority": "P4"}]:
+        assert client.post("/api/feedback", json={**payload, **invalid}).status_code == 422
+
+
+@pytest.fixture()
+def reviewer(monkeypatch):
+    monkeypatch.setenv("FEEDBACK_REVIEW_TOKEN", "reviewer-test")
+    return {"X-Feedback-Review-Token": "reviewer-test"}
+
+
+def test_feedback_guest_isolation(client, reviewer, monkeypatch):
+    client.headers["X-Feedback-Session"] = str(uuid4())
+    url = "/api/feedback/private"
+    payload = {"kind": "security", "message": "Private note", "platform": "web", "player_name": "Sam"}
+    saved = client.post(url, json=payload)
+    assert saved.status_code == 201
+    assert "set-cookie" not in saved.headers
+    path = f"/api/feedback/{saved.json()['id']}"
+    patch = {"priority": "P1", "status": "in_progress"}
+    resolution = {"status": "fixed", "pr_details": "PR 42", "implementation": "Added validation."}
+    for bad in [{}, {"X-Feedback-Review-Token": "wrong"}]:
+        assert client.get(url, headers=bad).status_code == 403
+        assert client.post(path + "/triage", headers=bad, json=patch).status_code == 403
+        assert client.post(path + "/close", headers=bad, json=resolution).status_code == 403
+    assert client.post(path + "/triage", headers=reviewer, json=patch).json()["priority"] == "P1"
+    assert client.post(path + "/close", headers=reviewer, json=resolution).status_code == 200
+    mine = client.get("/api/feedback/mine")
+    assert "no-store" in mine.headers["cache-control"]
+    assert mine.json() == [{**saved.json(), **patch, **resolution}]
+    del client.headers["X-Feedback-Session"]
+    for route in ["/api/feedback", "/api/feedback/mine"]:
+        assert client.get(route, headers={"X-Guest-Id": "Sam"}).json() == []
+    client.headers["X-Feedback-Session"] = str(uuid4())
+    other = client.post("/api/feedback", json={**payload, "kind": "ui"}).json()
+    assert client.get("/api/feedback").json() == [other]
+    reviewed = client.get(url, headers=reviewer)
+    assert "no-store" in reviewed.headers["cache-control"]
+    assert reviewed.json() == [other, *mine.json()]
+    monkeypatch.delenv("FEEDBACK_REVIEW_TOKEN")
+    assert client.get(url, headers=reviewer).status_code == 403
+
+
+def test_feedback_account_isolation(client, monkeypatch):
+    from app import auth
+    monkeypatch.setattr(auth, "verify_google", lambda token: {
+        "provider_user_id": token, "display_name": "Sam",
+    })
+
+    def login(identity):
+        client.cookies.clear()
+        result = client.post("/api/auth/login", json={"provider": "google", "id_token": identity})
+        return {"Authorization": "Bearer " + result.json()["token"]}
+
+    first = login("token-one")
+    saved = client.post("/api/feedback", headers=first, json={
+        "kind": "feature", "message": "My suggestion", "platform": "web", "player_name": "Sam",
+    })
+    assert saved.status_code == 201
+    assert client.get("/api/feedback/mine", headers=login("token-two")).json() == []
+    assert client.get("/api/feedback/mine", headers=login("token-one")).json() == [saved.json()]
