@@ -1,18 +1,28 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const NAME_KEY = "mini-basketball-name";
+const GUEST_CHOICE_KEY = "arena-continue-as-guest";
 const API_KEY = "mini-basketball-api";
 
-export async function loadPreferences(): Promise<{ name: string; apiBase: string | null }> {
-  const [name, apiBase] = await Promise.all([
+export async function loadPreferences(): Promise<{ name: string; guestChosen: boolean; apiBase: string | null }> {
+  const [name, apiBase, guestChoice] = await Promise.all([
     AsyncStorage.getItem(NAME_KEY),
     AsyncStorage.getItem(API_KEY),
+    AsyncStorage.getItem(GUEST_CHOICE_KEY).catch(() => null),
   ]);
-  return { name: name ?? "", apiBase };
+  return { name: name ?? "", guestChosen: guestChoice === "1", apiBase };
 }
 
-export async function clearSavedName(): Promise<void> {
-  await AsyncStorage.removeItem(NAME_KEY);
+export async function rememberGuestChoice(): Promise<void> {
+  try {
+    await AsyncStorage.setItem(GUEST_CHOICE_KEY, "1");
+  } catch {
+    // Guest play still works for the current visit.
+  }
+}
+
+export async function clearPlayerPreferences(): Promise<void> {
+  await AsyncStorage.multiRemove([NAME_KEY, GUEST_CHOICE_KEY]);
 }
 
 export async function savePreferences(name: string, apiBase: string): Promise<void> {
