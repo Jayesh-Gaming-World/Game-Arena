@@ -53,6 +53,7 @@ LEASE_SECONDS = 2.0  # a match owner that stops renewing its lease is replaced
 WORKER_ALIVE_SECONDS = 5.0  # no worker heartbeat for this long means the service was down
 RESTART_GAP_SECONDS = 3.0  # a checkpoint older than this on takeover means an outage
 RESTART_GRACE_SECONDS = 15.0  # reconnect window after a restart before disconnect rules apply
+CHECKPOINT_SECONDS = 0.5  # owned matches are checkpointed to Postgres this often, not every tick
 
 router = APIRouter()
 
@@ -518,6 +519,13 @@ class Hub:
         self.dirty_players: set[str] = set()
         self.pending_inputs: list[tuple[str, int, dict[str, Any]]] = []
         self.last_worker_heartbeat = 0.0
+        # Throttled checkpointing: the 60 Hz loop simulates in memory and only talks to
+        # Postgres on meaningful events or every CHECKPOINT_SECONDS.
+        self.sim_accum = 0.0
+        self.last_db_sync = 0.0
+        self.last_db_sync_sim = 0.0
+        self.saved_sig: dict[str, tuple[Any, ...]] = {}
+        self.saved_players: dict[str, tuple[Any, ...]] = {}
 
     # ---- persistence ---------------------------------------------------
     def startup(self) -> None:
@@ -546,6 +554,10 @@ class Hub:
                 self._pull(conn, now)
             self.started = True
             self.last_worker_heartbeat = now
+            if self not in _LOCAL_HUBS:
+                _LOCAL_HUBS.append(self)
+            self.last_db_sync = now
+            self.last_db_sync_sim = self.sim_accum
 
     def shutdown(self) -> None:
         """Graceful stop: release leases so another worker resumes at once."""
@@ -559,6 +571,8 @@ class Hub:
             except Exception:  # noqa: BLE001 - shutdown must not fail the process
                 pass
             self.started = False
+            if self in _LOCAL_HUBS:
+                _LOCAL_HUBS.remove(self)
 
     def _ensure_started(self) -> None:
         if not self.started:
@@ -793,6 +807,78 @@ class Hub:
         for p in m.players:
             store.claim(conn, m.id, p.player_id, _outcome(m, p.seat))
 
+    def _match_sig(self, m: Match) -> tuple[Any, ...]:
+        """Lifecycle facts that must reach Postgres immediately when they change."""
+        return (
+            m.phase,
+            tuple(m.goals),
+            m.winner,
+            m.reason,
+            tuple(bool(p.left) for p in m.players),
+            round(m.restart_grace_until, 3),
+            _db_status(m, time.time()) if m.phase == "over" else "",
+        )
+
+    def _player_sig(self, p: Player) -> tuple[Any, ...]:
+        if p.match_id and p.match_id in self.matches:
+            status = "ended" if self.matches[p.match_id].phase == "over" else "matched"
+        elif p in self.queue:
+            status = "waiting"
+        else:
+            status = "idle"
+        return (status, p.match_id, p.token, bool(p.left))
+
+    def _needs_flush(self) -> bool:
+        if self.deleted_matches or self.deleted_players:
+            return True
+        for m in self.matches.values():
+            if m.rev is None or self.saved_sig.get(m.id) != self._match_sig(m):
+                return True
+        for p in self.players.values():
+            if p.rev is None or self.saved_players.get(p.player_id) != self._player_sig(p):
+                return True
+        return False
+
+    def _remember_saved(self) -> None:
+        self.saved_sig = {mid: self._match_sig(m) for mid, m in self.matches.items()}
+        self.saved_players = {pid: self._player_sig(p) for pid, p in self.players.items()}
+
+    def _local_peers(self) -> list["Hub"]:
+        return [h for h in list(_LOCAL_HUBS) if h is not self and h.started]
+
+    def _peer_owner(self, match_id: str) -> "Hub | None":
+        """The in-process worker that owns and simulates this match, if any."""
+        for h in self._local_peers():
+            m = h.matches.get(match_id)
+            if m is not None and m.owner_worker == h.worker_id:
+                return h
+        return None
+
+    def _merge_peer_presence(self, now: float) -> None:
+        """Adopt fresher heartbeats seen by other workers in this process."""
+        for h in self._local_peers():
+            for pid, other in list(h.players.items()):
+                local = self.players.get(pid)
+                if local is not None and other.seen_at > local.seen_at:
+                    local.seen_at = other.seen_at
+
+    def _sync(self, now: float) -> None:
+        """One advisory-locked DB cycle: pull, catch up frozen sims, sweep, pair, push."""
+        with store.tx() as conn:
+            if now - self.last_worker_heartbeat > 1.0:
+                store.heartbeat_worker(conn, self.worker_id, now)
+                self.last_worker_heartbeat = now
+            self._pull(conn, now)
+            self._merge_peer_presence(now)
+            self._simulate(conn, now, None)
+            self._sweep(now)
+            store.lock_waiting(conn)
+            self._pair(now)
+            self._push(conn, now)
+        self._remember_saved()
+        self.last_db_sync = now
+        self.last_db_sync_sim = self.sim_accum
+
     @contextmanager
     def _op(self) -> Iterator[float]:
         self._ensure_started()
@@ -810,6 +896,9 @@ class Hub:
                 store.lock_waiting(conn)
                 self._pair(now)
                 self._push(conn, now)
+            self._remember_saved()
+            self.last_db_sync = now
+            self.last_db_sync_sim = self.sim_accum
 
     # ---- simulation ----------------------------------------------------
     def _simulate(self, conn: psycopg.Connection, now: float, dt: float | None) -> None:
@@ -943,6 +1032,31 @@ class Hub:
         return p
 
     def poll(self, player_id: str, token: str | None) -> dict[str, Any]:
+        self._ensure_started()
+        with self.lock:
+            now = time.time()
+            p = self.players.get(player_id)
+            if p is not None and p.match_id and token and secrets.compare_digest(p.token, token):
+                found = self._memory_match(p.match_id, now)
+                if found is not None:
+                    owner, match = found
+                    with owner.lock:
+                        mp = self._memory_player(owner, match, player_id, token)
+                        mp.seen_at = now
+                        p.seen_at = now
+                        if mp.sockets == 0:
+                            mp.disconnected_at = None
+                        self._catch_up_if_frozen(owner, now)
+                        owner._sweep(now)
+                        seat = 1 if match.players[0].player_id == player_id else 2
+                        return {
+                            "status": "matched" if match.phase != "over" else "ended",
+                            "player_id": mp.player_id,
+                            "token": mp.token,
+                            "match_id": match.id,
+                            "seat": seat,
+                            "state": match.snapshot(seat),
+                        }
         with self._op() as now:
             p = self._auth(player_id, token)
             p.seen_at = now
@@ -971,7 +1085,66 @@ class Hub:
             raise HTTPException(status_code=404, detail="Match not found")
         return match, p
 
+    def _memory_match(self, match_id: str, now: float) -> tuple["Hub", Match] | None:
+        """Return the hub whose memory holds the live match, if it can be served without Postgres.
+
+        Only when this worker owns the match, or the owning worker lives in this process.
+        Otherwise the caller falls back to the Postgres path.
+        """
+        m = self.matches.get(match_id)
+        if m is not None and m.owner_worker == self.worker_id and not self._local_peers():
+            return self, m
+        peer = self._peer_owner(match_id)
+        if peer is not None:
+            return peer, peer.matches[match_id]
+        return None
+
+    def _memory_player(self, owner: "Hub", match: Match, player_id: str, token: str | None) -> Player:
+        for p in match.players:
+            if p.player_id == player_id:
+                if not token or not secrets.compare_digest(p.token, token):
+                    raise HTTPException(status_code=403, detail="Unknown player or bad token")
+                return p
+        local = self.players.get(player_id)
+        if local is not None and (not token or not secrets.compare_digest(local.token, token)):
+            raise HTTPException(status_code=403, detail="Unknown player or bad token")
+        raise HTTPException(status_code=404, detail="Match not found")
+
+    def _catch_up_if_frozen(self, owner: "Hub", now: float) -> None:
+        # If the tick loop is not running, advance owned matches by wall clock.
+        owner._simulate(None, now, None)  # type: ignore[arg-type]
+
     def input(self, match_id: str, player_id: str, token: str | None, target: Any, keys: Any) -> dict[str, Any]:
+        self._ensure_started()
+        with self.lock:
+            now = time.time()
+            found = self._memory_match(match_id, now)
+            if found is not None:
+                owner, match = found
+                with owner.lock:
+                    p = self._memory_player(owner, match, player_id, token)
+                    seat = 1 if match.players[0].player_id == player_id else 2
+                    p.seen_at = now
+                    control = match.controls[seat - 1]
+                    if isinstance(target, dict):
+                        try:
+                            x = float(target.get("x"))
+                            z = float(target.get("z"))
+                            if math.isfinite(x) and math.isfinite(z):
+                                control.target = (_clamp(x, -10, 10), _clamp(z, -10, 10))
+                        except (TypeError, ValueError):
+                            pass
+                    if isinstance(keys, dict):
+                        try:
+                            control.keys = (_clamp(float(keys.get("x", 0)), -1, 1), _clamp(float(keys.get("z", 0)), -1, 1))
+                        except (TypeError, ValueError):
+                            pass
+                    owner.pending_inputs.append((match.id, seat, {
+                        "target": list(control.target) if control.target is not None else None,
+                        "keys": list(control.keys),
+                    }))
+                    self._catch_up_if_frozen(owner, now)
+                    return match.snapshot(seat)
         with self._op() as now:
             match, p = self._match_player(match_id, player_id, token)
             p.seen_at = now
@@ -998,6 +1171,21 @@ class Hub:
             return match.snapshot(p.seat)
 
     def state(self, match_id: str, player_id: str, token: str | None) -> dict[str, Any]:
+        self._ensure_started()
+        with self.lock:
+            now = time.time()
+            found = self._memory_match(match_id, now)
+            if found is not None:
+                owner, match = found
+                with owner.lock:
+                    p = self._memory_player(owner, match, player_id, token)
+                    seat = 1 if match.players[0].player_id == player_id else 2
+                    p.seen_at = now
+                    if p.sockets == 0:
+                        p.disconnected_at = None
+                    self._catch_up_if_frozen(owner, now)
+                    owner._sweep(now)
+                    return match.snapshot(seat)
         with self._op() as now:
             match, p = self._match_player(match_id, player_id, token)
             p.seen_at = now
@@ -1036,19 +1224,29 @@ class Hub:
                 p.disconnected_at = now
 
     def advance(self, dt: float) -> None:
+        """Advance owned matches by dt in memory; touch Postgres only when needed.
+
+        Postgres is synced when a lifecycle event happened (phase, score, finish, forfeit,
+        pairing, removal) or every CHECKPOINT_SECONDS of wall-clock or simulated time, which
+        renews the worker lease, checkpoints state and picks up cross-worker inputs.
+        """
         self._ensure_started()
         with self.lock:
             now = time.time()
-            with store.tx() as conn:
-                if now - self.last_worker_heartbeat > 1.0:
-                    store.heartbeat_worker(conn, self.worker_id, now)
-                    self.last_worker_heartbeat = now
-                self._pull(conn, now)
-                self._simulate(conn, now, dt)
-                self._sweep(now)
-                store.lock_waiting(conn)
-                self._pair(now)
-                self._push(conn, now)
+            self.sim_accum += max(0.0, dt)
+            self._simulate(None, now, dt)  # type: ignore[arg-type]
+            self._sweep(now)
+            due = (
+                now - self.last_db_sync >= CHECKPOINT_SECONDS
+                or self.sim_accum - self.last_db_sync_sim >= CHECKPOINT_SECONDS
+            )
+            # A match this worker does not own may have been released (owner crashed or its
+            # lease lapsed), so check Postgres promptly to take it over.
+            foreign = any(
+                m.phase != "over" and m.owner_worker not in (None, self.worker_id) for m in self.matches.values()
+            )
+            if due or foreign or self._needs_flush() or len(self.queue) >= 2:
+                self._sync(now)
 
     def reward(self, match_id: str, player_id: str, token: str | None) -> dict[str, Any]:
         """Idempotent reward claim. The first call records the claim; retries are no-ops."""
@@ -1100,6 +1298,11 @@ class Hub:
 HyperPuckOnlineManager = Hub
 
 hub = Hub()
+
+# Every hub living in this process (normally just "hub"; tests run several workers in one
+# process). A worker that does not own a match can read the owner's live in-memory state
+# directly when that owner is in the same process, instead of waiting for a checkpoint.
+_LOCAL_HUBS: list[Hub] = []
 
 
 async def _run_loop() -> None:

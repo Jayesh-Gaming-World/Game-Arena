@@ -263,3 +263,57 @@ def test_leave_on_one_worker_is_forfeit_seen_on_the_other(workers):
     seen = w1.state(mid, A, a["token"])
     assert seen["phase"] == "over" and seen["winner"] == 1
     assert match_row(mid)["status"] == "forfeited"
+
+
+def test_advance_skips_db_on_steady_ticks_but_flushes_events_and_checkpoints(workers, monkeypatch):
+    """The 60 Hz loop must not make a Postgres round-trip on every tick."""
+    from contextlib import contextmanager
+
+    w = workers()
+    a = w.join(A, "Ada")
+    b = w.join(B, "Bob")
+    mid = b["match_id"]
+    calls = {"n": 0}
+    original = store.tx
+
+    @contextmanager
+    def counting():
+        calls["n"] += 1
+        with original() as conn:
+            yield conn
+
+    monkeypatch.setattr(store, "tx", counting)
+
+    # Steady countdown: 30 ticks (0.5 s simulated) should not mean 30 DB transactions.
+    calls["n"] = 0
+    for _ in range(30):
+        w.advance(hp.TICK)
+    assert calls["n"] < 10, calls["n"]
+    assert w.matches[mid].phase == "countdown"
+
+    # Countdown -> play is flushed promptly.
+    for _ in range(int(3.0 * hp.TICK_HZ)):
+        w.advance(hp.TICK)
+    assert w.matches[mid].phase == "play"
+    assert match_row(mid)["state_json"]["phase"] == "play"
+
+    # Steady play stays mostly in memory.
+    calls["n"] = 0
+    for _ in range(20):
+        w.advance(hp.TICK)
+    assert calls["n"] < 8, calls["n"]
+
+    # A goal is flushed immediately.
+    w.matches[mid].puck = hp.Body(0.62, -2.0, 0.0, -9.0)
+    for _ in range(int(0.4 * hp.TICK_HZ)):
+        w.advance(hp.TICK)
+    assert w.matches[mid].goals == [1, 0]
+    assert match_row(mid)["host_score"] == 1
+
+    # Periodic checkpoint still happens as simulated time passes.
+    calls["n"] = 0
+    before = match_row(mid)["rev"]
+    for _ in range(int(1.2 * hp.TICK_HZ)):
+        w.advance(hp.TICK)
+    assert calls["n"] >= 1
+    assert match_row(mid)["rev"] > before
