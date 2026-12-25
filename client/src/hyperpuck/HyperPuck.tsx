@@ -157,6 +157,10 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     if (session.foundSeq !== foundSeen.current) {
       foundSeen.current = session.foundSeq;
       setMode("online");
+      // Close Hyper Puck's own panels so the live table is visible right away.
+      setBoardOpen(false);
+      setHelp(false);
+      setChallengesOpen(false);
       soundRef.current.unlock();
       flash("MATCH FOUND!", "#7dffb0", "vs " + session.opponent, 2600);
     }

@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
-import { cancelQueue, onMatchFound, queueClock, useOnlineSession } from "./onlineStore";
+import { getOnlineSession, resumeOnlineIfActive, subscribeOnline, cancelQueue, queueClock, useOnlineSession } from "./onlineStore";
+import { shouldAutoEnter } from "./autoEnter";
+
+// Last match this tab was automatically taken into. Module-level so it survives re-renders
+// and remounts of the overlay.
+let lastEnteredMatchId = "";
 
 /** Queue status pill, rendered inside the top AC dock so it sits right beside the AC balance. */
 export function HyperPuckQueuePill({ inHyperPuck, onReturn }: { inHyperPuck: boolean; onReturn: () => void }) {
@@ -44,17 +49,39 @@ export function HyperPuckQueuePill({ inHyperPuck, onReturn }: { inHyperPuck: boo
   );
 }
 
-/** The "Match Found!" banner that brings the player back to Hyper Puck from anywhere in Game Arena. */
+/**
+ * The "Match Found!" banner. Whenever a new online match becomes live it forces the player
+ * straight into the live Hyper Puck match screen, from anywhere in Game Arena, exactly once
+ * per match id. Driven by the session itself (not only the match-found event), so the second
+ * player, whose join reply is already "matched" (idle -> matched), and a match restored after
+ * a reload are handled the same way as queued -> matched.
+ */
 export function HyperPuckQueueOverlay({ onReturn }: { inHyperPuck?: boolean; onReturn: () => void }) {
   const [found, setFound] = useState<string | null>(null);
   const returnRef = useRef(onReturn);
   returnRef.current = onReturn;
 
-  useEffect(() => onMatchFound((opponent) => {
-    setFound(opponent);
-    returnRef.current();
-    setTimeout(() => setFound(null), 3200);
-  }), []);
+  useEffect(() => {
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const session = getOnlineSession();
+      if (!shouldAutoEnter(session, lastEnteredMatchId)) return;
+      lastEnteredMatchId = session.matchId;
+      setFound(session.opponent);
+      returnRef.current();
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => setFound(null), 3200);
+    };
+    const unsubscribe = subscribeOnline(check);
+    // After a reload on Game Arena or another game, rejoin the saved queue/match right away
+    // instead of waiting for the player to open Hyper Puck.
+    resumeOnlineIfActive();
+    check();
+    return () => {
+      unsubscribe();
+      clearTimeout(hideTimer);
+    };
+  }, []);
 
   if (!found) return null;
   return (
