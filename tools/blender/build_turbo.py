@@ -13,6 +13,9 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import turbo_textures as tx
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "client", "assets", "models"))
 TAU = math.tau
 
@@ -53,6 +56,23 @@ def materials():
     mat("TailLight", (0.5, 0.0, 0.0), 0.2, emit=(1.0, 0.02, 0.01), power=3.5)
     mat("Amber", (0.8, 0.3, 0.0), 0.3, emit=(1.0, 0.35, 0.02), power=2.0)
     mat("Cargo", (0.75, 0.73, 0.68), 0.5, 0.1)
+    mat("RimFace", (0.58, 0.6, 0.66), 0.2, 1.0)
+    mat("Rotor", (0.32, 0.31, 0.3), 0.32, 0.95)
+    mat("CarGlass", (0.03, 0.05, 0.085), 0.02, 0.4, coat=1.0)
+    glass = M("CarGlass")
+    glass.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.62
+    glass.surface_render_method = "BLENDED"
+    mat("Leather", (0.085, 0.022, 0.012), 0.5)
+    mat("SeatStitch", (0.6, 0.28, 0.1), 0.6)
+    mat("Screen", (0.02, 0.1, 0.16), 0.2, emit=(0.15, 0.65, 1.0), power=2.2)
+    mat("Plate", (0.8, 0.8, 0.78), 0.3, 0.1)
+    carbon = tx.carbon_maps()
+    tx.apply("Carbon", 0.2, albedo=carbon[0], normal=carbon[1], rough=carbon[2])
+    steel = tx.brushed_maps("rotor", 0.34, 0.14, 71)
+    tx.apply("Rotor", 0.25, normal=steel[0], rough=steel[1], normal_strength=0.6)
+    tx.apply("Plate", albedo=tx.plate())
+    mat("PlateRival", (0.8, 0.7, 0.3), 0.3, 0.1)
+    tx.apply("PlateRival", albedo=tx.plate("SUN 108", "plate_rival"))
 
 
 def M(name):
@@ -231,7 +251,7 @@ class Body:
             finish(f"{name}_{'R' if side > 0 else 'L'}", bm, [material], parent, normals=False)
 
 
-def cabin(name, keys, parent=None, stations=48, roof=(-0.5, 0.2), pillar=0.055, rear_paint=None):
+def cabin(name, keys, parent=None, stations=48, roof=(-0.5, 0.2), pillar=0.055, rear_paint=None, glass="Glass"):
     """Greenhouse: keys rows of (y, half base, z base, half top, z top). Glass with a painted roof and pillars."""
     bm = bmesh.new()
     ys0, ys1 = keys[0][0], keys[-1][0]
@@ -260,7 +280,7 @@ def cabin(name, keys, parent=None, stations=48, roof=(-0.5, 0.2), pillar=0.055, 
     for _, ring in (rings[0], rings[-1]):
         f = bm.faces.new(ring)
         f.material_index = 1
-    return finish(name, bm, ["Paint", "Glass"], parent, angle=45)
+    return finish(name, bm, ["Paint", glass], parent, angle=45)
 
 
 # ---------------------------------------------------------------- parts
@@ -293,50 +313,72 @@ def wheel_mesh(name, radius, width, spokes=5, segs=40, detail=True):
     """A wheel whose outer face looks along +X."""
     bm = bmesh.new()
     w = width / 2
-    rim = radius * 0.72
-    revolve(bm, [(-w * 0.8, rim), (-w, rim + 0.03), (-w, radius - 0.05), (-w * 0.82, radius - 0.008), (-w * 0.4, radius), (w * 0.4, radius), (w * 0.82, radius - 0.008), (w, radius - 0.05), (w, rim + 0.03), (w * 0.82, rim)], segs, 0)
-    # rim lip and barrel
-    revolve(bm, [(w * 0.82, rim), (w * 0.92, rim - 0.012), (w * 0.86, rim - 0.035), (w * 0.3, rim - 0.05), (-w * 0.8, rim - 0.05)], segs, 1)
-    # brake disc and dark backing
-    disc = revolve(bm, [(w * 0.05, rim - 0.06), (w * 0.12, rim - 0.065), (w * 0.12, 0.07)], segs, 3)
-    f = bm.faces.new(revolve(bm, [(-w * 0.2, rim - 0.05)], segs, 2)[0])
-    f.material_index = 2
+    rim = radius * 0.75
+
+    def block(x0, x1, r0, r1, a, half, material):
+        c, s_ = math.cos(a), math.sin(a)
+        v = [bm.verts.new((x, c * r - s_ * dy, s_ * r + c * dy)) for x in (x0, x1) for r, dy in ((r0, -half), (r1, -half), (r1, half), (r0, half))]
+        for quad in ((0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+            bm.faces.new([v[i] for i in quad]).material_index = material
+
+    # tyre with rounded shoulders and four circumferential grooves
+    profile = [(-w * 0.8, rim), (-w, rim + 0.025), (-w * 1.03, (radius + rim) / 2), (-w, radius - 0.04), (-w * 0.86, radius - 0.008), (-w * 0.7, radius)]
+    for g in (-0.45, -0.15, 0.15, 0.45):
+        profile += [(w * (g - 0.05), radius), (w * (g - 0.035), radius - 0.014), (w * (g + 0.035), radius - 0.014), (w * (g + 0.05), radius)]
+    profile += [(w * 0.7, radius), (w * 0.86, radius - 0.008), (w, radius - 0.04), (w * 1.03, (radius + rim) / 2), (w, rim + 0.025), (w * 0.82, rim)]
+    revolve(bm, profile, segs, 0)
+    # raised sidewall ring
+    revolve(bm, [(w * 1.03, radius * 0.9), (w * 1.05, radius * 0.885), (w * 1.03, radius * 0.87)], segs, 0)
+    # polished rim lip and dark barrel
+    revolve(bm, [(w * 0.82, rim), (w * 0.98, rim - 0.008), (w * 0.97, rim - 0.026), (w * 0.84, rim - 0.032)], segs, 6)
+    revolve(bm, [(w * 0.84, rim - 0.032), (w * 0.3, rim - 0.042), (-w * 0.8, rim - 0.042)], segs, 1)
+    # slotted brake rotor in front of a dark backing
+    revolve(bm, [(-w * 0.02, rim - 0.055), (w * 0.14, rim - 0.055), (w * 0.14, rim * 0.42)], segs, 3)
+    revolve(bm, [(w * 0.14, rim * 0.42), (w * 0.3, rim * 0.36), (w * 0.3, 0.06)], segs, 1)
+    back = revolve(bm, [(-w * 0.2, rim - 0.042)], segs, 2)[0]
+    bm.faces.new(back).material_index = 2
     if detail:
-        # caliper
-        steps = 8
-        inner, outer = rim * 0.45, rim - 0.075
+        for k in range(18):
+            a = TAU * k / 18
+            block(w * 0.14, w * 0.155, rim * 0.56, rim - 0.075, a, 0.005, 2)
+            block(w * 0.14, w * 0.156, rim * 0.6, rim * 0.6 + 0.014, a + TAU / 36, 0.007, 2)
+        # caliper wrapping the rotor, rear upper quadrant
+        steps = 10
+        inner, outer = rim * 0.55, rim - 0.048
         arc = []
-        for s in range(steps + 1):
-            a = math.radians(-35 + 70 * s / steps)
-            arc.append([bm.verts.new((x, math.cos(a) * r, math.sin(a) * r)) for x, r in ((w * 0.14, inner), (w * 0.3, inner), (w * 0.3, outer), (w * 0.14, outer))])
+        for i in range(steps + 1):
+            a = math.radians(128 + 74 * i / steps)
+            arc.append([bm.verts.new((x, math.cos(a) * r, math.sin(a) * r)) for x, r in ((w * 0.12, inner), (w * 0.44, inner + 0.012), (w * 0.44, outer - 0.012), (w * 0.12, outer))])
         for p, q in zip(arc, arc[1:]):
             for i in range(4):
-                face = bm.faces.new((p[i], p[(i + 1) % 4], q[(i + 1) % 4], q[i]))
-                face.material_index = 4
+                bm.faces.new((p[i], p[(i + 1) % 4], q[(i + 1) % 4], q[i])).material_index = 4
         for end in (arc[0], arc[-1]):
-            face = bm.faces.new(end)
-            face.material_index = 4
-    # twin spokes
+            bm.faces.new(end).material_index = 4
+    # five split spokes, machined faces over gloss dark sides
     for k in range(spokes):
         base = TAU * k / spokes
-        for off in (-0.13, 0.13):
+        for off in (-1, 1):
             quad = []
-            for r, half, x, twist in ((0.055, 0.022, w * 0.78, 0.0), (rim * 0.6, 0.018, w * 0.66, off * 0.7), (rim - 0.02, 0.028, w * 0.86, off * 1.5)):
-                a = base + twist
+            for r, half, x, twist in ((0.07, 0.02, w * 0.72, 0.05), (rim * 0.5, 0.015, w * 0.62, 0.1), (rim * 0.76, 0.015, w * 0.76, 0.19), (rim - 0.02, 0.022, w * 0.94, 0.25)):
+                a = base + twist * off
                 c, s_ = math.cos(a), math.sin(a)
-                quad.append([bm.verts.new((x + dx, c * r - s_ * dy, s_ * r + c * dy)) for dx, dy in ((0.0, -half), (0.0, half), (-0.05, half), (-0.05, -half))])
+                quad.append([bm.verts.new((x + dx, c * r - s_ * dy, s_ * r + c * dy)) for dx, dy in ((0.0, -half), (0.0, half), (-0.045, half * 1.4), (-0.045, -half * 1.4))])
             for p, q in zip(quad, quad[1:]):
                 for i in range(4):
-                    face = bm.faces.new((p[i], p[(i + 1) % 4], q[(i + 1) % 4], q[i]))
-                    face.material_index = 1
-    hub = revolve(bm, [(w * 0.7, 0.1), (w * 0.86, 0.085), (w * 0.92, 0.04)], 20, 1)
-    face = bm.faces.new(hub[-1])
-    face.material_index = 5
+                    bm.faces.new((p[i], p[(i + 1) % 4], q[(i + 1) % 4], q[i])).material_index = 6 if i == 0 else 1
+    hub = revolve(bm, [(w * 0.62, 0.105), (w * 0.82, 0.092), (w * 0.86, 0.05)], 24, 1)
+    bm.faces.new(hub[-1]).material_index = 1
+    nut = revolve(bm, [(w * 0.86, 0.036), (w * 0.99, 0.03), (w * 1.0, 0.012)], 6, 4)
+    bm.faces.new(nut[-1]).material_index = 4
+    if detail:
+        for k in range(5):
+            a = TAU * (k + 0.5) / 5
+            block(w * 0.84, w * 0.92, 0.062, 0.08, a, 0.009, 3)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
-    for m in ("Tire", "Rim", "Black", "Chrome", "Caliper", "Chrome"):
+    for m in ("Tire", "Rim", "Black", "Rotor", "Caliper", "Chrome", "RimFace"):
         mesh.materials.append(M(m))
     mesh.shade_smooth()
     mesh.set_sharp_from_angle(angle=math.radians(35))
@@ -398,13 +440,15 @@ def build_supercar():
             (2.38, 0.19, 0.64, 0.73, 0.27, 0.36, 0.50, 0.40, 0.37),
         ],
         arches=(-1.45, 1.45),
-        arch_radius=0.41,
-        arch_z=0.33,
+        arch_radius=0.465,
+        arch_z=0.36,
     )
-    body.build("Body", car)
-    cabin("Cabin", [(-1.62, 0.56, 0.86, 0.40, 0.90), (-1.05, 0.68, 0.83, 0.46, 1.05), (-0.50, 0.75, 0.75, 0.53, 1.20), (-0.05, 0.76, 0.73, 0.54, 1.22), (0.45, 0.75, 0.73, 0.50, 1.07), (1.02, 0.66, 0.73, 0.42, 0.765)], car, roof=(-0.55, 0.02))
+    body.build("Body", car, 176, 72)
+    cabin("Cabin", [(-1.62, 0.56, 0.86, 0.40, 0.90), (-1.05, 0.68, 0.83, 0.46, 1.05), (-0.50, 0.75, 0.75, 0.53, 1.20), (-0.05, 0.76, 0.73, 0.54, 1.22), (0.45, 0.75, 0.73, 0.50, 1.07), (1.02, 0.66, 0.73, 0.42, 0.765)], car, 72, roof=(-0.55, 0.02), glass="CarGlass")
+    interior(car)
+    supercar_details(car, body)
 
-    wheels("Player", car, [("FL", -0.91, 1.45, 0.39, 0.31), ("FR", 0.91, 1.45, 0.39, 0.31), ("RL", -0.91, -1.45, 0.40, 0.37), ("RR", 0.91, -1.45, 0.40, 0.37)], spokes=5, segs=48)
+    wheels("Player", car, [("FL", -0.91, 1.45, 0.425, 0.32), ("FR", 0.91, 1.45, 0.425, 0.32), ("RL", -0.91, -1.45, 0.44, 0.39), ("RR", 0.91, -1.45, 0.44, 0.39)], spokes=5, segs=64)
 
     # headlights: swept angular LED units on the front fenders
     body.patch("LampHousing", "Black", (1.70, 2.20), lambda u: (0.575 - 0.02 * u, 0.735 - 0.035 * u), 0.008, car)
@@ -430,25 +474,26 @@ def build_supercar():
 
     # rear fascia
     box("RearPanel", (1.66, 0.07, 0.30), (0, -2.29, 0.62), "Carbon", car, 0.03)
-    box("LightBar", (1.56, 0.035, 0.025), (0, -2.335, 0.755), "TailLight", car, 0.008)
+    box("LightBar", (1.62, 0.035, 0.028), (0, -2.335, 0.768), "TailLight", car, 0.01)
     for side in (-1, 1):
-        box("TailHousing", (0.56, 0.04, 0.13), (side * 0.52, -2.325, 0.67), "Black", car, 0.02)
-        box("TailTop", (0.48, 0.03, 0.028), (side * 0.53, -2.35, 0.71), "TailLight", car, 0.01)
-        box("TailLow", (0.34, 0.03, 0.024), (side * 0.57, -2.35, 0.645), "TailLight", car, 0.01)
-        box("TailTick", (0.03, 0.03, 0.09), (side * 0.775, -2.35, 0.675), "TailLight", car, 0.01)
-        for k in range(3):
-            box("Mesh", (0.30, 0.03, 0.016), (side * 0.60, -2.33, 0.50 + k * 0.035), "Black", car, 0.004)
+        box("TailHousing", (0.58, 0.04, 0.15), (side * 0.52, -2.322, 0.665), "Black", car, 0.025)
+        tube("TailY", [(side * 0.80, -2.35, 0.72), (side * 0.56, -2.355, 0.70), (side * 0.30, -2.352, 0.70)], 0.014, "TailLight", car, 10)
+        tube("TailY2", [(side * 0.56, -2.355, 0.70), (side * 0.66, -2.355, 0.645), (side * 0.78, -2.35, 0.645)], 0.012, "TailLight", car, 10)
+        for k in range(4):
+            box("Mesh", (0.34, 0.035, 0.012), (side * 0.60, -2.33, 0.47 + k * 0.032), "Black", car, 0.003)
+        box("MeshFrame", (0.40, 0.02, 0.16), (side * 0.60, -2.315, 0.52), "Black", car, 0.01)
     box("Badge", (0.09, 0.02, 0.06), (0, -2.33, 0.68), "Chrome", car, 0.015)
-    box("Plate", (0.40, 0.02, 0.10), (0, -2.335, 0.575), "Cargo", car, 0.008)
+    decal("RearPlate", (0, -2.342, 0.575), 0.40, 0.10, "Plate", car)
     # diffuser, fins and exhausts
     box("Diffuser", (1.64, 0.36, 0.06), (0, -2.18, 0.30), "Carbon", car, 0.02, (math.radians(-12), 0, 0))
     for x in (-0.66, -0.4, -0.14, 0.14, 0.4, 0.66):
         box("Fin", (0.028, 0.34, 0.17), (x, -2.23, 0.31), "Black", car, 0.008, (math.radians(-10), 0, 0))
-    for x in (-0.27, 0.27):
-        tube("Exhaust", [(x, -2.18, 0.45), (x, -2.39, 0.45)], 0.085, "Chrome", car, 20)
-        tube("ExhaustHole", [(x, -2.30, 0.45), (x, -2.393, 0.45)], 0.062, "Black", car, 20)
+    for x in (-0.36, -0.19, 0.19, 0.36):
+        tube("Exhaust", [(x, -2.18, 0.445), (x, -2.40, 0.445)], 0.074, "Chrome", car, 24)
+        tube("ExhaustLip", [(x, -2.385, 0.445), (x, -2.408, 0.445)], 0.078, "RimFace", car, 24)
+        tube("ExhaustHole", [(x, -2.30, 0.445), (x, -2.411, 0.445)], 0.056, "Black", car, 24)
     # front splitter and nose intakes
-    box("Splitter", (1.50, 0.34, 0.05), (0, 2.27, 0.175), "Carbon", car, 0.02)
+    box("Splitter", (1.72, 0.40, 0.045), (0, 2.27, 0.175), "Carbon", car, 0.02)
     box("Mouth", (0.62, 0.10, 0.13), (0, 2.36, 0.27), "Black", car, 0.03)
     for side in (-1, 1):
         box("NoseIntake", (0.30, 0.10, 0.14), (side * 0.53, 2.31, 0.27), "Black", car, 0.04, (0, 0, -side * 0.35))
@@ -467,14 +512,67 @@ def build_supercar():
     bm.faces.new(sections[0])
     bm.faces.new(sections[-1])
     finish("Wing", bm, ["Carbon"], car)
+    box("BrakeThird", (0.34, 0.02, 0.014), (0, -2.245, 1.232), "TailLight", car, 0.004)
     for side in (-1, 1):
-        box("Endplate", (0.035, 0.46, 0.17), (side * 1.035, -2.04, 1.19), "Paint", car, 0.015)
-        tube("WingStrut", [(side * 0.54, -1.82, 0.90), (side * 0.55, -1.98, 1.09), (side * 0.56, -2.04, 1.22)], 0.028, "Carbon", car)
+        box("Endplate", (0.03, 0.50, 0.19), (side * 1.035, -2.04, 1.185), "Carbon", car, 0.012)
+        box("EndTip", (0.036, 0.50, 0.035), (side * 1.038, -2.04, 1.285), "Paint", car, 0.012)
+        tube("WingStrut", [(side * 0.50, -1.70, 0.90), (side * 0.51, -1.80, 1.16), (side * 0.52, -1.92, 1.30), (side * 0.52, -2.03, 1.27)], 0.026, "Carbon", car)
         # mirrors
         tube("MirrorStalk", [(side * 0.74, 0.62, 0.84), (side * 0.93, 0.56, 0.93), (side * 1.02, 0.54, 0.95)], 0.022, "Carbon", car)
         box("Mirror", (0.22, 0.14, 0.11), (side * 1.09, 0.53, 0.975), "Paint", car, 0.045, (0, 0, side * 0.12))
         box("MirrorGlass", (0.17, 0.012, 0.075), (side * 1.09, 0.455, 0.975), "Chrome", car, 0.004, (0, 0, side * 0.12))
     return car
+
+
+def decal(name, center, width, height, material, parent):
+    """A quad facing back (-Y) with its own 0..1 UVs."""
+    x, y, z = center
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    v = [bm.verts.new((x + dx * width / 2, y, z + dz * height / 2)) for dx, dz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    face = bm.faces.new(v)
+    for loop, co in zip(face.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        loop[uv].uv = co
+    return finish(name, bm, [material], parent, smooth=False, normals=False)
+
+
+def interior(car):
+    """A visible cockpit behind the tinted glass: bucket seats, dash, wheel and digital cluster."""
+    for side in (-1, 1):
+        box("SeatBack", (0.34, 0.12, 0.34), (side * 0.27, -0.42, 0.90), "Leather", car, 0.07, (math.radians(14), 0, 0))
+        box("HeadRest", (0.19, 0.09, 0.14), (side * 0.27, -0.50, 1.08), "Leather", car, 0.04, (math.radians(10), 0, 0))
+        box("SeatStripe", (0.05, 0.02, 0.28), (side * 0.27, -0.355, 0.91), "SeatStitch", car, 0.008, (math.radians(14), 0, 0))
+        for dx in (-0.15, 0.15):
+            box("Bolster", (0.06, 0.18, 0.28), (side * 0.27 + dx, -0.37, 0.86), "Leather", car, 0.028, (math.radians(14), 0, 0))
+    box("Dash", (1.08, 0.30, 0.09), (0, 0.55, 0.80), "Black", car, 0.035)
+    box("Cluster", (0.24, 0.02, 0.07), (-0.28, 0.42, 0.875), "Screen", car, 0.008, (math.radians(-12), 0, 0))
+    box("Infotainment", (0.20, 0.02, 0.09), (0.04, 0.43, 0.875), "Screen", car, 0.008, (math.radians(-12), 0, 0))
+    ring = [(-0.28 + 0.14 * math.cos(TAU * i / 24), 0.33 - 0.035 * math.sin(TAU * i / 24), 0.88 + 0.11 * math.sin(TAU * i / 24)) for i in range(25)]
+    tube("SteeringWheel", ring, 0.02, "Black", car, 8)
+    box("Console", (0.16, 0.8, 0.14), (0, 0.0, 0.78), "Carbon", car, 0.03)
+
+
+def supercar_details(car, body):
+    """Shut lines, flared arches, roof fin and aero that read from the chase camera."""
+    for side in (-1, 1):
+        for y0, y1 in ((-0.98, -0.94), (0.82, 0.86)):
+            body.patch(f"DoorLine{y0}", "Black", (y0, y1), (0.30, 0.66), 0.004, car, sides=(side,), ny=2, nt=14)
+        body.patch("DoorHandle", "Carbon", (-0.72, -0.48), (0.605, 0.635), 0.012, car, sides=(side,), ny=6, nt=2)
+        body.patch("HoodLine", "Black", (0.95, 2.14), lambda u: (0.775 - 0.03 * u, 0.781 - 0.03 * u), 0.004, car, sides=(side,), ny=30, nt=1)
+        body.patch("Shoulder", "Carbon", (-2.24, -1.82), (0.50, 0.56), 0.012, car, sides=(side,), ny=8, nt=2)
+        for cy, r in ((-1.45, 0.475), (1.45, 0.462)):
+            x = body.params(cy)[2]
+            pts = []
+            for i in range(21):
+                a = math.radians(8 + 164 * i / 20)
+                y = cy + r * math.cos(a)
+                px = body.point(y, 0.34)[0]
+                pts.append((side * (max(px, x * 0.96) + 0.004), y, 0.36 + r * math.sin(a)))
+            tube("ArchTrim", pts, 0.017, "Carbon", car, 8)
+        box("SplitterTip", (0.04, 0.3, 0.09), (side * 0.87, 2.24, 0.21), "Carbon", car, 0.012)
+        box("DiffSide", (0.05, 0.42, 0.2), (side * 0.82, -2.18, 0.33), "Carbon", car, 0.015)
+    body.patch("CentreStripe", "Carbon", (1.0, 2.30), (0.945, 0.999), 0.006, car, ny=40, nt=4)
+    box("SharkFin", (0.022, 0.30, 0.085), (0, -0.62, 1.215), "Carbon", car, 0.008, (math.radians(-8), 0, 0))
 
 
 # ---------------------------------------------------------------- traffic
@@ -491,10 +589,35 @@ def traffic_wheels(tag, car, front, rear, track, radius=0.36):
     wheels(tag, car, [("FL", -track, front, radius, 0.26), ("FR", track, front, radius, 0.26), ("RL", -track, rear, radius, 0.26), ("RR", track, rear, radius, 0.26)], spokes=6, segs=24, detail=False)
 
 
+def traffic_details(tag, car, body, front, rear, arch, grille_z, rear_z, grille_w=0.9):
+    """Shut lines, handles, arch trim, grille, sills and a rear plate shared by the rivals."""
+    for side in (-1, 1):
+        for y in (-0.62, 0.22, 1.0):
+            body.patch(f"{tag}Door", "Black", (y, y + 0.022), (0.27, 0.57), 0.004, car, sides=(side,), ny=2, nt=12)
+        for y in (-0.5, 0.34):
+            body.patch(f"{tag}Handle", "Chrome", (y, y + 0.17), (0.505, 0.53), 0.012, car, sides=(side,), ny=4, nt=2)
+        body.patch(f"{tag}Belt", "Chrome", (rear + 0.55, front - 0.4), (0.60, 0.615), 0.008, car, sides=(side,), ny=30, nt=1)
+        body.patch(f"{tag}Sill", "Carbon", (rear + 0.48, front - 0.48), (0.205, 0.27), 0.016, car, sides=(side,), ny=16, nt=3)
+        for cy in (rear, front):
+            pts = []
+            for i in range(17):
+                a = math.radians(10 + 160 * i / 16)
+                y = cy + (arch[0] + 0.012) * math.cos(a)
+                pts.append((side * (body.point(y, 0.36)[0] + 0.006), y, arch[1] + (arch[0] + 0.012) * math.sin(a)))
+            tube(f"{tag}ArchTrim", pts, 0.024, "Black", car, 8)
+    nose = body.y1
+    box(f"{tag}Grille", (grille_w, 0.05, 0.18), (0, nose + 0.005, grille_z), "Black", car, 0.02)
+    for k in range(4):
+        box(f"{tag}Slat", (grille_w - 0.06, 0.02, 0.012), (0, nose + 0.034, grille_z - 0.06 + k * 0.04), "Chrome", car, 0.003)
+    decal(f"{tag}RearPlate", (0, body.y0 - 0.052, rear_z), 0.42, 0.11, "PlateRival", car)
+    box(f"{tag}PlateBack", (0.48, 0.05, 0.15), (0, body.y0 - 0.02, rear_z), "Black", car, 0.01)
+
+
 def build_sedan():
     car = root("TrafficSedan")
     body = Body([(-2.2, 0.36, 0.78, 0.86, 0.52, 0.80, 0.74, 0.98, 0.97), (-1.7, 0.26, 0.86, 0.93, 0.50, 0.82, 0.80, 1.02, 1.01), (-0.6, 0.22, 0.86, 0.93, 0.48, 0.78, 0.82, 0.95, 0.95), (0.8, 0.22, 0.86, 0.93, 0.48, 0.76, 0.82, 0.93, 0.93), (1.6, 0.24, 0.86, 0.92, 0.48, 0.72, 0.76, 0.86, 0.85), (2.2, 0.30, 0.74, 0.82, 0.42, 0.60, 0.64, 0.68, 0.67)], arches=(-1.4, 1.4), arch_radius=0.43, arch_z=0.36)
-    body.build("SedanBody", car, 64, 40, "Paint")
+    body.build("SedanBody", car, 84, 44, "Paint")
+    traffic_details("Sedan", car, body, 1.4, -1.4, (0.43, 0.36), 0.52, 0.62, 1.0)
     cabin("SedanCabin", [(-1.45, 0.68, 0.98, 0.52, 1.02), (-0.95, 0.76, 0.95, 0.60, 1.38), (-0.2, 0.80, 0.91, 0.64, 1.47), (0.4, 0.79, 0.90, 0.62, 1.42), (1.15, 0.72, 0.90, 0.56, 0.95)], car, 32, roof=(-0.9, 0.35))
     traffic_wheels("Sedan", car, 1.4, -1.4, 0.80)
     lamps(car, -2.21, 2.19, 0.53, 0.80, 0.58)
@@ -504,7 +627,8 @@ def build_sedan():
 def build_suv():
     car = root("TrafficSuv")
     body = Body([(-2.15, 0.42, 0.86, 0.94, 0.62, 1.02, 0.86, 1.18, 1.18), (-1.6, 0.32, 0.90, 1.00, 0.60, 1.02, 0.90, 1.18, 1.18), (0.2, 0.30, 0.90, 0.98, 0.58, 0.96, 0.90, 1.14, 1.14), (1.5, 0.32, 0.90, 0.99, 0.58, 0.94, 0.84, 1.10, 1.08), (2.15, 0.40, 0.80, 0.90, 0.54, 0.80, 0.72, 0.92, 0.90)], arches=(-1.38, 1.4), arch_radius=0.49, arch_z=0.42)
-    body.build("SuvBody", car, 64, 40, "Paint")
+    body.build("SuvBody", car, 84, 44, "Paint")
+    traffic_details("Suv", car, body, 1.4, -1.38, (0.49, 0.42), 0.68, 0.80, 1.05)
     cabin("SuvCabin", [(-2.08, 0.78, 1.18, 0.70, 1.30), (-1.9, 0.82, 1.17, 0.70, 1.80), (-0.3, 0.84, 1.13, 0.71, 1.86), (0.45, 0.83, 1.11, 0.68, 1.78), (1.1, 0.76, 1.10, 0.64, 1.14)], car, 32, roof=(-1.9, 0.45), pillar=0.07)
     traffic_wheels("Suv", car, 1.4, -1.38, 0.84, 0.42)
     for side in (-1, 1):
@@ -522,7 +646,17 @@ def build_truck():
     box("RearStripe", (1.94, 0.02, 0.22), (0, -2.605, 1.35), "Paint", car, 0.004)
     box("Chassis", (1.5, 5.0, 0.22), (0, 0.0, 0.58), "Black", car, 0.04)
     body = Body([(1.0, 0.55, 0.86, 0.98, 0.80, 1.20, 0.94, 1.45, 1.45), (1.8, 0.50, 0.88, 0.98, 0.78, 1.18, 0.94, 1.42, 1.42), (2.45, 0.52, 0.86, 0.96, 0.74, 1.04, 0.88, 1.20, 1.18), (2.68, 0.56, 0.80, 0.90, 0.72, 0.90, 0.80, 1.00, 0.98)], arches=(1.9,), arch_radius=0.52, arch_z=0.44)
-    body.build("TruckCab", car, 32, 36, "Paint")
+    body.build("TruckCab", car, 64, 48, "Paint")
+    box("TruckGrille", (1.2, 0.05, 0.34), (0, 2.69, 0.74), "Black", car, 0.03)
+    for k in range(6):
+        box("TruckSlat", (1.12, 0.02, 0.018), (0, 2.72, 0.60 + k * 0.056), "Chrome", car, 0.004)
+    decal("TruckRearPlate", (0, -2.745, 0.55), 0.42, 0.11, "PlateRival", car)
+    for side in (-1, 1):
+        box("SideGuard", (0.04, 2.2, 0.06), (side * 0.99, -0.45, 0.50), "Chrome", car, 0.012)
+        box("CargoEdge", (0.06, 3.5, 0.07), (side * 1.01, -0.85, 2.59), "Chrome", car, 0.012)
+        box("CargoSill", (0.06, 3.5, 0.09), (side * 1.01, -0.85, 0.72), "Chrome", car, 0.012)
+        for k in range(8):
+            box("CargoRib", (0.025, 0.03, 1.8), (side * 1.025, -2.4 + k * 0.44, 1.65), "Cargo", car, 0.006)
     cabin("TruckGlass", [(0.98, 0.92, 1.43, 0.86, 2.2), (1.6, 0.93, 1.41, 0.86, 2.3), (2.05, 0.91, 1.36, 0.80, 2.2), (2.45, 0.84, 1.20, 0.74, 1.30)], car, 24, roof=(0.9, 1.8), pillar=0.1)
     traffic_wheels("Truck", car, 1.9, -1.75, 0.88, 0.44)
     for side in (-1, 1):
@@ -537,7 +671,8 @@ def build_truck():
 def build_coupe():
     car = root("TrafficCoupe")
     body = Body([(-2.05, 0.34, 0.80, 0.90, 0.50, 0.74, 0.78, 0.94, 0.93), (-1.35, 0.22, 0.88, 0.98, 0.46, 0.74, 0.84, 0.96, 0.92), (-0.2, 0.19, 0.86, 0.92, 0.42, 0.68, 0.80, 0.84, 0.85), (1.3, 0.21, 0.88, 0.96, 0.44, 0.66, 0.78, 0.84, 0.76), (2.1, 0.24, 0.74, 0.82, 0.36, 0.50, 0.62, 0.58, 0.55)], arches=(-1.33, 1.33), arch_radius=0.43, arch_z=0.36)
-    body.build("CoupeBody", car, 64, 40, "Paint")
+    body.build("CoupeBody", car, 84, 44, "Paint")
+    traffic_details("Coupe", car, body, 1.33, -1.33, (0.43, 0.36), 0.40, 0.56, 0.7)
     cabin("CoupeCabin", [(-1.65, 0.66, 0.94, 0.50, 0.98), (-0.85, 0.75, 0.87, 0.56, 1.24), (-0.15, 0.78, 0.82, 0.58, 1.32), (0.35, 0.76, 0.81, 0.56, 1.24), (1.05, 0.68, 0.81, 0.50, 0.86)], car, 32, roof=(-0.6, 0.15))
     traffic_wheels("Coupe", car, 1.33, -1.33, 0.82)
     box("Spoiler", (1.5, 0.2, 0.06), (0, -2.0, 0.98), "Paint", car, 0.02)
@@ -642,64 +777,85 @@ def build_scenery():
     mat("Trunk", (0.16, 0.08, 0.035), 0.9)
     mat("Frond", (0.035, 0.13, 0.03), 0.65, double=True)
     mat("Rock", (0.15, 0.085, 0.055), 0.95)
+    mat("FrondTip", (0.09, 0.2, 0.035), 0.55, double=True)
+    mat("FrondDry", (0.2, 0.11, 0.025), 0.8, double=True)
+    mat("Leaf", (0.07, 0.14, 0.03), 0.6, double=True)
+    bark = tx.bark_maps()
+    tx.apply("Trunk", 0.9, albedo=bark[0], normal=bark[1])
+    rock = tx.rock_maps()
+    tx.apply("Rock", 1.6, albedo=rock[0], normal=rock[1])
     mat("Scrub", (0.05, 0.09, 0.02), 0.9)
     mat("Nitro", (0.02, 0.25, 0.9), 0.15, 0.6, emit=(0.02, 0.35, 1.0), power=1.6, coat=1.0)
     mat("NitroBand", (0.8, 0.9, 1.0), 0.2, 0.8, emit=(0.4, 0.8, 1.0), power=2.0)
 
     palm = root("Palm")
     pts, radii = [], []
-    for i in range(19):
-        t = i / 18
+    for i in range(41):
+        t = i / 40
         pts.append((0.9 * t * t, 0.15 * math.sin(t * 2.6), 6.2 * t))
-        radii.append((0.24 - 0.11 * t) * (1.14 if i % 2 else 0.95))
-    tube("PalmTrunk", pts, radii, "Trunk", palm, 9)
+        radii.append((0.23 - 0.11 * t + 0.09 * max(0, 0.12 - t) / 0.12) * (1.13 if i % 2 else 0.94))
+    tube("PalmTrunk", pts, radii, "Trunk", palm, 14)
     top = Vector(pts[-1])
-    for k in range(11):
-        a = TAU * k / 11 + random.uniform(-0.2, 0.2)
+
+    def frond(a, length, rise, fall, material, width):
         out = Vector((math.cos(a), math.sin(a), 0))
         across = Vector((-math.sin(a), math.cos(a), 0))
-        length = random.uniform(2.6, 3.5)
-        rise = random.uniform(0.5, 1.5)
+        spine = [top + out * (length * t) + Vector((0, 0, rise * math.sin(t * 1.9) - fall * t * t * t)) for t in (i / 24 for i in range(25))]
         bm = bmesh.new()
-        spine = []
-        for i in range(17):
-            t = i / 16
-            spine.append(top + out * (length * t) + Vector((0, 0, rise * math.sin(t * 1.9) - 1.7 * t * t * t)))
-        for i in range(1, 16):
-            t = i / 16
-            width = 0.62 * math.sin(math.pi * min(1, t * 0.92 + 0.06)) ** 0.7
-            for s in (-1, 1):
-                a0 = bm.verts.new(spine[i] - out * 0.05)
-                a1 = bm.verts.new(spine[i] + out * 0.11)
-                tip = bm.verts.new(spine[i] + across * (s * width) + out * 0.34 + Vector((0, 0, -0.22 * width - 0.03)))
-                bm.faces.new((a0, a1, tip))
-        finish("PalmFrond", bm, ["Frond"], palm, smooth=False, normals=False)
-        tube("PalmRib", spine, [0.045 * (1 - i / 18) for i in range(17)], "Frond", palm, 4)
-    for k in range(4):
-        a = TAU * k / 4
+        count = 34
+        for i in range(1, count):
+            t = i / count
+            j = min(23, int(t * 24))
+            at = spine[j].lerp(spine[j + 1], t * 24 - j)
+            along = (spine[j + 1] - spine[j]).normalized()
+            reach = width * math.sin(math.pi * min(1, t * 0.9 + 0.08)) ** 0.6
+            for side in (-1, 1):
+                direction = (across * side + along * (0.55 + t * 0.6) + Vector((0, 0, -0.35 - random.random() * 0.25))).normalized()
+                mid = at + direction * reach * 0.55 + Vector((0, 0, 0.06))
+                tip = at + direction * reach + Vector((0, 0, -0.1 * reach))
+                v0, v1 = bm.verts.new(at - along * 0.045), bm.verts.new(at + along * 0.045)
+                m0, m1 = bm.verts.new(mid - along * 0.035), bm.verts.new(mid + along * 0.035)
+                v2 = bm.verts.new(tip)
+                bm.faces.new((v0, v1, m1, m0))
+                bm.faces.new((m0, m1, v2))
+        finish("PalmFrond", bm, [material], palm, smooth=False, normals=False)
+        tube("PalmRib", spine, [0.04 * (1 - i / 27) for i in range(25)], material, palm, 5)
+
+    for k in range(12):
+        frond(TAU * k / 12 + random.uniform(-0.15, 0.15), random.uniform(2.7, 3.5), random.uniform(0.5, 1.4), 1.8, "Frond", 0.82)
+    for k in range(7):
+        frond(TAU * k / 7 + 0.3 + random.uniform(-0.2, 0.2), random.uniform(1.8, 2.5), random.uniform(1.2, 1.9), 0.9, "FrondTip", 0.62)
+    for k in range(5):
+        frond(TAU * k / 5 + 0.7, random.uniform(1.5, 2.0), 0.1, 2.0, "FrondDry", 0.4)
+    for k in range(7):
+        a = TAU * k / 7
         bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.16)
-        bmesh.ops.translate(bm, vec=top + Vector((math.cos(a) * 0.17, math.sin(a) * 0.17, -0.18)), verts=bm.verts)
+        bmesh.ops.create_icosphere(bm, subdivisions=3, radius=0.15)
+        bmesh.ops.translate(bm, vec=top + Vector((math.cos(a) * 0.19, math.sin(a) * 0.19, -0.2 - 0.07 * (k % 2))), verts=bm.verts)
         finish("Coconut", bm, ["Trunk"], palm)
 
     for index, (name, squash) in enumerate((("RockA", 0.75), ("RockB", 1.25), ("RockC", 0.55))):
         bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1.0)
+        bmesh.ops.create_icosphere(bm, subdivisions=5, radius=1.0)
         for v in bm.verts:
             p = v.co.copy()
-            n = noise.noise(p * 1.4 + Vector((index * 7.0, 0, 0))) * 0.55 + noise.noise(p * 3.5 + Vector((0, index * 3.0, 0))) * 0.2
+            n = noise.noise(p * 1.3 + Vector((index * 7.0, 0, 0))) * 0.55 + noise.noise(p * 3.1 + Vector((0, index * 3.0, 0))) * 0.22
+            n += (abs(noise.noise(p * 2.0 + Vector((0, 0, index)))) - 0.25) * -0.25 + noise.noise(p * 9.0) * 0.05
             v.co = p * (1.0 + n)
             v.co.z *= squash
             v.co.z = max(v.co.z, -0.3)
-        finish(name, bm, ["Rock"], None, smooth=False)
+        finish(name, bm, ["Rock"], None, angle=38)
 
     bm = bmesh.new()
-    for i in range(130):
-        a, r = random.uniform(0, TAU), random.random() ** 0.5 * 0.9
-        c = Vector((math.cos(a) * r, math.sin(a) * r, random.uniform(0.05, 0.75) * (1 - r * 0.5)))
-        d = [Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-0.6, 1))).normalized() * 0.24 for _ in range(3)]
-        bm.faces.new([bm.verts.new(c + v) for v in d])
-    finish("Bush", bm, ["Scrub"], None, smooth=False, normals=False)
+    for i in range(620):
+        a, r = random.uniform(0, TAU), random.random() ** 0.5 * 0.85
+        c = Vector((math.cos(a) * r, math.sin(a) * r, random.uniform(0.05, 0.8) * (1 - r * r * 0.6)))
+        axis = Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-0.2, 1))).normalized()
+        side = axis.orthogonal().normalized()
+        size = random.uniform(0.09, 0.16)
+        v = [bm.verts.new(c - axis * size), bm.verts.new(c + side * size * 0.45), bm.verts.new(c + axis * size), bm.verts.new(c - side * size * 0.45)]
+        bm.faces.new(v).material_index = 0 if c.z < 0.36 else 1
+    finish("Bush", bm, ["Scrub", "Leaf"], None, smooth=False, normals=False)
 
     nitro = root("Nitro")
     bm = bmesh.new()
@@ -782,12 +938,10 @@ def build_gantry():
             tube("GantryCross", [(x0, -0.28, top + 0.75), (x0, 0.28, top + 0.75)], 0.022, "GantrySteel", g, 5)
             tube("GantryCross", [(x0, -0.28, top - 0.05), (x0, 0.28, top - 0.05)], 0.022, "GantrySteel", g, 5)
     # sign panel on the side facing approaching cars (game forward is -Z, which is -Y in Blender)
-    box("GantrySign", (4.6, 0.08, 1.25), (0, 0.36, top + 0.35), "SignFace", g, 0.03)
-    box("GantrySignTrim", (4.75, 0.05, 0.06), (0, 0.41, top + 0.93), "NeonGold", g, 0.01)
-    box("GantrySignTrim", (4.75, 0.05, 0.06), (0, 0.41, top - 0.23), "NeonGold", g, 0.01)
-    for k, (w_, x) in enumerate(((2.6, -0.6), (1.8, -1.0), (3.0, -0.4))):
-        box("SignText", (w_, 0.02, 0.13), (x, 0.41, top + 0.68 - k * 0.32), "SignText", g, 0.01)
-    box("SignArrow", (0.42, 0.02, 0.42), (1.7, 0.41, top + 0.35), "SignText", g, 0.02, (0, math.radians(45), 0))
+    box("GantrySign", (6.0, 0.08, 1.6), (0, -0.40, top + 0.35), "SignFace", g, 0.03)
+    box("GantrySignTrim", (6.14, 0.05, 0.06), (0, -0.45, top + 1.18), "NeonGold", g, 0.01)
+    box("GantrySignTrim", (6.14, 0.05, 0.06), (0, -0.45, top - 0.48), "NeonGold", g, 0.01)
+    decal("GantryLeds", (0, -0.446, top + 0.35), 5.84, 1.46, "LedSign", g)
     # neon sunset arch crowning the gantry
     arch_base = top + 0.8
     rise = 2.6
@@ -814,7 +968,21 @@ def build_gantry():
     return g
 
 
+def build_lamp():
+    """A tapered highway light with a curved arm and an LED head over the road (+X)."""
+    lamp = root("StreetLamp")
+    pts = [(0, 0, 0), (0, 0, 2.0), (0, 0, 4.4), (0.08, 0, 5.15), (0.32, 0, 5.55), (0.75, 0, 5.72), (1.35, 0, 5.7)]
+    tube("LampPole", pts, [0.11, 0.09, 0.072, 0.066, 0.058, 0.05, 0.045], "GuardPost", lamp, 12)
+    tube("LampCollar", [(0, 0, 0.0), (0, 0, 0.35)], 0.17, "Concrete", lamp, 14)
+    tube("LampBand", [(0, 0, 4.38), (0, 0, 4.5)], 0.092, "GuardSteel", lamp, 12)
+    box("LampHead", (0.56, 0.22, 0.1), (1.52, 0, 5.68), "GantrySteel", lamp, 0.045)
+    box("LampLed", (0.42, 0.16, 0.025), (1.53, 0, 5.622), "LampLed", lamp, 0.008)
+    return lamp
+
+
 def coastal_materials():
+    mat("LampLed", (1.0, 0.8, 0.5), 0.2, emit=(1.0, 0.68, 0.3), power=9.0)
+    mat("LedSign", (0.01, 0.01, 0.01), 0.35, emit=(1.0, 1.0, 1.0), power=2.4)
     mat("GuardSteel", (0.62, 0.64, 0.68), 0.28, 0.95)
     mat("GuardPost", (0.38, 0.39, 0.42), 0.45, 0.85)
     mat("GantrySteel", (0.30, 0.31, 0.36), 0.38, 0.9)
@@ -823,6 +991,15 @@ def coastal_materials():
     mat("SignText", (0.9, 0.9, 0.86), 0.4, emit=(0.9, 0.86, 0.75), power=0.6)
     mat("NeonMagenta", (1.0, 0.15, 0.65), 0.2, emit=(1.0, 0.1, 0.6), power=7.0)
     mat("NeonGold", (1.0, 0.66, 0.22), 0.2, emit=(1.0, 0.55, 0.14), power=6.0)
+    sign = tx.led_sign()
+    tx.apply("LedSign", albedo=sign, emit=sign)
+    galv = tx.brushed_maps("galv", 0.34, 0.16, 81)
+    tx.apply("GuardSteel", 0.7, normal=galv[0], rough=galv[1], normal_strength=0.5)
+    post = tx.brushed_maps("post", 0.5, 0.14, 91)
+    tx.apply("GuardPost", 0.5, normal=post[0], rough=post[1], normal_strength=0.5)
+    tx.apply("GantrySteel", 0.6, normal=galv[0], rough=galv[1], normal_strength=0.4)
+    concrete = tx.concrete_maps()
+    tx.apply("Concrete", 1.2, albedo=concrete[0], normal=concrete[1])
 
 
 # ---------------------------------------------------------------- export and preview
@@ -844,6 +1021,7 @@ def join_by_material():
 
 def export(filename):
     join_by_material()
+    tx.project_uvs()
     os.makedirs(ROOT, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(ROOT, filename), export_format="GLB", export_apply=True, export_yup=True)
 
@@ -852,8 +1030,8 @@ def preview(path):
     """A sunset-lit contact render of the cars, to check the shapes."""
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 40
-    scene.cycles.use_denoising = True
+    scene.cycles.samples = 32
+    scene.cycles.use_denoising = False
     scene.render.resolution_x, scene.render.resolution_y = 800, 500
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
@@ -916,6 +1094,7 @@ def main():
         build_scenery()
         build_guardrail()
         build_gantry()
+        build_lamp()
         export("turbo-scenery.glb")
 
 

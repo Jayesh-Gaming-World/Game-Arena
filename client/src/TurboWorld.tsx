@@ -6,7 +6,7 @@ import sceneryModel from "../assets/models/turbo-scenery.glb";
 import trafficModel from "../assets/models/turbo-traffic.glb";
 import { loadCourtModel } from "./loadCourtModel";
 import { step, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
-import { glowMaterial, HAZE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
+import { flameMaterial, glowMaterial, HAZE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
 
 const PAINTS = ["#d9dde6", "#14171f", "#1b4f9c", "#f2a511", "#0f6b5c", "#7a2a86"];
 const KINDS: Record<VehicleKind, string> = { sedan: "TrafficSedan", suv: "TrafficSuv", truck: "TrafficTruck", coupe: "TrafficCoupe" };
@@ -35,7 +35,7 @@ function scatter(seed: number, count: number, length: number, place: (r: () => n
 }
 
 /** Draws one model many times along the road with instancing. */
-function Roadside({ source, props, length, game, shared, geometry, material }: {
+function Roadside({ source, props, length, game, shared, geometry, material, shadows }: {
   source?: THREE.Object3D;
   geometry?: THREE.BufferGeometry;
   material?: THREE.Material;
@@ -43,6 +43,8 @@ function Roadside({ source, props, length, game, shared, geometry, material }: {
   length: number;
   game: Game;
   shared: Shared;
+  /** Whether this prop casts and receives the sun shadow. */
+  shadows?: boolean;
 }) {
   const parts = useMemo(() => {
     if (!source) return [{ geometry: geometry!, material: material! }];
@@ -93,6 +95,8 @@ function Roadside({ source, props, length, game, shared, geometry, material }: {
           }}
           args={[part.geometry, part.material, props.length]}
           frustumCulled={false}
+          castShadow={shadows}
+          receiveShadow={shadows}
         />
       ))}
     </>
@@ -100,9 +104,9 @@ function Roadside({ source, props, length, game, shared, geometry, material }: {
 }
 
 /** Layered far mountains. They sit on the horizon and never get closer. */
-function Mountains() {
+function Mountains({ material }: { material: THREE.Material }) {
   const layers = useMemo(() => {
-    const build = (seed: number, radius: number, from: number, to: number, height: number, base: number) => {
+    const build = (tint: string, seed: number, radius: number, from: number, to: number, height: number, base: number) => {
       const r = rand(seed);
       const peaks = Array.from({ length: 24 }, () => r());
       const steps = 140;
@@ -118,27 +122,33 @@ function Mountains() {
         const edge = Math.min(1, u * 5, (1 - u) * 5);
         const x = Math.sin(angle) * radius;
         const z = -Math.cos(angle) * radius;
-        positions.push(x, -10, z, x, base + Math.max(0.05, rough) * height * edge, z);
-        if (i < steps) index.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
+        const top = base + Math.max(0.05, rough + Math.sin(u * 61 + seed) * 0.05) * height * edge;
+        positions.push(x, -10, z, x, top * 0.34, z, x, top, z);
+        if (i < steps) for (const k0 of [i * 3, i * 3 + 1]) index.push(k0, k0 + 3, k0 + 1, k0 + 1, k0 + 3, k0 + 4);
       }
       const geometry = new THREE.BufferGeometry();
+      const rock = new THREE.Color(tint);
+      const colors: number[] = [];
+      for (let i = 0; i <= steps; i += 1) {
+        const shade = 0.82 + 0.34 * Math.abs(Math.sin(i * 0.9 + seed) * Math.sin(i * 0.31));
+        for (const c of [HAZE, rock.clone().lerp(HAZE, 0.38), rock.clone().multiplyScalar(shade)]) colors.push(c.r, c.g, c.b);
+      }
+      geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
       geometry.setIndex(index);
       return geometry;
     };
     return [
-      { geometry: build(3, 520, -1.7, -0.02, 92, 6), color: "#6e2b5c" },
-      { geometry: build(11, 470, -1.8, -0.2, 62, 2), color: "#48193f" },
-      { geometry: build(29, 540, 0.34, 1.7, 46, 1), color: "#7a2c55" },
-      { geometry: build(47, 430, 0.5, 1.6, 26, -4), color: "#451a3c" },
+      build("#6e2b5c", 3, 520, -1.7, -0.02, 92, 6),
+      build("#48193f", 11, 470, -1.8, -0.2, 62, 2),
+      build("#7a2c55", 29, 540, 0.34, 1.7, 46, 1),
+      build("#451a3c", 47, 430, 0.5, 1.6, 26, -4),
     ];
   }, []);
   return (
     <>
-      {layers.map((layer, i) => (
-        <mesh key={i} geometry={layer.geometry} frustumCulled={false}>
-          <meshBasicMaterial color={layer.color} fog={false} side={THREE.DoubleSide} />
-        </mesh>
+      {layers.map((geometry, i) => (
+        <mesh key={i} geometry={geometry} material={material} frustumCulled={false} />
       ))}
     </>
   );
@@ -148,16 +158,34 @@ function prepare(model: THREE.Group, envIntensity: number) {
   model.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     const material = mesh.material as THREE.MeshStandardMaterial;
     material.envMapIntensity = envIntensity;
+    for (const map of [material.map, material.normalMap, material.roughnessMap]) if (map) map.anisotropy = 8;
     // Clearcoat paint and glass pick up the long sunset highlights, like the Hyper Puck lacquer.
+    // keep lamps saturated under filmic tone mapping instead of clipping towards white
+    if (material.name.startsWith("TailLight") || material.name.startsWith("TailGlow")) {
+      material.color.set("#4a0000");
+      material.emissive.set("#ff0500");
+      material.emissiveIntensity = 1.7;
+    }
+    if (material.name.startsWith("Neon")) material.emissiveIntensity *= 0.45;
+    if (material.name === "CarGlass") {
+      // the loader assumes faint glass; the cockpit wants a proper smoked tint
+      material.opacity = 0.76;
+      material.roughness = 0.32;
+      (material as THREE.MeshPhysicalMaterial).clearcoatRoughness = 0.36;
+      material.envMapIntensity = envIntensity * 1.8;
+      mesh.castShadow = false;
+    }
+    if (material.name.startsWith("Carbon")) material.envMapIntensity = envIntensity * 1.3;
     const physical = material as THREE.MeshPhysicalMaterial;
     if (physical.isMeshPhysicalMaterial && material.name.startsWith("Paint")) {
       physical.clearcoat = 1;
-      physical.clearcoatRoughness = 0.06;
-      physical.envMapIntensity = envIntensity * 1.15;
+      physical.clearcoatRoughness = 0.32;
+      physical.roughness = Math.max(physical.roughness, 0.4);
+      physical.envMapIntensity = envIntensity * 0.9;
     }
   });
   return model;
@@ -201,14 +229,14 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       tail: glowMaterial("#ff2412", 0.8),
       lamp: glowMaterial("#ffc46a", 0.9),
       nitro: glowMaterial("#36a6ff", 0.9),
+      flameGlow: glowMaterial("#ff8a22", 1.1),
       sun: glowMaterial("#ff9a3c", 0.55),
-      flame: new THREE.MeshBasicMaterial({ color: "#46b4ff", transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
-      flameCore: new THREE.MeshBasicMaterial({ color: "#eafaff", transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
+      flame: flameMaterial(shared),
       streak: new THREE.MeshBasicMaterial({ color: "#ffd9b0", transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }),
       spark: new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.92, depthWrite: false }),
       metal: new THREE.MeshStandardMaterial({ color: "#8d8a92", roughness: 0.35, metalness: 0.85 }),
+      mountain: new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }),
       pole: new THREE.MeshStandardMaterial({ color: "#2a2430", roughness: 0.5, metalness: 0.6 }),
-      bulb: new THREE.MeshBasicMaterial({ color: "#ffe6b0" }),
     }),
     [shared],
   );
@@ -223,12 +251,9 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
     // guardrail: one 4 m piece with its post
     const rail = new THREE.BoxGeometry(0.09, 0.3, 4.15).translate(0, 0.72, 0);
     const post = new THREE.BoxGeometry(0.12, 0.8, 0.12).translate(0.07, 0.4, 0);
-    const lampPole = new THREE.CylinderGeometry(0.07, 0.11, 5.6, 8).translate(0, 2.8, 0);
-    const lampArm = new THREE.BoxGeometry(1.5, 0.09, 0.12).translate(0.7, 5.6, 0);
-    const bulb = new THREE.SphereGeometry(0.16, 8, 6).translate(1.4, 5.48, 0);
     const glow = new THREE.PlaneGeometry(1, 1);
     glow.scale(3.2, 3.2, 1);
-    return { road: strip(-7.9, 7.9, 8), cliffs: strip(-1, 0, 48), shore: strip(0, 1, 20), rail, post, lampPole, lampArm, bulb, glow };
+    return { road: strip(-7.9, 7.9, 8), cliffs: strip(-1, 0, 48), shore: strip(0, 1, 20), rail, post, glow };
   }, []);
 
   const props = useMemo(
@@ -236,7 +261,7 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       rail: Array.from({ length: 80 }, (_, i) => ({ offset: i * 4, x: 8.2, y: 0, scale: 1, turn: 0 })),
       gantries: Array.from({ length: 3 }, (_, i) => ({ offset: i * 120 + 70, x: 0, y: 0, scale: 1, turn: 0 })),
       lamps: Array.from({ length: 8 }, (_, i) => ({ offset: i * 42 + 12, x: -8.7, y: 0, scale: 1, turn: 0 })),
-      lampGlow: Array.from({ length: 8 }, (_, i) => ({ offset: i * 42 + 12, x: -7.3, y: 5.48, scale: 1, turn: 0 })),
+      lampGlow: Array.from({ length: 8 }, (_, i) => ({ offset: i * 42 + 12, x: -7.17, y: 5.6, scale: 1, turn: 0 })),
       palmsLeft: scatter(5, 18, 360, (r) => ({ x: -9.4 - r() * 2.6, y: -0.1, scale: 0.85 + r() * 0.45, turn: r() * 6.28 })),
       palmsRight: scatter(9, 11, 360, (r) => ({ x: 9.3 + r() * 0.7, y: -0.1, scale: 0.75 + r() * 0.35, turn: r() * 6.28 })),
       bushesLeft: scatter(13, 70, 330, (r) => ({ x: -8.7 - r() * 3.4, y: -0.1, scale: 0.5 + r() * 0.9, turn: r() * 6.28 })),
@@ -267,6 +292,8 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
   const idle = useRef(0);
   const view = useRef({ x: 0, fov: 0 });
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  const hot = useMemo(() => new THREE.Color(), []);
+  const sun = useRef<THREE.DirectionalLight>(null);
   const streaks = useMemo(() => {
     const r = rand(77);
     return Array.from({ length: STREAKS }, () => ({ angle: r() * Math.PI * 2, radius: 4 + r() * 7, z: r() * 40, length: 1.5 + r() * 3.5 }));
@@ -369,6 +396,8 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
         emit(event.x, 0.6, -1.6, 26, 4, 0.5, 1.4, ["#3a2c33", "#55444a"], 8, 1.6);
       }
       if (event.type === "scrape") emit(event.side * 7.4, 0.4, 0.6, 3, 5, 0.09, 0.35, ["#ffd36a", "#fff2c4"], 14);
+      // a rush of sparks and wind sliced off the car that was skimmed past
+      if (event.type === "near") emit((game.x + event.x) / 2, 0.75, -0.8, 16, 3.5, 0.06, 0.4, ["#eafaff", "#8ad8ff", "#ffd36a"], 16);
       if (event.type === "nitro") emit(game.x, 0.9, 0, 26, 7, 0.16, 0.6, ["#8ad8ff", "#36a6ff", "#eafaff"]);
     }
   }
@@ -411,7 +440,7 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
         const wheel = player.getObjectByName(`PlayerWheel_${tag}`);
         if (!wheel) continue;
         wheel.rotation.order = "YXZ";
-        wheel.rotation.x -= ((game.phase === "ready" ? 0 : game.speed) * dt) / 0.39;
+        wheel.rotation.x -= ((game.phase === "ready" ? 0 : game.speed) * dt) / 0.43;
         wheel.rotation.y = tag.startsWith("F") ? -game.vx * 0.025 : 0;
       }
     }
@@ -419,7 +448,7 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       if (!flame) return;
       flame.visible = game.boosting && driving;
       const flicker = 0.8 + Math.random() * 0.5;
-      flame.scale.set(1, 1, flicker + i * 0);
+      flame.scale.set(1, 1, flicker + (i % 2) * 0.08);
     });
 
     // ----- traffic
@@ -508,7 +537,7 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
           continue;
         }
         mesh.setMatrixAt(i, dummy.matrix);
-        mesh.setColorAt(i, p.color);
+        mesh.setColorAt(i, hot.copy(p.color).multiplyScalar(2.4));
         i += 1;
       }
       mesh.count = i;
@@ -559,6 +588,13 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       camera.lookAt(view.current.x * 0.9 + game.x * 0.1 + shared.uBend.value * 900, 1.05, -11);
     }
     camera.updateProjectionMatrix();
+    const key = sun.current;
+    if (key) {
+      // the shadow box travels with the car
+      key.position.set(game.x + 26, 26, -52);
+      key.target.position.set(game.x, 0, -16);
+      key.target.updateMatrixWorld();
+    }
     skyRef.current?.position.copy(camera.position);
     horizonRef.current?.position.set(camera.position.x, 0, camera.position.z);
   });
@@ -604,9 +640,25 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
     <>
       <color attach="background" args={["#3a1442"]} />
       <fog attach="fog" args={[HAZE, 80, 360]} />
-      <hemisphereLight args={["#ffb0a8", "#3a1626", 1.05]} />
-      <directionalLight position={[SUN_DIR.x * 30, 9, SUN_DIR.z * 30]} intensity={3.0} color="#ffb15c" />
-      <directionalLight position={[-6, 8, 10]} intensity={1.35} color="#ffc9a8" />
+      <hemisphereLight args={["#ffb0a8", "#3a1626", 0.95]} />
+      <directionalLight
+        ref={sun}
+        position={[26, 26, -52]}
+        intensity={2.9}
+        color="#ffac55"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-24}
+        shadow-camera-right={24}
+        shadow-camera-top={30}
+        shadow-camera-bottom={-30}
+        shadow-camera-near={5}
+        shadow-camera-far={140}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.035}
+        shadow-radius={3}
+      />
+      <directionalLight position={[-6, 8, 10]} intensity={1.2} color="#ffc9a8" />
       <directionalLight position={[10, 4, 2]} intensity={0.9} color="#c58cff" />
       <directionalLight position={[0, 3, -14]} intensity={0.55} color="#ff7a4a" />
 
@@ -614,7 +666,7 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
         <sphereGeometry args={[700, 48, 32]} />
       </mesh>
       <group ref={horizonRef}>
-        <Mountains />
+        <Mountains material={materials.mountain} />
         <mesh material={materials.sun} position={[SUN_DIR.x * 400, SUN_DIR.y * 400, SUN_DIR.z * 400]} scale={[150, 120, 1]} frustumCulled={false}>
           <planeGeometry args={[1, 1]} />
         </mesh>
@@ -622,27 +674,25 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       <mesh material={materials.sea} rotation={[-Math.PI / 2, 0, 0]} position={[0, -6, -250]}>
         <planeGeometry args={[1100, 760]} />
       </mesh>
-      <mesh geometry={geometries.road} material={materials.road} frustumCulled={false} />
+      <mesh geometry={geometries.road} material={materials.road} frustumCulled={false} receiveShadow />
       <mesh geometry={geometries.cliffs} material={materials.cliffs} frustumCulled={false} />
       <mesh geometry={geometries.shore} material={materials.shore} frustumCulled={false} />
 
       {part("Guardrail") ? (
-        <Roadside source={part("Guardrail")} props={props.rail} length={320} game={game} shared={shared} />
+        <Roadside source={part("Guardrail")} props={props.rail} length={320} game={game} shared={shared} shadows />
       ) : (
         <>
           <Roadside geometry={geometries.rail} material={materials.metal} props={props.rail} length={320} game={game} shared={shared} />
           <Roadside geometry={geometries.post} material={materials.pole} props={props.rail} length={320} game={game} shared={shared} />
         </>
       )}
-      {part("Gantry") ? <Roadside source={part("Gantry")} props={props.gantries} length={360} game={game} shared={shared} /> : null}
-      <Roadside geometry={geometries.lampPole} material={materials.pole} props={props.lamps} length={336} game={game} shared={shared} />
-      <Roadside geometry={geometries.lampArm} material={materials.pole} props={props.lamps} length={336} game={game} shared={shared} />
-      <Roadside geometry={geometries.bulb} material={materials.bulb} props={props.lamps} length={336} game={game} shared={shared} />
+      {part("Gantry") ? <Roadside source={part("Gantry")} props={props.gantries} length={360} game={game} shared={shared} shadows /> : null}
+      {part("StreetLamp") ? <Roadside source={part("StreetLamp")} props={props.lamps} length={336} game={game} shared={shared} shadows /> : null}
       <Roadside geometry={geometries.glow} material={materials.lamp} props={props.lampGlow} length={336} game={game} shared={shared} />
       {models ? (
         <>
-          <Roadside source={part("Palm")} props={props.palmsLeft} length={360} game={game} shared={shared} />
-          <Roadside source={part("Palm")} props={props.palmsRight} length={360} game={game} shared={shared} />
+          <Roadside source={part("Palm")} props={props.palmsLeft} length={360} game={game} shared={shared} shadows />
+          <Roadside source={part("Palm")} props={props.palmsRight} length={360} game={game} shared={shared} shadows />
           <Roadside source={part("Bush")} props={props.bushesLeft} length={330} game={game} shared={shared} />
           <Roadside source={part("Bush")} props={props.bushesRight} length={330} game={game} shared={shared} />
           <Roadside source={part("RockA")} props={props.rocksA} length={340} game={game} shared={shared} />
@@ -654,22 +704,19 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       <group ref={playerRef}>
         <group ref={bodyRef}>
           {models ? <primitive object={models.car} /> : null}
-          {[-0.27, 0.27].map((x, i) => (
+          {[-0.36, -0.19, 0.19, 0.36].map((x, i) => (
             <group
               key={x}
-              position={[x, 0.45, 2.4]}
+              position={[x, 0.445, 2.41]}
               visible={false}
               ref={(node) => {
                 flames.current[i] = node;
               }}
             >
               <mesh material={materials.flame} position={[0, 0, 0.55]} rotation={[Math.PI / 2, 0, 0]}>
-                <coneGeometry args={[0.13, 1.1, 14, 1, true]} />
+                <coneGeometry args={[0.15, 1.45, 20, 10, true]} />
               </mesh>
-              <mesh material={materials.flameCore} position={[0, 0, 0.28]} rotation={[Math.PI / 2, 0, 0]}>
-                <coneGeometry args={[0.065, 0.56, 10, 1, true]} />
-              </mesh>
-              <mesh geometry={geometries.glow} material={materials.nitro} scale={0.36} />
+              <mesh geometry={geometries.glow} material={materials.flameGlow} scale={0.34} />
             </group>
           ))}
           {[-0.55, 0.55].map((x) => (

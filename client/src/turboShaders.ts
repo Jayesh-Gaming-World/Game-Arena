@@ -1,5 +1,6 @@
 // Turbo Rush scenery painted on the GPU: the sunset sky, the sea, the road and the cliffs.
 import * as THREE from "three";
+import { surfaceMaps } from "./turboTextures";
 
 export const SUN_DIR = new THREE.Vector3(0.26, 0.11, -0.96).normalize();
 export const HAZE = new THREE.Color("#e2766a");
@@ -61,7 +62,7 @@ export function skyMaterial(shared: Shared): THREE.ShaderMaterial {
         vec3 d = normalize(vDir);
         vec3 c = skyColor(d, uSun);
         float disc = smoothstep(0.99925, 0.99955, dot(d, uSun));
-        c = mix(c, vec3(3.0, 2.3, 1.3), disc);
+        c = mix(c, vec3(2.3, 1.7, 0.95), disc);
         if (d.y > 0.015) {
           vec2 uv = d.xz / (d.y + 0.12);
           float n = fbm(uv * vec2(0.55, 1.5) + vec2(uTime * 0.006, 0.0));
@@ -139,68 +140,79 @@ uniform float uBend;
 float bend(float z) { float d = max(-z, 0.0); return uBend * d * d; }
 `;
 
-export function roadMaterial(shared: Shared): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: shared,
-    vertexShader: `
-      ${BENT}
-      varying vec3 vWorld; varying float vX;
-      void main() {
-        vec4 w = modelMatrix * vec4(position, 1.0);
-        vX = w.x;
-        w.x += bend(w.z);
-        vWorld = w.xyz;
-        gl_Position = projectionMatrix * viewMatrix * w;
-      }
-    `,
-    fragmentShader: `
-      uniform float uTravel; uniform vec3 uSun; varying vec3 vWorld; varying float vX;
-      ${NOISE}
-      ${HAZE_FRAG}
-      float stripe(float at, float half_, float soft) { return 1.0 - smoothstep(half_ - soft, half_ + soft, abs(vX - at)); }
-      void main() {
-        float s = uTravel - vWorld.z;
-        float depth = length(vWorld - cameraPosition);
-        float grain = vnoise(vec2(vX * 9.0, s * 5.0)) * 0.4 + vnoise(vec2(vX * 2.2, s * 0.7)) * 0.3 + vnoise(vec2(vX * 24.0, s * 24.0)) * 0.3;
-        float fade = 1.0 - smoothstep(25.0, 90.0, depth);
-        vec3 c = vec3(0.038, 0.030, 0.042) * (0.82 + 0.4 * mix(0.5, grain, fade));
-        float tracks = 0.0;
-        for (int i = 0; i < 4; i++) { float lane = -5.4 + float(i) * 3.6; tracks += stripe(lane - 0.75, 0.2, 0.3) + stripe(lane + 0.75, 0.2, 0.3); }
-        c *= 1.0 - 0.2 * tracks;
-        float soft = 0.012 + depth * 0.0006;
-        float dash = step(fract(s / 9.0), 0.45);
-        float white = (stripe(-3.6, 0.08, soft) + stripe(0.0, 0.08, soft) + stripe(3.6, 0.08, soft)) * dash + stripe(7.25, 0.09, soft);
-        float yellow = stripe(-7.25, 0.09, soft);
-        c = mix(c, vec3(0.78, 0.66, 0.55), clamp(white, 0.0, 1.0));
-        c = mix(c, vec3(0.95, 0.48, 0.06), yellow);
-        float kerb = smoothstep(7.55, 7.65, abs(vX));
-        vec3 kerbColor = mix(vec3(0.55, 0.04, 0.03), vec3(0.72, 0.62, 0.55), step(0.5, fract(s / 4.0)));
-        c = mix(c, kerbColor, kerb);
-        // the low sun lays a warm sheen down the road
-        vec3 view = normalize(vWorld - cameraPosition);
-        vec3 r = reflect(view, vec3(0.0, 1.0, 0.0));
-        float sheen = pow(max(dot(r, uSun), 0.0), 24.0);
-        c += vec3(1.0, 0.45, 0.14) * sheen * (0.42 + 0.4 * grain) + vec3(0.25, 0.08, 0.1) * pow(1.0 - abs(view.y), 6.0) * 0.4;
-        // wet-looking specular glints: fine asphalt chips mirror the low sun and the magenta sky
-        float chip = vnoise(vec2(vX * 70.0, s * 70.0));
-        float glintMask = smoothstep(0.78, 0.97, chip) * fade;
-        c += vec3(1.4, 0.7, 0.3) * glintMask * pow(max(dot(r, uSun), 0.0), 60.0) * 1.6;
-        c += vec3(0.32, 0.08, 0.26) * glintMask * pow(1.0 - abs(view.y), 3.0) * 0.5;
-        // long streaks of reflected sunset stretching toward the camera along the polished lanes
-        float streak = vnoise(vec2(vX * 3.0, s * 0.12));
-        c += vec3(0.55, 0.2, 0.16) * smoothstep(0.55, 0.85, streak) * sheen * 0.35;
-        // coarse aggregate catching the low sun, and faint tar seams across the lanes
-        float aggregate = vnoise(vec2(vX * 38.0, s * 38.0));
-        c += vec3(0.10, 0.06, 0.05) * smoothstep(0.72, 0.95, aggregate) * fade * (0.5 + sheen);
-        float seam = 1.0 - smoothstep(0.0, 0.05, abs(fract(s / 23.0) - 0.5) - 0.47);
-        c *= 1.0 - 0.18 * seam * fade;
-        // polished patches in the wheel tracks reflect the sunset sky
-        c += vec3(0.16, 0.06, 0.09) * clamp(tracks, 0.0, 1.0) * (0.3 + sheen) * 0.5;
-        gl_FragColor = vec4(haze(c, depth), 1.0);
-        ${OUTPUT}
-      }
-    `,
-  });
+/**
+ * Weathered coastal asphalt: a lit, shadow receiving PBR surface with mapped aggregate, polished
+ * tyre tracks, worn paint, tar seams and painted kerbs.
+ */
+export function roadMaterial(shared: Shared): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0, envMapIntensity: 0.4 });
+  const maps = surfaceMaps();
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uTravel: shared.uTravel, uBend: shared.uBend, uAsphalt: { value: maps.asphalt } });
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${BENT}\nvarying vec3 vRoad;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvRoad = transformed;\ntransformed.x += bend(transformed.z);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform float uTravel; uniform sampler2D uAsphalt; varying vec3 vRoad;
+        ${NOISE}
+        float stripe(float at, float half_) { float soft = max(fwidth(vRoad.x), 0.006); return 1.0 - smoothstep(half_ - soft, half_ + soft, abs(vRoad.x - at)); }
+        float gTracks; float gPaint; vec4 gChip;`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `{
+          float x = vRoad.x;
+          float s = uTravel - vRoad.z;
+          gChip = texture2D(uAsphalt, vec2(x, s) / 2.6);
+          vec4 broad = texture2D(uAsphalt, vec2(x, s * 0.35) / 17.0);
+          float patchy = fbm(vec2(x * 0.45, s * 0.11));
+          vec3 c = vec3(0.052, 0.046, 0.054) * (0.35 + 1.3 * gChip.a) * (0.72 + 0.56 * broad.a) * (0.8 + 0.4 * patchy);
+          gTracks = 0.0;
+          for (int i = 0; i < 4; i++) { float lane = -5.4 + float(i) * 3.6; gTracks += exp(-pow((x - lane - 0.78) * 3.2, 2.0)) + exp(-pow((x - lane + 0.78) * 3.2, 2.0)); }
+          gTracks = clamp(gTracks, 0.0, 1.0);
+          c *= 1.0 - 0.34 * gTracks * (0.7 + 0.3 * patchy);
+          float dash = step(fract(s / 9.0), 0.45);
+          float wear = smoothstep(0.16, 0.5, gChip.a + 0.5 * fbm(vec2(x * 3.0, s * 0.9)) - 0.18);
+          float white = clamp((stripe(-3.6, 0.075) + stripe(0.0, 0.075) + stripe(3.6, 0.075)) * dash + stripe(7.22, 0.085), 0.0, 1.0);
+          float yellow = clamp(stripe(-7.3, 0.07) + stripe(-7.04, 0.05), 0.0, 1.0);
+          c = mix(c, vec3(0.72, 0.68, 0.6) * (0.8 + 0.3 * gChip.a), white * (0.35 + 0.65 * wear));
+          c = mix(c, vec3(0.85, 0.42, 0.025), yellow * (0.35 + 0.65 * wear));
+          gPaint = clamp(white + yellow, 0.0, 1.0) * wear;
+          // cat's eyes between the lanes
+          float eye = (stripe(-3.6, 0.07) + stripe(0.0, 0.07) + stripe(3.6, 0.07)) * step(abs(fract(s / 9.0) - 0.72), 0.012);
+          c = mix(c, vec3(1.0, 0.62, 0.12), eye);
+          // tar seams and sealed cracks
+          float seam = 1.0 - smoothstep(0.0, 0.004, abs(fract(s / 23.0 + 0.004 * sin(x * 2.3)) - 0.5) - 0.0015);
+          float crack = (1.0 - smoothstep(0.004, 0.018, abs(fbm(vec2(x * 0.8, s * 0.22)) - 0.5))) * step(0.62, fbm(vec2(x * 0.2 + 7.0, s * 0.05)));
+          c *= 1.0 - 0.45 * max(seam, crack);
+          // gritty shoulder, concrete gutter and banded kerb
+          float shoulder = smoothstep(7.34, 7.42, abs(x));
+          c = mix(c, vec3(0.085, 0.06, 0.052) * (0.35 + 1.3 * gChip.a), shoulder * (1.0 - smoothstep(7.56, 7.6, abs(x))));
+          float kerb = smoothstep(7.58, 7.62, abs(x));
+          vec3 kerbColor = mix(vec3(0.42, 0.03, 0.025), vec3(0.6, 0.55, 0.5), step(0.5, fract(s / 3.0))) * (0.6 + 0.8 * gChip.a) * (1.0 - 0.35 * smoothstep(7.8, 7.95, abs(x)));
+          c = mix(c, kerbColor, kerb);
+          c = mix(c, vec3(0.2, 0.15, 0.13) * (0.4 + 1.2 * gChip.a), smoothstep(7.98, 8.02, abs(x)));
+          diffuseColor.rgb = c;
+        }`,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `float roughnessFactor = clamp(roughness + (0.5 - gChip.a) * 0.45 - gTracks * 0.2 - gPaint * 0.18, 0.28, 1.0);`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `{
+          vec3 chip = gChip.xyz * 2.0 - 1.0;
+          float strength = (1.0 - 0.45 * gTracks) * (1.0 - 0.6 * gPaint);
+          // tangent x runs across the road, tangent y runs forward (world -Z)
+          normal = normalize(normal + (viewMatrix * vec4(chip.x, 0.0, -chip.y, 0.0)).xyz * strength * 0.6);
+        }`,
+      );
+  };
+  return material;
 }
 
 /**
@@ -210,60 +222,78 @@ export function roadMaterial(shared: Shared): THREE.ShaderMaterial {
 export function landMaterial(shared: Shared, side: -1 | 1): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...shared, uSide: { value: side } },
+    uniforms: { ...shared, uSide: { value: side }, uRock: { value: surfaceMaps().rock } },
     vertexShader: `
       ${BENT}
       ${NOISE}
       uniform float uTravel; uniform float uSide;
-      varying vec3 vWorld; varying float vHeight; varying float vAcross;
-      void main() {
-        float a = uv.x;
-        float z = position.z;
+      varying vec3 vWorld; varying vec3 vNormalW; varying float vHeight; varying float vAcross;
+      vec3 land(float a, float z) {
         float s = uTravel - z;
         float x, y;
         if (uSide < 0.0) {
-          x = -(7.9 + a * a * 60.0);
           float wall = smoothstep(0.06, 0.34, a);
           float n = fbm(vec2(s * 0.022, a * 3.0));
           float ridge = fbm(vec2(s * 0.09, a * 11.0));
+          // vertical gullies and ledges break the face into buttresses
+          float gully = 1.0 - abs(vnoise(vec2(s * 0.14, a * 2.0)) * 2.0 - 1.0);
           y = -0.05 + wall * max(0.0, n * 34.0 - 9.0 + ridge * 7.0);
+          y = mix(y, floor(y / 2.6) * 2.6 + smoothstep(0.25, 0.75, fract(y / 2.6)) * 2.6, 0.55 * wall);
+          x = -(8.05 + a * a * 60.0) + wall * (gully * gully * 2.6 - 1.2 + (ridge - 0.5) * 2.2);
         } else {
-          x = 7.9 + a * 9.0 + fbm(vec2(s * 0.08, a * 5.0)) * 3.0 * smoothstep(0.2, 0.6, a);
+          x = 8.05 + a * 9.0 + fbm(vec2(s * 0.08, a * 5.0)) * 3.0 * smoothstep(0.2, 0.6, a);
           y = -0.05 - smoothstep(0.24, 0.75, a) * (6.5 + 2.0 * fbm(vec2(s * 0.12, a * 7.0)));
         }
-        vHeight = y; vAcross = a;
-        vec3 p = vec3(x + bend(z), y, z);
+        return vec3(x, y, z);
+      }
+      void main() {
+        float a = uv.x;
+        float z = position.z;
+        vec3 p = land(a, z);
+        vec3 da = land(a + 0.012, z) - land(a - 0.012, z);
+        vec3 dz = land(a, z + 1.2) - land(a, z - 1.2);
+        vec3 n = normalize(cross(dz, da));
+        if (n.y < 0.0) n = -n;
+        vNormalW = n;
+        vHeight = p.y; vAcross = a;
+        p.x += bend(z);
         vWorld = p;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }
     `,
     fragmentShader: `
-      uniform float uTravel; uniform vec3 uSun; uniform float uSide;
-      varying vec3 vWorld; varying float vHeight; varying float vAcross;
+      uniform float uTravel; uniform vec3 uSun; uniform float uSide; uniform sampler2D uRock;
+      varying vec3 vWorld; varying vec3 vNormalW; varying float vHeight; varying float vAcross;
       ${NOISE}
       ${HAZE_FRAG}
-      vec3 view0() { return normalize(cameraPosition - vWorld); }
       void main() {
-        vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-        if (dot(n, cameraPosition - vWorld) < 0.0) n = -n;
-        vec2 p = vec2(vWorld.x, vWorld.z - uTravel);
-        float grain = fbm(p * 0.7 + vHeight * 0.3);
-        vec3 rock = mix(vec3(0.11, 0.045, 0.045), vec3(0.34, 0.14, 0.09), grain);
-        rock *= 0.85 + 0.3 * vnoise(vec2(vHeight * 1.6, p.y * 0.05));
-        vec3 green = mix(vec3(0.028, 0.045, 0.02), vec3(0.09, 0.09, 0.03), grain);
-        float flat_ = smoothstep(0.55, 0.85, n.y);
-        vec3 c = mix(rock, green, flat_ * 0.8);
-        if (vAcross < 0.04 || (uSide > 0.0 && vAcross < 0.2)) c = mix(vec3(0.09, 0.055, 0.045), green, grain * 0.7);
-        float lit = max(dot(n, uSun), 0.0);
-        float sky = 0.55 + 0.45 * n.y;
-        c = c * (vec3(0.55, 0.38, 0.62) * sky + vec3(2.6, 1.15, 0.45) * lit);
-        float crest = smoothstep(9.0, 26.0, vHeight);
-        c += vec3(0.22, 0.06, 0.05) * crest;
-        // sedimentary strata across the cliff faces
-        float strata = vnoise(vec2(p.x * 0.05 + p.y * 0.02, vHeight * 1.1));
-        c *= 0.88 + 0.24 * smoothstep(0.35, 0.65, strata) * (1.0 - flat_);
-        // warm rim where the cliff edge meets the sky
-        c += vec3(0.35, 0.14, 0.06) * pow(1.0 - max(dot(n, -view0()), 0.0), 3.0) * lit * 0.35;
+        vec3 n = normalize(vNormalW);
+        vec3 p = vec3(vWorld.x, vWorld.y, vWorld.z - uTravel);
+        vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
+        vec4 tx = texture2D(uRock, p.zy / 9.0), ty = texture2D(uRock, p.xz / 7.0), tz = texture2D(uRock, p.xy / 9.0);
+        vec4 fine = texture2D(uRock, (p.zy + p.xz) / 2.3);
+        float tone = dot(vec3(tx.a, ty.a, tz.a), w);
+        vec3 bump = vec3(0.0, tx.y * 2.0 - 1.0, tx.x * 2.0 - 1.0) * w.x
+                  + vec3(ty.x * 2.0 - 1.0, 0.0, ty.y * 2.0 - 1.0) * w.y
+                  + vec3(tz.x * 2.0 - 1.0, tz.y * 2.0 - 1.0, 0.0) * w.z;
+        bump += vec3(0.0, fine.y - 0.5, fine.x - 0.5) * 0.9;
+        vec3 nn = normalize(n + bump * 1.15);
+        float band = vnoise(vec2(vHeight * 0.85 + vnoise(p.xz * 0.07) * 2.0, p.z * 0.02));
+        vec3 rock = mix(vec3(0.16, 0.062, 0.045), vec3(0.44, 0.2, 0.105), band);
+        rock = mix(rock, vec3(0.5, 0.31, 0.19), smoothstep(0.7, 0.9, vnoise(vec2(vHeight * 2.3, p.z * 0.035))) * 0.7);
+        rock *= (0.35 + 1.3 * tone) * (0.7 + 0.6 * fine.a);
+        vec3 green = mix(vec3(0.018, 0.038, 0.012), vec3(0.105, 0.11, 0.028), fine.a) * (0.5 + tone);
+        float scrub = smoothstep(0.55, 0.8, n.y + (fbm(p.xz * 0.55) - 0.5) * 0.9);
+        vec3 c = mix(rock, green, scrub * 0.85);
+        if (vAcross < 0.045 || (uSide > 0.0 && vAcross < 0.2)) c = mix(vec3(0.16, 0.1, 0.07) * (0.4 + 1.2 * tone), green, smoothstep(0.45, 0.7, fbm(p.xz * 0.9)));
+        float lit = max(dot(nn, uSun), 0.0);
+        float wrap = max(dot(nn, normalize(vec3(0.75, 0.45, 0.25))), 0.0);
+        float sky = 0.55 + 0.45 * nn.y;
+        float occlusion = 0.45 + 0.55 * smoothstep(-0.2, 5.0, vHeight) * (0.6 + 0.4 * tone * 1.6);
+        if (uSide > 0.0) occlusion = 0.8;
+        c *= (vec3(0.5, 0.34, 0.6) * sky + vec3(2.5, 1.1, 0.42) * lit + vec3(1.1, 0.5, 0.36) * wrap) * occlusion;
+        // golden rim along the crest against the sunset
+        c += vec3(0.5, 0.18, 0.07) * smoothstep(9.0, 24.0, vHeight) * pow(1.0 - abs(dot(n, normalize(cameraPosition - vWorld))), 3.0);
         gl_FragColor = vec4(haze(c, length(vWorld - cameraPosition)), 1.0);
         ${OUTPUT}
       }
@@ -319,7 +349,7 @@ export function shadowMaterial(): THREE.ShaderMaterial {
       varying vec2 vUv;
       void main() {
         vec2 d = abs(vUv - 0.5) * 2.0;
-        float a = (1.0 - smoothstep(0.45, 1.0, d.x)) * (1.0 - smoothstep(0.6, 1.0, d.y)) * 0.72;
+        float a = (1.0 - smoothstep(0.45, 1.0, d.x)) * (1.0 - smoothstep(0.6, 1.0, d.y)) * 0.6;
         gl_FragColor = vec4(0.01, 0.0, 0.015, a);
       }
     `,
@@ -347,6 +377,43 @@ export function smokeMaterial(): THREE.ShaderMaterial {
         float a = (1.0 - smoothstep(0.2, 1.0, d)) * 0.36;
         gl_FragColor = vec4(mix(vec3(0.11, 0.075, 0.09), vec3(0.24, 0.17, 0.17), vUv.y), a);
         #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/** A flickering boost exhaust flame: a hot yellow root, a rich orange body and a deep orange tail. */
+export function flameMaterial(shared: Shared): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: shared,
+    vertexShader: `
+      uniform float uTime; varying vec2 vUv; varying float vFacing;
+      ${NOISE}
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        float along = 1.0 - uv.y;
+        p.xz *= 1.0 + (vnoise(vec2(uv.x * 9.0, uTime * 30.0 - p.y * 7.0)) - 0.45) * 0.9 * (1.0 - along);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vFacing = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime; varying vec2 vUv; varying float vFacing;
+      ${NOISE}
+      void main() {
+        float t = 1.0 - vUv.y;
+        float flicker = 0.7 + 0.6 * vnoise(vec2(vUv.x * 14.0, t * 8.0 - uTime * 26.0));
+        vec3 c = mix(vec3(2.6, 1.9, 0.7), vec3(2.7, 0.78, 0.06), smoothstep(0.02, 0.26, t));
+        c = mix(c, vec3(1.8, 0.24, 0.02), smoothstep(0.5, 0.92, t));
+        float a = (1.0 - smoothstep(0.62, 1.0, t)) * flicker * (0.35 + 0.65 * vFacing);
+        gl_FragColor = vec4(c * a, a);
+        ${OUTPUT}
       }
     `,
   });

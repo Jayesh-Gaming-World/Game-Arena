@@ -2,6 +2,7 @@ import { Canvas } from "@react-three/fiber";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";
 import type { Game, GameEvent, Input } from "./turbo";
+import { TurboEffects } from "./turboEffects";
 import { TurboWorld } from "./TurboWorld";
 import { WarmShaders } from "./warmShaders";
 
@@ -9,13 +10,15 @@ export function TurboStage(props: { game: Game; input: Input; paused: boolean; o
   return (
     <Canvas
       dpr={[1, 2]}
+      shadows="percentage"
       camera={{ fov: 50, near: 0.3, far: 900, position: [0, 3.2, 8] }}
-      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.94 }}
       style={styles.canvas}
       onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#3a1442", 1); }}
     >
       <TurboWorld {...props} />
-        <WarmShaders />
+      <WarmShaders />
+      <TurboEffects />
     </Canvas>
   );
 }
