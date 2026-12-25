@@ -207,7 +207,7 @@ export function winterArenaLayout(width: number, height = 800) {
 
   // The footer sits outside the scrollable grid. Narrow screens put the
   // build status above the buttons, leaving the actions together.
-  const footerHeight = Platform.OS === "web" && width < 640 ? 76 : 48;
+  const footerHeight = Platform.OS === "web" && width < 640 ? 88 : 48;
   const bottomPad = Math.round(clamp(10 * scale, 6, 24));
 
   const cardWidth = Math.floor((width - sidePad * 2 - gridGap * (columns - 1)) / columns);
