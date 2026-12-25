@@ -70,18 +70,12 @@ export async function saveDisplayName(
   });
 }
 
-export async function logoutSession(apiBase: string, token: string): Promise<void> {
-  if (!token) {
-    return;
-  }
-  try {
-    await apiRequest(apiBase, "/api/auth/logout", {
-      method: "POST",
-      headers: authHeaders(token),
-    });
-  } catch {
-    // Local sign-out still continues if the API is offline.
-  }
+export function logoutSession(apiBase: string, token: string, signal: AbortSignal) {
+  return apiRequest<{ status: string }>(apiBase, "/api/auth/logout", {
+    method: "POST",
+    headers: authHeaders(token),
+    signal,
+  });
 }
 
 function providerLabel(provider: AuthProvider): string {

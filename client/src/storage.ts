@@ -11,6 +11,10 @@ export async function loadPreferences(): Promise<{ name: string; apiBase: string
   return { name: name ?? "", apiBase };
 }
 
+export async function clearSavedName(): Promise<void> {
+  await AsyncStorage.removeItem(NAME_KEY);
+}
+
 export async function savePreferences(name: string, apiBase: string): Promise<void> {
   await Promise.all([
     AsyncStorage.setItem(NAME_KEY, name),

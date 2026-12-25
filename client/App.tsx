@@ -16,6 +16,8 @@ import {
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { apiRequest, clientPlatform, defaultApiBase, resolveApiBase } from "./src/api";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { loadOrCreateGuestId } from "./src/guest";
 import {
@@ -50,7 +52,7 @@ import {
   saveSessionToken,
   type CookieChoice,
 } from "./src/session";
-import { loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
+import { clearSavedName, loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
 import {
   CURRENCY_CODE,
   CURRENCY_NAME,
@@ -293,6 +295,70 @@ function FacebookMark() {
 }
 
 export default function App() {
+  // Unmount all player views during sign-out and check the marker before restoring a profile.
+  const [state, setState] = useState<"checking" | "ready" | "pending" | "failed" | "unavailable">("checking");
+  const busy = useRef(false);
+
+  async function checkSession(requestLogout: boolean) {
+    if (busy.current) return;
+    busy.current = true;
+    let signingOut = requestLogout;
+    try {
+      if (!signingOut) {
+        setState("checking");
+        signingOut = (await AsyncStorage.getItem(PENDING_SIGN_OUT)) === "1";
+      }
+      if (signingOut) {
+        setState("pending");
+        await finishSignOut(
+          AsyncStorage,
+          async signal => {
+            const base = resolveApiBase((await loadPreferences()).apiBase);
+            const token = Platform.OS === "web" ? COOKIE_SESSION : await loadSessionToken(base);
+            return logoutSession(base, token, signal);
+          },
+          async () => {
+            await clearSessionToken();
+            await clearSavedName();
+          },
+        );
+      }
+      setState("ready");
+    } catch {
+      setState(signingOut ? "failed" : "unavailable");
+    } finally {
+      busy.current = false;
+    }
+  }
+
+  useEffect(() => { void checkSession(false); }, []);
+
+  if (state === "checking") return <View style={styles.screen} />;
+  if (state === "ready") return <Arena signOut={() => void checkSession(true)} />;
+  const failed = state === "failed";
+  const retry = failed || state === "unavailable";
+  return (
+    <View style={[styles.screen, styles.modalBackdrop]}>
+      <View style={[styles.card, styles.feedbackCard]}>
+        <Text accessibilityLiveRegion="polite" style={styles.cardTitle}>
+          {failed ? "Sign-out incomplete" : state === "unavailable" ? "Session unavailable"
+            : "Signing out…"}
+        </Text>
+        {retry && <>
+          <Text style={styles.copy} accessibilityRole="alert">
+            {failed ? "Your account is hidden here, but your session may still be active. Reconnect and retry before leaving this device."
+              : "Check that device storage is available and try again."}
+          </Text>
+          <Pressable accessibilityRole="button" style={styles.primaryButton} onPress={() => void checkSession(failed)}>
+            <Text style={styles.primaryLabel}>{failed ? "Retry sign-out" : "Retry"}</Text>
+          </Pressable>
+        </>}
+      </View>
+    </View>
+  );
+}
+
+function Arena({ signOut }: { signOut: () => void }) {
   const practiceRef = useRef(createPractice());
   const meterInputRef = useRef<MeterInput>({
     left: false,
@@ -1015,23 +1081,6 @@ export default function App() {
     setGuestVisit(true);
     setLoginOpen(false);
     setLoginError("");
-  }
-
-  async function signOut() {
-    await logoutSession(apiBase, sessionToken);
-    await clearSessionToken();
-    setSessionToken("");
-    sessionTokenRef.current = "";
-    setProfile(null);
-    setWelcomeBackName("");
-    setName("");
-    setSavedName("");
-    void savePreferences("", apiBase.trim());
-    setGuestVisit(false);
-    setWallet(null);
-    setBadgeNotice("");
-    setLoginOpen(true);
-    setScreen("arena");
   }
 
   function openArena() {
