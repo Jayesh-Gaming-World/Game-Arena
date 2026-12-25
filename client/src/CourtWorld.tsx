@@ -284,7 +284,10 @@ function useCourtModels(): CourtModels | null {
 // what happened. It returns to the shooter for the next shot.
 function CameraRig({ practice }: { practice: PracticeState }) {
   const camera = useThree((state) => state.camera);
-  const look = useRef(new THREE.Vector3(0, 2.15, 10.2));
+  // Leave the lower third clear for the web shot controls, even on narrow phones.
+  const web = typeof document !== "undefined";
+  const lookY = web ? 1.48 : 2.15;
+  const look = useRef(new THREE.Vector3(0, lookY, 10.2));
   const rig = useMemo(
     () => ({ position: new THREE.Vector3(), look: new THREE.Vector3(), direction: new THREE.Vector3(), home: true }),
     [],
@@ -332,8 +335,8 @@ function CameraRig({ practice }: { practice: PracticeState }) {
       }
       rig.home = false;
     } else {
-      rig.position.set(SHOOTER_X, 1.95, SHOOTER_Z - 0.55);
-      rig.look.set(practice.hoopX * 0.35, 2.15, practice.hoopZ - 1.2);
+      rig.position.set(SHOOTER_X, web ? 1.62 : 1.95, SHOOTER_Z - (web ? 1.07 : 0.55));
+      rig.look.set(practice.hoopX * 0.35, lookY, practice.hoopZ - 1.2);
     }
 
     if (!following && !rig.home) {

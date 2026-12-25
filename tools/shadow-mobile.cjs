@@ -133,13 +133,35 @@ async function run() {
                     };
                     await checkField();
                     switch (game) {
-                        case 'basketball':
+                        case 'basketball': {
+                            const checkHoops = async () => {
+                                const court = await p.locator('#game-body canvas').first().boundingBox();
+                                const controls = await p.locator('#hoops-controls').boundingBox();
+                                assert(controls.y >= court.y + court.height * 0.65 &&
+                                    controls.y + controls.height <= court.y + court.height + 1,
+                                    'Shot controls must stay inside the bottom of the court');
+                                assert(Math.abs(controls.x + controls.width / 2 - court.x - court.width / 2) < 2,
+                                    'Shot controls must be centered');
+                            };
+                            await checkHoops();
+                            await tap('Maximize');
+                            await button('Minimize').waitFor();
+                            await checkHoops();
+                            assert(await p.locator('#game-max-basketball').evaluate(el => el.scrollHeight <= el.clientHeight + 1),
+                                'Maximized court requires scrolling');
                             await tap('Aim left');
                             await tap('Aim right');
                             await tap('Lock power');
+                            const accuracy = await p.locator('#hoops-accuracy-marker').boundingBox();
+                            const power = await p.locator('#hoops-power-marker').boundingBox();
+                            assert(accuracy.x < width / 2 && power.x > width / 2, 'Meters must flank the court');
+                            await shot('hoops-accuracy');
                             await tap('Shoot');
                             await button('Lock power').waitFor();
+                            await tap('Minimize');
+                            await button('Maximize').waitFor();
                             break;
+                        }
                         case 'bullseye':
                             await p.locator('#bullseye-stage canvas').first().tap();
                             await p.locator('#bullseye-hud').getByText(/2\s*\/\s*5/).waitFor();

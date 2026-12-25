@@ -157,3 +157,34 @@ test("Fast Hoops touch buttons nudge, hold, and release during both meters", () 
   }
   assert.equal(practice.phase,"flying");
 });
+
+test("Fast Hoops uses mirrored vertical meters and preserves the accuracy window", () => {
+  const game = load("freeThrow.ts");
+  let tick;
+  const markers = {};
+  const { CourtHud } = load("CourtHud.tsx", {
+    "./freeThrow": game,
+    "react-native-svg": { G: "group", Rect: "rect" },
+    react: { useEffect: effect => effect() },
+  }, {
+    requestAnimationFrame: callback => { tick = callback; },
+    document: { querySelector: key => ({ setAttribute: (_, value) => { markers[key] = value; } }) },
+  });
+  const practice = game.createPractice();
+  practice.phase = "accuracy";
+  practice.lockedPower = game.IDEAL_POWER;
+  const hud = CourtHud({ practice });
+  const meters = hud.props.children[0].props.children.filter(child => child?.props?.name);
+  const [right, left] = meters.map(child => child.type(child.props));
+  assert.equal(right.props.transform, undefined);
+  assert.equal(left.props.transform, "translate(-820 0)");
+  const band = left.props.children.find(child => child.props?.fill === "url(#accuracy-sweet)");
+  for (const [value, y] of [[1,196], [game.ACCURACY_WINDOW,band.props.y], [0,299],
+    [-game.ACCURACY_WINDOW,band.props.y + band.props.height], [-1,402]]) {
+    practice.lockedAccuracy = value;
+    tick();
+    const marker = markers['#hoops-accuracy-marker'];
+    assert.match(marker, /^translate\(0 [\d.]+\)$/);
+    assert.ok(Math.abs(parseFloat(marker.split(" ")[1]) - y) < 1e-6);
+  }
+});
