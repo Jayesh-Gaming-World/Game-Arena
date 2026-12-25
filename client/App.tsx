@@ -1330,49 +1330,40 @@ function Arena({ signOut }: { signOut: () => void }) {
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
       {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" ? <LobbyMusic volume={0.16} /> : null}
-      {playerLabel ? (
-        <View
-          nativeID="arena-player-badge"
-          pointerEvents="none"
-          style={[styles.currencyChip, styles.playerBadge, { maxWidth: badgeWidth }]}
-        >
-          <Text accessibilityLabel={playerLabel} numberOfLines={1} style={styles.playerLabel}>
-            {playerLabel}
-          </Text>
-        </View>
-      ) : null}
-      {!loginOpen && (walletReady || prefsReady) ? (
-        <View
-          style={[
-            styles.currencyDock,
-            screen === "arena" && {
-              top: Math.round(Math.max(8, 10 * arenaLayout.dockScale)),
-              right: Math.round(Math.max(8, Math.min(28, arenaLayout.sidePad * 0.4))),
-              transform: [{ scale: arenaLayout.dockScale }],
-              transformOrigin: "top right",
-            },
-          ]}
-          pointerEvents="box-none"
-        >
-          <View nativeID="arena-wallet" style={styles.currencyChip}>
-            <ArenaCurrencyAmount amount={acBalance} />
+      <View style={styles.playerDock} pointerEvents="box-none">
+        {playerLabel ? (
+          <View
+            nativeID="arena-player-badge"
+            pointerEvents="none"
+            style={[styles.currencyChip, { maxWidth: badgeWidth, flexShrink: 1, minWidth: 0, paddingHorizontal: 10 }]}
+          >
+            <Text accessibilityLabel={playerLabel} numberOfLines={1} style={styles.playerLabel}>
+              {playerLabel}
+            </Text>
           </View>
-          {screen === "arena" && walletReady ? (
-            <Pressable
-              accessibilityRole="button"
-              nativeID="arena-signin"
-              style={styles.arenaActionButton}
-              disabled={!authReady}
-              onPress={() => (profile ? void signOut() : setLoginOpen(true))}
-            >
-              <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
-            </Pressable>
-          ) : null}
-          {screen === "arena" ? (
-            <SettingsButton compact={windowWidth < 520} onPress={() => setSettingsOpen(true)} />
-          ) : null}
-        </View>
-      ) : null}
+        ) : null}
+        {screen === "arena" && !loginOpen && walletReady ? (
+          <Pressable
+            accessibilityRole="button"
+            nativeID="arena-signin"
+            style={styles.arenaActionButton}
+            disabled={!authReady}
+            onPress={() => (profile ? void signOut() : setLoginOpen(true))}
+          >
+            <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
+          </Pressable>
+        ) : null}
+        {!loginOpen && (walletReady || prefsReady) ? (
+          <View style={[styles.currencyDock, screen === "arena" && arenaLayout.stackWallet && styles.stackedWallet]} pointerEvents="box-none">
+            <View nativeID="arena-wallet" style={styles.currencyChip}>
+              <ArenaCurrencyAmount amount={acBalance} />
+            </View>
+            {screen === "arena" ? (
+              <SettingsButton iconOnly={windowWidth < 720} onPress={() => setSettingsOpen(true)} />
+            ) : null}
+          </View>
+        ) : null}
+      </View>
       <View
         pointerEvents="box-none"
         style={[
@@ -1998,16 +1989,18 @@ const styles = StyleSheet.create({
   arenaScreen: { backgroundColor: "#2a160c" },
   arenaFill: { flex: 1, overflow: "hidden" },
   queueDock: { position: "absolute", zIndex: 31, alignItems: "center" },
-  currencyDock: {
+  playerDock: {
     position: "absolute",
     top: 12,
-    right: 16,
+    left: 12,
+    right: 12,
     zIndex: 30,
-    alignItems: "flex-end",
-    gap: 6,
-    maxWidth: 560,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
   },
-  playerBadge: { position: "absolute", top: 12, left: 12, zIndex: 30, paddingHorizontal: 10 },
+  currencyDock: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 12 },
+  stackedWallet: { flexDirection: "column", alignItems: "flex-end", gap: 10 },
   playerLabel: { color: "#ffe2a8", fontSize: 13, lineHeight: 17, fontWeight: "700" },
   currencyChip: {
     backgroundColor: "rgba(30, 17, 9, 0.92)",
