@@ -1,6 +1,6 @@
 import { lazy, Suspense, useContext, useEffect, type ComponentType } from "react";
 import { Pressable, Text, View } from "react-native";
-import { GameGateContext } from "./gameGate";
+import { GameGateContext } from "./gameGateContext";
 import type { PreloadGame } from "./preloadGames";
 
 function LoadingGame() {

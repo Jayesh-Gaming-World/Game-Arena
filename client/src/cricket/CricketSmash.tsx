@@ -15,7 +15,7 @@ import {fielders} from "./Ground";
 import {teams,opponent,lineup,type Team} from "./teams";
 import {playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation} from "./match";
 import { WarmShaders } from "../warmShaders";
-import {useGameScene} from "../gameGate";
+import {useGameScene} from "../gameGateContext";
 
 function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>void;on?:boolean;disabled?:boolean;accent?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityState={{selected:on}} disabled={disabled} onPress={go}

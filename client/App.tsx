@@ -1373,8 +1373,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
-      {screen === "arena" ? <LobbyMusic /> : null}
-      {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" ? <LobbyMusic volume={0.16} /> : null}
+      {screen !== "name" && screen !== "leaderboard" ? (
+        <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
+      ) : null}
       <View style={styles.playerDock} pointerEvents="box-none">
         {playerLabel ? (
           <View
