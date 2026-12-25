@@ -414,7 +414,7 @@ def test_stateless_2026_protocol(client, github):
     discovered = modern("server/discover").json()["result"]
     assert "2026-07-28" in discovered["supportedVersions"]
     assert discovered["resultType"] == "complete" and discovered["cacheScope"] == "private"
-    assert len(modern("tools/list").json()["result"]["tools"]) == 4
+    assert len(modern("tools/list").json()["result"]["tools"]) == 5
     called = modern("tools/call", {"name": "who_am_i"}, "who_am_i").json()["result"]
     assert called["structuredContent"]["github_user"] == "jayeshvenkat"
     mismatch = modern("tools/call", {"name": "who_am_i"}, "list_feedback")
@@ -431,7 +431,8 @@ def test_tools_end_to_end(client, github):
     token = tokens["access_token"]
 
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
-    assert set(tools) == {"who_am_i", "list_feedback", "triage_feedback", "close_feedback"}
+    assert set(tools) == {"who_am_i", "list_feedback", "create_feedback", "triage_feedback",
+                         "close_feedback"}
     assert tools["who_am_i"]["_meta"]["openai/profile"] is True
 
     me = call(client, token, "who_am_i")["structuredContent"]
@@ -483,6 +484,108 @@ def test_reader_cannot_write(client, github):
     with db.get_connection() as connection:
         row = connection.execute("SELECT status, priority FROM private_feedback").fetchone()
     assert (row["status"], row["priority"]) == ("open", "P2")
+
+
+CREATED_FIELDS = {"id", "kind", "priority", "status", "message", "player_name", "platform", "source",
+                  "created_at"}
+
+
+def test_create_feedback_is_listed_for_writers_only(client, github):
+    _, writer = sign_in(client, github)
+    tools = {tool["name"]: tool for tool in rpc(client, writer["access_token"], "tools/list").json()["result"]["tools"]}
+    tool = tools["create_feedback"]
+    assert tool["inputSchema"]["required"] == ["message"]
+    assert tool["inputSchema"]["additionalProperties"] is False
+    assert tool["annotations"]["readOnlyHint"] is False
+    assert tool["securitySchemes"] == [{"type": "oauth2", "scopes": ["feedback:write"]}]
+    assert tool["annotations"] == tools["triage_feedback"]["annotations"]
+    _, reader = sign_in(client, github, "readerdev")
+    names = [item["name"] for item in rpc(client, reader["access_token"], "tools/list").json()["result"]["tools"]]
+    assert "create_feedback" not in names
+
+
+def test_writer_creates_feedback_with_defaults(client, github):
+    _, tokens = sign_in(client, github, "JAYESHVENKAT")
+    token = tokens["access_token"]
+    result = call(client, token, "create_feedback", message="  Menu   overlaps\n the score  ")
+    assert result["isError"] is False, result
+    created = result["structuredContent"]
+    assert CREATED_FIELDS <= set(created)
+    assert created["id"] >= 1
+    assert created["message"] == "Menu overlaps the score"
+    assert (created["kind"], created["priority"], created["status"]) == ("bug", "P2", "open")
+    assert created["player_name"] == "JAYESHVENKAT"
+    assert (created["platform"], created["source"]) == ("web", "mcp")
+    assert created["created_at"]
+    assert json.loads(result["content"][0]["text"]) == created
+
+    blank = call(client, token, "create_feedback", message="Blank name", player_name="   ")
+    assert blank["structuredContent"]["player_name"] == "JAYESHVENKAT"
+
+    listed = call(client, token, "list_feedback", status="open")["structuredContent"]["feedback"]
+    assert [row["id"] for row in listed][:2] == [blank["structuredContent"]["id"], created["id"]]
+    assert listed[1]["source"] == "mcp" and listed[1]["player_name"] == "JAYESHVENKAT"
+    # Created reports are private: they are not owned by any player session.
+    with db.get_connection() as connection:
+        rows = connection.execute("SELECT owner_key, client_key FROM private_feedback ORDER BY id").fetchall()
+        assert connection.execute("SELECT COUNT(*) AS n FROM feedback").fetchone()["n"] == 0
+    assert [(row["owner_key"], row["client_key"]) for row in rows] == [(None, "mcp:jayeshvenkat")] * 2
+
+
+def test_writer_creates_feedback_with_explicit_fields(client, github):
+    _, tokens = sign_in(client, github)
+    token = tokens["access_token"]
+    created = call(client, token, "create_feedback", message="Add a shot clock", kind="feature",
+                   priority="P1", player_name="Arena QA", platform="ios", source="arena")
+    assert created["isError"] is False, created
+    created = created["structuredContent"]
+    assert (created["kind"], created["priority"], created["player_name"]) == ("feature", "P1", "Arena QA")
+    assert (created["platform"], created["source"], created["status"]) == ("ios", "arena", "open")
+    listed = call(client, token, "list_feedback", kind="feature")["structuredContent"]["feedback"]
+    assert [row["id"] for row in listed] == [created["id"]]
+    triaged = call(client, token, "triage_feedback", id=created["id"], status="in_progress")
+    assert triaged["structuredContent"]["status"] == "in_progress"
+
+
+def test_players_cannot_claim_the_mcp_source(client):
+    response = client.post("/api/feedback/private", headers={"Origin": ORIGIN}, json={
+        "kind": "bug", "message": "Pretend to be a developer report", "platform": "web", "source": "mcp"})
+    assert response.status_code == 422
+
+
+def test_reader_cannot_create_feedback(client, github):
+    _, reader = sign_in(client, github, "readerdev")
+    _, narrow = sign_in(client, github, "jayeshvenkat", scope="feedback:read")
+    for tokens in (reader, narrow):
+        result = call(client, tokens["access_token"], "create_feedback", message="Should not be stored")
+        assert result["isError"] is True and "Insufficient scope" in result["content"][0]["text"]
+        assert "feedback:write" in result["content"][0]["text"]
+        assert "insufficient_scope" in result["_meta"]["mcp/www_authenticate"][0]
+    with db.get_connection() as connection:
+        assert connection.execute("SELECT COUNT(*) AS n FROM private_feedback").fetchone()["n"] == 0
+
+
+@pytest.mark.parametrize("bad", [
+    {},
+    {"message": ""},
+    {"message": "   \n\t "},
+    {"message": "x" * 1001},
+    {"message": 5},
+    {"message": "ok", "kind": "crash"},
+    {"message": "ok", "priority": "P9"},
+    {"message": "ok", "platform": "windows"},
+    {"message": "ok", "source": "lobby"},
+    {"message": "ok", "player_name": "bad <name>"},
+    {"message": "ok", "player_name": "n" * 25},
+    {"message": "ok", "status": "closed"},
+])
+def test_create_feedback_rejects_invalid_input(client, github, bad):
+    _, tokens = sign_in(client, github)
+    result = call(client, tokens["access_token"], "create_feedback", **bad)
+    assert result["isError"] is True, bad
+    assert result["content"][0]["text"]
+    with db.get_connection() as connection:
+        assert connection.execute("SELECT COUNT(*) AS n FROM private_feedback").fetchone()["n"] == 0
 
 
 def test_client_id_metadata_document(client, github, monkeypatch):
