@@ -169,10 +169,32 @@ function enlargeBoard(scene: THREE.Group) {
         // cabinet back, panel and frame (not the wall rails, panelling or shelves)
         x *= S;
         y *= S;
+      } else if (
+        (name === "Mahogany" || name === "Brass" || name === "BrassDark" || name === "BullSteel" || name === "LampGlow") &&
+        Math.abs(x) <= 1.9
+      ) {
+        // Blender additions on the cabinet, board and the brass lamp above it (the chalkboard's
+        // brass corners sit further left and stay put with its frame).
+        x *= S;
+        y *= S;
       } else if (name === "Black" || name === "LampShade" || name === "Bulb") {
         // The old hanging bulb is replaced by the two spotlights.
         mesh.visible = false;
       } else if (name === "Chalkboard" || name === "ChalkText") {
+        x -= 0.6;
+      } else if (
+        x > -4.2 &&
+        x < -1.95 &&
+        y > -0.95 &&
+        y < 1.6 &&
+        (name === "Wood" ||
+          name === "Brass" ||
+          name === "DarkWood" ||
+          name === "ChalkStick" ||
+          name === "ChalkStickBlue" ||
+          name === "EraserFelt")
+      ) {
+        // The chalkboard's frame, brass corners, chalk tray, chalk and eraser move left with the slate.
         x -= 0.6;
       } else if (
         name === "Mug" ||
@@ -227,6 +249,28 @@ function warmPub(scene: THREE.Group) {
       }
       if (m.name === "Mug") {
         m.roughness = 0.22;
+      }
+      if (m.name === "Brass" || m.name === "BrassDark") {
+        // Polished pub brass: warm, reflective, a touch softer on the darker fittings.
+        m.metalness = 1;
+        m.roughness = m.name === "Brass" ? 0.2 : 0.32;
+        m.envMapIntensity = 1.35;
+      }
+      if (m.name === "BullSteel") {
+        m.metalness = 1;
+        m.roughness = 0.16;
+        m.envMapIntensity = 1.3;
+      }
+      if (m.name === "Mahogany") {
+        m.roughness = 0.3;
+        m.envMapIntensity = 0.8;
+      }
+      if (m.name === "BoardFace") {
+        // Sisal is matte; keep the spotlight from glazing it over.
+        m.roughness = 0.92;
+      }
+      if (m.name === "Wire") {
+        m.envMapIntensity = 1.2;
       }
       if (m.name === "Bottle") {
         m.roughness = 0.12;
@@ -657,9 +701,49 @@ function cloneDart(source: THREE.Group) {
     const mesh = object as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.castShadow = true;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        const m = material as THREE.MeshStandardMaterial;
+        if (!m || m.userData.polished) continue;
+        m.userData.polished = true;
+        // Tungsten barrel, steel tip and anodised aluminium shaft catch the pub lights.
+        if (m.name === "Barrel" || m.name === "Steel" || m.name === "Groove") m.envMapIntensity = 1.4;
+        if (m.name === "Shaft" || m.name === "RingRed" || m.name === "RingBlue" || m.name === "GoldRing") {
+          m.envMapIntensity = 1.3;
+        }
+        if (m.name.startsWith("Flight")) m.roughness = 0.38;
+      }
     }
   });
   return copy;
+}
+
+// Spotlight from the brass lamp mounted above the cabinet, aimed down at the board.
+function PubLampSpot() {
+  const light = useRef<THREE.SpotLight>(null);
+  const target = useMemo(() => {
+    const t = new THREE.Object3D();
+    t.position.set(0, -0.15, 0);
+    return t;
+  }, []);
+  useEffect(() => {
+    if (light.current) light.current.target = target;
+  }, [target]);
+  return (
+    <>
+      <primitive object={target} />
+      <spotLight
+        ref={light}
+        position={[0, 3.05, 0.75]}
+        angle={0.62}
+        penumbra={0.7}
+        intensity={70}
+        distance={9}
+        decay={1.6}
+        color="#ffd39a"
+      />
+    </>
+  );
 }
 
 export function BullseyeWorld({
@@ -980,6 +1064,8 @@ export function BullseyeWorld({
       <pointLight position={[-3.4, 0.6, 2.2]} intensity={5} distance={7} color="#ffb066" />
       <pointLight position={[3.6, 0.2, 2.4]} intensity={4} distance={7} color="#ff9a52" />
       <spotLight position={[0, 3.4, 3.2]} angle={0.55} penumbra={0.85} intensity={28} distance={12} color="#ffe3b8" />
+      {/* Warm pool thrown down onto the board by the brass lamp over the cabinet. */}
+      <PubLampSpot />
       <spotLight
         position={[0, 2.2, 1.2]}
         angle={0.9}
