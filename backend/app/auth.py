@@ -62,6 +62,8 @@ class LoginResponse(BaseModel):
     player: PlayerProfile
     # True when this sign-in created the account (first time joining).
     new_account: bool = False
+    # Guest AC moved into the account by this sign-in. Only ever non-zero for a brand-new account.
+    guest_ac_transferred: int = 0
 
 
 class NameUpdate(BaseModel):
@@ -274,7 +276,21 @@ def require_user(authorization: str | None) -> dict[str, Any]:
     return user
 
 
-def _upsert_identity(provider: Provider, identity: dict[str, str]) -> tuple[int, str, bool]:
+def _guest_id_for_transfer(value: str | None) -> str | None:
+    """The guest ID sent with sign-in, or None when missing or malformed (sign-in still succeeds)."""
+    from app.wallet import clean_guest_id  # imported lazily: wallet imports this module
+
+    try:
+        return clean_guest_id(value)
+    except HTTPException:
+        return None
+
+
+def _upsert_identity(
+    provider: Provider,
+    identity: dict[str, str],
+    guest_id: str | None = None,
+) -> tuple[int, str, bool, int]:
     with get_connection() as connection:
         existing = connection.execute(
             """
@@ -287,7 +303,9 @@ def _upsert_identity(provider: Provider, identity: dict[str, str]) -> tuple[int,
             (provider, identity["provider_user_id"]),
         ).fetchone()
         if existing:
-            return int(existing["id"]), str(existing["display_name"]), False
+            # Returning player: the existing account keeps its own saved AC. Guest AC never
+            # transfers into an account that already existed before this sign-in.
+            return int(existing["id"]), str(existing["display_name"]), False, 0
         created = connection.execute(
             """
             INSERT INTO users (display_name)
@@ -303,8 +321,13 @@ def _upsert_identity(provider: Provider, identity: dict[str, str]) -> tuple[int,
             """,
             (created["id"], provider, identity["provider_user_id"]),
         )
+        # First-time sign-up: the guest AC earned on this device moves into the new account,
+        # in the same transaction that creates it.
+        from app.wallet import transfer_guest_ac_to_new_account  # imported lazily: wallet imports this module
+
+        transferred = transfer_guest_ac_to_new_account(connection, int(created["id"]), guest_id)
         connection.commit()
-        return int(created["id"]), str(created["display_name"]), True
+        return int(created["id"]), str(created["display_name"]), True, transferred
 
 
 def _create_session(user_id: int, provider: Provider) -> str:
@@ -333,6 +356,7 @@ def login(
     request: Request,
     response: Response,
     x_cookie_remember: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> LoginResponse:
     limit_login(request)
     if payload.provider == "google":
@@ -348,14 +372,26 @@ def login(
             raise HTTPException(status_code=422, detail="Apple sign-in needs an ID token.")
         identity = verify_apple(payload.id_token)
 
-    user_id, _display_name, new_account = _upsert_identity(payload.provider, identity)
+    user_id, _display_name, new_account, guest_ac_transferred = _upsert_identity(
+        payload.provider, identity, _guest_id_for_transfer(x_guest_id)
+    )
     token = _create_session(user_id, payload.provider)
     with get_connection() as connection:
         profile = _profile_for_user(connection, user_id, payload.provider)
     if request.headers.get("origin") or request.headers.get("sec-fetch-mode"):
         set_session_cookie(response, request, token, remember=wants_remembered_cookie(x_cookie_remember))
-        return LoginResponse(token="cookie-session", player=profile, new_account=new_account)
-    return LoginResponse(token=token, player=profile, new_account=new_account)
+        return LoginResponse(
+            token="cookie-session",
+            player=profile,
+            new_account=new_account,
+            guest_ac_transferred=guest_ac_transferred,
+        )
+    return LoginResponse(
+        token=token,
+        player=profile,
+        new_account=new_account,
+        guest_ac_transferred=guest_ac_transferred,
+    )
 
 
 @router.get("/api/me", response_model=PlayerProfile)
