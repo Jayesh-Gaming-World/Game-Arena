@@ -1,0 +1,40 @@
+name: Backend security regression tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, backend-test-isolation]
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: arena_ci
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: arena_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U arena_ci -d arena_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 tools/check_db_guard.py
+      - name: Run backend tests against disposable Postgres
+        env:
+          TEST_DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
+        run: bash tools/test-backend.sh

@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import pytest
@@ -14,9 +13,7 @@ needs_web = pytest.mark.skipif(not web_built, reason="web/ build is missing; run
 
 
 @pytest.fixture()
-def client() -> TestClient:
-    if not os.environ.get("DATABASE_URL", "").strip():
-        raise RuntimeError("DATABASE_URL is required")
+def client(disposable_database) -> TestClient:
     db.init_db()
     with TestClient(app) as test_client:
         yield test_client

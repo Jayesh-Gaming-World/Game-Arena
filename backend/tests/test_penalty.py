@@ -1,6 +1,5 @@
 """Penalty Kings leaderboard and daily challenges stay separate from the other games."""
 
-import os
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,9 +9,7 @@ from app.main import app
 
 
 @pytest.fixture()
-def client() -> TestClient:
-    if not os.environ.get("DATABASE_URL", "").strip():
-        raise RuntimeError("DATABASE_URL is required")
+def client(disposable_database) -> TestClient:
     db.init_db()
     with db.get_connection() as connection:
         connection.execute(
