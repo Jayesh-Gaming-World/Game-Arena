@@ -31,6 +31,8 @@ import {
   type AuthProviders,
   type PlayerProfile,
 } from "./src/auth";
+import ChallengeStorage from "@react-native-async-storage/async-storage";
+import { challengeQueue } from "./src/challengeQueue";
 import { GameFrame } from "./src/GameFrame";
 import { GameTabs } from "./src/GameTabs";
 import { Court } from "./src/Court";
@@ -62,13 +64,9 @@ import {
   recordPlay,
   recordShot,
   loadBullseyeChallenges,
-  recordBullseyeDart,
   loadGalaxyChallenges,
-  recordGalaxyProgress,
   loadTurboChallenges,
-  recordTurboProgress,
   loadBowlingChallenges,
-  recordBowlingRoll,
   walletHeaders,
   type DailyChallenge,
   type ShotEvent,
@@ -779,6 +777,44 @@ function Arena({ signOut }: { signOut: () => void }) {
     void savePendingShots(shotQueueRef.current).then(() => flushShotQueue());
   }
 
+  const [syncNotice, setSyncNotice] = useState("");
+  const progressQueue = useRef<ReturnType<typeof challengeQueue> | null>(null);
+  const owner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
+
+  useEffect(() => {
+    setSyncNotice("");
+    if (!owner || !authReady) return;
+    const apply = { bullseye: applyBullseyeWallet, galaxy: applyGalaxyWallet,
+      turbo: applyTurboWallet, bowling: applyBowlingWallet };
+    let active = true;
+    const queue = challengeQueue(ChallengeStorage, apiBase, owner, async ({ game, data }) => {
+      const abort = new AbortController();
+      const timeout = setTimeout(() => abort.abort(), 12000);
+      try {
+        const result = await apiRequest<WalletState>(apiBase, "/api/wallet/" + game, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...walletHeaders(sessionToken, guestId) },
+          body: JSON.stringify({ ...data, expected_scope: owner }),
+          signal: abort.signal,
+        });
+        if (active) apply[game](result);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }, setSyncNotice);
+    progressQueue.current = queue;
+    void queue.flush();
+    const retry = setInterval(queue.flush, 15000);
+    if (Platform.OS === "web") window.addEventListener("online", queue.flush);
+    return () => {
+      active = false;
+      queue.stop();
+      progressQueue.current = null;
+      clearInterval(retry);
+      if (Platform.OS === "web") window.removeEventListener("online", queue.flush);
+    };
+  }, [apiBase, authReady, owner, sessionToken, guestId]);
+
   // Bullseye has its own daily challenges, separate from Mini Basketball's.
   function applyBullseyeWallet(next: WalletState) {
     setBullseyeChallenges(next.challenges ?? []);
@@ -811,22 +847,16 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function reportBullseyeDart(dart: { score: number; label: string }, gameFinished: boolean, gameScore: number) {
     if (gameFinished) void submitSideScore("bullseye", gameScore);
-    const token = sessionTokenRef.current;
-    const guestId = guestIdRef.current;
-    if (!token && !guestId) {
-      return;
-    }
-    void recordBullseyeDart(apiBase, token, guestId, {
-      event_id: newShotEventId(),
-      score: dart.score,
-      bullseye: dart.label === "Bullseye",
-      game_finished: gameFinished,
-      game_score: gameScore,
-    })
-      .then(applyBullseyeWallet)
-      .catch(() => {
-        // Challenge progress is best effort; the dart still counts in the game.
-      });
+    void progressQueue.current?.enqueue({
+      game: "bullseye",
+      data: {
+        event_id: newShotEventId(),
+        score: dart.score,
+        bullseye: dart.label === "Bullseye",
+        game_finished: gameFinished,
+        game_score: gameScore,
+      },
+    });
   }
 
   function applyGalaxyWallet(next: WalletState) {
@@ -847,22 +877,16 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function reportGalaxyProgress(report: GalaxyReport) {
     if (report.gameFinished) void submitSideScore("galaxy_blitz", report.score);
-    const token = sessionTokenRef.current;
-    const guestId = guestIdRef.current;
-    if (!token && !guestId) {
-      return;
-    }
-    void recordGalaxyProgress(apiBase, token, guestId, {
-      event_id: newShotEventId(),
-      kills: report.kills,
-      bosses: report.bosses,
-      game_finished: report.gameFinished,
-      game_score: report.score,
-    })
-      .then(applyGalaxyWallet)
-      .catch(() => {
-        // Challenge progress is best effort; the game itself carries on.
-      });
+    void progressQueue.current?.enqueue({
+      game: "galaxy",
+      data: {
+        event_id: newShotEventId(),
+        kills: report.kills,
+        bosses: report.bosses,
+        game_finished: report.gameFinished,
+        game_score: report.score,
+      },
+    });
   }
 
   function applyTurboWallet(next: WalletState) {
@@ -883,22 +907,16 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function reportTurboProgress(report: TurboReport) {
     if (report.gameFinished) void submitSideScore("turbo_rush", report.score);
-    const token = sessionTokenRef.current;
-    const guestId = guestIdRef.current;
-    if (!token && !guestId) {
-      return;
-    }
-    void recordTurboProgress(apiBase, token, guestId, {
-      event_id: newShotEventId(),
-      distance: report.distance,
-      near_misses: report.nearMisses,
-      game_finished: report.gameFinished,
-      game_score: report.score,
-    })
-      .then(applyTurboWallet)
-      .catch(() => {
-        // Challenge progress is best effort; the game itself carries on.
-      });
+    void progressQueue.current?.enqueue({
+      game: "turbo",
+      data: {
+        event_id: newShotEventId(),
+        distance: report.distance,
+        near_misses: report.nearMisses,
+        game_finished: report.gameFinished,
+        game_score: report.score,
+      },
+    });
   }
 
   function applyBowlingWallet(next: WalletState) {
@@ -918,23 +936,17 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function reportBowlingRoll(report: BowlingReport) {
-    const token = sessionTokenRef.current;
-    const guestId = guestIdRef.current;
-    if (!token && !guestId) {
-      return;
-    }
-    void recordBowlingRoll(apiBase, token, guestId, {
-      event_id: newShotEventId(),
-      pins: report.pins,
-      strikes: report.strikes,
-      spares: report.spares,
-      game_finished: report.gameFinished,
-      game_score: report.score,
-    })
-      .then(applyBowlingWallet)
-      .catch(() => {
-        // Challenge progress is best effort; the game itself carries on.
-      });
+    void progressQueue.current?.enqueue({
+      game: "bowling",
+      data: {
+        event_id: newShotEventId(),
+        pins: report.pins,
+        strikes: report.strikes,
+        spares: report.spares,
+        game_finished: report.gameFinished,
+        game_score: report.score,
+      },
+    });
   }
 
   async function submitBowlingScore(result: BowlingResult): Promise<string> {
@@ -1352,6 +1364,11 @@ function Arena({ signOut }: { signOut: () => void }) {
       >
         <HyperPuckQueuePill inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
       </View>
+      {syncNotice && !badgeNotice ? (
+        <View style={styles.badgeNoticeDock} pointerEvents="none">
+          <Text accessibilityLiveRegion="polite" style={styles.badgeNotice}>{syncNotice}</Text>
+        </View>
+      ) : null}
       {badgeNotice ? (
         <View nativeID="badge-notice" style={styles.badgeNoticeDock} pointerEvents="none">
           <View style={styles.badgeNoticeRow}>

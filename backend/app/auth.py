@@ -43,7 +43,13 @@ class LoginRequest(BaseModel):
     access_token: str | None = None
 
 
+def progress_scope(user_id: int) -> str:
+    # A stable queue partition, never used to authorize a request.
+    return hashlib.sha256(f"progress:{user_id}".encode()).hexdigest()
+
+
 class PlayerProfile(BaseModel):
+    progress_scope: str
     display_name: str
     provider: Provider
     games_played: int
@@ -198,6 +204,7 @@ def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerPro
         (user_id,),
     ).fetchone()
     return PlayerProfile(
+        progress_scope=progress_scope(user_id),
         display_name=user["display_name"],
         provider=provider,  # type: ignore[arg-type]
         games_played=int(stats["games_played"]),

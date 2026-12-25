@@ -292,3 +292,16 @@ def test_new_side_games_serve_daily_challenges(client: TestClient, path: str) ->
     response = client.get(f"/api/wallet/{path}", headers={"X-Guest-Id": "0f8fad5b-d9cb-469f-a165-70867728950e"})
     assert response.status_code == 200, response.text
     assert response.json()["challenges"]
+
+
+def test_replay_requires_original_wallet_and_deduplicates(client):
+    url = "/api/wallet/galaxy"
+    body = {"event_id": "delayed-123", "kills": 1, "expected_scope": "guest:guest-one"}
+    headers = {"X-Guest-Id": "guest-one"}
+    assert client.post(url, json=body, headers={"X-Guest-Id": "guest-two"}).status_code == 409
+    first = client.post(url, json=body, headers=headers)
+    replay = client.post(url, json=body, headers=headers)
+    assert first.status_code == replay.status_code == 200
+    assert first.json()["balance"] == replay.json()["balance"]
+    assert first.json()["challenges"] == replay.json()["challenges"]
+    assert not replay.json()["newly_completed"]

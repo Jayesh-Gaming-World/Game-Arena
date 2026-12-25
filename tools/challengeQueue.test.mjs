@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { challengeQueue } from "../client/src/challengeQueue.ts";
+
+function memory() {
+  const rows = new Map();
+  return {
+    getAllKeys: async () => Array.from(rows.keys()),
+    getItem: async key => rows.get(key) ?? null,
+    setItem: async (key, value) => { rows.set(key, value); },
+    removeItem: async key => { rows.delete(key); },
+  };
+}
+const item = { game: "galaxy", data: { event_id: "event-123", kills: 1, bosses: 0, game_finished: false, game_score: 25 } };
+const noop = () => {};
+
+test("a lost acknowledgement survives reload and replays the same ID only to its owner and API", async () => {
+  const storage = memory();
+  const notices = [];
+  const attempts = [];
+  const first = challengeQueue(storage, "", "account", async event => {
+    attempts.push(event.data.event_id);
+    throw Error("ack missing");
+  }, message => notices.push(message));
+  await first.enqueue(item);
+  assert.match(notices[0], /pending/);
+  first.stop();
+  const replay = (base, owner) => challengeQueue(storage, base, owner, async event => {
+    attempts.push(event.data.event_id);
+  }, noop).flush();
+  await replay("", "guest:abc");
+  await replay("another-api", "account");
+  assert.equal(attempts.length, 1);
+  await replay("", "account");
+  await replay("", "account");
+  assert.deepEqual(attempts, ["event-123", "event-123"]);
+  assert.deepEqual(await storage.getAllKeys(), []);
+});
+
+test("a second event queued in flight drains once even with simultaneous retries", async () => {
+  const sent = [];
+  const { resolve, promise } = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const queue = challengeQueue(memory(), "", "player", async event => {
+    sent.push(event.data.event_id);
+    started.resolve();
+    await promise;
+  }, noop);
+  const first = queue.enqueue(item);
+  await started.promise;
+  await queue.enqueue({ ...item, data: { ...item.data, event_id: "event-456" } });
+  await queue.flush();
+  resolve();
+  await first;
+  assert.deepEqual(sent, ["event-123", "event-456"]);
+});
+
+test("a previous day's event cannot count toward today's challenges", async () => {
+  const storage = memory();
+  const notices = [];
+  await challengeQueue(storage, "", "user", async () => { throw Error("offline"); }, noop).enqueue(item);
+  const [key] = await storage.getAllKeys();
+  await storage.setItem(key, JSON.stringify({ ...item, created: 0 }));
+  await challengeQueue(storage, "", "user", assert.fail, msg => notices.push(msg)).flush();
+  assert.match(notices[0], /expired/);
+  assert.deepEqual(await storage.getAllKeys(), []);
+});

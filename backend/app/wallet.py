@@ -3,7 +3,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from app.auth import user_from_authorization
+from app.auth import progress_scope, user_from_authorization
 from app.db import get_connection
 
 CURRENCY_CODE = "AC"
@@ -922,7 +922,17 @@ BULLSEYE_CHALLENGES: list[dict[str, Any]] = [
 ]
 
 
-class BullseyeDartReport(BaseModel):
+class QueuedReport(BaseModel):
+    # Optional during rollout for clients that predate offline delivery.
+    expected_scope: str | None = Field(default=None, max_length=80)
+
+    def check_scope(self, user_id: int | None, guest_id: str | None) -> None:
+        actual = progress_scope(user_id) if user_id is not None else f"guest:{guest_id}"
+        if self.expected_scope is not None and self.expected_scope != actual:
+            raise HTTPException(status_code=409, detail="The active wallet has changed.")
+
+
+class BullseyeDartReport(QueuedReport):
     event_id: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9-]+$")
     score: int = Field(ge=0, le=50)
     bullseye: bool = False
@@ -1075,6 +1085,7 @@ def record_bullseye(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
     return record_bullseye_dart(
         user_id,
         guest_id,
@@ -1123,7 +1134,7 @@ GALAXY_CHALLENGES: list[dict[str, Any]] = [
 ]
 
 
-class GalaxyReport(BaseModel):
+class GalaxyReport(QueuedReport):
     event_id: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9-]+$")
     kills: int = Field(default=0, ge=0, le=1000)
     bosses: int = Field(default=0, ge=0, le=50)
@@ -1261,6 +1272,7 @@ def record_galaxy(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
     return record_galaxy_progress(user_id, guest_id, payload)
 
 
@@ -1301,7 +1313,7 @@ TURBO_CHALLENGES: list[dict[str, Any]] = [
 ]
 
 
-class TurboReport(BaseModel):
+class TurboReport(QueuedReport):
     event_id: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9-]+$")
     distance: int = Field(default=0, ge=0, le=100_000)
     near_misses: int = Field(default=0, ge=0, le=1000)
@@ -1439,4 +1451,5 @@ def record_turbo(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
     return record_turbo_progress(user_id, guest_id, payload)
