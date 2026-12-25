@@ -1,6 +1,7 @@
 import { Asset } from "expo-asset";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { isLowQualityMode, subscribeGraphicsQuality } from "./graphicsQuality";
 
 const loader = new GLTFLoader();
 
@@ -9,7 +10,70 @@ const loader = new GLTFLoader();
 // download, the GLB parse, and the texture decode.
 const cache = new Map<number, Promise<THREE.Group>>();
 
+// Low Quality (Data Saver): models whose games already draw a lightweight procedural fallback
+// while the model is missing. For these, Low mode never downloads or parses the .glb; the load
+// simply waits, so the game keeps showing its fallback. If the player switches back to High,
+// the waiting loads continue and the detailed models appear.
+//
+// Other games only render once their .glb models arrive (no fallback), so their models always
+// load; Low mode still saves GPU work there through the shared renderer guard.
+const LOW_QUALITY_SKIPPED_MODELS = new Set([
+  // Penalty Kings: primitive goal, ball, players and stadium are drawn until the models load.
+  "penalty-goal",
+  "penalty-ball",
+  "penalty-players",
+  "penalty-stadium",
+  // Strike Zone: lathe-turned pins and the procedural ball are drawn until the models load.
+  "strike-zone-pin",
+  "strike-zone-ball",
+  // Strike Zone: the alley .glb is extra dressing laid over the procedural lanes.
+  "strike-zone-alley",
+  // Fast Hoops: "court" is deliberately NOT skipped. CourtWorld waits on Promise.all of
+  // ball, court, hoop and backboard, so holding back court.glb would also hide the ball,
+  // hoop and backboard.
+  // Fast Hoops / Bullseye arena dressing: spotlights, trusses, crowd and scoreboard bodies are
+  // optional decoration that simply stays hidden until loaded.
+  "spotlight",
+  "truss",
+  "spectator",
+  "scoreboard",
+]);
+
+function modelName(moduleId: number): string {
+  try {
+    const asset = Asset.fromModule(moduleId);
+    // On web, Metro turns a .glb import/require into a plain URL string, and the asset
+    // name is then the whole hashed file name. Normalise either source down to the bare
+    // model name, e.g. "/assets/assets/models/penalty-goal.<hash>.glb" -> "penalty-goal".
+    const source = asset.name || asset.uri || "";
+    const file = source.split(/[?#]/)[0].split("/").pop() ?? "";
+    const parts = file.split(".");
+    if (parts.length >= 3 && /^[0-9a-f]{8,}$/i.test(parts[parts.length - 2])) {
+      return parts.slice(0, -2).join(".");
+    }
+    return parts.length >= 2 ? parts.slice(0, -1).join(".") : file;
+  } catch {
+    return "";
+  }
+}
+
+/** Resolves once Low mode ends (immediately when High is active). */
+function whenHighQuality(): Promise<void> {
+  if (!isLowQualityMode()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = subscribeGraphicsQuality(() => {
+      if (!isLowQualityMode()) {
+        unsubscribe();
+        resolve();
+      }
+    });
+  });
+}
+
 async function parseCourtModel(moduleId: number): Promise<THREE.Group> {
+  if (isLowQualityMode() && LOW_QUALITY_SKIPPED_MODELS.has(modelName(moduleId))) {
+    await whenHighQuality();
+  }
   const asset = Asset.fromModule(moduleId);
   await asset.downloadAsync();
   const uri = asset.localUri ?? asset.uri;

@@ -3,9 +3,12 @@ import { registerRootComponent } from 'expo';
 import App from './App';
 import './src/arenaTiles.css';
 import { installGamePreloading } from './src/preloadGames';
+import { installLowQualityGuard } from './src/lowQualityGuard';
+import './src/graphicsQuality';
 
 if (typeof document !== 'undefined') {
   document.title = 'Game Arena';
+  installLowQualityGuard();
   installGamePreloading();
 }
 

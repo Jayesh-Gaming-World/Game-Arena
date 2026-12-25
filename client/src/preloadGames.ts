@@ -1,6 +1,7 @@
 import { Asset } from "expo-asset";
 import { Platform } from "react-native";
 import { warmGameCode } from "./gameScreens";
+import { isLowQualityMode } from "./graphicsQuality";
 
 import backboardModel from "../assets/models/backboard.glb";
 import ballModel from "../assets/models/ball.glb";
@@ -138,6 +139,8 @@ export function installGamePreloading(): void {
       connection?: { saveData?: boolean; effectiveType?: string };
     }).connection;
     if (connection?.saveData || connection?.effectiveType?.includes("2g")) return;
+    // Low Quality (Data Saver): do not spend bandwidth pre-downloading models on hover.
+    if (isLowQualityMode()) return;
     candidate = game;
     hover = setTimeout(() => {
       if (!document.hidden) preloadGame(game);

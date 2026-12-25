@@ -18,6 +18,11 @@ import {
   setMusicVolume,
   useAudioSettings,
 } from "./audioSettings";
+import {
+  setGraphicsQualityPreference,
+  useGraphicsQuality,
+  type GraphicsQualityPreference,
+} from "./graphicsQuality";
 
 export const PLAYER_NAME_MAX = 24;
 
@@ -309,6 +314,77 @@ function VolumeRow({
   );
 }
 
+const GRAPHICS_OPTIONS: { value: GraphicsQualityPreference; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  { value: "high", label: "High" },
+  { value: "low", label: "Low (Data Saver)" },
+];
+
+function GraphicsQualityRow({ compact }: { compact: boolean }) {
+  const graphics = useGraphicsQuality();
+  const effective = graphics.quality === "low" ? "Low" : "High";
+  const hint =
+    graphics.preference === "auto"
+      ? `Currently ${effective}, picked from your connection and device`
+      : graphics.quality === "low"
+        ? "Low is on for every game"
+        : "Full 3D models, shadows and effects";
+  return (
+    <View style={styles.row}>
+      <View style={styles.rowHead}>
+        <View style={styles.rowTitle}>
+          <View style={styles.rowIcon}>
+            <GraphicsIcon />
+          </View>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.rowLabel}>Graphics Quality</Text>
+            <Text style={styles.rowHint}>{hint}</Text>
+          </View>
+        </View>
+      </View>
+      <View style={styles.segmented} accessibilityRole="radiogroup" nativeID="settings-graphics-quality">
+        {GRAPHICS_OPTIONS.map((option) => {
+          const selected = graphics.preference === option.value;
+          return (
+            <Pressable
+              key={option.value}
+              onPress={() => setGraphicsQualityPreference(option.value)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected, selected }}
+              accessibilityLabel={`Graphics quality: ${option.label}`}
+              nativeID={`settings-graphics-${option.value}`}
+              style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
+                styles.segment,
+                compact && styles.segmentCompact,
+                hovered && !selected && styles.segmentHover,
+                selected && styles.segmentSelected,
+              ]}
+            >
+              <Text style={[styles.segmentLabel, compact && styles.segmentLabelCompact, selected && styles.segmentLabelSelected]}>
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={styles.graphicsNote}>
+        Low skips optional 3D model downloads and heavy effects for slow connections or older devices.
+      </Text>
+    </View>
+  );
+}
+
+function GraphicsIcon({ size = 18, color = GOLD_LIGHT }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M4 7h16M4 12h16M4 17h16" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Circle cx={9} cy={7} r={2.2} fill="#2a1b12" stroke={color} strokeWidth={1.8} />
+      <Circle cx={15} cy={12} r={2.2} fill="#2a1b12" stroke={color} strokeWidth={1.8} />
+      <Circle cx={8} cy={17} r={2.2} fill="#2a1b12" stroke={color} strokeWidth={1.8} />
+    </Svg>
+  );
+}
+
 export type NameSaveResult = { ok: boolean; message: string };
 
 export function SettingsPanel({
@@ -408,7 +484,7 @@ export function SettingsPanel({
               </View>
               <View>
                 <Text style={styles.title}>Settings</Text>
-                <Text style={styles.subtitle}>Sound and player</Text>
+                <Text style={styles.subtitle}>Sound, graphics and player</Text>
               </View>
             </View>
             <Pressable
@@ -484,6 +560,11 @@ export function SettingsPanel({
                   </Pressable>
                 }
               />
+            </View>
+
+            <View style={styles.section}>
+              <Text style={styles.sectionLabel}>GRAPHICS</Text>
+              <GraphicsQualityRow compact={compact} />
             </View>
 
             <View style={styles.section}>
@@ -754,6 +835,40 @@ const styles = StyleSheet.create({
   sliderThumbCore: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#e8a33d" },
   scaleRow: { flexDirection: "row", justifyContent: "space-between", marginHorizontal: 8 },
   scaleText: { color: "#9d8773", fontSize: 10, fontWeight: "700" },
+  segmented: {
+    flexDirection: "row",
+    gap: 4,
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(240, 195, 106, 0.35)",
+    backgroundColor: "rgba(8, 5, 3, 0.6)",
+    marginTop: 4,
+  },
+  segment: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "transparent",
+  },
+  segmentCompact: { paddingHorizontal: 4, paddingVertical: 9 },
+  segmentHover: { backgroundColor: "rgba(240, 195, 106, 0.1)" },
+  segmentSelected: {
+    backgroundColor: "#e8772e",
+    borderColor: "#ffd18a",
+    shadowColor: "#e8772e",
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  segmentLabel: { color: "#d8c4ae", fontSize: 13, fontWeight: "800" },
+  segmentLabelCompact: { fontSize: 12 },
+  segmentLabelSelected: { color: "#1b0f06", fontWeight: "900" },
+  graphicsNote: { color: "#9d8773", fontSize: 12, marginTop: 2 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 2 },
   nameRowCompact: { flexDirection: "row" },
   nameInputWrap: { flex: 1, position: "relative", justifyContent: "center" },
