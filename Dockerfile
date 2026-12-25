@@ -11,7 +11,7 @@ ARG VERCEL
 ARG VERCEL_ENV
 ARG VERCEL_GIT_COMMIT_SHA
 ARG VERCEL_DEPLOYMENT_ID
-RUN npm run build
+RUN --mount=type=bind,target=/source ARENA_BUILD_SOURCE=/source npm run build
 
 FROM python:3.12-slim
 WORKDIR /app

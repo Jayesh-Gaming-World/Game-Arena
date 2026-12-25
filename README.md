@@ -249,7 +249,7 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 
 ## Build and update status
 
-Use `bash tools/rebuild.sh` (or `npm run rebuild`) for a local Docker rebuild with the Git revision. An asterisk means the checkout had local changes. Plain Compose still identifies each web build by timestamp when Git metadata is unavailable. Vercel builds using `npm run build` pick up the deployment ID, Git SHA and environment automatically when system variables are available. Serve the resulting web output with the matching API. Build time is the time the bundle was generated.
+Use `bash tools/rebuild.sh` (or `npm run rebuild`) for a local Docker rebuild with the Git revision. An asterisk means the checkout had local changes. Plain Compose reads the revision from local Git refs during the build. Use the rebuild script to also detect uncommitted changes or when building from a linked worktree. Source archives without revision metadata fall back to a timestamp. Vercel builds using `npm run build` pick up the deployment ID, Git SHA and environment automatically when system variables are available. Serve the resulting web output with the matching API. Build time is the time the bundle was generated.
 
 The Arena badge beside Cookies compares the loaded web bundle with the uncached `/api/version` response. Open Settings for full details and manual refresh. A different deployment ID means an update is available, even on a redeploy of the same commit. Change the protocol number in both the build generator and API fallback when introducing an incompatible API. Guest report access ends on refresh. Feedback records client-supplied and server-derived build identifiers separately.
 

@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildInfo } from "./build-info.mjs";
@@ -25,4 +28,24 @@ test("local uncommitted builds are marked and cannot match by SHA alone", () => 
   const local = buildInfo(".", { ARENA_SHA: current.revision, ARENA_DIRTY: "1" });
   assert.equal(shortBuild(local), "aaaaaaa*");
   assert.equal(compareBuilds(local, { ...current, id: null }), "Cannot verify");
+});
+
+test("container build reads loose, packed and detached Git revisions without Git", (t) => {
+  const source = mkdtempSync(join(tmpdir(), "arena-build-"));
+  t.after(() => rmSync(source, { recursive: true, force: true }));
+  const gitDir = join(source, ".git");
+  mkdirSync(join(gitDir, "refs/heads"), { recursive: true });
+  const build = (env = {}) => buildInfo(source, { ARENA_BUILD_SOURCE: source, ...env });
+  assert.equal(build().revision, null);
+  writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/main\n");
+  writeFileSync(join(gitDir, "packed-refs"), current.revision + " refs/heads/main\n");
+  assert.equal(build().revision, current.revision);
+  const loose = "b".repeat(40);
+  writeFileSync(join(gitDir, "refs/heads/main"), loose + "\n");
+  assert.equal(build().revision, loose);
+  assert.equal(build({ ARENA_SHA: current.revision }).revision, current.revision);
+  writeFileSync(join(gitDir, "HEAD"), current.revision + "\n");
+  assert.equal(build().revision, current.revision);
+  writeFileSync(join(gitDir, "HEAD"), "invalid");
+  assert.equal(build().revision, null);
 });
