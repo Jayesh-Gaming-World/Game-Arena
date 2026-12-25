@@ -6,6 +6,11 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import { deck, distance, hz, path, type Roll, type Shot } from "./game";
+import { useModel } from "../ArenaLights";
+
+const pinModel = require("../../assets/models/strike-zone-pin.glb") as number;
+const ballModel = require("../../assets/models/strike-zone-ball.glb") as number;
+const alleyModel = require("../../assets/models/strike-zone-alley.glb") as number;
 
 const clamp = (x:number) => Math.min(1,Math.max(0,x));
 const smooth = (x:number) => clamp(x)**2*(3-2*clamp(x));
@@ -96,7 +101,7 @@ function LaneEnvironment(){
       const generator=new T.PMREMGenerator(gl);
       target=generator.fromScene(new RoomEnvironment(),.04);
       scene.environment=target.texture;
-      scene.environmentIntensity=.18;
+      scene.environmentIntensity=.42;
       generator.dispose();
     }catch{
       // Reflections are optional on devices without float render targets.
@@ -115,7 +120,24 @@ function Box({at,size,color,lit=false}:{at:[number,number,number];size:[number,n
   return <mesh position={at}><boxGeometry args={size}/>{lit?<meshBasicMaterial color={color}/>:<meshStandardMaterial color={color}/>}</mesh>;
 }
 
-const Pin = memo(function Pin() {
+const Pin = memo(function Pin({model}:{model?:T.Group|null}) {
+  const sculpted=useMemo(()=>{
+    if(!model) return null;
+    const copy=model.clone(true);
+    copy.traverse(o=>{
+      const mesh=o as T.Mesh;
+      if(!mesh.isMesh) return;
+      const mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+      mesh.material=mats.map(m=>{
+        const c=m.clone() as T.MeshPhysicalMaterial;
+        c.envMapIntensity=1.15;
+        return c;
+      });
+      if(mats.length===1) mesh.material=(mesh.material as T.Material[])[0];
+    });
+    return copy;
+  },[model]);
+  if(sculpted) return <primitive object={sculpted}/>;
   return <>
     <mesh geometry={pinGeo} material={white}/>
     {[.94,1.04].map(y=><mesh key={y} position-y={y} material={red}><cylinderGeometry args={[.101,.101,.055,32]}/></mesh>)}
@@ -130,7 +152,7 @@ function Shadow({radius}:{radius:number}) {
   </group>;
 }
 
-const Room = memo(function Room(){
+const Room = memo(function Room({alley,pin}:{alley:T.Group|null;pin:T.Group|null}){
   const wood=useMemo(maple,[]);
   const glow=useMemo(()=>glowTexture("#fff1d2","#ff9a4a"),[]);
   const neon=useMemo(()=>glowTexture("#bff8ff","#3a6bff"),[]);
@@ -228,8 +250,9 @@ const Room = memo(function Room(){
         <meshBasicMaterial map={glow} transparent opacity={n?.26:.46} depthWrite={false} blending={T.AdditiveBlending}/>
       </mesh>
       <Box at={[0,.012,-4.55]} size={[4.28,.01,.05]} color="#ffe2ad" lit/>
-      {n!==0 && deck.map((p,i)=><group key={i} position={[p.x,0,p.z]}><Pin/></group>)}
+      {n!==0 && deck.map((p,i)=><group key={i} position={[p.x,0,p.z]}><Pin model={pin}/></group>)}
     </group>)}
+    {alley && <primitive object={alley}/>}
     {/* Approach dots and arrows */}
     {[-3,-2,-1,0,1,2,3].map(i=><mesh key={i} position={[i*.52,.008,52+Math.abs(i)*1.2]} rotation-x={-Math.PI/2}>
       <circleGeometry args={[.15,3,Math.PI/2]}/><meshBasicMaterial color="#5a3326"/>
@@ -249,6 +272,44 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
   const pins=useRef<(T.Group|null)[]>([]);
   const clock=useRef({roll,time:0,hit:false,done:false});
   const guide=useMemo(()=>Array.from({length:36},(_,i)=>(i+1)/36),[]);
+  const pin=useModel(pinModel);
+  const ballModelGroup=useModel(ballModel);
+  const alleySource=useModel(alleyModel);
+  const alley=useMemo(()=>{
+    if(!alleySource) return null;
+    const copy=alleySource.clone(true);
+    copy.traverse(o=>{
+      const mesh=o as T.Mesh;
+      if(!mesh.isMesh) return;
+      const m=mesh.material as T.MeshStandardMaterial;
+      m.envMapIntensity=1.1;
+    });
+    return copy;
+  },[alleySource]);
+  const sculptedBall=useMemo(()=>{
+    if(!ballModelGroup) return null;
+    const copy=ballModelGroup.clone(true);
+    copy.traverse(o=>{
+      const mesh=o as T.Mesh;
+      if(!mesh.isMesh) return;
+      const mats=(Array.isArray(mesh.material)?mesh.material:[mesh.material]).map(m=>m.clone());
+      mesh.material=Array.isArray(mesh.material)?mats:mats[0];
+    });
+    return copy;
+  },[ballModelGroup]);
+  useEffect(()=>{
+    sculptedBall?.traverse(o=>{
+      const mesh=o as T.Mesh;
+      if(!mesh.isMesh) return;
+      for(const m of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+        if(m.name==="BallShell"){
+          const p=m as T.MeshPhysicalMaterial;
+          p.color.set(color);
+          p.envMapIntensity=1.35;
+        }
+      }
+    });
+  },[sculptedBall,color]);
   useFrame(({camera,size},dt)=>{
     if(!ball.current || !shade.current) return;
     if(clock.current.roll!==roll) clock.current={roll,time:0,hit:false,done:false};
@@ -310,16 +371,17 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
     camera.lookAt(view.tx,view.ty,view.tz);
   });
   return <>
-    <Room/>
+    <Room alley={alley} pin={pin}/>
     <Marquee roll={roll} replay={replay} time={()=>clock.current.time}/>
     {deck.map((p,i)=><group key={i} ref={obj=>{pins.current[i]=obj;}} position={[p.x,0,p.z]}>
-      <group><Pin/></group><Shadow radius={.33}/>
+      <group><Pin model={pin}/></group><Shadow radius={.33}/>
     </group>)}
     {!roll && guide.map(t=><mesh key={t} position={[path(shot,t),.035,distance*(1-t)]} scale={[1,.45,1]}>
       <sphereGeometry args={[.07+t*.06,10,6]}/><meshBasicMaterial color={Math.abs(path(shot,t))>2.14?"#ff413b":"#442590"}/>
     </mesh>)}
     <group ref={shade}><Shadow radius={.54}/></group>
     <group ref={ball}>
+      {sculptedBall ? <primitive object={sculptedBall}/> : <>
       <mesh><sphereGeometry args={[.435,48,32]}/><meshPhysicalMaterial color={color} roughness={.21} clearcoat={1} metalness={.16}/></mesh>
       {[-1,1].map(s=><group key={s} rotation={[.45,.57,0]}>
         <mesh position-z={s*.15}>
@@ -330,6 +392,7 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
       {[[-.12,.19],[.04,.22],[.03,.015]].map(([x,y],i)=><mesh key={i} position={[x,y,Math.sqrt(.42**2-x*x-y*y)]}>
         <sphereGeometry args={[i===2?.062:.047,16,12]}/><meshStandardMaterial color="#100c1a"/>
       </mesh>)}
+      </>}
     </group>
   </>;
 }
