@@ -41,7 +41,7 @@ test("normal startup preserves Metro order and disarms the timeout", () => {
   assert.ok(html.includes('<template id="arena-entry">' + tags + '</template>'));
   const page = run();
   assert.deepEqual(page.scripts.map(s => new URL(s.src).pathname), paths);
-  assert.ok(page.scripts.every(s => s.async === false && !s.src.includes("?")));
+  assert.ok(page.scripts.every(s => s.async === false && s.fetchPriority === "high" && !s.src.includes("?")));
   page.mount();
   page.expire();
   assert.equal(page.navigations.length, 0);

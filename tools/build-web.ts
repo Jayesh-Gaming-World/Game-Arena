@@ -53,7 +53,6 @@ function addInstantBackdrop(html: string): string {
   const preloads = [
     exportedAsset("night-backdrop", ".webp"),
     exportedAsset("title", ".webp"),
-    exportedAsset("snow-beam", ".webp"),
   ]
     .filter((href): href is string => Boolean(href))
     .map((href) => `<link rel="preload" href="${href}" as="image" />`)

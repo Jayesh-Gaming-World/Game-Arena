@@ -70,6 +70,7 @@
   for (const entry of document.getElementById("arena-entry").content.querySelectorAll("script")) {
     const script = document.createElement("script");
     script.async = false;
+    script.fetchPriority = "high";
     const src = new URL(entry.getAttribute("src"), location.href);
     if (retry) src.searchParams.set(key, String(Date.now()));
     script.src = src.href;
