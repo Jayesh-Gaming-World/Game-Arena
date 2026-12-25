@@ -23,9 +23,9 @@ export type Side = "player" | "ai";
 export type Difficulty = "rookie" | "pro" | "legend";
 
 export const DIFFICULTIES: Record<Difficulty, { label: string; speed: number; strike: number; reaction: number; error: number; bonus: number; bank: number }> = {
-  rookie: { label: "Rookie", speed: 3, strike: 3.4, reaction: 0.3, error: 0.6, bonus: 1, bank: 0 },
-  pro: { label: "Pro", speed: 5.6, strike: 5.2, reaction: 0.15, error: 0.32, bonus: 1.5, bank: 0.15 },
-  legend: { label: "Legend", speed: 9, strike: 7.5, reaction: 0.06, error: 0.12, bonus: 2.2, bank: 0.4 },
+  rookie: { label: "Rookie", speed: 2.4, strike: 2.8, reaction: 0.38, error: 0.72, bonus: 1, bank: 0 },
+  pro: { label: "Pro", speed: 4.6, strike: 4.4, reaction: 0.21, error: 0.4, bonus: 1.5, bank: 0.12 },
+  legend: { label: "Legend", speed: 7.2, strike: 6.2, reaction: 0.11, error: 0.2, bonus: 2.2, bank: 0.3 },
 };
 
 export type Body = { x: number; z: number; vx: number; vz: number };
