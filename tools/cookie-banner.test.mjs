@@ -19,9 +19,9 @@ test("cookie prompt only renders on the lobby or name screen", () => {
   assert.ok(before.includes("{cookiePromptOpen ? ("), "prompt renders only when cookiePromptOpen");
 });
 
-test("lobby footer puts feedback immediately before Cookies and keeps the name-screen anchor", () => {
+test("lobby footer keeps version and Cookies together after feedback and keeps the name-screen anchor", () => {
   const footer = app.slice(app.indexOf('nativeID="arena-footer"'), app.indexOf('<Modal', app.indexOf('nativeID="arena-footer"')));
   assert.match(footer, /screen !== "arena" && styles.cookieAnchor/);
-  assert.match(footer, /<BuildBadge[\s\S]*nativeID="arena-feedback-send"[\s\S]*nativeID="arena-cookie-link"/);
+  assert.match(footer, /nativeID="arena-feedback-send"[\s\S]*nativeID="arena-version-cookies"[\s\S]*<BuildBadge[\s\S]*nativeID="arena-cookie-link"/);
   assert.match(app, /cookieAnchor: \{ position: "absolute", right: 0, bottom: 0/);
 });
