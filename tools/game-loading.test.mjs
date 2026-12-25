@@ -164,3 +164,38 @@ test("scene readiness waits for assets and stable rendered frames, and stops on 
   assert.equal(check, null);
   assert.equal(ready, 1);
 });
+
+test("only the Galaxy boss and bowling alley wait for play, never the ball or pins", () => {
+  const { GAME_ASSETS } = load("gameAssets.ts", {});
+  const deferred = Object.values(GAME_ASSETS).flatMap(game => game.deferred ?? []);
+  assert.deepEqual(deferred.map(asset => asset.default.split("/").pop()).sort(),
+    ["galaxy-boss.glb", "strike-zone-alley.glb"]);
+  for (const game of Object.values(GAME_ASSETS)) {
+    for (const model of game.models) assert(!deferred.some(asset => asset.default === model.default));
+  }
+  assert.equal(GAME_ASSETS.cricket.sceneOnDemand, true);
+});
+
+test("worker failure and missing packs fall back to the original model", async () => {
+  let attempts = 0;
+  class Worker {
+    postMessage({ id }) {
+      attempts++;
+      this.onmessage({ data: { id, failed: true } });
+    }
+  }
+  const { loadPackedModel } = load("packedModels.ts", {
+    three: {},
+    "three/examples/jsm/loaders/GLTFLoader.js": {},
+  }, {
+    Worker, URL, setTimeout, clearTimeout,
+    window: {
+      location: { href: "http://localhost/" },
+      __arenaModels: { worker: "/worker.mjs", models: { "/full.glb": "/full.bin" } },
+    },
+  });
+  assert.equal(await loadPackedModel("/low.glb"), undefined);
+  assert.equal(attempts, 0);
+  assert.equal(await loadPackedModel("/full.glb"), undefined);
+  assert.equal(attempts, 1);
+});

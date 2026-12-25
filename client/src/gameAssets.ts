@@ -1,4 +1,4 @@
-// Everything each game must have in memory before its loading screen clears.
+// Essential assets block play. Deferred models begin after the first playable frame.
 // tools/loading-gate.test.mjs fails if a game gains a model that is not listed here.
 
 export type GateGame =
@@ -14,6 +14,8 @@ export type GateGame =
 type GameAssets = {
   title: string;
   models: number[];
+  /** Requested by the stage after its first playable frame. */
+  deferred?: number[];
   /** Textures that load outside the model files. */
   extras?: () => Promise<unknown>[];
   /** Cricket opens on a match setup panel; its 3D stage only mounts once a match starts. */
@@ -44,10 +46,10 @@ export const GAME_ASSETS: Record<GateGame, GameAssets> = {
   },
   galaxy: {
     title: "Galaxy Blitz",
+    deferred: [require("../assets/models/galaxy-boss.glb") as number],
     models: [
       require("../assets/models/galaxy-player.glb") as number,
       require("../assets/models/galaxy-drone.glb") as number,
-      require("../assets/models/galaxy-boss.glb") as number,
       require("../assets/models/galaxy-asteroids.glb") as number,
     ],
     extras: () => [import("./GalaxyWorld").then(world => world.loadSpaceBackground())],
@@ -62,10 +64,10 @@ export const GAME_ASSETS: Record<GateGame, GameAssets> = {
   },
   bowling: {
     title: "Strike Zone",
+    deferred: [require("../assets/models/strike-zone-alley.glb") as number],
     models: [
       require("../assets/models/strike-zone-pin.glb") as number,
       require("../assets/models/strike-zone-ball.glb") as number,
-      require("../assets/models/strike-zone-alley.glb") as number,
     ],
   },
   cricket: {

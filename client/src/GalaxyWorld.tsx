@@ -553,7 +553,9 @@ export function GalaxyWorld({
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 1 / 20);
-    if (!paused) {
+    // Never advance the simulation against an invisible mothership.
+    const waitingForBoss = !bossSource && (game.boss !== null || game.queue[0] === "boss");
+    if (!paused && !waitingForBoss) {
       clock.current += dt;
       stepGame(game, dt, input);
       if (game.events.length) {
@@ -563,7 +565,7 @@ export function GalaxyWorld({
       }
     }
     const t = clock.current;
-    const step = paused ? 0 : dt;
+    const step = paused || waitingForBoss ? 0 : dt;
 
     shake.current = Math.max(0, shake.current - step * 1.1);
     camera.position.set(EYE.x + Math.sin(t * 61) * shake.current * 0.5, EYE.y + Math.cos(t * 47) * shake.current * 0.35, EYE.z);
