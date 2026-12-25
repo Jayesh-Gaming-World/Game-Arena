@@ -157,3 +157,64 @@ test("HTTP polling stops when the match ends", async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+import { separatePuckFromMallet, predictMallet } from "../client/src/hyperpuck/online.ts";
+import { reconcileLocalMallet } from "../client/src/hyperpuck/controls.ts";
+
+const RADIUS_SUM = 0.34 + 0.21;
+
+test("local handle never follows delayed server positions, even during faceoff", () => {
+  const server = { x: -1.2, z: 1.0 }; // stale server position from 150-250 ms ago
+  for (const phase of ["play", "faceoff", "countdown", "goal", "over"]) {
+    const mine = { x: 0.4, z: 2.4 };
+    assert.deepEqual(reconcileLocalMallet(mine, server, phase), mine, phase);
+  }
+});
+
+test("held handle stays rock steady while delayed, jittery server snapshots disagree", () => {
+  // Pointer held still at (0.4, 2.4). Server snapshots arrive 150-250 ms late with jitter and
+  // sometimes show the mallet pushed off the puck. The drawn handle must not move.
+  let mine = { x: 0.4, z: 2.4 };
+  const target = { x: 0.4, z: 2.4 };
+  const positions = [];
+  for (let frame = 0; frame < 300; frame += 1) {
+    const dt = 1 / 60;
+    mine = predictMallet(mine, target, { x: 0, z: 0 }, 1, dt);
+    const jitter = Math.sin(frame * 1.7) * 0.3;
+    const server = { x: 0.4 + jitter, z: 2.4 - jitter };
+    const phase = frame < 40 ? "faceoff" : "play";
+    mine = reconcileLocalMallet(mine, server, phase);
+    positions.push(mine);
+  }
+  for (const p of positions.slice(5)) {
+    assert.ok(Math.hypot(p.x - 0.4, p.z - 2.4) < 1e-9, "handle drifted to " + p.x + "," + p.z);
+  }
+});
+
+test("fast sweep through the puck still strikes it and never draws overlap", () => {
+  const predictor = new PuckPredictor();
+  const state = snap(10, 0);
+  const view = { x: 0, z: 1.5, vx: 0, vz: 0 };
+  // One 33 ms frame moves the mallet from well above the puck to well below it.
+  predictor.update(view, state, { x: 0, z: 2.6 }, 1, 1 / 30, 1000);
+  const out = predictor.update(view, state, { x: 0, z: 0.4 }, 1, 1 / 30, 1033);
+  assert.equal(predictor.predicting(), true, "swept hit was missed");
+  const mallet = { x: 0, z: 0.4 };
+  assert.ok(Math.hypot(out.x - mallet.x, out.z - mallet.z) >= RADIUS_SUM - 1e-6, "puck overlaps mallet");
+});
+
+test("drawn puck is pushed out whenever the local handle overlaps it", () => {
+  const predictor = new PuckPredictor();
+  const state = snap(10, 0);
+  // Puck sitting still, mallet resting inside it (for example after a delayed snapshot).
+  const view = { x: 0, z: 2.0, vx: 0, vz: 0 };
+  const mallet = { x: 0, z: 2.2 };
+  predictor.update(view, state, mallet, 1, 1 / 60, 1000);
+  for (let i = 0; i < 30; i += 1) {
+    const out = predictor.update(view, state, mallet, 1, 1 / 60, 1016 + i * 16);
+    const gap = Math.hypot(out.x - mallet.x, out.z - mallet.z);
+    assert.ok(gap >= RADIUS_SUM - 1e-6, "overlap " + gap);
+  }
+  const sep = separatePuckFromMallet({ x: 0.1, z: 2.1 }, { x: 0, z: 2.2 }, 1);
+  assert.ok(Math.hypot(sep.x - 0, sep.z - 2.2) >= RADIUS_SUM - 1e-6);
+});

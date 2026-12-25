@@ -121,3 +121,55 @@ def test_repeated_dead_match_requests_do_not_hit_the_database(workers, monkeypat
         with pytest.raises(HTTPException):
             w.state("missing-match", "ghost-player", "ghost-token")
     assert calls["n"] == 0
+
+
+def _playing_match():
+    players = [
+        hp.Player("host-player", "Ada", "tok-a", 0.0, 0.0),
+        hp.Player("guest-player", "Bob", "tok-b", 0.0, 0.0),
+    ]
+    m = hp.Match("m-events", players, 0.0)
+    m.phase = "play"
+    return m
+
+
+def test_later_hits_and_power_smashes_stay_in_the_event_list():
+    m = _playing_match()
+    # First hit by seat 1.
+    m.puck = hp.Body(0.0, 2.0, 0.0, 0.0)
+    m.mallets[0] = hp.Body(0.0, 2.7, 0.0, -6.0)
+    m.controls[0].target = (0.0, 1.6)
+    for _ in range(12):
+        m.step(hp.TICK)
+    hits = [e for e in m.events if e["type"] == "hit"]
+    assert len(hits) >= 1
+    first_ids = {e["id"] for e in hits}
+
+    # Let the puck settle away, then strike it again hard enough for a power smash.
+    m.puck = hp.Body(0.0, 1.2, 0.0, 0.0)
+    m.mallets[0] = hp.Body(0.0, 2.6, 0.0, 0.0)
+    m.controls[0].target = (0.0, 2.6)
+    m.step(hp.TICK)
+    m.controls[0].target = (0.0, 0.4)
+    for _ in range(20):
+        m.step(hp.TICK)
+    hits = [e for e in m.events if e["type"] == "hit"]
+    new_hits = [e for e in hits if e["id"] not in first_ids]
+    assert new_hits, "later hit events were dropped, so power smash stops showing"
+    assert any(e.get("smash") for e in new_hits), new_hits
+
+
+def test_fast_mallet_sweep_does_not_tunnel_through_the_puck():
+    m = _playing_match()
+    m.puck = hp.Body(0.0, 1.8, 0.0, 0.0)
+    m.mallets[0] = hp.Body(0.0, 3.1, 0.0, 0.0)
+    m.controls[0].target = (0.0, 0.5)
+    crossed = False
+    for _ in range(30):
+        m.step(hp.TICK)
+        gap = ((m.mallets[0].x - m.puck.x) ** 2 + (m.mallets[0].z - m.puck.z) ** 2) ** 0.5
+        assert gap >= hp.MALLET_RADIUS + hp.PUCK_RADIUS - 1e-3, "mallet overlapped the puck: " + str(gap)
+        if m.puck.vz < -1.0 or m.puck.z < 1.2:
+            crossed = True
+    assert crossed, "fast sweep did not hit the puck"
+    assert any(e["type"] == "hit" for e in m.events)

@@ -207,6 +207,31 @@ const MALLET_BOUNCE = 0.9;
 const DRAG = 0.2;
 const PREDICT_MAX_MS = 450; // give up predicting if the server has not confirmed by then
 
+const SEPARATION_EPS = 0.002;
+
+/**
+ * Push the drawn puck out of a mallet circle if they overlap, without changing puck velocity.
+ * Keeps the local handle from ever being drawn inside the puck.
+ */
+export function separatePuckFromMallet(
+  puck: { x: number; z: number },
+  mallet: { x: number; z: number },
+  seat: Seat,
+): { x: number; z: number } {
+  let dx = puck.x - mallet.x;
+  let dz = puck.z - mallet.z;
+  let d = Math.hypot(dx, dz);
+  const minimum = MALLET_RADIUS + PUCK_RADIUS;
+  if (d >= minimum) return { x: puck.x, z: puck.z };
+  if (d < 1e-6) {
+    dx = 0;
+    dz = seat === 1 ? -1 : 1;
+    d = 1;
+  }
+  const r = minimum + SEPARATION_EPS;
+  return { x: mallet.x + (dx / d) * r, z: mallet.z + (dz / d) * r };
+}
+
 /**
  * Local puck prediction for the local player's own hits.
  *
@@ -303,24 +328,25 @@ export class PuckPredictor {
     if (state.phase !== "play" || dt <= 0) {
       this.active = false;
       this.drawn = null;
-      return view;
+      return this.separate(view, mallet, seat);
     }
     const mvx = prev ? (mallet.x - prev.x) / dt : 0;
     const mvz = prev ? (mallet.z - prev.z) / dt : 0;
 
     if (!this.active) {
-      // Strike detection against the puck as the player sees it.
+      // Strike detection against the puck as the player sees it, swept along the mallet path
+      // so a fast flick between frames cannot pass through the puck unnoticed.
       this.puck = { ...view };
-      if (prev && this.collideMallet(mallet, mvx, mvz, seat)) {
+      if (prev && this.sweep(prev, mallet, mvx, mvz, seat)) {
         this.active = true;
         this.startedAt = now;
         this.startTick = state.tick;
         this.drawn = { x: this.puck.x, z: this.puck.z };
         this.hits += 1;
-        return { ...this.puck };
+        return this.separate(this.puck, mallet, seat);
       }
       this.drawn = null;
-      return view;
+      return this.separate(view, mallet, seat);
     }
 
     // Integrate the predicted puck with the server's drag, walls and local mallet.
@@ -335,6 +361,7 @@ export class PuckPredictor {
       this.collideMallet(mallet, mvx, mvz, seat);
       this.collideWalls();
     }
+    if (prev) this.sweep(prev, mallet, mvx, mvz, seat);
 
     const age = now - this.startedAt;
     const serverCaughtUp = state.tick > this.startTick && age > 60;
@@ -360,17 +387,41 @@ export class PuckPredictor {
       drawn.z += (view.z - drawn.z) * 0.3;
       if (Math.hypot(view.x - drawn.x, view.z - drawn.z) < 0.02) {
         this.drawn = null;
-        return view;
+        return this.separate(view, mallet, seat);
       }
       this.drawn = drawn;
-      return { x: drawn.x, z: drawn.z, vx: view.vx, vz: view.vz };
+      return this.separate({ x: drawn.x, z: drawn.z, vx: view.vx, vz: view.vz }, mallet, seat);
     }
     // Smooth the drawn position so corrections never pop.
     const drawn = this.drawn ?? { x: this.puck.x, z: this.puck.z };
     drawn.x += (this.puck.x - drawn.x) * 0.9;
     drawn.z += (this.puck.z - drawn.z) * 0.9;
     this.drawn = drawn;
-    return { x: drawn.x, z: drawn.z, vx: this.puck.vx, vz: this.puck.vz };
+    return this.separate({ x: drawn.x, z: drawn.z, vx: this.puck.vx, vz: this.puck.vz }, mallet, seat);
+  }
+
+  private separate(puck: BodySnap, mallet: { x: number; z: number }, seat: Seat): BodySnap {
+    const fixed = separatePuckFromMallet(puck, mallet, seat);
+    return { ...puck, x: fixed.x, z: fixed.z };
+  }
+
+  /** Move the mallet along its path in small steps and resolve contact at each step. */
+  private sweep(
+    from: { x: number; z: number },
+    to: { x: number; z: number },
+    mvx: number,
+    mvz: number,
+    seat: Seat,
+  ): boolean {
+    const dist = Math.hypot(to.x - from.x, to.z - from.z);
+    const steps = Math.max(1, Math.ceil(dist / 0.08));
+    let hit = false;
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps;
+      const m = { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t };
+      if (this.collideMallet(m, mvx, mvz, seat)) hit = true;
+    }
+    return hit;
   }
 }
 
