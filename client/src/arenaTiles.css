@@ -1060,3 +1060,26 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     min-width: 0;
   }
 }
+
+/* Bullseye: fit the play view into the window so the game page never scrolls.
+   On shorter windows the Throw dart button sits below the fold, and bringing it into
+   view (clicking or focusing it) scrolled the page up, which clipped the "Bullseye"
+   title and left the bottoms of its letters as a stray dashed orange line above the
+   Game Arena tab. The stage gives up height instead, so the header stays in place. */
+#game-screen div:has(> #arena-topbar):has(> div #game-frame-bullseye):not(:has(> div[style*="display: none"] #game-frame-bullseye)) {
+  height: 100% !important;
+  min-height: 0 !important;
+}
+#game-screen div:has(> #arena-topbar):has(> div #game-frame-bullseye):not(:has(> div[style*="display: none"] #game-frame-bullseye)) > div:has(#game-frame-bullseye),
+#game-screen div:has(> #arena-topbar):has(> div #game-frame-bullseye):not(:has(> div[style*="display: none"] #game-frame-bullseye)) > div:has(#game-frame-bullseye) > div,
+#game-screen #game-frame-bullseye,
+#game-screen #game-frame-bullseye > #game-body,
+#game-screen #game-frame-bullseye #bullseye-stage-wrap {
+  flex-shrink: 1 !important;
+  min-height: 0 !important;
+}
+#game-screen #game-frame-bullseye #bullseye-stage {
+  flex-shrink: 1 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
