@@ -266,3 +266,7 @@ A false match indicates different code or local edits. A missing revision gives 
 Serve the web app and API on the same HTTPS host. Preserve the public Host and Origin at the reverse proxy and forward the verified client address to the ASGI server through trusted proxies only. Login attempts share a PostgreSQL limit of 30 per client address per minute. Check address forwarding before rollout so users do not share a proxy-wide limit.
 
 Same-origin localhost Docker works by default. Only for local development, set `ARENA_LOCAL_DEV=1` before starting the server to enable Swagger, the OpenAPI schema and Metro CORS. Leave this unset on hosted deployments. Web login uses an HttpOnly cookie. Native clients send bearer credentials. Guest feedback stays available from the Arena widget. Reviewer actions continue to require separate reviewer authorization.
+
+## Recovery
+
+Use the [PostgreSQL recovery and rollback runbook](docs/recovery.md) before releases and during incidents.
