@@ -16,6 +16,8 @@ from app.account import router as account_router
 from app.auth import router as auth_router
 from app.auth import user_from_authorization
 from app.auth import session_cookie_token
+from app.feedback_mcp import router as feedback_mcp_router
+from app.mcp_oauth import router as mcp_oauth_router
 from app.db import check_database_ready, get_connection, init_db
 from app.schemas import (
     CricketLeaderboardEntry,
@@ -129,11 +131,15 @@ app.add_middleware(
 app.include_router(version_router)
 app.include_router(client_errors_router)
 app.include_router(feedback_router)
+app.include_router(mcp_oauth_router)
+app.include_router(feedback_mcp_router)
 
 
 @app.middleware("http")
 async def read_session_cookie(request: Request, call_next):
-    if request.method not in {"GET", "HEAD", "OPTIONS"} and not permitted_write(request):
+    # These never read cookies (bearer token or PKCE), and MCP clients call them cross-origin.
+    cookieless = request.url.path in {"/mcp", "/oauth/register", "/oauth/token"}
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and not cookieless and not permitted_write(request):
         return JSONResponse({"detail": "Untrusted request origin"}, status_code=403)
     marker = session_cookie_token.set(request.cookies.get("mb_session"))
     try:

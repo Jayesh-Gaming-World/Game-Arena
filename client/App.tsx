@@ -1446,6 +1446,19 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
   }
 
+  // Web only: the small cookie prompt is showing (no choice yet, or Cookie settings reopened it).
+  // It is pinned to the bottom-right corner, where game pages put in-game controls (Cricket Smash's
+  // "View from bowler" / "View from batter", Penalty Kings' SHOOT, Turbo Rush's NITRO and touch pads),
+  // so it only shows on the lobby and the name screen, never over a game or the leaderboard.
+  // Until a choice is made it comes back whenever the player returns to the lobby.
+  const cookieSafeScreen = screen === "arena" || screen === "name";
+  const cookiePromptOpen =
+    Platform.OS === "web" &&
+    authReady &&
+    cookieChoiceLoaded &&
+    (cookieChoice === null || cookieSettingsOpen) &&
+    (cookieSafeScreen || cookieSettingsOpen);
+
   const playerDock = (
       <View nativeID="arena-player-dock" style={[styles.playerDock, scrollDock && styles.inlineDock]} pointerEvents="box-none">
         {playerLabel && !(Platform.OS === "web" && screen === "arena" && windowWidth < 460) ? (
@@ -1853,7 +1866,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       </MobileMenuContext.Provider>
       )}
 
-      {Platform.OS === "web" && authReady && cookieChoiceLoaded && ((screen === "arena" && cookieChoice === null) || cookieSettingsOpen) ? (
+      {cookiePromptOpen ? (
         <View nativeID="arena-cookie" style={styles.cookieMini} accessibilityRole="alert">
           <Text style={styles.cookieMiniText}>Cookies to stay signed in?</Text>
           <Pressable
