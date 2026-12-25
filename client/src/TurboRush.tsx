@@ -5,6 +5,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input } from "./turbo";
 import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton } from "./GameFrame";
+import { createTurboSounds } from "./turboSound";
 
 const BEST_KEY = "turbo-rush-best";
 
@@ -44,8 +45,12 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
   const bestRef = useRef(0);
+  const sounds = useRef<ReturnType<typeof createTurboSounds> | null>(null);
+  const wasBoosting = useRef(false);
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const { width } = useWindowDimensions();
 
   const game = gameRef.current;
@@ -83,6 +88,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   }
 
   function start() {
+    sounds.current?.unlock();
+    wasBoosting.current = false;
     report(false);
     reported.current = { distance: 0, near: 0 };
     release();
@@ -102,7 +109,10 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   function onEvents(events: GameEvent[]) {
     for (const event of events) {
       if (event.type === "go") say("GO!");
-      if (event.type === "near") say(event.combo > 1 ? `Near miss x${event.combo}  +${event.points}` : `Near miss  +${event.points}`);
+      if (event.type === "near") {
+        say(event.combo > 1 ? `Near miss x${event.combo}  +${event.points}` : `Near miss  +${event.points}`);
+        sounds.current?.nearMiss(event.combo);
+      }
       if (event.type === "nitro") say("Nitro!");
       if (event.type === "checkpoint") {
         say(`${event.km} km checkpoint  +${event.points}`);
@@ -131,9 +141,22 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         setBest(bestRef.current);
       })
       .catch(() => undefined);
+    const engine = createTurboSounds();
+    sounds.current = engine;
     const timer = setInterval(() => setHud(snapshot(gameRef.current)), 80);
+    // Nitro boost has no game event of its own, so watch for it switching on.
+    const boostWatch = setInterval(() => {
+      const current = gameRef.current;
+      const boosting = current.boosting && current.phase === "playing";
+      // A paused race keeps its boost state, so don't fire the sound while it is frozen.
+      if (boosting && !wasBoosting.current && !pausedRef.current && !blockedRef.current) engine.nitro();
+      wasBoosting.current = boosting;
+    }, 16);
     return () => {
       clearInterval(timer);
+      clearInterval(boostWatch);
+      sounds.current = null;
+      engine.dispose();
       report(false);
     };
   }, []);
