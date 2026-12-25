@@ -27,6 +27,10 @@ export type WorldProps = {
   onEvents: (events: GameEvent[]) => void;
   onFrame: () => void;
   onReady?: () => void;
+  /** Online 1v1: seat 2 sees the table rotated so its own mallet is at the bottom. */
+  mirror?: boolean;
+  /** Online 1v1: advance the displayed match from server snapshots instead of the local AI game. */
+  drive?: (game: Game, dt: number) => GameEvent[];
 };
 
 type Effects = { shake: number; flashPlayer: number; flashAi: number };
@@ -458,7 +462,7 @@ function makeRibbon(): THREE.BufferGeometry {
 }
 
 /** Everything that moves: physics stepping, mallets, puck, its fiery trail and the sparks. */
-function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoaded }: Omit<WorldProps, "onReady"> & { effects: Effects; onLoaded: () => void }) {
+function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoaded, mirror, drive }: Omit<WorldProps, "onReady"> & { effects: Effects; onLoaded: () => void }) {
   const camera = useThree((s) => s.camera);
   const malletSource = useModel(malletModel);
   const puckSource = useModel(puckModel);
@@ -538,10 +542,13 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     if (pointer.moved && !paused) {
       ray.ndc.set(pointer.x, pointer.y);
       ray.caster.setFromCamera(ray.ndc, camera);
-      if (ray.caster.ray.intersectPlane(ray.plane, ray.hit)) input.target = { x: ray.hit.x, z: ray.hit.z };
+      if (ray.caster.ray.intersectPlane(ray.plane, ray.hit)) {
+        // The mirrored view rotates the table 180°, so undo that for the server's table space.
+        input.target = mirror ? { x: -ray.hit.x, z: -ray.hit.z } : { x: ray.hit.x, z: ray.hit.z };
+      }
       pointer.moved = false;
     }
-    const events = paused ? [] : step(game, input, dt);
+    const events = paused ? [] : drive ? drive(game, dt) : step(game, input, dt);
     for (const event of events) {
       if (event.type === "wall" && event.speed > 2.5) {
         burst(event.x, event.z, event.nx, event.nz, event.speed, Math.round(event.speed * (event.speed > 6 ? 9 : 3)));
@@ -674,8 +681,8 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
 
   return (
     <group>
-      <Mallet ref={playerRef} model={malletSource} color="#0090ff" />
-      <Mallet ref={aiRef} model={malletSource} color="#ff1440" />
+      <Mallet ref={playerRef} model={malletSource} color={mirror ? "#ff1440" : "#0090ff"} />
+      <Mallet ref={aiRef} model={malletSource} color={mirror ? "#0090ff" : "#ff1440"} />
       <group ref={puckRef}>
         <group ref={spin}>
           {puckMesh ? (
@@ -741,10 +748,12 @@ export function HyperPuckWorld({ onReady, ...props }: WorldProps) {
       <pointLight position={[3.6, 1.8, -2.4]} color={RED} intensity={9} distance={9} />
       <Atmosphere effects={effects} />
       <Floor />
-      <Table onLoaded={bump} />
-      <Ice />
-      <RinkTrim effects={effects} />
-      <Play {...props} effects={effects} onLoaded={bump} />
+      <group rotation={[0, props.mirror ? Math.PI : 0, 0]}>
+        <Table onLoaded={bump} />
+        <Ice />
+        <RinkTrim effects={effects} />
+        <Play {...props} effects={effects} onLoaded={bump} />
+      </group>
     </>
   );
 }

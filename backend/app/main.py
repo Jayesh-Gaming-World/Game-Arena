@@ -27,6 +27,7 @@ from app.schemas import (
 from app.wallet import router as wallet_router
 from app import game_challenges  # noqa: F401 - registers per-game challenge routes
 from app.version import router as version_router
+from app.hyper_puck_online import router as hyper_puck_online_router
 from tools import feedback_router
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
@@ -76,6 +77,7 @@ async def read_session_cookie(request: Request, call_next):
 
 app.include_router(auth_router)
 app.include_router(wallet_router)
+app.include_router(hyper_puck_online_router)
 
 
 # Compress the JavaScript bundle, JSON, and other text responses. The web bundle is over 2 MB

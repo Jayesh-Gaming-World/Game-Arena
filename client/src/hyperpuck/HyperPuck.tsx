@@ -11,6 +11,10 @@ import {
 } from "./api";
 import { DIFFICULTIES, WIN_GOALS, newGame, newInput, start, type Difficulty, type Game, type GameEvent } from "./game";
 import { HyperPuckChallenges, HyperPuckLeaderboard, HyperPuckNotice } from "./Panels";
+import {
+  Interpolator, OnlineLink, mirrorKeys, newPlayerId, predictMallet,
+  type MatchState, type OnlineEvent, type QueueStatus, type Seat,
+} from "./online";
 import { hyperPuckSounds } from "./sound";
 import { HyperPuckStage } from "./Stage";
 import type { Pointer } from "./World";
@@ -29,6 +33,21 @@ const blur = () => {
 };
 
 type Banner = { title: string; detail?: string; color: string; id: number };
+
+type OnlinePhase = "idle" | "searching" | "found" | "playing" | "over";
+type OnlineResult = { won: boolean; title: string; detail: string; you: number; them: number; opponent: string };
+
+function onlinePlayerId(): string {
+  try {
+    const saved = sessionStorage.getItem("hyper-puck-online-id");
+    if (saved) return saved;
+    const fresh = newPlayerId();
+    sessionStorage.setItem("hyper-puck-online-id", fresh);
+    return fresh;
+  } catch {
+    return newPlayerId();
+  }
+}
 
 function TopButton({ text, go }: { text: string; go: () => void }) {
   return (
@@ -72,6 +91,27 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
   const [challengesLoading, setChallengesLoading] = useState(false);
   const [challengesError, setChallengesError] = useState(false);
   const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<"ai" | "online">("ai");
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const [onlinePhase, setOnlinePhase] = useState<OnlinePhase>("idle");
+  const onlinePhaseRef = useRef<OnlinePhase>("idle");
+  onlinePhaseRef.current = onlinePhase;
+  const [queueInfo, setQueueInfo] = useState({ position: 1, waiting: 1, since: 0 });
+  const [queueSeconds, setQueueSeconds] = useState(0);
+  const [transport, setTransport] = useState<"websocket" | "http" | "connecting">("connecting");
+  const [onlineError, setOnlineError] = useState("");
+  const [opponentName, setOpponentName] = useState("Opponent");
+  const [opponentGone, setOpponentGone] = useState(false);
+  const [onlineScore, setOnlineScore] = useState({ you: 0, them: 0 });
+  const [result, setResult] = useState<OnlineResult | null>(null);
+  const linkRef = useRef<OnlineLink | null>(null);
+  const interpRef = useRef(new Interpolator());
+  const seatRef = useRef<Seat>(1);
+  const predicted = useRef<{ x: number; z: number } | null>(null);
+  const seenEvents = useRef(0);
+  const matchRef = useRef<string>("");
+  const foundTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const identity = useRef<Promise<HyperPuckIdentity> | null>(null);
   const nameRef = useRef(name);
   nameRef.current = name;
@@ -134,6 +174,200 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
     }
   }
 
+
+  function setPhase(next: OnlinePhase) {
+    onlinePhaseRef.current = next;
+    setOnlinePhase(next);
+  }
+
+  function finishOnline(state: MatchState) {
+    const seat = seatRef.current;
+    const you = state.goals[seat - 1];
+    const them = state.goals[2 - seat];
+    const won = state.winner === seat;
+    let title = won ? "VICTORY!" : "DEFEAT";
+    let detail = won ? "You won the online match" : "Your opponent won the online match";
+    if (state.reason === "forfeit") {
+      title = won ? "OPPONENT LEFT" : "YOU LEFT";
+      detail = won ? "Opponent left the match — You win!" : "You left the match";
+    } else if (state.reason === "disconnect") {
+      title = won ? "OPPONENT DISCONNECTED" : state.winner ? "DISCONNECTED" : "MATCH ENDED";
+      detail = won ? "Opponent disconnected — You win!" : state.winner ? "You lost connection — match over" : "Both players disconnected";
+    }
+    if (state.winner === null) {
+      title = "MATCH ENDED";
+    }
+    setResult({ won, title, detail, you, them, opponent: state.opponent });
+    setOnlineScore({ you, them });
+    setPhase("over");
+    clearTimeout(bannerTimer.current);
+    setBanner(null);
+    if (won) soundRef.current.victory();
+    else soundRef.current.defeat();
+  }
+
+  function onOnlineMessage(message: QueueStatus | MatchState | { type: "error"; detail: string }) {
+    if ("type" in message && message.type === "error") {
+      setOnlineError(String(message.detail || "Online play is unavailable right now"));
+      return;
+    }
+    const state: MatchState | null = "type" in message && message.type === "state"
+      ? message
+      : "status" in message && (message.status === "matched" || message.status === "ended") ? message.state : null;
+    if (!state) {
+      if ("status" in message && message.status === "queued" && onlinePhaseRef.current === "searching") {
+        setQueueInfo((prev) => ({ position: message.position, waiting: message.waiting, since: prev.since }));
+      }
+      return;
+    }
+    if (matchRef.current !== state.match_id) {
+      matchRef.current = state.match_id;
+      seatRef.current = state.seat;
+      interpRef.current = new Interpolator();
+      predicted.current = null;
+      seenEvents.current = 0;
+      setOpponentName(state.opponent);
+      setResult(null);
+      setOnlineScore({ you: 0, them: 0 });
+      setPhase("found");
+      soundRef.current.unlock();
+      flash("MATCH FOUND", "#7dffb0", "vs " + state.opponent, 2200);
+    }
+    interpRef.current.push(state);
+    setOpponentGone(!state.opponent_connected && state.phase !== "over");
+    if (state.phase === "over" && onlinePhaseRef.current !== "over") finishOnline(state);
+  }
+
+  async function findMatch() {
+    soundRef.current.unlock();
+    linkRef.current?.close();
+    setOnlineError("");
+    setResult(null);
+    matchRef.current = "";
+    setTransport("connecting");
+    setQueueInfo({ position: 1, waiting: 1, since: Date.now() });
+    setQueueSeconds(0);
+    setPhase("searching");
+    blur();
+    const id = await who();
+    if (onlinePhaseRef.current !== "searching") return;
+    const link = new OnlineLink(id.apiBase, onlinePlayerId(), nameRef.current || "Guest", onOnlineMessage);
+    link.onTransport = setTransport;
+    linkRef.current = link;
+    await link.join();
+  }
+
+  function cancelQueue() {
+    linkRef.current?.close();
+    linkRef.current = null;
+    setPhase("idle");
+    blur();
+  }
+
+  function leaveMatch() {
+    linkRef.current?.leave();
+    linkRef.current?.close();
+    linkRef.current = null;
+    matchRef.current = "";
+    setPhase("idle");
+    setBanner(null);
+    Object.assign(gameRef.current, newGame(level));
+    refresh();
+    blur();
+  }
+
+  function backToAi() {
+    linkRef.current?.close();
+    linkRef.current = null;
+    matchRef.current = "";
+    setPhase("idle");
+    setMode("ai");
+    Object.assign(gameRef.current, newGame(level));
+    refresh();
+    blur();
+  }
+
+  /** Called every frame by the 3D stage during an online match: predict, interpolate, send input. */
+  function driveOnline(game: Game, dt: number): GameEvent[] {
+    const seat = seatRef.current;
+    const view = interpRef.current.view();
+    const input = inputRef.current;
+    const keys = mirrorKeys(seat, input.keys);
+    const events: GameEvent[] = [];
+    if (!view) return events;
+    const state = view.state;
+    const serverMe = state.mallets[seat - 1];
+    if (!predicted.current) predicted.current = { x: serverMe.x, z: serverMe.z };
+    let mine = predictMallet(predicted.current, input.target, keys, seat, dt);
+    // Reconcile gently with the authoritative mallet; snap only on a big disagreement.
+    const gap = Math.hypot(serverMe.x - mine.x, serverMe.z - mine.z);
+    if (gap > 0.7) mine = { x: serverMe.x, z: serverMe.z };
+    else mine = { x: mine.x + (serverMe.x - mine.x) * 0.08, z: mine.z + (serverMe.z - mine.z) * 0.08 };
+    predicted.current = mine;
+    const them = view.mallets[2 - seat];
+    const put = (body: { x: number; z: number; vx: number; vz: number }, src: { x: number; z: number; vx?: number; vz?: number }) => {
+      body.x = src.x;
+      body.z = src.z;
+      body.vx = src.vx ?? 0;
+      body.vz = src.vz ?? 0;
+    };
+    put(seat === 1 ? game.player : game.ai, mine);
+    put(seat === 1 ? game.ai : game.player, them);
+    put(game.puck, view.puck);
+    game.phase = state.phase === "play" ? "play" : state.phase === "goal" ? "goal" : state.phase === "over" ? "over" : "faceoff";
+    game.timer = state.timer;
+    game.goals = state.goals[seat - 1];
+    game.aiGoals = state.goals[2 - seat];
+
+    linkRef.current?.sendInput(input.target, keys);
+
+    for (const event of state.events as OnlineEvent[]) {
+      if (event.id <= seenEvents.current) continue;
+      seenEvents.current = event.id;
+      if (event.type === "hit") {
+        events.push({ type: "hit", by: event.by === seat ? "player" : "ai", speed: event.speed ?? 1, x: (event as { x?: number }).x ?? game.puck.x, z: (event as { z?: number }).z ?? game.puck.z, smash: Boolean(event.smash) });
+      } else if (event.type === "wall") {
+        const wall = event as { x?: number; z?: number; nx?: number; nz?: number };
+        events.push({ type: "wall", speed: event.speed ?? 1, x: wall.x ?? game.puck.x, z: wall.z ?? game.puck.z, nx: wall.nx ?? 0, nz: wall.nz ?? 0 });
+      } else if (event.type === "count") {
+        events.push({ type: "count", n: event.n ?? 1 });
+      } else if (event.type === "faceoff") {
+        events.push({ type: "faceoff" });
+      } else if (event.type === "goal") {
+        events.push({ type: "goal", by: event.by === seat ? "player" : "ai", points: 0, bank: Boolean(event.bank), smash: Boolean(event.smash), streak: 0 });
+      }
+    }
+    if (onlinePhaseRef.current === "found" && state.phase !== "countdown") setPhase("playing");
+    if (onlinePhaseRef.current === "found" && state.phase === "countdown") {
+      // Keep the Match Found banner up briefly, then show the live HUD.
+    }
+    const you = state.goals[seat - 1];
+    const themGoals = state.goals[2 - seat];
+    setOnlineScore((prev) => (prev.you === you && prev.them === themGoals ? prev : { you, them: themGoals }));
+    return events;
+  }
+  const driveRef = useRef(driveOnline);
+  driveRef.current = driveOnline;
+  const driveStable = useRef((game: Game, dt: number) => driveRef.current(game, dt)).current;
+
+  useEffect(() => {
+    if (onlinePhase !== "searching") return;
+    const timer = setInterval(() => setQueueSeconds(Math.floor((Date.now() - queueInfo.since) / 1000)), 250);
+    return () => clearInterval(timer);
+  }, [onlinePhase, queueInfo.since]);
+
+  useEffect(() => {
+    if (onlinePhase !== "found") return;
+    foundTimer.current = setTimeout(() => {
+      if (onlinePhaseRef.current === "found") setPhase("playing");
+    }, 1800);
+    return () => clearTimeout(foundTimer.current);
+  }, [onlinePhase]);
+
+  useEffect(() => () => {
+    linkRef.current?.close();
+  }, []);
+
   function refresh() {
     const next = snapshot(gameRef.current);
     const key = Object.values(next).join("|");
@@ -166,6 +400,12 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
       } else if (event.type === "faceoff") {
         sound.drop();
         flash("GO!", "#7dffb0", undefined, 500);
+      } else if (event.type === "goal" && modeRef.current === "online") {
+        const mine = event.by === "player";
+        sound.goal(mine);
+        flash(mine ? "GOAL!" : "OPPONENT SCORES", mine ? "#35e4ff" : "#ff4a6e", undefined, 1400);
+      } else if (event.type === "over" && modeRef.current === "online") {
+        // Online results are decided by the server and shown by finishOnline.
       } else if (event.type === "goal") {
         const mine = event.by === "player";
         sound.goal(mine);
@@ -292,7 +532,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
         event.preventDefault();
         held.add(key);
         apply();
-      } else if ((key === " " || key === "enter") && (gameRef.current.phase === "ready" || gameRef.current.phase === "over")) {
+      } else if ((key === " " || key === "enter") && modeRef.current === "ai" && (gameRef.current.phase === "ready" || gameRef.current.phase === "over")) {
         event.preventDefault();
         beginRef.current();
       }
@@ -321,7 +561,11 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
     pointerRef.current.moved = true;
   }
 
-  const playing = hud.phase !== "ready" && hud.phase !== "over";
+  const onlineLive = mode === "online" && (onlinePhase === "found" || onlinePhase === "playing");
+  const playing = mode === "online" ? onlineLive : hud.phase !== "ready" && hud.phase !== "over";
+  const shownYou = mode === "online" ? onlineScore.you : hud.goals;
+  const shownThem = mode === "online" ? onlineScore.them : hud.aiGoals;
+  const themLabel = mode === "online" ? opponentName.toUpperCase() : "CPU";
   // Hide the pointer only while the player is steering the mallet and no overlay or modal is up.
   const hideCursor = playing && !paused;
   const won = hud.goals > hud.aiGoals;
@@ -382,6 +626,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
             onEvents={onEvents}
             onFrame={refresh}
             onReady={() => setReady(true)}
+            mirror={mode === "online" && seatRef.current === 2 && (onlinePhase === "found" || onlinePhase === "playing" || onlinePhase === "over")}
+            drive={mode === "online" && (onlinePhase === "found" || onlinePhase === "playing" || onlinePhase === "over") ? driveStable : undefined}
           />
           {!ready ? <View pointerEvents="none" style={styles.cover}><StagePoster source={poster} /></View> : null}
 
@@ -391,19 +637,26 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
                 <Text style={styles.hudLabel}>SCORE</Text>
                 <Text style={[styles.points, small && styles.pointsSmall]}>{hud.score}</Text>
               </View>
-              <View style={[styles.board, small && styles.boardSmall]} accessibilityLabel={"You " + hud.goals + ", CPU " + hud.aiGoals}>
+              <View style={[styles.board, small && styles.boardSmall]} accessibilityLabel={"You " + shownYou + ", " + themLabel + " " + shownThem}>
                 <View style={styles.team}>
                   <Text style={[styles.teamLabel, styles.cyan]}>YOU</Text>
-                  <Text style={[styles.goals, styles.cyanGlow, small && styles.goalsSmall]}>{hud.goals}</Text>
+                  <Text style={[styles.goals, styles.cyanGlow, small && styles.goalsSmall]}>{shownYou}</Text>
                 </View>
                 <Text style={styles.dash}>:</Text>
                 <View style={styles.team}>
-                  <Text style={[styles.goals, styles.redGlow, small && styles.goalsSmall]}>{hud.aiGoals}</Text>
-                  <Text style={[styles.teamLabel, styles.red]}>CPU</Text>
+                  <Text style={[styles.goals, styles.redGlow, small && styles.goalsSmall]}>{shownThem}</Text>
+                  <Text numberOfLines={1} style={[styles.teamLabel, styles.red, { maxWidth: small ? 70 : 120 }]}>{themLabel}</Text>
                 </View>
               </View>
               <View style={[styles.side, styles.sideRight, small && styles.sideSmall]}>
-                <Text style={styles.hudLabel}>STREAK</Text>
+                <Text style={styles.hudLabel}>{mode === "online" ? "LINK" : "STREAK"}</Text>
+                {mode === "online" ? (
+                  <Text style={[styles.points, small && styles.pointsSmall, { fontSize: small ? 11 : 14, color: opponentGone ? "#ffb02e" : "#7dffb0" }]}>
+                    {opponentGone ? "Opponent reconnecting…" : transport === "http" ? "● Online" : "● Live"}
+                  </Text>
+                ) : (
+                <Text style={[styles.points, small && styles.pointsSmall]}>{hud.streak > 1 ? "🔥 " : ""}{hud.streak}</Text>
+                )}
                 <Text style={[styles.points, small && styles.pointsSmall]}>{hud.streak > 1 ? "🔥 " : ""}{hud.streak}</Text>
               </View>
             </View>
@@ -416,21 +669,70 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
             </View>
           ) : null}
 
-          {hud.phase === "ready" ? (
+          {hud.phase === "ready" && !(mode === "online" && (onlinePhase === "found" || onlinePhase === "playing" || onlinePhase === "over")) ? (
             <View pointerEvents="box-none" style={styles.startDock}>
               <View style={[styles.card, small && styles.cardSmall]}>
                 <Text style={[styles.title, small && styles.titleSmall]}>HYPER PUCK</Text>
                 <Text style={styles.copy}>{small ? "Drag your blue mallet. First to 7 wins." : "Steer your blue mallet with the mouse or WASD. First to 7 goals wins."}</Text>
-                {levelPills}
-                <Pressable accessibilityRole="button" accessibilityLabel="Drop the puck" style={styles.play} onPress={begin}>
-                  <Text style={styles.playLabel}>DROP THE PUCK</Text>
-                </Pressable>
-                {best > 0 ? <Text style={styles.hint}>Your best: {best}</Text> : null}
+
+                <View style={styles.modes}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Play vs AI" accessibilityState={{ selected: mode === "ai" }} style={[styles.mode, mode === "ai" && styles.modeOn]} onPress={() => { setMode("ai"); cancelQueue(); setMode("ai"); }}>
+                    <Text style={[styles.modeLabel, mode === "ai" && styles.modeLabelOn]}>vs AI</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Play Online 1v1" accessibilityState={{ selected: mode === "online" }} style={[styles.mode, mode === "online" && styles.modeOn]} onPress={() => { setMode("online"); setPhase("idle"); blur(); }}>
+                    <Text style={[styles.modeLabel, mode === "online" && styles.modeLabelOn]}>Online 1v1</Text>
+                  </Pressable>
+                </View>
+                {mode === "ai" ? levelPills : null}
+                {mode === "ai" ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Drop the puck" style={styles.play} onPress={begin}>
+                    <Text style={styles.playLabel}>DROP THE PUCK</Text>
+                  </Pressable>
+                ) : onlinePhase === "searching" ? (
+                  <View style={styles.queueBox}>
+                    <Text style={styles.searching}>Searching for opponent<Text style={styles.dots}>…</Text></Text>
+                    <Text style={styles.queueTime}>{Math.floor(queueSeconds / 60)}:{String(queueSeconds % 60).padStart(2, "0")}</Text>
+                    <Text style={styles.hint}>
+                      {queueInfo.waiting > 1 ? "Queue position " + queueInfo.position + " · " + queueInfo.waiting + " players waiting" : "Waiting for another player to join the queue"}
+                    </Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Cancel Queue" style={styles.cancel} onPress={cancelQueue}>
+                      <Text style={styles.cancelLabel}>CANCEL QUEUE</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={styles.queueBox}>
+                    <Text style={styles.copy}>Playing as <Text style={styles.youName}>{name || "Guest"}</Text></Text>
+                    <Text style={styles.hint}>Get paired live with another online player. First to 7 goals wins.</Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Find Match" style={styles.play} onPress={() => void findMatch()}>
+                      <Text style={styles.playLabel}>FIND MATCH</Text>
+                    </Pressable>
+                    <Text style={styles.onlineDot}>● Online queue ready</Text>
+                  </View>
+                )}
+                {onlineError && mode === "online" ? <Text style={styles.hint}>{onlineError}</Text> : null}
+                {mode === "ai" && best > 0 ? <Text style={styles.hint}>Your best: {best}</Text> : null}
               </View>
             </View>
           ) : null}
 
-          {hud.phase === "over" ? (
+          {mode === "online" && onlinePhase === "over" && result ? (
+            <View style={styles.overlay}>
+              <View style={[styles.card, small && styles.cardSmall]}>
+                <Text style={[styles.title, small && styles.titleSmall, !result.won && styles.lost]}>{result.title}</Text>
+                <Text style={styles.final}>{result.you} : {result.them} vs {result.opponent}</Text>
+                <Text style={styles.copy}>{result.detail}</Text>
+                <Text style={styles.hint}>Online matches are not posted to the vs AI leaderboard.</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Find New Match" style={styles.play} onPress={() => void findMatch()}>
+                  <Text style={styles.playLabel}>FIND NEW MATCH</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Play vs AI" onPress={backToAi}>
+                  <Text style={styles.link}>Play vs AI</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {hud.phase === "over" && mode === "ai" ? (
             <View style={styles.overlay}>
               <View style={[styles.card, small && styles.cardSmall]}>
                 <Text style={[styles.title, small && styles.titleSmall, !won && styles.lost]}>{won ? "VICTORY!" : "DEFEAT"}</Text>
@@ -450,6 +752,11 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
                 </Pressable>
               </View>
             </View>
+          ) : null}
+          {onlineLive && onlinePhase === "playing" ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Leave Match" style={styles.leave} onPress={leaveMatch}>
+              <Text style={styles.leaveLabel}>Leave Match</Text>
+            </Pressable>
           ) : null}
           <MaximizeButton />
         </View>
@@ -552,6 +859,21 @@ const styles = StyleSheet.create({
   total: { color: "#ffc23d", fontSize: 26, fontWeight: "900" },
   hint: { color: "#8fa8d8", fontSize: 12 },
   link: { color: "#9fd8ff", fontSize: 13, textDecorationLine: "underline" },
+  modes: { flexDirection: "row", gap: 6, padding: 4, borderRadius: 999, backgroundColor: "rgba(8, 16, 40, 0.9)", borderWidth: 1, borderColor: "rgba(130, 170, 255, 0.45)" },
+  mode: { borderRadius: 999, paddingVertical: 7, paddingHorizontal: 18 },
+  modeOn: { backgroundColor: "#0a84d6" },
+  modeLabel: { color: "#cfe0ff", fontWeight: "900", letterSpacing: 0.6 },
+  modeLabelOn: { color: "#ffffff" },
+  queueBox: { alignItems: "center", gap: 8 },
+  searching: { color: "#ffffff", fontSize: 20, fontWeight: "900", letterSpacing: 0.5 },
+  dots: { color: "#35e4ff" },
+  queueTime: { color: "#ffc23d", fontSize: 28, fontWeight: "900" },
+  cancel: { borderRadius: 12, borderWidth: 1.5, borderColor: "rgba(255, 120, 150, 0.8)", paddingVertical: 8, paddingHorizontal: 22 },
+  cancelLabel: { color: "#ffd0da", fontWeight: "900", letterSpacing: 1 },
+  youName: { color: "#35e4ff", fontWeight: "900" },
+  onlineDot: { color: "#7dffb0", fontSize: 12, fontWeight: "800" },
+  leave: { position: "absolute", left: 12, bottom: 12, zIndex: 5, backgroundColor: "rgba(20, 8, 18, 0.82)", borderColor: "rgba(255, 90, 122, 0.8)", borderWidth: 1.5, borderRadius: 12, paddingVertical: 7, paddingHorizontal: 12 },
+  leaveLabel: { color: "#ffd0da", fontWeight: "800", fontSize: 12 },
   levels: { flexDirection: "row", gap: 8 },
   level: { borderRadius: 999, borderWidth: 1.5, borderColor: "rgba(130, 170, 255, 0.5)", paddingVertical: 6, paddingHorizontal: 16 },
   levelOn: { backgroundColor: "#0a84d6", borderColor: "#8fe6ff" },
