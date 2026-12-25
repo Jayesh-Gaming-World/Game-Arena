@@ -40,6 +40,7 @@ import { selectGame } from "./src/gamePerformance";
 import { GameGate } from "./src/GameGate";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
+import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
 import { GameTabs } from "./src/GameTabs";
 import {
   createPractice,
@@ -769,6 +770,13 @@ function Arena({ signOut }: { signOut: () => void }) {
       clearMeterInput();
     };
   }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen, courtLoading]);
+
+  // Space on the Game over card plays again, like the Play again button.
+  useSpacebarStartReplay(
+    screen === "game" && resultOpen,
+    () => beginPractice(),
+    courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || acInfoOpen,
+  );
 
   function enteredUsername(): string {
     return name.trim().slice(0, 24);

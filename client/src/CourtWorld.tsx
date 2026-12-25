@@ -18,6 +18,7 @@ import {
   shotTimeScale,
 } from "./freeThrow";
 import { loadCourtModel } from "./loadCourtModel";
+import { copyPackedPositions } from "./netRest";
 import { AdBoards, CourtFloor } from "./ArenaFloor";
 import { ArenaPostFx, CourtReflection } from "./courtFx";
 import { ArenaEnvironment, ArenaLights, Scoreboard } from "./ArenaLights";
@@ -627,7 +628,8 @@ function MovingHoop({
     }
     net.geometry = net.geometry.clone();
     const positions = net.geometry.getAttribute("position") as THREE.BufferAttribute;
-    return Float32Array.from(positions.array as ArrayLike<number>);
+    // Packed xyz even when the Medium/Low model stores positions interleaved with normals.
+    return copyPackedPositions(positions);
   }, [net]);
   const swish = useRef(0);
   const swishing = useRef(false);

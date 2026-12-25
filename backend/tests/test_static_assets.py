@@ -13,7 +13,8 @@ def test_precompressed_variant(tmp_path):
     path.write_bytes(payload)
     encoded = gzip.compress(payload)
     path.with_suffix(".mjs.gz").write_bytes(encoded)
-    # StaticFiles handles HTTP only. Let the parent app handle ASGI lifespan.
+    # Mount on an app, as app.main does: newer Starlette TestClients send a
+    # lifespan event to the root ASGI app, which StaticFiles rejects.
     app = FastAPI()
     app.mount("/", ArenaStaticFiles(directory=tmp_path))
     with TestClient(app) as client:

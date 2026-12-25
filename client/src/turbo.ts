@@ -12,6 +12,36 @@ const CAR_HALF_WIDTH = 1.0;
 const CAR_HALF_LENGTH = 2.25;
 const NEAR_GAP = 1.5;
 
+/** Slow road roll on the pre-race screen, in metres per second. */
+export const INTRO_ROAD_SPEED = 9;
+/** Rolling radius used to turn road speed into wheel spin (front tyres 0.425 m, rear 0.44 m). */
+export const WHEEL_RADIUS = 0.43;
+
+/**
+ * Ground speed the player's wheels roll at. On the start screen the car is parked
+ * (speed 0) while the road scrolls past at INTRO_ROAD_SPEED, so the wheels roll with
+ * that scroll instead of staying frozen, which made the car look like it was floating.
+ */
+export function wheelGroundSpeed(phase: Phase, speed: number): number {
+  return phase === "ready" ? INTRO_ROAD_SPEED : speed;
+}
+
+/** Largest physics step, in seconds. Keeps movement and collisions stable on slow frames. */
+export const PHYSICS_STEP_CAP = 1 / 30;
+/** Largest wall-clock step for the countdown and wreck timers, in seconds. Guards against tab-switch jumps. */
+export const CLOCK_STEP_CAP = 0.25;
+
+/**
+ * Splits a rendered frame into the physics step and the real-time clock step.
+ * Physics stays clamped to PHYSICS_STEP_CAP, but the countdown / wreck timers follow
+ * real elapsed time, so on low-FPS devices (e.g. 10 FPS frames of 0.1 s) the countdown
+ * no longer runs in slow motion. Paused frames advance neither.
+ */
+export function frameSteps(delta: number, paused: boolean): { dt: number; clockDt: number } {
+  if (paused || !Number.isFinite(delta) || delta <= 0) return { dt: 0, clockDt: 0 };
+  return { dt: Math.min(delta, PHYSICS_STEP_CAP), clockDt: Math.min(delta, CLOCK_STEP_CAP) };
+}
+
 export type Phase = "ready" | "countdown" | "playing" | "wrecking" | "over";
 export type VehicleKind = "sedan" | "suv" | "truck" | "coupe";
 export const VEHICLE_SIZES: Record<VehicleKind, { w: number; l: number }> = {
@@ -191,12 +221,13 @@ function changeLanes(game: Game, dt: number) {
   }
 }
 
-export function step(game: Game, input: Input, dt: number): void {
+export function step(game: Game, input: Input, dt: number, clockDt: number = dt): void {
   if (game.phase === "ready" || game.phase === "over") return;
-  game.time += dt;
+  game.time += clockDt;
 
   if (game.phase === "countdown") {
-    game.timer -= dt;
+    // The countdown follows real time, not the clamped physics step.
+    game.timer -= clockDt;
     if (game.timer <= 0) {
       game.phase = "playing";
       game.speed = 22;
@@ -206,7 +237,8 @@ export function step(game: Game, input: Input, dt: number): void {
   }
 
   if (game.phase === "wrecking") {
-    game.timer -= dt;
+    // The wreck-to-results delay is a timer too, so it follows real time.
+    game.timer -= clockDt;
     game.speed *= Math.exp(-2.4 * dt);
     game.distance += game.speed * dt;
     for (const car of game.traffic) car.s += TRAFFIC_SPEED * dt;

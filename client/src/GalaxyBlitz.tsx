@@ -7,6 +7,7 @@ import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input, type 
 import { GalaxyStage } from "./GalaxyStage";
 import { POWER_COLORS } from "./GalaxyWorld";
 import { GameFrame, MaximizeButton } from "./GameFrame";
+import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 
 const BEST_KEY = "galaxy-blitz-best";
 const POWER_NAMES: Record<Exclude<PowerKind, "repair">, string> = { spread: "Wide shot", rapid: "Rapid fire", shield: "Shield" };
@@ -171,6 +172,9 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
     document.head.appendChild(style);
     return () => style.remove();
   }, []);
+
+  // Space launches from the ready card and plays again after Game over (without firing).
+  useSpacebarStartReplay(hud.phase === "ready" || hud.phase === "over", start, blocked);
 
   const playing = hud.phase === "playing";
   const small = width < 600;

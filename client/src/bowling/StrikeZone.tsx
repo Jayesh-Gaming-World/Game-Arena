@@ -10,6 +10,7 @@ import { effects } from "./sound";
 import { GameFrame, MaximizeButton } from "../GameFrame";
 import { WarmShaders } from "../warmShaders";
 import {useCanvasQuality} from "../graphicsQuality";
+import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
 
 const BEST="strike-zone-device-best";
 const initial:Shot={start:0,aim:0,hook:0,speed:30};
@@ -137,6 +138,9 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     window.addEventListener("keydown",key);
     return ()=>window.removeEventListener("keydown",key);
   });
+
+  // Space on the Game over screen starts a new game with the same number of players.
+  useSpacebarStartReplay(match.done&&!turn&&!reset,()=>start(match.cards.length),blocked);
 
   const outcome=scores.length===1? scores[0]+" / 300":scores[0]===scores[1]?"Tie game":"Player "+(scores[0]>scores[1]?1:2)+" wins";
   return <GameFrame game="bowling" gap={14}>
