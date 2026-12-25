@@ -1,6 +1,6 @@
 import { StagePoster } from "../StagePoster";
 import {useEffect,useRef,useState} from "react";
-import {SettingsButton} from "../SettingsPanel";
+import {GameTabs} from "../GameTabs";
 import {Image,type GestureResponderEvent,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
 import {GameFrame,MaximizeButton} from "../GameFrame";
 import {clientPlatform} from "../api";
@@ -20,13 +20,6 @@ function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>
     style={({pressed})=>[s.key,on&&s.selected,accent&&s.accent,pressed&&s.keyPressed,disabled&&s.keyDisabled]}>
     <View pointerEvents="none" style={[s.keyGloss,(on||accent)&&s.keyGlossBright]}/>
     <Text style={[s.label,(on||accent)&&{color:"#071b2e"},accent&&s.accentLabel]}>{text}</Text>
-  </Pressable>;
-}
-
-function TopButton({text,go}:{text:string;go:()=>void}){
-  return <Pressable accessibilityRole="button" onPress={go}
-    style={({pressed})=>[s.topButton,pressed&&{opacity:.6,transform:[{translateY:1}]}]}>
-    <Text style={s.topLabel}>{text}</Text>
   </Pressable>;
 }
 
@@ -314,7 +307,7 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
   </Modal>;
 }
 
-export function CricketSmash({name,onExit,onSettings,onFeedback}:{name:string;onExit:()=>void;onSettings?:()=>void;onFeedback?:()=>void}){
+export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:string;blocked:boolean;onExit:()=>void;onSettings:()=>void;onFeedback:()=>void}){
   const [firstRole,setRole]=useState<Role>("Batting");
   const [opening,setOpening]=useState<BattingCard|null>(null);
   const [showCard,setShowCard]=useState(false);
@@ -487,7 +480,7 @@ export function CricketSmash({name,onExit,onSettings,onFeedback}:{name:string;on
     setResults(played);setPhase("result");
   }
   useEffect(()=>{
-    if(Platform.OS!=="web"||setup||editing||showCard||help||boardOpen||challengesOpen)return;
+    if(Platform.OS!=="web"||blocked||setup||editing||showCard||help||boardOpen||challengesOpen)return;
     function key(e:KeyboardEvent){
       if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
       if(e.code==="KeyD")act("Drive");
@@ -502,18 +495,17 @@ export function CricketSmash({name,onExit,onSettings,onFeedback}:{name:string;on
   });
   return <GameFrame game="cricket" gap={10}><View nativeID="cricket-base" style={s.base}>
     <CricketNotice text={notice}/>
-    <View nativeID="cricket-topbar" style={s.topbar}>
-      <Text accessibilityRole="header" style={s.pageTitle}>Cricket Smash</Text>
-      <View style={s.gameActions}>
-        <TopButton text="Game Arena" go={onExit}/>
-        {!setup&&<TopButton text="Match setup" go={()=>{setOpening(null);setPhase("setup");setPlay(fresh());setResults([]);}}/>}
-        <TopButton text="Leaderboard" go={openBoard}/>
-        {onFeedback?<TopButton text="Feedback" go={onFeedback}/>:null}
-        <TopButton text="Challenges" go={openChallenges}/>
-        {onSettings?<SettingsButton variant="game" onPress={onSettings}/>:null}
-        <TopButton text="How to play" go={()=>setHelp(true)}/>
-      </View>
-    </View>
+    <GameTabs
+      id="cricket-topbar"
+      title="Cricket Smash"
+      onArena={onExit}
+      onLeaderboard={openBoard}
+      onFeedback={onFeedback}
+      onChallenges={openChallenges}
+      onSettings={onSettings}
+      onHowToPlay={()=>setHelp(true)}
+      extra={setup?null:{label:"Match setup",onPress:()=>{setOpening(null);setPhase("setup");setPlay(fresh());setResults([]);}}}
+    />
     <CricketChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={()=>setChallengesOpen(false)}/>
     {boardOpen?<Modal visible transparent animationType="fade" onRequestClose={()=>setBoardOpen(false)}>
       <View style={s.backdrop}>
@@ -642,12 +634,6 @@ export function CricketSmash({name,onExit,onSettings,onFeedback}:{name:string;on
   </View></GameFrame>;
 }
 const s=StyleSheet.create({
-  topbar:{gap:12},
-  pageTitle:{paddingRight:110,color:"#ffe2a8",fontSize:32,fontWeight:"900",letterSpacing:0.5,textShadowColor:"rgba(232, 119, 46, 0.55)",textShadowOffset:{width:0,height:2},textShadowRadius:14},
-  gameActions:{flexDirection:"row",flexWrap:"wrap",gap:8},
-  topButton:{backgroundColor:"rgba(34, 44, 71, 0.95)",borderColor:"rgba(255, 207, 107, 0.35)",borderWidth:1,borderRadius:999,paddingVertical:10,paddingHorizontal:16,justifyContent:"center",
-    backgroundImage:"linear-gradient(180deg, rgba(52, 64, 98, 0.96) 0%, rgba(28, 36, 62, 0.96) 100%)",boxShadow:"0 2px 8px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08)"},
-  topLabel:{color:"#f6efe6",fontWeight:"700"},
   column:{width:43,textAlign:"right",color:"white",fontWeight:"700",fontVariant:["tabular-nums"]},
   figures:{color:"#ffcf53",fontWeight:"800",fontVariant:["tabular-nums"]},
   base:{gap:10,backgroundColor:"#08192c",padding:10,borderRadius:18,borderWidth:1,borderColor:"rgba(255, 207, 107, 0.16)",

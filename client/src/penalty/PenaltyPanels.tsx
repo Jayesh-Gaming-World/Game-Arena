@@ -14,15 +14,6 @@ function Pill({ text, go, label }: { text: string; go: () => void; label?: strin
   );
 }
 
-export function PenaltyActions({ onLeaderboard, onChallenges }: { onLeaderboard: () => void; onChallenges: () => void }) {
-  return (
-    <View style={p.actions}>
-      <Pill text="Leaderboard" go={onLeaderboard} />
-      <Pill text="Challenges" label="Challenges" go={onChallenges} />
-    </View>
-  );
-}
-
 export function PenaltyLeaderboard({ entries, loading, error, onBack }: {
   entries: BoardEntry[]; loading: boolean; error: boolean; onBack: () => void;
 }) {
@@ -129,7 +120,6 @@ export function PenaltyNotice({ text }: { text: string }) {
 }
 
 const p = StyleSheet.create({
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" },
   pill: { backgroundColor: "rgba(34, 44, 71, 0.95)", borderColor: "rgba(255, 207, 107, 0.35)", borderWidth: 1, borderRadius: 999, paddingVertical: 10, paddingHorizontal: 16 },
   pillLabel: { color: "#f6efe6", fontWeight: "700" },
   board: { backgroundColor: "#151c30", borderColor: "#384a75", borderWidth: 1, borderRadius: 16, padding: 18, gap: 8 },

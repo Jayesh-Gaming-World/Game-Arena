@@ -177,6 +177,8 @@ export function winterArenaLayout(width: number, height = 800, welcomeBack = fal
   const feedbackScale = clamp(scale, 0.72, 2.6);
   const feedbackHeight = Math.round(clamp(58 * feedbackScale, short ? 38 : 46, 150));
   const bottomPad = Math.round(clamp(10 * scale, short ? 4 : 6, 28));
+  // Extra breathing room between the bottom row of game cards and the Feedback bar.
+  const feedbackGap = Math.round(clamp(26 * scale, short ? 12 : 18, 64));
 
   const cardWidth = Math.floor((width - sidePad * 2 - gridGap * 3) / 4);
 
@@ -208,7 +210,7 @@ export function winterArenaLayout(width: number, height = 800, welcomeBack = fal
   const trimHeight = Math.max(beamHeight, contentTop, ...ornaments.map((spot) => spot.top + spot.size * 1.25));
 
   const reserved =
-    contentTop + welcomeLine + titleSize + titleGap * 2 + gridGap + feedbackHeight + bottomPad;
+    contentTop + welcomeLine + titleSize + titleGap * 2 + feedbackGap + gridGap + feedbackHeight + bottomPad;
   const available = Math.max(60, height - reserved);
   const rowSpace = Math.floor(available / 2);
   // Keep cards nicely proportioned: never much taller than wide, and never a thin strip.
@@ -229,6 +231,7 @@ export function winterArenaLayout(width: number, height = 800, welcomeBack = fal
     gridGap,
     feedbackHeight,
     feedbackScale,
+    feedbackGap,
     bottomPad,
     cardWidth,
     cardHeight,
