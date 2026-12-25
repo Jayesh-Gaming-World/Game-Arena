@@ -152,15 +152,14 @@ function Lights(){
   </>;
 }
 
-// Keep all 14,400 spectators. Separate bounds allow the renderer to cull
-// sections outside the camera instead of drawing the entire stadium every frame.
+// Keep the crowd split into sections with separate bounds so the renderer can cull
+// sections outside the camera. Medium seats 360 spectators per row instead of 600.
 const sections=12;
-const perSection=14400/sections;
-const Crowd = memo(function Crowd(){
-  return <>{Array.from({length:sections},(_,index)=><CrowdSection key={index} index={index}/>)}</>;
+const Crowd = memo(function Crowd({perRow}:{perRow:number}){
+  return <>{Array.from({length:sections},(_,index)=><CrowdSection key={index} index={index} perRow={perRow}/>)}</>;
 });
 
-function CrowdSection({index}:{index:number}){
+function CrowdSection({index,perRow}:{index:number;perRow:number}){
   const heads=useRef<T.InstancedMesh>(null);
   const people=useRef<T.InstancedMesh>(null);
   useLayoutEffect(()=>{
@@ -169,9 +168,10 @@ function CrowdSection({index}:{index:number}){
     const color=new T.Color();
     // Night crowd: mostly deep tones with pockets of bright shirts and banners.
     const kit=["#1b2f5c","#23365f","#7a2634","#2d4a6e","#1f5a56","#c98a32","#a9b4c8","#b8432f","#2a2f45","#38699c"];
+    const perSection=24*perRow/sections, perSlice=perRow/sections;
     for(let slot=0;slot<perSection;slot++){
-      const i=Math.floor(slot/50)*600+index*50+slot%50;
-      const row=Math.floor(i/600), angle=(i%600+.5*(row%2))*Math.PI/300;
+      const i=Math.floor(slot/perSlice)*perRow+index*perSlice+slot%perSlice;
+      const row=Math.floor(i/perRow), angle=(i%perRow+.5*(row%2))*Math.PI*2/perRow;
       const radius=65+row*.68;
       transform.position.set(Math.sin(angle)*radius,1.43+row*.49+Math.floor(row/8)*1.65,Math.cos(angle)*radius);
       transform.rotation.y=angle;
@@ -190,12 +190,12 @@ function CrowdSection({index}:{index:number}){
     if(heads.current.instanceColor) heads.current.instanceColor.needsUpdate=true;
     people.current.instanceMatrix.needsUpdate=true;
     if(people.current.instanceColor) people.current.instanceColor.needsUpdate=true;
-  },[index]);
+  },[index,perRow]);
   return <>
-  <instancedMesh ref={heads} args={[undefined,undefined,perSection]}>
+  <instancedMesh ref={heads} args={[undefined,undefined,24*perRow/sections]}>
     <octahedronGeometry/><meshStandardMaterial/>
   </instancedMesh>
-  <instancedMesh ref={people} args={[undefined,undefined,perSection]}>
+  <instancedMesh ref={people} args={[undefined,undefined,24*perRow/sections]}>
     <cylinderGeometry args={[.57,.41,1,6]}/><meshStandardMaterial/>
   </instancedMesh></>;
 }
@@ -211,7 +211,7 @@ export const fielders: [number,number][] = [
 ];
 
 export const Ground=memo(function Ground(){
-  const {low}=useGraphicsQuality();
+  const {low,medium}=useGraphicsQuality();
   const sky=useMemo(skyTexture,[]);
   const halo=useMemo(haloTexture,[]);
   return <>
@@ -228,7 +228,7 @@ export const Ground=memo(function Ground(){
       <cylinderGeometry args={[60.7,60.7,.07,160,1,true]}/>
       <meshBasicMaterial color={[1.5,1.6,1.8]} side={T.DoubleSide}/>
     </mesh>
-    {low?null:<><Crowd/><Flashes/></>}
+    {low?null:<><Crowd key={medium?"half":"full"} perRow={medium?360:600}/><Flashes/></>}
     <Band r={64} y={.5} h={1} color="#0a2c4c"/>
     {[0,1,2].map(i=><group key={i}>
       <Band r={65+i*5.44} y={.6+i*5.57} h={1.4} color="#111f42"/>

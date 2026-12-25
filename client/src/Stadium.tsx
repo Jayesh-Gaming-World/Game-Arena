@@ -51,9 +51,10 @@ type CourtConfettiPiece = {
 };
 
 export function Stadium({ practice }: { practice: PracticeState }) {
-  const { low } = useGraphicsQuality();
+  const { low, medium } = useGraphicsQuality();
   const seats = useMemo(() => buildSeats(), []);
-  const crowd = useMemo(() => seats.filter((seat) => seat.occupied), [seats]);
+  // Medium seats every other spectator.
+  const crowd = useMemo(() => seats.filter((seat) => seat.occupied).filter((_, index) => !medium || index % 2 === 0), [seats, medium]);
 
   return (
     <group>
@@ -98,7 +99,7 @@ export function Stadium({ practice }: { practice: PracticeState }) {
       <Seats seats={seats} />
       {low ? null : (
         <>
-          <Crowd crowd={crowd} practice={practice} />
+          <Crowd key={crowd.length} crowd={crowd} practice={practice} />
           <StandConfetti practice={practice} crowd={crowd} />
           <CameraFlashes practice={practice} crowd={crowd} />
         </>

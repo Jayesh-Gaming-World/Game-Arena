@@ -19,7 +19,7 @@ export function BullseyeStage(props: {
   onThrow: () => void;
 }) {
   const quality = useCanvasQuality("percentage");
-  const { low } = useGraphicsQuality();
+  const { high } = useGraphicsQuality();
   useEffect(() => {
     // Dress the shared maximize button as a brass pub fitting while Bullseye is open.
     if (typeof document === "undefined") return;
@@ -44,7 +44,7 @@ export function BullseyeStage(props: {
       >
         <BullseyeWorld {...props} />
         <WarmShaders />
-        {low ? null : <BullseyeBloom />}
+        {high ? <BullseyeBloom /> : null}
       </Canvas>
       <View pointerEvents="none" style={styles.vignette} />
       <View pointerEvents="none" style={styles.innerFrame} />

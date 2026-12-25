@@ -1,11 +1,14 @@
-// Page-wide parts of Low Quality (Data Saver) mode. Each game's <Canvas> sets its own resolution
+// Page-wide parts of the Low (Data Saver) and Medium modes. Each game's <Canvas> sets its own resolution
 // and shadows through useCanvasQuality; this module covers what a canvas prop cannot:
 //   - MSAA antialiasing is not requested when a WebGL context is created,
-//   - CSS drops backdrop blur, filters, glows and transitions across the page.
+//   - CSS drops backdrop blur, filters, glows and transitions across the page. Medium only drops
+//     backdrop blur and the home screen's animations.
 
 import { isLowQualityMode } from "./graphicsQuality";
 
 const LOW = 'html[data-graphics-quality="low"]';
+// Medium keeps shadows and hover motion but drops the costly blur layers and idle animations.
+const MEDIUM = 'html[data-graphics-quality="medium"]';
 
 const LOW_QUALITY_CSS = `
 ${LOW} *, ${LOW} *::before, ${LOW} *::after {
@@ -17,6 +20,13 @@ ${LOW} *, ${LOW} *::before, ${LOW} *::after {
   transition: none !important;
 }
 ${LOW} #arena-screen *, ${LOW} #arena-screen *::before, ${LOW} #arena-screen *::after {
+  animation: none !important;
+}
+${MEDIUM} *, ${MEDIUM} *::before, ${MEDIUM} *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+${MEDIUM} #arena-screen *, ${MEDIUM} #arena-screen *::before, ${MEDIUM} #arena-screen *::after {
   animation: none !important;
 }
 `;

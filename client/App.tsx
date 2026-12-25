@@ -217,14 +217,14 @@ type FeedbackItem = {
 
 /** Lobby games in their fixed slot order: two rows of four. */
 const ARENA_CARDS = [
-  { title: "Fast Hoops", slug: "basketball", tag: "BASKETBALL", image: require("./assets/arena/fast-hoops.webp") },
-  { title: "Bullseye", slug: "bullseye", tag: "DARTS", image: require("./assets/arena/bullseye.webp") },
-  { title: "Galaxy Blitz", slug: "galaxy-blitz", tag: "SPACE SHOOTER", image: require("./assets/arena/galaxy-blitz.webp") },
-  { title: "Turbo Rush", slug: "turbo-rush", tag: "RACING", image: require("./assets/arena/turbo-rush.webp") },
-  { title: "Penalty Kings", slug: "penalty-kings", tag: "FOOTBALL", image: require("./assets/arena/penalty-kings.webp") },
-  { title: "Strike Zone", slug: "strike-zone", tag: "BOWLING", image: require("./assets/arena/strike-zone.webp") },
-  { title: "Cricket Smash", slug: "cricket-smash", tag: "CRICKET", image: require("./assets/arena/cricket-smash.webp") },
-  { title: "Hyper Puck", slug: "hyper-puck", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck.webp") },
+  { title: "Fast Hoops", slug: "basketball", tag: "BASKETBALL", image: require("./assets/arena/fast-hoops.webp"), thumb: require("./assets/arena/medium/fast-hoops.webp") },
+  { title: "Bullseye", slug: "bullseye", tag: "DARTS", image: require("./assets/arena/bullseye.webp"), thumb: require("./assets/arena/medium/bullseye.webp") },
+  { title: "Galaxy Blitz", slug: "galaxy-blitz", tag: "SPACE SHOOTER", image: require("./assets/arena/galaxy-blitz.webp"), thumb: require("./assets/arena/medium/galaxy-blitz.webp") },
+  { title: "Turbo Rush", slug: "turbo-rush", tag: "RACING", image: require("./assets/arena/turbo-rush.webp"), thumb: require("./assets/arena/medium/turbo-rush.webp") },
+  { title: "Penalty Kings", slug: "penalty-kings", tag: "FOOTBALL", image: require("./assets/arena/penalty-kings.webp"), thumb: require("./assets/arena/medium/penalty-kings.webp") },
+  { title: "Strike Zone", slug: "strike-zone", tag: "BOWLING", image: require("./assets/arena/strike-zone.webp"), thumb: require("./assets/arena/medium/strike-zone.webp") },
+  { title: "Cricket Smash", slug: "cricket-smash", tag: "CRICKET", image: require("./assets/arena/cricket-smash.webp"), thumb: require("./assets/arena/medium/cricket-smash.webp") },
+  { title: "Hyper Puck", slug: "hyper-puck", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck.webp"), thumb: require("./assets/arena/medium/hyper-puck.webp") },
 ];
 
 /** Gives the web stylesheet a stable hook (data-part) on a lobby element. */
@@ -233,10 +233,11 @@ function part(name: string): object {
 }
 
 function renderArenaCard(
-  { title, slug, tag, image }: (typeof ARENA_CARDS)[number],
+  { title, slug, tag, image, thumb }: (typeof ARENA_CARDS)[number],
   layout: ArenaTileLayout,
   onPress?: () => void,
   lite = false,
+  medium = false,
 ) {
   const snow = ARENA_CARDS.findIndex((card) => card.title === title);
   // Wide cards spell out the genre and the play pill; phone-sized cards keep just the play disc.
@@ -269,7 +270,7 @@ function renderArenaCard(
       ) : (
         <>
           <View {...part("art")} style={styles.arenaArt}>
-            <Image source={image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
+            <Image source={medium ? thumb : image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
           </View>
           <TileSnow index={snow} height={layout.snowHeight} />
         </>
@@ -411,7 +412,7 @@ export default function App() {
 }
 
 function Arena({ signOut }: { signOut: () => void }) {
-  const liteLobby = useGraphicsQuality().low;
+  const { low: liteLobby, medium: mediumLobby } = useGraphicsQuality();
   const practiceRef = useRef(createPractice());
   const meterInputRef = useRef<MeterInput>({
     left: false,
@@ -1503,7 +1504,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             <View nativeID="arena-title" style={styles.arenaTitleRow}>
               {liteLobby ? <LiteTitle size={arenaLayout.titleSize} /> : (
                 <Image
-                  source={titleArt}
+                  source={mediumLobby ? require("./assets/winter/medium/title.webp") : titleArt}
                   resizeMode="contain"
                   accessibilityRole="header"
                   accessibilityLabel="Game Arena"
@@ -1513,10 +1514,10 @@ function Arena({ signOut }: { signOut: () => void }) {
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby))}
+                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby))}
+                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
               </View>
             </View>
             <View

@@ -134,7 +134,7 @@ function Rig({ effects }: { effects: Effects }) {
 }
 
 function Ice() {
-  const { low } = useGraphicsQuality();
+  const { high } = useGraphicsQuality();
   const texture = useMemo(() => iceTexture(), []);
   const geometry = useMemo(() => iceGeometry(), []);
   const blue = useMemo(() => lineGeometry(BLUE), []);
@@ -172,7 +172,7 @@ function Ice() {
       <mesh geometry={redCore} position={[0, 0.0075, 0]}>
         <meshBasicMaterial color={hdr("#ff9db2", 1.1)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
-      {surface && !low ? <IceReflection wear={surface.rough} /> : null}
+      {surface && high ? <IceReflection wear={surface.rough} /> : null}
     </group>
   );
 }

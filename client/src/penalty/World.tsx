@@ -585,9 +585,10 @@ function seatFans(): Fan[] {
 }
 
 /** Thousands of painted supporters as instanced cards; they rise with their arms up after a goal. */
-function Crowd({ game, atlas }: { game: Game; atlas: THREE.Texture }) {
+function Crowd({ game, atlas, thin }: { game: Game; atlas: THREE.Texture; thin: boolean }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
-  const fans = useMemo(seatFans, []);
+  // Medium leaves every third seat empty.
+  const fans = useMemo(() => seatFans().filter((_, index) => !thin || index % 3 !== 0), [thin]);
   const cheering = useMemo(() => ({ value: 0 }), []);
   const temp = useMemo(() => new THREE.Object3D(), []);
   const geometry = useMemo(() => {
@@ -806,7 +807,7 @@ function Pitch({ turf }: { turf: THREE.MeshStandardMaterial | null }) {
 }
 
 function Stadium({ game }: { game: Game }) {
-  const { low } = useGraphicsQuality();
+  const { low, medium } = useGraphicsQuality();
   const model = useModel(stadiumModel);
   const sculpted = useMemo(() => {
     if (!model) return null;
@@ -859,7 +860,7 @@ function Stadium({ game }: { game: Game }) {
       </mesh>
       <Pitch turf={sculpted?.turf ?? null} />
       {sculpted ? <primitive object={sculpted.clone} /> : null}
-      {sculpted?.atlas && !low ? <Crowd game={game} atlas={sculpted.atlas} /> : null}
+      {sculpted?.atlas && !low ? <Crowd key={medium ? "thin" : "full"} thin={medium} game={game} atlas={sculpted.atlas} /> : null}
       {low ? null : <Flashes game={game} />}
       {low ? null : (
         <>

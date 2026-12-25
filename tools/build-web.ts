@@ -38,13 +38,13 @@ writeFileSync(resolve(output, "build-info.json"), metadata);
 const ARENA_BACKGROUND =
   "radial-gradient(ellipse 900px 520px at 50% -8%, #2b3a6b 0%, #141b33 45%, #080b16 100%) #080b16";
 
-function exportedAsset(prefix: string, extension: string): string | null {
-  const dir = resolve(output, "assets", "assets", "winter");
+function exportedAsset(prefix: string, extension: string, folder = ""): string | null {
+  const dir = resolve(output, "assets", "assets", "winter", folder);
   if (!existsSync(dir)) {
     return null;
   }
   const match = readdirSync(dir).find((name) => name.startsWith(prefix + ".") && name.endsWith(extension));
-  return match ? `/assets/assets/winter/${match}` : null;
+  return match ? `/assets/assets/winter/${folder ? folder + "/" : ""}${match}` : null;
 }
 
 function addInstantBackdrop(html: string): string {
@@ -55,7 +55,11 @@ function addInstantBackdrop(html: string): string {
     exportedAsset("night-backdrop", ".webp"),
     exportedAsset("title", ".webp"),
   ].filter((href): href is string => Boolean(href));
-  const preloads = artPreloadScript(art);
+  const mediumArt = [
+    exportedAsset("night-backdrop", ".webp", "medium"),
+    exportedAsset("title", ".webp", "medium"),
+  ].filter((href): href is string => Boolean(href));
+  const preloads = artPreloadScript(art, mediumArt);
   const head = [
     `<meta name="arena-build" content="${build.id ? encodeURIComponent(build.id) : ""}" />`,
     `<meta name="theme-color" content="#080b16" />`,

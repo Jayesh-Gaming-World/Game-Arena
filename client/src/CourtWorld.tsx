@@ -50,7 +50,7 @@ type CourtModels = {
 };
 
 export function CourtWorld({ practice }: { practice: PracticeState }) {
-  const { low } = useGraphicsQuality();
+  const { high } = useGraphicsQuality();
   const models = useCourtModels();
 
   return (
@@ -70,7 +70,7 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       {models ? (
         <>
           <CourtFloor model={models.court} />
-          {low ? null : <CourtReflection />}
+          {high ? <CourtReflection /> : null}
           <MovingHoop practice={practice} hoop={models.hoop} backboard={models.backboard} />
           <Ball practice={practice} model={models.ball} />
         </>
@@ -84,7 +84,7 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       <ShooterView practice={practice} />
       <AimArrow practice={practice} />
       <ShotArc practice={practice} />
-      {low ? null : <ArenaPostFx />}
+      {high ? <ArenaPostFx /> : null}
     </>
   );
 }

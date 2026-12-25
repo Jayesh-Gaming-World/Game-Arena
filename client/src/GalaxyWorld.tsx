@@ -8,7 +8,8 @@ import bossModel from "../assets/models/galaxy-boss.glb";
 import droneModel from "../assets/models/galaxy-drone.glb";
 import playerModel from "../assets/models/galaxy-player.glb";
 import spaceArt from "../assets/galaxy/space.jpg";
-import { useGraphicsQuality } from "./graphicsQuality";
+import { getGraphicsQuality, useGraphicsQuality } from "./graphicsQuality";
+import mediumSpaceArt from "../assets/galaxy/medium/space.jpg";
 import { useModel } from "./ArenaLights";
 import {
   boltTexture,
@@ -155,36 +156,41 @@ function starSprite() {
 
 // The finished space backdrop is built once and reused, so opening Galaxy Blitz again (or after
 // the home screen pre-warmed it) shows the full nebula on the first frame.
-let spaceTexture: THREE.Texture | null = null;
-let spaceTexturePromise: Promise<THREE.Texture> | null = null;
+const spaceTextures = new Map<unknown, THREE.Texture>();
+const spaceTexturePromises = new Map<unknown, Promise<THREE.Texture>>();
+const spaceSource = () => (getGraphicsQuality() === "medium" ? mediumSpaceArt : spaceArt);
 
 export function loadSpaceBackground(): Promise<THREE.Texture> {
-  if (!spaceTexturePromise) {
-    spaceTexturePromise = (async () => {
-      const asset = Asset.fromModule(spaceArt);
+  const source = spaceSource();
+  let pending = spaceTexturePromises.get(source);
+  if (!pending) {
+    pending = (async () => {
+      const asset = Asset.fromModule(source);
       await asset.downloadAsync();
       const loaded = await new THREE.TextureLoader().loadAsync(asset.localUri ?? asset.uri);
       loaded.colorSpace = THREE.SRGBColorSpace;
-      spaceTexture = loaded;
+      spaceTextures.set(source, loaded);
       return loaded;
     })();
-    spaceTexturePromise.catch(() => {
-      spaceTexturePromise = null;
+    spaceTexturePromises.set(source, pending);
+    pending.catch(() => {
+      spaceTexturePromises.delete(source);
     });
   }
-  return spaceTexturePromise;
+  return pending;
 }
 
 function useSpaceBackground() {
   const scene = useThree((state) => state.scene);
   const size = useThree((state) => state.size);
-  const { low } = useGraphicsQuality();
-  const [loaded, setTexture] = useState<THREE.Texture | null>(spaceTexture);
+  const { low, quality } = useGraphicsQuality();
+  const [loaded, setTexture] = useState<THREE.Texture | null>(spaceTextures.get(spaceSource()) ?? null);
   const texture = low ? null : loaded;
   useEffect(() => {
     if (low) return;
-    if (spaceTexture) {
-      setTexture(spaceTexture);
+    const ready = spaceTextures.get(spaceSource());
+    if (ready) {
+      setTexture(ready);
       return;
     }
     let cancelled = false;
@@ -194,7 +200,7 @@ function useSpaceBackground() {
     return () => {
       cancelled = true;
     };
-  }, [low]);
+  }, [low, quality]);
   useEffect(() => {
     if (!texture) {
       scene.background = new THREE.Color("#05060f");
@@ -219,9 +225,9 @@ function useCinematicRender() {
   const size = useThree((state) => state.size);
   const dpr = useThree((state) => state.viewport.dpr);
   const composer = useRef<Composer | null>(null);
-  const { low } = useGraphicsQuality();
+  const { high } = useGraphicsQuality();
   useEffect(() => {
-    if (low) return;
+    if (!high) return;
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = THREE.PCFShadowMap;
     composer.current = createComposer(gl, scene, camera);
@@ -231,10 +237,10 @@ function useCinematicRender() {
       gl.shadowMap.enabled = false;
       scene.backgroundIntensity = 1;
     };
-  }, [gl, scene, camera, low]);
+  }, [gl, scene, camera, high]);
   useEffect(() => {
     composer.current?.setSize(size.width, size.height, Math.min(dpr, 1.75));
-  }, [size, dpr, gl, scene, camera, low]);
+  }, [size, dpr, gl, scene, camera, high]);
   // A priority above zero hands rendering to us, after the scene has been updated.
   useFrame(() => {
     if (composer.current) composer.current.render();
