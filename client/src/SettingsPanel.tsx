@@ -233,8 +233,23 @@ function VolumeSlider({
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: 100, now: percent }}
+      accessibilityValue={{ min: 0, max: 100, now: percent, text: `${percent}%` }}
       accessibilityState={{ disabled }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(event) => {
+        if (disabled) return;
+        const action = event.nativeEvent.actionName;
+        if (action !== "increment" && action !== "decrement") return;
+        // VoiceOver / TalkBack swipe up or down steps the slider by 5%, staying within 0-100%.
+        const stepped = Math.round((value + (action === "increment" ? 0.05 : -0.05)) * 100) / 100;
+        onChange(Math.min(1, Math.max(0, stepped)));
+        onRelease?.();
+      }}
+      // react-native-web ignores the accessibilityValue object, so mirror it for web screen readers.
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      aria-valuetext={`${percent}%`}
       focusable={!disabled}
       onLayout={(event) => {
         widthRef.current = event.nativeEvent.layout.width;
@@ -637,6 +652,18 @@ export function SettingsPanel({
                 <Text style={styles.nameNote}>Up to {PLAYER_NAME_MAX} characters: letters, numbers, spaces, _ and -.</Text>
               )}
             </View>
+            <View style={styles.section} nativeID="settings-age-guidance">
+              <Text style={styles.sectionLabel} accessibilityRole="header">AGE &amp; PARENTS</Text>
+              <Text style={styles.ageNote}>
+                Account sign-in is for players aged 13 or older, or younger players with a parent or guardian&apos;s permission. Younger players can play as a guest.
+              </Text>
+              <Text style={styles.ageNote}>
+                Guest play does not ask for personal information. Please use a nickname, not your real name: player names can appear on public leaderboards.
+              </Text>
+              <Text style={styles.ageNote}>
+                Parents and guardians: to ask about a child&apos;s data or request deletion, open Send feedback and choose the Privacy category.
+              </Text>
+            </View>
           </ScrollView>
         </Pressable>
       </Pressable>
@@ -905,4 +932,5 @@ const styles = StyleSheet.create({
   success: { color: "#9be7b0", fontWeight: "700" },
   error: { color: "#f0a8a0" },
   nameNote: { color: "#9d8773", fontSize: 12 },
+  ageNote: { color: "#cbb8a4", fontSize: 12.5, lineHeight: 18 },
 });
