@@ -109,6 +109,10 @@ Google and Facebook sign-in need these environment variables on the API:
 
 If Google or Facebook is not configured, choosing it reports that sign-in is not set up yet. Apple Sign-In is disabled for the current release and is not shown in the sign-in dialog, so `APPLE_CLIENT_ID` is not needed. Guest play does not need these values.
 
+## Web model builds
+
+Use Node 22.15+ for the web build. Both Docker and Vercel run `npm run build` to export the game, check startup chunks, pack full-quality models and verify the decoder. Original GLBs remain available as fallbacks. With `VERCEL=1`, the worker can inflate gzip-packed files directly. Docker generates additional gzip variants for FastAPI to serve through content negotiation.
+
 ## Docker
 
 ```bash
