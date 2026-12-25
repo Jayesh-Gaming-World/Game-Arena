@@ -18,14 +18,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tools/startup.test.mjs
+      - run: node --test tools/startup.test.mjs tools/rollback.test.mjs
 
   browser:
     if: >-
       github.event_name == 'pull_request' || github.ref == 'refs/heads/main' &&
       (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Mini-Basketball')
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 26
     concurrency:
       group: lobby-deploy-${{ github.ref }}
       cancel-in-progress: true
@@ -43,7 +43,19 @@ jobs:
       - name: Exercise healthy, failed and recovered startup
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/startup.browser.mjs
       - name: Check the deployed production alias
+        id: smoke
         if: github.event_name != 'pull_request'
         env:
           SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA"
+      - name: Restore verified previous deployment after three startup failures
+        if: >-
+          failure() && !cancelled() && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && steps.smoke.outcome == 'failure' &&
+          steps.smoke.outputs.failed_build != ''
+        env:
+          FAILED_BUILD: ${{ steps.smoke.outputs.failed_build }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
