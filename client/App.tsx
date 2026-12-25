@@ -459,8 +459,8 @@ function Arena({ signOut }: { signOut: () => void }) {
   const badgeWidth = Math.min(200, Math.floor(windowWidth * 0.4));
   const reserveBadgeSpace = playerLabel && (Platform.OS !== "web" || windowWidth > 640)
     && windowWidth < 980 + 2 * badgeWidth;
-  // The greeting adds a line above the title, so the game tiles get shorter and stay clear of the feedback bar.
-  const arenaLayout = winterArenaLayout(windowWidth, windowHeight, Boolean(greetingName));
+  // Reserve the greeting row before session restoration so the lobby never shifts.
+  const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
@@ -1408,14 +1408,16 @@ function Arena({ signOut }: { signOut: () => void }) {
               },
             ]}
           >
-            {greetingName ? (
-              <Text
-                style={[styles.welcomeBack, { fontSize: arenaLayout.welcomeSize, lineHeight: Math.round(arenaLayout.welcomeSize * 1.3) }]}
-                numberOfLines={1}
-              >
-                {guestVisit ? "Welcome, Guest " : "Welcome back, "}{greetingName}
-              </Text>
-            ) : null}
+            <View style={{ height: arenaLayout.welcomeLine, flexShrink: 0 }}>
+              {greetingName ? (
+                <Text
+                  style={[styles.welcomeBack, { fontSize: arenaLayout.welcomeSize, lineHeight: arenaLayout.welcomeLine - 2 }]}
+                  numberOfLines={1}
+                >
+                  {guestVisit ? "Welcome, Guest " : "Welcome back, "}{greetingName}
+                </Text>
+              ) : null}
+            </View>
             <View nativeID="arena-title" style={styles.arenaTitleRow}>
               <Image
                 source={titleArt}
