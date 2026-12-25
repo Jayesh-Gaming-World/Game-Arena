@@ -2,7 +2,8 @@ import { loadPackedModel } from "./packedModels";
 import { Asset } from "expo-asset";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { isLowQualityMode, subscribeGraphicsQuality } from "./graphicsQuality";
+import { getGraphicsQuality, isLowQualityMode, subscribeGraphicsQuality } from "./graphicsQuality";
+import { MEDIUM_MODELS } from "./mediumModels";
 import { isModelSkipped } from "./modelSkip";
 import { LOW_MODELS } from "./lowModels";
 
@@ -43,7 +44,7 @@ export function willLoadModel(moduleId: number): boolean {
   return !isModelSkipped(modelName(moduleId), isLowQualityMode());
 }
 
-/** Resolves once Low mode ends (immediately when High is active). */
+/** Resolves once Low mode ends (immediately in High or Medium). */
 function whenHighQuality(): Promise<void> {
   if (!isLowQualityMode()) return Promise.resolve();
   return new Promise((resolve) => {
@@ -56,9 +57,20 @@ function whenHighQuality(): Promise<void> {
   });
 }
 
+function variantOf(fullModel: number): number {
+  const quality = getGraphicsQuality();
+  const variants = quality === "low" ? LOW_MODELS : quality === "medium" ? MEDIUM_MODELS : null;
+  return variants?.get(fullModel) ?? fullModel;
+}
+
 async function parseCourtModel(moduleId: number): Promise<THREE.Group> {
   if (!willLoadModel(moduleId)) {
     await whenHighQuality();
+    // Leaving Low for Medium: hand back the Medium copy, and do not keep it under the full id.
+    if (variantOf(moduleId) !== moduleId) {
+      cache.delete(moduleId);
+      return fetchCourtModel(moduleId);
+    }
   }
   const asset = Asset.fromModule(moduleId);
   await asset.downloadAsync();
@@ -132,8 +144,8 @@ function cloneForCaller(source: THREE.Group): THREE.Group {
 
 /** Download and parse a model into the cache without making a copy of it. */
 export function fetchCourtModel(fullModel: number): Promise<THREE.Group> {
-  // Low Quality (Data Saver) fetches the small copy where there is one.
-  const moduleId = (isLowQualityMode() && LOW_MODELS.get(fullModel)) || fullModel;
+  // Low (Data Saver) and Medium fetch their smaller copy where there is one.
+  const moduleId = variantOf(fullModel);
   let pending = cache.get(moduleId);
   if (!pending) {
     pending = parseCourtModel(moduleId);

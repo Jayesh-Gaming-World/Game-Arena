@@ -272,6 +272,7 @@ body *:has([id^="game-max-"]) {
 [aria-label="Turn lobby music off"],
 #arena-feedback-send,
 #arena-modal [role="button"],
+#arena-ac-dialog [role="button"],
 #arena-panel [role="button"],
 #arena-board [role="button"],
 #settings-close,
@@ -353,12 +354,14 @@ body *:has([id^="game-max-"]) {
 /* Hover, press and keyboard focus for every mini button */
 @media (hover: hover) {
   #arena-signin:hover,
+  #arena-wallet:hover,
   #arena-screen #settings-button:hover,
   #arena-nav [role="button"]:hover,
   #cricket-topbar [role="button"]:hover,
   [aria-label="Turn lobby music on"]:hover,
   [aria-label="Turn lobby music off"]:hover,
   #arena-modal [role="button"]:hover,
+  #arena-ac-dialog [role="button"]:hover,
   #arena-panel [role="button"]:hover,
   #arena-board [role="button"]:hover {
     filter: brightness(1.14);
@@ -382,12 +385,14 @@ body *:has([id^="game-max-"]) {
 }
 
 #arena-signin:active,
+#arena-wallet:active,
 #settings-button:active,
 #arena-nav [role="button"]:active,
 #cricket-topbar [role="button"]:active,
 #maximize-button:active,
 #arena-feedback-send:active,
 #arena-modal [role="button"]:active,
+#arena-ac-dialog [role="button"]:active,
 #arena-panel [role="button"]:active,
 #arena-board [role="button"]:active,
 #settings-name-save:active {
@@ -406,6 +411,12 @@ body *:has([id^="game-max-"]) {
 #arena-board [role="button"]:focus-visible,
 #settings-close:focus-visible,
 #settings-name-save:focus-visible,
+#arena-wallet:focus-visible,
+#arena-ac-dialog [role="button"]:focus-visible {
+  outline: 3px solid #ffe2a8 !important;
+  outline-offset: 2px;
+}
+
 /* Game page title: warm gold with depth */
 #arena-game-title {
   background-image: linear-gradient(180deg, #fff3d0 0%, #ffd98a 45%, #f0a94a 100%);
@@ -463,6 +474,7 @@ body *:has([id^="game-max-"]) {
 
 /* ---- Modals, panels and the leaderboard: wood, gold and glass ---- */
 #arena-modal,
+#arena-ac-dialog,
 #arena-panel,
 #arena-board {
   background-color: #1f130c !important;
@@ -486,6 +498,7 @@ body *:has([id^="game-max-"]) {
 
 /* Secondary buttons inside panels */
 #arena-modal [role="button"],
+#arena-ac-dialog [role="button"],
 #arena-panel [role="button"],
 #arena-board [role="button"] {
   background-image: linear-gradient(180deg, #4a3019 0%, #33200f 52%, #26170a 100%);
@@ -573,6 +586,7 @@ body *:has([id^="game-max-"]) {
 
 @media (prefers-reduced-motion: reduce) {
   #arena-signin,
+  #arena-wallet,
   #settings-button,
   #arena-nav [role="button"],
   #maximize-button {
@@ -903,4 +917,83 @@ html[data-graphics-quality="low"] #arena-screen #arena-signin,
 html[data-graphics-quality="low"] #arena-screen #settings-button,
 html[data-graphics-quality="low"] #arena-screen #arena-feedback-bar {
   background: #161d38 !important;
+}
+
+/* ---- Arena Currency (AC) tab: clickable like Sign in, with a small info cue ---- */
+#arena-wallet {
+  cursor: pointer;
+  transition: transform 140ms ease-out, box-shadow 140ms ease-out, filter 140ms ease-out, border-color 140ms ease-out;
+}
+#arena-wallet-info {
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+@media (hover: hover) {
+  #arena-wallet:hover #arena-wallet-info {
+    background-color: rgba(255, 210, 122, 0.32) !important;
+    border-color: #ffe9b8 !important;
+  }
+}
+#arena-wallet[aria-expanded="true"] {
+  border-color: #ffe2a8 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 200, 0.5),
+    0 5px 12px rgba(0, 0, 0, 0.5),
+    0 0 16px rgba(255, 196, 100, 0.32) !important;
+}
+
+/* Arena Currency dialog: same warm card language as the Sign in dialog. */
+#arena-ac-backdrop {
+  background-color: rgba(6, 8, 22, 0.72) !important;
+}
+#arena-ac-dialog {
+  background-color: #17110f !important;
+  background-image:
+    radial-gradient(120% 80% at 50% 0%, rgba(255, 190, 100, 0.14) 0%, rgba(255, 190, 100, 0) 60%),
+    linear-gradient(180deg, #2a1c14 0%, #1b120d 55%, #140d0a 100%) !important;
+  border: 1px solid rgba(255, 214, 140, 0.62) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 190, 0.12),
+    inset 0 1px 0 rgba(255, 240, 200, 0.28),
+    0 26px 64px rgba(0, 0, 0, 0.68),
+    0 0 44px rgba(255, 170, 70, 0.10) !important;
+}
+#arena-ac-balance {
+  background-image: linear-gradient(180deg, rgba(92, 56, 26, 0.62) 0%, rgba(36, 20, 10, 0.72) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 190, 0.22), 0 0 18px rgba(255, 190, 90, 0.10);
+}
+#arena-ac-dialog #arena-modal-close {
+  background-image: linear-gradient(180deg, #4a3019 0%, #33200f 52%, #26170a 100%) !important;
+  border-color: rgba(240, 195, 106, 0.72) !important;
+}
+
+/* Low Quality (Data Saver): flat fills, no glow. */
+html[data-graphics-quality="low"] #arena-ac-backdrop {
+  background-color: rgba(6, 8, 22, 0.86) !important;
+}
+html[data-graphics-quality="low"] #arena-ac-dialog {
+  background-image: none !important;
+  background-color: #161d38 !important;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6) !important;
+}
+html[data-graphics-quality="low"] #arena-ac-balance {
+  background-image: none;
+  background-color: #1d2547;
+  box-shadow: none;
+}
+html[data-graphics-quality="low"] #arena-wallet,
+html[data-graphics-quality="low"] #arena-wallet-info {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #arena-wallet,
+  #arena-wallet-info {
+    transition: none !important;
+  }
+}
+
+@media (max-width: 420px) {
+  #arena-ac-dialog {
+    padding: 18px !important;
+  }
 }

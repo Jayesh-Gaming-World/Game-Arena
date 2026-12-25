@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 
-// Graphics Quality (Auto / High / Low Data Saver): persistence in localStorage + a 1-year cookie,
+// Graphics Quality (Auto / High / Medium / Low Data Saver): persistence in localStorage + a 1-year cookie,
 // and "auto" resolving to Low on Data Saver or 2G connections.
 const SRC = new URL("../client/src/", import.meta.url).pathname;
 const require = createRequire(new URL("../client/package.json", import.meta.url));
@@ -123,4 +123,25 @@ test("the pure resolution rule matches the documented behaviour", () => {
   assert.equal(resolveGraphicsQuality("auto", { effectiveType: "slow-2g" }), "low");
   assert.equal(resolveGraphicsQuality("high", { saveData: true }), "high");
   assert.equal(resolveGraphicsQuality("low", { effectiveType: "4g" }), "low");
+});
+
+test("each of the three tiers persists, resolves and marks the document", () => {
+  const browser = makeBrowser();
+  const q = load(browser);
+  for (const tier of ["medium", "low", "high"]) {
+    q.setGraphicsQualityPreference(tier);
+    assert.equal(q.getGraphicsQualityPreference(), tier);
+    assert.equal(q.getGraphicsQuality(), tier);
+    assert.equal(browser.local.get("arena_graphics_quality"), tier);
+    assert.equal(browser.document.documentElement.attrs.get("data-graphics-quality"), tier);
+    assert.equal(browser.document.documentElement.attrs.has("data-low-quality"), tier === "low");
+    assert.equal(q.isLowQualityMode(), tier === "low");
+  }
+});
+
+test("a saved Medium choice wins over Data Saver, and auto never picks Medium", () => {
+  const saver = { saveData: true, effectiveType: "2g" };
+  assert.equal(load(makeBrowser({ arena_graphics_quality: "medium" }, {}, saver)).getGraphicsQuality(), "medium");
+  assert.equal(load(makeBrowser({}, { arena_graphics_quality: "medium" })).getGraphicsQuality(), "medium");
+  assert.equal(load(makeBrowser({}, {}, { effectiveType: "3g" })).getGraphicsQuality(), "high");
 });

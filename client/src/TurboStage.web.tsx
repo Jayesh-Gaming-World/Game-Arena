@@ -9,7 +9,7 @@ import { WarmShaders } from "./warmShaders";
 
 export function TurboStage(props: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void }) {
   const quality = useCanvasQuality("percentage");
-  const { low } = useGraphicsQuality();
+  const { high } = useGraphicsQuality();
   return (
     <Canvas
       {...quality}
@@ -20,7 +20,7 @@ export function TurboStage(props: { game: Game; input: Input; paused: boolean; o
     >
       <TurboWorld {...props} />
       <WarmShaders />
-      {low ? null : <TurboEffects />}
+      {high ? <TurboEffects /> : null}
     </Canvas>
   );
 }

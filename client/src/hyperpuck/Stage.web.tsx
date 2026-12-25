@@ -62,7 +62,7 @@ function Bloom() {
 
 export function HyperPuckStage(props: WorldProps) {
   const quality = useCanvasQuality("percentage");
-  const { low } = useGraphicsQuality();
+  const { high } = useGraphicsQuality();
   return (
     <Canvas
       {...quality}
@@ -71,7 +71,7 @@ export function HyperPuckStage(props: WorldProps) {
       style={styles.canvas}
     >
       <HyperPuckWorld {...props} />
-      {low ? null : <Bloom />}
+      {high ? <Bloom /> : null}
       <WarmShaders />
     </Canvas>
   );

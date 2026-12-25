@@ -29,6 +29,9 @@ const ORNAMENT_ART = {
 };
 
 const BEAM_RATIO = 2880 / 625;
+// Smaller copies for Medium, built by tools/build-medium-art.py.
+const mediumBackdrop = require("../assets/winter/medium/night-backdrop.webp");
+const mediumBeam = require("../assets/winter/medium/snow-beam.webp");
 // Share of the beam art's height that its lowest hanging decoration reaches.
 const BEAM_DROP = 0.54;
 export const TITLE_RATIO = 1600 / 257;
@@ -280,6 +283,8 @@ export function winterArenaLayout(width: number, height = 800) {
 
 /** Snow lying along the top edge of a game tile. */
 export function TileSnow({ index, height }: { index: number; height?: number }) {
+  // Medium leaves out the snow caps.
+  if (useGraphicsQuality().medium) return null;
   return (
     <Image
       source={index % 2 ? snowCapB : snowCapA}
@@ -291,14 +296,14 @@ export function TileSnow({ index, height }: { index: number; height?: number }) 
 }
 
 export function WinterArenaBackdrop() {
-  const { low } = useGraphicsQuality();
+  const { low, medium } = useGraphicsQuality();
   // Data Saver: the screen's CSS gradient is the whole backdrop.
   if (low) return null;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clip]}>
-      <Image source={nightBackdrop} resizeMode="cover" style={styles.wood} accessibilityIgnoresInvertColors />
+      <Image source={medium ? mediumBackdrop : nightBackdrop} resizeMode="cover" style={styles.wood} accessibilityIgnoresInvertColors />
       <View nativeID="arena-vignette" style={StyleSheet.absoluteFill} />
-      {SNOWFLAKES.map((flake) => (
+      {medium ? null : SNOWFLAKES.map((flake) => (
         <Snowflake key={`${flake.left}-${flake.delay}`} {...flake} />
       ))}
     </View>
@@ -308,7 +313,7 @@ export function WinterArenaBackdrop() {
 export function WinterArenaTrim() {
   const { width, height } = useWindowDimensions();
   const layout = winterArenaLayout(width, height);
-  const { low } = useGraphicsQuality();
+  const { low, medium } = useGraphicsQuality();
   // Keep the same clearance for the header chips, without the beam or ornaments.
   if (low) return <View style={{ height: layout.contentTop }} pointerEvents="none" />;
 
@@ -324,7 +329,7 @@ export function WinterArenaTrim() {
       ]}
     >
       {/* Side drops come first, so their cords run up behind the snowy beam. */}
-      {layout.ornaments.map((spot, index) => (
+      {medium ? null : layout.ornaments.map((spot, index) => (
         <View
           key={`${spot.tint}-${index}`}
           {...({ dataSet: { part: "ornament" } } as object)}
@@ -344,7 +349,7 @@ export function WinterArenaTrim() {
         {Array.from({ length: Math.ceil(width / (layout.beamHeight * BEAM_RATIO)) | 1 }, (_, index) => (
           <Image
             key={index}
-            source={snowBeamArt}
+            source={medium ? mediumBeam : snowBeamArt}
             resizeMode="stretch"
             style={{ width: layout.beamHeight * BEAM_RATIO, height: layout.beamHeight }}
             accessibilityIgnoresInvertColors

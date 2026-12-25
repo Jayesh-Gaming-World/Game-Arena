@@ -217,14 +217,14 @@ type FeedbackItem = {
 
 /** Lobby games in their fixed slot order: two rows of four. */
 const ARENA_CARDS = [
-  { title: "Fast Hoops", slug: "basketball", tag: "BASKETBALL", image: require("./assets/arena/fast-hoops.webp") },
-  { title: "Bullseye", slug: "bullseye", tag: "DARTS", image: require("./assets/arena/bullseye.webp") },
-  { title: "Galaxy Blitz", slug: "galaxy-blitz", tag: "SPACE SHOOTER", image: require("./assets/arena/galaxy-blitz.webp") },
-  { title: "Turbo Rush", slug: "turbo-rush", tag: "RACING", image: require("./assets/arena/turbo-rush.webp") },
-  { title: "Penalty Kings", slug: "penalty-kings", tag: "FOOTBALL", image: require("./assets/arena/penalty-kings.webp") },
-  { title: "Strike Zone", slug: "strike-zone", tag: "BOWLING", image: require("./assets/arena/strike-zone.webp") },
-  { title: "Cricket Smash", slug: "cricket-smash", tag: "CRICKET", image: require("./assets/arena/cricket-smash.webp") },
-  { title: "Hyper Puck", slug: "hyper-puck", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck.webp") },
+  { title: "Fast Hoops", slug: "basketball", tag: "BASKETBALL", image: require("./assets/arena/fast-hoops.webp"), thumb: require("./assets/arena/medium/fast-hoops.webp") },
+  { title: "Bullseye", slug: "bullseye", tag: "DARTS", image: require("./assets/arena/bullseye.webp"), thumb: require("./assets/arena/medium/bullseye.webp") },
+  { title: "Galaxy Blitz", slug: "galaxy-blitz", tag: "SPACE SHOOTER", image: require("./assets/arena/galaxy-blitz.webp"), thumb: require("./assets/arena/medium/galaxy-blitz.webp") },
+  { title: "Turbo Rush", slug: "turbo-rush", tag: "RACING", image: require("./assets/arena/turbo-rush.webp"), thumb: require("./assets/arena/medium/turbo-rush.webp") },
+  { title: "Penalty Kings", slug: "penalty-kings", tag: "FOOTBALL", image: require("./assets/arena/penalty-kings.webp"), thumb: require("./assets/arena/medium/penalty-kings.webp") },
+  { title: "Strike Zone", slug: "strike-zone", tag: "BOWLING", image: require("./assets/arena/strike-zone.webp"), thumb: require("./assets/arena/medium/strike-zone.webp") },
+  { title: "Cricket Smash", slug: "cricket-smash", tag: "CRICKET", image: require("./assets/arena/cricket-smash.webp"), thumb: require("./assets/arena/medium/cricket-smash.webp") },
+  { title: "Hyper Puck", slug: "hyper-puck", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck.webp"), thumb: require("./assets/arena/medium/hyper-puck.webp") },
 ];
 
 /** Gives the web stylesheet a stable hook (data-part) on a lobby element. */
@@ -233,10 +233,11 @@ function part(name: string): object {
 }
 
 function renderArenaCard(
-  { title, slug, tag, image }: (typeof ARENA_CARDS)[number],
+  { title, slug, tag, image, thumb }: (typeof ARENA_CARDS)[number],
   layout: ArenaTileLayout,
   onPress?: () => void,
   lite = false,
+  medium = false,
 ) {
   const snow = ARENA_CARDS.findIndex((card) => card.title === title);
   // Wide cards spell out the genre and the play pill; phone-sized cards keep just the play disc.
@@ -269,7 +270,7 @@ function renderArenaCard(
       ) : (
         <>
           <View {...part("art")} style={styles.arenaArt}>
-            <Image source={image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
+            <Image source={medium ? thumb : image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
           </View>
           <TileSnow index={snow} height={layout.snowHeight} />
         </>
@@ -411,7 +412,7 @@ export default function App() {
 }
 
 function Arena({ signOut }: { signOut: () => void }) {
-  const liteLobby = useGraphicsQuality().low;
+  const { low: liteLobby, medium: mediumLobby } = useGraphicsQuality();
   const practiceRef = useRef(createPractice());
   const meterInputRef = useRef<MeterInput>({
     left: false,
@@ -492,6 +493,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [howToOpen, setHowToOpen] = useState(false);
   const [badgeNotice, setBadgeNotice] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [acInfoOpen, setAcInfoOpen] = useState(false);
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
   const shotQueueRef = useRef<ShotEvent[]>([]);
@@ -518,7 +520,13 @@ function Arena({ signOut }: { signOut: () => void }) {
   const gameTitle = GAME_TITLES[titledScreen];
   const howTo = HOW_TO[titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
-  const paused = howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen;
+  const paused = howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
+
+  // The Arena Currency dialog steps aside whenever Sign in, Settings or another dialog opens.
+  const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice || cookieSettingsOpen;
+  useEffect(() => {
+    if (otherDialogOpen) setAcInfoOpen(false);
+  }, [otherDialogOpen]);
   const walletReady = Boolean(sessionToken || (guestVisit && guestId));
   const acBalance = wallet?.balance ?? 0;
 
@@ -1438,16 +1446,31 @@ function Arena({ signOut }: { signOut: () => void }) {
         ) : null}
         {!loginOpen && (walletReady || prefsReady) ? (
           <View style={[styles.currencyDock, screen === "arena" && arenaLayout.stackWallet && styles.stackedWallet]} pointerEvents="box-none">
-            <View
+            <Pressable
               nativeID="arena-wallet"
-              style={styles.currencyChip}
-              accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + acBalance + " AC"}
+              accessibilityRole="button"
+              aria-haspopup="dialog"
+              aria-expanded={acInfoOpen}
+              aria-controls="arena-ac-dialog"
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                styles.currencyChip,
+                styles.walletButton,
+                hovered && styles.walletButtonHover,
+                pressed && styles.walletButtonPressed,
+                acInfoOpen && styles.walletButtonOpen,
+              ]}
+              accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + acBalance + " AC. About Arena Currency"}
+              accessibilityHint="Opens details about Arena Currency"
+              onPress={() => setAcInfoOpen((open) => !open)}
             >
               <Text nativeID="arena-wallet-owner" style={styles.walletOwnerLabel}>
                 {sessionToken ? "Account wallet" : "Guest wallet"}
               </Text>
               <ArenaCurrencyAmount amount={acBalance} />
-            </View>
+              <View nativeID="arena-wallet-info" style={styles.walletInfoDot} pointerEvents="none">
+                <Text style={styles.walletInfoGlyph}>i</Text>
+              </View>
+            </Pressable>
             {screen === "arena" ? (
               <SettingsButton iconOnly={windowWidth < 720} onPress={() => setSettingsOpen(true)} />
             ) : null}
@@ -1511,7 +1534,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             <View nativeID="arena-title" style={styles.arenaTitleRow}>
               {liteLobby ? <LiteTitle size={arenaLayout.titleSize} /> : (
                 <Image
-                  source={titleArt}
+                  source={mediumLobby ? require("./assets/winter/medium/title.webp") : titleArt}
                   resizeMode="contain"
                   accessibilityRole="header"
                   accessibilityLabel="Game Arena"
@@ -1521,10 +1544,10 @@ function Arena({ signOut }: { signOut: () => void }) {
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby))}
+                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby))}
+                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
               </View>
             </View>
             <View
@@ -1809,6 +1832,82 @@ function Arena({ signOut }: { signOut: () => void }) {
           </Pressable>
         </View>
       ) : null}
+
+      <Modal
+        visible={acInfoOpen && !otherDialogOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAcInfoOpen(false)}
+      >
+        <Pressable
+          nativeID="arena-ac-backdrop"
+          style={styles.modalBackdrop}
+          onPress={() => setAcInfoOpen(false)}
+          accessible={false}
+          focusable={false}
+        >
+          <Pressable
+            nativeID="arena-ac-dialog"
+            role="dialog"
+            aria-modal
+            aria-labelledby="arena-ac-title"
+            accessibilityViewIsModal
+            style={[styles.card, styles.feedbackCard, styles.acCard]}
+            onPress={(event) => event.stopPropagation()}
+          >
+            <View style={styles.acHeader}>
+              <View style={styles.acHeaderCoin}>
+                <ArenaCoin size={34} />
+              </View>
+              <View style={styles.acHeaderText}>
+                <Text nativeID="arena-ac-title" accessibilityRole="header" style={styles.cardTitle}>
+                  Arena Currency (AC)
+                </Text>
+                <View nativeID="arena-ac-status" style={styles.acStatusPill}>
+                  <View style={styles.acStatusDot} />
+                  <Text style={styles.acStatusLabel}>Still in progress</Text>
+                </View>
+              </View>
+            </View>
+            <View style={styles.acGoldLine} />
+            <View nativeID="arena-ac-balance" style={styles.acBalancePanel}>
+              <View>
+                <Text style={styles.acBalanceLabel}>Your balance</Text>
+                <Text style={styles.acBalanceOwner}>{sessionToken ? "Account wallet" : "Guest wallet"}</Text>
+              </View>
+              <ArenaCurrencyAmount amount={acBalance} size={30} textStyle={styles.acBalanceAmount} />
+            </View>
+            <View style={styles.acPoints}>
+              <View style={styles.acPoint}>
+                <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>1</Text></View>
+                <Text style={[styles.copy, styles.acPointText]}>
+                  Arena Currency (AC) isn&apos;t a usable currency yet. It&apos;s still in progress.
+                </Text>
+              </View>
+              <View style={styles.acPoint}>
+                <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>2</Text></View>
+                <Text style={[styles.copy, styles.acPointText]}>
+                  We&apos;re still deciding what the best uses for AC should be. Have an idea? Share it with us through Feedback.
+                </Text>
+              </View>
+              <View style={styles.acPoint}>
+                <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>3</Text></View>
+                <Text style={[styles.copy, styles.acPointText]}>
+                  When AC gets a use, your entire AC balance will carry over and stay the same. No wipe will occur.
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              nativeID="arena-modal-close"
+              accessibilityRole="button"
+              style={styles.secondaryButton}
+              onPress={() => setAcInfoOpen(false)}
+            >
+              <Text style={styles.secondaryLabel}>Close</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal
         visible={authReady && loginOpen && !feedbackOpen && !accountDeletedNotice}
@@ -2118,6 +2217,79 @@ const styles = StyleSheet.create({
   stackedWallet: { flexDirection: "column", alignItems: "flex-end", gap: 10 },
   playerLabel: { color: "#ffe2a8", fontSize: 13, lineHeight: 17, fontWeight: "700" },
   walletOwnerLabel: { color: "#ffe2a8", fontSize: 11, lineHeight: 14, fontWeight: "700", letterSpacing: 0.3, marginRight: 8 },
+  walletButton: { cursor: "pointer" },
+  walletButtonHover: { borderColor: "#ffe2a8" },
+  walletButtonPressed: { opacity: 0.92 },
+  walletButtonOpen: { borderColor: "#ffe2a8" },
+  walletInfoDot: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    marginLeft: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "rgba(255, 226, 168, 0.75)",
+    backgroundColor: "rgba(255, 210, 122, 0.14)",
+  },
+  walletInfoGlyph: { color: "#ffe2a8", fontSize: 11, lineHeight: 13, fontWeight: "900", fontStyle: "italic" },
+  acCard: { gap: 14, paddingTop: 22 },
+  acHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
+  acHeaderCoin: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255, 196, 100, 0.10)",
+    borderWidth: 1,
+    borderColor: "rgba(240, 195, 106, 0.45)",
+  },
+  acHeaderText: { flex: 1, gap: 6, alignItems: "flex-start" },
+  acStatusPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 3,
+    paddingHorizontal: 9,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(240, 195, 106, 0.5)",
+    backgroundColor: "rgba(255, 196, 100, 0.10)",
+  },
+  acStatusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#ffb45e" },
+  acStatusLabel: { color: "#ffd98a", fontSize: 11, lineHeight: 14, fontWeight: "800", letterSpacing: 0.6, textTransform: "uppercase" },
+  acGoldLine: { height: 1, backgroundColor: "rgba(240, 195, 106, 0.28)" },
+  acBalancePanel: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(242, 200, 116, 0.55)",
+    backgroundColor: "rgba(78, 48, 24, 0.45)",
+  },
+  acBalanceLabel: { color: "#ffe2a8", fontSize: 14, lineHeight: 18, fontWeight: "800" },
+  acBalanceOwner: { color: "#cbb8a4", fontSize: 12, lineHeight: 16, fontWeight: "600", marginTop: 2 },
+  acBalanceAmount: { fontSize: 24, lineHeight: 30, color: "#ffd98a" },
+  acPoints: { gap: 10 },
+  acPoint: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  acPointMark: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    marginTop: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255, 196, 100, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(240, 195, 106, 0.55)",
+  },
+  acPointGlyph: { color: "#ffd98a", fontSize: 11, lineHeight: 14, fontWeight: "900" },
+  acPointText: { flex: 1, color: "#e8dccb" },
   walletExplainer: {
     borderColor: "rgba(240, 195, 106, 0.45)",
     borderWidth: 1,

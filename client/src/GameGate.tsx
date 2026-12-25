@@ -38,7 +38,7 @@ function measureLoad(game: GateGame, phase: string, start: number | null) {
 
 function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, children }: Props & { onRetry: () => void }) {
   const { title, sceneOnDemand } = GAME_ASSETS[game];
-  const { low } = useGraphicsQuality();
+  const { low, quality } = useGraphicsQuality();
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [assetsReady, setAssetsReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -114,7 +114,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
     return () => {
       live = false;
     };
-  }, [game, low]);
+  }, [game, quality]);
 
   // Cricket can accept setup input while the pitch and stadium load. Once the
   // player starts a match, enforce the same asset and render checks as any game.
