@@ -55,7 +55,7 @@ import {
   saveSessionToken,
   type CookieChoice,
 } from "./src/session";
-import { clearSavedName, loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
+import { clearPlayerPreferences, rememberGuestChoice, loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
 import {
   CURRENCY_CODE,
   CURRENCY_NAME,
@@ -337,7 +337,7 @@ export default function App() {
           },
           async () => {
             await clearSessionToken();
-            await clearSavedName();
+            await clearPlayerPreferences();
           },
         );
       }
@@ -451,8 +451,16 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   const practice = practiceRef.current;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  // "Welcome back" adds a line above the title, so the game tiles get shorter and stay clear of the feedback bar.
-  const arenaLayout = winterArenaLayout(windowWidth, windowHeight, Boolean(welcomeBackName));
+  const pickingGuestName = screen === "name" && guestVisit && !savedName;
+  const greetingName = guestVisit ? savedName : welcomeBackName;
+  const playerLabel = guestVisit && savedName
+    ? "Guest " + savedName
+    : profile ? savedName || profile.display_name : "";
+  const badgeWidth = Math.min(200, Math.floor(windowWidth * 0.4));
+  const reserveBadgeSpace = playerLabel && (Platform.OS !== "web" || windowWidth > 640)
+    && windowWidth < 980 + 2 * badgeWidth;
+  // The greeting adds a line above the title, so the game tiles get shorter and stay clear of the feedback bar.
+  const arenaLayout = winterArenaLayout(windowWidth, windowHeight, Boolean(greetingName));
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
@@ -496,6 +504,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         return [saved, token, nextGuestId] as const;
       })
       .then(async ([saved, token, nextGuestId]) => {
+      const resumeGuest = saved.guestChosen || Boolean(saved.name);
       setGuestId(nextGuestId);
       guestIdRef.current = nextGuestId;
       const nextApiBase = resolveApiBase(saved.apiBase);
@@ -548,19 +557,14 @@ function Arena({ signOut }: { signOut: () => void }) {
           setLoginOpen(false);
         } catch {
           await clearSessionToken();
-          if (token === COOKIE_SESSION) {
-            // No signed-in cookie on this browser: continue as a guest would.
-            if (saved.name) {
-              setGuestVisit(true);
-            } else {
-              setLoginOpen(true);
-            }
+          if (token === COOKIE_SESSION && resumeGuest) {
+            continueAsGuest(saved.name);
           } else {
             setLoginOpen(true);
           }
         }
-      } else if (saved.name) {
-        setGuestVisit(true);
+      } else if (resumeGuest) {
+        continueAsGuest(saved.name);
       } else {
         setLoginOpen(true);
       }
@@ -1154,7 +1158,12 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
   }
 
-  function continueAsGuest() {
+  function continueAsGuest(guestName: string) {
+    if (!guestName) {
+      setName("");
+      setNameError("");
+      setScreen("name");
+    }
     setGuestVisit(true);
     setLoginOpen(false);
     setLoginError("");
@@ -1205,10 +1214,16 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function submitName() {
-    const nextName = enteredUsername();
+    const nextName = pickingGuestName ? cleanPlayerName(name) : enteredUsername();
     const problem = usernameProblem(nextName);
     if (problem) {
       setNameError(problem);
+      return;
+    }
+    if (pickingGuestName) {
+      rememberName(nextName);
+      void rememberGuestChoice();
+      openArena();
       return;
     }
     if (pickingAccountName) {
@@ -1315,6 +1330,17 @@ function Arena({ signOut }: { signOut: () => void }) {
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
       {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" ? <LobbyMusic volume={0.16} /> : null}
+      {playerLabel ? (
+        <View
+          nativeID="arena-player-badge"
+          pointerEvents="none"
+          style={[styles.currencyChip, styles.playerBadge, { maxWidth: badgeWidth }]}
+        >
+          <Text accessibilityLabel={playerLabel} numberOfLines={1} style={styles.playerLabel}>
+            {playerLabel}
+          </Text>
+        </View>
+      ) : null}
       {!loginOpen && (walletReady || prefsReady) ? (
         <View
           style={[
@@ -1391,12 +1417,12 @@ function Arena({ signOut }: { signOut: () => void }) {
               },
             ]}
           >
-            {welcomeBackName ? (
+            {greetingName ? (
               <Text
                 style={[styles.welcomeBack, { fontSize: arenaLayout.welcomeSize, lineHeight: Math.round(arenaLayout.welcomeSize * 1.3) }]}
                 numberOfLines={1}
               >
-                Welcome back, {welcomeBackName}
+                {guestVisit ? "Welcome, Guest " : "Welcome back, "}{greetingName}
               </Text>
             ) : null}
             <View nativeID="arena-title" style={styles.arenaTitleRow}>
@@ -1509,7 +1535,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled" style={styles.arenaScroll}>
+      <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled" style={[styles.arenaScroll, reserveBadgeSpace ? { marginTop: 36 } : null]}>
         {screen === "hyperpuck" ? (
           <HyperPuck
             name={profile?.display_name || savedName || "Guest"}
@@ -1530,7 +1556,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           />
         ) : screen === "cricket" ? (
           <CricketSmash name={profile?.display_name || savedName || "Guest"} blocked={paused} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
-        ) : screen !== "leaderboard" ? (
+        ) : screen !== "leaderboard" && !pickingGuestName ? (
           <GameTabs
             title={gameTitle}
             onArena={openArena}
@@ -1549,14 +1575,14 @@ function Arena({ signOut }: { signOut: () => void }) {
                 ? `Welcome, ${accountName}`
                 : changingName
                   ? "Change name"
-                  : "Enter your name"}
+                  : pickingGuestName ? "Choose your guest name" : "Enter your name"}
             </Text>
             <Text style={styles.copy}>
               {pickingAccountName
                 ? "This is the name from your account. Keep it, or change it to a name you like."
                 : changingName
                   ? "This name is saved for later visits and for the leaderboard."
-                  : "Type a name, then the game starts."}
+                  : pickingGuestName ? "We’ll remember this name on this device." : "Type a name, then the game starts."}
             </Text>
             <Text style={styles.label}>Name</Text>
             <TextInput
@@ -1579,7 +1605,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             {nameError ? <Text style={styles.error}>{nameError}</Text> : null}
             <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={submitName}>
               <Text style={styles.primaryLabel}>
-                {pickingAccountName ? "Continue" : changingName ? "Save name" : "Start game"}
+                {pickingAccountName || pickingGuestName ? "Continue" : changingName ? "Save name" : "Start game"}
               </Text>
             </Pressable>
             {pickingAccountName ? null : (
@@ -1590,6 +1616,10 @@ function Arena({ signOut }: { signOut: () => void }) {
                   setChangingName(false);
                   setNameError("");
                   setName(savedName);
+                  if (pickingGuestName) {
+                    setGuestVisit(false);
+                    setLoginOpen(true);
+                  }
                   setScreen(changingName ? "game" : "arena");
                 }}
               >
@@ -1724,7 +1754,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         visible={authReady && loginOpen && !feedbackOpen}
         transparent
         animationType="fade"
-        onRequestClose={continueAsGuest}
+        onRequestClose={() => { if (guestVisit) setLoginOpen(false); }}
       >
         <View style={styles.modalBackdrop}>
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
@@ -1750,7 +1780,11 @@ function Arena({ signOut }: { signOut: () => void }) {
             </Pressable>
             {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
             {loginBusy ? <Text style={styles.status}>Signing in…</Text> : null}
-            <Pressable accessibilityRole="button" onPress={continueAsGuest}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={loginBusy}
+              onPress={() => continueAsGuest(savedName)}
+            >
               <Text style={styles.link}>Continue as guest</Text>
             </Pressable>
           </View>
@@ -1960,6 +1994,8 @@ const styles = StyleSheet.create({
     gap: 6,
     maxWidth: 560,
   },
+  playerBadge: { position: "absolute", top: 12, left: 12, zIndex: 30, paddingHorizontal: 10 },
+  playerLabel: { color: "#ffe2a8", fontSize: 13, lineHeight: 17, fontWeight: "700" },
   currencyChip: {
     backgroundColor: "rgba(30, 17, 9, 0.92)",
     borderColor: "#f0c36a",
