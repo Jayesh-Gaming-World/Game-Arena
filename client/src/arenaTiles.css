@@ -472,18 +472,6 @@ body *:has([id^="game-max-"]) {
   #arena-nav [role="button"] { padding-inline: 4px !important; }
 }
 
-/* ---- Home feedback bar ---- */
-#arena-feedback-bar {
-  background-image:
-    linear-gradient(180deg, rgba(255, 226, 170, 0.08) 0%, rgba(255, 226, 170, 0) 50%),
-    linear-gradient(180deg, rgba(52, 31, 18, 0.94) 0%, rgba(22, 13, 10, 0.95) 100%) !important;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 236, 190, 0.28),
-    inset 0 1px 0 rgba(255, 240, 200, 0.25),
-    0 10px 24px rgba(6, 2, 0, 0.55) !important;
-  backdrop-filter: blur(6px);
-}
-
 #arena-feedback-send {
   background-image: linear-gradient(180deg, #ffb15a 0%, #f08a36 48%, #d9651f 100%) !important;
   box-shadow:
@@ -899,15 +887,6 @@ canvas {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 196, 110, 0.12) !important;
 }
 
-/* ---- Feedback bar ---- */
-#arena-screen #arena-feedback-bar {
-  background: linear-gradient(180deg, rgba(40, 50, 94, 0.66) 0%, rgba(10, 14, 36, 0.82) 100%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  backdrop-filter: blur(16px) saturate(1.4);
-  border: 1px solid rgba(255, 214, 140, 0.55) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 14px 30px rgba(2, 4, 16, 0.55) !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   #arena-vignette::before,
   #arena-vignette::after,
@@ -941,8 +920,7 @@ html[data-graphics-quality="low"] #arena-title::before {
 html[data-graphics-quality="low"] #arena-screen #arena-player-badge,
 html[data-graphics-quality="low"] #arena-screen #arena-wallet,
 html[data-graphics-quality="low"] #arena-screen #arena-signin,
-html[data-graphics-quality="low"] #arena-screen #settings-button,
-html[data-graphics-quality="low"] #arena-screen #arena-feedback-bar {
+html[data-graphics-quality="low"] #arena-screen #settings-button {
   background: #161d38 !important;
 }
 

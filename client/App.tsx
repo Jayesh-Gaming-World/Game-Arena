@@ -1577,8 +1577,7 @@ function Arena({ signOut }: { signOut: () => void }) {
               Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight },
               {
                 paddingHorizontal: arenaLayout.sidePad,
-                // Keep main's responsive bottom padding, and on web keep PR #33's 34px so the build status beside Cookies never covers the feedback bar.
-                paddingBottom: Platform.OS === "web" ? Math.max(34, arenaLayout.bottomPad) : arenaLayout.bottomPad,
+                paddingBottom: arenaLayout.bottomPad,
                 gap: arenaLayout.titleGap,
                 flex: 1,
               },
@@ -1616,39 +1615,22 @@ function Arena({ signOut }: { signOut: () => void }) {
                 );
               })}
             </View>
-            <View
-              nativeID="arena-feedback-bar"
+            <Pressable
+              nativeID="arena-feedback-send"
+              accessibilityRole="button"
               style={[
-                styles.arenaFeedbackBar,
-                styles.arenaFeedbackWinter,
+                styles.arenaFeedbackButton,
                 {
                   marginTop: arenaLayout.feedbackGap,
                   minHeight: arenaLayout.feedbackHeight,
-                  flexShrink: 0,
-                  maxWidth: Math.round(Math.min(windowWidth - arenaLayout.sidePad * 2, 520 * Math.max(1, arenaLayout.feedbackScale * 0.9))),
-                  paddingVertical: Math.round(8 * arenaLayout.feedbackScale),
                   paddingHorizontal: Math.round(14 * arenaLayout.feedbackScale),
-                  borderRadius: Math.round(14 * Math.min(arenaLayout.feedbackScale, 1.8)),
+                  borderRadius: Math.round(12 * Math.min(arenaLayout.feedbackScale, 1.8)),
                 },
               ]}
+              onPress={() => openFeedback("arena")}
             >
-              <Text style={[styles.arenaFeedbackLabel, { fontSize: Math.round(16 * arenaLayout.feedbackScale) }]}>Feedback</Text>
-              <Pressable
-                nativeID="arena-feedback-send"
-                accessibilityRole="button"
-                style={[
-                  styles.arenaFeedbackButton,
-                  {
-                    paddingVertical: Math.round(9 * arenaLayout.feedbackScale),
-                    paddingHorizontal: Math.round(14 * arenaLayout.feedbackScale),
-                    borderRadius: Math.round(12 * Math.min(arenaLayout.feedbackScale, 1.8)),
-                  },
-                ]}
-                onPress={() => openFeedback("arena")}
-              >
-                <Text style={[styles.primaryLabel, { fontSize: Math.round(14 * arenaLayout.feedbackScale) }]}>Send arena feedback</Text>
-              </Pressable>
-            </View>
+              <Text style={[styles.primaryLabel, { fontSize: Math.round(14 * arenaLayout.feedbackScale) }]}>Send arena feedback</Text>
+            </Pressable>
           </View>
         </View>
       ) : (
@@ -2510,15 +2492,6 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },
   },
-  arenaFeedbackWinter: {
-    borderColor: "#e9b95c",
-    borderWidth: 2,
-    backgroundColor: "rgba(24, 15, 12, 0.9)",
-    shadowColor: "#0a0300",
-    shadowOpacity: 0.55,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-  },
   arenaArt: { ...StyleSheet.absoluteFill },
   arenaCardImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
   arenaCardPlate: { width: "100%", paddingHorizontal: 6, alignItems: "center", backgroundColor: Platform.OS === "web" ? "transparent" : "rgba(8, 11, 26, 0.82)" },
@@ -2546,22 +2519,11 @@ const styles = StyleSheet.create({
     padding: 18,
     gap: 10,
   },
-  arenaFeedbackBar: {
-    width: "100%",
-    maxWidth: 520,
-    backgroundColor: "#2a1b13",
-    borderColor: "#5a3a28",
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  arenaFeedbackLabel: { color: "#ffe9c2", fontSize: 16, fontWeight: "800", letterSpacing: 0.3 },
   arenaFeedbackButton: {
+    alignSelf: "flex-start",
+    justifyContent: "center",
+    flexShrink: 0,
+    maxWidth: "100%",
     backgroundColor: "#e8772e",
     borderColor: "#ffd18a",
     borderWidth: 1.5,

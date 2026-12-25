@@ -205,10 +205,13 @@ export function winterArenaLayout(width: number, height = 800) {
   const welcomeSize = Math.round(clamp(titleSize * 0.3, 13, 60));
   const welcomeLine = Math.round(welcomeSize * 1.3) + 2;
 
-  const feedbackScale = clamp(scale, 0.72, 2.6);
-  const feedbackHeight = Math.round(clamp(58 * feedbackScale, short ? 38 : 46, 150));
-  const bottomPad = Math.round(clamp(10 * scale, short ? 4 : 6, 28));
-  // Extra breathing room between the bottom row of game cards and the Feedback bar.
+  const feedbackScale = clamp(scale, 1, 2.6);
+  const feedbackHeight = Math.round(44 * feedbackScale);
+  // Narrow web layouts stack the button above the cookie and build controls.
+  const bottomPad = Platform.OS === "web" && width < 640
+    ? 48
+    : Math.round(clamp(12 * scale, 10, 28));
+  // Extra breathing room between the bottom row of game cards and the feedback button.
   const feedbackGap = Math.round(clamp(26 * scale, short ? 12 : 18, 64));
 
   const cardWidth = Math.floor((width - sidePad * 2 - gridGap * (columns - 1)) / columns);
@@ -238,11 +241,8 @@ export function winterArenaLayout(width: number, height = 800) {
   const ornaments = ornamentSpots(width, beamBottom, gridTop - 4);
   const trimHeight = Math.max(beamHeight, contentTop, ...ornaments.map((spot) => spot.top + spot.size * 1.25));
 
-  // The web lobby pads at least 34px at the bottom for the build badge, so reserve it here too;
-  // otherwise short screens squeeze the cards into the feedback bar.
-  const reservedBottom = Platform.OS === "web" ? Math.max(34, bottomPad) : bottomPad;
   const reserved =
-    contentTop + welcomeLine + titleSize + titleGap * 2 + feedbackGap + gridGap * (rows - 1) + feedbackHeight + reservedBottom;
+    contentTop + welcomeLine + titleSize + titleGap * 2 + feedbackGap + gridGap * (rows - 1) + feedbackHeight + bottomPad;
   const available = Math.max(60, height - reserved);
   const rowSpace = Math.floor(available / rows);
   // Keep cards nicely proportioned: never much taller than wide, and never a thin strip.
