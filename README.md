@@ -252,6 +252,22 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 | `npm run build:ios` | Generate the Expo iOS project at `client/ios` |
 | `docker compose up -d --build` | Build and run Postgres, the FastAPI backend, and the web game |
 
+### Send a collaborator PR
+
+Run `tools/send-collab-pr` from a committed feature branch with Python 3, Git, and an authenticated GitHub CLI (`gh auth login`). Use a GitHub HTTPS or SSH `origin` pointing to your fork or the main Game Arena repository. If you have an `upstream` remote, point it at Game Arena. Keep a local `main` branch.
+
+```bash
+tools/send-collab-pr
+tools/send-collab-pr feature/example --no-rebuild
+tools/send-collab-pr --pr 123
+```
+
+The command pushes the specified commit and opens or reuses its PR against Game Arena main. It uses the commit subject and body unless you supply `--title` and `--body`. Use `--sha` with at least seven characters to pin a reviewed revision. Leave the terminal open while it polls every 30 seconds. It never merges the PR. Resume with `--pr NUMBER` and repeat any checkout and rebuild options.
+
+After a confirmed merge it fast-forwards the fork and local main, runs `bash tools/rebuild.sh`, and checks the revision and lobby on localhost port 8000. Use `--no-rebuild` to skip Docker and the server checks. It stops on conflicting history or tracked edits. With one checkout it switches to main after merge. With linked worktrees it finds the main worktree. For independent clones, supply `--repo /path/to/feature --main-dir /path/to/main` or set `ARENA_MAIN` for the main directory.
+
+Run `python3 tools/test_send_collab_pr.py` to test the workflow offline.
+
 ## Build and update status
 
 Use the [release readiness checklist](docs/release-readiness.md) to record evidence and approval for each candidate.

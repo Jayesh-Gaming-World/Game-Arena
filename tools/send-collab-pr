@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Publish committed Game Arena changes, wait for merge, then update local main."""
+import argparse
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
+
+UP = "Jayesh-Gaming-World/Game-Arena"
+URL = "http://localhost:8000"
+os.environ["GH_PROMPT_DISABLED"] = "1"
+
+
+def check(ok, why):
+    if not ok:
+        raise SystemExit(why)
+
+
+def run(*args, capture=False):
+    result = subprocess.run(args, check=True, text=True,
+                            stdout=subprocess.PIPE if capture else None)
+    return result.stdout.strip() if capture else ""
+
+
+def git(*args):
+    return run("git", *args, capture=True)
+
+
+def github_repo(url):
+    match = re.fullmatch(r"(?:https://github[.]com/|git@github[.]com:|ssh://git@github[.]com/)"
+                         r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:[.]git)?/?", url, re.I)
+    check(match, "Expected a GitHub HTTPS or SSH remote.")
+    return match.group(1)
+
+
+def origin():
+    repo = github_repo(git("remote", "get-url", "--all", "origin"))
+    push = github_repo(git("remote", "get-url", "--push", "--all", "origin"))
+    check(repo.lower() == push.lower(), "Fetch and push repositories differ on origin.")
+    return repo
+
+
+def main_checkout(explicit):
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    for entry in git("worktree", "list", "--porcelain", "-z").split("\0\0"):
+        fields = entry.split("\0")
+        if "branch refs/heads/main" in fields:
+            return Path(fields[0][len("worktree "):])
+    return Path(git("rev-parse", "--show-toplevel"))
+
+
+def upstream(repo):
+    if repo.lower() == UP.lower():
+        return "origin"
+    if "upstream" in git("remote").splitlines():
+        check(github_repo(git("remote", "get-url", "upstream")).lower() == UP.lower(),
+              "Expected upstream to point to " + UP)
+        return "upstream"
+    return "https://github.com/" + UP + ".git"
+
+
+def publish(args, repo):
+    current = git("branch", "--show-current")
+    branch = args.branch or current
+    check(branch and branch not in ("main", "master"), "Run from a committed feature branch or use --pr NUMBER.")
+    run("git", "check-ref-format", "refs/heads/" + branch)
+    if current == branch:
+        check(not git("status", "--porcelain", "--untracked-files=no"), "Commit tracked changes first.")
+    sha = git("rev-parse", "--verify", "refs/heads/" + branch + "^{commit}")
+    if args.sha:
+        check(len(args.sha) >= 7 and sha.startswith(args.sha), "Branch changed since review. Check the commit.")
+    print(f"Publishing {branch} at {sha}", flush=True)
+    prs = json.loads(run("gh", "pr", "list", "-R", UP, "--state", "all",
+                         "--head", branch, "--base", "main", "--json",
+                         "number,headRepositoryOwner,headRefOid,state", capture=True))
+    for pr in prs:
+        if (pr.get("headRepositoryOwner") or {}).get("login", "").lower() == repo.split("/")[0].lower():
+            if pr["headRefOid"] == sha and pr["state"] != "CLOSED":
+                return pr["number"]
+            check(pr["state"] != "OPEN", "Open PR has different commits. Check the branch before publishing.")
+    title = args.title or git("log", "-1", "--format=%s", sha)
+    body = args.body or git("log", "-1", "--format=%b", sha) or title
+    run("git", "push", "origin", sha + ":refs/heads/" + branch)
+    print("Creating PR for", branch, flush=True)
+    result = run("gh", "pr", "create", "-R", UP, "--base", "main",
+                 "--head", branch if repo.lower() == UP.lower() else repo.split("/")[0] + ":" + branch,
+                 "--title", title, "--body", body, capture=True)
+    return int(result.splitlines()[-1].rstrip("/").split("/")[-1])
+
+
+def wait_for_merge(number):
+    print(f"https://github.com/{UP}/pull/{number}", flush=True)
+    print(f"Waiting for merge. Resume with --pr {number}", flush=True)
+    failures = 0
+    while True:
+        try:
+            pr = json.loads(run("gh", "pr", "view", str(number), "-R", UP,
+                                "--json", "state,baseRefName,mergeCommit,mergedAt", capture=True))
+            failures = 0
+        except subprocess.CalledProcessError:
+            failures += 1
+            if failures >= 5:
+                raise
+            time.sleep(30)
+            continue
+        check(pr["baseRefName"] == "main", "Target changed. Stopping.")
+        if pr["state"] == "MERGED" and pr["mergedAt"] and pr["mergeCommit"]:
+            return pr["mergeCommit"]["oid"]
+        check(pr["state"] == "OPEN", "PR closed without a confirmed merge. Server unchanged.")
+        time.sleep(30)
+
+
+def sync(merged, checkout, repo, initial):
+    print("Merged. Syncing", checkout, flush=True)
+    os.chdir(checkout)
+    check(origin().lower() == repo.lower(), "Main checkout has a different origin.")
+    source = upstream(repo)
+    current = git("branch", "--show-current")
+    check(current == "main" or (current, git("rev-parse", "HEAD")) == initial,
+          "Checkout changed while waiting. Resume from main with --pr NUMBER.")
+    check(not git("status", "--porcelain", "--untracked-files=no"), "Commit or stash tracked edits before syncing.")
+
+    def fetch(remote):
+        run("git", "fetch", remote, "refs/heads/main")
+        return git("rev-parse", "FETCH_HEAD")
+
+    target = fetch(source)
+    fork_head = target if source == "origin" else fetch("origin")
+    for ref in (merged, fork_head, "refs/heads/main"):
+        run("git", "merge-base", "--is-ancestor", ref, target)
+    if current != "main":
+        run("git", "switch", "main")
+    if fork_head != target:
+        run("git", "push", "origin", target + ":refs/heads/main")
+
+    def verify(remote):
+        check(git("ls-remote", remote, "refs/heads/main").split()[:1] == [target],
+              "Remote main changed. Rerun with the PR number.")
+
+    verify("origin")
+    run("git", "pull", "--ff-only", "origin", "main")
+    verify(source)
+    verify("origin")
+    check(git("rev-parse", "HEAD") == target, "Local main differs. Rebuild stopped.")
+    print("Synced", target)
+    return target
+
+
+def rebuild(target):
+    print("Rebuilding", target, flush=True)
+    run("bash", "tools/rebuild.sh")
+    run("docker", "compose", "ps")
+    for _ in range(60):
+        try:
+            with urlopen(URL + "/api/version", timeout=3) as response:
+                version = json.load(response)
+            if version.get("revision") == target:
+                with urlopen(URL + "/", timeout=3) as page:
+                    if page.status == 200:
+                        print("Verified", target, URL)
+                        return
+        except (OSError, ValueError):
+            pass
+        time.sleep(2)
+    raise SystemExit("Server did not return the expected revision and lobby. Check docker compose logs app.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--main-dir", help="Separate main checkout (default: ARENA_MAIN or detected worktree)")
+    parser.add_argument("--no-rebuild", action="store_true", help="Sync after merge without running Docker")
+    parser.add_argument("branch", nargs="?", help="Local branch to publish (default: current branch)")
+    parser.add_argument("--repo", type=Path, help="Checkout containing the branch (default: current directory)")
+    parser.add_argument("--sha", help="Require this reviewed commit prefix (7 or more characters)")
+    parser.add_argument("--pr", type=int, help="Resume an existing or merged PR")
+    parser.add_argument("--title", help="Default is the last commit subject")
+    parser.add_argument("--body", help="PR summary and test results")
+    args = parser.parse_args()
+    if args.pr is not None and any((args.branch, args.sha, args.title, args.body)):
+        parser.error("--pr resumes an existing PR and cannot be combined with publishing options")
+    if args.repo:
+        os.chdir(args.repo.expanduser())
+    repo = origin()
+    if repo.lower() != UP.lower():
+        source = run("gh", "api", "repos/" + repo, "--jq",
+                     ".parent.full_name, .source.full_name", capture=True)
+        check(UP.lower() in source.lower().splitlines(), "Origin must be Game Arena or a fork of it.")
+    checkout = main_checkout(args.main_dir or os.getenv("ARENA_MAIN"))
+    feature = Path(git("rev-parse", "--show-toplevel"))
+    check((checkout / ".git").exists(), f"Missing main checkout at {checkout}. Use --main-dir.")
+    os.chdir(checkout)
+    check(origin().lower() == repo.lower(), "Main checkout has a different origin.")
+    upstream(repo)
+    initial = git("branch", "--show-current")
+    check(initial == "main" or (initial and checkout == feature and initial == (args.branch or initial)),
+          "Use --main-dir to specify a checkout on main.")
+    git("rev-parse", "--verify", "refs/heads/main")
+    if initial != "main":
+        print("After merge this checkout will switch to main:", checkout, flush=True)
+    initial = (initial, git("rev-parse", "HEAD"))
+    os.chdir(feature)
+    number = args.pr if args.pr is not None else publish(args, repo)
+    check(number > 0, "Invalid PR number")
+    target = sync(wait_for_merge(number), checkout, repo, initial)
+    if not args.no_rebuild:
+        rebuild(target)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit("Stopped. Resume with --pr NUMBER.")
+    except (subprocess.CalledProcessError, OSError, ValueError) as error:
+        sys.exit(str(error))
