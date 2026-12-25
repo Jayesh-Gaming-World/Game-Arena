@@ -57,7 +57,7 @@ app.add_middleware(
         "http://10.0.2.2:8000",
     ],
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Authorization", "X-Guest-Id", "X-Cookie-Remember"],
+    allow_headers=["Content-Type", "Authorization", "X-Guest-Id", "X-Feedback-Session", "X-Cookie-Remember"],
     allow_credentials=True,
 )
 

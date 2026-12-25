@@ -16,7 +16,7 @@ def client() -> TestClient:
     db.init_db()
     with db.get_connection() as connection:
         connection.execute(
-            "TRUNCATE scores, score_posts, feedback, wallet_badges, wallets, sessions, user_identities, users RESTART IDENTITY CASCADE"
+            "TRUNCATE scores, score_posts, feedback, private_feedback, wallet_badges, wallets, sessions, user_identities, users RESTART IDENTITY CASCADE"
         )
         connection.commit()
     with TestClient(app) as test_client:

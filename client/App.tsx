@@ -1,3 +1,4 @@
+import { randomUUID } from "expo-crypto";
 import { StatusBar } from "expo-status-bar";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
@@ -160,14 +161,29 @@ const EMPTY_FEEDBACK_MESSAGE = "Please enter a message.";
 
 type FeedbackSource = "arena" | "game";
 
+const feedbackTypes = {
+  bug: "Bug report", ui: "UI bug", gameplay: "Gameplay", feature: "New feature",
+  accessibility: "Accessibility", performance: "Performance", security: "Security bug",
+  privacy: "Privacy", compliance: "Compliance", operations: "Operations",
+} as const;
+const priorities = { P0: "Critical", P1: "High", P2: "Medium", P3: "Low" } as const;
+type FeedbackKind = keyof typeof feedbackTypes;
+type FeedbackPriority = keyof typeof priorities;
+const feedbackStates = {
+  open: "Open", in_progress: "In progress", fixed: "Fixed · PR submitted",
+  deployed: "Deployed", closed: "Closed",
+};
+
 type FeedbackItem = {
   id: number;
-  kind: "bug" | "feature";
+  kind: FeedbackKind;
+  priority: FeedbackPriority;
   message: string;
   player_name: string;
   platform: string;
   source: FeedbackSource;
-  status: "open" | "closed";
+  status: keyof typeof feedbackStates;
+  pr_details: string | null;
   implementation: string | null;
 };
 
@@ -294,7 +310,11 @@ export default function App() {
   const [finalScore, setFinalScore] = useState("0 of 10 free throws");
   const [submitStatus, setSubmitStatus] = useState("");
   const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [feedbackKind, setFeedbackKind] = useState<"bug" | "feature">("bug");
+  const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>("bug");
+  const [priority, setPriority] = useState<FeedbackPriority>("P2");
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+  const feedbackRequest = useRef(0);
+  const guestFeedbackSession = useRef("");
   const feedbackInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackStatus, setFeedbackStatus] = useState("");
@@ -1072,18 +1092,35 @@ export default function App() {
     return source === "arena" ? "arena" : "game";
   }
 
+  useEffect(() => {
+    guestFeedbackSession.current = "";
+    feedbackRequest.current++;
+    setFeedbackItems([]);
+    setFeedbackMessage("");
+    setFeedbackStatus("");
+    setFeedbackOpen(false);
+  }, [sessionToken, apiBase, guestVisit, guestId]);
+
+  function feedbackHeaders() {
+    if (sessionToken) return currentWalletHeaders();
+    guestFeedbackSession.current ||= randomUUID();
+    return { "X-Feedback-Session": guestFeedbackSession.current };
+  }
+
   async function refreshFeedback() {
+    const request = ++feedbackRequest.current;
+    setFeedbackItems([]);
+    setFeedbackListError("");
     try {
-      const items = await apiRequest<FeedbackItem[]>(apiBase, "/api/feedback");
-      setFeedbackItems(
-        items.map((item) => ({
-          ...item,
-          source: feedbackSourceLabel(item.source),
-        })),
-      );
-      setFeedbackListError("");
+      const items = await apiRequest<FeedbackItem[]>(apiBase, "/api/feedback/mine", {
+        headers: feedbackHeaders(),
+      });
+      if (request !== feedbackRequest.current) return;
+      setFeedbackItems(items.reverse().map(item => ({
+        ...item, source: feedbackSourceLabel(item.source),
+      })));
     } catch {
-      setFeedbackListError("Could not load saved feedback.");
+      if (request === feedbackRequest.current) setFeedbackListError("Could not load your reports.");
     }
   }
 
@@ -1101,27 +1138,35 @@ export default function App() {
       feedbackInput.current?.focus();
       return;
     }
+    if (sendingFeedback) return;
+    const request = feedbackRequest.current;
+    setSendingFeedback(true);
     setFeedbackStatus("Sending…");
     try {
-      await apiRequest(apiBase, "/api/feedback", {
+      const endpoint = "/api/feedback/private";
+      const saved = await apiRequest<FeedbackItem>(apiBase, endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...currentWalletHeaders() },
+        headers: { "Content-Type": "application/json", ...feedbackHeaders() },
         body: JSON.stringify({
           kind: feedbackKind,
+          priority,
           message,
           player_name: enteredUsername() || "Player",
           platform: clientPlatform(),
           source: feedbackSource,
         }),
       });
+      if (request !== feedbackRequest.current) return;
       setFeedbackMessage("");
-      setFeedbackStatus(`Thanks. Feedback saved from ${feedbackSource}.`);
+      setFeedbackStatus(`Saved private report #${saved.id} · ${saved.priority ?? priority} · ${feedbackTypes[saved.kind]}`);
       await refreshFeedback();
       if (feedbackSource === "arena") {
         await refreshWallet();
       }
     } catch {
-      setFeedbackStatus("Could not send feedback. Check the API URL and try again.");
+      if (request === feedbackRequest.current) setFeedbackStatus("Could not send feedback. Please try again later.");
+    } finally {
+      setSendingFeedback(false);
     }
   }
 
@@ -1657,31 +1702,39 @@ export default function App() {
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
               <Text style={styles.cardTitle}>Send feedback</Text>
-              <Text style={styles.copy}>Report a bug or ask for a new feature.</Text>
-              <Text style={styles.status}>From {feedbackSource}</Text>
+              <Text style={styles.label}>Type</Text>
               <View style={styles.kindRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: feedbackKind === "bug" }}
-                  nativeID="arena-kind"
-                  style={[styles.kindButton, feedbackKind === "bug" && styles.kindSelected]}
-                  onPress={() => setFeedbackKind("bug")}
-                >
-                  <Text style={styles.kindLabel}>Bug report</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: feedbackKind === "feature" }}
-                  nativeID="arena-kind"
-                  style={[styles.kindButton, feedbackKind === "feature" && styles.kindSelected]}
-                  onPress={() => setFeedbackKind("feature")}
-                >
-                  <Text style={styles.kindLabel}>New feature</Text>
-                </Pressable>
+                {(Object.keys(feedbackTypes) as FeedbackKind[]).map(kind => (
+                  <Pressable key={kind} accessibilityRole="button" disabled={sendingFeedback}
+                    nativeID="arena-kind"
+                    accessibilityState={{ selected: feedbackKind === kind }}
+                    aria-pressed={feedbackKind === kind}
+                    style={[styles.kindButton, feedbackKind === kind && styles.kindSelected]}
+                    onPress={() => setFeedbackKind(kind)}>
+                    <Text style={styles.kindLabel}>{feedbackTypes[kind]}</Text>
+                  </Pressable>
+                ))}
               </View>
+              <Text style={styles.label}>Priority</Text>
+              <View style={styles.kindRow}>
+                {(Object.keys(priorities) as FeedbackPriority[]).map(level => (
+                  <Pressable key={level} accessibilityRole="button" disabled={sendingFeedback}
+                    nativeID="arena-kind"
+                    accessibilityState={{ selected: priority === level }}
+                    aria-pressed={priority === level}
+                    style={[styles.kindButton, styles.priorityButton, priority === level && styles.kindSelected]}
+                    onPress={() => setPriority(level)}>
+                    <Text style={styles.kindLabel}>{level}</Text>
+                    <Text style={styles.hint}>{priorities[level]}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.copy}>Private to you and authorized reviewers. Never include passwords or tokens.</Text>
+              {!profile && <Text style={styles.hint}>You can check guest reports until you refresh or leave this session. Sign in before submitting to keep access.</Text>}
               <Text style={styles.label}>Message</Text>
               <TextInput
                 ref={feedbackInput}
+                editable={!sendingFeedback}
                 accessibilityLabel="Message"
                 value={feedbackMessage}
                 onChangeText={(value) => {
@@ -1706,21 +1759,22 @@ export default function App() {
                 <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setFeedbackOpen(false)}>
                   <Text style={styles.secondaryLabel}>Cancel</Text>
                 </Pressable>
-                <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={() => void sendFeedback()}>
+                <Pressable nativeID="arena-primary" accessibilityRole="button" disabled={sendingFeedback} style={styles.primaryButton} onPress={() => void sendFeedback()}>
                   <Text style={styles.primaryLabel}>Send</Text>
                 </Pressable>
               </View>
-              <Text style={styles.cardTitle}>Saved feedback</Text>
+              <Text style={styles.cardTitle}>My reports</Text>
               {feedbackListError ? <Text style={styles.error}>{feedbackListError}</Text> : null}
               {feedbackItems.length === 0 && !feedbackListError ? (
-                <Text style={styles.copy}>No feedback yet.</Text>
+                <Text style={styles.copy}>You haven’t submitted any reports yet.</Text>
               ) : null}
               {feedbackItems.map((item) => (
                 <View key={item.id} style={styles.feedbackItem}>
                   <Text style={styles.feedbackItemMeta}>
-                    {item.id} · {item.kind} · {item.status} · {item.player_name} · {item.platform} · source {item.source}
+                    #{item.id} · {item.priority ?? "P2"} · {feedbackTypes[item.kind] ?? item.kind} · {feedbackStates[item.status]}
                   </Text>
                   <Text style={styles.copy}>{item.message}</Text>
+                  {item.pr_details ? <Text selectable style={styles.hint}>{item.pr_details}</Text> : null}
                   {item.implementation ? <Text style={styles.hint}>{item.implementation}</Text> : null}
                 </View>
               ))}
@@ -2051,8 +2105,11 @@ const styles = StyleSheet.create({
   },
   feedbackCard: { width: "100%", maxWidth: 440, maxHeight: "90%" },
   feedbackModalBody: { gap: 10 },
-  kindRow: { flexDirection: "row", gap: 8 },
+  kindRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  priorityButton: { flexGrow: 1, alignItems: "center", paddingHorizontal: 5 },
   kindButton: {
+    minHeight: 44,
+    justifyContent: "center",
     borderColor: "rgba(240, 195, 106, 0.45)",
     borderWidth: 1.5,
     borderRadius: 999,

@@ -9,7 +9,7 @@ const PressResponder = require("react-native-web/dist/cjs/modules/usePressEvents
 const app = ts.createSourceFile("App.tsx", readFileSync(new URL("../client/App.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 
 test("feedback buttons support Space and Enter once per press", (t) => {
-  const labels = new Set(["Send arena feedback", "Bug report", "New feature", "Cancel", "Send"]);
+  const labels = new Set(["Send arena feedback", "{feedbackTypes[kind]}", "{level}", "Cancel", "Send"]);
   let release;
   t.after(() => { delete globalThis.document; });
   globalThis.document = {
@@ -19,7 +19,7 @@ test("feedback buttons support Space and Enter once per press", (t) => {
   function visit(node) {
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText() === "Pressable") {
       const text = node.children.find(ts.isJsxElement);
-      const label = text?.children.find(ts.isJsxText)?.text;
+      const label = text?.children[0]?.getText();
       if (labels.delete(label)) {
         const role = node.openingElement.attributes.properties.find(p => p.name?.getText() === "accessibilityRole")?.initializer?.text;
         assert.equal(role, "button", label);
