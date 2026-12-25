@@ -199,12 +199,10 @@ export function winterArenaLayout(width: number, height = 800, welcomeBack = fal
   // The top-right currency / profile dock. On narrow screens the title spans almost the
   // full width, so the content starts below the dock instead of sliding under it.
   const dockScale = clamp(scale, narrow ? 0.78 : 0.85, 2.4);
-  const dockBottom = Math.round(10 * dockScale + (34 + 32 + 30) * dockScale + 12 * dockScale + 8);
-  const titleWidth = titleSize * TITLE_RATIO;
-  const dockWidth = Math.round(118 * dockScale);
-  const clearsDockBeside = (width - titleWidth) / 2 >= dockWidth + sidePad * 0.2 + 12;
-  let contentTop = beamBottom + (short ? 4 : Math.round(clamp(6 * scale, 4, 18)));
-  if (!clearsDockBeside) contentTop = Math.max(contentTop, dockBottom - (welcomeBack ? welcomeLine + titleGap : 0));
+  const stackWallet = width < 460;
+  // Leave room for the wallet and gear when they occupy separate rows.
+  const dockBottom = stackWallet ? 106 : 58;
+  const contentTop = Math.max(dockBottom, beamBottom + (short ? 4 : Math.round(clamp(6 * scale, 4, 18))));
 
   // Room above the grid where corner ornaments may hang.
   const gridTop = contentTop + welcomeLine + titleSize + titleGap * 2;
@@ -247,6 +245,7 @@ export function winterArenaLayout(width: number, height = 800, welcomeBack = fal
     snowHeight,
     welcomeSize,
     dockScale,
+    stackWallet,
   };
 }
 
