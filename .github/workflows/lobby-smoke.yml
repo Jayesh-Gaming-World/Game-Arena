@@ -1,0 +1,49 @@
+name: Lobby startup
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tools/startup.test.mjs
+
+  browser:
+    if: >-
+      github.event_name == 'pull_request' || github.ref == 'refs/heads/main' &&
+      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Mini-Basketball')
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    concurrency:
+      group: lobby-deploy-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise healthy, failed and recovered startup
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/startup.browser.mjs
+      - name: Check the deployed production alias
+        if: github.event_name != 'pull_request'
+        env:
+          SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA"
