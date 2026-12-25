@@ -85,7 +85,7 @@ The Game Arena home shows two rows of four game cards. Cards with a game behind 
 - **Settings.** Music volume, Game volume, and a custom player name.
 - **Top bar.** Each game's top bar gives quick access to Game Arena, Leaderboard, Feedback, Challenges, Settings, and How to play.
 - **Lobby music.** The Game Arena home plays a rotating playlist of soft lobby music, with gentle crossfades between tracks.
-- **Sign in.** On a first visit, Sign in to Game Arena offers Google, Facebook, Apple, or Continue as guest. Signed-in visits restore the saved name and score history; guests enter a name once and it is remembered on the device.
+- **Sign in.** On a first visit, Sign in to Game Arena offers Google, Facebook, or Continue as guest. Apple Sign-In is not offered in the current release. Signed-in visits restore the saved name and score history; guests enter a name once and it is remembered on the device.
 - **Feedback.** Send a bug report or feature request from the arena or a game. Saved feedback records which screen it came from.
 - **Winter look.** The arena home has Blender-rendered cabin wood walls, icicles, a garland with colored lights, glass ornaments, and falling snowflakes.
 
@@ -99,16 +99,15 @@ npm start
 
 The API and web game are then at [http://127.0.0.1:8000](http://127.0.0.1:8000). Scores, leaderboard data, score-submission limits, feedback, signed-in player accounts, Arena Currency, and daily challenge progress are stored in Postgres through `DATABASE_URL`.
 
-Google, Facebook, and Apple sign-in need these environment variables on the API:
+Google and Facebook sign-in need these environment variables on the API:
 
 | Variable | Purpose |
 | --- | --- |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
 | `FACEBOOK_APP_ID` | Facebook app ID |
 | `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
-| `APPLE_CLIENT_ID` | Apple Services ID |
 
-If a provider is not configured, its button stays on the login popup and reports that sign-in is not set up yet. Guest play does not need these values.
+If Google or Facebook is not configured, choosing it reports that sign-in is not set up yet. Apple Sign-In is disabled for the current release and is not shown in the sign-in dialog, so `APPLE_CLIENT_ID` is not needed. Guest play does not need these values.
 
 ## Docker
 
@@ -128,7 +127,7 @@ That builds and starts Postgres and the FastAPI backend with the Expo web game o
 | `GET` | `/api/cricket/leaderboard` | Top Cricket Smash scores |
 | `GET` | `/api/stats` | Sessions played, best score, average |
 | `GET` | `/api/scores/{id}` | One saved score |
-| `GET` | `/api/auth/providers` | Which Google, Facebook, and Apple logins are configured |
+| `GET` | `/api/auth/providers` | Which Google and Facebook logins are configured (Apple is reported too, but Apple Sign-In is disabled in the current release) |
 | `POST` | `/api/auth/login` | Sign in and restore a returning player |
 | `GET` | `/api/me` | Signed-in name, best score, and games played |
 | `POST` | `/api/me/name` | Change the signed-in display name |
