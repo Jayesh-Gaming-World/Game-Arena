@@ -144,7 +144,7 @@ function cloneForCaller(source: THREE.Group): THREE.Group {
   return copy;
 }
 
-export async function loadCourtModel(moduleId: number): Promise<THREE.Group> {
+function cachedModel(moduleId: number): Promise<THREE.Group> {
   let pending = cache.get(moduleId);
   if (!pending) {
     pending = parseCourtModel(moduleId);
@@ -156,5 +156,14 @@ export async function loadCourtModel(moduleId: number): Promise<THREE.Group> {
       }
     });
   }
-  return cloneForCaller(await pending);
+  return pending;
+}
+
+// A warm-up has no scene to mount. Keep the original private and skip cloning its materials.
+export async function preloadCourtModel(moduleId: number): Promise<void> {
+  await cachedModel(moduleId);
+}
+
+export async function loadCourtModel(moduleId: number): Promise<THREE.Group> {
+  return cloneForCaller(await cachedModel(moduleId));
 }

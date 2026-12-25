@@ -90,7 +90,7 @@ export function preloadGame(game: PreloadGame): void {
   const models = GAME_MODELS[game];
   if (models.length) {
     void import("./loadCourtModel")
-      .then(({ loadCourtModel }) => Promise.all(models.map(id => loadCourtModel(id))))
+      .then(({ preloadCourtModel }) => Promise.all(models.map(preloadCourtModel)))
       .catch(() => started.delete(game));
   }
   const files = GAME_FILES[game];
@@ -128,9 +128,8 @@ export function installGamePreloading(): void {
     if (game) preloadGame(game);
   };
 
-  // Movement, unlike pointerover, requires user input even if a tile renders under the cursor.
-  document.addEventListener("pointermove", event => {
-    if (event.pointerType !== "mouse") return;
+  // Browsing tiles should never fetch or parse full scenes.
+  const preview = (event: Event) => {
     const game = gameForEvent(event);
     if (game === candidate) return;
     cancel();
@@ -143,12 +142,19 @@ export function installGamePreloading(): void {
     if (isLowQualityMode()) return;
     candidate = game;
     hover = setTimeout(() => {
-      if (!document.hidden) preloadGame(game);
+      if (!document.hidden) warmGameCode(game);
     }, 200);
+  };
+  document.addEventListener("pointermove", event => {
+    if (event.pointerType === "mouse") preview(event);
   }, { capture: true, passive: true });
+  document.addEventListener("focusin", preview, true);
+  document.addEventListener("focusout", cancel, true);
   document.addEventListener("pointerleave", cancel);
   document.addEventListener("visibilitychange", cancel);
-  document.addEventListener("pointerdown", warmTile, { capture: true, passive: true });
-  document.addEventListener("touchstart", warmTile, { capture: true, passive: true });
-  document.addEventListener("focusin", warmTile, { capture: true });
+  // Start early for mouse presses. Wait for click on touch so scrolling past a tile is free.
+  document.addEventListener("pointerdown", event => {
+    if (event.pointerType === "mouse" && event.button === 0) warmTile(event);
+  }, { capture: true, passive: true });
+  document.addEventListener("click", warmTile, true);
 }
