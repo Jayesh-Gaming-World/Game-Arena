@@ -9,9 +9,15 @@ import os
 import random
 import sys
 
+import numpy as np
+
 import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import galaxy_textures as tx  # noqa: E402
+from galaxy_backdrop import paint_backdrop  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "client", "assets"))
 TAU = math.tau
@@ -121,24 +127,11 @@ def torus(name, center, radius, thick, material, axis="Y", segs=40, sides=10):
     return obj(name, bm, material, angle=60)
 
 
-def join_by_material(label):
-    """One mesh per material keeps the draw call count low."""
-    groups = {}
-    for o in list(bpy.context.scene.collection.objects):
-        groups.setdefault(o.data.materials[0].name, []).append(o)
-    for name, objects in groups.items():
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in objects:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = objects[0]
-        if len(objects) > 1:
-            bpy.ops.object.join()
-        bpy.context.view_layer.objects.active.name = label + "_" + name
-
-
 def export(filename):
     path = os.path.join(ROOT, "models", filename)
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_apply=True,
+                              export_image_format="JPEG", export_image_quality=86)
+    print("EXPORTED", filename, os.path.getsize(path) // 1024, "KB")
 
 
 
@@ -236,11 +229,8 @@ def player_detail():
             a = TAU * k / 10
             box("petal", (x + math.cos(a) * 0.124, -1.005, 0.02 + math.sin(a) * 0.124), (0.034, 0.08, 0.02), frame, 0.004, rot=(0, -a, 0))
         torus("inner_ring", (x, -0.998, 0.02), 0.072, 0.011, glow, segs=24, sides=6)
-        # Wings: layered armor plates separated by dark panel gaps, cobalt squadron band, leading-edge trim.
+        # Wing plating is painted into the hull atlas; only raised trim is modelled here.
         droop = lambda xx: 0.07 * abs(xx) - 0.01
-        for (cx, cy, sx, sy, ang) in ((0.42, -0.2, 0.2, 0.3, 0.55), (0.66, -0.36, 0.2, 0.26, 0.62), (0.86, -0.58, 0.16, 0.16, 0.2)):
-            box("wing_gap", (side * cx, cy, 0.03 + droop(cx)), (sx + 0.03, sy + 0.03, 0.006), panel, 0.002, rot=(0, 0, -side * ang))
-            box("wing_plate", (side * cx, cy, 0.036 + droop(cx)), (sx, sy, 0.012), armor, 0.004, rot=(0, 0, -side * ang))
         strip("wing_band", (0.8, -0.3), (1.0, -0.66), 0.05, 0.04 + droop(0.9), cobalt, side, 0.01)
         strip("leading_edge", (0.24, 0.27), (1.1, -0.5), 0.022, 0.0, trim, side, 0.03)
         box("wing_root", (side * 0.25, -0.2, 0.075), (0.07, 0.78, 0.045), cobalt, 0.012)
@@ -408,67 +398,529 @@ def mothership():
         ball("engine", (side * 0.6, 1.12, 0.04), (0.2, 0.08, 0.12), ports, 3)
 
 
-def asteroid(seed):
+# ---------------------------------------------------------------- hero detail
+
+
+def tube(name, points, radius, material, sides=8, smooth_steps=6):
+    """A pipe or conduit swept along a smoothed polyline."""
+    pts = [Vector(p) for p in points]
+    path = []
+    for i in range(len(pts) - 1):
+        a, b, c, d = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, len(pts) - 1)]
+        for k in range(smooth_steps):
+            t = k / smooth_steps
+            path.append(0.5 * ((2 * b) + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    path.append(pts[-1])
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1.0)
-    random.seed(seed)
-    offset = Vector((seed * 3.1, seed * 1.7, seed * 5.3))
-    craters = [(Vector((random.gauss(0, 1), random.gauss(0, 1), random.gauss(0, 1))).normalized(), random.uniform(0.2, 0.5)) for _ in range(11)]
-    shade = []
-    for v in bm.verts:
-        n = v.co.normalized()
-        height = 1.0 + 0.36 * noise.fractal(n * 1.25 + offset, 0.9, 2.0, 3) + 0.11 * noise.fractal(n * 4.0 + offset, 0.8, 2.2, 2)
-        pit = 0.0
-        for center, size in craters:
-            d = (n - center).length / size
-            if d < 1.0:
-                pit -= size * 0.2 * (1 - d * d)
-            elif d < 1.35:
-                pit += size * 0.045 * (1 - abs(d - 1.17) / 0.18)
-        v.co = n * (height + pit)
-        tone = 0.5 + 0.5 * noise.fractal(n * 3.2 + offset, 0.8, 2.0, 4)
-        shade.append(max(0.0, min(1.0, tone + pit * 2.4 + (height - 1.0) * 0.6)))
-    warm = Vector((0.40, 0.29, 0.20))
-    cold = Vector((0.03, 0.026, 0.034))
-    layer = bm.loops.layers.float_color.new("Col")
-    bm.verts.index_update()
-    for face in bm.faces:
-        for loop in face.loops:
-            c = cold.lerp(warm, shade[loop.vert.index] ** 1.4)
-            loop[layer] = (c.x, c.y, c.z, 1)
-    # Flat shaded facets read as chipped, craggy cliff faces under the rim lights.
-    for f in bm.faces:
-        f.smooth = False
-    o = obj("Asteroid%d" % seed, bm, rock_mat(), smooth=False)
-    o.location = ((seed - 2) * 3.0, 0, 0)
+    rings = []
+    for i, p in enumerate(path):
+        tangent = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]).normalized()
+        side = tangent.orthogonal().normalized() if i == 0 else (side - tangent * side.dot(tangent)).normalized()
+        up = tangent.cross(side)
+        rings.append([bm.verts.new(p + (side * math.cos(TAU * k / sides) + up * math.sin(TAU * k / sides)) * radius) for k in range(sides)])
+    for p, q in zip(rings, rings[1:]):
+        for k in range(sides):
+            j = (k + 1) % sides
+            bm.faces.new((p[k], p[j], q[j], q[k]))
+    bm.faces.new(rings[0][::-1])
+    bm.faces.new(rings[-1])
+    return obj(name, bm, material, angle=60)
+
+
+def surface(x, y, above=5.0):
+    """Height and normal of the model under a top view point."""
+    deps = bpy.context.evaluated_depsgraph_get()
+    hit, location, normal, *_ = bpy.context.scene.ray_cast(deps, Vector((x, y, above)), Vector((0, 0, -1)))
+    return (location, normal) if hit else (None, None)
+
+
+def player_hero():
+    frame, trim, dark, armor = (bpy.data.materials[n] for n in ("Frame", "Trim", "Dark", "Armor"))
+    accent, lamp, glow = (bpy.data.materials[n] for n in ("Accent", "Lamp", "EngineGlow"))
+    for side in (1, -1):
+        x = side * 0.34
+        # Turbine vanes and a hot centre cone inside each thruster bell.
+        for k in range(12):
+            a = TAU * k / 12
+            box("vane", (x + math.cos(a) * 0.05, -1.012, 0.02 + math.sin(a) * 0.05), (0.066, 0.008, 0.008), frame, 0.002, rot=(0, -a, 0))
+        cyl("cone", (x, -1.03, 0.02), 0.03, 0.06, trim, segs=16, r2=0.004)
+        torus("bell_lip", (x, -1.05, 0.02), 0.118, 0.01, trim, segs=32, sides=6)
+        # Coolant pipes running along each nacelle.
+        tube("pipe", [(x + side * 0.12, -0.82, 0.1), (x + side * 0.155, -0.55, 0.06), (x + side * 0.152, -0.2, 0.05), (x + side * 0.09, 0.0, 0.04)], 0.011, frame)
+        tube("pipe2", [(x - side * 0.1, -0.84, 0.12), (x - side * 0.12, -0.5, 0.12), (x - side * 0.08, -0.14, 0.11)], 0.009, trim)
+        # Missiles on under wing pylons, tips showing past the leading edge.
+        for mx, my in ((0.6, -0.14), (0.8, -0.3)):
+            z = -0.1 - mx * 0.04
+            cyl("missile", (side * mx, my - 0.1, z), 0.028, 0.34, armor, segs=16)
+            cyl("warhead", (side * mx, my + 0.11, z), 0.028, 0.08, accent, segs=16, r2=0.004)
+            box("pylon", (side * mx, my - 0.12, z + 0.04), (0.02, 0.14, 0.06), dark, 0.004)
+            for k in range(4):
+                a = TAU * k / 4 + math.pi / 4
+                box("tailfin", (side * mx + math.cos(a) * 0.035, my - 0.25, z + math.sin(a) * 0.035), (0.04, 0.05, 0.005), trim, 0.001, rot=(0, -a, 0))
+        # Thrust vectoring quads and intake scoops.
+        for y, z in ((0.66, 0.06), (-0.66, 0.15)):
+            box("rcs", (side * (0.12 if y > 0 else 0.22), y, z), (0.04, 0.07, 0.03), frame, 0.008)
+            for k in (-1, 1):
+                cyl("rcs_nozzle", (side * (0.12 if y > 0 else 0.22), y + k * 0.018, z + 0.018), 0.009, 0.014, dark, axis="Z", segs=10, r2=0.012)
+        box("scoop", (side * 0.2, 0.06, 0.13), (0.07, 0.16, 0.05), dark, 0.016)
+        for k in range(3):
+            box("scoop_slat", (side * 0.2, 0.02 + k * 0.035, 0.158), (0.05, 0.008, 0.006), trim, 0.001)
+        tube("wing_conduit", [(side * 0.28, -0.56, 0.03), (side * 0.52, -0.54, 0.0), (side * 0.8, -0.66, -0.02), (side * 1.08, -0.68, -0.06)], 0.01, frame)
+        for k in range(3):
+            box("flap", (side * (0.42 + k * 0.2), -0.66 - k * 0.04, -0.012 - k * 0.012), (0.17, 0.06, 0.016), dark, 0.004, rot=(0, 0, -side * 0.2))
+    # Sensor blister, antenna and a dorsal vent stack behind the cockpit.
+    ball("sensor", (0, -0.64, 0.25), (0.045, 0.09, 0.03), frame, 3)
+    tube("antenna", [(0, -0.8, 0.22), (0, -0.92, 0.36), (0, -1.02, 0.4)], 0.006, trim)
+    ball("antenna_tip", (0, -1.02, 0.4), (0.012, 0.012, 0.012), lamp, 2)
+    for k in range(5):
+        box("dorsal_vent", (0, -0.14 - k * 0.04, 0.245 - k * 0.001), (0.09 - k * 0.006, 0.016, 0.016), frame, 0.003)
+
+
+def drone_hero():
+    shell, dark, bone = (bpy.data.materials[n] for n in ("DroneShell", "DroneDark", "DroneTrim"))
+    vein, amber = bpy.data.materials["DroneVein"], bpy.data.materials["DroneAmber"]
+    plate_m = bpy.data.materials["DronePlate"]
+    for side in (1, -1):
+        tube("reactor_line", [(side * 0.08, -0.3, 0.215), (side * 0.13, -0.08, 0.275), (side * 0.11, 0.2, 0.3), (side * 0.17, 0.46, 0.16)], 0.014, vein)
+        tube("cable", [(side * 0.24, 0.3, 0.2), (side * 0.42, 0.3, 0.1), (side * 0.56, 0.02, 0.07)], 0.022, dark)
+        # Mandible prongs flanking the eye.
+        tube("mandible", [(side * 0.17, -0.38, -0.02), (side * 0.24, -0.58, -0.03), (side * 0.13, -0.72, -0.02)], 0.028, bone)
+        cyl("mandible_tip", (side * 0.12, -0.74, -0.02), 0.026, 0.07, bone, segs=10, r2=0.002)
+        for k in range(3):
+            spike = cyl("spike", (side * (0.3 + k * 0.03), 0.22 + k * 0.13, 0.14 - k * 0.03), 0.028, 0.2, bone, segs=8, r2=0.002)
+        box("shoulder", (side * 0.4, 0.06, 0.1), (0.14, 0.26, 0.09), plate_m, 0.03, rot=(0, side * 0.35, side * 0.12))
+        for k in range(3):
+            box("gill", (side * 0.4, -0.02 + k * 0.06, 0.155), (0.09, 0.022, 0.012), vein if k == 1 else dark, 0.004, rot=(0, side * 0.35, side * 0.12))
+        for k in range(6):
+            a = TAU * k / 6
+            box("nozzle_petal", (side * 0.17 + math.cos(a) * 0.078, 0.6, math.sin(a) * 0.078), (0.03, 0.06, 0.016), dark, 0.003, rot=(0, -a, 0))
+    for k in range(4):
+        cyl("dorsal_spike", (0, -0.02 + k * 0.14, 0.33 - k * 0.025), 0.03, 0.11 - k * 0.012, bone, axis="Z", segs=8, r2=0.002)
+
+
+def boss_hero():
+    armor, plates, dark = (bpy.data.materials[n] for n in ("BossArmor", "BossPlate", "BossDark"))
+    trim, plate2 = bpy.data.materials["BossTrim"], bpy.data.materials["BossPlate2"]
+    core, ports, amber = (bpy.data.materials[n] for n in ("BossCore", "BossLights", "BossAmber"))
+    rng = random.Random(29)
+    # City-like surface greebling, mirrored, sitting on the real hull surface.
+    bpy.context.view_layer.update()
+    spots = []
+    for _ in range(900):
+        x, y = rng.uniform(0.05, 1.6), rng.uniform(-1.15, 1.15)
+        if math.hypot(x, y + 0.14) < 0.62 or (x / 1.62) ** 2 + (y / 1.18) ** 2 > 0.95:
+            continue
+        if any(math.hypot(x - sx, y - sy) < 0.105 for sx, sy, *_ in spots):
+            continue
+        location, normal = surface(x, y)
+        if location is None or normal.z < 0.55:
+            continue
+        spots.append((x, y, location.z, rng.random(), rng.uniform(0, 1), rng.uniform(0, 1)))
+        if len(spots) >= 90:
+            break
+    for x, y, z, kind, a, b in spots:
+        for side in (1, -1):
+            at = (side * x, y, z + 0.008)
+            if kind < 0.45:
+                box("greeble", at, (0.05 + a * 0.08, 0.04 + b * 0.09, 0.035), (armor, plate2, dark)[int(a * 2.99)], 0.008)
+            elif kind < 0.62:
+                cyl("vent_pod", at, 0.028 + a * 0.028, 0.05, trim if a > 0.5 else dark, axis="Z", segs=14, bevel=0.006)
+                cyl("vent_hole", (at[0], at[1], at[2] + 0.027), 0.018 + a * 0.016, 0.008, dark, axis="Z", segs=14)
+            elif kind < 0.8:
+                for k in range(3):
+                    box("louvre", (at[0], at[1] + (k - 1) * 0.03, at[2]), (0.09 + a * 0.05, 0.014, 0.022), trim, 0.003)
+            elif kind < 0.92:
+                box("window_base", at, (0.11, 0.035, 0.024), dark, 0.005)
+                box("window", (at[0], at[1], at[2] + 0.012), (0.085, 0.012, 0.006), amber, 0.001)
+            else:
+                cyl("mast_base", at, 0.02, 0.03, dark, axis="Z", segs=10)
+                cyl("mast", (at[0], at[1], at[2] + 0.09), 0.007, 0.17, trim, axis="Z", segs=8, r2=0.003)
+                ball("mast_lamp", (at[0], at[1], at[2] + 0.18), (0.016, 0.016, 0.016), core, 2)
+    # Twin barrel turrets.
+    for x, y in ((0.9, -0.5), (1.3, 0.28), (0.55, 0.72)):
+        location, _ = surface(x, y)
+        z = (location.z if location else 0.3) + 0.04
+        for side in (1, -1):
+            cyl("turret_ring", (side * x, y, z - 0.02), 0.15, 0.05, dark, axis="Z", segs=28, bevel=0.01)
+            cyl("turret", (side * x, y, z + 0.025), 0.11, 0.08, plate2, axis="Z", segs=8, r2=0.08, bevel=0.012)
+            for k in (-1, 1):
+                cyl("turret_barrel", (side * x + k * 0.04, y - 0.17, z + 0.035), 0.02, 0.26, trim, segs=12)
+                cyl("turret_muzzle", (side * x + k * 0.04, y - 0.31, z + 0.035), 0.028, 0.045, dark, segs=12)
+            ball("turret_eye", (side * x, y + 0.02, z + 0.07), (0.022, 0.022, 0.016), core, 2)
+    # Reactor conduits feeding the core, and radiator fins at the stern.
+    for side in (1, -1):
+        for start in ((0.3, 1.0), (0.95, 0.82), (1.42, -0.1)):
+            path = []
+            for k in range(6):
+                t = k / 5
+                x = start[0] * (1 - t) + 0.34 * t * (start[0] / math.hypot(*start))
+                y = start[1] * (1 - t) - 0.14 * t + 0.34 * t * (start[1] / math.hypot(*start))
+                location, _ = surface(side * x, y)
+                path.append((side * x, y, (location.z if location else 0.3) + 0.012))
+            tube("conduit_sleeve", path, 0.038, dark, sides=10)
+            tube("conduit_glow", [(px, py, pz + 0.033) for px, py, pz in path], 0.012, core, sides=6)
+        for k in range(7):
+            box("radiator", (side * (0.16 + k * 0.13), 1.18 - k * k * 0.006, 0.03), (0.045, 0.26, 0.2 - k * 0.014), trim if k % 2 else dark, 0.008)
+        tube("pincer_line", [(side * 1.45, 0.1, 0.16), (side * 1.9, -0.05, 0.15), (side * 2.16, -0.5, 0.13), (side * 2.24, -1.05, 0.11)], 0.02, core)
+        tube("pincer_pipe", [(side * 1.4, -0.22, 0.15), (side * 1.82, -0.36, 0.14), (side * 2.02, -0.74, 0.13)], 0.032, dark)
+    for k in range(48):
+        a = TAU * k / 48
+        ball("rim_light", (math.cos(a) * 1.74, math.sin(a) * 1.275, 0.0), (0.022, 0.022, 0.018), amber if k % 6 == 0 else trim, 1)
+
+
+# ---------------------------------------------------------------- texturing
+
+# linear color, roughness, metalness, painted, has armor panels
+PALETTES = {
+    "Player": {
+        "Hull": ((0.56, 0.6, 0.68), 0.36, 0.72, 1.0, 1), "Dark": ((0.05, 0.062, 0.09), 0.42, 0.8, 0.7, 1),
+        "Accent": ((0.82, 0.17, 0.012), 0.33, 0.3, 1.0, 1), "Panel": ((0.02, 0.024, 0.036), 0.55, 0.6, 0.0, 0),
+        "Trim": ((0.74, 0.77, 0.84), 0.24, 1.0, 0.0, 0), "Armor": ((0.33, 0.38, 0.5), 0.3, 0.85, 0.7, 1),
+        "Cobalt": ((0.012, 0.075, 0.44), 0.24, 0.5, 1.0, 1), "Frame": ((0.075, 0.085, 0.115), 0.32, 0.95, 0.0, 0),
+    },
+    "Drone": {
+        "DroneShell": ((0.23, 0.022, 0.05), 0.3, 0.72, 0.9, 1), "DroneDark": ((0.045, 0.032, 0.052), 0.4, 0.85, 0.3, 1),
+        "DroneTrim": ((0.5, 0.42, 0.44), 0.32, 0.95, 0.0, 0), "DronePlate": ((0.42, 0.045, 0.075), 0.27, 0.7, 1.0, 1),
+        "DronePanel": ((0.014, 0.012, 0.018), 0.5, 0.7, 0.0, 0),
+    },
+    "Boss": {
+        "BossArmor": ((0.14, 0.095, 0.21), 0.34, 0.85, 0.7, 1), "BossPlate": ((0.3, 0.2, 0.36), 0.3, 0.85, 0.8, 1),
+        "BossDark": ((0.035, 0.03, 0.048), 0.44, 0.8, 0.2, 0), "BossPlate2": ((0.4, 0.28, 0.46), 0.26, 0.9, 0.8, 1),
+        "BossPanel": ((0.012, 0.01, 0.018), 0.5, 0.7, 0.0, 0), "BossTrim": ((0.55, 0.49, 0.6), 0.24, 1.0, 0.0, 0),
+    },
+}
+
+
+def text_mask(text, size=256):
+    from PIL import Image, ImageDraw, ImageFont
+    font = None
+    for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"):
+        if os.path.exists(path):
+            font = ImageFont.truetype(path, int(size * 0.8))
+            break
+    font = font or ImageFont.load_default(size * 0.8)
+    box_ = font.getbbox(text)
+    im = Image.new("L", (box_[2] - box_[0] + 8, box_[3] - box_[1] + 8), 0)
+    ImageDraw.Draw(im).text((4 - box_[0], 4 - box_[1]), text, fill=255, font=font)
+    return np.asarray(im, np.float32)[::-1] / 255.0
+
+
+def stamp(p, n, mask, center, height):
+    """Top view projected decal: 0..1 coverage for each texel."""
+    h, w = mask.shape
+    width = height * w / h
+    u = (p[:, 0] - center[0]) / width + 0.5
+    v = (p[:, 1] - center[1]) / height + 0.5
+    inside = (u > 0) & (u < 1) & (v > 0) & (v < 1) & (n[:, 2] > 0.6)
+    out = np.zeros(len(p), np.float32)
+    out[inside] = mask[(v[inside] * (h - 1)).astype(int), (u[inside] * (w - 1)).astype(int)]
+    return out
+
+
+def player_decals(p, n, base, rough, metal, lay):
+    ax = np.abs(p[:, 0])
+    top = n[:, 2] > 0.5
+    white = np.array([0.78, 0.8, 0.84], np.float32)
+    ink = np.zeros(len(p), np.float32)
+    ink = np.maximum(ink, stamp(p, n, text_mask("07"), (0.66, -0.36), 0.17))
+    ink = np.maximum(ink, stamp(p, n, text_mask("GA-7 BLITZ"), (-0.68, -0.38), 0.062))
+    ink = np.maximum(ink, stamp(p, n, text_mask("NO STEP"), (-0.62, -0.53), 0.034))
+    ink = np.maximum(ink, stamp(p, n, text_mask("NO STEP"), (0.62, -0.53), 0.034))
+    base = tx.mix(base, white, ink * 0.92)
+    metal = metal * (1 - ink * 0.7)
+    # Twin white recognition bars across each wing and a roundel on the port wing.
+    bars = top & (ax > 0.42) & (ax < 1.1) & ((np.abs(p[:, 1] + 0.62 * ax - 0.02) < 0.012) | (np.abs(p[:, 1] + 0.62 * ax + 0.025) < 0.007))
+    base[bars] = base[bars] * 0.2 + white * 0.8
+    r = np.hypot(p[:, 0] + 0.56, p[:, 1] + 0.2)
+    for radius, color in ((0.082, (0.8, 0.82, 0.86)), (0.062, (0.01, 0.06, 0.4)), (0.032, (0.9, 0.22, 0.01))):
+        base[top & (r < radius)] = color
+    # Hazard chevrons at the wing roots and intake mouths.
+    zone = top & (((ax > 0.2) & (ax < 0.29) & (p[:, 1] > -0.02) & (p[:, 1] < 0.16)) | ((np.abs(ax - 0.34) < 0.11) & (np.abs(p[:, 1] + 0.06) < 0.035)))
+    stripes = np.mod((ax + p[:, 1]) / 0.044, 1.0) < 0.5
+    base[zone & stripes] = (0.95, 0.55, 0.01)
+    base[zone & ~stripes] = (0.012, 0.012, 0.014)
+    metal[zone] = 0.2
+    rough[zone] = 0.4
+    return base, rough, metal
+
+
+def boss_decals(p, n, base, rough, metal, lay):
+    top = n[:, 2] > 0.35
+    r = np.hypot(p[:, 0], p[:, 1] + 0.14)
+    zone = top & (r > 0.62) & (r < 0.7)
+    angle = np.arctan2(p[:, 1] + 0.14, p[:, 0])
+    stripes = np.mod(angle * 9 + r * 14, 1.0) < 0.5
+    base[zone & stripes] = (0.75, 0.3, 0.01)
+    base[zone & ~stripes] = (0.012, 0.01, 0.014)
+    metal[zone] = 0.3
+    crimson = np.array([0.45, 0.015, 0.04], np.float32)
+    band = top & (np.abs(np.abs(p[:, 0]) - 1.02 - 0.18 * np.abs(p[:, 1])) < 0.035)
+    base[band] = base[band] * 0.25 + crimson * 0.75
+    ink = np.maximum(stamp(p, n, text_mask("IX"), (1.22, -0.2), 0.24), stamp(p, n, text_mask("IX"), (-1.22, -0.2), 0.24))
+    base = tx.mix(base, np.array([0.7, 0.62, 0.66], np.float32), ink * 0.85)
+    return base, rough, metal
+
+
+def player_heat(p):
+    ax = np.abs(p[:, 0])
+    near = tx.smooth(0.22, 0.1, np.abs(ax - 0.34))
+    return tx.smooth(-0.74, -1.04, p[:, 1]) * near
+
+
+def select_only(objects):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objects:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+
+
+def join(objects, name):
+    select_only(objects)
+    if len(objects) > 1:
+        bpy.ops.object.join()
+    o = bpy.context.view_layer.objects.active
+    o.name = o.data.name = name
     return o
 
 
-def rock_mat():
-    m = bpy.data.materials.get("Rock")
-    if m:
-        return m
-    m = mat("Rock", (1, 1, 1), 0.88, 0.08)
-    node = m.node_tree.nodes.new("ShaderNodeVertexColor")
-    node.layer_name = "Col"
-    m.node_tree.links.new(node.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
-    return m
+def finish_ship(label, size, cell, unit, decals=None, heat=None, coat=0.0):
+    """Bake every painted part into one PBR atlas and keep glowing parts as their own materials."""
+    palette = PALETTES[label]
+    everything = [o for o in bpy.context.scene.collection.objects if o.type == "MESH"]
+    select_only(everything)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    hull = join([o for o in everything if o.data.materials[0].name in palette], label + "_Hull")
+    glowing = {}
+    for o in list(bpy.context.scene.collection.objects):
+        if o != hull and o.type == "MESH":
+            glowing.setdefault(o.data.materials[0].name, []).append(o)
+    others = [join(objects, label + "_" + name) for name, objects in glowing.items()]
+    for o in others:
+        o.hide_render = True
+
+    unwrap_names = [slot.material.name for slot in hull.material_slots]
+    keys = {name: i + 1 for i, name in enumerate(palette)}
+    tx.unwrap(hull)
+    for o in others:
+        o.hide_render = False
+    maps = tx.bake_maps(hull, size, {i: keys[name] / 32 for i, name in enumerate(unwrap_names)},
+                        bevel_radius=0.014 * unit, ao_distance=0.28 * unit)
+    painted = tx.paint_hull(maps, size, {keys[name]: palette[name] for name in palette}, cell, unit, decals, heat)
+    base = tx.image(label + "_base", painted[0], size, color=True)
+    orm = tx.image(label + "_orm", painted[1], size, shrink=2)
+    normal = tx.image(label + "_normal", painted[2], size)
+    material = tx.textured_material(label + "_PBR", base, orm, normal, coat=coat)
+    hull.data.materials.clear()
+    hull.data.materials.append(material)
+    for polygon in hull.data.polygons:
+        polygon.material_index = 0
+    return hull
 
 
-def models():
-    for label, build, detail in (("Player", player, player_detail), ("Drone", drone, drone_detail), ("Boss", mothership, boss_detail)):
+def canopy_glass(size=512):
+    """Tinted cockpit glass with a glowing heads up display painted into its emissive map."""
+    canopy = bpy.data.objects.get("Player_Canopy")
+    tx.unwrap(canopy, 0.004)
+    maps = tx.bake_maps(canopy, size, {0: 1 / 32}, ao_samples=4)
+    p = maps["position"].astype(np.float32)
+    x, y = p[:, 0], p[:, 1]
+    lift = tx.smooth(0.125, 0.255, p[:, 2])
+    base = tx.mix(np.array([0.004, 0.03, 0.07], np.float32)[None], np.array([0.02, 0.2, 0.34], np.float32)[None], lift)
+    glow = np.zeros((len(p), 3), np.float32)
+    cyan = np.array([0.15, 0.85, 1.0], np.float32)
+    orange = np.array([1.0, 0.45, 0.05], np.float32)
+
+    def line(distance, width):
+        return 1 - tx.smooth(width * 0.5, width, np.abs(distance))
+
+    r = np.hypot(x, (y - 0.36) * 0.75)
+    hud = line(r - 0.045, 0.005) + line(r - 0.012, 0.004)
+    hud += line(x, 0.0025) * (np.abs(y - 0.36) < 0.11) * (r > 0.05)
+    for k in range(4):
+        hud += line(y - (0.14 + k * 0.035), 0.005) * (np.abs(np.abs(x) - 0.045) < 0.028 - k * 0.004)
+    glow += cyan * np.clip(hud, 0, 1)[:, None]
+    # Instrument cluster glow deep in the cockpit.
+    for cx, cy, color in ((0.038, 0.09, orange), (-0.038, 0.09, cyan), (0.0, 0.055, cyan)):
+        d = np.hypot(x - cx, y - cy)
+        glow += color * (np.exp(-(d / 0.022) ** 2) * 0.9)[:, None]
+    glow += cyan * (tx.smooth(0.55, 1.0, 1 - np.abs(x) / 0.13) * tx.smooth(0.4, 0.0, lift) * 0.1)[:, None]
+    orm = np.tile(np.array([1.0, 0.07, 0.85], np.float32), (len(p), 1))
+    flat = np.tile(np.array([0.5, 0.5, 1.0], np.float32), (len(p), 1))
+    material = tx.textured_material("Canopy_PBR", tx.image("canopy_base", tx.srgb(base), size, True), tx.image("canopy_orm", orm, size),
+                                    tx.image("canopy_normal", flat, size), emissive=tx.image("canopy_glow", tx.srgb(glow), size, True),
+                                    emissive_strength=2.4, coat=1.0)
+    canopy.data.materials.clear()
+    canopy.data.materials.append(material)
+
+
+# ---------------------------------------------------------------- asteroids
+
+
+def rock_height(d, seed):
+    """Radius of the asteroid surface along unit directions, with its crater and rim masks."""
+    offset = np.array([seed * 3.1, seed * 1.7, seed * 5.3], np.float32)
+    q = d.astype(np.float32) + offset
+
+    def ridged(scale, octaves, s):
+        return 1 - np.abs(tx.fbm(q * scale, octaves, s) * 2 - 1)
+
+    height = 1.0 + (tx.fbm(q * 1.15, 3, seed) - 0.5) * 0.7
+    height += (ridged(1.9, 3, seed + 3) - 0.78) * 0.22
+    height += (ridged(4.6, 3, seed + 5) - 0.78) * 0.085
+    height += (ridged(12.0, 3, seed + 7) - 0.78) * 0.028
+    height += (tx.fbm(q * 34.0, 2, seed + 9) - 0.5) * 0.012
+    rng = np.random.default_rng(seed * 101)
+    bowl = np.zeros(len(d), np.float32)
+    rim = np.zeros(len(d), np.float32)
+    warp = (tx.fbm(q * 5.0, 2, seed + 11) - 0.5) * 0.3
+    for count, low, high in ((8, 0.3, 0.55), (26, 0.12, 0.26), (90, 0.04, 0.09)):
+        for _ in range(count):
+            c = rng.normal(size=3).astype(np.float32)
+            c /= np.linalg.norm(c)
+            size = rng.uniform(low, high)
+            r = np.linalg.norm(d - c, axis=1) / size * (1 + warp)
+            near = r < 1.7
+            x = r[near]
+            inner = np.where(x < 1.0, 1 - x * x, 0)
+            lip = np.exp(-((x - 1.08) / 0.2) ** 2)
+            height[near] += size * (-0.34 * inner + 0.1 * lip)
+            bowl[near] = np.maximum(bowl[near], inner)
+            rim[near] = np.maximum(rim[near], lip * min(1.0, size * 4))
+    return np.clip(height, 0.6, 1.36).astype(np.float32), bowl, rim
+
+
+def rock_mesh(name, seed, subdivisions):
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=subdivisions, radius=1.0)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    co = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", co)
+    d = co.reshape(-1, 3)
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    height = rock_height(d, seed)[0]
+    mesh.vertices.foreach_set("co", (d * height[:, None]).ravel())
+    mesh.shade_smooth()
+    mesh.update()
+    o = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def asteroid(seed, size=1024):
+    low = rock_mesh("Asteroid%d" % seed, seed, 5)
+    high = rock_mesh("High%d" % seed, seed, 8)
+    blank = bpy.data.materials.new("high%d" % seed)
+    blank.use_nodes = True
+    high.data.materials.append(blank)
+    tx.unwrap(low, 0.004)
+    bake_mat = bpy.data.materials.new("low%d" % seed)
+    bake_mat.use_nodes = True
+    low.data.materials.append(bake_mat)
+
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("bake")
+    scene.world.light_settings.distance = 0.35
+    maps = {}
+
+    def run(name, kind, samples):
+        kept = tx.cached(low.name, name, size)
+        if kept is not None:
+            maps[name] = kept
+            return
+        img = tx._bake_image(name, size)
+        nt = bake_mat.node_tree
+        for node in [n for n in nt.nodes if n.type == "TEX_IMAGE"]:
+            nt.nodes.remove(node)
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        nt.nodes.active = tex
+        scene.cycles.samples = samples
+        select_only([low, high])
+        high.select_set(True)
+        bpy.context.view_layer.objects.active = low
+        bpy.ops.object.bake(type=kind, use_selected_to_active=True, cage_extrusion=0.1, max_ray_distance=0.25, margin=8, normal_space="TANGENT")
+        maps[name] = tx._read(img)[:, :, :3].reshape(-1, 3).copy()
+        bpy.data.images.remove(img)
+        tx.keep(low.name, name, size, maps[name])
+
+    nt = blank.node_tree
+    nt.nodes.clear()
+    output, emit, geo = (nt.nodes.new(k) for k in ("ShaderNodeOutputMaterial", "ShaderNodeEmission", "ShaderNodeNewGeometry"))
+    nt.links.new(geo.outputs["Position"], emit.inputs["Color"])
+    nt.links.new(emit.outputs[0], output.inputs["Surface"])
+    run("position", "EMIT", 1)
+    nt.nodes.clear()
+    output, bsdf = nt.nodes.new("ShaderNodeOutputMaterial"), nt.nodes.new("ShaderNodeBsdfDiffuse")
+    nt.links.new(bsdf.outputs[0], output.inputs["Surface"])
+    run("normal", "NORMAL", 4)
+    run("ao", "AO", 48)
+    bpy.data.objects.remove(high)
+
+    p = maps["position"].astype(np.float32)
+    radius = np.maximum(np.linalg.norm(p, axis=1), 1e-5)
+    d = p / radius[:, None]
+    _, bowl, rim = rock_height(d, seed)
+    ao = np.clip(maps["ao"][:, 0], 0, 1)
+    broad = tx.fbm(p * 1.8, 4, seed + 50)
+    grain = tx.fbm(p * 13.0, 4, seed + 51)
+    speckle = tx.fbm(p * 55.0, 2, seed + 52)
+    tones = [((0.075, 0.058, 0.047), (0.27, 0.2, 0.14)), ((0.055, 0.056, 0.066), (0.2, 0.19, 0.2)), ((0.09, 0.052, 0.036), (0.3, 0.18, 0.11))]
+    cold, warm = (np.array(c, np.float32)[None] for c in tones[(seed - 1) % 3])
+    base = tx.mix(cold, warm, tx.smooth(0.34, 0.68, broad)) * np.ones((len(p), 1), np.float32)
+    base *= (0.62 + 0.76 * grain)[:, None] * (0.8 + 0.4 * speckle)[:, None]
+    base = tx.mix(base, np.array([0.42, 0.36, 0.3], np.float32), rim * 0.45 * (0.4 + grain))
+    base *= (1 - 0.34 * bowl)[:, None]
+    base *= (0.35 + 0.65 * ao)[:, None]
+    # Mineral veins and glinting metallic flecks.
+    vein = 1 - np.abs(tx.fbm(p * 2.6, 4, seed + 60) * 2 - 1)
+    vein = tx.smooth(0.975, 0.997, vein) * tx.smooth(0.5, 0.64, tx.fbm(p * 1.4, 2, seed + 61))
+    fleck = tx.smooth(0.82, 0.88, tx.vnoise(p * 42.0, seed + 62)) * tx.smooth(0.52, 0.66, tx.fbm(p * 3.0, 2, seed + 63))
+    ore = np.array([(0.22, 0.75, 0.95), (0.62, 0.42, 1.0), (1.0, 0.56, 0.14)][(seed - 1) % 3], np.float32)
+    base = tx.mix(base, ore * 0.62, np.clip(vein * 0.6 + fleck * 0.9, 0, 1))
+    rough = np.clip(0.9 - 0.16 * grain + (speckle - 0.5) * 0.2 - 0.55 * fleck - 0.4 * vein, 0.18, 0.97)
+    metal = np.clip(0.05 + 0.85 * fleck + 0.6 * vein, 0, 1)
+    glint = ore[None] * np.clip(vein * 0.16 + fleck * 0.22, 0, 1)[:, None]
+    material = tx.textured_material(
+        "Rock%d" % seed, tx.image("rock%d_base" % seed, tx.srgb(base), size, True), tx.image("rock%d_orm" % seed, np.stack([ao, rough, metal], 1), size, shrink=2),
+        tx.image("rock%d_normal" % seed, maps["normal"], size), emissive=tx.image("rock%d_glow" % seed, tx.srgb(glint), size, True, shrink=2), emissive_strength=1.0)
+    low.data.materials.clear()
+    low.data.materials.append(material)
+    low.location = ((seed - 2) * 3.0, 0, 0)
+    return low
+
+
+SHIPS = (
+    ("Player", player, player_detail, player_hero, dict(size=2048, cell=(0.21, 0.28), unit=1.0, decals=player_decals, heat=player_heat, coat=0.45)),
+    ("Drone", drone, drone_detail, drone_hero, dict(size=1024, cell=(0.17, 0.2), unit=1.1, coat=0.35)),
+    ("Boss", mothership, boss_detail, boss_hero, dict(size=2048, cell=(0.34, 0.42), unit=1.9, decals=boss_decals)),
+)
+
+
+def models(only=None):
+    for label, build, detail, hero, options in SHIPS:
+        if only and only != label.lower():
+            continue
         clear()
         build()
         detail()
-        join_by_material(label)
+        hero()
+        finish_ship(label, **options)
+        if label == "Player":
+            canopy_glass()
         export("galaxy-%s.glb" % label.lower())
+    if only and only != "asteroids":
+        return
     clear()
     for seed in (1, 2, 3):
         asteroid(seed)
     export("galaxy-asteroids.glb")
 
 
-# ---------------------------------------------------------------- renders
+# ---------------------------------------------------------------- review renders
 def camera(location, target, lens):
     cam = bpy.data.cameras.new("cam")
     cam.lens = lens
@@ -487,170 +939,38 @@ def sun(energy, color, direction):
     o.rotation_euler = Vector(direction).to_track_quat("-Z", "Y").to_euler()
 
 
-def render(path, width, height, samples):
-    scene = bpy.context.scene
-    scene.render.engine = "CYCLES"
-    scene.cycles.samples = samples
-    scene.cycles.use_denoising = True
-    scene.render.resolution_x, scene.render.resolution_y = width, height
-    scene.view_settings.view_transform = "Standard"
-    scene.render.image_settings.file_format = "JPEG" if path.endswith(".jpg") else "PNG"
-    scene.render.image_settings.quality = 90
-    scene.render.filepath = path
-    bpy.ops.render.render(write_still=True)
-    print("RENDERED", os.path.basename(path))
-
-
 def sheet(path):
+    """Render the exported models side by side for review."""
     clear()
-    for label, build, at in (("p", player, (-4.6, 0, 0)), ("d", drone, (-1.7, 0, 0)), ("b", mothership, (2.6, 0, 0))):
+    for name, at in (("player", (-4.3, 0, 0)), ("drone", (-1.8, 0, 0)), ("boss", (2.2, 0, 0)), ("asteroids", (-1.0, -3.2, 0))):
         before = set(bpy.context.scene.collection.objects)
-        build()
+        bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "models", "galaxy-%s.glb" % name))
         for o in set(bpy.context.scene.collection.objects) - before:
-            o.location += Vector(at)
-    for seed in (1, 2, 3):
-        o = asteroid(seed)
-        o.location = (-3.4 + (seed - 1) * 3.2, -3.2, 0)
+            if o.parent is None:
+                o.location += Vector(at)
     world = bpy.data.worlds.new("w")
     bpy.context.scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.03, 0.035, 0.08, 1)
-    sun(3.5, (1.0, 0.95, 0.88), (-0.5, 0.4, -0.7))
-    sun(2.0, (0.4, 0.6, 1.0), (0.8, -0.3, -0.2))
-    camera((0, -9.5, 10), (0, -1.0, 0), 45)
-    render(path, 1500, 900, 48)
-
-
-def backdrop():
-    clear()
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.09, 0.1, 0.17, 1)
+    sun(4.0, (1.0, 0.93, 0.84), (0.5, 0.4, -0.7))
+    sun(2.0, (0.4, 0.6, 1.0), (-0.8, -0.3, -0.2))
+    camera((0, -7.0, 10.5), (0, -1.0, 0), 45)
     scene = bpy.context.scene
-    world = bpy.data.worlds.new("space")
-    scene.world = world
-    world.use_nodes = True
-    t = world.node_tree
-    link = t.links.new
-    coord = t.nodes.new("ShaderNodeTexCoord")
-
-    def cloud(scale, detail, distortion, offset, low, high, color):
-        mapping = t.nodes.new("ShaderNodeMapping")
-        mapping.inputs["Location"].default_value = offset
-        link(coord.outputs["Generated"], mapping.inputs["Vector"])
-        tex = t.nodes.new("ShaderNodeTexNoise")
-        tex.inputs["Scale"].default_value = scale
-        tex.inputs["Detail"].default_value = detail
-        tex.inputs["Roughness"].default_value = 0.62
-        tex.inputs["Distortion"].default_value = distortion
-        link(mapping.outputs["Vector"], tex.inputs["Vector"])
-        ramp = t.nodes.new("ShaderNodeMapRange")
-        ramp.interpolation_type = "SMOOTHSTEP"
-        ramp.inputs["From Min"].default_value, ramp.inputs["From Max"].default_value = low, high
-        link(tex.outputs["Fac"], ramp.inputs["Value"])
-        tint = t.nodes.new("ShaderNodeMix")
-        tint.data_type = "RGBA"
-        tint.inputs["A"].default_value = (0, 0, 0, 1)
-        tint.inputs["B"].default_value = (*color, 1)
-        link(ramp.outputs["Result"], tint.inputs["Factor"])
-        return tint.outputs["Result"]
-
-    def add(a, b, kind="ADD"):
-        node = t.nodes.new("ShaderNodeMix")
-        node.data_type, node.blend_type = "RGBA", kind
-        node.inputs["Factor"].default_value = 1.0
-        link(a, node.inputs["A"])
-        link(b, node.inputs["B"])
-        return node.outputs["Result"]
-
-    base = t.nodes.new("ShaderNodeRGB")
-    base.outputs[0].default_value = (0.0022, 0.0028, 0.012, 1)
-    color = add(base.outputs[0], cloud(2.1, 9, 0.9, (1.3, 0.2, 2.2), 0.47, 0.78, (0.07, 0.012, 0.15)))
-    color = add(color, cloud(2.9, 10, 1.3, (4.0, 1.0, 0.4), 0.52, 0.8, (0.004, 0.075, 0.13)))
-    color = add(color, cloud(4.4, 10, 0.6, (0.4, 3.0, 1.0), 0.6, 0.84, (0.17, 0.028, 0.07)))
-    dust = cloud(5.5, 8, 1.0, (7.0, 2.0, 1.0), 0.5, 0.7, (0.75, 0.75, 0.75))
-    invert = t.nodes.new("ShaderNodeInvert")
-    link(dust, invert.inputs["Color"])
-    color = add(color, invert.outputs["Color"], "MULTIPLY")
-    link(color, t.nodes["Background"].inputs["Color"])
-
-    # Stars: tiny emissive points scattered over the far field.
-    camera((0, 0, 0), (0, 1, 0), 32)
-    stars = [mat("s%d" % i, (0, 0, 0), 1, emit=c, power=p) for i, (c, p) in enumerate((((0.75, 0.82, 1.0), 1.6), ((1.0, 0.86, 0.66), 1.2), ((0.65, 0.75, 1.0), 0.55)))]
-    unit = []
-    for material in stars:
-        bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
-        o = obj("starbase", bm, material)
-        unit.append(o.data)
-        bpy.data.objects.remove(o)
-    random.seed(4)
-    for _ in range(2600):
-        x, z = random.uniform(-0.62, 0.62), random.uniform(-0.42, 0.42)
-        o = bpy.data.objects.new("star", random.choice(unit))
-        bpy.context.scene.collection.objects.link(o)
-        o.location = (x * 200, 200 / 1.125 * 1.0, z * 200)
-        o.scale = (random.uniform(0.05, 0.13) * (2.6 if random.random() < 0.018 else 1),) * 3
-
-    # A banded gas giant with a ring, low in the left corner, and a small moon.
-    def planet_mat():
-        m = mat("planet", (0.1, 0.2, 0.4), 0.85)
-        n = m.node_tree
-        tc, mp, tex, ramp = (n.nodes.new(k) for k in ("ShaderNodeTexCoord", "ShaderNodeMapping", "ShaderNodeTexNoise", "ShaderNodeValToRGB"))
-        mp.inputs["Scale"].default_value = (0.022, 0.022, 0.2)
-        tex.inputs["Scale"].default_value, tex.inputs["Detail"].default_value, tex.inputs["Distortion"].default_value = 1.5, 5, 0.9
-        n.links.new(tc.outputs["Object"], mp.inputs["Vector"])
-        n.links.new(mp.outputs["Vector"], tex.inputs["Vector"])
-        n.links.new(tex.outputs["Fac"], ramp.inputs["Fac"])
-        els = ramp.color_ramp.elements
-        els[0].position, els[0].color = 0.32, (0.012, 0.022, 0.09, 1)
-        els[1].position, els[1].color = 0.72, (0.5, 0.35, 0.3, 1)
-        for pos, c in ((0.45, (0.03, 0.12, 0.3, 1)), (0.54, (0.14, 0.3, 0.46, 1)), (0.61, (0.06, 0.07, 0.22, 1))):
-            els.new(pos).color = c
-        n.links.new(ramp.outputs["Color"], n.nodes["Principled BSDF"].inputs["Base Color"])
-        return m
-
-    def sphere(center, radius, material):
-        bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=7, radius=radius)
-        o = obj("body", bm, material, angle=80)
-        o.location = center
-        return o
-
-    center = Vector((-27, 60, -18.5))
-    world_body = sphere(center, 13.5, planet_mat())
-    world_body.rotation_euler = (math.radians(8), math.radians(-24), 0)
-
-    # Atmosphere: a slightly larger shell that glows only where it is seen edge on.
-    air = bpy.data.materials.new("air")
-    air.use_nodes = True
-    n = air.node_tree
-    n.nodes.remove(n.nodes["Principled BSDF"])
-    weight, power, emission, clear_node, mix = (n.nodes.new(k) for k in ("ShaderNodeLayerWeight", "ShaderNodeMath", "ShaderNodeEmission", "ShaderNodeBsdfTransparent", "ShaderNodeMixShader"))
-    weight.inputs["Blend"].default_value = 0.5
-    power.operation = "POWER"
-    power.inputs[1].default_value = 3.0
-    emission.inputs["Color"].default_value = (0.1, 0.45, 1.0, 1)
-    emission.inputs["Strength"].default_value = 0.8
-    n.links.new(weight.outputs["Facing"], power.inputs[0])
-    n.links.new(power.outputs[0], mix.inputs["Fac"])
-    n.links.new(clear_node.outputs[0], mix.inputs[1])
-    n.links.new(emission.outputs[0], mix.inputs[2])
-    n.links.new(mix.outputs[0], n.nodes["Material Output"].inputs["Surface"])
-    sphere(center, 13.85, air)
-
-    for k, (radius, width, tone) in enumerate(((17.6, 0.9, 0.3), (19.3, 0.5, 0.18), (20.6, 0.25, 0.4))):
-        ring = torus("ring%d" % k, (0, 0, 0), radius, width, mat("ring%d" % k, (tone, tone * 0.85, tone * 0.8), 0.9), axis="Z", segs=260, sides=12)
-        ring.scale = (1, 1, 0.012 / width)
-        ring.location = center
-        ring.rotation_euler = (math.radians(16), math.radians(-24), 0)
-
-    moon = mat("moonrock", (0.26, 0.22, 0.24), 0.95)
-    sphere(Vector((24, 68, 13)), 2.7, moon)
-    sun(3.6, (1.0, 0.9, 0.82), (-0.9, -0.05, -0.42))
-    render(os.path.join(ROOT, "galaxy", "space.jpg"), 1920, 1200, 64)
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 32
+    scene.cycles.use_denoising = False
+    scene.render.resolution_x, scene.render.resolution_y = 1800, 1100
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
 
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["models", "backdrop"]
 for arg in args:
     if arg.startswith("sheet="):
         sheet(os.path.abspath(arg[6:]))
+    elif arg.startswith("only="):
+        models(arg[5:])
+    elif arg == "backdrop":
+        paint_backdrop(os.path.join(ROOT, "galaxy", "space.jpg"))
     else:
-        {"models": models, "backdrop": backdrop}[arg]()
+        models()
