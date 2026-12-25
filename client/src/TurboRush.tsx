@@ -6,6 +6,7 @@ import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input } from
 import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton } from "./GameFrame";
 import { createTurboSounds } from "./turboSound";
+import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 
 const BEST_KEY = "turbo-rush-best";
 
@@ -218,6 +219,9 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     document.head.appendChild(style);
     return () => style.remove();
   }, []);
+
+  // Space starts the race from the ready card and plays again after Wrecked (without boosting).
+  useSpacebarStartReplay(hud.phase === "ready" || hud.phase === "over", start, blocked);
 
   const playing = hud.phase === "playing";
   const onRoad = hud.phase !== "ready" && hud.phase !== "over";
