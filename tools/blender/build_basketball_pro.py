@@ -239,8 +239,8 @@ def build_hoop():
     knot_mat = net_mat  # same material keeps the net a single mesh (CourtWorld animates Net.geometry)
 
     parts_rim = []
-    parts_rim.append(torus("Rim", (0, HOOP_Y, 0), RIM_RADIUS, 0.0175, rim_paint, 96, 20))
-    parts_rim.append(torus("RimLowerRing", (0, HOOP_Y - 0.034, 0), RIM_RADIUS - 0.004, 0.0075, rim_paint, 80, 10))
+    parts_rim.append(torus("Rim", (0, HOOP_Y, 0), RIM_RADIUS, 0.0175, rim_paint, 96, 20, axis="flat"))
+    parts_rim.append(torus("RimLowerRing", (0, HOOP_Y - 0.034, 0), RIM_RADIUS - 0.004, 0.0075, rim_paint, 80, 10, axis="flat"))
     hooks = 12
     for i in range(hooks):
         a = (i / hooks) * math.tau + math.pi / hooks
