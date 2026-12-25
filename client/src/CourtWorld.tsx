@@ -13,6 +13,7 @@ import {
   readMeter,
   type PracticeState,
   FLIGHT_SECONDS,
+  shotTimeScale,
 } from "./freeThrow";
 import { loadCourtModel } from "./loadCourtModel";
 import { AdBoards, CourtFloor } from "./ArenaFloor";
@@ -187,7 +188,9 @@ function CameraRig({ practice }: { practice: PracticeState }) {
     [],
   );
 
-  useFrame((_, delta) => {
+  useFrame((_, frameDelta) => {
+    // Follow the slowed shot clock so the chase camera glides with the ball in slow motion.
+    const delta = frameDelta * shotTimeScale(practice);
     const shot = practice.lastShot;
     const following = Boolean(shot) && (practice.phase === "flying" || practice.phase === "result");
     let positionRate = 7;
@@ -453,7 +456,9 @@ function MovingHoop({
   const swishing = useRef(false);
   const sawMake = useRef(false);
 
-  useFrame((_, delta) => {
+  useFrame((_, frameDelta) => {
+    // The net ripple runs on the same slowed clock as the ball passing through it.
+    const delta = frameDelta * shotTimeScale(practice);
     if (group.current) {
       group.current.position.x = practice.hoopX;
       group.current.position.z = practice.hoopZ;
@@ -572,7 +577,9 @@ function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group
     };
   }, [texture, flames]);
 
-  useFrame((_, delta) => {
+  useFrame((_, frameDelta) => {
+    // Ball spin and the streak fire slow down together with the ball in slow motion.
+    const delta = frameDelta * shotTimeScale(practice);
     if (!group.current) {
       return;
     }

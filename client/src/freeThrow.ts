@@ -332,6 +332,37 @@ function appendBounces(arc: Vec3[], start: Vec3, hoopX: number, maxZ: number): n
   return elapsed;
 }
 
+
+// Cinematic slow motion for made shots only. Shot-time anchors are measured from the moment the
+// ball reaches the rim (flightTime === FLIGHT_SECONDS): the ease-in starts while the made ball is
+// descending about 0.7 above the rim, full slow motion holds from just before the rim through the
+// net, and normal speed is back shortly after the ball clears the bottom of the net (about 0.13 s
+// of shot time after the rim).
+export const SLOWMO_MIN_SCALE = 0.32;
+export const SLOWMO_ENTER_START = FLIGHT_SECONDS - 0.2;
+export const SLOWMO_ENTER_END = FLIGHT_SECONDS - 0.03;
+export const SLOWMO_EXIT_START = FLIGHT_SECONDS + 0.14;
+export const SLOWMO_EXIT_END = FLIGHT_SECONDS + 0.32;
+
+function smoothstep01(edge0: number, edge1: number, value: number): number {
+  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+// Time scale for the current shot. Always 1 unless a made shot is flying near or through the net.
+export function shotTimeScale(state: PracticeState): number {
+  const shot = state.lastShot;
+  if (state.phase !== "flying" || !shot?.made) {
+    return 1;
+  }
+  const time = state.flightTime;
+  if (time <= SLOWMO_ENTER_START || time >= SLOWMO_EXIT_END) {
+    return 1;
+  }
+  const amount = smoothstep01(SLOWMO_ENTER_START, SLOWMO_ENTER_END, time) * (1 - smoothstep01(SLOWMO_EXIT_START, SLOWMO_EXIT_END, time));
+  return 1 - (1 - SLOWMO_MIN_SCALE) * amount;
+}
+
 export function updatePractice(state: PracticeState, dt: number, input?: MeterInput): void {
   if (state.phase === "power" || state.phase === "accuracy") {
     if (state.phase === "power") {
@@ -351,7 +382,9 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
     return;
   }
   if (state.phase === "flying") {
-    state.flightTime += dt;
+    // Slow motion only stretches the shot clock, so the ball, its flight path, and the result
+    // timing all stay locked to flightTime.
+    state.flightTime += dt * shotTimeScale(state);
     if (state.flightTime >= (state.lastShot?.flightSeconds ?? FLIGHT_SECONDS)) {
       if (state.lastShot?.made) {
         state.makes += 1;
