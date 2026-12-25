@@ -997,3 +997,66 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     padding: 18px !important;
   }
 }
+
+/* Strike Zone on short, wide desktop windows (e.g. 1280x800): the stacked lane and controls run
+   past the bottom edge, so the controls move into a column beside the lane and every button,
+   including Roll ball and Reset aim, stays on screen without scrolling. On windows narrower than 1380px the
+   corner badges already push the page down, so the page may widen to use the side margins and keep
+   the lane broad; wider windows keep the usual width so the title stays clear of the badges. */
+@media (min-width: 1024px) and (max-width: 1379px) and (max-height: 850px) {
+  #game-screen div:has(#game-frame-bowling) {
+    max-width: 1320px !important;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 850px) {
+  #game-frame-bowling > #game-body {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    grid-template-rows: auto auto;
+    column-gap: 14px;
+    row-gap: 12px;
+    align-items: start;
+  }
+
+  #game-frame-bowling #bowling-board {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  #game-frame-bowling #bowling-stage {
+    grid-column: 1;
+    grid-row: 2;
+    height: clamp(300px, calc(100vh - 262px), 620px) !important;
+  }
+
+  #game-frame-bowling #bowling-controls {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: stretch;
+    justify-content: center;
+    gap: 12px !important;
+  }
+
+  /* Two players: the score sheets sit side by side so the lane keeps its full height. */
+  #game-frame-bowling #bowling-board:has(> :nth-child(2)) {
+    flex-direction: row !important;
+  }
+
+  #game-frame-bowling #bowling-board:has(> :nth-child(2)) > * {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* Two players on a short desktop window: side-by-side score sheets keep Roll ball on screen. */
+@media (min-width: 900px) and (max-height: 980px) {
+  #game-frame-bowling #bowling-board:has(> :nth-child(2)) {
+    flex-direction: row !important;
+  }
+
+  #game-frame-bowling #bowling-board:has(> :nth-child(2)) > * {
+    flex: 1;
+    min-width: 0;
+  }
+}
