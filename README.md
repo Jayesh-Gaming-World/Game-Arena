@@ -202,8 +202,10 @@ Close payload:
 
 ## Tests
 
+Tests truncate tables. Use a disposable local PostgreSQL database named `arena_test` with a dedicated role. Never use a forwarded port to a shared database. The test runner ignores the application’s `DATABASE_URL`. Adjust the credentials and port below for your test instance.
+
 ```bash
-export DATABASE_URL=postgres://mini:mini@127.0.0.1:5432/minibasketball
+export TEST_DATABASE_URL=postgres://arena_ci:local_ci_only@127.0.0.1:5432/arena_test
 npm test
 ```
 
