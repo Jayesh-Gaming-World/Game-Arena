@@ -8,8 +8,6 @@ const client: Build = raw ? JSON.parse(raw) : {
   id: null, version: null, revision: null, builtAt: null, dirty: false, environment: "development", protocol: 1,
 };
 export const clientBuild = (client.revision || "unknown") + (client.dirty ? "-dirty" : "") + "@" + (client.id || "unknown");
-const environment = client.environment === "production" ? "PROD" : client.environment.toUpperCase();
-const summary = [client.version && "v" + client.version, shortBuild(client), environment].filter(Boolean).join(" · ");
 
 export function useBuildInfo(base: string) {
   const [server, setServer] = useState<Build>();
@@ -49,15 +47,22 @@ export function useBuildInfo(base: string) {
   }, [check]);
   const color = status === "Up to date" ? "#9be7b0" : status === "Update available" ? "#ffc765"
     : status === "Version mismatch" ? "#ff9286" : "#dfd5ca";
-  return { status, color, server, check };
+  // Only enrich the client label when the server serves this exact bundle.
+  const matching = server && client.id && server.id === client.id && server.protocol === client.protocol
+    ? server : undefined;
+  const target = matching?.environment || client.environment;
+  const environment = target === "production" ? "PROD" : target.toUpperCase();
+  const short = shortBuild({ ...client, revision: client.revision ?? matching?.revision ?? null });
+  const summary = [client.version && "v" + client.version, short, environment].filter(Boolean).join(" · ");
+  return { status, color, server, check, summary, short };
 }
 
 type Info = ReturnType<typeof useBuildInfo>;
 
 export function BuildBadge({ info, open, compact }: { info: Info; open: () => void; compact: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={summary + ", " + info.status + ", open build details"} onPress={open} style={styles.badge}>
-      <Text numberOfLines={1} style={styles.small}>{compact ? shortBuild(client) : summary}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={info.summary + ", " + info.status + ", open build details"} onPress={open} style={styles.badge}>
+      <Text numberOfLines={1} style={styles.small}>{compact ? info.short : info.summary}</Text>
       <Text style={[styles.status, { color: info.color }]}>● {info.status}</Text>
     </Pressable>
   );
@@ -68,7 +73,7 @@ export function BuildDetails({ info, guest }: { info: Info; guest: boolean }) {
   return (
     <View style={styles.panel}>
       <Text style={[styles.status, { color: info.color }]}>● {info.status}</Text>
-      <Text selectable style={styles.details}>Client · {summary}{"\n"}Server · {info.server ? shortBuild(info.server) : "—"}
+      <Text selectable style={styles.details}>Client · {info.summary}{"\n"}Server · {info.server ? shortBuild(info.server) : "—"}
         {client.builtAt ? "\nBuilt · " + new Date(client.builtAt).toLocaleString() : ""}
         {client.dirty ? "\n* Includes local changes" : ""}
       </Text>
