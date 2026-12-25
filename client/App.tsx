@@ -1404,6 +1404,7 @@ export default function App() {
                 styles.arenaFeedbackBar,
                 styles.arenaFeedbackWinter,
                 {
+                  marginTop: arenaLayout.feedbackGap,
                   minHeight: arenaLayout.feedbackHeight,
                   flexShrink: 0,
                   maxWidth: Math.round(Math.min(windowWidth - arenaLayout.sidePad * 2, 520 * Math.max(1, arenaLayout.feedbackScale * 0.9))),
