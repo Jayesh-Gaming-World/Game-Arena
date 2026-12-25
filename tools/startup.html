@@ -46,6 +46,21 @@
     clearTimeout(timer);
     observer.disconnect();
     panel.remove();
+    // Opt-in browser timings distinguish redirects and server wait from rendering.
+    // No URLs, user data or network reporting.
+    if (url.searchParams.has("arena_timing")) {
+      requestAnimationFrame(() => {
+        const nav = performance.getEntriesByType("navigation")[0];
+        if (!nav) return;
+        console.info("Arena load " + JSON.stringify({
+          requestStartMs: Math.round(nav.requestStart),
+          firstByteMs: Math.round(nav.responseStart),
+          htmlEndMs: Math.round(nav.responseEnd),
+          firstFrameMs: Math.round(performance.now()),
+          retry,
+        }));
+      });
+    }
     if (retry) {
       const clean = new URL(location.href);
       clean.searchParams.delete(key);
