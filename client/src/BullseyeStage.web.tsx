@@ -1,9 +1,11 @@
+import { StagePoster } from "./StagePoster";
 import { useEffect } from "react";
 import { Canvas } from "@react-three/fiber";
-import { StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import * as THREE from "three";
 import { MaximizeButton } from "./GameFrame";
 import { BullseyeWorld, type BoardDart } from "./BullseyeWorld";
+import { WarmShaders } from "./warmShaders";
 
 export function BullseyeStage(props: {
   aim: BoardDart;
@@ -28,14 +30,17 @@ export function BullseyeStage(props: {
     // The button sits beside the stage, not in it, so the mouse pointer stays visible over it.
     <View nativeID="bullseye-stage-wrap">
     <View nativeID="bullseye-stage" style={styles.stage} accessibilityLabel="3D first-person dartboard">
+      <StagePoster source={require("../assets/arena/bullseye.jpg")} />
       <Canvas
         shadows
         dpr={[1, 2]}
         camera={{ fov: 50, near: 0.05, far: 60, position: [0.15, 0.25, 8.9] }}
         gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.2 }}
         style={styles.canvas}
+        onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#0b0f1a", 1); }}
       >
         <BullseyeWorld {...props} />
+        <WarmShaders />
       </Canvas>
       <View pointerEvents="none" style={styles.vignette} />
       <View pointerEvents="none" style={styles.innerFrame} />
@@ -81,5 +86,5 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     boxShadow: "0 0 0 1px rgba(255, 220, 160, 0.35), inset 0 0 0 1px rgba(60, 30, 10, 0.8), 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 40px rgba(232, 140, 60, 0.26)",
   },
-  canvas: { width: "100%", height: "100%" },
+  canvas: { width: "100%", height: "100%", backgroundColor: "#0b0f1a", opacity: 0, zIndex: 1 },
 });

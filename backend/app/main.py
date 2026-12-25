@@ -6,6 +6,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from app.api_security import DEV_MODE, DEV_ORIGINS, permitted_write
 
@@ -77,7 +78,33 @@ app.include_router(auth_router)
 app.include_router(wallet_router)
 
 
+# Compress the JavaScript bundle, JSON, and other text responses. The web bundle is over 2 MB
+# uncompressed, so this matters on hosts that do not compress for us.
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
 HTML_NO_STORE = "no-store, no-cache, must-revalidate"
+IMMUTABLE_ASSET = "public, max-age=31536000, immutable"
+# Expo export puts content-hashed bundles and assets under these folders, so a URL never changes
+# its contents and browsers can keep it for good.
+HASHED_ASSET_PREFIXES = ("/_expo/static/", "/assets/")
+
+
+def _is_hashed_asset(path: str) -> bool:
+    return path.startswith(HASHED_ASSET_PREFIXES)
+
+
+@app.middleware("http")
+async def cache_hashed_assets(request: Request, call_next):
+    """Let browsers reuse hashed static files without revalidating them on every refresh."""
+    response = await call_next(request)
+    if (
+        request.method in ("GET", "HEAD")
+        and _is_hashed_asset(request.url.path)
+        and response.status_code in (200, 304)
+        and "cache-control" not in response.headers
+    ):
+        response.headers["Cache-Control"] = IMMUTABLE_ASSET
+    return response
 
 
 def _is_html_entry(request: Request, response) -> bool:

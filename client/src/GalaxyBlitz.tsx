@@ -1,6 +1,7 @@
+import { StagePoster } from "./StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useEffect as useDomEffect } from "react";
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input, type PowerKind } from "./galaxy";
 import { GalaxyStage } from "./GalaxyStage";
@@ -179,6 +180,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
       <View nativeID="galaxy-stage-wrap">
         <View nativeID="galaxy-stage" style={[styles.stage, small && styles.stageTall]} accessibilityLabel="3D space shooter">
           <View nativeID={playing && !paused ? "galaxy-flying" : "galaxy-idle"} style={StyleSheet.absoluteFill}>
+            <StagePoster source={require("../assets/arena/galaxy-blitz.jpg")} />
             <GalaxyStage game={game} input={input} paused={paused || blocked} onEvents={onEvents} />
           </View>
 

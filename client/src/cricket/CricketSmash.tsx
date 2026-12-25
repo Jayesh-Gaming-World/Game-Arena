@@ -1,6 +1,7 @@
+import { StagePoster } from "../StagePoster";
 import {useEffect,useRef,useState} from "react";
 import {SettingsButton} from "../SettingsPanel";
-import {type GestureResponderEvent,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
+import {Image,type GestureResponderEvent,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
 import {GameFrame,MaximizeButton} from "../GameFrame";
 import {clientPlatform} from "../api";
 import type {DailyChallenge,WalletState} from "../wallet";
@@ -12,6 +13,7 @@ import {World} from "./World";
 import {fielders} from "./Ground";
 import {teams,opponent,lineup,type Team} from "./teams";
 import {playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation} from "./match";
+import { WarmShaders } from "../warmShaders";
 
 function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>void;on?:boolean;disabled?:boolean;accent?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityState={{selected:on}} disabled={disabled} onPress={go}
@@ -572,9 +574,9 @@ export function CricketSmash({name,onExit,onSettings,onFeedback}:{name:string;on
       <View style={s.row}><Key accent text="Start match" go={begin}/></View>
     </View>:<>
       <View nativeID="cricket-ground" style={[s.field,{height:Math.max(225,Math.min(520,height*.47,(width-40)*.86))}]}>
-        <Canvas camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false}}>
+        <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#7f9cc0",1)}}>
           <World fielders={field} play={play} behind={behind} running={running} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
-        </Canvas>
+        <WarmShaders /></Canvas>
         <Radar key={role} fielders={field} behind={behind}/>
         <MaximizeButton/>
         {!bowling&&!game.done&&<ShotStick behind={behind} aim={aim} onAim={setAim} disabled={running&&locked}/>}

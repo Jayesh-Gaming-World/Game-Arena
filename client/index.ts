@@ -2,9 +2,11 @@ import { registerRootComponent } from 'expo';
 
 import App from './App';
 import './src/arenaTiles.css';
+import { installGamePreloading } from './src/preloadGames';
 
 if (typeof document !== 'undefined') {
   document.title = 'Game Arena';
+  installGamePreloading();
 }
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

@@ -1,12 +1,14 @@
-import { angles, type Angle } from "./camera";
+import { StagePoster } from "../StagePoster";
+import {angles, type Angle } from "./camera";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Canvas } from "./Canvas";
 import { Lane } from "./Lane";
 import { advance, newMatch, simulate, symbols, totals, type Roll, type Shot } from "./game";
 import { effects } from "./sound";
 import { GameFrame, MaximizeButton } from "../GameFrame";
+import { WarmShaders } from "../warmShaders";
 
 const BEST="strike-zone-device-best";
 const initial:Shot={start:0,aim:0,hook:0,speed:30};
@@ -156,11 +158,11 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     })}
     </View>
     <View nativeID="bowling-stage" style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
-      <Canvas camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}}>
+      <StagePoster source={require("../../assets/arena/strike-zone.jpg")} /><Canvas camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#0b0a1c",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#0b0a1c",1)}}>
         <Lane shot={shot} rack={match.rack} roll={turn?.roll??null} replay={!!turn?.replay}
           color={turn?.color??colors[color]} angle={angle} onFinish={finish}
           onHit={()=>{if(sound&&turn)audio.hit(turn.roll.contacts.length);}}/>
-      </Canvas>
+      <WarmShaders /></Canvas>
       <View pointerEvents="none" style={styles.overlay}>
         <Text style={styles.chip}>{turn?.replay?"REPLAY":match.done?"FINAL":"P"+(match.player+1)+"   ·   Frame "+card.length+"   ·   Ball "+(frame.length+1)}</Text>
         <Text accessibilityLiveRegion="polite" style={styles.chip}>{turn?"":match.done?outcome:result}</Text>

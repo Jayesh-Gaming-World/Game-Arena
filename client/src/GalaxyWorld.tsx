@@ -204,14 +204,16 @@ function starSprite() {
   });
 }
 
-function useSpaceBackground() {
-  const scene = useThree((state) => state.scene);
-  const size = useThree((state) => state.size);
-  const [texture, setTexture] = useState<THREE.Texture | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const asset = Asset.fromModule(spaceArt);
-    void asset.downloadAsync().then(async () => {
+// The finished space backdrop is built once and reused, so opening Galaxy Blitz again (or after
+// the home screen pre-warmed it) shows the full nebula on the first frame.
+let spaceTexture: THREE.Texture | null = null;
+let spaceTexturePromise: Promise<THREE.Texture> | null = null;
+
+export function loadSpaceBackground(): Promise<THREE.Texture> {
+  if (!spaceTexturePromise) {
+    spaceTexturePromise = (async () => {
+      const asset = Asset.fromModule(spaceArt);
+      await asset.downloadAsync();
       const loaded = await new THREE.TextureLoader().loadAsync(asset.localUri ?? asset.uri);
       loaded.colorSpace = THREE.SRGBColorSpace;
       let result: THREE.Texture = loaded;
@@ -223,8 +225,29 @@ function useSpaceBackground() {
           result = loaded;
         }
       }
-      if (!cancelled) setTexture(result);
+      spaceTexture = result;
+      return result;
+    })();
+    spaceTexturePromise.catch(() => {
+      spaceTexturePromise = null;
     });
+  }
+  return spaceTexturePromise;
+}
+
+function useSpaceBackground() {
+  const scene = useThree((state) => state.scene);
+  const size = useThree((state) => state.size);
+  const [texture, setTexture] = useState<THREE.Texture | null>(spaceTexture);
+  useEffect(() => {
+    if (spaceTexture) {
+      setTexture(spaceTexture);
+      return;
+    }
+    let cancelled = false;
+    void loadSpaceBackground().then((result) => {
+      if (!cancelled) setTexture(result);
+    }).catch(() => undefined);
     return () => {
       cancelled = true;
     };

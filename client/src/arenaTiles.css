@@ -768,3 +768,13 @@ body *:has([id^="game-max-"]) {
     transform: translateX(-50%);
   }
 }
+
+/* Game posters sit behind the WebGL canvas once it is revealed. */
+div:has(> canvas) {
+  position: relative;
+  z-index: 1;
+}
+canvas {
+  position: relative;
+  z-index: 1;
+}

@@ -1,6 +1,7 @@
+import { StagePoster } from "./StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input } from "./turbo";
 import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton } from "./GameFrame";
@@ -218,6 +219,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
       <View nativeID="turbo-stage-wrap">
         <View nativeID="turbo-stage" style={[styles.stage, small && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
+            <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
             <TurboStage game={game} input={input} paused={paused || blocked} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />

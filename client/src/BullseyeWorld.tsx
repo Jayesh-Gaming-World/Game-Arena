@@ -962,7 +962,11 @@ export function BullseyeWorld({
     }
   });
 
-  if (!models) return null;
+  if (!models) {
+    // Paint the pub's dark backdrop on the very first frame instead of leaving the canvas black
+    // while the dartboard scene downloads and parses.
+    return <color attach="background" args={["#0b0f1a"]} />;
+  }
 
   return (
     <>

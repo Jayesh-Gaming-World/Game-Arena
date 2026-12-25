@@ -1,6 +1,6 @@
 import { buildInfo } from "./build-info.mjs";
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -22,9 +22,71 @@ const result = spawnSync(
 if (result.status !== 0) {
   process.exit(result.status ?? 1);
 }
-if (!existsSync(resolve(output, "index.html"))) {
+const indexPath = resolve(output, "index.html");
+if (!existsSync(indexPath)) {
   console.error("Expo did not export the web game to web/index.html.");
   process.exit(1);
 }
 writeFileSync(resolve(output, "build-info.json"), metadata);
-console.log("Exported the Expo web game to web/");
+
+// The exported page is blank until the JavaScript bundle runs, and browsers paint a blank page
+// white. Paint the winter-night backdrop from the very first frame instead, and start fetching the
+// home screen's backdrop and title art alongside the bundle rather than after React mounts.
+const ARENA_BACKGROUND =
+  "radial-gradient(ellipse 900px 520px at 50% -8%, #2b3a6b 0%, #141b33 45%, #080b16 100%) #080b16";
+
+function exportedAsset(prefix: string, extension: string): string | null {
+  const dir = resolve(output, "assets", "assets", "winter");
+  if (!existsSync(dir)) {
+    return null;
+  }
+  const match = readdirSync(dir).find((name) => name.startsWith(prefix + ".") && name.endsWith(extension));
+  return match ? `/assets/assets/winter/${match}` : null;
+}
+
+function addInstantBackdrop(html: string): string {
+  if (html.includes('id="arena-instant-backdrop"')) {
+    return html;
+  }
+  const preloads = [
+    exportedAsset("night-backdrop", ".jpg"),
+    exportedAsset("title", ".png"),
+    exportedAsset("snow-beam", ".png"),
+  ]
+    .filter((href): href is string => Boolean(href))
+    .map((href) => `<link rel="preload" href="${href}" as="image" />`)
+    .join("\n    ");
+  const head = [
+    `<meta name="theme-color" content="#080b16" />`,
+    `<meta name="color-scheme" content="dark" />`,
+    `<style id="arena-instant-backdrop">
+      html,
+      body,
+      #root {
+        background: ${ARENA_BACKGROUND} !important;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        height: 100%;
+        color-scheme: dark;
+      }
+    </style>`,
+    preloads,
+  ]
+    .filter(Boolean)
+    .join("\n    ");
+  if (!html.includes("</head>")) {
+    throw new Error("web/index.html has no </head> to add the instant backdrop to.");
+  }
+  let next = html.replace("</head>", `  ${head}\n  </head>`);
+  // Inline the background on <body> too, so it applies even before the stylesheet is parsed.
+  next = next.replace(/<body(\s[^>]*)?>/, (match, attrs: string | undefined) =>
+    attrs && /style=/.test(attrs) ? match : `<body${attrs ?? ""} style="background:#080b16">`,
+  );
+  return next;
+}
+
+writeFileSync(indexPath, addInstantBackdrop(readFileSync(indexPath, "utf8")));
+console.log("Exported the Expo web game to web/ with the instant dark backdrop.");

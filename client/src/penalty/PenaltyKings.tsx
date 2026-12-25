@@ -1,6 +1,7 @@
+import { StagePoster } from "../StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import { GameFrame, MaximizeButton } from "../GameFrame";
 import { KICKS, newDraw, newGame, pathLocked, newInput, lockPower, start, POWER_MIN, POWER_MAX, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
 import Svg, { Defs, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
@@ -437,6 +438,7 @@ export function PenaltyKings({
             }}
           >
             <View style={StyleSheet.absoluteFill}>
+              <StagePoster source={require("../../assets/arena/penalty-kings.jpg")} />
               <PenaltyStage game={game} input={input} paused={blocked} onEvents={onEvents} onFrame={refresh} />
             </View>
             {Platform.OS !== "web" ? (
