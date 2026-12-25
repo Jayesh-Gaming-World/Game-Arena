@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { MaximizeButton } from "./GameFrame";
 import { BullseyeWorld, type BoardDart } from "./BullseyeWorld";
 import { WarmShaders } from "./warmShaders";
+import { BullseyeBloom } from "./BullseyeBloom";
 
 export function BullseyeStage(props: {
   aim: BoardDart;
@@ -32,15 +33,16 @@ export function BullseyeStage(props: {
     <View nativeID="bullseye-stage" style={styles.stage} accessibilityLabel="3D first-person dartboard">
       <StagePoster source={require("../assets/arena/bullseye.jpg")} />
       <Canvas
-        shadows
+        shadows="percentage"
         dpr={[1, 2]}
         camera={{ fov: 50, near: 0.05, far: 60, position: [0.15, 0.25, 8.9] }}
-        gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.2 }}
+        gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.14 }}
         style={styles.canvas}
         onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#0b0f1a", 1); }}
       >
         <BullseyeWorld {...props} />
         <WarmShaders />
+        <BullseyeBloom />
       </Canvas>
       <View pointerEvents="none" style={styles.vignette} />
       <View pointerEvents="none" style={styles.innerFrame} />

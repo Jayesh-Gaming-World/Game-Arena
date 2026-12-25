@@ -5,7 +5,7 @@ import sceneModel from "../assets/models/bullseye-scene.glb";
 import dartModel from "../assets/models/bullseye-dart.glb";
 import armModel from "../assets/models/bullseye-arm.glb";
 import { loadCourtModel } from "./loadCourtModel";
-import { ArenaEnvironment, BoardSpotlights } from "./ArenaLights";
+import { PubAtmosphere, preparePub, polishDartMaterial } from "./BullseyePub";
 
 export type BoardDart = { x: number; y: number };
 
@@ -63,13 +63,16 @@ function isMiss(d: BoardDart) {
   return Math.hypot((d.x - CX) / R, (d.y - CY) / R) > BOARD_EDGE;
 }
 
-// Front surface, in game units, at a point on the board plane: the cabinet panel or frame, else the back wall.
+// Front surface, in game units, at a point on the board plane: the cabinet panel or frame, the
+// open doors either side of it, else the back wall.
 function surroundZ(x: number, y: number) {
-  const S = BOARD_SCALE;
-  const inCabinet = Math.abs(x) <= 1.65 * S && y >= -1.825 * S && y <= 1.725 * S;
-  if (!inCabinet) return -0.25;
-  const onFrame = Math.abs(x) >= 1.53 * S || y >= 1.6 * S || y <= -1.71 * S;
-  return onFrame ? -0.06 : -0.145;
+  const ax = Math.abs(x);
+  const height = y >= -2.92 && y <= 2.76;
+  if (!height || ax > 4.95) return -0.25;
+  if (ax <= 2.64) return ax >= 2.45 || y >= 2.57 || y <= -2.74 ? -0.05 : -0.145;
+  if (ax < 2.7) return -0.25;
+  const onFrame = ax <= 2.86 || ax >= 4.79 || y >= 2.6 || y <= -2.76;
+  return onFrame ? -0.075 : -0.135;
 }
 
 function impactPoint(d: BoardDart) {
@@ -128,241 +131,11 @@ function missPose(tau: number, impact: THREE.Vector3) {
   return { position, quaternion };
 }
 
-// The dartboard and its cabinet are enlarged so the board is easier to see from the oche.
-// Board coordinates stay the same; only their placement in the room is scaled.
+// The pub model is authored at this scale: board coordinates map onto a scoring radius of 1.6.
 const BOARD_SCALE = 1.6;
 
 function boardPoint(x: number, y: number, z = 0.012) {
   return new THREE.Vector3(((x - CX) / R) * BOARD_SCALE, (-(y - CY) / R) * BOARD_SCALE, z);
-}
-
-// Enlarge the dartboard, its number ring and the cabinet around it, and move the lamp, chalkboard
-// and shelf out of the way. Only x and y change, so every surface keeps its depth.
-function enlargeBoard(scene: THREE.Group) {
-  if (scene.userData.enlarged) return;
-  scene.userData.enlarged = true;
-  const S = BOARD_SCALE;
-  scene.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const name = materials[0]?.name ?? "";
-    const position = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < position.count; i += 1) {
-      let x = position.getX(i);
-      let y = position.getY(i);
-      const z = position.getZ(i);
-      if (name === "BoardSide" || name === "BoardFace" || name === "Wire") {
-        x *= S;
-        y *= S;
-      } else if (name === "Numbers" && z > -0.05) {
-        // numbers around the board (the sign text on the right sits farther back)
-        x *= S;
-        y *= S;
-      } else if (
-        (name === "Wood" || name === "DarkWood") &&
-        Math.abs(x) <= 1.67 &&
-        y >= -1.85 &&
-        y <= 1.75 &&
-        z >= -0.185
-      ) {
-        // cabinet back, panel and frame (not the wall rails, panelling or shelves)
-        x *= S;
-        y *= S;
-      } else if (
-        (name === "Mahogany" || name === "Brass" || name === "BrassDark" || name === "BullSteel" || name === "LampGlow") &&
-        Math.abs(x) <= 1.9
-      ) {
-        // Blender additions on the cabinet, board and the brass lamp above it (the chalkboard's
-        // brass corners sit further left and stay put with its frame).
-        x *= S;
-        y *= S;
-      } else if (name === "Black" || name === "LampShade" || name === "Bulb") {
-        // The old hanging bulb is replaced by the two spotlights.
-        mesh.visible = false;
-      } else if (name === "Chalkboard" || name === "ChalkText") {
-        x -= 0.6;
-      } else if (
-        x > -4.2 &&
-        x < -1.95 &&
-        y > -0.95 &&
-        y < 1.6 &&
-        (name === "Wood" ||
-          name === "Brass" ||
-          name === "DarkWood" ||
-          name === "ChalkStick" ||
-          name === "ChalkStickBlue" ||
-          name === "EraserFelt")
-      ) {
-        // The chalkboard's frame, brass corners, chalk tray, chalk and eraser move left with the slate.
-        x -= 0.6;
-      } else if (
-        name === "Mug" ||
-        name === "Bottle" ||
-        name === "SignFace" ||
-        (name === "Numbers" && z <= -0.05) ||
-        ((name === "Wood" || name === "DarkWood") && x >= 2.0)
-      ) {
-        x += 0.75;
-      }
-      position.setXYZ(i, x, y, z);
-    }
-    position.needsUpdate = true;
-    mesh.geometry.computeBoundingBox();
-    mesh.geometry.computeBoundingSphere();
-  });
-}
-
-
-// Warmer pub lighting: richer wood and panelling, a varnished floor, and a deeper green slate.
-function warmPub(scene: THREE.Group) {
-  if (scene.userData.warmed) return;
-  scene.userData.warmed = true;
-  const seen = new Set<THREE.Material>();
-  scene.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.receiveShadow = true;
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const material of materials) {
-      const m = material as THREE.MeshStandardMaterial;
-      if (seen.has(m)) continue;
-      seen.add(m);
-      if (m.name === "Wall") m.color.set("#ffd9b4");
-      if (m.name === "Wood") {
-        m.color.set("#ffd2a6");
-        m.roughness = 0.36;
-      }
-      if (m.name === "DarkWood") {
-        m.color.set("#c98a58");
-        m.roughness = 0.4;
-      }
-      if (m.name === "Floor") {
-        m.color.set("#ffd0a4");
-        m.roughness = 0.3;
-        m.metalness = 0.04;
-      }
-      if (m.name === "BoardSide") m.color.set("#3a2618");
-      if (m.name === "Wire") {
-        m.metalness = 0.7;
-        m.roughness = 0.24;
-      }
-      if (m.name === "Mug") {
-        m.roughness = 0.22;
-      }
-      if (m.name === "Brass" || m.name === "BrassDark") {
-        // Polished pub brass: warm, reflective, a touch softer on the darker fittings.
-        m.metalness = 1;
-        m.roughness = m.name === "Brass" ? 0.2 : 0.32;
-        m.envMapIntensity = 1.35;
-      }
-      if (m.name === "BullSteel") {
-        m.metalness = 1;
-        m.roughness = 0.16;
-        m.envMapIntensity = 1.3;
-      }
-      if (m.name === "Mahogany") {
-        m.roughness = 0.3;
-        m.envMapIntensity = 0.8;
-      }
-      if (m.name === "BoardFace") {
-        // Sisal is matte; keep the spotlight from glazing it over.
-        m.roughness = 0.92;
-      }
-      if (m.name === "Wire") {
-        m.envMapIntensity = 1.2;
-      }
-      if (m.name === "Bottle") {
-        m.roughness = 0.12;
-        m.metalness = 0.1;
-      }
-    }
-  });
-}
-
-// Slow dust drifting through the spotlight beams above the board.
-function DustMotes() {
-  const ref = useRef<THREE.Points>(null);
-  const positions = useMemo(() => {
-    const count = 140;
-    const array = new Float32Array(count * 3);
-    for (let i = 0; i < count; i += 1) {
-      array[i * 3] = (Math.random() - 0.5) * 7;
-      array[i * 3 + 1] = -2.6 + Math.random() * 5.6;
-      array[i * 3 + 2] = 0.2 + Math.random() * 4.2;
-    }
-    return array;
-  }, []);
-  const sprite = useMemo(() => {
-    if (typeof document === "undefined") return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 32;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-      g.addColorStop(0, "rgba(255, 236, 200, 1)");
-      g.addColorStop(0.4, "rgba(255, 214, 160, 0.45)");
-      g.addColorStop(1, "rgba(255, 200, 140, 0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 32, 32);
-    }
-    return new THREE.CanvasTexture(canvas);
-  }, []);
-  useFrame(({ clock }) => {
-    const points = ref.current;
-    if (!points) return;
-    const t = clock.getElapsedTime();
-    const attribute = points.geometry.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < attribute.count; i += 1) {
-      let y = attribute.getY(i) - 0.0012;
-      if (y < -2.8) y = 3;
-      attribute.setY(i, y);
-      attribute.setX(i, attribute.getX(i) + Math.sin(t * 0.6 + i) * 0.0006);
-    }
-    attribute.needsUpdate = true;
-  });
-  return (
-    <points ref={ref} frustumCulled={false}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-      </bufferGeometry>
-      <pointsMaterial map={sprite ?? undefined} color="#ffd9a6" size={0.035} sizeAttenuation transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} />
-    </points>
-  );
-}
-
-// Warm pools of light on the wall and floor, and a soft vignette glow around the board.
-function PubGlow() {
-  const glow = useMemo(() => {
-    if (typeof document === "undefined") return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 256;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
-      g.addColorStop(0, "rgba(255, 214, 150, 0.9)");
-      g.addColorStop(0.35, "rgba(255, 176, 96, 0.38)");
-      g.addColorStop(1, "rgba(255, 140, 60, 0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 256, 256);
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
-  }, []);
-  if (!glow) return null;
-  return (
-    <group>
-      <mesh position={[0, -0.1, -0.2]} renderOrder={1}>
-        <planeGeometry args={[7.2, 6.2]} />
-        <meshBasicMaterial map={glow} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-      </mesh>
-      <mesh position={[0, -3.17, 1.6]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
-        <planeGeometry args={[6.5, 4.2]} />
-        <meshBasicMaterial map={glow} transparent opacity={0.2} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-      </mesh>
-    </group>
-  );
 }
 
 type Models = { scene: THREE.Group; dart: THREE.Group; arm: THREE.Group };
@@ -440,46 +213,47 @@ function paintChalkSurface(ctx: CanvasRenderingContext2D, w: number, h: number) 
     ctx.quadraticCurveTo(cx, cy, cx, cy + sy * 22);
     ctx.stroke();
   }
-  const fw = Math.round(w * 0.034);
-  const wood = ctx.createLinearGradient(0, 0, w, h);
-  wood.addColorStop(0, "#8a5430");
-  wood.addColorStop(0.5, "#6a3c20");
-  wood.addColorStop(1, "#4a2814");
-  ctx.fillStyle = wood;
-  ctx.fillRect(0, 0, w, fw);
-  ctx.fillRect(0, h - fw, w, fw);
-  ctx.fillRect(0, 0, fw, h);
-  ctx.fillRect(w - fw, 0, fw, h);
-  ctx.strokeStyle = "rgba(40, 18, 8, 0.35)";
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 40; i += 1) {
-    const y = rnd() * fw;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y + (rnd() - 0.5) * 2);
-    ctx.stroke();
-    const y2 = h - fw + rnd() * fw;
-    ctx.beginPath();
-    ctx.moveTo(0, y2);
-    ctx.lineTo(w, y2 + (rnd() - 0.5) * 2);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = "rgba(255, 214, 160, 0.55)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, 1);
-  ctx.lineTo(w, 1);
-  ctx.stroke();
-  ctx.strokeStyle = "rgba(20, 8, 4, 0.7)";
-  ctx.lineWidth = 3;
-  ctx.strokeRect(fw - 1.5, fw - 1.5, w - fw * 2 + 3, h - fw * 2 + 3);
-  ctx.strokeStyle = "rgba(255, 196, 130, 0.28)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(fw + 2, fw + 2, w - fw * 2 - 4, h - fw * 2 - 4);
   ctx.restore();
 }
 
 // Replaces the modelled 501 / 301 / Cricket lettering on the green board with our own message.
+// A chalked dartboard above the message and three tally darts below it.
+function paintChalkDoodles(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  ctx.save();
+  ctx.strokeStyle = "rgba(253, 246, 227, 0.72)";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  const x = w / 2;
+  const top = h * 0.14;
+  for (const r of [70, 46, 14]) {
+    ctx.beginPath();
+    ctx.arc(x, top, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 10; i += 1) {
+    const a = (i / 10) * Math.PI * 2 + 0.16;
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(a) * 14, top + Math.sin(a) * 14);
+    ctx.lineTo(x + Math.cos(a) * 70, top + Math.sin(a) * 70);
+    ctx.stroke();
+  }
+  for (const dx of [-110, 0, 110]) {
+    const cx = x + dx;
+    const cy = h * 0.87;
+    ctx.beginPath();
+    ctx.moveTo(cx - 34, cy + 30);
+    ctx.lineTo(cx + 22, cy - 20);
+    ctx.moveTo(cx + 22, cy - 20);
+    ctx.lineTo(cx + 24, cy - 40);
+    ctx.lineTo(cx + 42, cy - 37);
+    ctx.lineTo(cx + 22, cy - 20);
+    ctx.lineTo(cx + 44, cy - 18);
+    ctx.lineTo(cx + 42, cy - 37);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function ChalkMessage({ scene }: { scene: THREE.Group }) {
   const board = useMemo(() => {
     const box = new THREE.Box3();
@@ -512,7 +286,8 @@ function ChalkMessage({ scene }: { scene: THREE.Group }) {
         ["score", 112, "#ffe08a"],
       ];
       const total = lines.reduce((sum, line) => sum + line[1] * 1.12, 0);
-      let y = (canvas.height - total) / 2;
+      let y = (canvas.height - total) / 2 + 20;
+      paintChalkDoodles(ctx, canvas.width, canvas.height);
       for (const [text, fontSize, color] of lines) {
         ctx.font = `700 ${fontSize}px ${chalk}`;
         ctx.fillStyle = color;
@@ -538,7 +313,7 @@ function ChalkMessage({ scene }: { scene: THREE.Group }) {
   return (
     <mesh position={board.position}>
       <planeGeometry args={[board.width, board.height]} />
-      <meshBasicMaterial map={board.texture} transparent />
+      <meshStandardMaterial map={board.texture} emissive="#ffffff" emissiveMap={board.texture} emissiveIntensity={0.16} roughness={0.9} envMapIntensity={0.2} />
     </mesh>
   );
 }
@@ -704,46 +479,11 @@ function cloneDart(source: THREE.Group) {
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const material of materials) {
         const m = material as THREE.MeshStandardMaterial;
-        if (!m || m.userData.polished) continue;
-        m.userData.polished = true;
-        // Tungsten barrel, steel tip and anodised aluminium shaft catch the pub lights.
-        if (m.name === "Barrel" || m.name === "Steel" || m.name === "Groove") m.envMapIntensity = 1.4;
-        if (m.name === "Shaft" || m.name === "RingRed" || m.name === "RingBlue" || m.name === "GoldRing") {
-          m.envMapIntensity = 1.3;
-        }
-        if (m.name.startsWith("Flight")) m.roughness = 0.38;
+        polishDartMaterial(m);
       }
     }
   });
   return copy;
-}
-
-// Spotlight from the brass lamp mounted above the cabinet, aimed down at the board.
-function PubLampSpot() {
-  const light = useRef<THREE.SpotLight>(null);
-  const target = useMemo(() => {
-    const t = new THREE.Object3D();
-    t.position.set(0, -0.15, 0);
-    return t;
-  }, []);
-  useEffect(() => {
-    if (light.current) light.current.target = target;
-  }, [target]);
-  return (
-    <>
-      <primitive object={target} />
-      <spotLight
-        ref={light}
-        position={[0, 3.05, 0.75]}
-        angle={0.62}
-        penumbra={0.7}
-        intensity={70}
-        distance={9}
-        decay={1.6}
-        color="#ffd39a"
-      />
-    </>
-  );
 }
 
 export function BullseyeWorld({
@@ -805,8 +545,7 @@ export function BullseyeWorld({
     let alive = true;
     Promise.all([loadCourtModel(sceneModel), loadCourtModel(dartModel), loadCourtModel(armModel)]).then(
       ([scene, dart, arm]) => {
-        enlargeBoard(scene);
-        warmPub(scene);
+        preparePub(scene);
         if (alive) setModels({ scene, dart, arm });
       },
     );
@@ -1055,28 +794,7 @@ export function BullseyeWorld({
   return (
     <>
       <color attach="background" args={["#0b0f1a"]} />
-      <ArenaEnvironment />
-      <BoardSpotlights />
-      <hemisphereLight args={["#ffdcb4", "#4a2a16", 0.62]} />
-      <ambientLight intensity={0.2} color="#ffd8b0" />
-      <DustMotes />
-      <PubGlow />
-      <pointLight position={[-3.4, 0.6, 2.2]} intensity={5} distance={7} color="#ffb066" />
-      <pointLight position={[3.6, 0.2, 2.4]} intensity={4} distance={7} color="#ff9a52" />
-      <spotLight position={[0, 3.4, 3.2]} angle={0.55} penumbra={0.85} intensity={28} distance={12} color="#ffe3b8" />
-      {/* Warm pool thrown down onto the board by the brass lamp over the cabinet. */}
-      <PubLampSpot />
-      <spotLight
-        position={[0, 2.2, 1.2]}
-        angle={0.9}
-        penumbra={0.6}
-        intensity={46}
-        color="#ffd9a8"
-        castShadow
-        shadow-mapSize={[1024, 1024]}
-      />
-      <pointLight position={[1.2, 0.4, 6.6]} intensity={6} distance={9} color="#ffe0b8" />
-      <directionalLight position={[-3, 2, 5]} intensity={0.6} color="#fff1dc" />
+      <PubAtmosphere />
 
       <primitive object={models.scene} />
       <ChalkMessage scene={models.scene} />
