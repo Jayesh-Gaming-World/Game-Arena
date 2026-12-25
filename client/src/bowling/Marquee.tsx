@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
@@ -128,7 +129,8 @@ export function Marquee({roll,replay,time}:{roll:Roll|null; replay:boolean; time
       <planeGeometry args={[31.25,2.94]}/>
       <shaderMaterial ref={display} uniforms={uniforms} vertexShader={vertexShader} fragmentShader={fragmentShader}/>
     </mesh>
-    <mesh position={[0,.006,.55]} rotation-x={-Math.PI/2}>
+    {/* Native has no live lane mirror, so it keeps the painted glow. */}
+    <mesh visible={Platform.OS!=="web"} position={[0,.006,.55]} rotation-x={-Math.PI/2}>
       <planeGeometry args={[31.25,10]}/>
       <shaderMaterial ref={floor} transparent depthWrite={false} blending={T.AdditiveBlending}
         uniforms={mirror} vertexShader={vertexShader} fragmentShader={fragmentShader}/>

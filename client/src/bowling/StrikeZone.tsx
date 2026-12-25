@@ -158,7 +158,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     })}
     </View>
     <View nativeID="bowling-stage" style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
-      <StagePoster source={require("../../assets/arena/strike-zone.jpg")} /><Canvas camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#0b0a1c",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#0b0a1c",1)}}>
+      <StagePoster source={require("../../assets/arena/strike-zone.jpg")} /><Canvas shadows="percentage" camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#0b0a1c",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#0b0a1c",1)}}>
         <Lane shot={shot} rack={match.rack} roll={turn?.roll??null} replay={!!turn?.replay}
           color={turn?.color??colors[color]} angle={angle} onFinish={finish}
           onHit={()=>{if(sound&&turn)audio.hit(turn.roll.contacts.length);}}/>
