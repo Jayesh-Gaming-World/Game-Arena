@@ -253,6 +253,11 @@ def review_feedback(request: Request, response: Response) -> list[FeedbackOut]:
     response.headers["Cache-Control"] = "private, no-store"
     if not is_reader(request.headers.get("x-feedback-read-token")):
         _require_reviewer(request, response)
+    return all_feedback()
+
+
+def all_feedback() -> list[FeedbackOut]:
+    """Every report, newest first. Callers must authorize first."""
     with get_connection() as connection:
         rows = connection.execute(
             f"""SELECT {FEEDBACK_COLUMNS} FROM private_feedback
@@ -281,6 +286,11 @@ def _update(feedback_id: int, changes: dict) -> FeedbackOut:
 @router.post("/api/feedback/{feedback_id}/triage", response_model=FeedbackOut)
 def triage(feedback_id: int, payload: FeedbackUpdate, request: Request, response: Response) -> FeedbackOut:
     _require_reviewer(request, response)
+    return apply_triage(feedback_id, payload)
+
+
+def apply_triage(feedback_id: int, payload: FeedbackUpdate) -> FeedbackOut:
+    """Triage rules shared with the MCP tools. Callers must authorize first."""
     if payload.status in ("closed", "fixed"):
         raise HTTPException(status_code=422, detail="Use the resolution endpoint with PR details.")
     return _update(feedback_id, payload.model_dump(exclude_none=True))
@@ -289,6 +299,11 @@ def triage(feedback_id: int, payload: FeedbackUpdate, request: Request, response
 @router.post("/api/feedback/{feedback_id}/close", response_model=FeedbackOut)
 def close_feedback(feedback_id: int, payload: FeedbackClose, request: Request, response: Response) -> FeedbackOut:
     _require_reviewer(request, response)
+    return apply_close(feedback_id, payload)
+
+
+def apply_close(feedback_id: int, payload: FeedbackClose) -> FeedbackOut:
+    """Resolution rules shared with the MCP tools. Callers must authorize first."""
     if payload.status not in ("fixed", "closed"):
         raise HTTPException(status_code=422, detail="Expected fixed or closed.")
     return _update(feedback_id, payload.model_dump(exclude_none=True))
