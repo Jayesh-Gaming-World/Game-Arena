@@ -1,0 +1,159 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const ts = createRequire(new URL("../client/package.json", import.meta.url))("typescript");
+const noop = () => {};
+const jsx = (type, props) => ({ type, props });
+function load(file, dependencies = {}, globals = {}) {
+  const source = readFileSync(new URL("../client/src/" + file, import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    fileName: file,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const modules = {
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { Platform: { OS: "web", select: obj => obj.web }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    react: { useRef: current => ({ current }), useEffect: noop, useState: v => [typeof v === "function" ? v() : v, noop] },
+    ...dependencies,
+  };
+  const exports = {};
+  runInNewContext(outputText, { exports, require: id => modules[id] ?? {}, ...globals });
+  return exports;
+}
+
+test("first LAN HTTP visit creates a v4 guest ID without randomUUID, then reuses it", async () => {
+  const store = new Map();
+  const guest = load("guest.ts", {
+    "@react-native-async-storage/async-storage": { __esModule: true, default: {
+      getItem: key => store.get(key), setItem: (key, value) => store.set(key, value),
+    } },
+    "expo-crypto": { getRandomValues: array => crypto.getRandomValues(array) },
+  }, { document: {}, crypto: {} });
+  const id = await guest.loadOrCreateGuestId();
+  assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(await guest.loadOrCreateGuestId(), id);
+  assert.notEqual(guest.newGuestUuid(), id);
+});
+
+test("portrait and rotated lobby rows fit the viewport or scroll within the lobby", () => {
+  const { winterArenaLayout } = load("WinterArena.tsx");
+  for (const [w,h] of [[320,568],[360,640],[390,844],[430,932]]) {
+    for (const [width,height,columns] of [[w,h,2],[h,w,4]]) {
+      const layout = winterArenaLayout(width,height);
+      assert.equal(layout.columns,columns);
+      assert.ok(layout.cardWidth * columns + layout.gridGap * (columns - 1) + layout.sidePad * 2 <= width);
+      assert.ok(layout.minimumContentHeight >= layout.cardHeight * 8 / columns + layout.feedbackHeight + 34);
+      if (columns === 2) assert.ok(layout.labelFont >= 13 && layout.cardHeight >= 84);
+    }
+  }
+  assert.equal(winterArenaLayout(1280,800).columns,4);
+});
+
+test("Bullseye scores the tapped position before another animation frame", () => {
+  let frame;
+  let result;
+  const { Bullseye } = load("Bullseye.tsx", {
+    "./bullseyeSound": { playDartThrow: noop },
+    "./bullseyeHitSound": { unlockDartHitSound: noop, dartSticksInBoard: () => false },
+    "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
+  }, { performance: { now: () => 0 }, requestAnimationFrame: fn => { frame = fn; } });
+  const stage = Bullseye({ onDart: dart => { result = dart; } }).props.children[0].props;
+  stage.onAim(12,12);
+  stage.onThrow();
+  frame(10000);
+  assert.equal(result.score,0);
+  assert.ok(result.x < 30 && result.y < 30);
+});
+
+test("Penalty Kings ignores unrelated fingers and discards cancelled strokes", () => {
+  const win = new EventTarget();
+  const pitch = new EventTarget();
+  pitch.tagName = "CANVAS";
+  pitch.getBoundingClientRect = () => ({ left: 10, top: 20 });
+  const input = {};
+  const effects = [];
+  const { PenaltyKings } = load("penalty/PenaltyKings.tsx", {
+    react: { useRef: current => ({current}), useEffect: fn => effects.push(fn), useState: v => [typeof v === "function" ? v() : v,noop] },
+    "./game": { newGame: () => ({ phase:"aim", results:[], draw:{ mode:"drawing", stroke:[] } }), newInput: () => input },
+    "./sound": { effects: noop },
+    "../useSpacebarStartReplay": { useSpacebarStartReplay: noop },
+  }, { window:win, document:{getElementById: () => pitch} });
+  PenaltyKings({ blocked:false, name:"Guest" });
+  const cleanup = effects.find(fn => fn.toString().includes("pointerdown"))();
+  const send = (type, pointerId, clientX) => (type === "pointerdown" ? pitch : win).dispatchEvent(
+    Object.assign(new Event(type), { pointerId, clientX, clientY:40, pointerType:"touch" }));
+  send("pointerdown",1,15);
+  send("pointerdown",2,200);
+  send("pointermove",2,210);
+  send("pointerup",2,230);
+  assert.equal(input.stroke.length,1);
+  send("pointercancel",1,20);
+  assert.equal(input.drawnStroke,null);
+  assert.equal(input.stroke,null);
+  send("pointerdown",3,40);
+  send("pointermove",3,50);
+  send("pointerup",3,60);
+  assert.deepEqual(Array.from(input.drawnStroke,p=>p.x),[30,40,50]);
+  cleanup();
+});
+
+test("landscape Turbo Rush can steer and boost with independent fingers", () => {
+  const { TurboRush } = load("TurboRush.tsx", {
+    "./turbo": { newGame: () => ({phase:"playing"}), MAX_HULL:3 },
+    "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
+    "./TurboStage": { TurboStage: "stage" },
+    "react-native": { Platform:{OS:"web"}, StyleSheet:{create:x=>x}, useWindowDimensions:()=>({width:844,height:390}) },
+  }, { window:{ matchMedia: () => ({matches:true}) } });
+  const tree = TurboRush({blocked:false});
+  const nodes = [];
+  function visit(node) {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node?.props) return;
+    nodes.push(node);
+    visit(node.props.children);
+  }
+  visit(tree);
+  const input = nodes.find(n => n.type === "stage").props.input;
+  const left = nodes.find(n => n.props.accessibilityLabel === "Steer left").props;
+  const boost = nodes.find(n => n.props.accessibilityLabel === "Boost").props;
+  const finger = pointerId => ({nativeEvent:{pointerId,button:0},currentTarget:{setPointerCapture:noop}});
+  left.onPointerDown(finger(1));
+  boost.onPointerDown(finger(2));
+  assert.equal(input.steer,-1);
+  assert.equal(input.boost,true);
+  left.onPointerCancel(finger(1));
+  assert.equal(input.steer,0);
+  assert.equal(input.boost,true);
+  boost.onLostPointerCapture(finger(2));
+  assert.equal(input.boost,false);
+});
+
+test("Fast Hoops touch buttons nudge, hold, and release during both meters", () => {
+  const game = load("freeThrow.ts");
+  const { HoopsControls } = load("HoopsControls.tsx", { "./freeThrow": game });
+  const practice = game.createPractice();
+  game.startPractice(practice);
+  const input = { current: { left:false, right:false, up:false, down:false } };
+  for (const phase of ["power","accuracy"]) {
+    assert.equal(practice.phase,phase);
+    const [left,,right] = HoopsControls({practice,input}).props.children;
+    const start = practice.direction;
+    left.props.onPressIn();
+    assert.ok(practice.direction > start);
+    const nudged = practice.direction;
+    game.updatePractice(practice,0.05,input.current);
+    assert.ok(practice.direction > nudged);
+    left.props.onPressOut();
+    const stopped = practice.direction;
+    game.updatePractice(practice,0.05,input.current);
+    assert.equal(practice.direction,stopped);
+    right.props.onPressIn();
+    right.props.onPressOut();
+    assert.ok(practice.direction < stopped);
+    game.releaseShot(practice);
+  }
+  assert.equal(practice.phase,"flying");
+});

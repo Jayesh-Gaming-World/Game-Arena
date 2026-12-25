@@ -177,7 +177,8 @@ function ornamentSpots(width: number, beamBottom: number, maxBottom: number): Or
 }
 
 export function winterArenaLayout(width: number, height = 800) {
-  // Always two rows of four games; "compact" only tunes chrome on narrow screens.
+  const columns = Platform.OS === "web" && width < 640 && height >= width ? 2 : 4;
+  const rows = 8 / columns;
   const compact = width < 640;
   const narrow = width < 480;
   const short = height < 520;
@@ -210,12 +211,12 @@ export function winterArenaLayout(width: number, height = 800) {
   // Extra breathing room between the bottom row of game cards and the Feedback bar.
   const feedbackGap = Math.round(clamp(26 * scale, short ? 12 : 18, 64));
 
-  const cardWidth = Math.floor((width - sidePad * 2 - gridGap * 3) / 4);
+  const cardWidth = Math.floor((width - sidePad * 2 - gridGap * (columns - 1)) / columns);
 
   // Card chrome scales with the card itself.
   // Card labels are sized to fit the longest game name (~7.9x its font size in bold), so fit it to the card.
   const labelFont =
-    Math.round(clamp(Math.min(Math.max(cardWidth * 0.072, 9), (cardWidth - 10) / 7.9), 7, 44) * 10) / 10;
+    Math.round(clamp(Math.min(Math.max(cardWidth * 0.072, columns === 2 ? 13 : 9), (cardWidth - 10) / 7.9), 7, 44) * 10) / 10;
   const labelPadV = Math.round(clamp(cardWidth * 0.026, 3, 18));
   const labelHeight = Math.round(labelFont * 1.3 + labelPadV * 2 + 2);
   const cardRadius = Math.round(clamp(cardWidth * 0.05, 8, 34));
@@ -241,14 +242,16 @@ export function winterArenaLayout(width: number, height = 800) {
   // otherwise short screens squeeze the cards into the feedback bar.
   const reservedBottom = Platform.OS === "web" ? Math.max(34, bottomPad) : bottomPad;
   const reserved =
-    contentTop + welcomeLine + titleSize + titleGap * 2 + feedbackGap + gridGap + feedbackHeight + reservedBottom;
+    contentTop + welcomeLine + titleSize + titleGap * 2 + feedbackGap + gridGap * (rows - 1) + feedbackHeight + reservedBottom;
   const available = Math.max(60, height - reserved);
-  const rowSpace = Math.floor(available / 2);
+  const rowSpace = Math.floor(available / rows);
   // Keep cards nicely proportioned: never much taller than wide, and never a thin strip.
   const maxRatio = narrow ? 2.2 : width < 820 && height > width ? 1.65 : 1.12;
-  const cardHeight = Math.max(56, Math.min(rowSpace, Math.round(cardWidth * maxRatio)));
+  const cardHeight = Math.max(columns === 2 ? 84 : 56, Math.min(rowSpace, Math.round(cardWidth * maxRatio)));
 
   return {
+    minimumContentHeight: reserved - contentTop + rows * cardHeight,
+    columns,
     compact,
     narrow,
     scale,

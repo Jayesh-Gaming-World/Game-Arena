@@ -36,6 +36,7 @@ const blur = () => {
 export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgress?: (report: TurboReport) => void }) {
   const gameRef = useRef<Game>(newGame());
   const inputRef = useRef<Input>({ steer: 0, targetX: null, boost: false, brake: false });
+  const fingers = useRef(new Map<number, Control>());
   const held = useRef(new Set<string>());
   const reported = useRef({ distance: 0, near: 0 });
   const onProgressRef = useRef(onProgress);
@@ -67,6 +68,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   }
 
   function release() {
+    fingers.current.clear();
     held.current.clear();
     input.targetX = null;
     drive();
@@ -76,6 +78,15 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     if (down) held.current.add(control);
     else held.current.delete(control);
     drive();
+  }
+
+  // Track each thumb separately so steering and boosting can overlap.
+  function liftPad(event: { nativeEvent: { pointerId: number } }) {
+    const id = event.nativeEvent.pointerId;
+    const control = fingers.current.get(id);
+    if (!control) return;
+    fingers.current.delete(id);
+    if (![...fingers.current.values()].includes(control)) press(control, false);
   }
 
   /** Sends what has happened since the last report to the daily challenges. */
@@ -225,15 +236,29 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
   const playing = hud.phase === "playing";
   const onRoad = hud.phase !== "ready" && hud.phase !== "over";
-  const small = width < 600;
+  const touch = Platform.OS === "web" && typeof window !== "undefined" && window.matchMedia?.("(any-pointer: coarse)").matches;
+  const small = width < 600 || !!touch;
 
   const pad = (control: Control, label: string, name: string, wide = false) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={name}
       style={({ pressed }) => [styles.pad, small && styles.padSmall, wide && styles.padWide, pressed && styles.padDown]}
-      onPressIn={() => press(control, true)}
-      onPressOut={() => press(control, false)}
+      {...(Platform.OS === "web" ? {
+        onPointerDown: (event: { nativeEvent: PointerEvent; currentTarget: HTMLElement }) => {
+          if (blockedRef.current || pausedRef.current || event.nativeEvent.button !== 0) return;
+          const id = event.nativeEvent.pointerId;
+          event.currentTarget.setPointerCapture(id);
+          fingers.current.set(id, control);
+          press(control, true);
+        },
+        onPointerUp: liftPad,
+        onPointerCancel: liftPad,
+        onLostPointerCapture: liftPad,
+      } as object : {
+        onPressIn: () => press(control, true),
+        onPressOut: () => press(control, false),
+      })}
     >
       <Text style={[styles.padLabel, wide && styles.padLabelWide]} selectable={false}>
         {label}
@@ -244,7 +269,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   return (
     <GameFrame game="turbo" gap={10}>
       <View nativeID="turbo-stage-wrap">
-        <View nativeID="turbo-stage" style={[styles.stage, small && styles.stageTall]} accessibilityLabel="3D racing game">
+        <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
             <TurboStage game={game} input={input} paused={paused || blocked} onEvents={onEvents} />
@@ -304,7 +329,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
           ) : null}
 
           {onRoad && small ? (
-            <View style={styles.pads} pointerEvents="box-none">
+            <View nativeID="turbo-pads" style={styles.pads} pointerEvents="box-none">
               <View style={styles.padGroup}>
                 {pad("left", "‹", "Steer left")}
                 {pad("right", "›", "Steer right")}
@@ -369,7 +394,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         </View>
         <MaximizeButton />
       </View>
-      <Text style={styles.hint}>Arrows or A/D to steer, or drag on the road. Space or Up to boost, Down to brake. P pauses.</Text>
+      <Text style={styles.hint}>{small ? "Drag or hold the arrows to steer. Hold Boost or Brake to change speed." : "Arrows or A/D to steer, or drag on the road. Space or Up to boost, Down to brake. P pauses."}</Text>
     </GameFrame>
   );
 }

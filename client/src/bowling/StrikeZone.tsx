@@ -263,7 +263,7 @@ const styles=StyleSheet.create({
     boxShadow:"0 14px 36px rgba(0,0,0,0.5), 0 0 0 1px rgba(120,80,200,0.25)"},
   stageRim:{position:"absolute",top:0,left:0,right:0,bottom:0,borderRadius:16,borderWidth:1,borderColor:"rgba(255,255,255,0.06)",
     boxShadow:"inset 0 0 60px rgba(5,3,16,0.55), inset 0 1px 0 rgba(255,226,168,0.25)"},
-  overlay:{position:"absolute",top:8,left:8,right:56,flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:3},
+  overlay:{position:"absolute",zIndex:2,top:8,left:8,right:56,flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:3},
   chip:{backgroundColor:"rgba(14,10,30,0.78)",color:"#ffebc7",fontSize:12,fontWeight:"800",paddingVertical:6,paddingHorizontal:9,borderRadius:999,
     borderWidth:1,borderColor:"rgba(255,206,132,0.35)",overflow:"hidden"},
 });

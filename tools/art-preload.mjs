@@ -8,7 +8,8 @@ export function artPreloadScript(hrefs, mediumHrefs = hrefs) {
   if (!pref) pref = (document.cookie.match(/(?:^|; )arena_graphics_quality=([^;]*)/) || [])[1];
   const net = navigator.connection || {};
   const slow = net.saveData === true || net.effectiveType === "2g" || net.effectiveType === "slow-2g";
-  const quality = pref === "high" || pref === "medium" || pref === "low" ? pref : slow ? "low" : "high";
+  const touchFirst = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const quality = pref === "high" || pref === "medium" || pref === "low" ? pref : slow ? "low" : touchFirst ? "medium" : "high";
   document.documentElement.dataset.graphicsQuality = quality;
   if (quality === "low") return;
   for (const href of quality === "medium" ? ${JSON.stringify(mediumHrefs)} : ${JSON.stringify(hrefs)}) {

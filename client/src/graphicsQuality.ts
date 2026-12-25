@@ -2,7 +2,7 @@
 //
 // Modes: "auto" (default), "high", "medium", and "low" (Data Saver). "auto" resolves to "low" when the
 // browser reports Data Saver (navigator.connection.saveData) or a 2G / slow-2G connection,
-// otherwise "high".
+// "medium" on touch-first browsers, otherwise "high".
 //
 // The choice is saved in localStorage on the web (AsyncStorage on native) and mirrored into a
 // first-party 1-year cookie, the same way the Music and Game volume settings persist.
@@ -44,11 +44,12 @@ function connection(): ConnectionInfo | undefined {
 export function resolveGraphicsQuality(
   pref: GraphicsQualityPreference,
   info: { saveData?: boolean; effectiveType?: string } | undefined | null,
+  touchFirst = false,
 ): GraphicsQuality {
   if (pref === "high" || pref === "medium" || pref === "low") return pref;
   if (info?.saveData === true) return "low";
   if (info?.effectiveType === "slow-2g" || info?.effectiveType === "2g") return "low";
-  return "high";
+  return touchFirst ? "medium" : "high";
 }
 
 function readCookie(key: string): string | null {
@@ -119,7 +120,8 @@ function emit() {
 }
 
 function recompute(notify: boolean) {
-  const next = resolveGraphicsQuality(preference, connection());
+  const touchFirst = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  const next = resolveGraphicsQuality(preference, connection(), touchFirst);
   const changed = next !== resolved;
   resolved = next;
   applyDocumentFlag();

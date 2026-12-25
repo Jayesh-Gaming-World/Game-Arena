@@ -426,23 +426,10 @@ body *:has([id^="game-max-"]) {
   filter: drop-shadow(0 2px 0 rgba(50, 20, 4, 0.7)) drop-shadow(0 0 16px rgba(232, 119, 46, 0.45));
 }
 
-/* Keep the game title clear of the Music toggle and wallet badge on phones. */
-@media (max-width: 640px) {
-  #arena-topbar,
-  #cricket-topbar,
-  #hyperpuck-topbar {
-    padding-top: 40px;
-  }
-
-  #game-max-cricket #cricket-topbar,
-  #game-max-hyperpuck #hyperpuck-topbar {
-    padding-top: 0;
-  }
-
-  /* The top padding already clears the wallet, so long titles can use the full width. */
-  #arena-game-title {
-    padding-right: 0 !important;
-  }
+@media (max-width: 640px), (max-height: 500px) {
+  #game-scroll > :first-child { padding-top: max(4px, env(safe-area-inset-top)) !important; }
+  #arena-nav { flex-wrap: nowrap !important; }
+  #arena-nav [role="button"] { padding-inline: 4px !important; }
 }
 
 /* ---- Home feedback bar ---- */
@@ -996,4 +983,136 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   #arena-ac-dialog {
     padding: 18px !important;
   }
+}
+
+/* Keep every row reachable when browser chrome or a short screen limits height. */
+#arena-lobby {
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain;
+}
+@supports (height: 100dvh) {
+  #root { height: 100dvh !important; }
+  [id^="game-max-"] { height: 100dvh; overflow-y: auto !important; }
+  #game-max-hyperpuck > #game-body, #game-max-cricket > #game-body {
+    height: calc(100dvh - 24px);
+  }
+}
+
+@media (any-pointer: coarse) {
+  #game-body [role="button"], #arena-nav [role="button"], #maximize-button {
+    min-height: 44px;
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+  #maximize-button { min-width: 44px; }
+  #hoops-controls [role="button"], #turbo-pads [role="button"], #bullseye-stage canvas {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #arena-nav { gap: 4px !important; }
+  #arena-nav [role="button"] { padding-inline: 8px !important; }
+  #arena-game-title { font-size: 22px !important; }
+  #game-max-hyperpuck #hyperpuck-topbar { padding-right: 0; }
+  #game-max-hyperpuck #hyperpuck-stage { min-height: 300px; }
+  #game-max-cricket #cricket-over, #cricket-over { gap: 3px !important; }
+  #cricket-over > * { flex-shrink: 1; }
+}
+@media (max-width: 599px) and (orientation: portrait) {
+  /* Preserve the portrait playfield after pressing Maximize. */
+  #game-max-turbo #turbo-stage, #game-max-galaxy #galaxy-stage,
+  #game-max-penalty #penalty-stage { aspect-ratio: 4 / 5 !important; }
+}
+@media (max-width: 420px) {
+  #bullseye-hud { gap: 5px !important; }
+  #bullseye-hud > :first-child, #bullseye-hud > :last-child {
+    min-width: 0 !important;
+    flex-shrink: 1;
+    padding-inline: 7px !important;
+  }
+  #turbo-pads [role="button"] { width: clamp(48px, 16vw, 62px) !important; }
+  #turbo-pads > :last-child [role="button"] > * { font-size: 12px; }
+}
+
+@media (min-width: 641px) and (pointer: fine) and (hover: hover) {
+  #hoops-controls > [role="button"] { display: none !important; }
+}
+
+/* Leave space for the pending cookie choice without obscuring the last lobby row. */
+@media (any-pointer: coarse) {
+  #arena-cookie { max-width: calc(100% - 16px); }
+  #arena-cookie > :first-child { flex-shrink: 1; }
+  #arena-cookie [role="button"] { min-height: 40px; justify-content: center; }
+  #arena-screen:has(#arena-cookie) #arena-lobby { margin-bottom: 36px; }
+  #game-scroll { padding-bottom: env(safe-area-inset-bottom); }
+}
+
+/* Keep the play surface and its controls together on short, wide screens.
+   Secondary control panels can scroll independently. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #game-screen {
+    --play-height: max(260px, calc(100dvh - 72px));
+    --side: clamp(226px, 38vw, 340px);
+  }
+  #game-scroll > :first-child {
+    padding: 4px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)) !important;
+    gap: 6px !important;
+  }
+  #game-body, #hyperpuck-base, #cricket-base, #bowling-controls {
+    gap: 6px !important;
+  }
+  #game-body #turbo-stage, #game-body #galaxy-stage, #game-body #penalty-stage,
+  #game-body #hyperpuck-stage {
+    height: var(--play-height) !important;
+    aspect-ratio: auto !important;
+  }
+  #game-frame-turbo #turbo-stage-wrap, #game-frame-galaxy #galaxy-stage-wrap,
+  #game-frame-penalty #game-body > :first-child, #game-frame-hyperpuck #hyperpuck-stage {
+    width: min(100%, calc(var(--play-height) * 1.85)) !important;
+    align-self: center;
+  }
+  #game-frame-basketball #game-body, #game-frame-bullseye #game-body,
+  #game-frame-bowling #game-body, #cricket-base:has(#cricket-ground) {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) var(--side);
+    grid-auto-rows: max-content;
+    align-content: center;
+    align-items: center;
+  }
+  #game-frame-basketball #game-body > :first-child, #bullseye-stage-wrap {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: 100%;
+    max-width: calc(var(--play-height) * 1.77);
+    justify-self: center;
+  }
+  #game-frame-bullseye #bullseye-stage { aspect-ratio: 940 / 560 !important; max-height: var(--play-height); }
+  #bullseye-hud { flex-wrap: wrap; justify-content: center !important; }
+  #bullseye-hud > :nth-child(2) { order: 1; }
+  #game-frame-bowling #bowling-stage {
+    grid-column: 1;
+    grid-row: 1;
+    height: var(--play-height) !important;
+  }
+  #game-frame-bowling #bowling-board { grid-column: 1 / -1; grid-row: 2; }
+  #game-frame-bowling #bowling-controls, #cricket-actions {
+    grid-column: 2;
+    max-height: var(--play-height);
+    overflow-y: auto !important;
+  }
+  #game-frame-bowling #bowling-cameras { flex-wrap: wrap !important; }
+  #game-frame-bowling #bowling-cameras > * { min-width: 25%; }
+  #game-frame-bowling #bowling-settings { order: -2; }
+  #game-frame-bowling #bowling-roll { order: -1; }
+  #cricket-base { padding: 4px !important; }
+  #cricket-topbar { grid-column: 1 / -1; }
+  #cricket-base #cricket-ground { grid-column: 1; height: var(--play-height) !important; }
+  #cricket-actions { gap: 4px !important; }
+  #cricket-actions #cricket-panel { gap: 3px !important; padding: 4px !important; }
+  #cricket-actions:has(#cricket-meter) #cricket-panel { order: 1; }
+  #game-max-cricket #cricket-base:has(#cricket-ground) { height: auto; }
+  #game-max-cricket #cricket-ground { height: var(--play-height) !important; }
+  #game-max-hyperpuck #hyperpuck-stage { min-height: 240px; }
+  #game-frame-basketball #hoops-controls { gap: 4px !important; }
+  #game-frame-basketball #hoops-controls > [role="button"] { width: 46px !important; }
 }
