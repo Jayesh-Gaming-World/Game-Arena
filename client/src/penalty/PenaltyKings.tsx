@@ -20,6 +20,7 @@ import {
   type PenaltyLeaderboardEntry,
 } from "./penaltyApi";
 import type { DailyChallenge, WalletState } from "../wallet";
+import { useSpacebarStartReplay } from "../useSpacebarStartReplay";
 
 const BEST_KEY = "penalty-kings-best";
 
@@ -406,6 +407,9 @@ export function PenaltyKings({
   }
 
   const results = hud.results ? hud.results.split(",") : [];
+  // Space starts the shootout from the ready card and plays again after full time.
+  useSpacebarStartReplay(hud.phase === "ready" || hud.phase === "over", begin, blocked || boardOpen || challengesOpen);
+
   const playing = hud.phase !== "ready" && hud.phase !== "over";
   const canShoot = hud.phase === "aim" || hud.phase === "charging";
 

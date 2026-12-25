@@ -5,6 +5,7 @@ import { GameFrame } from "./GameFrame";
 import { BULL_THROW_MS } from "./BullseyeWorld";
 import { playDartThrow, preloadDartThrow } from "./bullseyeSound";
 import { DART_LAND_S, dartSticksInBoard, playDartHit, unlockDartHitSound } from "./bullseyeHitSound";
+import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const DARTS = 5;
@@ -141,6 +142,9 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Space on the Game over screen plays again, like the Play again button.
+  useSpacebarStartReplay(done, reset, blocked);
 
   // All five darts of the game stay on the board.
   const shown = darts;

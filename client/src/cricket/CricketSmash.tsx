@@ -17,6 +17,7 @@ import {playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,ty
 import { WarmShaders } from "../warmShaders";
 import {useGameScene} from "../gameGateContext";
 import {useCanvasQuality} from "../graphicsQuality";
+import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
 
 function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>void;on?:boolean;disabled?:boolean;accent?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityState={{selected:on}} disabled={disabled} onPress={go}
@@ -501,6 +502,9 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
     window.addEventListener("keydown",key);
     return ()=>window.removeEventListener("keydown",key);
   });
+  // Space starts the match from Match setup and plays a rematch once the match is complete.
+  // Between balls Space keeps its normal job (next ball / drive).
+  useSpacebarStartReplay(setup||game.complete,begin,held);
   return <GameFrame game="cricket" gap={10}><View nativeID="cricket-base" style={s.base}>
     <CricketNotice text={notice}/>
     <GameTabs

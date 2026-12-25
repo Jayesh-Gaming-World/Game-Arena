@@ -21,6 +21,7 @@ import {
 import { hyperPuckSounds } from "./sound";
 import { HyperPuckStage } from "./Stage";
 import type { Pointer } from "./World";
+import { useSpacebarStartReplay } from "../useSpacebarStartReplay";
 
 const poster = require("../../assets/arena/hyper-puck.jpg") as number;
 const BEST_KEY = "hyper-puck-best";
@@ -457,7 +458,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
         }
         held.add(key);
         apply();
-      } else if ((key === " " || key === "enter") && modeRef.current === "ai" && (gameRef.current.phase === "ready" || gameRef.current.phase === "over")) {
+      } else if (key === "enter" && modeRef.current === "ai" && (gameRef.current.phase === "ready" || gameRef.current.phase === "over")) {
+        // Space on these screens is handled by useSpacebarStartReplay below.
         event.preventDefault();
         beginRef.current();
       }
@@ -487,6 +489,19 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     pointerRef.current.y = 1 - (locationY / size.current.height) * 2;
     pointerRef.current.moved = true;
   }
+
+  // Space starts (Drop the puck / Queue) or replays (Play again / Find new match), vs AI and online.
+  const spaceStartsAi = mode === "ai" && (hud.phase === "ready" || hud.phase === "over");
+  const spaceQueuesOnline = mode === "online" && hud.phase === "ready" && (onlinePhase === "idle");
+  const spaceRematchOnline = mode === "online" && onlinePhase === "over" && Boolean(result);
+  useSpacebarStartReplay(
+    spaceStartsAi || spaceQueuesOnline || spaceRematchOnline,
+    () => {
+      if (modeRef.current === "ai") beginRef.current();
+      else void findMatch();
+    },
+    paused,
+  );
 
   const onlineLive = mode === "online" && (onlinePhase === "found" || onlinePhase === "playing");
   const playing = mode === "online" ? onlineLive : hud.phase !== "ready" && hud.phase !== "over";
