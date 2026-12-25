@@ -1,4 +1,5 @@
 """Check database selection without installing dependencies or connecting to Postgres."""
+import ast
 import os
 from pathlib import Path
 import runpy
@@ -10,6 +11,15 @@ LOCAL = "postgres://arena_ci:local_ci_only@127.0.0.1:5432/arena_test"
 
 
 class DatabaseGuardTests(unittest.TestCase):
+    def test_all_app_clients_require_database_guard(self):
+        # Even when pytest skips conftest, fixtures must fail before app startup.
+        for path in GUARD.parent.glob("test_*.py"):
+            tree = ast.parse(path.read_text())
+            for node in tree.body:
+                if isinstance(node, ast.FunctionDef) and node.name == "client":
+                    with self.subTest(module=path.name):
+                        self.assertIn("disposable_database", [arg.arg for arg in node.args.args])
+
     def test_refuses_unsafe_targets(self):
         for url in ("", LOCAL.replace("arena_test", "minibasketball"),
                     LOCAL.replace("127.0.0.1", "remote.example"),

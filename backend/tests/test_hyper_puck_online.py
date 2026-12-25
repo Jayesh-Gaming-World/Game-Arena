@@ -10,7 +10,7 @@ from app.main import app
 
 
 @pytest.fixture()
-def client():
+def client(disposable_database):
     hp.hub.queue.clear()
     hp.hub.players.clear()
     hp.hub.matches.clear()
