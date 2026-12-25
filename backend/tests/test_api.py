@@ -15,7 +15,7 @@ def client() -> TestClient:
     db.init_db()
     with db.get_connection() as connection:
         connection.execute(
-            "TRUNCATE scores, score_posts, feedback, private_feedback, wallet_badges, wallets, sessions, user_identities, users RESTART IDENTITY CASCADE"
+            "TRUNCATE login_limits, scores, score_posts, feedback, private_feedback, wallet_badges, wallets, sessions, user_identities, users RESTART IDENTITY CASCADE"
         )
         connection.commit()
     with TestClient(app) as test_client:
@@ -714,3 +714,61 @@ def test_version(client, reviewer, monkeypatch):
     assert client.get(path, headers=reviewer).json()["matches"] is True
     monkeypatch.setitem(feedback.BUILD, "dirty", True)
     assert client.get(path, headers=reviewer).json()["matches"] is False
+
+
+def test_api_browser_policy(client):
+    from app.api_security import DEV_MODE
+    if not DEV_MODE:
+        for path in ("/docs", "/openapi.json", "/redoc"):
+            assert client.get(path).status_code == 404
+        preflight = client.options("/api/me/name", headers={
+            "Origin": "http://localhost:8081", "Access-Control-Request-Method": "POST",
+        })
+        assert "access-control-allow-origin" not in preflight.headers
+    for origin in ["https://other.example", "null", "https://testserver.other.example"]:
+        result = client.post("/api/feedback/private", headers={"Origin": origin}, json={})
+        assert result.status_code == 403
+        assert "no-store" in result.headers["cache-control"]
+    assert client.post("/api/auth/logout", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    response = client.get("/api/me")
+    assert response.status_code == 401
+    assert "no-store" in response.headers["cache-control"]
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
+def test_browser_cookie_login_and_guest_feedback(client, monkeypatch):
+    from app import auth
+    monkeypatch.setattr(auth, "verify_google", lambda token: {
+        "provider_user_id": token, "display_name": "Sam",
+    })
+    origin = {"Origin": "https://testserver"}
+    login = client.post("/api/auth/login", headers=origin, json={"provider": "google", "id_token": "browser"})
+    assert login.json()["token"] == "cookie-session"
+    assert "httponly" in login.headers["set-cookie"].lower()
+    assert client.get("/api/me").status_code == 200
+    assert client.post("/api/auth/logout").status_code == 403
+    assert client.post("/api/auth/logout", headers=origin).status_code == 200
+    guest = {"Origin": "http://localhost:8000", "X-Feedback-Session": str(uuid4())}
+    url = "http://localhost:8000/api/feedback"
+    saved = client.post(url + "/private", headers=guest, json={
+        "kind": "security", "message": "Guest test", "platform": "web", "source": "arena",
+    })
+    assert saved.status_code == 201
+    assert client.get(url + "/mine", headers=guest).json() == [saved.json()]
+    assert client.get(url + "/mine").json() == []
+    assert client.get(url + "/private", headers=guest).status_code == 403
+
+
+def test_login_throttle(client):
+    from app.api_security import limit_login
+    from starlette.requests import Request
+
+    request = Request({"type": "http", "client": ("testclient", 50000)})
+    for _ in range(30):
+        limit_login(request)
+    result = client.post("/api/auth/login", json={"provider": "google", "id_token": "test"})
+    assert result.status_code == 429
+    assert result.headers["retry-after"] == "60"
+    with db.get_connection() as connection:
+        connection.execute("TRUNCATE login_limits")

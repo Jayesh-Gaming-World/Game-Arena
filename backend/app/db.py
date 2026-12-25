@@ -96,6 +96,16 @@ def init_db() -> None:
                 connection.execute(
                     "CREATE INDEX IF NOT EXISTS idx_score_posts_client ON score_posts (client_key, posted_at)"
                 )
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS login_limits (
+                        client_key TEXT PRIMARY KEY,
+                        attempts INTEGER NOT NULL,
+                        expires_at TIMESTAMPTZ NOT NULL
+                    )
+                    """
+                )
+                connection.execute("CREATE INDEX IF NOT EXISTS idx_login_expiry ON login_limits (expires_at)")
                 connection.commit()
             from app.wallet import init_wallet
             from tools import init_tools
