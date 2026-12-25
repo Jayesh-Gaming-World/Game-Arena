@@ -1400,7 +1400,14 @@ function Arena({ signOut }: { signOut: () => void }) {
         ) : null}
         {!loginOpen && (walletReady || prefsReady) ? (
           <View style={[styles.currencyDock, screen === "arena" && arenaLayout.stackWallet && styles.stackedWallet]} pointerEvents="box-none">
-            <View nativeID="arena-wallet" style={styles.currencyChip}>
+            <View
+              nativeID="arena-wallet"
+              style={styles.currencyChip}
+              accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + acBalance + " AC"}
+            >
+              <Text nativeID="arena-wallet-owner" style={styles.walletOwnerLabel}>
+                {sessionToken ? "Account wallet" : "Guest wallet"}
+              </Text>
               <ArenaCurrencyAmount amount={acBalance} />
             </View>
             {screen === "arena" ? (
@@ -1775,6 +1782,17 @@ function Arena({ signOut }: { signOut: () => void }) {
             <Text style={styles.copy}>
               Sign in to restore games from a previous visit, or continue as a guest.
             </Text>
+            <View nativeID="arena-wallet-explainer" style={styles.walletExplainer}>
+              <Text style={styles.walletExplainerTitle}>
+                {sessionToken ? "Active: Account wallet" : guestVisit ? "Active: Guest wallet" : "Guest wallet vs. Account wallet"}
+              </Text>
+              <Text style={styles.copy}>
+                Guest AC belongs to a Guest wallet tied to a guest ID saved on this device. Signing in switches you to your account&apos;s separate Account wallet, so the displayed balance can change.
+              </Text>
+              <Text style={styles.copy}>
+                Guest rewards do not transfer to your account when you sign in, and account AC stays with your account when you sign out. Your Guest wallet stays on this device, so choosing Continue as guest shows it again.
+              </Text>
+            </View>
             <Pressable
               accessibilityRole="button"
               nativeID="arena-provider-google" style={[styles.providerButton, styles.googleButton]}
@@ -2036,7 +2054,20 @@ const styles = StyleSheet.create({
   currencyDock: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 12 },
   stackedWallet: { flexDirection: "column", alignItems: "flex-end", gap: 10 },
   playerLabel: { color: "#ffe2a8", fontSize: 13, lineHeight: 17, fontWeight: "700" },
+  walletOwnerLabel: { color: "#ffe2a8", fontSize: 11, lineHeight: 14, fontWeight: "700", letterSpacing: 0.3, marginRight: 8 },
+  walletExplainer: {
+    borderColor: "rgba(240, 195, 106, 0.45)",
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    gap: 6,
+    backgroundColor: "rgba(30, 17, 9, 0.55)",
+  },
+  walletExplainerTitle: { color: "#ffd27a", fontSize: 13, lineHeight: 17, fontWeight: "800" },
   currencyChip: {
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: "rgba(30, 17, 9, 0.92)",
     borderColor: "#f0c36a",
     borderWidth: 1.5,
