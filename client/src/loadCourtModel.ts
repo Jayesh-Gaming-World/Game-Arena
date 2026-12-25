@@ -1,3 +1,4 @@
+import { loadPackedModel } from "./packedModels";
 import { Asset } from "expo-asset";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -74,7 +75,7 @@ async function parseCourtModel(moduleId: number): Promise<THREE.Group> {
   const asset = Asset.fromModule(moduleId);
   await asset.downloadAsync();
   const uri = asset.localUri ?? asset.uri;
-  const gltf = await loader.loadAsync(uri);
+  const gltf = await loadPackedModel(uri) ?? await loader.loadAsync(uri);
   gltf.scene.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) {

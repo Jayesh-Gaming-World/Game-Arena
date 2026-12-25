@@ -1,5 +1,5 @@
-// Nothing about a game is visible or playable until it is fully loaded: a full-screen loading
-// screen covers everything, keys and pointers are swallowed, and the game is told it is blocked.
+// Block interaction until essential assets and the first stable render are ready.
+// Setup panels can run while the stage loads in the background.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { GAME_ASSETS, type GateGame } from "./gameAssets";
@@ -29,6 +29,13 @@ export function GameGate(props: Props) {
   return <GateSession key={attempt} {...props} onRetry={() => setAttempt((value) => value + 1)} />;
 }
 
+function measureLoad(game: GateGame, phase: string, start: number | null) {
+  if (start === null || typeof performance === "undefined" || typeof performance.measure !== "function") return;
+  try {
+    performance.measure(`arena:${game}:${phase}`, { start });
+  } catch { /* Older browsers may only accept named marks. */ }
+}
+
 function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, children }: Props & { onRetry: () => void }) {
   const { title, sceneOnDemand } = GAME_ASSETS[game];
   const { low, quality } = useGraphicsQuality();
@@ -42,22 +49,37 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   const [sceneReady, setSceneReady] = useState(false);
   const assets = useRef({ ready: false, waiting: new Set<() => void>() });
 
+  const playable = useRef({ ready: false, waiting: new Set<() => void>() });
+  const started = useRef<number | null>(null);
+  const sceneStart = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (Platform.OS === "web") started.current = performance.now();
+  }, []);
+
   const handle = useMemo<GateHandle>(() => ({
     whenAssetsReady(callback) {
       if (assets.current.ready) callback();
       else assets.current.waiting.add(callback);
       return () => assets.current.waiting.delete(callback);
     },
+    isDeferred: id => GAME_ASSETS[game].deferred?.includes(id) ?? false,
+    whenPlayable(callback) {
+      if (playable.current.ready) callback();
+      else playable.current.waiting.add(callback);
+      return () => playable.current.waiting.delete(callback);
+    },
+    reportFailure: () => setFailed(true),
     sceneReady: () => setSceneReady(true),
     setSceneExpected(expected) {
       if (Platform.OS !== "web") return;
+      sceneStart.current = expected ? performance.now() : null;
       setSceneExpected(expected);
       if (!expected) setSceneReady(false);
     },
     dismiss: () => setDismissed(true),
-  }), []);
+  }), [game]);
 
-  // Re-runs if the graphics mode changes mid-load: High waits for every model, Low skips some.
+  // Re-runs if the graphics mode changes mid-load: High waits for every essential model, Low skips some.
   useEffect(() => {
     if (assets.current.ready) return;
     let live = true;
@@ -81,6 +103,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
         if (live) setProgress({ done, total: tasks.length });
       })));
       if (!live) return;
+      measureLoad(game, "assets", started.current);
       assets.current.ready = true;
       setAssetsReady(true);
       for (const callback of assets.current.waiting) callback();
@@ -93,7 +116,19 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
     };
   }, [game, quality]);
 
-  const loading = !dismissed && (!assetsReady || (sceneExpected && !sceneReady));
+  // Cricket can accept setup input while the pitch and stadium load. Once the
+  // player starts a match, enforce the same asset and render checks as any game.
+  const setup = sceneOnDemand && Platform.OS === "web" && !sceneExpected;
+  const loading = !dismissed && !setup && (failed || !assetsReady || (sceneExpected && !sceneReady));
+
+  useEffect(() => {
+    if (loading || dismissed || setup || !active) return;
+    if (playable.current.ready && !sceneOnDemand) return;
+    measureLoad(game, "playable", sceneStart.current ?? started.current);
+    playable.current.ready = true;
+    for (const callback of playable.current.waiting) callback();
+    playable.current.waiting.clear();
+  }, [loading, dismissed, setup, active, game, sceneOnDemand]);
 
   useEffect(() => {
     setSlow(false);

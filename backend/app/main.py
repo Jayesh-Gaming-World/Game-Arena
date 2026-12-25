@@ -7,9 +7,9 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
+from app.static_assets import ArenaStaticFiles
 from app.api_security import DEV_MODE, DEV_ORIGINS, permitted_write
 
 from app.account import router as account_router
@@ -419,4 +419,4 @@ def get_score(score_id: int) -> ScoreOut:
 
 
 if WEB_DIR.exists():
-    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+    app.mount("/", ArenaStaticFiles(directory=WEB_DIR, html=True), name="web")

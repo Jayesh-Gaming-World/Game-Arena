@@ -437,6 +437,14 @@ function Arena({ signOut }: { signOut: () => void }) {
   const leaderboardRequestRef = useRef(0);
   const [screen, setScreen] = useState<Screen>("arena");
   const [prefsReady, setPrefsReady] = useState(false);
+  useEffect(() => {
+    if (!prefsReady || Platform.OS !== "web") return;
+    try {
+      if (!performance.getEntriesByName("arena:lobby:preferences").length) {
+        performance.measure("arena:lobby:preferences");
+      }
+    } catch { /* Performance entries are optional. */ }
+  }, [prefsReady]);
   const [savedName, setSavedName] = useState("");
   const [changingName, setChangingName] = useState(false);
   // After an account sign-in, the player picks a name, prefilled with the one from their account.

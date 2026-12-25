@@ -3,10 +3,13 @@
 import { createContext, useContext, useLayoutEffect } from "react";
 
 export type GateHandle = {
-  /** Runs the callback once every asset is in memory. Returns unsubscribe. */
+  /** Runs the callback once every essential asset is in memory. Returns unsubscribe. */
   whenAssetsReady: (callback: () => void) => () => void;
   /** The stage has drawn the loaded scene. */
   sceneReady: () => void;
+  isDeferred: (moduleId: number) => boolean;
+  whenPlayable: (callback: () => void) => () => void;
+  reportFailure: () => void;
   /** Whether a 3D stage is on screen and must be drawn before play. */
   setSceneExpected: (expected: boolean) => void;
   /** The game could not be downloaded: drop the loading screen so its error message shows. */
