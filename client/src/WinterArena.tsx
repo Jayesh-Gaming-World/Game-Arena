@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from "react-native";
-import snowBeamArt from "../assets/winter/snow-beam.png";
-import ornamentBlue from "../assets/winter/orb-blue.png";
-import ornamentGreen from "../assets/winter/orb-green.png";
-import ornamentRed from "../assets/winter/orb-red.png";
-import snowflakeA from "../assets/winter/snowflake-a.png";
-import snowflakeB from "../assets/winter/snowflake-b.png";
-import nightBackdrop from "../assets/winter/night-backdrop.jpg";
-import snowCapA from "../assets/winter/snow-cap-a.png";
-import snowCapB from "../assets/winter/snow-cap-b.png";
+import {
+  snowBeamArt,
+  ornamentBlue,
+  ornamentGreen,
+  ornamentRed,
+  snowflakeA,
+  snowflakeB,
+  nightBackdrop,
+  snowCapA,
+  snowCapB,
+} from "./winterArt";
 
 type OrnamentTint = "red" | "blue" | "green";
 

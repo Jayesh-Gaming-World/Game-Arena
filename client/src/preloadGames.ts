@@ -1,7 +1,6 @@
 import { Asset } from "expo-asset";
 import { Platform } from "react-native";
-import { loadCourtModel } from "./loadCourtModel";
-import { loadSpaceBackground } from "./GalaxyWorld";
+import { warmGameCode } from "./gameScreens";
 
 import backboardModel from "../assets/models/backboard.glb";
 import ballModel from "../assets/models/ball.glb";
@@ -86,15 +85,19 @@ export function preloadGame(game: PreloadGame): void {
     return;
   }
   started.add(game);
-  for (const moduleId of GAME_MODELS[game]) {
-    void loadCourtModel(moduleId).catch(() => started.delete(game));
+  warmGameCode(game);
+  const models = GAME_MODELS[game];
+  if (models.length) {
+    void import("./loadCourtModel")
+      .then(({ loadCourtModel }) => Promise.all(models.map(id => loadCourtModel(id))))
+      .catch(() => started.delete(game));
   }
   const files = GAME_FILES[game];
   if (files?.length) {
     void Asset.loadAsync(files).catch(() => undefined);
   }
   if (game === "galaxy") {
-    void loadSpaceBackground().catch(() => undefined);
+    void import("./GalaxyWorld").then(world => world.loadSpaceBackground()).catch(() => undefined);
   }
 }
 
@@ -106,19 +109,42 @@ function gameForEvent(event: Event): PreloadGame | null {
 
 let installed = false;
 
-// Only warm the game a player points to, presses or focuses.
+// Never download all games just because the lobby is idle.
 export function installGamePreloading(): void {
   if (installed || Platform.OS !== "web" || typeof window === "undefined" || typeof document === "undefined") {
     return;
   }
   installed = true;
-  const warmTile = (event: Event) => {
-    const game = gameForEvent(event);
-    if (game) {
-      preloadGame(game);
-    }
+  let hover: ReturnType<typeof setTimeout> | undefined;
+  let candidate: PreloadGame | null = null;
+  const cancel = () => {
+    clearTimeout(hover);
+    candidate = null;
   };
-  document.addEventListener("pointerover", warmTile, { capture: true, passive: true });
+  const warmTile = (event: Event) => {
+    cancel();
+    const game = gameForEvent(event);
+    if (game) preloadGame(game);
+  };
+
+  // Movement, unlike pointerover, requires user input even if a tile renders under the cursor.
+  document.addEventListener("pointermove", event => {
+    if (event.pointerType !== "mouse") return;
+    const game = gameForEvent(event);
+    if (game === candidate) return;
+    cancel();
+    if (!game || started.has(game)) return;
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    if (connection?.saveData || connection?.effectiveType?.includes("2g")) return;
+    candidate = game;
+    hover = setTimeout(() => {
+      if (!document.hidden) preloadGame(game);
+    }, 200);
+  }, { capture: true, passive: true });
+  document.addEventListener("pointerleave", cancel);
+  document.addEventListener("visibilitychange", cancel);
   document.addEventListener("pointerdown", warmTile, { capture: true, passive: true });
   document.addEventListener("touchstart", warmTile, { capture: true, passive: true });
   document.addEventListener("focusin", warmTile, { capture: true });

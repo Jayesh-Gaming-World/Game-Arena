@@ -1,0 +1,10 @@
+export { default as snowBeamArt } from "../assets/winter/snow-beam.webp";
+export { default as ornamentBlue } from "../assets/winter/orb-blue.webp";
+export { default as ornamentGreen } from "../assets/winter/orb-green.webp";
+export { default as ornamentRed } from "../assets/winter/orb-red.webp";
+export { default as snowflakeA } from "../assets/winter/snowflake-a.webp";
+export { default as snowflakeB } from "../assets/winter/snowflake-b.webp";
+export { default as nightBackdrop } from "../assets/winter/night-backdrop.webp";
+export { default as snowCapA } from "../assets/winter/snow-cap-a.webp";
+export { default as snowCapB } from "../assets/winter/snow-cap-b.webp";
+export { default as titleArt } from "../assets/winter/title.webp";
