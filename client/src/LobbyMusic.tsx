@@ -46,6 +46,7 @@ type Handover = {
 
 // Kept outside the component: changing screens remounts it, and the music should carry on
 // with the same soundtrack at the same spot.
+let interacted = false;
 const position = { track: 0, time: 0 };
 
 const FADE_IN_ON_MOUNT = 0.8;
@@ -67,7 +68,8 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
       return;
     }
     const uri = (track: number) => Asset.fromModule(PLAYLIST[track].source).uri;
-    const mountedAt = performance.now();
+    let mountedAt = 0;
+    let pausedAt = 0;
     let handover: Handover | null = null;
     let frame = 0;
     let disposed = false;
@@ -81,9 +83,6 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
       audio.volume = 0;
       return { audio, track, gain: 0, startedAt: performance.now() };
     };
-
-    const current = makeDeck(position.track, position.time);
-    decksRef.current = [current];
 
     const play = (deck: Deck) => {
       // An ended deck must stay ended: play() would restart it from the beginning.
@@ -146,24 +145,48 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
       for (const deck of decksRef.current) {
         deck.audio.volume = Math.min(1, Math.max(0, level * deck.gain));
       }
-      // Keep trying while the browser still waits for a first click or key press.
-      if (decksRef.current.some((deck) => deck.audio.paused && !deck.audio.ended)) {
-        if (now - mountedAt > 250) {
-          playAll();
-        }
-      }
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    playAll();
-    window.addEventListener("pointerdown", playAll);
-    window.addEventListener("keydown", playAll);
+
+    // Only create an audio element after a gesture, and never while starting muted.
+    const sync = () => {
+      musicVolumeRef.current = getMusicVolume();
+      if (!interacted || disposed) return;
+      if (!musicVolumeRef.current) {
+        if (!frame) return;
+        pausedAt = performance.now();
+        cancelAnimationFrame(frame);
+        frame = 0;
+        for (const deck of decksRef.current) deck.audio.pause();
+        return;
+      }
+      if (!decksRef.current.length) {
+        decksRef.current = [makeDeck(position.track, position.time)];
+      }
+      if (!frame) {
+        mountedAt = performance.now();
+        if (handover) handover.start += mountedAt - pausedAt;
+        frame = requestAnimationFrame(tick);
+      }
+      playAll();
+    };
+    const activate = () => {
+      interacted = true;
+      sync();
+    };
+    const unsubscribe = subscribeAudioSettings(sync);
+    sync();
+    window.addEventListener("pointerdown", activate);
+    window.addEventListener("keydown", activate);
+    window.addEventListener("click", activate);
 
     return () => {
       disposed = true;
+      unsubscribe();
       cancelAnimationFrame(frame);
-      window.removeEventListener("pointerdown", playAll);
-      window.removeEventListener("keydown", playAll);
+      window.removeEventListener("pointerdown", activate);
+      window.removeEventListener("keydown", activate);
+      window.removeEventListener("click", activate);
       // Remember the track that is taking over, so the next screen continues from there.
       const keep = handover ? handover.to : decksRef.current[0];
       if (keep) {
@@ -176,14 +199,6 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
       }
       decksRef.current = [];
     };
-  }, []);
-
-  useEffect(() => {
-    const sync = () => {
-      musicVolumeRef.current = getMusicVolume();
-    };
-    sync();
-    return subscribeAudioSettings(sync);
   }, []);
 
   // No on-screen music button: Music volume lives in Settings.
