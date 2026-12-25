@@ -85,7 +85,7 @@ import { TurboRush, type TurboReport } from "./src/TurboRush";
 import { CricketSmash } from "./src/cricket/CricketSmash";
 import { PenaltyKings } from "./src/penalty/PenaltyKings";
 import { HyperPuck } from "./src/hyperpuck/HyperPuck";
-import { HyperPuckQueueOverlay } from "./src/hyperpuck/QueueOverlay";
+import { HyperPuckQueueOverlay, HyperPuckQueuePill } from "./src/hyperpuck/QueueOverlay";
 import { StrikeZone, type BowlingReport, type BowlingResult } from "./src/bowling/StrikeZone";
 
 const BOWLING_HOW_TO = [
@@ -1304,7 +1304,6 @@ function Arena({ signOut }: { signOut: () => void }) {
   return (
     <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
       <StatusBar style="light" />
-      <HyperPuckQueueOverlay inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
       {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" ? <LobbyMusic volume={0.16} /> : null}
@@ -1340,6 +1339,19 @@ function Arena({ signOut }: { signOut: () => void }) {
           ) : null}
         </View>
       ) : null}
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.queueDock,
+          {
+            top: screen === "arena" ? Math.round(Math.max(8, 10 * arenaLayout.dockScale)) : 12,
+            right: (!loginOpen && (walletReady || prefsReady) ? 16 + Math.round(96 * (screen === "arena" ? arenaLayout.dockScale : 1)) : 16),
+          },
+          screen === "arena" ? { transform: [{ scale: arenaLayout.dockScale }], transformOrigin: "top right" } : null,
+        ]}
+      >
+        <HyperPuckQueuePill inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
+      </View>
       {badgeNotice ? (
         <View nativeID="badge-notice" style={styles.badgeNoticeDock} pointerEvents="none">
           <View style={styles.badgeNoticeRow}>
@@ -1915,6 +1927,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       </Modal>
+      <HyperPuckQueueOverlay inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
     </View>
   );
 }
@@ -1923,6 +1936,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#0b0f1c" },
   arenaScreen: { backgroundColor: "#2a160c" },
   arenaFill: { flex: 1, overflow: "hidden" },
+  queueDock: { position: "absolute", zIndex: 31, alignItems: "flex-end", maxWidth: 420 },
   currencyDock: {
     position: "absolute",
     top: 12,
@@ -1930,7 +1944,7 @@ const styles = StyleSheet.create({
     zIndex: 30,
     alignItems: "flex-end",
     gap: 6,
-    maxWidth: 220,
+    maxWidth: 560,
   },
   currencyChip: {
     backgroundColor: "rgba(30, 17, 9, 0.92)",

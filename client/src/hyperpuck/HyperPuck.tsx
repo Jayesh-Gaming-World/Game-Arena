@@ -151,7 +151,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   }
 
 
-  const foundSeen = useRef(session.foundSeq);
+  // Start below any seq so returning from another game right as a match is found still shows the banner.
+  const foundSeen = useRef(0);
   useEffect(() => {
     if (session.foundSeq !== foundSeen.current) {
       foundSeen.current = session.foundSeq;
