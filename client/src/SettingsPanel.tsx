@@ -408,6 +408,7 @@ export type NameSaveResult = { ok: boolean; message: string };
 
 export function SettingsPanel({
   visible,
+  nameOnly = false,
   onClose,
   currentName,
   signedIn,
@@ -418,6 +419,7 @@ export function SettingsPanel({
   onAccountDeleted,
 }: {
   visible: boolean;
+  nameOnly?: boolean;
   onClose: () => void;
   currentName: string;
   signedIn: boolean;
@@ -486,12 +488,92 @@ export function SettingsPanel({
       const result = await onSaveName(next);
       setDraft(next);
       setNameStatus(result);
+      if (nameOnly && result.ok) onClose();
     } finally {
       setSaving(false);
     }
   }
 
   const unchanged = cleanPlayerName(draft) === currentName && Boolean(currentName);
+
+  const nameForm = (
+    <>
+      <View style={[styles.nameRow, compact && styles.nameRowCompact]}>
+        <View style={styles.nameInputWrap}>
+          <TextInput
+            nativeID="settings-name-input"
+            autoFocus={nameOnly}
+            selectTextOnFocus={nameOnly}
+            accessibilityLabel="Player name"
+            value={draft}
+            onChangeText={(value) => {
+              setDraft(value);
+              if (nameError) setNameError("");
+              if (nameStatus) setNameStatus(null);
+            }}
+            onSubmitEditing={() => void saveName()}
+            returnKeyType="done"
+            maxLength={PLAYER_NAME_MAX}
+            placeholder="Enter a name"
+            placeholderTextColor="#8d7564"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[styles.nameInput, Boolean(nameError) && styles.nameInputError]}
+          />
+          <Text style={styles.counter}>
+            {draft.length}/{PLAYER_NAME_MAX}
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Save name"
+          nativeID="settings-name-save"
+          disabled={saving || unchanged}
+          onPress={() => void saveName()}
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+            styles.saveButton,
+            compact && styles.saveButtonCompact,
+            (saving || unchanged) && styles.saveButtonDisabled,
+            hovered && !(saving || unchanged) && styles.saveButtonHover,
+            pressed && styles.triggerPressed,
+          ]}
+        >
+          <Text style={styles.saveLabel}>{saving ? "Saving…" : "Save"}</Text>
+        </Pressable>
+      </View>
+      {nameError ? (
+        <Text style={styles.error} nativeID="settings-name-status">
+          {nameError}
+        </Text>
+      ) : nameStatus ? (
+        <View style={styles.statusRow} nativeID="settings-name-status">
+          {nameStatus.ok ? <CheckIcon /> : null}
+          <Text style={nameStatus.ok ? styles.success : styles.error}>{nameStatus.message}</Text>
+        </View>
+      ) : (
+        <Text style={styles.nameNote}>Up to {PLAYER_NAME_MAX} characters: letters, numbers, spaces, _ and -.</Text>
+      )}
+    </>
+  );
+
+  if (nameOnly) {
+    return (
+      <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+        <View style={styles.backdrop}>
+          <View style={[styles.card, { maxHeight: "100%" }]} accessibilityViewIsModal>
+            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+              <Text accessibilityRole="header" style={styles.title}>Edit guest name</Text>
+              <Text style={styles.rowHint}>Use a nickname. It may appear on public leaderboards.</Text>
+              {nameForm}
+              <Pressable accessibilityRole="button" onPress={onClose} style={styles.cancelName}>
+                <Text style={styles.rowLabel}>Cancel</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -608,59 +690,7 @@ export function SettingsPanel({
                   </View>
                 </View>
               </View>
-              <View style={[styles.nameRow, compact && styles.nameRowCompact]}>
-                <View style={styles.nameInputWrap}>
-                  <TextInput
-                    nativeID="settings-name-input"
-                    accessibilityLabel="Player name"
-                    value={draft}
-                    onChangeText={(value) => {
-                      setDraft(value);
-                      if (nameError) setNameError("");
-                      if (nameStatus) setNameStatus(null);
-                    }}
-                    onSubmitEditing={() => void saveName()}
-                    returnKeyType="done"
-                    maxLength={PLAYER_NAME_MAX}
-                    placeholder="Enter a name"
-                    placeholderTextColor="#8d7564"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[styles.nameInput, Boolean(nameError) && styles.nameInputError]}
-                  />
-                  <Text style={styles.counter}>
-                    {draft.length}/{PLAYER_NAME_MAX}
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Save name"
-                  nativeID="settings-name-save"
-                  disabled={saving || unchanged}
-                  onPress={() => void saveName()}
-                  style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                    styles.saveButton,
-                    compact && styles.saveButtonCompact,
-                    (saving || unchanged) && styles.saveButtonDisabled,
-                    hovered && !(saving || unchanged) && styles.saveButtonHover,
-                    pressed && styles.triggerPressed,
-                  ]}
-                >
-                  <Text style={styles.saveLabel}>{saving ? "Saving…" : "Save"}</Text>
-                </Pressable>
-              </View>
-              {nameError ? (
-                <Text style={styles.error} nativeID="settings-name-status">
-                  {nameError}
-                </Text>
-              ) : nameStatus ? (
-                <View style={styles.statusRow} nativeID="settings-name-status">
-                  {nameStatus.ok ? <CheckIcon /> : null}
-                  <Text style={nameStatus.ok ? styles.success : styles.error}>{nameStatus.message}</Text>
-                </View>
-              ) : (
-                <Text style={styles.nameNote}>Up to {PLAYER_NAME_MAX} characters: letters, numbers, spaces, _ and -.</Text>
-              )}
+              {nameForm}
               <AccountDataSection
                 visible={visible}
                 signedIn={signedIn}
@@ -913,6 +943,7 @@ const styles = StyleSheet.create({
   segmentLabelCompact: { fontSize: 12 },
   segmentLabelSelected: { color: "#1b0f06", fontWeight: "900" },
   graphicsNote: { color: "#9d8773", fontSize: 12, marginTop: 2 },
+  cancelName: { alignItems: "center", justifyContent: "center", minHeight: 44 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 2 },
   nameRowCompact: { flexDirection: "row" },
   nameInputWrap: { flex: 1, position: "relative", justifyContent: "center" },

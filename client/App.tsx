@@ -453,7 +453,6 @@ function Arena({ signOut }: { signOut: () => void }) {
     } catch { /* Performance entries are optional. */ }
   }, [prefsReady]);
   const [savedName, setSavedName] = useState("");
-  const [changingName, setChangingName] = useState(false);
   // After an account sign-in, the player picks a name, prefilled with the one from their account.
   const [pickingAccountName, setPickingAccountName] = useState(false);
   const [accountName, setAccountName] = useState("");
@@ -499,7 +498,11 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [bowlingChallenges, setBowlingChallenges] = useState<DailyChallenge[]>([]);
   const [howToOpen, setHowToOpen] = useState(false);
   const [badgeNotice, setBadgeNotice] = useState("");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMode, setSettingsMode] = useState<"settings" | "guestName" | null>(null);
+  const settingsOpen = settingsMode !== null;
+  function setSettingsOpen(open: boolean) {
+    setSettingsMode(open ? "settings" : null);
+  }
   const [acInfoOpen, setAcInfoOpen] = useState(false);
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
@@ -1243,7 +1246,6 @@ function Arena({ signOut }: { signOut: () => void }) {
       // Drop the guest wallet shown before sign-in; the account wallet loads from the server.
       setWallet(null);
       setBadgeNotice(guestTransferNotice(result));
-      setChangingName(false);
       setNameError("");
       setAccountName(result.player.display_name);
       if (result.new_account) {
@@ -1275,7 +1277,6 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function openArena() {
-    setChangingName(false);
     setNameError("");
     setResultOpen(false);
     setScreen("arena");
@@ -1285,7 +1286,6 @@ function Arena({ signOut }: { signOut: () => void }) {
     const problem = usernameProblem(playerName);
     if (problem) {
       setNameError(problem);
-      setChangingName(false);
       setScreen("name");
       setResultOpen(false);
       return;
@@ -1323,7 +1323,6 @@ function Arena({ signOut }: { signOut: () => void }) {
       beginPractice(savedName);
       return;
     }
-    setChangingName(false);
     setNameError("");
     setScreen("name");
   }
@@ -1345,12 +1344,6 @@ function Arena({ signOut }: { signOut: () => void }) {
       rememberName(nextName);
       setPickingAccountName(false);
       setScreen("arena");
-      return;
-    }
-    if (changingName) {
-      rememberName(nextName);
-      setChangingName(false);
-      setScreen("game");
       return;
     }
     beginPractice(nextName);
@@ -1459,18 +1452,37 @@ function Arena({ signOut }: { signOut: () => void }) {
     (cookieChoice === null || cookieSettingsOpen) &&
     (cookieSafeScreen || cookieSettingsOpen);
 
+  const canEditGuest = guestVisit && Boolean(savedName) && !profile && !sessionToken && !loginOpen && authReady && prefsReady;
   const playerDock = (
       <View nativeID="arena-player-dock" style={[styles.playerDock, scrollDock && styles.inlineDock]} pointerEvents="box-none">
         {playerLabel && !(Platform.OS === "web" && screen === "arena" && windowWidth < 460) ? (
-          <View
+          <Pressable
             nativeID="arena-player-badge"
-            pointerEvents="none"
-            style={[styles.currencyChip, { maxWidth: compactNav ? undefined : badgeWidth, flexShrink: 1, minWidth: 0, paddingHorizontal: 10 }]}
+            disabled={!canEditGuest}
+            accessibilityRole={canEditGuest ? "button" : "text"}
+            accessibilityLabel={canEditGuest ? "Edit guest name, " + savedName : playerLabel}
+            aria-haspopup={canEditGuest ? "dialog" : undefined}
+            onPress={() => {
+              setMenuOpen(false);
+              setSettingsMode("guestName");
+            }}
+            style={({ pressed }) => [
+              styles.currencyChip,
+              { maxWidth: compactNav ? undefined : badgeWidth, flexShrink: 1, minWidth: 0, paddingHorizontal: 10 },
+              canEditGuest && { gap: 6, minHeight: compactNav ? 44 : 36 },
+              pressed && { opacity: 0.75 },
+            ]}
           >
-            <Text accessibilityLabel={playerLabel} numberOfLines={compactNav ? 2 : 1} style={styles.playerLabel}>
+            <Text numberOfLines={compactNav ? 2 : 1} style={[styles.playerLabel, { flexShrink: 1 }]}>
               {playerLabel}
             </Text>
-          </View>
+            {canEditGuest && (
+              <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
+                <Path d="M15 5l4 4M4 16L17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1z"
+                  stroke="#ffd18a" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+              </Svg>
+            )}
+          </Pressable>
         ) : null}
         {screen === "arena" && !loginOpen && walletReady ? (
           <Pressable
@@ -1697,16 +1709,12 @@ function Arena({ signOut }: { signOut: () => void }) {
             <Text style={styles.cardTitle}>
               {pickingAccountName
                 ? `Welcome, ${accountName}`
-                : changingName
-                  ? "Change name"
-                  : pickingGuestName ? "Choose your guest name" : "Enter your name"}
+                : pickingGuestName ? "Choose your guest name" : "Enter your name"}
             </Text>
             <Text style={styles.copy}>
               {pickingAccountName
                 ? "This is the name from your account. Keep it, or change it to a name you like."
-                : changingName
-                  ? "This name is saved for later visits and for the leaderboard."
-                  : pickingGuestName ? "We’ll remember this name on this device." : "Type a name, then the game starts."}
+                : pickingGuestName ? "We’ll remember this name on this device." : "Type a name, then the game starts."}
             </Text>
             <Text style={styles.label}>Name</Text>
             <TextInput
@@ -1729,7 +1737,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             {nameError ? <Text style={styles.error}>{nameError}</Text> : null}
             <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={submitName}>
               <Text style={styles.primaryLabel}>
-                {pickingAccountName || pickingGuestName ? "Continue" : changingName ? "Save name" : "Start game"}
+                {pickingAccountName || pickingGuestName ? "Continue" : "Start game"}
               </Text>
             </Pressable>
             {pickingAccountName ? null : (
@@ -1737,14 +1745,13 @@ function Arena({ signOut }: { signOut: () => void }) {
                 accessibilityRole="button"
                 style={styles.secondaryButton}
                 onPress={() => {
-                  setChangingName(false);
                   setNameError("");
                   setName(savedName);
                   if (pickingGuestName) {
                     setGuestVisit(false);
                     setLoginOpen(true);
                   }
-                  setScreen(changingName ? "game" : "arena");
+                  setScreen("arena");
                 }}
               >
                 <Text style={styles.secondaryLabel}>Back</Text>
@@ -1804,19 +1811,6 @@ function Arena({ signOut }: { signOut: () => void }) {
             {() => (
               <GameFrame game="basketball" gap={14}>
                 <Court practice={practice} />
-                <View nativeID="hoops-player" style={styles.playerRow}>
-                  <Text style={styles.status}>Playing as {savedName}</Text>
-                  {profile ? null : (
-                    <Pressable accessibilityRole="button" onPress={() => {
-                      setChangingName(true);
-                      setName(savedName);
-                      setNameError("");
-                      setScreen("name");
-                    }}>
-                      <Text style={styles.link}>Change name</Text>
-                    </Pressable>
-                  )}
-                </View>
                 {resultOpen ? (
                   <View nativeID="arena-panel" style={styles.card}>
                     <Text style={styles.cardTitle}>Game over</Text>
@@ -2116,10 +2110,11 @@ function Arena({ signOut }: { signOut: () => void }) {
 
       <SettingsPanel
         visible={settingsOpen}
+        nameOnly={settingsMode === "guestName"}
         onClose={() => setSettingsOpen(false)}
         currentName={savedName}
         signedIn={Boolean(sessionToken && profile)}
-        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy />{settingsOpen && Platform.OS === "web" && <Suspense fallback={null}><PerformancePanel /></Suspense>}</>}
+        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy />{settingsMode === "settings" && Platform.OS === "web" && <Suspense fallback={null}><PerformancePanel /></Suspense>}</>}
         onSaveName={saveSettingsName}
         apiBase={apiBase}
         sessionToken={sessionToken}
@@ -2411,7 +2406,6 @@ const styles = StyleSheet.create({
   challengeFill: { height: 10, borderRadius: 5, backgroundColor: "#f5b942" },
   arenaScroll: { backgroundColor: "transparent" },
   shell: { padding: 20, gap: 14, maxWidth: 980, width: "100%", alignSelf: "center" },
-  playerRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 12 },
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
   arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
   arenaContentPad: { paddingHorizontal: 20, maxWidth: "100%", width: "100%", alignSelf: "center", zIndex: 2 },

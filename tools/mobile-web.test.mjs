@@ -188,3 +188,42 @@ test("Fast Hoops uses mirrored vertical meters and preserves the accuracy window
     assert.ok(Math.abs(parseFloat(marker.split(" ")[1]) - y) < 1e-6);
   }
 });
+
+test("guest name editor validates, saves a normalized nickname, or cancels without saving", async () => {
+  let draft, closed = 0;
+  const saved = [];
+  const { SettingsPanel } = load("SettingsPanel.tsx", {
+    "./audioSettings": { useAudioSettings: () => ({ musicVolume: 1 }) },
+    react: {
+      useRef: current => ({ current }), useEffect: noop,
+      useState: value => [value === "Venkat" ? draft : value, noop],
+    },
+  });
+  function find(node, match) {
+    if (!node?.props) return;
+    if (match(node.props)) return node.props;
+    for (const child of [node.props.children].flat()) {
+      const result = find(child, match);
+      if (result) return result;
+    }
+  }
+  function render(value) {
+    draft = value;
+    return SettingsPanel({
+      visible: true, nameOnly: true, currentName: "Venkat", signedIn: false,
+      onSaveName: async name => { saved.push(name); return { ok: true }; },
+      onClose: () => closed++,
+    });
+  }
+  const save = value => find(render(value), p => p.nativeID === "settings-name-save");
+  assert.equal(save("Venkat").disabled, true);
+  save("invalid!").onPress();
+  assert.equal(closed, 0);
+  find(render("Discard"), p => p.children?.props?.children === "Cancel").onPress();
+  assert.equal(closed, 1);
+  assert.deepEqual(saved, []);
+  save("  Arena   Fan  ").onPress();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(saved, ["Arena Fan"]);
+  assert.equal(closed, 2);
+});
