@@ -426,23 +426,10 @@ body *:has([id^="game-max-"]) {
   filter: drop-shadow(0 2px 0 rgba(50, 20, 4, 0.7)) drop-shadow(0 0 16px rgba(232, 119, 46, 0.45));
 }
 
-/* Keep the game title clear of the Music toggle and wallet badge on phones. */
-@media (max-width: 640px) {
-  #arena-topbar,
-  #cricket-topbar,
-  #hyperpuck-topbar {
-    padding-top: 40px;
-  }
-
-  #game-max-cricket #cricket-topbar,
-  #game-max-hyperpuck #hyperpuck-topbar {
-    padding-top: 0;
-  }
-
-  /* The top padding already clears the wallet, so long titles can use the full width. */
-  #arena-game-title {
-    padding-right: 0 !important;
-  }
+@media (max-width: 640px), (max-height: 500px) {
+  #game-scroll > :first-child { padding-top: max(4px, env(safe-area-inset-top)) !important; }
+  #arena-nav { flex-wrap: nowrap !important; }
+  #arena-nav [role="button"] { padding-inline: 4px !important; }
 }
 
 /* ---- Home feedback bar ---- */
@@ -1061,7 +1048,7 @@ html[data-graphics-quality="low"] #arena-wallet-info {
 }
 
 /* Keep the play surface and its controls together on short, wide screens.
-   Only the navigation strip and secondary control panels scroll independently. */
+   Secondary control panels can scroll independently. */
 @media (orientation: landscape) and (max-height: 500px) {
   #game-screen {
     --play-height: max(260px, calc(100dvh - 72px));
@@ -1071,19 +1058,6 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     padding: 4px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)) !important;
     gap: 6px !important;
   }
-  #game-screen:has(#arena-nav) #arena-player-dock { display: none; }
-  #arena-topbar, #cricket-topbar, #hyperpuck-topbar {
-    padding: 0 !important;
-    gap: 0 !important;
-  }
-  #arena-game-title { display: none; }
-  #arena-nav {
-    max-width: 100%;
-    flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    gap: 4px !important;
-  }
-  #arena-nav [role="button"] { flex-shrink: 0; padding-inline: 8px !important; }
   #game-body, #hyperpuck-base, #cricket-base, #bowling-controls {
     gap: 6px !important;
   }

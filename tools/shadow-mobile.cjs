@@ -3,11 +3,12 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs'), assert = require('node:assert/strict');
 const site = new URL(process.argv[2]);
-assert(site.protocol === 'https:' && site.hostname.endsWith('.vercel.app'));
+const local = site.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(site.hostname);
+assert(local || (site.protocol === 'https:' && site.hostname.endsWith('.vercel.app')));
 const url = site.origin, revision = process.argv[3];
 assert.match(revision, /^[a-f0-9]{40}$/);
 const games = { basketball: 'basketball', bullseye: 'bullseye', galaxy: 'galaxy-blitz', turbo: 'turbo-rush', bowling: 'strike-zone', cricket: 'cricket-smash', penalty: 'penalty-kings', hyperpuck: 'hyper-puck' };
-const out = fs.mkdtempSync('/tmp/shadow-phone-'), results = [];
+const out = fs.mkdtempSync(local ? '/tmp/local-phone-' : '/tmp/shadow-phone-'), results = [];
 console.log('Screenshots and results:', out);
 async function run() {
     const browser = await chromium.launch({ channel: 'chrome', headless: false });
@@ -27,11 +28,17 @@ async function run() {
         const response = await context.request.get(url + '/api/version');
         assert(response.ok(), 'Version endpoint returned ' + response.status());
         const build = await response.json();
-        assert.equal(build.revision, revision, 'Unexpected Shadow revision');
+        assert.equal(build.revision, revision, 'Unexpected build revision');
         for (const [game, slug] of Object.entries(games))
             for (const [orientation, width, height] of [['portrait', 390, 844], ['landscape', 844, 390]]) {
                 const p = await context.newPage(), id = game + '-' + orientation, row = { game, orientation, revision, errors: [], pass: false };
                 results.push(row);
+                p.on('response', response => {
+                    const endpoint = new URL(response.url());
+                    if (endpoint.origin === url && endpoint.pathname.startsWith('/api/wallet/') &&
+                        response.request().method() === 'POST' && !response.ok())
+                        row.errors.push(endpoint.pathname + ' returned ' + response.status());
+                });
                 p.on('pageerror', e => row.errors.push(e.message));
                 p.setDefaultTimeout(13000);
                 const button = name => p.getByRole('button', { name, exact: typeof name === 'string' });
@@ -39,7 +46,7 @@ async function run() {
                 const shot = phase => p.screenshot({ path: out + '/' + id + '-' + phase + '.jpg', quality: 83, timeout: 5000 });
                 const drag = async (selector, x1, y1, x2, y2) => {
                     const node = p.locator(selector).first();
-                    await node.evaluate(e => e.scrollIntoView({ block: 'center' }));
+                    await node.scrollIntoViewIfNeeded();
                     await p.waitForTimeout(220);
                     const b = await node.boundingBox(), c = await context.newCDPSession(p);
                     try {
@@ -87,6 +94,33 @@ async function run() {
                     await p.waitForFunction(g => performance.getEntriesByName('arena:' + g + ':playable').length > 0, game, { timeout: 90000 });
                     await p.locator('#game-body canvas').first().waitFor();
                     await shot('initial');
+                    const nav = await p.locator('#arena-nav').boundingBox();
+                    assert(nav && nav.height <= 48 && nav.x >= 0 && nav.x + nav.width <= width, 'Mobile header must fit one row');
+                    await tap('Game menu');
+                    const menu = p.locator('#arena-game-menu');
+                    await menu.waitFor();
+                    for (const name of ['How to play', 'Leaderboard', 'Challenges', 'Settings', 'Feedback', ...(game === 'cricket' ? ['Match setup'] : [])])
+                        assert(await menu.getByRole('button', { name, exact: true }).isVisible(), 'Missing ' + name);
+                    for (const control of await menu.getByRole('button').all()) {
+                        const b = await control.boundingBox();
+                        assert(b && b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height &&
+                            b.height >= 44, 'Menu control clipped or too small');
+                    }
+                    assert(await menu.locator('#arena-player-badge').evaluate(e =>
+                        e.scrollWidth <= e.clientWidth && e.firstElementChild.scrollWidth <= e.firstElementChild.clientWidth &&
+                        e.firstElementChild.scrollHeight <= e.firstElementChild.clientHeight), 'Test guest name clipped');
+                    await shot('menu');
+                    await tap('Close menu');
+                    await menu.waitFor({ state: 'hidden' });
+                    await tap('Game menu');
+                    await tap('How to play');
+                    await menu.waitFor({ state: 'hidden' });
+                    const helpTitle = p.getByText(/^How to play .+/i).first();
+                    await helpTitle.waitFor();
+                    await tap(game === 'hyperpuck' ? /^got it$/i : /^close$/i);
+                    // A fading help dialog can still cover the lane after Roll becomes tappable.
+                    await helpTitle.waitFor({ state: 'hidden' });
+                    await button('Game menu').waitFor();
                     assert.equal(await p.locator('#arena-cookie').count(), 0, 'Cookie prompt covers play');
                     const checkField = async () => {
                         const box = await p.locator('#game-body canvas').first().boundingBox();
