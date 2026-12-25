@@ -2,6 +2,7 @@
 // Setup panels can run while the stage loads in the background.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { beginRun, finishRun, frame, observeLoad, type Run } from "./gamePerformance";
 import { GAME_ASSETS, type GateGame } from "./gameAssets";
 import { GameGateContext, type GateHandle } from "./gameGateContext";
 import { useGraphicsQuality } from "./graphicsQuality";
@@ -50,13 +51,24 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   const assets = useRef({ ready: false, waiting: new Set<() => void>() });
 
   const playable = useRef({ ready: false, waiting: new Set<() => void>() });
+  const run = useRef<Run | null>(null);
+  const monitor = useRef<ReturnType<typeof observeLoad> | null>(null);
+  const visible = useRef(false);
   const started = useRef<number | null>(null);
   const sceneStart = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (Platform.OS === "web") started.current = performance.now();
+    if (Platform.OS !== "web") return;
+    started.current = performance.now();
+    run.current = beginRun(game, title, quality, started.current);
+    monitor.current = observeLoad(run.current);
+    return () => monitor.current?.close();
   }, []);
 
   const handle = useMemo<GateHandle>(() => ({
+    frame() {
+      const sample = run.current;
+      if (sample && sample.elapsed < 10000) frame(sample, performance.now(), visible.current && !document.hidden);
+    },
     whenAssetsReady(callback) {
       if (assets.current.ready) callback();
       else assets.current.waiting.add(callback);
@@ -103,6 +115,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
         if (live) setProgress({ done, total: tasks.length });
       })));
       if (!live) return;
+      if (run.current) run.current.assets = performance.now() - run.current.start;
       measureLoad(game, "assets", started.current);
       assets.current.ready = true;
       setAssetsReady(true);
@@ -124,6 +137,11 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   useEffect(() => {
     if (loading || dismissed || setup || !active) return;
     if (playable.current.ready && !sceneOnDemand) return;
+    if (run.current && run.current.play === undefined) {
+      monitor.current?.stopLoading();
+      run.current.matchStart = sceneStart.current ?? undefined;
+      finishRun(run.current, performance.now());
+    }
     measureLoad(game, "playable", sceneStart.current ?? started.current);
     playable.current.ready = true;
     for (const callback of playable.current.waiting) callback();
@@ -142,6 +160,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   }, [loading]);
 
   const covering = loading && active;
+  visible.current = active && !loading && !setup && !dismissed;
 
   useLayoutEffect(() => {
     if (!covering || Platform.OS !== "web" || typeof window === "undefined") return;

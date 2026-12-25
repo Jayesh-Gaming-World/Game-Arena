@@ -46,8 +46,12 @@ if (typeof self !== "undefined") self.onmessage = async ({ data: { id, url } }) 
   try {
     const response = await fetch(url);
     if (!response.ok) throw Error("Model unavailable");
-    const result = await unpack(new Uint8Array(await response.arrayBuffer()));
-    self.postMessage({ id, ...result }, [result.glb, ...Object.values(result.images).map(i => i.pixels.buffer)]);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const resources = performance.getEntriesByName?.(response.url, "resource") ?? [];
+    const transfer = resources.at(-1)?.transferSize ?? 0;
+    const start = performance.now();
+    const result = await unpack(bytes);
+    self.postMessage({ id, ...result, transfer, unpackMs: performance.now() - start }, [result.glb, ...Object.values(result.images).map(i => i.pixels.buffer)]);
   } catch {
     self.postMessage({ id, failed: true });
   }
