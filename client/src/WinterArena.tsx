@@ -25,7 +25,6 @@ const ORNAMENT_ART = {
   green: ornamentGreen,
 };
 
-const COMPACT_WIDTH = 900;
 const BEAM_RATIO = 2880 / 625;
 // Share of the beam art's height that its lowest hanging decoration reaches.
 const BEAM_DROP = 0.54;
@@ -115,43 +114,111 @@ function Snowflake({
   );
 }
 
-function ornamentSpots(width: number, beamBottom: number, compact: boolean): OrnamentSpot[] {
-  if (compact) return [];
-  return [
-    { left: 34, top: beamBottom + 6, size: 78, tint: "red" },
-    { left: 92, top: beamBottom + 96, size: 54, tint: "blue" },
-    { left: width - 112, top: beamBottom + 20, size: 78, tint: "green" },
-    { left: width - 146, top: beamBottom + 118, size: 54, tint: "red" },
-  ];
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
 }
 
-export function winterArenaLayout(width: number, height = 800) {
-  const compact = width < COMPACT_WIDTH;
+/**
+ * Hanging ornaments live in the top corners, inside the band above the game grid
+ * (never lower than maxBottom), so a wide 2x4 grid can reach close to the screen edges.
+ */
+function ornamentSpots(width: number, beamBottom: number, maxBottom: number): OrnamentSpot[] {
+  if (width < 640) return [];
+  const unit = clamp(width / 1440, 0.62, 2.4);
+  const big = Math.round(74 * unit);
+  const small = Math.round(50 * unit);
+  const bigDrop = big * 1.25;
+  const smallDrop = small * 1.25;
+  const topBig = beamBottom * 0.5;
+  const spots: OrnamentSpot[] = [];
+  // Tall corner ornaments, only when they finish above the grid.
+  if (topBig + bigDrop <= maxBottom) {
+    spots.push({ left: Math.round(width * 0.012), top: Math.round(topBig), size: big, tint: "red" });
+    spots.push({ left: Math.round(width - width * 0.012 - big), top: Math.round(topBig + 8 * unit), size: big, tint: "green" });
+  }
+  // Smaller ornaments tucked higher, beside the tall ones.
+  const topSmall = beamBottom * 0.3;
+  if (topSmall + smallDrop <= maxBottom) {
+    const inset = Math.round(width * 0.012 + big * 0.95);
+    spots.push({ left: inset, top: Math.round(topSmall), size: small, tint: "blue" });
+    spots.push({ left: Math.round(width - inset - small), top: Math.round(topSmall + 6 * unit), size: small, tint: "red" });
+  }
+  return spots;
+}
+
+export function winterArenaLayout(width: number, height = 800, welcomeBack = false) {
+  // Always two rows of four games; "compact" only tunes chrome on narrow screens.
+  const compact = width < 640;
+  const narrow = width < 480;
+  const short = height < 520;
+  // Viewport scale: 1 on a ~1280x760 laptop, ~1.4 on 1080p TVs, ~2.8 on 4K TVs.
+  const scale = clamp(Math.min(width / 1280, height / 760), 0.6, 3);
+
+  const sidePad = Math.round(clamp(width * 0.035, 8, 150));
+  const gridGap = Math.round(clamp(Math.min(width, height) * 0.017, narrow ? 6 : 8, 44));
+
+  // Snowy beam: lush on TVs, modest on laptops and short landscape phones.
   const beamHeight = Math.round(
-    compact ? Math.min(Math.max(width / 3, 128), 180) : Math.min(Math.max(width / BEAM_RATIO, 230), 300),
+    clamp(height * (short ? 0.17 : 0.15), short ? 56 : 96, 420) * (compact && !short ? 0.9 : 1),
   );
   const beamBottom = Math.round(beamHeight * BEAM_DROP);
-  const contentTop = beamBottom + (compact ? 30 : 4);
-  const ornaments = ornamentSpots(width, beamBottom, compact);
-  const trimHeight = Math.max(beamHeight, contentTop, ...ornaments.map((spot) => spot.top + spot.size * 1.25));
-  const sidePad = compact ? 12 : Math.max(150, Math.round(width * 0.125));
-  const titleSize = compact ? Math.min(52, Math.floor((width - 32) / TITLE_RATIO)) : height < 760 ? 68 : 88;
-  const titleGap = compact ? 6 : 8;
-  const gridGap = compact ? 8 : 12;
-  const feedbackHeight = compact ? 52 : 56;
-  const bottomPad = 8;
-  const rows = compact ? 4 : 2;
-  // Room for the "Welcome back" line that signed in players see.
-  const welcomeLine = compact ? 0 : 34;
-  const reserved =
-    contentTop + welcomeLine + titleSize + titleGap + feedbackHeight + bottomPad + gridGap * (rows - 1) + titleGap;
-  const cardHeight = Math.max(
-    compact ? 78 : 118,
-    Math.floor((height - reserved) / rows),
+
+  const titleSize = Math.round(
+    clamp(
+      Math.min((width - sidePad * 2) / TITLE_RATIO, height * (short ? 0.15 : 0.125)),
+      short ? 24 : 30,
+      280,
+    ),
   );
+  const titleGap = Math.round(clamp(9 * scale, short ? 3 : 5, 26));
+  const welcomeSize = Math.round(clamp(titleSize * 0.3, 13, 60));
+  const welcomeLine = welcomeBack ? Math.round(welcomeSize * 1.3) + 2 : 0;
+
+  const feedbackScale = clamp(scale, 0.72, 2.6);
+  const feedbackHeight = Math.round(clamp(58 * feedbackScale, short ? 38 : 46, 150));
+  const bottomPad = Math.round(clamp(10 * scale, short ? 4 : 6, 28));
+
+  const cardWidth = Math.floor((width - sidePad * 2 - gridGap * 3) / 4);
+
+  // Card chrome scales with the card itself.
+  // "Mini Basketball" is the longest label (~7.9x its font size in bold), so fit it to the card.
+  const labelFont =
+    Math.round(clamp(Math.min(Math.max(cardWidth * 0.072, 9), (cardWidth - 10) / 7.9), 7, 44) * 10) / 10;
+  const labelPadV = Math.round(clamp(cardWidth * 0.026, 3, 18));
+  const labelHeight = Math.round(labelFont * 1.3 + labelPadV * 2 + 2);
+  const cardRadius = Math.round(clamp(cardWidth * 0.05, 8, 34));
+  const cardBorder = cardWidth < 130 ? 1.5 : cardWidth < 420 ? 2 : 3;
+  const ribbonWidth = Math.round(clamp(cardWidth * 0.6, 58, 380));
+  const ribbonFont = Math.round(clamp(ribbonWidth * 0.078, 6.5, 26) * 10) / 10;
+  const snowHeight = Math.round(clamp(cardWidth * 0.085, 10, 56));
+
+  // The top-right currency / profile dock. On narrow screens the title spans almost the
+  // full width, so the content starts below the dock instead of sliding under it.
+  const dockScale = clamp(scale, narrow ? 0.78 : 0.85, 2.4);
+  const dockBottom = Math.round(10 * dockScale + (34 + 32 + 30) * dockScale + 12 * dockScale + 8);
+  const titleWidth = titleSize * TITLE_RATIO;
+  const dockWidth = Math.round(118 * dockScale);
+  const clearsDockBeside = (width - titleWidth) / 2 >= dockWidth + sidePad * 0.2 + 12;
+  let contentTop = beamBottom + (short ? 4 : Math.round(clamp(6 * scale, 4, 18)));
+  if (!clearsDockBeside) contentTop = Math.max(contentTop, dockBottom - (welcomeBack ? welcomeLine + titleGap : 0));
+
+  // Room above the grid where corner ornaments may hang.
+  const gridTop = contentTop + welcomeLine + titleSize + titleGap * 2;
+  const ornaments = ornamentSpots(width, beamBottom, gridTop - 4);
+  const trimHeight = Math.max(beamHeight, contentTop, ...ornaments.map((spot) => spot.top + spot.size * 1.25));
+
+  const reserved =
+    contentTop + welcomeLine + titleSize + titleGap * 2 + gridGap + feedbackHeight + bottomPad;
+  const available = Math.max(60, height - reserved);
+  const rowSpace = Math.floor(available / 2);
+  // Keep cards nicely proportioned: never much taller than wide, and never a thin strip.
+  const maxRatio = narrow ? 2.2 : width < 820 && height > width ? 1.65 : 1.12;
+  const cardHeight = Math.max(56, Math.min(rowSpace, Math.round(cardWidth * maxRatio)));
 
   return {
     compact,
+    narrow,
+    scale,
     beamHeight,
     ornaments,
     contentTop,
@@ -161,17 +228,30 @@ export function winterArenaLayout(width: number, height = 800) {
     titleGap,
     gridGap,
     feedbackHeight,
+    feedbackScale,
+    bottomPad,
+    cardWidth,
     cardHeight,
+    labelFont,
+    labelPadV,
+    labelHeight,
+    cardRadius,
+    cardBorder,
+    ribbonWidth,
+    ribbonFont,
+    snowHeight,
+    welcomeSize,
+    dockScale,
   };
 }
 
 /** Snow lying along the top edge of a game tile. */
-export function TileSnow({ index }: { index: number }) {
+export function TileSnow({ index, height }: { index: number; height?: number }) {
   return (
     <Image
       source={index % 2 ? snowCapB : snowCapA}
       resizeMode="stretch"
-      style={styles.tileSnow}
+      style={[styles.tileSnow, height ? { height, top: -Math.round(height * 0.08) } : null]}
       accessibilityIgnoresInvertColors
     />
   );

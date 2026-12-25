@@ -313,7 +313,8 @@ body *:has([id^="game-max-"]) {
 }
 
 /* Name plate: warm lacquered wood-glass with a gold rule and a soft top sheen. */
-[id^="arena-tile-"] > div:has(> div[dir="auto"]) {
+/* :not(:last-child) keeps this off the corner ribbon, which also holds a text div (Ice Clash's COMING SOON ribbon would otherwise turn dark). */
+[id^="arena-tile-"] > div:has(> div[dir="auto"]):not(:last-child) {
   background:
     linear-gradient(180deg, rgba(255, 226, 170, 0.10) 0%, rgba(255, 226, 170, 0) 45%),
     linear-gradient(180deg, rgba(48, 28, 18, 0.95) 0%, rgba(18, 11, 12, 0.97) 100%) !important;
@@ -337,6 +338,16 @@ body *:has([id^="game-max-"]) {
 [id^="arena-tile-"][role="button"] > div:last-child {
   background-image: linear-gradient(180deg, #b6ffd9 0%, #55ed9e 45%, #2fc97e 100%) !important;
   border-bottom-color: rgba(10, 90, 50, 0.7) !important;
+}
+
+/* Coming soon ribbons (tiles that are not buttons) stay bright gold with dark text. */
+[id^="arena-tile-"]:not([role="button"]) > div:last-child {
+  background-color: #ffcf47 !important;
+  background-image: linear-gradient(180deg, #fff4b8 0%, #ffd24d 42%, #f2b52c 100%) !important;
+}
+
+[id^="arena-tile-"]:not([role="button"]) > div:last-child > div[dir="auto"] {
+  color: #29160b !important;
 }
 
 [id^="arena-tile-"] > div:last-child > div[dir="auto"] {

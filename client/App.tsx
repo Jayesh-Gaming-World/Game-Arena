@@ -173,6 +173,18 @@ const feedbackStates = {
   open: "Open", in_progress: "In progress", fixed: "Fixed · PR submitted",
   deployed: "Deployed", closed: "Closed",
 };
+type ArenaTileLayout = ReturnType<typeof winterArenaLayout>;
+
+/** Corner ribbon sized from the card width so it stays readable on TVs and tucked on phones. */
+function ribbonStyle(layout: ArenaTileLayout) {
+  const w = layout.ribbonWidth;
+  return {
+    width: w,
+    top: Math.round(w * 0.17),
+    right: -Math.round(w * 0.26),
+    paddingVertical: Math.max(2, Math.round(w * 0.03)),
+  };
+}
 
 type FeedbackItem = {
   id: number;
@@ -199,7 +211,7 @@ const COMING_SOON_CARDS = [
 
 function renderUpcomingGame(
   { title, image }: (typeof COMING_SOON_CARDS)[number],
-  layout: { compact: boolean; cardHeight: number },
+  layout: ArenaTileLayout,
   onPress?: () => void,
 ) {
   const snow = COMING_SOON_CARDS.findIndex((card) => card.title === title) + 1;
@@ -216,10 +228,13 @@ function renderUpcomingGame(
         styles.arenaCardWinter,
         styles.arenaCardPhoto,
         {
-          minHeight: layout.cardHeight,
+          flex: 1,
+          flexBasis: 0,
+          minWidth: 0,
+          minHeight: 0,
           height: layout.cardHeight,
-          minWidth: layout.compact ? 120 : 148,
-          flexBasis: layout.compact ? "46%" : 148,
+          borderRadius: layout.cardRadius,
+          borderWidth: layout.cardBorder,
         },
       ]}
       disabled={!onPress}
@@ -228,19 +243,20 @@ function renderUpcomingGame(
       <View style={styles.arenaArt}>
         <Image source={image} resizeMode="cover" style={styles.arenaCardImage} />
       </View>
-      <TileSnow index={snow} />
-      <View style={styles.arenaCardLabelBar}>
+      <TileSnow index={snow} height={layout.snowHeight} />
+      <View style={[styles.arenaCardLabelBar, { paddingVertical: layout.labelPadV }]}>
         <Text
-          style={[styles.arenaTitleText, layout.compact && styles.arenaTitleTextCompact]}
-          numberOfLines={1}
+          style={[styles.arenaTitleText, { fontSize: layout.labelFont, lineHeight: Math.round(layout.labelFont * 1.3) }]}
           adjustsFontSizeToFit
+          minimumFontScale={0.6}
+          numberOfLines={1}
         >
           {title}
         </Text>
       </View>
-      <View style={[styles.arenaRibbon, layout.compact && styles.arenaRibbonCompact, onPress && styles.playRibbon]}>
+      <View style={[styles.arenaRibbon, ribbonStyle(layout), onPress && styles.playRibbon]}>
         <Text
-          style={[styles.ribbonText, layout.compact && styles.ribbonTextCompact]}
+          style={[styles.ribbonText, { fontSize: layout.ribbonFont, lineHeight: Math.round(layout.ribbonFont * 1.25) }]}
           allowFontScaling={false}
         >
           {onPress ? "PLAY NOW" : "COMING SOON"}
@@ -347,17 +363,8 @@ export default function App() {
 
   const practice = practiceRef.current;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const baseArenaLayout = winterArenaLayout(windowWidth, windowHeight);
-  // "Welcome back" adds a line above the title, so the game tiles get shorter and move up off the feedback bar.
-  const arenaLayout = welcomeBackName
-    ? {
-        ...baseArenaLayout,
-        cardHeight: Math.max(
-          baseArenaLayout.compact ? 70 : 96,
-          baseArenaLayout.cardHeight - Math.ceil((baseArenaLayout.compact ? 30 : 44) / (baseArenaLayout.compact ? 4 : 2)),
-        ),
-      }
-    : baseArenaLayout;
+  // "Welcome back" adds a line above the title, so the game tiles get shorter and stay clear of the feedback bar.
+  const arenaLayout = winterArenaLayout(windowWidth, windowHeight, Boolean(welcomeBackName));
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
@@ -1181,8 +1188,10 @@ export default function App() {
           style={[
             styles.currencyDock,
             screen === "arena" && {
-              top: Math.max(8, Math.min(14, Math.round(arenaLayout.contentTop * 0.04))),
-              right: Math.max(10, Math.round(arenaLayout.sidePad * 0.2)),
+              top: Math.round(Math.max(8, 10 * arenaLayout.dockScale)),
+              right: Math.round(Math.max(8, Math.min(28, arenaLayout.sidePad * 0.4))),
+              transform: [{ scale: arenaLayout.dockScale }],
+              transformOrigin: "top right",
             },
           ]}
           pointerEvents="box-none"
@@ -1224,14 +1233,17 @@ export default function App() {
               styles.arenaContentPad,
               {
                 paddingHorizontal: arenaLayout.sidePad,
-                paddingBottom: 8,
+                paddingBottom: arenaLayout.bottomPad,
                 gap: arenaLayout.titleGap,
                 flex: 1,
               },
             ]}
           >
             {welcomeBackName ? (
-              <Text style={styles.welcomeBack} numberOfLines={1}>
+              <Text
+                style={[styles.welcomeBack, { fontSize: arenaLayout.welcomeSize, lineHeight: Math.round(arenaLayout.welcomeSize * 1.3) }]}
+                numberOfLines={1}
+              >
                 Welcome back, {welcomeBackName}
               </Text>
             ) : null}
@@ -1245,7 +1257,7 @@ export default function App() {
               />
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
-              <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
+              <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
                 <Pressable
                   style={[
                     styles.arenaCard,
@@ -1253,10 +1265,13 @@ export default function App() {
                     styles.arenaCardActive,
                     styles.arenaCardPhoto,
                     {
-                      minHeight: arenaLayout.cardHeight,
+                      flex: 1,
+                      flexBasis: 0,
+                      minWidth: 0,
+                      minHeight: 0,
                       height: arenaLayout.cardHeight,
-                      minWidth: arenaLayout.compact ? 120 : 148,
-                      flexBasis: arenaLayout.compact ? "46%" : 148,
+                      borderRadius: arenaLayout.cardRadius,
+                      borderWidth: Math.max(arenaLayout.cardBorder, 2.5),
                     },
                   ]}
                   nativeID="arena-tile-basketball"
@@ -1272,25 +1287,28 @@ export default function App() {
                       accessibilityIgnoresInvertColors
                     />
                   </View>
-                  <TileSnow index={0} />
-                  <View style={styles.arenaCardLabelBar}>
+                  <TileSnow index={0} height={arenaLayout.snowHeight} />
+                  <View style={[styles.arenaCardLabelBar, { paddingVertical: arenaLayout.labelPadV }]}>
                     <Text
-                      style={[styles.arenaTitleText, arenaLayout.compact && styles.arenaTitleTextCompact]}
+                      style={[
+                        styles.arenaTitleText,
+                        { fontSize: arenaLayout.labelFont, lineHeight: Math.round(arenaLayout.labelFont * 1.3) },
+                      ]}
                       numberOfLines={1}
                       adjustsFontSizeToFit
+                      minimumFontScale={0.6}
                     >
                       Mini Basketball
                     </Text>
                   </View>
                   <View
-                    style={[
-                      styles.arenaRibbon,
-                      arenaLayout.compact && styles.arenaRibbonCompact,
-                      styles.playRibbon,
-                    ]}
+                    style={[styles.arenaRibbon, ribbonStyle(arenaLayout), styles.playRibbon]}
                   >
                     <Text
-                      style={[styles.ribbonText, arenaLayout.compact && styles.ribbonTextCompact]}
+                      style={[
+                        styles.ribbonText,
+                        { fontSize: arenaLayout.ribbonFont, lineHeight: Math.round(arenaLayout.ribbonFont * 1.25) },
+                      ]}
                       allowFontScaling={false}
                     >
                       PLAY NOW
@@ -1299,7 +1317,7 @@ export default function App() {
                 </Pressable>
                 {COMING_SOON_CARDS.slice(0, 3).map((game) => renderUpcomingGame(game, arenaLayout, openCard(game.title)))}
               </View>
-              <View style={[styles.arenaRow, { gap: arenaLayout.gridGap, flex: 1 }]}>
+              <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
                 {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout, openCard(game.title)))}
               </View>
             </View>
@@ -1308,12 +1326,31 @@ export default function App() {
               style={[
                 styles.arenaFeedbackBar,
                 styles.arenaFeedbackWinter,
-                { minHeight: arenaLayout.feedbackHeight, flexShrink: 0 },
+                {
+                  minHeight: arenaLayout.feedbackHeight,
+                  flexShrink: 0,
+                  maxWidth: Math.round(Math.min(windowWidth - arenaLayout.sidePad * 2, 520 * Math.max(1, arenaLayout.feedbackScale * 0.9))),
+                  paddingVertical: Math.round(8 * arenaLayout.feedbackScale),
+                  paddingHorizontal: Math.round(14 * arenaLayout.feedbackScale),
+                  borderRadius: Math.round(14 * Math.min(arenaLayout.feedbackScale, 1.8)),
+                },
               ]}
             >
-              <Text style={styles.arenaFeedbackLabel}>Feedback</Text>
-              <Pressable nativeID="arena-feedback-send" accessibilityRole="button" style={styles.arenaFeedbackButton} onPress={() => openFeedback("arena")}>
-                <Text style={styles.primaryLabel}>Send arena feedback</Text>
+              <Text style={[styles.arenaFeedbackLabel, { fontSize: Math.round(16 * arenaLayout.feedbackScale) }]}>Feedback</Text>
+              <Pressable
+                nativeID="arena-feedback-send"
+                accessibilityRole="button"
+                style={[
+                  styles.arenaFeedbackButton,
+                  {
+                    paddingVertical: Math.round(9 * arenaLayout.feedbackScale),
+                    paddingHorizontal: Math.round(14 * arenaLayout.feedbackScale),
+                    borderRadius: Math.round(12 * Math.min(arenaLayout.feedbackScale, 1.8)),
+                  },
+                ]}
+                onPress={() => openFeedback("arena")}
+              >
+                <Text style={[styles.primaryLabel, { fontSize: Math.round(14 * arenaLayout.feedbackScale) }]}>Send arena feedback</Text>
               </Pressable>
             </View>
           </View>
@@ -1849,7 +1886,7 @@ const styles = StyleSheet.create({
   topActions: { flexDirection: "row", alignItems: "center", gap: 10 },
   title: { paddingRight: 110, color: "#ffe2a8", fontSize: 32, fontWeight: "900", letterSpacing: 0.5, textShadowColor: "rgba(232, 119, 46, 0.55)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 14 },
   arenaShell: { maxWidth: "100%", paddingTop: 0, paddingHorizontal: 0, paddingBottom: 28, gap: 0 },
-  arenaContentPad: { paddingHorizontal: 20, maxWidth: 1120, width: "100%", alignSelf: "center", zIndex: 2 },
+  arenaContentPad: { paddingHorizontal: 20, maxWidth: "100%", width: "100%", alignSelf: "center", zIndex: 2 },
   arena: { alignItems: "center", gap: 12, width: "100%", flex: 1 },
   cookieCard: { gap: 12 },
   cookieBanner: {
@@ -1934,8 +1971,8 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
   },
-  arenaGrid: { width: "100%", gap: 16 },
-  arenaRow: { flexDirection: "row", flexWrap: "wrap", gap: 16, width: "100%" },
+  arenaGrid: { width: "100%", gap: 16, justifyContent: "center" },
+  arenaRow: { flexDirection: "row", flexWrap: "nowrap", gap: 16, width: "100%", alignItems: "center", justifyContent: "center" },
   arenaCard: {
     flexGrow: 1,
     flexBasis: 148,
