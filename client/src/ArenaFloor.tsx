@@ -41,6 +41,13 @@ function courtTexture() {
       ctx.fillStyle = "rgba(55, 28, 10, 0.55)";
       ctx.fillRect(x, z, strip, 2);
       ctx.fillRect(x, z, 1.5, length);
+      // Fine lengthwise grain fibres and a faint polished highlight down each board.
+      for (let g = 0; g < 9; g += 1) {
+        ctx.fillStyle = "rgba(255, 226, 180, " + (0.03 + random(seed++) * 0.05) + ")";
+        ctx.fillRect(x + random(seed++) * strip, z, 0.8, length * (0.4 + random(seed++) * 0.6));
+      }
+      ctx.fillStyle = "rgba(255, 240, 214, 0.05)";
+      ctx.fillRect(x + strip * 0.3, z, strip * 0.18, length);
       z += length;
     }
   }
@@ -52,8 +59,12 @@ function courtTexture() {
   ctx.fillRect(canvas.width - 0.42 * PX, pz(MIN_Z), 0.42 * PX, canvas.height);
   ctx.fillRect(0, pz(MAX_Z - 0.5), canvas.width, 0.5 * PX);
 
-  ctx.strokeStyle = "#fff8ee";
-  ctx.lineWidth = 0.08 * PX;
+  // Crisp painted lines with a hairline darker edge so they read sharply on the gloss.
+  ctx.strokeStyle = "rgba(120, 70, 30, 0.35)";
+  ctx.lineWidth = 0.1 * PX;
+  ctx.strokeRect(px(-2.45), pz(7.4), 4.9 * PX, 6 * PX);
+  ctx.strokeStyle = "#fffaf0";
+  ctx.lineWidth = 0.075 * PX;
   ctx.strokeRect(px(-2.45), pz(7.4), 4.9 * PX, 6 * PX);
   ctx.strokeRect(px(-6.72), pz(MIN_Z - 1), 13.44 * PX, (13.35 - MIN_Z + 1) * PX);
   ctx.beginPath();
@@ -118,7 +129,16 @@ export function CourtFloor() {
       </mesh>
       <mesh position={[0, 0.03, (MIN_Z + MAX_Z) / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[MAX_X - MIN_X, MAX_Z - MIN_Z]} />
-        <meshStandardMaterial map={texture} roughness={0.42} metalness={0.02} envMapIntensity={0.55} color="#e6ddd4" />
+        <meshPhysicalMaterial
+          map={texture}
+          roughness={0.36}
+          metalness={0.02}
+          envMapIntensity={0.7}
+          color="#e9e0d6"
+          clearcoat={0.55}
+          clearcoatRoughness={0.22}
+          reflectivity={0.6}
+        />
       </mesh>
     </group>
   );

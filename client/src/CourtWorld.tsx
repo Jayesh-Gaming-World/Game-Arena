@@ -53,11 +53,11 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       <color attach="background" args={["#070a12"]} />
       <fog attach="fog" args={["#070a12", 26, 54]} />
       <CameraRig practice={practice} />
-      <hemisphereLight args={["#c3d4ff", "#4a2e1c", 0.75]} />
+      <hemisphereLight args={["#d6e0ff", "#5a3820", 0.62]} />
       <directionalLight
         castShadow
         color="#fff1d6"
-        intensity={1.35}
+        intensity={1.55}
         position={[-4.5, 8, -2]}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -70,7 +70,11 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
         shadow-bias={-0.0004}
         shadow-normalBias={0.04}
       />
-      <directionalLight color="#9eb6d8" intensity={0.35} position={[5, 3, 4]} />
+      <directionalLight color="#9eb6d8" intensity={0.3} position={[5, 3, 4]} />
+      {/* Cool rim light from behind the stanchion, separating the hoop from the stands. */}
+      <directionalLight color="#bcd2ff" intensity={0.55} position={[1.5, 5.5, 17]} />
+      {/* Warm bounce from the court onto the underside of the rim and backboard. */}
+      <pointLight color="#ffc98a" intensity={3.2} distance={9} decay={2} position={[0, 0.6, 8.6]} />
       {models ? (
         <>
           <CourtFloor />
@@ -81,6 +85,7 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       ) : null}
       <Stadium practice={practice} />
       <ArenaEnvironment />
+      <ArenaReflectionMap />
       <ArenaLights />
       <Scoreboard practice={practice} />
       <AdBoards />
@@ -150,9 +155,125 @@ function ThreePointLine() {
 
   return (
     <mesh geometry={geometry} receiveShadow>
-      <meshStandardMaterial color="#fff8ee" emissive="#fff8ee" emissiveIntensity={0.25} roughness={0.45} side={THREE.DoubleSide} />
+      <meshStandardMaterial color="#fffaf0" emissive="#fff6e6" emissiveIntensity={0.18} roughness={0.32} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} />
     </mesh>
   );
+}
+
+// PBR finishing for the Blender pro-arena models. Only material values change; geometry,
+// node names and transforms stay exactly as the gameplay code expects.
+function eachMaterial(root: THREE.Object3D, visit: (material: THREE.Material, mesh: THREE.Mesh) => void) {
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) visit(material, mesh);
+  });
+}
+
+function dressBall(ball: THREE.Group) {
+  eachMaterial(ball, (material) => {
+    const leather = material as THREE.MeshPhysicalMaterial;
+    if (!leather.isMeshStandardMaterial) return;
+    // Satin leather with pebbled relief; the seam grooves live in the normal map.
+    leather.roughness = 0.62;
+    leather.metalness = 0;
+    leather.envMapIntensity = 0.85;
+    if (leather.normalMap) leather.normalScale = new THREE.Vector2(0.95, 0.95);
+    if (leather.isMeshPhysicalMaterial) {
+      leather.clearcoat = 0.22;
+      leather.clearcoatRoughness = 0.38;
+    }
+  });
+}
+
+function dressBackboard(backboard: THREE.Group) {
+  eachMaterial(backboard, (material) => {
+    const standard = material as THREE.MeshStandardMaterial;
+    if (!standard.isMeshStandardMaterial) return;
+    switch (standard.name) {
+      case "Glass":
+        // Clear tempered glass: faint tint, glossy reflections, still see-through.
+        standard.roughness = 0.04;
+        standard.metalness = 0;
+        standard.envMapIntensity = 1.6;
+        standard.opacity = 0.26;
+        break;
+      case "GlassFrame":
+        standard.roughness = 0.24;
+        standard.metalness = 0.95;
+        standard.envMapIntensity = 1.35;
+        break;
+      case "GlassTarget":
+        // Crisp shooter's square with a soft broadcast-style glow.
+        standard.color.set("#ff5a1f");
+        standard.emissive = new THREE.Color("#ff4a12");
+        standard.emissiveIntensity = 0.55;
+        standard.roughness = 0.35;
+        break;
+      case "GlassPad":
+      case "PolePad":
+        standard.roughness = 0.58;
+        standard.envMapIntensity = 0.5;
+        break;
+      case "GlassPole":
+        standard.roughness = 0.34;
+        standard.metalness = 0.85;
+        standard.envMapIntensity = 1.1;
+        break;
+      case "PoleTrim":
+      case "PoleBolt":
+        standard.envMapIntensity = 1.3;
+        break;
+      default:
+        break;
+    }
+  });
+}
+
+function ArenaReflectionMap() {
+  const gl = useThree((state) => state.gl);
+  const scene = useThree((state) => state.scene);
+  useEffect(() => {
+    let target: THREE.WebGLRenderTarget | null = null;
+    const build = () => {
+      try {
+        const studio = new THREE.Scene();
+        studio.background = new THREE.Color("#1a120c");
+        const panel = (color: string, strength: number, w: number, h: number, x: number, y: number, z: number) => {
+          const mesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(w, h),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), side: THREE.DoubleSide }),
+          );
+          mesh.position.set(x, y, z);
+          mesh.lookAt(0, 2, 6);
+          studio.add(mesh);
+        };
+        // Overhead arena lamp banks, warm from the scoreboard end, cool fill from the sides.
+        panel("#fff1dc", 5.0, 6, 2.2, -4, 9, 9);
+        panel("#fff1dc", 5.0, 6, 2.2, 4, 9, 9);
+        panel("#ffe2bd", 3.2, 10, 1.6, 0, 8.5, 15);
+        panel("#cfe0ff", 1.6, 1.4, 7, -10, 4, 4);
+        panel("#ffd9b0", 1.4, 1.4, 7, 10, 4, 4);
+        panel("#8a5a34", 0.8, 18, 18, 0, -4, 6);
+        const pmrem = new THREE.PMREMGenerator(gl);
+        target = pmrem.fromScene(studio, 0.04);
+        pmrem.dispose();
+        scene.environment = target.texture;
+        scene.environmentIntensity = 0.55;
+      } catch {
+        // Reflections are optional on devices without float render targets.
+      }
+    };
+    // Run after the shared room environment mounts so the arena map wins.
+    const frame = requestAnimationFrame(build);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (target && scene.environment === target.texture) scene.environment = null;
+      target?.dispose();
+    };
+  }, [gl, scene]);
+  return null;
 }
 
 function useCourtModels(): CourtModels | null {
@@ -167,6 +288,8 @@ function useCourtModels(): CourtModels | null {
       loadCourtModel(backboardModel),
     ]).then(([ball, court, hoop, backboard]) => {
       if (!cancelled) {
+        dressBall(ball);
+        dressBackboard(backboard);
         setModels({ ball, court, hoop, backboard });
       }
     });
