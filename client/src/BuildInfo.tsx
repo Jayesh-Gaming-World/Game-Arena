@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { apiRequest } from "./api";
-import { compareBuilds, shortBuild, type Build } from "./buildStatus";
+import { compareBuilds, environmentLabel, shortBuild, type Build } from "./buildStatus";
 
 const raw = process.env.EXPO_PUBLIC_ARENA_BUILD;
 const client: Build = raw ? JSON.parse(raw) : {
@@ -11,6 +11,7 @@ export const clientBuild = (client.revision || "unknown") + (client.dirty ? "-di
 
 export function useBuildInfo(base: string) {
   const [server, setServer] = useState<Build>();
+  const [runtimeEnvironment, setRuntimeEnvironment] = useState<string>();
   const [status, setStatus] = useState("Checking…");
   const active = useRef<AbortController | null>(null);
   const check = useCallback(async () => {
@@ -23,6 +24,10 @@ export function useBuildInfo(base: string) {
       const next = await apiRequest<Build>(base, "/api/version", { cache: "no-store", signal: request.signal });
       if (active.current !== request) return;
       const result = compareBuilds(client, next);
+      // A custom API endpoint must not relabel the site hosting this tab.
+      if (Platform.OS === "web" && !base && typeof next.environment === "string" && result !== "Cannot verify") {
+        setRuntimeEnvironment(next.environment);
+      }
       setServer(result === "Cannot verify" ? undefined : next);
       setStatus(result);
     } catch {
@@ -47,11 +52,11 @@ export function useBuildInfo(base: string) {
   }, [check]);
   const color = status === "Up to date" ? "#9be7b0" : status === "Update available" ? "#ffc765"
     : status === "Version mismatch" ? "#ff9286" : "#dfd5ca";
-  // Only enrich the client label when the server serves this exact bundle.
+  // Only fill in the client revision when the server serves this exact bundle.
   const matching = server && client.id && server.id === client.id && server.protocol === client.protocol
     ? server : undefined;
-  const target = matching?.environment || client.environment;
-  const environment = target === "production" ? "PROD" : target.toUpperCase();
+  const hostname = Platform.OS === "web" && typeof window !== "undefined" ? window.location.hostname : "";
+  const environment = environmentLabel(client.environment, hostname, runtimeEnvironment);
   const short = shortBuild({ ...client, revision: client.revision ?? matching?.revision ?? null });
   const summary = [client.version && "v" + client.version, short, environment].filter(Boolean).join(" · ");
   return { status, color, server, check, summary, short };
@@ -73,14 +78,14 @@ export function BuildDetails({ info, guest }: { info: Info; guest: boolean }) {
   return (
     <View style={styles.panel}>
       <Text style={[styles.status, { color: info.color }]}>● {info.status}</Text>
-      <Text selectable style={styles.details}>Client · {info.summary}{"\n"}Server · {info.server ? shortBuild(info.server) : "—"}
+      <Text selectable style={styles.details}>Current version · {info.summary}{"\n"}Latest version · {info.server ? shortBuild(info.server) : "—"}
         {client.builtAt ? "\nBuilt · " + new Date(client.builtAt).toLocaleString() : ""}
         {client.dirty ? "\n* Includes local changes" : ""}
       </Text>
       {reload && <Text style={styles.details}>Finish your game before refreshing.{guest ? " Refreshing ends access to guest reports." : ""}</Text>}
       <View style={styles.actions}>
         {reload && <Pressable accessibilityRole="button" onPress={() => window.location.reload()} style={styles.button}>
-          <Text style={styles.action}>Refresh now</Text>
+          <Text style={styles.action}>Update now</Text>
         </Pressable>}
         <Pressable accessibilityRole="button" disabled={info.status === "Checking…"} onPress={() => void info.check()} style={styles.button}>
           <Text style={styles.action}>Check for updates</Text>
