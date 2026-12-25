@@ -433,6 +433,37 @@ def require_wallet_owner(
     return user_id, cleaned_guest
 
 
+def transfer_guest_ac_to_new_account(connection: Any, user_id: int, guest_id: str | None) -> int:
+    """Move a guest wallet's AC into an account that was just created by this sign-in.
+
+    Only call this for a brand-new account, inside the transaction that created it.
+    The guest balance moves (it is not copied), so the same guest AC can never be
+    transferred twice, and the guest wallet keeps its row for later guest play.
+    Returns the amount of AC moved.
+    """
+    if not guest_id:
+        return 0
+    guest = connection.execute(
+        "SELECT id, balance FROM wallets WHERE guest_id = %s FOR UPDATE",
+        (guest_id,),
+    ).fetchone()
+    if guest is None:
+        return 0
+    amount = int(guest["balance"])
+    if amount <= 0:
+        return 0
+    account = _ensure_wallet(connection, user_id, None)
+    connection.execute(
+        "UPDATE wallets SET balance = balance + %s WHERE id = %s",
+        (amount, account["id"]),
+    )
+    connection.execute(
+        "UPDATE wallets SET balance = 0 WHERE id = %s",
+        (guest["id"],),
+    )
+    return amount
+
+
 def _earned_at_sql() -> str:
     return "to_char(earned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 

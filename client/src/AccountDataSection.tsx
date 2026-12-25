@@ -95,7 +95,7 @@ export function AccountDataSection({
       <View style={styles.block} nativeID="settings-account-data">
         <Text style={styles.heading} accessibilityRole="header">Account &amp; data</Text>
         <Text style={styles.copy} nativeID="settings-guest-data-note">
-          Guest play has no server account. Guest scores, Arena Currency, and your player name stay on this device.
+          Guest play has no server account. Guest scores, Arena Currency, and your player name stay on this device. Guest AC moves into an account only when you create a new account for the first time, not when you sign back into an existing account.
         </Text>
       </View>
     );

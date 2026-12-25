@@ -20,6 +20,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
 import { loadOrCreateGuestId } from "./src/guest";
+import { guestTransferNotice } from "./src/guestTransfer";
 import {
   loadProfile,
   completeWebRedirectSignIn,
@@ -557,7 +558,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       // Back from a same-tab Google, Facebook or Apple sign-in: finish it before restoring a session.
       if (Platform.OS === "web" && typeof window !== "undefined") {
         try {
-          const redirected = await completeWebRedirectSignIn(nextApiBase);
+          const redirected = await completeWebRedirectSignIn(nextApiBase, nextGuestId);
           if (redirected) {
             await saveSessionToken(redirected.token);
             setSessionToken(COOKIE_SESSION);
@@ -568,6 +569,9 @@ function Arena({ signOut }: { signOut: () => void }) {
             void savePreferences(redirected.player.display_name, nextApiBase.trim());
             setGuestVisit(false);
             setLoginOpen(false);
+            // Drop the guest wallet shown before sign-in; the account wallet loads from the server.
+            setWallet(null);
+            setBadgeNotice(guestTransferNotice(redirected));
             setAccountName(redirected.player.display_name);
             if (redirected.new_account) {
               setPickingAccountName(true);
@@ -1187,7 +1191,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     setLoginError("");
     try {
       const config = providers?.[provider] ?? { enabled: false, client_id: "" };
-      const result = await signInWithProvider(apiBase, provider, config);
+      const result = await signInWithProvider(apiBase, provider, config, guestIdRef.current);
       await saveSessionToken(result.token);
       const storedToken = Platform.OS === "web" ? COOKIE_SESSION : result.token;
       setSessionToken(storedToken);
@@ -1198,6 +1202,9 @@ function Arena({ signOut }: { signOut: () => void }) {
       void savePreferences(result.player.display_name, apiBase.trim());
       setGuestVisit(false);
       setLoginOpen(false);
+      // Drop the guest wallet shown before sign-in; the account wallet loads from the server.
+      setWallet(null);
+      setBadgeNotice(guestTransferNotice(result));
       setChangingName(false);
       setNameError("");
       setAccountName(result.player.display_name);
@@ -1811,10 +1818,10 @@ function Arena({ signOut }: { signOut: () => void }) {
                 {sessionToken ? "Active: Account wallet" : guestVisit ? "Active: Guest wallet" : "Guest wallet vs. Account wallet"}
               </Text>
               <Text style={styles.copy}>
-                Guest AC belongs to a Guest wallet tied to a guest ID saved on this device. Signing in switches you to your account&apos;s separate Account wallet, so the displayed balance can change.
+                Guest AC belongs to a Guest wallet tied to a guest ID saved on this device. Signing in switches you to your account&apos;s Account wallet, so the displayed balance can change.
               </Text>
               <Text style={styles.copy}>
-                Guest rewards do not transfer to your account when you sign in, and account AC stays with your account when you sign out. Your Guest wallet stays on this device, so choosing Continue as guest shows it again.
+                Guest AC transfers only when you create a new account for the first time. If you already have an account and sign back in, your guest AC does not transfer and your account keeps its own saved AC. Account AC stays with your account when you sign out.
               </Text>
             </View>
             <Pressable
