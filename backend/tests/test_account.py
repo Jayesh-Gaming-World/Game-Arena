@@ -1,0 +1,277 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db
+from app.main import app
+from app.retention import DELETED_ACCOUNT_PLAYER_NAME, ensure_retention_schema
+
+
+@pytest.fixture()
+def client(disposable_database) -> TestClient:
+    db.init_db()
+    ensure_retention_schema()
+    with db.get_connection() as connection:
+        connection.execute(
+            "TRUNCATE login_limits, scores, score_posts, feedback, private_feedback, wallet_badges, wallets, sessions, user_identities, users RESTART IDENTITY CASCADE"
+        )
+        connection.commit()
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def _login(client: TestClient, monkeypatch: pytest.MonkeyPatch, identity: str, name: str) -> dict[str, str]:
+    from app import auth
+
+    monkeypatch.setattr(
+        auth,
+        "verify_google",
+        lambda token: {"provider_user_id": token, "display_name": name},
+    )
+    client.cookies.clear()
+    result = client.post("/api/auth/login", json={"provider": "google", "id_token": identity})
+    assert result.status_code == 200
+    return {"Authorization": "Bearer " + result.json()["token"]}
+
+
+def _user_id(headers: dict[str, str]) -> int:
+    token = headers["Authorization"].split(" ", 1)[1]
+    from app.auth import _hash_token
+
+    with db.get_connection() as connection:
+        row = connection.execute(
+            "SELECT user_id FROM sessions WHERE token_hash = %s",
+            (_hash_token(token),),
+        ).fetchone()
+    return int(row["user_id"])
+
+
+def test_account_export_and_delete_require_sign_in(client: TestClient) -> None:
+    exported = client.get("/api/account/data")
+    assert exported.status_code == 401
+    deleted = client.post("/api/account/delete", json={"confirm": "DELETE"})
+    assert deleted.status_code == 401
+
+
+def test_account_export_returns_only_the_signed_in_users_data(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _login(client, monkeypatch, "export-one", "Ada")
+    second = _login(client, monkeypatch, "export-two", "Bea")
+
+    client.post(
+        "/api/scores",
+        headers=first,
+        json={"player_name": "Ada", "score": 7, "platform": "web", "shots_made": 7, "shots_taken": 10},
+    )
+    client.post(
+        "/api/scores",
+        headers=second,
+        json={"player_name": "Bea", "score": 9, "platform": "web", "shots_made": 9, "shots_taken": 10},
+    )
+    client.get("/api/wallet", headers=first)
+    client.post(
+        "/api/wallet/shot",
+        headers=first,
+        json={"event_id": "export-shot-1", "made": True, "session_finished": False},
+    )
+    saved = client.post(
+        "/api/feedback",
+        headers=first,
+        json={"kind": "privacy", "message": "Please export my reports.", "platform": "web", "player_name": "Ada"},
+    )
+    assert saved.status_code == 201
+    client.post(
+        "/api/feedback",
+        headers=second,
+        json={"kind": "bug", "message": "Other player report.", "platform": "web", "player_name": "Bea"},
+    )
+
+    exported = client.get("/api/account/data", headers=first)
+    assert exported.status_code == 200
+    assert "no-store" in exported.headers["cache-control"]
+    body = exported.json()
+    assert body["account"]["display_name"] == "Ada"
+    assert body["account"]["id"] == _user_id(first)
+    assert body["identities"] == [{"provider": "google"}]
+    assert body["sessions"]
+    assert all("token_hash" not in session for session in body["sessions"])
+    assert all(set(session) == {"provider", "created_at", "expires_at"} for session in body["sessions"])
+    assert [score["player_name"] for score in body["scores"]] == ["Ada"]
+    assert body["wallet"]["balance"] >= 0
+    assert body["wallet"]["daily_challenge_progress"]
+    assert [report["message"] for report in body["private_feedback"]] == ["Please export my reports."]
+    assert "exported_at" in body
+    assert body["retention_policy"]["closed_report_days"] == 90
+    dumped = exported.text
+    assert "token_hash" not in dumped
+    assert "provider_user_id" not in dumped
+    assert "id_token" not in dumped
+    assert "Bea" not in dumped
+    assert "Other player report." not in dumped
+
+    other = client.get("/api/account/data", headers=second).json()
+    assert other["account"]["display_name"] == "Bea"
+    assert [score["player_name"] for score in other["scores"]] == ["Bea"]
+    assert [report["message"] for report in other["private_feedback"]] == ["Other player report."]
+
+
+def test_account_delete_rejects_missing_or_wrong_confirmation(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = _login(client, monkeypatch, "confirm-user", "Casey")
+    missing = client.post("/api/account/delete", headers=headers, json={})
+    assert missing.status_code == 422
+    wrong = client.post("/api/account/delete", headers=headers, json={"confirm": "delete"})
+    assert wrong.status_code == 400
+    still = client.get("/api/me", headers=headers)
+    assert still.status_code == 200
+    assert still.json()["display_name"] == "Casey"
+
+
+def test_account_delete_removes_account_records_and_invalidates_session(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _login(client, monkeypatch, "delete-one", "Ada")
+    second = _login(client, monkeypatch, "delete-two", "Bea")
+    first_id = _user_id(first)
+    second_id = _user_id(second)
+
+    client.post(
+        "/api/scores",
+        headers=first,
+        json={"player_name": "Ada", "score": 6, "platform": "web", "shots_made": 6, "shots_taken": 10},
+    )
+    client.post(
+        "/api/scores",
+        headers=second,
+        json={"player_name": "Bea", "score": 4, "platform": "ios", "shots_made": 4, "shots_taken": 10},
+    )
+    client.get("/api/wallet", headers=first)
+    client.get("/api/wallet", headers=second)
+    aged = client.post(
+        "/api/feedback",
+        headers=first,
+        json={"kind": "bug", "message": "Aged closed report.", "platform": "web", "player_name": "Ada"},
+    ).json()
+    held = client.post(
+        "/api/feedback",
+        headers=first,
+        json={"kind": "bug", "message": "Held closed report.", "platform": "web", "player_name": "Ada"},
+    ).json()
+    open_report = client.post(
+        "/api/feedback",
+        headers=first,
+        json={"kind": "ui", "message": "Still open report.", "platform": "web", "player_name": "Ada"},
+    ).json()
+    recent = client.post(
+        "/api/feedback",
+        headers=first,
+        json={"kind": "feature", "message": "Recently closed report.", "platform": "web", "player_name": "Ada"},
+    ).json()
+    other = client.post(
+        "/api/feedback",
+        headers=second,
+        json={"kind": "bug", "message": "Bea's report stays.", "platform": "web", "player_name": "Bea"},
+    ).json()
+
+    with db.get_connection() as connection:
+        # The closed_at trigger stamps NOW() when status becomes closed, so age the
+        # timestamp in a second update that does not change status.
+        connection.execute("UPDATE private_feedback SET status = 'closed' WHERE id = %s", (aged["id"],))
+        connection.execute(
+            "UPDATE private_feedback SET closed_at = NOW() - INTERVAL '120 days' WHERE id = %s",
+            (aged["id"],),
+        )
+        connection.execute(
+            "UPDATE private_feedback SET status = 'closed', retention_hold = TRUE WHERE id = %s",
+            (held["id"],),
+        )
+        connection.execute(
+            "UPDATE private_feedback SET closed_at = NOW() - INTERVAL '120 days' WHERE id = %s",
+            (held["id"],),
+        )
+        connection.execute("UPDATE private_feedback SET status = 'closed' WHERE id = %s", (recent["id"],))
+        connection.execute(
+            "UPDATE private_feedback SET closed_at = NOW() - INTERVAL '10 days' WHERE id = %s",
+            (recent["id"],),
+        )
+        connection.commit()
+
+    deleted = client.post("/api/account/delete", headers=first, json={"confirm": "DELETE"})
+    assert deleted.status_code == 200
+    assert deleted.json() == {"status": "deleted"}
+    assert client.get("/api/me", headers=first).status_code == 401
+    assert client.get("/api/account/data", headers=first).status_code == 401
+
+    with db.get_connection() as connection:
+        assert connection.execute("SELECT id FROM users WHERE id = %s", (first_id,)).fetchone() is None
+        assert connection.execute("SELECT id FROM user_identities WHERE user_id = %s", (first_id,)).fetchone() is None
+        assert connection.execute("SELECT token_hash FROM sessions WHERE user_id = %s", (first_id,)).fetchone() is None
+        assert connection.execute("SELECT id FROM wallets WHERE user_id = %s", (first_id,)).fetchone() is None
+        assert connection.execute("SELECT id FROM scores WHERE user_id = %s", (first_id,)).fetchone() is None
+        remaining = {
+            int(row["id"]): row
+            for row in connection.execute(
+                "SELECT id, owner_key, player_name, message, retention_hold, status FROM private_feedback"
+            ).fetchall()
+        }
+        assert aged["id"] not in remaining
+        assert remaining[held["id"]]["owner_key"] is None
+        assert remaining[held["id"]]["player_name"] == DELETED_ACCOUNT_PLAYER_NAME
+        assert remaining[held["id"]]["retention_hold"] is True
+        assert remaining[open_report["id"]]["owner_key"] is None
+        assert remaining[recent["id"]]["owner_key"] is None
+        assert remaining[other["id"]]["owner_key"] == f"user:{second_id}"
+        assert remaining[other["id"]]["player_name"] == "Bea"
+        assert connection.execute("SELECT id FROM users WHERE id = %s", (second_id,)).fetchone() is not None
+        assert connection.execute("SELECT id FROM scores WHERE user_id = %s", (second_id,)).fetchone() is not None
+        assert connection.execute("SELECT id FROM wallets WHERE user_id = %s", (second_id,)).fetchone() is not None
+
+    still_other = client.get("/api/me", headers=second)
+    assert still_other.status_code == 200
+    assert still_other.json()["display_name"] == "Bea"
+
+
+def test_account_delete_clears_browser_session_cookie(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import auth
+
+    monkeypatch.setattr(
+        auth,
+        "verify_google",
+        lambda token: {"provider_user_id": token, "display_name": "Cookie"},
+    )
+    origin = {"Origin": "https://testserver"}
+    login = client.post(
+        "/api/auth/login",
+        headers=origin,
+        json={"provider": "google", "id_token": "cookie-delete"},
+    )
+    assert login.status_code == 200
+    assert login.json()["token"] == "cookie-session"
+    assert client.get("/api/me").status_code == 200
+    assert client.post("/api/account/delete", json={"confirm": "DELETE"}).status_code == 403
+
+    deleted = client.post("/api/account/delete", headers=origin, json={"confirm": "DELETE"})
+    assert deleted.status_code == 200
+    cookie = deleted.headers.get("set-cookie", "").lower()
+    assert "mb_session=" in cookie
+    assert "max-age=0" in cookie or "expires=" in cookie
+    assert client.get("/api/me").status_code == 401
+    assert client.get("/api/account/data").status_code == 401
+
+
+def test_cross_user_cannot_delete_another_account(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _login(client, monkeypatch, "keep-one", "Ada")
+    second = _login(client, monkeypatch, "keep-two", "Bea")
+    deleted = client.post("/api/account/delete", headers=second, json={"confirm": "DELETE"})
+    assert deleted.status_code == 200
+    remaining = client.get("/api/me", headers=first)
+    assert remaining.status_code == 200
+    assert remaining.json()["display_name"] == "Ada"
+    exported = client.get("/api/account/data", headers=first)
+    assert exported.status_code == 200
+    assert exported.json()["account"]["display_name"] == "Ada"

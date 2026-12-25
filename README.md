@@ -82,7 +82,7 @@ The Game Arena home shows two rows of four game cards. Cards with a game behind 
 - **Per-game leaderboards.** Fast Hoops, Strike Zone, Cricket Smash, and Penalty Kings each keep their own leaderboard, stored in Postgres.
 - **Daily challenges and Arena Currency.** Each game offers its own daily challenges that award Arena Currency (AC) when completed. The day resets at midnight Pacific time, and each reward is paid once per wallet per day. AC is shown with a gold AC coin.
 - **Fullscreen play.** A maximize/minimize button expands a game to fill the window and brings it back.
-- **Settings.** Music volume, Game volume, and a custom player name.
+- **Settings.** Music volume, Game volume, a custom player name, and signed-in account data export and deletion.
 - **Top bar.** Each game's top bar gives quick access to Game Arena, Leaderboard, Feedback, Challenges, Settings, and How to play.
 - **Lobby music.** The Game Arena home plays a rotating playlist of soft lobby music, with gentle crossfades between tracks.
 - **Sign in.** On a first visit, Sign in to Game Arena offers Google, Facebook, or Continue as guest. Apple Sign-In is not offered in the current release. Signed-in visits restore the saved name and score history; guests enter a name once and it is remembered on the device.
@@ -132,6 +132,8 @@ That builds and starts Postgres and the FastAPI backend with the Expo web game o
 | `GET` | `/api/me` | Signed-in name, best score, and games played |
 | `POST` | `/api/me/name` | Change the signed-in display name |
 | `POST` | `/api/auth/logout` | End the current session |
+| `GET` | `/api/account/data` | Download the signed-in player's own account data |
+| `POST` | `/api/account/delete` | Delete the signed-in account after `{"confirm":"DELETE"}` |
 | `GET` | `/api/wallet` | Arena Currency balance and today's Fast Hoops challenges |
 | `POST` | `/api/wallet/play` | Return the wallet and today's challenges when a game starts |
 | `POST` | `/api/wallet/streak` | Return the wallet (kept for older clients) |
