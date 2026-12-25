@@ -1776,7 +1776,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         currentName={savedName}
         signedIn={Boolean(sessionToken && profile)}
-        buildDetails={<BuildDetails info={build} guest={!sessionToken} />}
+        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy /></>}
         onSaveName={saveSettingsName}
       />
 
@@ -1812,6 +1812,7 @@ export default function App() {
                   </Pressable>
                 ))}
               </View>
+              <FeedbackPrivacy />
               <Text style={styles.copy}>Private to you and authorized reviewers. Never include passwords or tokens.</Text>
               {!profile && <Text style={styles.hint}>You can check guest reports until you refresh or leave this session. Sign in before submitting to keep access.</Text>}
               <Text style={styles.label}>Message</Text>
@@ -2232,3 +2233,22 @@ const styles = StyleSheet.create({
   facebookButton: { backgroundColor: "#1877f2" },
   facebookLabel: { color: "#ffffff", fontWeight: "700" },
 });
+
+function FeedbackPrivacy() {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <View>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+        onPress={() => setExpanded(value => !value)} style={{ minHeight: 44, justifyContent: "center" }}>
+        <Text style={styles.link}>{expanded ? "Hide feedback privacy notice" : "Feedback privacy notice"}</Text>
+      </Pressable>
+      {expanded ? (
+        <View style={{ gap: 8 }}>
+          <Text style={styles.copy}>When you send a report, Game Arena stores your message, player name, category, priority, screen, platform, time and app and server versions to investigate issues. We also record your network address when available to limit repeated submissions.</Text>
+          <Text style={styles.copy}>Reports are private to you and authorized reviewers. Signed-in reports link to your account. Guest access uses a temporary session. Refreshing ends guest access but does not delete the report.</Text>
+          <Text style={styles.copy}>Reports stay on the server after closure. There is no automatic deletion date specified. To contact reviewers about your data, choose Privacy in Send feedback and include the report number if known. Leave out sensitive details.</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
