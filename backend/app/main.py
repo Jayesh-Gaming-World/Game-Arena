@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -39,12 +41,68 @@ RATE_WINDOW_SECONDS = 60
 CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+def initialize_services() -> None:
     init_db()
     hyper_puck_hub.startup()
-    yield
-    hyper_puck_hub.shutdown()
+
+
+async def prepare_services(ready: asyncio.Event, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(initialize_services)
+        except Exception:
+            logging.getLogger("uvicorn.error").error("Arena services unavailable, retrying in 10s")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=10)
+            except asyncio.TimeoutError:
+                continue
+        else:
+            ready.set()
+            return
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    ready = application.state.services_ready = asyncio.Event()
+    stop = asyncio.Event()
+    task = asyncio.create_task(prepare_services(ready, stop))
+    try:
+        yield
+    finally:
+        # A running database thread cannot be cancelled. Finish it before hub shutdown.
+        stop.set()
+        await task
+        if ready.is_set():
+            hyper_puck_hub.shutdown()
+
+
+class ServiceGate:
+    """Serve the lobby during cold starts, without exposing partially initialized services."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in {"http", "websocket"}:
+            path = scope["path"]
+            public = scope.get("method") in {"GET", "HEAD"} and (
+                path in {"/", "/index.html", "/favicon.ico", "/api/version"}
+                or path.startswith(("/assets/", "/_expo/"))
+            )
+            if not public:
+                ready = scope["app"].state.services_ready
+                if not ready.is_set():
+                    try:
+                        await asyncio.wait_for(ready.wait(), timeout=10)
+                    except asyncio.TimeoutError:
+                        if scope["type"] == "websocket":
+                            await send({"type": "websocket.close", "code": 1013})
+                        else:
+                            response = JSONResponse({"detail": "Services starting"}, status_code=503,
+                                                    headers={"Retry-After": "2", "Cache-Control": "no-store"})
+                            await response(scope, receive, send)
+                        return
+        await self.app(scope, receive, send)
 
 
 app = FastAPI(
@@ -57,6 +115,7 @@ app = FastAPI(
     openapi_url="/openapi.json" if DEV_MODE else None,
 )
 
+app.add_middleware(ServiceGate)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=DEV_ORIGINS,
