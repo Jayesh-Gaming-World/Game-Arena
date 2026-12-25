@@ -2,6 +2,7 @@ import { Asset } from "expo-asset";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { isLowQualityMode, subscribeGraphicsQuality } from "./graphicsQuality";
+import { isModelSkipped } from "./modelSkip";
 
 const loader = new GLTFLoader();
 
@@ -10,34 +11,12 @@ const loader = new GLTFLoader();
 // download, the GLB parse, and the texture decode.
 const cache = new Map<number, Promise<THREE.Group>>();
 
-// Low Quality (Data Saver): models whose games already draw a lightweight procedural fallback
-// while the model is missing. For these, Low mode never downloads or parses the .glb; the load
-// simply waits, so the game keeps showing its fallback. If the player switches back to High,
-// the waiting loads continue and the detailed models appear.
+// Low Quality (Data Saver): the models listed in modelSkip.ts are never downloaded or parsed in
+// Low mode; the load simply waits, so the game keeps showing its procedural fallback. If the
+// player switches back to High, the waiting loads continue and the detailed models appear.
 //
 // Other games only render once their .glb models arrive (no fallback), so their models always
 // load; Low mode still saves GPU work there through the shared renderer guard.
-const LOW_QUALITY_SKIPPED_MODELS = new Set([
-  // Penalty Kings: primitive goal, ball, players and stadium are drawn until the models load.
-  "penalty-goal",
-  "penalty-ball",
-  "penalty-players",
-  "penalty-stadium",
-  // Strike Zone: lathe-turned pins and the procedural ball are drawn until the models load.
-  "strike-zone-pin",
-  "strike-zone-ball",
-  // Strike Zone: the alley .glb is extra dressing laid over the procedural lanes.
-  "strike-zone-alley",
-  // Fast Hoops: "court" is deliberately NOT skipped. CourtWorld waits on Promise.all of
-  // ball, court, hoop and backboard, so holding back court.glb would also hide the ball,
-  // hoop and backboard.
-  // Fast Hoops / Bullseye arena dressing: spotlights, trusses, crowd and scoreboard bodies are
-  // optional decoration that simply stays hidden until loaded.
-  "spotlight",
-  "truss",
-  "spectator",
-  "scoreboard",
-]);
 
 function modelName(moduleId: number): string {
   try {
@@ -57,6 +36,11 @@ function modelName(moduleId: number): string {
   }
 }
 
+/** False when the current quality mode never downloads this model, so nothing should wait for it. */
+export function willLoadModel(moduleId: number): boolean {
+  return !isModelSkipped(modelName(moduleId), isLowQualityMode());
+}
+
 /** Resolves once Low mode ends (immediately when High is active). */
 function whenHighQuality(): Promise<void> {
   if (!isLowQualityMode()) return Promise.resolve();
@@ -71,7 +55,7 @@ function whenHighQuality(): Promise<void> {
 }
 
 async function parseCourtModel(moduleId: number): Promise<THREE.Group> {
-  if (isLowQualityMode() && LOW_QUALITY_SKIPPED_MODELS.has(modelName(moduleId))) {
+  if (!willLoadModel(moduleId)) {
     await whenHighQuality();
   }
   const asset = Asset.fromModule(moduleId);
@@ -144,7 +128,8 @@ function cloneForCaller(source: THREE.Group): THREE.Group {
   return copy;
 }
 
-export async function loadCourtModel(moduleId: number): Promise<THREE.Group> {
+/** Download and parse a model into the cache without making a copy of it. */
+export function fetchCourtModel(moduleId: number): Promise<THREE.Group> {
   let pending = cache.get(moduleId);
   if (!pending) {
     pending = parseCourtModel(moduleId);
@@ -156,5 +141,9 @@ export async function loadCourtModel(moduleId: number): Promise<THREE.Group> {
       }
     });
   }
-  return cloneForCaller(await pending);
+  return pending;
+}
+
+export async function loadCourtModel(moduleId: number): Promise<THREE.Group> {
+  return cloneForCaller(await fetchCourtModel(moduleId));
 }

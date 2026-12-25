@@ -41,6 +41,11 @@ function load(name: CricketTexture) {
   return pending;
 }
 
+/** Every ground texture, awaited by the loading screen before a match can start. */
+export function loadCricketTextures(): Promise<unknown> {
+  return Promise.all((Object.keys(sources) as CricketTexture[]).map(load));
+}
+
 export function useCricketTexture(name: CricketTexture): T.Texture | null {
   const [texture, setTexture] = useState<T.Texture | null>(null);
   useEffect(() => {

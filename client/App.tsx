@@ -33,6 +33,7 @@ import {
 } from "./src/auth";
 import ChallengeStorage from "@react-native-async-storage/async-storage";
 import { challengeQueue } from "./src/challengeQueue";
+import { GameGate } from "./src/GameGate";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { GameTabs } from "./src/GameTabs";
@@ -470,6 +471,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const shotQueueRef = useRef<ShotEvent[]>([]);
   const flushingShotsRef = useRef(false);
   const handledShotRef = useRef(-1);
+  const [courtLoading, setCourtLoading] = useState(true);
 
   const practice = practiceRef.current;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -596,7 +598,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (screen !== "game" || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
+    if (screen !== "game" || courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
       return;
     }
     let frame = 0;
@@ -626,7 +628,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen, courtLoading]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -683,7 +685,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -723,7 +725,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen]);
+  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen, courtLoading]);
 
   function enteredUsername(): string {
     return name.trim().slice(0, 24);
@@ -1496,25 +1498,37 @@ function Arena({ signOut }: { signOut: () => void }) {
       ) : (
       <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled" style={[styles.arenaScroll, reserveBadgeSpace ? { marginTop: 36 } : null]}>
         {screen === "hyperpuck" ? (
-          <HyperPuck
-            name={profile?.display_name || savedName || "Guest"}
-            blocked={paused}
-            onExit={openArena}
-            onSettings={() => setSettingsOpen(true)}
-            onFeedback={() => openFeedback("game")}
-            onBrowseGames={openArena}
-          />
+          <GameGate key="hyperpuck" game="hyperpuck" onExit={openArena}>
+            {(loading) => (
+              <HyperPuck
+                name={profile?.display_name || savedName || "Guest"}
+                blocked={loading || paused}
+                onExit={openArena}
+                onSettings={() => setSettingsOpen(true)}
+                onFeedback={() => openFeedback("game")}
+                onBrowseGames={openArena}
+              />
+            )}
+          </GameGate>
         ) : screen === "penalty" ? (
-          <PenaltyKings
-            name={profile?.display_name || savedName || "Guest"}
-            blocked={paused}
-            onExit={openArena}
-            onFeedback={() => openFeedback("game")}
-            onSettings={() => setSettingsOpen(true)}
-            onHowToPlay={() => setHowToOpen(true)}
-          />
+          <GameGate key="penalty" game="penalty" onExit={openArena}>
+            {(loading) => (
+              <PenaltyKings
+                name={profile?.display_name || savedName || "Guest"}
+                blocked={loading || paused}
+                onExit={openArena}
+                onFeedback={() => openFeedback("game")}
+                onSettings={() => setSettingsOpen(true)}
+                onHowToPlay={() => setHowToOpen(true)}
+              />
+            )}
+          </GameGate>
         ) : screen === "cricket" ? (
-          <CricketSmash name={profile?.display_name || savedName || "Guest"} blocked={paused} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
+          <GameGate key="cricket" game="cricket" onExit={openArena}>
+            {(loading) => (
+              <CricketSmash name={profile?.display_name || savedName || "Guest"} blocked={loading || paused} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
+            )}
+          </GameGate>
         ) : screen !== "leaderboard" && !pickingGuestName ? (
           <GameTabs
             title={gameTitle}
@@ -1591,64 +1605,84 @@ function Arena({ signOut }: { signOut: () => void }) {
         {/* Each stays mounted behind its leaderboard so Back returns to the game in progress. */}
         {screen === "bullseye" || (screen === "leaderboard" && boardReturn.current === "bullseye") ? (
           <View style={screen === "bullseye" ? null : { display: "none" }}>
-            <Bullseye blocked={screen !== "bullseye" || paused} onDart={reportBullseyeDart} />
+            <GameGate key="bullseye" game="bullseye" active={screen === "bullseye"} onExit={openArena}>
+              {(loading) => (
+                <Bullseye blocked={loading || screen !== "bullseye" || paused} onDart={reportBullseyeDart} />
+              )}
+            </GameGate>
           </View>
         ) : null}
 
         {screen === "turbo" || (screen === "leaderboard" && boardReturn.current === "turbo") ? (
           <View style={screen === "turbo" ? null : { display: "none" }}>
-            <TurboRush blocked={screen !== "turbo" || paused} onProgress={reportTurboProgress} />
+            <GameGate key="turbo" game="turbo" active={screen === "turbo"} onExit={openArena}>
+              {(loading) => (
+                <TurboRush blocked={loading || screen !== "turbo" || paused} onProgress={reportTurboProgress} />
+              )}
+            </GameGate>
           </View>
         ) : null}
 
         {/* Stays mounted behind its leaderboard so Back returns to the game in progress. */}
         {screen === "bowling" || (screen === "leaderboard" && boardReturn.current === "bowling") ? (
           <View style={screen === "bowling" ? null : { display: "none" }}>
-            <StrikeZone
-              blocked={screen !== "bowling" || paused}
-              onRoll={reportBowlingRoll}
-              onGameOver={submitBowlingScore}
-            />
+            <GameGate key="bowling" game="bowling" active={screen === "bowling"} onExit={openArena}>
+              {(loading) => (
+                <StrikeZone
+                  blocked={loading || screen !== "bowling" || paused}
+                  onRoll={reportBowlingRoll}
+                  onGameOver={submitBowlingScore}
+                />
+              )}
+            </GameGate>
           </View>
         ) : null}
 
         {screen === "galaxy" || (screen === "leaderboard" && boardReturn.current === "galaxy") ? (
           <View style={screen === "galaxy" ? null : { display: "none" }}>
-            <GalaxyBlitz blocked={screen !== "galaxy" || paused} onProgress={reportGalaxyProgress} />
+            <GameGate key="galaxy" game="galaxy" active={screen === "galaxy"} onExit={openArena}>
+              {(loading) => (
+                <GalaxyBlitz blocked={loading || screen !== "galaxy" || paused} onProgress={reportGalaxyProgress} />
+              )}
+            </GameGate>
           </View>
         ) : null}
 
         {screen === "game" ? (
-          <GameFrame game="basketball" gap={14}>
-            <Court practice={practice} />
-            <View style={styles.playerRow}>
-              <Text style={styles.status}>Playing as {savedName}</Text>
-              {profile ? null : (
-                <Pressable accessibilityRole="button" onPress={() => {
-                  setChangingName(true);
-                  setName(savedName);
-                  setNameError("");
-                  setScreen("name");
-                }}>
-                  <Text style={styles.link}>Change name</Text>
-                </Pressable>
-              )}
-            </View>
-            {resultOpen ? (
-              <View nativeID="arena-panel" style={styles.card}>
-                <Text style={styles.cardTitle}>Game over</Text>
-                <Text style={styles.copy}>{finalScore}</Text>
-                <Text style={styles.status}>{submitStatus}</Text>
-                <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={() => beginPractice()}>
-                  <Text style={styles.primaryLabel}>Play again</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <Pressable accessibilityRole="button" style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
-                <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
-              </Pressable>
+          <GameGate key="basketball" game="basketball" onExit={openArena} onLoadingChange={setCourtLoading}>
+            {() => (
+              <GameFrame game="basketball" gap={14}>
+                <Court practice={practice} />
+                <View style={styles.playerRow}>
+                  <Text style={styles.status}>Playing as {savedName}</Text>
+                  {profile ? null : (
+                    <Pressable accessibilityRole="button" onPress={() => {
+                      setChangingName(true);
+                      setName(savedName);
+                      setNameError("");
+                      setScreen("name");
+                    }}>
+                      <Text style={styles.link}>Change name</Text>
+                    </Pressable>
+                  )}
+                </View>
+                {resultOpen ? (
+                  <View nativeID="arena-panel" style={styles.card}>
+                    <Text style={styles.cardTitle}>Game over</Text>
+                    <Text style={styles.copy}>{finalScore}</Text>
+                    <Text style={styles.status}>{submitStatus}</Text>
+                    <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={() => beginPractice()}>
+                      <Text style={styles.primaryLabel}>Play again</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <Pressable accessibilityRole="button" style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
+                    <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
+                  </Pressable>
+                )}
+              </GameFrame>
             )}
-          </GameFrame>
+          </GameGate>
         ) : null}
 
         {screen === "leaderboard" ? (

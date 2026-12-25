@@ -1,0 +1,102 @@
+// Everything each game must have in memory before its loading screen clears.
+// tools/loading-gate.test.mjs fails if a game gains a model that is not listed here.
+
+export type GateGame =
+  | "basketball"
+  | "bullseye"
+  | "galaxy"
+  | "turbo"
+  | "bowling"
+  | "cricket"
+  | "penalty"
+  | "hyperpuck";
+
+type GameAssets = {
+  title: string;
+  models: number[];
+  /** Textures that load outside the model files. */
+  extras?: () => Promise<unknown>[];
+  /** Cricket opens on a match setup panel; its 3D stage only mounts once a match starts. */
+  sceneOnDemand?: boolean;
+};
+
+export const GAME_ASSETS: Record<GateGame, GameAssets> = {
+  basketball: {
+    title: "Fast Hoops",
+    models: [
+      require("../assets/models/ball.glb") as number,
+      require("../assets/models/court.glb") as number,
+      require("../assets/models/hoop.glb") as number,
+      require("../assets/models/backboard.glb") as number,
+      require("../assets/models/scoreboard.glb") as number,
+      require("../assets/models/spectator.glb") as number,
+      require("../assets/models/spotlight.glb") as number,
+      require("../assets/models/truss.glb") as number,
+    ],
+  },
+  bullseye: {
+    title: "Bullseye",
+    models: [
+      require("../assets/models/bullseye-scene.glb") as number,
+      require("../assets/models/bullseye-dart.glb") as number,
+      require("../assets/models/bullseye-arm.glb") as number,
+    ],
+  },
+  galaxy: {
+    title: "Galaxy Blitz",
+    models: [
+      require("../assets/models/galaxy-player.glb") as number,
+      require("../assets/models/galaxy-drone.glb") as number,
+      require("../assets/models/galaxy-boss.glb") as number,
+      require("../assets/models/galaxy-asteroids.glb") as number,
+    ],
+    extras: () => [import("./GalaxyWorld").then(world => world.loadSpaceBackground())],
+  },
+  turbo: {
+    title: "Turbo Rush",
+    models: [
+      require("../assets/models/turbo-car.glb") as number,
+      require("../assets/models/turbo-traffic.glb") as number,
+      require("../assets/models/turbo-scenery.glb") as number,
+    ],
+  },
+  bowling: {
+    title: "Strike Zone",
+    models: [
+      require("../assets/models/strike-zone-pin.glb") as number,
+      require("../assets/models/strike-zone-ball.glb") as number,
+      require("../assets/models/strike-zone-alley.glb") as number,
+    ],
+  },
+  cricket: {
+    title: "Cricket Smash",
+    models: [
+      require("../assets/models/cricket-bat.glb") as number,
+      require("../assets/models/cricket-ball.glb") as number,
+      require("../assets/models/cricket-wicket.glb") as number,
+      require("../assets/models/cricket-floodlight.glb") as number,
+      require("../assets/models/cricket-rope.glb") as number,
+      require("../assets/models/cricket-player.glb") as number,
+    ],
+    extras: () => [import("./cricket/useCricketTexture").then(textures => textures.loadCricketTextures())],
+    sceneOnDemand: true,
+  },
+  penalty: {
+    title: "Penalty Kings",
+    models: [
+      require("../assets/models/penalty-goal.glb") as number,
+      require("../assets/models/penalty-ball.glb") as number,
+      require("../assets/models/penalty-players.glb") as number,
+      require("../assets/models/penalty-stadium.glb") as number,
+    ],
+  },
+  hyperpuck: {
+    title: "Hyper Puck",
+    models: [
+      require("../assets/models/hyper-puck-table.glb") as number,
+      require("../assets/models/hyper-puck-mallet.glb") as number,
+      require("../assets/models/hyper-puck-puck.glb") as number,
+      require("../assets/models/hyper-puck-arch.glb") as number,
+    ],
+  },
+};

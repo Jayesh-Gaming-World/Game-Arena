@@ -1,0 +1,184 @@
+// Nothing about a game is visible or playable until it is fully loaded: a full-screen loading
+// screen covers everything, keys and pointers are swallowed, and the game is told it is blocked.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { GAME_ASSETS, type GateGame } from "./gameAssets";
+import { GameGateContext, type GateHandle } from "./gameGate";
+import { useGraphicsQuality } from "./graphicsQuality";
+
+const SLOW_AFTER_MS = 30000;
+const SWALLOWED = [
+  "keydown", "keyup", "keypress",
+  "pointerdown", "pointermove", "pointerup", "mousedown", "mousemove", "mouseup", "click",
+  "touchstart", "touchmove", "touchend", "wheel",
+];
+const ACTIONS_ID = "game-gate-actions";
+
+type Props = {
+  game: GateGame;
+  /** False while the game is mounted but hidden behind its leaderboard. */
+  active?: boolean;
+  onExit: () => void;
+  onLoadingChange?: (loading: boolean) => void;
+  children: (loading: boolean) => ReactNode;
+};
+
+export function GameGate(props: Props) {
+  const [attempt, setAttempt] = useState(0);
+  // Retrying remounts the game, so models that failed inside it are requested again.
+  return <GateSession key={attempt} {...props} onRetry={() => setAttempt((value) => value + 1)} />;
+}
+
+function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, children }: Props & { onRetry: () => void }) {
+  const { title, sceneOnDemand } = GAME_ASSETS[game];
+  const { low } = useGraphicsQuality();
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [assetsReady, setAssetsReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  // Native stages have no web canvas to report back, so only their assets are awaited.
+  const [sceneExpected, setSceneExpected] = useState(Platform.OS === "web" && !sceneOnDemand);
+  const [sceneReady, setSceneReady] = useState(false);
+  const assets = useRef({ ready: false, waiting: new Set<() => void>() });
+
+  const handle = useMemo<GateHandle>(() => ({
+    whenAssetsReady(callback) {
+      if (assets.current.ready) callback();
+      else assets.current.waiting.add(callback);
+      return () => assets.current.waiting.delete(callback);
+    },
+    sceneReady: () => setSceneReady(true),
+    setSceneExpected(expected) {
+      if (Platform.OS !== "web") return;
+      setSceneExpected(expected);
+      if (!expected) setSceneReady(false);
+    },
+    dismiss: () => setDismissed(true),
+  }), []);
+
+  // Re-runs if the graphics mode changes mid-load: High waits for every model, Low skips some.
+  useEffect(() => {
+    if (assets.current.ready) return;
+    let live = true;
+    setFailed(false);
+    void (async () => {
+      const { fetchCourtModel, willLoadModel } = await import("./loadCourtModel");
+      const { models, extras } = GAME_ASSETS[game];
+      const tasks: Promise<unknown>[] = [...models.filter(willLoadModel).map(fetchCourtModel), ...(extras?.() ?? [])];
+      let done = 0;
+      if (live) setProgress({ done, total: tasks.length });
+      await Promise.all(tasks.map((task) => task.then(() => {
+        done += 1;
+        if (live) setProgress({ done, total: tasks.length });
+      })));
+      if (!live) return;
+      assets.current.ready = true;
+      setAssetsReady(true);
+      for (const callback of assets.current.waiting) callback();
+      assets.current.waiting.clear();
+    })().catch(() => {
+      if (live) setFailed(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [game, low]);
+
+  const loading = !dismissed && (!assetsReady || (sceneExpected && !sceneReady));
+
+  useEffect(() => {
+    setSlow(false);
+    if (!loading) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
+  useEffect(() => {
+    onLoadingChange?.(loading);
+  }, [loading]);
+
+  const covering = loading && active;
+
+  useLayoutEffect(() => {
+    if (!covering || Platform.OS !== "web" || typeof window === "undefined") return;
+    // Tab still reaches the buttons, and only then may Enter or Space press one, so mashing keys
+    // during loading never leaves the game by accident.
+    let tabbed = false;
+    const block = (event: Event) => {
+      const onAction = event.target instanceof Element && Boolean(event.target.closest("#" + ACTIONS_ID));
+      if (event instanceof KeyboardEvent) {
+        if (event.metaKey || event.ctrlKey || event.altKey) {
+          event.stopImmediatePropagation();
+          return;
+        }
+        if (event.key === "Tab") {
+          tabbed = true;
+          return;
+        }
+        if (tabbed && onAction && (event.key === "Enter" || event.key === " ")) return;
+        event.preventDefault();
+      } else if (onAction) {
+        return;
+      }
+      event.stopImmediatePropagation();
+    };
+    for (const type of SWALLOWED) window.addEventListener(type, block, true);
+    return () => {
+      for (const type of SWALLOWED) window.removeEventListener(type, block, true);
+    };
+  }, [covering]);
+
+  const percent = progress.total ? Math.round((progress.done / progress.total) * 90) + (assetsReady ? 5 : 0) : assetsReady ? 95 : 4;
+  const trouble = failed || slow;
+
+  return (
+    <GameGateContext.Provider value={handle}>
+      {/* Hidden, not unmounted: the stage has to mount and draw behind the loading screen. */}
+      <View style={loading ? HIDDEN : null} pointerEvents={loading ? "none" : "auto"}>
+        {children(loading)}
+      </View>
+      <Modal visible={covering} transparent animationType="none" onRequestClose={() => {}}>
+        <View nativeID="game-loading" style={styles.screen} accessibilityLabel={"Loading " + title}>
+          <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+          {failed ? null : <ActivityIndicator size="large" color="#ffcf6b" />}
+          <View style={styles.track}>
+            <View style={[styles.fill, { width: `${percent}%` }]} />
+          </View>
+          <Text accessibilityLiveRegion="polite" style={styles.status}>
+            {failed
+              ? "The game could not finish downloading. Check your connection and try again."
+              : slow
+                ? "This is taking longer than usual…"
+                : "Loading…"}
+          </Text>
+          <View nativeID={ACTIONS_ID} style={styles.actions}>
+            {trouble ? (
+              <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} onPress={onRetry}>
+                <Text style={styles.primaryLabel}>Retry</Text>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="button" style={styles.button} onPress={onExit}>
+              <Text style={styles.label}>Back to lobby</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </GameGateContext.Provider>
+  );
+}
+
+const HIDDEN = { visibility: "hidden", opacity: Platform.OS === "web" ? 1 : 0 } as ViewStyle;
+
+const styles = StyleSheet.create({
+  screen: { ...StyleSheet.absoluteFill, backgroundColor: "#0b0f1c", alignItems: "center", justifyContent: "center", gap: 18, padding: 24 },
+  title: { color: "#ffe2a8", fontSize: 34, fontWeight: "900", letterSpacing: 0.5, textAlign: "center" },
+  track: { width: "100%", maxWidth: 320, height: 8, borderRadius: 4, backgroundColor: "rgba(255, 226, 168, 0.16)", overflow: "hidden" },
+  fill: { height: "100%", borderRadius: 4, backgroundColor: "#ffcf6b" },
+  status: { color: "#fff1d6", fontWeight: "700", textAlign: "center", maxWidth: 420 },
+  actions: { flexDirection: "row", gap: 12, marginTop: 8 },
+  button: { borderWidth: 1.5, borderColor: "rgba(240, 195, 106, 0.7)", borderRadius: 999, paddingVertical: 10, paddingHorizontal: 20 },
+  primary: { backgroundColor: "#ffcf6b" },
+  label: { color: "#fff1d6", fontWeight: "800" },
+  primaryLabel: { color: "#2a160c", fontWeight: "900" },
+});
