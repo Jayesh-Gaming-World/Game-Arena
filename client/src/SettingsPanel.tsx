@@ -637,6 +637,18 @@ export function SettingsPanel({
                 <Text style={styles.nameNote}>Up to {PLAYER_NAME_MAX} characters: letters, numbers, spaces, _ and -.</Text>
               )}
             </View>
+            <View style={styles.section} nativeID="settings-age-guidance">
+              <Text style={styles.sectionLabel} accessibilityRole="header">AGE &amp; PARENTS</Text>
+              <Text style={styles.ageNote}>
+                Account sign-in is for players aged 13 or older, or younger players with a parent or guardian&apos;s permission. Younger players can play as a guest.
+              </Text>
+              <Text style={styles.ageNote}>
+                Guest play does not ask for personal information. Please use a nickname, not your real name: player names can appear on public leaderboards.
+              </Text>
+              <Text style={styles.ageNote}>
+                Parents and guardians: to ask about a child&apos;s data or request deletion, open Send feedback and choose the Privacy category.
+              </Text>
+            </View>
           </ScrollView>
         </Pressable>
       </Pressable>
@@ -905,4 +917,5 @@ const styles = StyleSheet.create({
   success: { color: "#9be7b0", fontWeight: "700" },
   error: { color: "#f0a8a0" },
   nameNote: { color: "#9d8773", fontSize: 12 },
+  ageNote: { color: "#cbb8a4", fontSize: 12.5, lineHeight: 18 },
 });

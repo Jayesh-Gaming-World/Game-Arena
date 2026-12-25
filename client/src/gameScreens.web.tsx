@@ -1,5 +1,6 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, useContext, useEffect, type ComponentType } from "react";
 import { Pressable, Text, View } from "react-native";
+import { GameGateContext } from "./gameGateContext";
 import type { PreloadGame } from "./preloadGames";
 
 function LoadingGame() {
@@ -7,6 +8,8 @@ function LoadingGame() {
 }
 
 function Unavailable() {
+  const gate = useContext(GameGateContext);
+  useEffect(() => gate?.dismiss(), [gate]);
   return (
     <View style={{ padding: 20, gap: 12 }}>
       <Text accessibilityRole="alert" style={{ color: "white" }}>Game download failed. Check your connection. Reloading ends access to guest reports.</Text>

@@ -1,86 +1,63 @@
 import { useThree } from "@react-three/fiber";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import type * as THREE from "three";
+import { GameGateContext } from "./gameGateContext";
 
 function meshCount(scene: THREE.Object3D): number {
   let count = 0;
-  scene.traverse((object) => {
-    if ((object as THREE.Mesh).isMesh) {
-      count += 1;
-    }
+  scene.traverse(object => {
+    if ((object as THREE.Mesh).isMesh) count++;
   });
   return count;
 }
 
-/**
- * Keeps the WebGL canvas invisible until its shaders have finished compiling, so the stage's
- * backdrop (the game's own art) stays on screen instead of a black canvas while the GPU links
- * programs. compileAsync uses KHR_parallel_shader_compile, so the wait does not freeze the page.
- */
+// Fiber already renders continuously behind the loading screen, including the real
+// postprocessing passes. A separate compileAsync loop also compiled off-camera
+// materials and could repeat the entire traversal while those frames were drawing.
 export function WarmShaders() {
-  const gl = useThree((state) => state.gl);
-  const scene = useThree((state) => state.scene);
-  const camera = useThree((state) => state.camera);
+  const gl = useThree(state => state.gl);
+  const scene = useThree(state => state.scene);
+  const gate = useContext(GameGateContext);
 
   useEffect(() => {
     const canvas = gl.domElement;
-    // React Three Fiber puts the style prop on the wrapper around the canvas, so hide that wrapper.
-    let layer: HTMLElement = canvas.parentElement ?? canvas;
-    while (layer.parentElement && layer.style.opacity !== "0" && getComputedStyle(layer).opacity !== "0") {
-      layer = layer.parentElement;
-    }
-    layer.style.opacity = "0";
-    layer.style.transition = "opacity 140ms ease";
+    // Only change Fiber's wrapper, never the gate or a page ancestor.
+    const wrapper = canvas.parentElement?.parentElement;
+    const layer = wrapper?.style.opacity === "0" ? wrapper : canvas;
     let cancelled = false;
-    let timer = 0;
-    let lastMeshes = -1;
-    let stable = 0;
-    const started = performance.now();
+    let raf = 0;
+    let lastFrame = -1;
+    let lastMeshes = 0;
 
-    const reveal = () => {
-      if (!cancelled) {
-        layer.style.opacity = "1";
+    const check = () => {
+      if (cancelled) return;
+      const frame = gl.info.render.frame;
+      if (frame !== lastFrame && !gl.getContext().isContextLost()) {
+        const meshes = meshCount(scene);
+        // Require a real render between two matching nonempty snapshots after
+        // asset resolution. Model attachment resets the check automatically.
+        if (meshes > 0 && meshes === lastMeshes) {
+          layer.style.opacity = "1";
+          gate?.sceneReady();
+          return;
+        }
+        lastMeshes = meshes;
+        lastFrame = frame;
       }
+      raf = requestAnimationFrame(check);
     };
-
-    const step = () => {
-      if (cancelled) {
-        return;
-      }
-      const meshes = meshCount(scene);
-      gl.compileAsync(scene, camera)
-        .then(() => {
-          if (cancelled) {
-            return;
-          }
-          if (meshes > 0 && meshes === lastMeshes) {
-            stable += 1;
-          } else {
-            stable = 0;
-          }
-          lastMeshes = meshes;
-          if ((stable >= 2 && meshes > 0) || performance.now() - started > 2800) {
-            reveal();
-          } else {
-            timer = window.setTimeout(step, 40);
-          }
-        })
-        .catch(reveal);
+    const start = () => {
+      lastFrame = gl.info.render.frame;
+      raf = requestAnimationFrame(check);
     };
-
-    // Two frames so the styled stage paints before any shader work begins.
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(step);
-    });
-    const failsafe = window.setTimeout(reveal, 4500);
+    const stop = gate ? gate.whenAssetsReady(start) : undefined;
+    if (!gate) start();
     return () => {
       cancelled = true;
+      stop?.();
       cancelAnimationFrame(raf);
-      window.clearTimeout(timer);
-      window.clearTimeout(failsafe);
-      layer.style.opacity = "1";
     };
-  }, [camera, gl, scene]);
+  }, [gate, gl, scene]);
 
   return null;
 }
