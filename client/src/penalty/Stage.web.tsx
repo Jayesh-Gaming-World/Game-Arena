@@ -9,8 +9,9 @@ export function PenaltyStage(props: { game: Game; input: Input; paused: boolean;
   return (
     <Canvas
       dpr={[1, 2]}
+      shadows="percentage"
       camera={{ fov: 30, near: 0.3, far: 200, position: [0, 3.15, 19.6] }}
-      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.1 }}
+      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08 }}
       style={styles.canvas}
       onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#020912", 1); }}
     >

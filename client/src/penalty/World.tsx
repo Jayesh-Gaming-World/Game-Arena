@@ -48,8 +48,8 @@ const output = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`;
 
-const pitchFragment = `
-varying vec3 vWorld;
+const pitchPaint = `
+varying vec3 vPitch;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -57,19 +57,17 @@ float noise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 float band(float d, float half_) { float w = fwidth(d); return 1.0 - smoothstep(half_ - w, half_ + w, abs(d)); }
-void main() {
-  vec2 p = vWorld.xz;
-  float stripe = smoothstep(-0.025, 0.025, sin(p.y * 3.14159 / 2.75));
-  vec3 grass = mix(vec3(0.014, 0.15, 0.032), vec3(0.045, 0.27, 0.06), stripe);
-  // Mower blade sheen: neighbouring stripes catch the floodlights differently.
-  grass *= mix(0.9, 1.1, stripe);
-  float blades = noise(vec2(p.x * 90.0, p.y * 14.0));
-  grass *= 0.93 + blades * 0.14;
-  float fine = noise(p * 26.0) * 0.6 + noise(p * 7.0) * 0.4;
-  grass *= 0.72 + fine * 0.56;
-  grass *= 0.9 + noise(p * 0.55) * 0.2;
+vec3 paintPitch(vec2 p, float blade) {
+  float stripe = smoothstep(-0.03, 0.03, sin(p.y * 3.14159 / 2.75));
+  vec3 grass = mix(vec3(0.007, 0.062, 0.010), vec3(0.018, 0.122, 0.017), stripe);
+  float cross_ = smoothstep(-0.02, 0.02, sin(p.x * 3.14159 / 5.5));
+  grass *= 0.95 + cross_ * 0.09;
+  float detail = clamp(0.5 + (blade - 0.5) * 2.1, 0.0, 1.0);
+  grass *= 0.42 + detail * 1.18;
+  grass = mix(grass, grass * vec3(1.35, 1.12, 0.6), smoothstep(0.55, 0.9, noise(p * 0.9) * 0.6 + noise(p * 3.7) * 0.4) * 0.5);
+  grass *= 0.88 + noise(p * 0.45) * 0.24;
   float line = 0.0;
-  line = max(line, band(p.y, 0.07));
+  line = max(line, band(p.y, 0.06));
   line = max(line, band(p.y - 5.5, 0.06) * step(abs(p.x), 9.22));
   line = max(line, band(abs(p.x) - 9.16, 0.06) * step(p.y, 5.56) * step(0.0, p.y));
   line = max(line, band(p.y - 16.5, 0.06) * step(abs(p.x), 20.22));
@@ -77,16 +75,17 @@ void main() {
   float spot = distance(p, vec2(0.0, 11.0));
   line = max(line, 1.0 - smoothstep(0.13, 0.13 + fwidth(spot), spot));
   line = max(line, band(spot - 9.15, 0.06) * step(16.5, p.y));
-  vec3 chalk = vec3(0.9, 0.93, 0.88) * (0.86 + fine * 0.22);
-  vec3 colour = mix(grass, chalk, line);
-  // Floodlight pool on the goal mouth.
-  float pool = exp(-dot(p - vec2(0.0, 5.0), p - vec2(0.0, 5.0)) / 260.0);
-  colour *= 0.62 + pool * 0.8;
-  // Cool rim from the far floodlight towers along the far touchline.
-  float rim = exp(-pow(p.y + 4.0, 2.0) / 30.0);
-  colour += vec3(0.02, 0.035, 0.05) * rim;
-  gl_FragColor = vec4(colour, 1.0);
-  ${output}
+  // Scuffed earth around the spot and along the keeper's line.
+  float ragged = noise(p * 9.0) * 0.6 + noise(p * 27.0) * 0.4;
+  float wear = (1.0 - smoothstep(0.15, 0.85, length((p - vec2(0.0, 11.05)) * vec2(1.0, 0.8)))) * 0.85;
+  wear = max(wear, (1.0 - smoothstep(0.3, 1.0, length((p - vec2(0.0, 0.55)) * vec2(0.42, 1.5)))) * 0.75);
+  wear *= smoothstep(0.25, 0.7, ragged + wear * 0.25);
+  grass = mix(grass, vec3(0.13, 0.095, 0.042) * (0.6 + detail * 0.8), wear);
+  vec3 chalk = vec3(0.74, 0.77, 0.72) * (0.6 + detail * 0.75);
+  vec3 colour = mix(grass, chalk, line * (0.82 + ragged * 0.18));
+  // Floodlight pool on the penalty area.
+  float pool = exp(-dot(p - vec2(0.0, 6.0), p - vec2(0.0, 6.0)) / 230.0);
+  return colour * (0.58 + pool * 0.6);
 }`;
 
 const netVertex = `
@@ -117,34 +116,54 @@ void main() {
   ${output}
 }`;
 
-const boardFragment = `
-uniform float time;
-uniform float cheer;
+const skyFragment = `
 varying vec3 vWorld;
-varying vec2 vUv;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
-  float along = vWorld.x + vWorld.z;
-  float chevron = fract((along + abs(vUv.y - 0.5) * 1.1 - time * (1.2 + cheer * 4.0)) / 1.6);
-  float panel = step(0.5, fract(along / 12.0 - time * 0.04));
-  vec3 base = mix(vec3(0.004, 0.09, 0.05), vec3(0.08, 0.012, 0.11), panel);
-  vec3 gold = vec3(1.0, 0.56, 0.08);
-  vec3 colour = mix(base, gold * 0.8, step(chevron, 0.18) * (0.55 + cheer * 0.45));
-  colour *= 0.75 + 0.25 * step(0.5, fract(vUv.y * 22.0));
-  colour = mix(colour, gold, step(0.9, vUv.y));
+  float h = clamp((vWorld.y - 4.0) / 16.0, 0.0, 1.0);
+  vec3 colour = mix(vec3(0.02, 0.06, 0.15), vec3(0.002, 0.005, 0.02), h);
+  float haze = exp(-pow(vWorld.y - 9.0, 2.0) / 14.0);
+  colour += vec3(0.04, 0.075, 0.13) * haze;
+  vec2 cell = floor(vWorld.xy * 6.0);
+  colour += vec3(0.5) * step(0.9965, hash(cell)) * smoothstep(0.3, 0.1, distance(fract(vWorld.xy * 6.0), vec2(0.5))) * h;
   gl_FragColor = vec4(colour, 1.0);
   ${output}
 }`;
 
-const skyFragment = `
-varying vec3 vWorld;
+const shaftVertex = `
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
 void main() {
-  float h = clamp((vWorld.y - 2.0) / 30.0, 0.0, 1.0);
-  vec3 colour = mix(vec3(0.012, 0.05, 0.075), vec3(0.001, 0.003, 0.012), h);
-  // Soft floodlight haze rising behind the stands.
-  float haze = exp(-pow(vWorld.y - 6.0, 2.0) / 18.0) * exp(-pow(vWorld.x, 2.0) / 900.0);
-  colour += vec3(0.05, 0.08, 0.11) * haze;
-  gl_FragColor = vec4(colour, 1.0);
+  vUv = uv;
+  vec4 view = modelViewMatrix * vec4(position, 1.0);
+  vN = normalize(normalMatrix * normal);
+  vV = -view.xyz;
+  gl_Position = projectionMatrix * view;
+}`;
+
+const shaftFragment = `
+uniform vec3 tint;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+void main() {
+  float core = pow(abs(dot(normalize(vN), normalize(vV))), 2.5);
+  float fall = smoothstep(0.0, 0.75, vUv.y);
+  gl_FragColor = vec4(tint, core * fall * 0.085);
   ${output}
+}`;
+
+const contactFragment = `
+uniform float strength;
+uniform float core;
+varying vec2 vUv;
+void main() {
+  float d = distance(vUv, vec2(0.5)) * 2.0;
+  // core > 0 keeps the shadow dense out to that fraction of the radius, so a ball sitting on the bright penalty spot stays grounded.
+  float soft = pow(clamp(1.0 - d, 0.0, 1.0), 1.4);
+  float firm = 1.0 - smoothstep(core, 1.0, d);
+  gl_FragColor = vec4(0.0, 0.004, 0.0, strength * mix(soft, firm, step(0.001, core)));
 }`;
 
 const glowFragment = `
@@ -307,13 +326,14 @@ const Player = forwardRef<Rig, { kit: Kit }>(function Player({ kit }, ref) {
       if (!parent) continue;
       const mesh = source.clone(true);
       cloneMaterials(mesh, (std) => {
-        std.envMapIntensity = 0.8;
+        std.envMapIntensity = 0.85;
+        if (std.map) std.map.anisotropy = 8;
         if (std.name.endsWith("Gloves")) {
           std.emissive = new THREE.Color(kit.gloves ?? "#ffffff");
-          std.emissiveIntensity = 0.12;
+          std.emissiveIntensity = 0.035;
         }
       });
-      mesh.traverse((node) => { node.userData.sculpted = true; });
+      mesh.traverse((node) => { node.userData.sculpted = true; node.castShadow = true; node.receiveShadow = true; });
       mesh.position.set(...slot.position);
       if (slot.mirror) mesh.scale.x = -1;
       parent.add(mesh);
@@ -517,93 +537,132 @@ function seeded(seed: number) {
   };
 }
 
-type Fan = { x: number; y: number; z: number; phase: number };
-const ROWS = 7;
-
-function Crowd({ game }: { game: Game }) {
-  const bodies = useRef<THREE.InstancedMesh>(null);
-  const heads = useRef<THREE.InstancedMesh>(null);
-  const fans = useMemo(() => {
-    const random = seeded(77);
-    const list: Fan[] = [];
-    const add = (x: number, y: number, z: number) => list.push({ x, y, z, phase: random() * 6.3 });
-    for (let row = 0; row < ROWS; row += 1) {
-      const y = 1.15 + row * 0.55;
-      for (let x = -23; x <= 23; x += 0.56) add(x + (random() - 0.5) * 0.18, y, -7.4 - row * 0.85);
-      for (const side of [-1, 1]) {
-        for (let z = -6; z <= 12; z += 0.62) add(side * (18 + row * 0.85), y, z + (random() - 0.5) * 0.18);
-      }
+/** The first material with this name inside a model; the GLB carries the crowd, turf and LED maps. */
+function materialNamed(root: THREE.Object3D, name: string): THREE.MeshStandardMaterial | null {
+  let found: THREE.MeshStandardMaterial | null = null;
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (found || !mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (m.name === name) found = m as THREE.MeshStandardMaterial;
     }
-    return list;
-  }, []);
-  const temp = useMemo(() => new THREE.Object3D(), []);
-  const place = (time: number, cheer: number) => {
-    const body = bodies.current;
-    const head = heads.current;
-    if (!body || !head) return;
-    fans.forEach((fan, i) => {
-      const jump = cheer * Math.max(0, Math.sin(time * 9 + fan.phase)) * 0.26 + Math.sin(time * 1.3 + fan.phase) * 0.015;
-      temp.position.set(fan.x, fan.y + jump, fan.z);
-      temp.scale.set(1, 1 + cheer * 0.18, 1);
-      temp.updateMatrix();
-      body.setMatrixAt(i, temp.matrix);
-      temp.position.y += 0.38 + cheer * 0.06;
-      temp.scale.set(1, 1, 1);
-      temp.updateMatrix();
-      head.setMatrixAt(i, temp.matrix);
+  });
+  return found;
+}
+
+type Fan = { x: number; y: number; z: number; phase: number; who: number; shade: number; size: number };
+
+function seatFans(): Fan[] {
+  const random = seeded(77);
+  const list: Fan[] = [];
+  const add = (x: number, y: number, z: number, light: number) => {
+    if (random() < 0.035) return; // a few empty seats
+    list.push({
+      x: x + (random() - 0.5) * 0.12, y: y + (random() - 0.5) * 0.05, z,
+      phase: random() * 6.3, who: Math.floor(random() * 16), shade: light * (0.78 + random() * 0.34), size: 0.94 + random() * 0.14,
     });
-    body.instanceMatrix.needsUpdate = true;
-    head.instanceMatrix.needsUpdate = true;
+  };
+  const aisle = (x: number) => Math.min(Math.abs(x + 8), Math.abs(x), Math.abs(x - 8)) < 0.45;
+  for (let row = 0; row < 6; row += 1) {
+    for (let k = 0; k < 72; k += 1) {
+      const x = -24 + k * (48 / 71);
+      if (!aisle(x)) add(x, 0.55 * row + 1.02, -7.55 - row * 0.85, 0.72 - row * 0.035);
+    }
+  }
+  for (let row = 0; row < 5; row += 1) {
+    for (let k = 0; k < 72; k += 1) {
+      const x = -24 + k * (48 / 71);
+      if (!aisle(x)) add(x, 4.15 + 0.5 * row + 0.95, -12.95 - row * 0.72, 0.56 - row * 0.04);
+    }
+  }
+  for (const side of [-1, 1]) {
+    for (let row = 0; row < 7; row += 1) {
+      for (let z = -6; z <= 12; z += 0.66) add(side * (18.2 + row * 0.85), 1.02 + row * 0.55, z, 0.55);
+    }
+  }
+  return list;
+}
+
+/** Thousands of painted supporters as instanced cards; they rise with their arms up after a goal. */
+function Crowd({ game, atlas }: { game: Game; atlas: THREE.Texture }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const fans = useMemo(seatFans, []);
+  const cheering = useMemo(() => ({ value: 0 }), []);
+  const temp = useMemo(() => new THREE.Object3D(), []);
+  const geometry = useMemo(() => {
+    const g = new THREE.PlaneGeometry(0.84, 0.84);
+    const cells = new Float32Array(fans.length * 2);
+    fans.forEach((fan, i) => cells.set([fan.who % 8, Math.floor(fan.who / 8)], i * 2));
+    g.setAttribute("aCell", new THREE.InstancedBufferAttribute(cells, 2));
+    return g;
+  }, [fans]);
+  const material = useMemo(() => {
+    const map = atlas.clone();
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    const m = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5 });
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uCheer = cheering;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute vec2 aCell;\nuniform float uCheer;")
+        .replace(
+          "#include <uv_vertex>",
+          // glTF textures are stored top row first, so v runs downward through the atlas.
+          `#include <uv_vertex>
+          float up = uCheer > 0.02 && fract(aCell.x * 0.37 + aCell.y * 0.71 + float(gl_InstanceID) * 0.113) < 0.85 ? 2.0 : 0.0;
+          vMapUv = vec2((uv.x + aCell.x) / 8.0, (aCell.y + up + 1.0 - uv.y) / 4.0);`,
+        );
+    };
+    m.customProgramCacheKey = () => "penalty-crowd";
+    return m;
+  }, [atlas, cheering]);
+  const place = (time: number, cheer: number) => {
+    const m = mesh.current;
+    if (!m) return;
+    fans.forEach((fan, i) => {
+      const jump = cheer * Math.max(0, Math.sin(time * 9 + fan.phase)) * 0.22 + Math.sin(time * 1.3 + fan.phase) * 0.012;
+      temp.position.set(fan.x, fan.y + jump, fan.z);
+      temp.scale.setScalar(fan.size);
+      temp.updateMatrix();
+      m.setMatrixAt(i, temp.matrix);
+    });
+    m.instanceMatrix.needsUpdate = true;
   };
   useLayoutEffect(() => {
-    const random = seeded(5);
-    const shirts = ["#c8102e", "#f2f2f2", "#ffb81c", "#00843d", "#1d4f91", "#6a1b9a", "#222831", "#e35205"];
-    const skins = ["#f1c7a3", "#c68642", "#8d5524", "#e0ac69", "#5c3a24"];
     const color = new THREE.Color();
-    const haze = new THREE.Color("#12503f");
-    fans.forEach((_, i) => {
-      bodies.current!.setColorAt(i, color.set(shirts[Math.floor(random() * shirts.length)]!).lerp(haze, 0.35).multiplyScalar(0.2 + random() * 0.32));
-      heads.current!.setColorAt(i, color.set(skins[Math.floor(random() * skins.length)]!).lerp(haze, 0.3).multiplyScalar(0.38));
-    });
-    bodies.current!.instanceColor!.needsUpdate = true;
-    heads.current!.instanceColor!.needsUpdate = true;
+    const cool = new THREE.Color("#b9ccff");
+    fans.forEach((fan, i) => mesh.current!.setColorAt(i, color.set("#ffffff").lerp(cool, 0.45).multiplyScalar(fan.shade)));
+    mesh.current!.instanceColor!.needsUpdate = true;
     place(0, 0);
-  }, [fans]);
+  }, [fans, material]);
   const wasCheering = useRef(false);
   const tick = useRef(0);
   useFrame(() => {
     const cheer = cheerLevel(game);
+    cheering.value = cheer;
     tick.current += 1;
     // Idle sway only needs a few updates a second.
     if (cheer > 0 || wasCheering.current || tick.current % 6 === 0) place(game.clock, cheer);
     wasCheering.current = cheer > 0;
   });
-  return (
-    <group>
-      <instancedMesh ref={bodies} args={[undefined, undefined, fans.length]} frustumCulled={false}>
-        <capsuleGeometry args={[0.19, 0.22, 3, 8]} />
-        <meshLambertMaterial />
-      </instancedMesh>
-      <instancedMesh ref={heads} args={[undefined, undefined, fans.length]} frustumCulled={false}>
-        <sphereGeometry args={[0.12, 8, 6]} />
-        <meshLambertMaterial />
-      </instancedMesh>
-    </group>
-  );
+  return <instancedMesh ref={mesh} args={[geometry, material, fans.length]} frustumCulled={false} />;
 }
 
 /** Camera flashes popping around the stand, many more after a goal. */
 function Flashes({ game }: { game: Game }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const temp = useMemo(() => new THREE.Object3D(), []);
-  const random = useMemo(() => seeded(913), []);
-  const spots = useMemo(
-    () => Array.from({ length: 40 }, () => {
-      const row = Math.floor(random() * ROWS);
-      return { x: (random() - 0.5) * 30, y: 1.5 + row * 0.55, z: -7.1 - row * 0.85, phase: random() * 40, rate: 0.5 + random() };
-    }),
-    [random],
-  );
+  const spots = useMemo(() => {
+    const random = seeded(913);
+    return Array.from({ length: 48 }, (_, i) => {
+      const upper = i % 3 === 0;
+      const row = Math.floor(random() * (upper ? 5 : 6));
+      return {
+        x: (random() - 0.5) * 30, y: upper ? 5.3 + row * 0.5 : 1.3 + row * 0.55,
+        z: upper ? -12.85 - row * 0.72 : -7.4 - row * 0.85, phase: random() * 40, rate: 0.5 + random(),
+      };
+    });
+  }, []);
   useFrame(() => {
     const m = mesh.current;
     if (!m) return;
@@ -618,8 +677,8 @@ function Flashes({ game }: { game: Game }) {
     m.instanceMatrix.needsUpdate = true;
   });
   return (
-    <instancedMesh ref={mesh} args={[undefined, undefined, 40]} frustumCulled={false}>
-      <circleGeometry args={[0.08, 8]} />
+    <instancedMesh ref={mesh} args={[undefined, undefined, 48]} frustumCulled={false}>
+      <circleGeometry args={[0.055, 8]} />
       <meshBasicMaterial color="#ffffff" toneMapped={false} />
     </instancedMesh>
   );
@@ -642,27 +701,24 @@ function Glow({ position, size, tint, strength }: { position: [number, number, n
   );
 }
 
-function Floodlight({ x, y, z }: { x: number; y: number; z: number }) {
+/** A soft volumetric shaft from a floodlight bank down towards the penalty area. */
+function LightShaft({ from, to }: { from: [number, number, number]; to: [number, number, number] }) {
+  const { length, quaternion, geometry, uniforms } = useMemo(() => {
+    const a = new THREE.Vector3(...from);
+    const dir = new THREE.Vector3(...to).sub(a);
+    const g = new THREE.CylinderGeometry(0.7, 3.4, 1, 32, 1, true);
+    g.translate(0, -0.5, 0);
+    return {
+      length: dir.length(),
+      quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.normalize()),
+      geometry: g,
+      uniforms: { tint: { value: new THREE.Color("#a9ceff") } },
+    };
+  }, [from, to]);
   return (
-    <group position={[x, y, z]}>
-      <mesh position={[0, -y / 2, -0.15]}>
-        <cylinderGeometry args={[0.1, 0.16, y, 8]} />
-        <meshStandardMaterial color="#27323d" />
-      </mesh>
-      <mesh>
-        <boxGeometry args={[2.5, 1.25, 0.18]} />
-        <meshStandardMaterial color="#141b24" />
-      </mesh>
-      {[0, 1, 2].map((row) =>
-        [0, 1, 2, 3, 4].map((col) => (
-          <mesh key={row + "-" + col} position={[-0.96 + col * 0.48, -0.36 + row * 0.36, 0.11]}>
-            <circleGeometry args={[0.14, 10]} />
-            <meshBasicMaterial color="#f4fbff" toneMapped={false} />
-          </mesh>
-        )),
-      )}
-      <Glow position={[0, 0, 0.3]} size={10} tint="#bfe9ff" strength={0.75} />
-    </group>
+    <mesh position={from} quaternion={quaternion} scale={[1, length, 1]} geometry={geometry}>
+      <shaderMaterial uniforms={uniforms} vertexShader={shaftVertex} fragmentShader={shaftFragment} transparent depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
+    </mesh>
   );
 }
 
@@ -674,7 +730,7 @@ function useStadiumEnvironment() {
     let target: THREE.WebGLRenderTarget | null = null;
     try {
       const studio = new THREE.Scene();
-      studio.background = new THREE.Color("#030814");
+      studio.background = new THREE.Color("#0a1224");
       const hdr = (color: string, strength: number) => new THREE.Color(color).multiplyScalar(strength);
       const panel = (color: string, strength: number, w: number, h: number, x: number, y: number, z: number) => {
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: hdr(color, strength), side: THREE.DoubleSide }));
@@ -683,15 +739,16 @@ function useStadiumEnvironment() {
         studio.add(mesh);
       };
       // Floodlight banks high behind each corner, a cool night sky overhead and the green pitch below.
-      panel("#f2f8ff", 7, 3.2, 1.8, -12, 12, -10);
-      panel("#f2f8ff", 7, 3.2, 1.8, 12, 12, -10);
-      panel("#eaf3ff", 3.5, 4, 1.2, -8, 11, 12);
-      panel("#eaf3ff", 3.5, 4, 1.2, 8, 11, 12);
-      panel("#6f8fc8", 0.6, 30, 30, 0, 16, 0);
-      panel("#1f7a3a", 0.5, 30, 30, 0, -10, 0);
-      panel("#ffb347", 0.9, 24, 0.8, 0, 2, -14);
+      panel("#f2f8ff", 9, 3.6, 1.6, -12, 11, -12);
+      panel("#f2f8ff", 9, 3.6, 1.6, 12, 11, -12);
+      panel("#fff3e0", 5, 4, 1.6, -9, 11, 12);
+      panel("#eaf3ff", 3.5, 4, 1.6, 9, 11, 12);
+      for (let i = -4; i <= 4; i += 1) panel("#ffffff", 2.4, 0.7, 0.35, i * 3.2, 6.5, -14);
+      panel("#6f8fc8", 0.55, 30, 30, 0, 16, 0);
+      panel("#1c6e34", 0.45, 30, 30, 0, -10, 0);
+      panel("#9a5cff", 0.7, 24, 0.8, 0, 1, -14);
       const pmrem = new THREE.PMREMGenerator(gl);
-      target = pmrem.fromScene(studio, 0.04);
+      target = pmrem.fromScene(studio, 0.03);
       pmrem.dispose();
       scene.environment = target.texture;
     } catch {
@@ -704,104 +761,125 @@ function useStadiumEnvironment() {
   }, [gl, scene]);
 }
 
+/** Manicured turf: mown stripes, chalk, wear and tiled blade maps under real lights and shadows. */
+function Pitch({ turf }: { turf: THREE.MeshStandardMaterial | null }) {
+  const material = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.92, metalness: 0, envMapIntensity: 0.08 });
+    const tile = (source: THREE.Texture | null | undefined) => {
+      if (!source) return null;
+      const t = source.clone();
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(80 / 2.6, 50 / 2.6);
+      t.anisotropy = 16;
+      t.needsUpdate = true;
+      return t;
+    };
+    m.map = tile(turf?.map);
+    if (m.map) m.map.colorSpace = THREE.NoColorSpace;
+    m.normalMap = tile(turf?.normalMap);
+    m.normalScale.set(0.9, 0.9);
+    m.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vPitch;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPitch = (modelMatrix * vec4(position, 1.0)).xyz;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\n" + pitchPaint)
+        .replace("#include <map_fragment>", `
+          float blade = 0.5;
+          #ifdef USE_MAP
+            // Two scales of the same blade map, so the tiling never reads as a grid.
+            float fine = texture2D(map, vMapUv).g;
+            float broad = texture2D(map, vMapUv * 0.137 + 0.31).g;
+            blade = fine * 0.72 + broad * 0.28;
+          #endif
+          diffuseColor.rgb = paintPitch(vPitch.xz, blade);`);
+    };
+    m.customProgramCacheKey = () => "penalty-turf-" + Boolean(turf);
+    return m;
+  }, [turf]);
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 6]} material={material} receiveShadow>
+      <planeGeometry args={[80, 50]} />
+    </mesh>
+  );
+}
+
 function Stadium({ game }: { game: Game }) {
   const model = useModel(stadiumModel);
   const sculpted = useMemo(() => {
     if (!model) return null;
     const clone = model.clone(true);
+    const leds: { map: THREE.Texture; speed: number }[] = [];
+    const atlas = materialNamed(clone, "CrowdAtlas")?.map ?? null;
+    const turf = materialNamed(clone, "TurfDetail");
     clone.traverse((node) => {
       const mesh = node as THREE.Mesh;
       if (!mesh.isMesh) return;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
         const std = m as THREE.MeshStandardMaterial;
-        std.envMapIntensity = 0.7;
+        std.envMapIntensity = 0.55;
+        if (std.name === "CrowdAtlas" || std.name === "TurfDetail") mesh.visible = false;
         if (std.name === "LampGlass") {
           std.emissive = new THREE.Color("#eaf4ff");
-          std.emissiveIntensity = 4.5;
-          std.toneMapped = true;
-        } else if (std.name === "BoardLed") {
-          std.emissive = new THREE.Color("#39c6ff");
-          std.emissiveIntensity = 1.6;
+          std.emissiveIntensity = 3.2;
+          std.toneMapped = false;
+        }
+        if ((std.name === "LedAds" || std.name === "LedRibbon") && std.emissiveMap) {
+          const map = std.emissiveMap.clone();
+          map.wrapS = THREE.RepeatWrapping;
+          map.anisotropy = 8;
+          map.needsUpdate = true;
+          std.emissiveMap = map;
+          std.emissive = new THREE.Color("#ffffff");
+          std.emissiveIntensity = std.name === "LedAds" ? 0.92 : 0.6;
+          std.envMapIntensity = 0.2;
+          std.toneMapped = false;
+          leds.push({ map, speed: std.name === "LedAds" ? 0.035 : -0.022 });
         }
       }
     });
-    // Line the modelled tiers up with the existing crowd rows.
-    const stands = clone.getObjectByName("StadiumStands");
-    if (stands) stands.position.y = 0.225;
-    return clone;
+    return { clone, leds, atlas, turf };
   }, [model]);
-  const boards = useMemo(() => ({ time: { value: 0 }, cheer: { value: 0 } }), []);
   useFrame(() => {
-    boards.time.value = game.clock;
-    boards.cheer.value = cheerLevel(game);
+    if (!sculpted) return;
+    const cheer = cheerLevel(game);
+    for (const led of sculpted.leds) led.map.offset.x = game.clock * led.speed * (1 + cheer * 5);
   });
-  const board = (position: [number, number, number], rotation: number, width: number) => (
-    <mesh position={position} rotation={[0, rotation, 0]}>
-      <planeGeometry args={[width, 0.95]} />
-      <shaderMaterial uniforms={boards} vertexShader={worldVertex} fragmentShader={boardFragment} />
-    </mesh>
-  );
+  const sky = useMemo(() => ({}), []);
   return (
     <group>
-      <mesh position={[0, 10, -30]}>
-        <planeGeometry args={[140, 60]} />
-        <shaderMaterial vertexShader={worldVertex} fragmentShader={skyFragment} />
+      <mesh position={[0, 14, -30]}>
+        <planeGeometry args={[120, 40]} />
+        <shaderMaterial uniforms={sky} vertexShader={worldVertex} fragmentShader={skyFragment} />
       </mesh>
-      {board([0, 0.48, -5.6], 0, 36)}
-      {board([-15.5, 0.48, 3], Math.PI / 2, 18)}
-      {board([15.5, 0.48, 3], -Math.PI / 2, 18)}
-      {sculpted ? <primitive object={sculpted} /> : null}
-      {/* concrete steps under the crowd */}
-      {sculpted ? null : Array.from({ length: ROWS }, (_, row) => (
-        <group key={row}>
-          <mesh position={[0, 0.5 + row * 0.55, -7.45 - row * 0.85]}>
-            <boxGeometry args={[47, 0.55, 0.8]} />
-            <meshLambertMaterial color="#111d26" />
-          </mesh>
-          {[-1, 1].map((side) => (
-            <mesh key={side} position={[side * (18.05 + row * 0.85), 0.5 + row * 0.55, 3]}>
-              <boxGeometry args={[0.8, 0.55, 19]} />
-              <meshLambertMaterial color="#111d26" />
-            </mesh>
-          ))}
+      <Pitch turf={sculpted?.turf ?? null} />
+      {sculpted ? <primitive object={sculpted.clone} /> : null}
+      {sculpted?.atlas ? <Crowd game={game} atlas={sculpted.atlas} /> : null}
+      <Flashes game={game} />
+      {[-1, 1].map((side) => (
+        <group key={side}>
+          <Glow position={[side * 9.4, 8.15, -14.6]} size={7.5} tint="#bfdcff" strength={0.85} />
+          <Glow position={[side * 9.4, 8.15, -14.5]} size={2.6} tint="#ffffff" strength={0.6} />
+          <LightShaft from={[side * 9.4, 8.0, -14.4]} to={[side * 1.5, 0, 1]} />
         </group>
       ))}
-      {/* roof with a gold edge */}
-      <mesh position={[0, 5.75, -13.6]}>
-        <boxGeometry args={[48, 0.3, 3]} />
-        <meshStandardMaterial color="#0a1118" />
-      </mesh>
-      <mesh position={[0, 5.6, -12.05]}>
-        <boxGeometry args={[48, 0.07, 0.07]} />
-        <meshBasicMaterial color="#ffc247" toneMapped={false} />
-      </mesh>
-      {Array.from({ length: 17 }, (_, i) => (
-        <Glow key={i} position={[-20 + i * 2.5, 5.48, -11.95]} size={1.1} tint="#fff1c4" strength={0.9} />
-      ))}
-      {sculpted ? (
-        <>
-          {[-1, 1].map((s) => (
-            <group key={s}>
-              <Glow position={[s * 9.8, 6.6, -12.6]} size={7} tint="#dceeff" strength={0.55} />
-              <Glow position={[s * 9.8, 6.6, -12.6]} size={2.6} tint="#ffffff" strength={0.9} />
-            </group>
-          ))}
-        </>
-      ) : (
-        <>
-          <Floodlight x={-9.4} y={7.6} z={-13} />
-          <Floodlight x={9.4} y={7.6} z={-13} />
-        </>
-      )}
-      <Flashes game={game} />
-      <Glow position={[0, 7, -20]} size={34} tint="#1fae7c" strength={0.22} />
-      <Crowd game={game} />
     </group>
   );
 }
 
-// ---------- goal, ball, aiming ----------
+/** A soft radial contact shadow. */
+const ContactShadow = forwardRef<THREE.Mesh, { radius: number; strength: number; core?: number }>(function ContactShadow({ radius, strength, core = 0 }, ref) {
+  const uniforms = useMemo(() => ({ strength: { value: strength }, core: { value: core } }), [strength, core]);
+  return (
+    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+      <planeGeometry args={[radius * 2, radius * 2]} />
+      <shaderMaterial uniforms={uniforms} vertexShader={worldVertex} fragmentShader={contactFragment} transparent depthWrite={false} />
+    </mesh>
+  );
+});
 
 type NetUniforms = { hit: { value: THREE.Vector3 }; since: { value: number } };
 
@@ -839,6 +917,7 @@ function Goal({ game }: { game: Game }) {
     const net = modelNode(model, "GoalNet");
     if (!frame || !net) return null;
     const frameMesh = frame.clone(true);
+    frameMesh.traverse((node) => { node.castShadow = true; });
     cloneMaterials(frameMesh, (m) => { (m as THREE.MeshPhysicalMaterial).envMapIntensity = 1.35; });
     const netMesh = net.clone(true);
     cloneMaterials(netMesh, (m) => {
@@ -1083,7 +1162,11 @@ function Ball({ game }: { game: Game }) {
     const source = modelNode(model, "MatchBall");
     if (!source) return null;
     const copy = source.clone(true);
-    cloneMaterials(copy, (m) => { m.envMapIntensity = 1.25; });
+    cloneMaterials(copy, (m) => {
+      m.envMapIntensity = 1.15;
+      for (const map of [m.map, m.normalMap]) if (map) map.anisotropy = 8;
+    });
+    copy.traverse((node) => { node.castShadow = true; node.receiveShadow = false; });
     return copy;
   }, [model]);
   const shadow = useRef<THREE.Mesh>(null);
@@ -1127,10 +1210,7 @@ function Ball({ game }: { game: Game }) {
   });
   return (
     <group>
-      <mesh ref={shadow} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[BALL_RADIUS * 1.25, 24]} />
-        <meshBasicMaterial color="#000000" transparent opacity={0.45} depthWrite={false} />
-      </mesh>
+      <ContactShadow ref={shadow} radius={BALL_RADIUS * 1.75} strength={0.72} core={0.55} />
       <instancedMesh ref={trail} args={[undefined, undefined, 22]} frustumCulled={false}>
         <sphereGeometry args={[1, 10, 8]} />
         <meshBasicMaterial color="#ffe08a" transparent opacity={0.32} depthWrite={false} toneMapped={false} />
@@ -1346,31 +1426,24 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
     strikerShadow.current!.position.set(striker.current.root.position.x, 0.015, striker.current.root.position.z);
   });
 
-  const blob = (ref: typeof keeperShadow) => (
-    <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} scale={[1.4, 0.8, 1]}>
-      <circleGeometry args={[0.42, 24]} />
-      <meshBasicMaterial color="#000000" transparent opacity={0.35} depthWrite={false} />
-    </mesh>
-  );
-
   return (
     <>
       <color attach="background" args={["#020912"]} />
-      <hemisphereLight args={["#cfe8ff", "#14431f", 0.85]} />
-      {/* Key floodlight from the near-left tower, warm and strong. */}
-      <directionalLight position={[-9, 16, 12]} intensity={2.6} color="#fff4e0" />
+      <hemisphereLight args={["#b9d4ff", "#123d1c", 0.75]} />
+      {/* Key floodlight from the near-left tower; it casts the pitch shadows. */}
+      <directionalLight
+        position={[-7, 15, 11]} intensity={2.5} color="#fff3df" castShadow
+        shadow-mapSize={[2048, 2048]} shadow-bias={-0.0003} shadow-normalBias={0.025} shadow-radius={3}
+        shadow-camera-left={-11} shadow-camera-right={11} shadow-camera-top={13} shadow-camera-bottom={-9} shadow-camera-near={4} shadow-camera-far={42}
+      />
       {/* Cool rim light from the far towers, carving the players and goal out of the night. */}
-      <directionalLight position={[10, 12, -12]} intensity={2.2} color="#8fd4ff" />
-      <directionalLight position={[-12, 10, -10]} intensity={1.1} color="#bcd8ff" />
-      <spotLight position={[0, 18, 16]} angle={0.55} penumbra={0.8} intensity={90} distance={60} decay={2} color="#fff8ec" />
+      <directionalLight position={[10, 11, -10]} intensity={2.4} color="#8fccff" />
+      <directionalLight position={[-12, 9, -8]} intensity={1.4} color="#c4dcff" />
+      <directionalLight position={[8, 7, 14]} intensity={0.55} color="#e6eeff" />
       <Stadium game={game} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 6]}>
-        <planeGeometry args={[80, 50]} />
-        <shaderMaterial vertexShader={worldVertex} fragmentShader={pitchFragment} />
-      </mesh>
       <Goal game={game} />
-      {blob(keeperShadow)}
-      {blob(strikerShadow)}
+      <ContactShadow ref={keeperShadow} radius={0.62} strength={0.6} />
+      <ContactShadow ref={strikerShadow} radius={0.62} strength={0.6} />
       <Player ref={keeper} kit={KEEPER_KIT} />
       <Player ref={striker} kit={STRIKER_KIT} />
       <CrownTarget game={game} />
