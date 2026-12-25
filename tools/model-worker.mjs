@@ -9,6 +9,11 @@ const zstd = new ZSTDDecoder();
 // The header describes replacements in the original GLB. Copy unchanged
 // spans verbatim. The texture plugin supplies RGBA for the skipped PNG slots.
 export async function unpack(bytes) {
+  // Fetch may already have decoded Content-Encoding. Only inflate gzip bytes.
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
   const end = 4 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
   const { size, spans } = JSON.parse(new TextDecoder().decode(bytes.subarray(4, end)));
   const glb = new Uint8Array(size);

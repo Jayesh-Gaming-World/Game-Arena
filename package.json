@@ -7,14 +7,15 @@
   "scripts": {
     "rebuild": "bash tools/rebuild.sh",
     "postinstall": "npm install --prefix client",
-    "build": "tsx tools/build-web.ts && node tools/check-web-chunks.mjs",
+    "build": "tsx tools/build-web.ts && node tools/check-web-chunks.mjs && npm run build:models",
+    "build:models": "node tools/pack-models.mjs && node --experimental-strip-types tools/check-packed-models.mjs",
     "start": "bash tools/run-backend.sh",
     "test": "bash tools/test-backend.sh",
     "build:android": "tsx tools/build-android.ts",
     "build:ios": "tsx tools/build-ios.ts"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.15.0"
   },
   "devDependencies": {
     "tsx": "^4.23.16"

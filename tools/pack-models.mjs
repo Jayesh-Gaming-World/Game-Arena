@@ -108,8 +108,10 @@ for (const path of readdirSync(join(root, "assets"), { recursive: true })) {
     after += original;
     continue;
   }
-  const dest = dir + "/" + hash(result.packed) + ".bin";
-  writeFileSync(join(root, dest), result.packed);
+  // Vercel serves static files directly. Docker negotiates gzip through FastAPI.
+  const payload = process.env.VERCEL === "1" ? gzipSync(result.packed, { level: 9 }) : result.packed;
+  const dest = dir + "/" + hash(payload) + ".bin";
+  writeFileSync(join(root, dest), payload);
   manifest.models["/assets/" + path] = "/" + dest;
   after += bytes;
   textures += result.textures;
