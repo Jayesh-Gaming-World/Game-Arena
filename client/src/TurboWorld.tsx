@@ -5,7 +5,7 @@ import carModel from "../assets/models/turbo-car.glb";
 import sceneryModel from "../assets/models/turbo-scenery.glb";
 import trafficModel from "../assets/models/turbo-traffic.glb";
 import { loadCourtModel } from "./loadCourtModel";
-import { INTRO_ROAD_SPEED, step, WHEEL_RADIUS, wheelGroundSpeed, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
+import { frameSteps, INTRO_ROAD_SPEED, step, WHEEL_RADIUS, wheelGroundSpeed, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
 import { flameMaterial, glowMaterial, HAZE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
 
 const PAINTS = ["#d9dde6", "#14171f", "#1b4f9c", "#f2a511", "#0f6b5c", "#7a2a86"];
@@ -403,10 +403,11 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
   }
 
   useFrame((state, delta) => {
-    const dt = paused ? 0 : Math.min(delta, 1 / 30);
+    // Physics keeps the 1/30 s clamp; the countdown and wreck timers use real elapsed time.
+    const { dt, clockDt } = frameSteps(delta, paused);
     clock.current += dt;
     idle.current += Math.min(delta, 1 / 30);
-    step(game, input, dt);
+    step(game, input, dt, clockDt);
     if (game.events.length) {
       const events = game.events.splice(0);
       react(events);
