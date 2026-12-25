@@ -12,7 +12,7 @@ The Game Arena home shows two rows of four game cards. Cards with a game behind 
 
 | Game | What it is |
 | --- | --- |
-| **Mini Basketball** | 3D arcade basketball shootout with ceiling spotlights, a ball-follow camera, high-arc shots, and power and accuracy bars. |
+| **Fast Hoops** | 3D arcade basketball shootout with ceiling spotlights, a ball-follow camera, high-arc shots, and power and accuracy bars. |
 | **Bullseye** | Classic dartboard high-score challenge in 3D, with realistic throw and board-hit audio. |
 | **Galaxy Blitz** | Fast-paced arcade space shooter. |
 | **Turbo Rush** | 3D coastal sunset racing with traffic dodging and boosts. |
@@ -21,7 +21,7 @@ The Game Arena home shows two rows of four game cards. Cards with a game behind 
 | **Cricket Smash** | Interactive cricket with 360-degree batting, customizable field placements, bowling, live stats and team scorecards, its own leaderboard, and daily challenges. |
 | **Hyper Puck** | 3D arcade air hockey against the computer (Rookie, Pro, Legend). First to 7, with bank shot and power smash bonuses. |
 
-### Mini Basketball
+### Fast Hoops
 
 - Shoot free throws in 3D from a first-person view, holding the ball in your own arms. A game is 10 free throws.
 - Lock the power meter in the green (Lock power, Space, or Enter), then lock the accuracy meter in the green (Shoot, Space, or Enter) to release the ball along a 3D arc.
@@ -29,7 +29,7 @@ The Game Arena home shows two rows of four game cards. Cards with a game behind 
 - Power matters: too little falls short, far too much bounces off the backboard. The camera follows the ball to the hoop.
 - The court is a smooth 3D scene with a camera, lights, and Blender glTF models, drawn with React Three Fiber on the web and through Expo GL on Android and iOS. Stands and a cheering crowd wrap around the maple court under a roof with beams and lights.
 - Makes swish the net, bring confetti, and make the crowd cheer. After three makes in a row, the ball catches fire until a miss.
-- Scores are saved to the Mini Basketball leaderboard.
+- Scores are saved to the Fast Hoops leaderboard.
 
 ### Bullseye
 
@@ -79,7 +79,7 @@ The Game Arena home shows two rows of four game cards. Cards with a game behind 
 
 ## Across the arena
 
-- **Per-game leaderboards.** Mini Basketball, Strike Zone, Cricket Smash, and Penalty Kings each keep their own leaderboard, stored in Postgres.
+- **Per-game leaderboards.** Fast Hoops, Strike Zone, Cricket Smash, and Penalty Kings each keep their own leaderboard, stored in Postgres.
 - **Daily challenges and Arena Currency.** Each game offers its own daily challenges that award Arena Currency (AC) when completed. The day resets at midnight Pacific time, and each reward is paid once per wallet per day. AC is shown with a gold AC coin.
 - **Fullscreen play.** A maximize/minimize button expands a game to fill the window and brings it back.
 - **Settings.** Music volume, Game volume, and a custom player name.
@@ -133,10 +133,10 @@ That builds and starts Postgres and the FastAPI backend with the Expo web game o
 | `GET` | `/api/me` | Signed-in name, best score, and games played |
 | `POST` | `/api/me/name` | Change the signed-in display name |
 | `POST` | `/api/auth/logout` | End the current session |
-| `GET` | `/api/wallet` | Arena Currency balance and today's Mini Basketball challenges |
+| `GET` | `/api/wallet` | Arena Currency balance and today's Fast Hoops challenges |
 | `POST` | `/api/wallet/play` | Return the wallet and today's challenges when a game starts |
 | `POST` | `/api/wallet/streak` | Return the wallet (kept for older clients) |
-| `POST` | `/api/wallet/shot` | Record one finished Mini Basketball shot toward today's challenges |
+| `POST` | `/api/wallet/shot` | Record one finished Fast Hoops shot toward today's challenges |
 | `GET` / `POST` | `/api/wallet/bullseye` | Bullseye daily challenges |
 | `GET` / `POST` | `/api/wallet/galaxy` | Galaxy Blitz daily challenges |
 | `GET` / `POST` | `/api/wallet/turbo` | Turbo Rush daily challenges |

@@ -3,7 +3,7 @@ import { ArenaCoin } from "../ArenaCoin";
 import { CURRENCY_CODE, CURRENCY_NAME, type DailyChallenge } from "../wallet";
 import type { CricketLeaderboardEntry } from "./cricketApi";
 
-// Leaderboard and Challenges panels for Cricket Smash, styled like Mini Basketball's.
+// Leaderboard and Challenges panels for Cricket Smash, styled like Fast Hoops's.
 
 function Pill({ text, go, label }: { text: string; go: () => void; label?: string }) {
   return (

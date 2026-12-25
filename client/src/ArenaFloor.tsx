@@ -95,7 +95,7 @@ function courtTexture() {
   ctx.fillRect(-2.2 * PX, -0.34 * PX, 4.4 * PX, 0.68 * PX);
   ctx.fillStyle = "#fff4dc";
   ctx.font = `900 ${0.4 * PX}px system-ui, sans-serif`;
-  ctx.fillText("MINI BASKETBALL", 0, 0.02 * PX);
+  ctx.fillText("FAST HOOPS", 0, 0.02 * PX);
   ctx.restore();
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -139,7 +139,7 @@ function ledTexture(repeat: number) {
     ctx.fillStyle = "#ffffff";
     ctx.fillText("\u25CF", 390, 50);
     ctx.fillStyle = "#6fd3ff";
-    ctx.fillText("MINI BASKETBALL", 455, 50);
+    ctx.fillText("FAST HOOPS", 455, 50);
     ctx.fillStyle = "#ffffff";
     ctx.fillText("\u25CF", 965, 50);
   }

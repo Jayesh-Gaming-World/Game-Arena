@@ -131,7 +131,7 @@ const BULLSEYE_HOW_TO = [
   "There are no doubles or triples. Every segment scores its face value.",
   "The bullseye is worth 50. The outer bull around it is worth only 7, so going for the bullseye is a gamble.",
   "You get 5 darts per game. The goal is the highest total score.",
-  "Open Challenges to see today's Bullseye challenges, which earn Arena Currency (AC). They are separate from the Mini Basketball challenges.",
+  "Open Challenges to see today's Bullseye challenges, which earn Arena Currency (AC). They are separate from the Fast Hoops challenges.",
 ];
 
 const BASKETBALL_HOW_TO = [
@@ -160,7 +160,7 @@ const PENALTY_HOW_TO = [
 ];
 
 // Titles, How to play text and leaderboard notes for the games whose screens this file draws.
-const GAME_TITLES = { game: "Mini Basketball", name: "Mini Basketball", bullseye: "Bullseye", galaxy: "Galaxy Blitz", turbo: "Turbo Rush", bowling: "Strike Zone", penalty: "Penalty Kings" } as const;
+const GAME_TITLES = { game: "Fast Hoops", name: "Fast Hoops", bullseye: "Bullseye", galaxy: "Galaxy Blitz", turbo: "Turbo Rush", bowling: "Strike Zone", penalty: "Penalty Kings" } as const;
 const HOW_TO = { game: BASKETBALL_HOW_TO, name: BASKETBALL_HOW_TO, bullseye: BULLSEYE_HOW_TO, galaxy: GALAXY_HOW_TO, turbo: TURBO_HOW_TO, bowling: BOWLING_HOW_TO, penalty: PENALTY_HOW_TO } as const;
 const LEADERBOARDS = {
   game: { key: "basketball", note: "A session is 10 free throws." },
@@ -815,7 +815,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     };
   }, [apiBase, authReady, owner, sessionToken, guestId]);
 
-  // Bullseye has its own daily challenges, separate from Mini Basketball's.
+  // Bullseye has its own daily challenges, separate from Fast Hoops's.
   function applyBullseyeWallet(next: WalletState) {
     setBullseyeChallenges(next.challenges ?? []);
     applySideWallet(next);
@@ -1448,7 +1448,7 @@ function Arena({ signOut }: { signOut: () => void }) {
                   nativeID="arena-tile-basketball"
                   onPress={openMiniBasketball}
                   accessibilityRole="button"
-                  accessibilityLabel="Mini Basketball"
+                  accessibilityLabel="Fast Hoops"
                 >
                   <View style={styles.arenaArt}>
                     <Image
@@ -1469,7 +1469,7 @@ function Arena({ signOut }: { signOut: () => void }) {
                       adjustsFontSizeToFit
                       minimumFontScale={0.6}
                     >
-                      Mini Basketball
+                      Fast Hoops
                     </Text>
                   </View>
                   <View

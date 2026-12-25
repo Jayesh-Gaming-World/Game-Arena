@@ -68,7 +68,7 @@ def init_db() -> None:
                 connection.execute(
                     "ALTER TABLE scores ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users (id)"
                 )
-                # Existing rows are Mini Basketball scores; each other game keeps its own leaderboard.
+                # Existing rows are Fast Hoops scores; each other game keeps its own leaderboard.
                 connection.execute(
                     "ALTER TABLE scores ADD COLUMN IF NOT EXISTS game TEXT NOT NULL DEFAULT 'basketball'"
                 )

@@ -1,1 +1,1 @@
-"""Mini-Basketball FastAPI application."""
+"""Game Arena FastAPI application."""

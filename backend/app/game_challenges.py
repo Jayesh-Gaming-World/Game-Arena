@@ -1,7 +1,7 @@
 """Per-game daily challenges for the newer games.
 
 Each game (Cricket Smash, Strike Zone, and later Penalty Kings) keeps its own daily
-challenges, separate from Mini Basketball, Bullseye, Galaxy Blitz and Turbo Rush.
+challenges, separate from Fast Hoops, Bullseye, Galaxy Blitz and Turbo Rush.
 Progress lives in shared tables keyed by game, so adding a game only needs:
 
 1. a key in GAME_CHALLENGES with that game's four daily challenges,

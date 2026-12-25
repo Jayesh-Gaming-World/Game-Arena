@@ -1,4 +1,4 @@
-"""Build Mini-Basketball court models in Blender and export glTF binaries.
+"""Build Fast Hoops court models in Blender and export glTF binaries.
 
 Game space is Y-up: X is left/right, Y is up, Z runs from the free-throw line
 toward the hoop. Blender is Z-up, so each game point (x, y, z) is stored as

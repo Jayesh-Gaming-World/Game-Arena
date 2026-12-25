@@ -185,7 +185,7 @@ export function winterArenaLayout(width: number, height = 800) {
   const cardWidth = Math.floor((width - sidePad * 2 - gridGap * 3) / 4);
 
   // Card chrome scales with the card itself.
-  // "Mini Basketball" is the longest label (~7.9x its font size in bold), so fit it to the card.
+  // Card labels are sized to fit the longest game name (~7.9x its font size in bold), so fit it to the card.
   const labelFont =
     Math.round(clamp(Math.min(Math.max(cardWidth * 0.072, 9), (cardWidth - 10) / 7.9), 7, 44) * 10) / 10;
   const labelPadV = Math.round(clamp(cardWidth * 0.026, 3, 18));

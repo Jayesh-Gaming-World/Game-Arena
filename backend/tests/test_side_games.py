@@ -1,4 +1,4 @@
-"""Cricket Smash and Strike Zone leaderboards and daily challenges stay separate from Mini Basketball."""
+"""Cricket Smash and Strike Zone leaderboards and daily challenges stay separate from Fast Hoops."""
 
 
 import pytest

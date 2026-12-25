@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 Platform = Literal["web", "android", "ios"]
 
-# Each game keeps its own leaderboard. Scores without a game are Mini Basketball.
+# Each game keeps its own leaderboard. Scores without a game are Fast Hoops.
 # Add a new game here (and its score limit) to give it a separate leaderboard, e.g. "penalty".
 Game = Literal["basketball", "strike_zone", "cricket", "penalty", "hyper_puck", "bullseye", "galaxy_blitz", "turbo_rush"]
 GAME_SCORE_LIMITS: dict[str, int] = {"basketball": 300, "strike_zone": 300, "cricket": 1000, "penalty": 4500, "hyper_puck": 10000}
@@ -37,7 +37,7 @@ class ScoreCreate(BaseModel):
     # The highest score of any game; check_for_game applies each game's own limit.
     score: int = Field(ge=0, le=10_000_000)
     platform: Platform
-    # Mini Basketball requires both shot counts; other games may leave them out.
+    # Fast Hoops requires both shot counts; other games may leave them out.
     shots_made: int | None = Field(default=None, ge=0, le=200)
     shots_taken: int | None = Field(default=None, ge=0, le=200)
     max_streak: int = Field(default=0, ge=0, le=200)

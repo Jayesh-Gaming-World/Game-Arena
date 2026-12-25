@@ -8,14 +8,14 @@ export const BALL_RADIUS = 0.15;
 export const KICKS = 10;
 export const NET_DEPTH = 2;
 export const RUNUP_SECONDS = 0.8;
-// Power timing matches Mini Basketball: the needle sweeps between these limits, one way in POWER_SWEEP_SECONDS.
+// Power timing matches Fast Hoops: the needle sweeps between these limits, one way in POWER_SWEEP_SECONDS.
 export const POWER_MIN = 0.05;
 export const POWER_MAX = 0.98;
 export const POWER_SWEEP_SECONDS = 1.35;
 export const SWEET_LOW = 0.58;
 export const SWEET_HIGH = 0.86;
 
-/** Mini Basketball's triangle sweep: 0.05 -> 0.98 in 1.35 s, then back. */
+/** Fast Hoops's triangle sweep: 0.05 -> 0.98 in 1.35 s, then back. */
 export function readPower(powerTime: number): number {
   const span = POWER_MAX - POWER_MIN;
   const cycle = POWER_SWEEP_SECONDS * 2;
@@ -468,7 +468,7 @@ export function step(game: Game, input: Input, dt: number): GameEvent[] {
   }
 
   if (game.phase === "charging") {
-    // Sweeps back and forth like Mini Basketball's power meter until the player taps to lock it.
+    // Sweeps back and forth like Fast Hoops's power meter until the player taps to lock it.
     game.charge += dt;
     game.power = readPower(game.charge);
   } else if (game.phase === "aim") {

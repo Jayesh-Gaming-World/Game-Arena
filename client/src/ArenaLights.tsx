@@ -264,7 +264,7 @@ export function Scoreboard({ practice }: { practice: PracticeState }) {
     ctx.textAlign = "center";
     ctx.fillStyle = "#ffcf6b";
     ctx.font = "900 62px system-ui, sans-serif";
-    ctx.fillText("MINI BASKETBALL", 512, 78);
+    ctx.fillText("FAST HOOPS", 512, 78);
     ctx.fillStyle = "#e8772e";
     ctx.fillRect(80, 102, 864, 6);
     [["MAKES", String(practice.makes)], ["SHOT", `${shot}/${SHOTS_PER_SESSION}`], ["STREAK", String(practice.streak)]].forEach(([label, value], index) => {

@@ -3,7 +3,7 @@ import { ArenaCoin } from "../ArenaCoin";
 import { CURRENCY_CODE, CURRENCY_NAME, type DailyChallenge } from "../wallet";
 type BoardEntry = { rank: number; player_name: string; score: number; platform: string; created_at: string };
 
-// Leaderboard and Challenges panels for Hyper Puck, styled like Mini Basketball's.
+// Leaderboard and Challenges panels for Hyper Puck, styled like Fast Hoops's.
 
 function Pill({ text, go, label }: { text: string; go: () => void; label?: string }) {
   return (

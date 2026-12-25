@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Mini Basketball free-throw practice with a FastAPI backend and one Expo TypeScript game for web, Android, and iOS.",
+  "description": "Game Arena, featuring Fast Hoops free-throw practice, with a FastAPI backend and one Expo TypeScript game for web, Android, and iOS.",
   "scripts": {
     "rebuild": "bash tools/rebuild.sh",
     "postinstall": "npm install --prefix client",

@@ -600,7 +600,7 @@ const shadow = { textShadowColor: "rgba(0, 16, 10, 0.95)", textShadowOffset: { w
 const FONT = Platform.select({ web: "system-ui, -apple-system, Segoe UI, sans-serif", default: undefined });
 
 /**
- * Mini Basketball's vertical power bar, copied in design: recessed dark bevelled panel, warm
+ * Fast Hoops's vertical power bar, copied in design: recessed dark bevelled panel, warm
  * red-orange-yellow gradient track, green sweet-spot band, glass gloss and a gold-tipped needle.
  * The needle sweeps on its own once a drawn path is locked, and a tap freezes it.
  */

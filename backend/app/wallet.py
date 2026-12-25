@@ -26,19 +26,19 @@ BADGES: list[dict[str, Any]] = [
     {
         "id": "three_in_a_row",
         "name": "Three in a Row",
-        "description": "Make 3 Mini Basketball shots in a row.",
+        "description": "Make 3 Fast Hoops shots in a row.",
         "reward_ac": BADGE_REWARD_AC["three_in_a_row"],
     },
     {
         "id": "first_play",
         "name": "First Play",
-        "description": "Start a Mini Basketball session.",
+        "description": "Start a Fast Hoops session.",
         "reward_ac": BADGE_REWARD_AC["first_play"],
     },
     {
         "id": "hot_hand",
         "name": "Hot Hand",
-        "description": "Score 5 or more in a Mini Basketball session.",
+        "description": "Score 5 or more in a Fast Hoops session.",
         "reward_ac": BADGE_REWARD_AC["hot_hand"],
     },
     {
@@ -885,7 +885,7 @@ def record_challenge_shot(
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
     return record_shot(user_id, guest_id, payload.event_id, payload.made, payload.session_finished)
 
-# Bullseye has its own daily challenges, tracked separately from Mini Basketball.
+# Bullseye has its own daily challenges, tracked separately from Fast Hoops.
 BULLSEYE_CHALLENGES: list[dict[str, Any]] = [
     {
         "id": "bullseye_throw_10",

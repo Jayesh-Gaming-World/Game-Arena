@@ -1,4 +1,4 @@
-"""Arena lighting, scoreboard and crowd models for Mini Basketball.
+"""Arena lighting, scoreboard and crowd models for Fast Hoops.
 
 Run: blender -b -P tools/blender/build_arena_models.py
 Models are authored Z-up; the glTF export turns them Y-up. The front of every
