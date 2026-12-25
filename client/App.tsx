@@ -74,7 +74,6 @@ import {
 } from "./src/wallet";
 import { TileSnow, TITLE_RATIO, WinterArenaBackdrop, WinterArenaTrim, winterArenaLayout } from "./src/WinterArena";
 import { titleArt } from "./src/winterArt";
-import miniBasketballCard from "./assets/mini-basketball-card.png";
 import { LobbyMusic } from "./src/LobbyMusic";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
@@ -198,17 +197,6 @@ const feedbackStates = {
 };
 type ArenaTileLayout = ReturnType<typeof winterArenaLayout>;
 
-/** Corner ribbon sized from the card width so it stays readable on TVs and tucked on phones. */
-function ribbonStyle(layout: ArenaTileLayout) {
-  const w = layout.ribbonWidth;
-  return {
-    width: w,
-    top: Math.round(w * 0.17),
-    right: -Math.round(w * 0.26),
-    paddingVertical: Math.max(2, Math.round(w * 0.03)),
-  };
-}
-
 type FeedbackItem = {
   id: number;
   kind: FeedbackKind;
@@ -222,53 +210,66 @@ type FeedbackItem = {
   implementation: string | null;
 };
 
-const COMING_SOON_CARDS = [
-  { title: "Bullseye", image: require("./assets/arena/bullseye.jpg") },
-  { title: "Galaxy Blitz", image: require("./assets/arena/galaxy-blitz.jpg") },
-  { title: "Turbo Rush", image: require("./assets/arena/turbo-rush.jpg") },
-  { title: "Penalty Kings", image: require("./assets/arena/penalty-kings.jpg") },
-  { title: "Strike Zone", image: require("./assets/arena/strike-zone.jpg") },
-  { title: "Cricket Smash", image: require("./assets/arena/cricket-smash.jpg") },
-  { title: "Hyper Puck", image: require("./assets/arena/hyper-puck.jpg") },
+/** Lobby games in their fixed slot order: two rows of four. */
+const ARENA_CARDS = [
+  { title: "Fast Hoops", slug: "basketball", tag: "BASKETBALL", image: require("./assets/arena/fast-hoops.webp") },
+  { title: "Bullseye", slug: "bullseye", tag: "DARTS", image: require("./assets/arena/bullseye.webp") },
+  { title: "Galaxy Blitz", slug: "galaxy-blitz", tag: "SPACE SHOOTER", image: require("./assets/arena/galaxy-blitz.webp") },
+  { title: "Turbo Rush", slug: "turbo-rush", tag: "RACING", image: require("./assets/arena/turbo-rush.webp") },
+  { title: "Penalty Kings", slug: "penalty-kings", tag: "FOOTBALL", image: require("./assets/arena/penalty-kings.webp") },
+  { title: "Strike Zone", slug: "strike-zone", tag: "BOWLING", image: require("./assets/arena/strike-zone.webp") },
+  { title: "Cricket Smash", slug: "cricket-smash", tag: "CRICKET", image: require("./assets/arena/cricket-smash.webp") },
+  { title: "Hyper Puck", slug: "hyper-puck", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck.webp") },
 ];
 
-function renderUpcomingGame(
-  { title, image }: (typeof COMING_SOON_CARDS)[number],
+/** Gives the web stylesheet a stable hook (data-part) on a lobby element. */
+function part(name: string): object {
+  return { dataSet: { part: name } };
+}
+
+function renderArenaCard(
+  { title, slug, tag, image }: (typeof ARENA_CARDS)[number],
   layout: ArenaTileLayout,
   onPress?: () => void,
 ) {
-  const snow = COMING_SOON_CARDS.findIndex((card) => card.title === title) + 1;
+  const snow = ARENA_CARDS.findIndex((card) => card.title === title);
+  // Wide cards spell out the genre and the play pill; phone-sized cards keep just the play disc.
+  const roomy = layout.cardWidth >= 170 && layout.cardHeight >= 120;
+  const badgeSize = Math.round(Math.min(Math.max(layout.cardWidth * 0.11, 18), 54));
+  const badgeFont = Math.round(Math.max(9, badgeSize * 0.34) * 10) / 10;
+  const inset = Math.round(Math.min(Math.max(layout.cardWidth * 0.035, 5), 16));
+  const tagFont = Math.round(Math.max(9, layout.labelFont * 0.5) * 10) / 10;
   return (
     <Pressable
       key={title}
-      nativeID={`arena-tile-${title.toLowerCase().replace(/ /g, "-")}`}
+      nativeID={`arena-tile-${slug}`}
       accessible
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={onPress ? title : `${title}, coming soon`}
       onPress={onPress}
       style={[
         styles.arenaCard,
-        styles.arenaCardWinter,
-        styles.arenaCardPhoto,
         {
-          flex: 1,
-          flexBasis: 0,
-          minWidth: 0,
-          minHeight: 0,
           height: layout.cardHeight,
           borderRadius: layout.cardRadius,
-          borderWidth: layout.cardBorder,
+          borderWidth: Platform.OS === "web" ? 0 : layout.cardBorder,
         },
       ]}
       disabled={!onPress}
       pointerEvents={onPress ? "auto" : "box-only"}
     >
-      <View style={styles.arenaArt}>
-        <Image source={image} resizeMode="cover" style={styles.arenaCardImage} />
+      <View {...part("art")} style={styles.arenaArt}>
+        <Image source={image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
       </View>
       <TileSnow index={snow} height={layout.snowHeight} />
-      <View style={[styles.arenaCardLabelBar, { paddingVertical: layout.labelPadV }]}>
+      <View {...part("plate")} style={[styles.arenaCardPlate, { paddingBottom: layout.labelPadV + 3, paddingTop: layout.labelPadV * 3 }]}>
+        {roomy ? (
+          <Text {...part("tag")} style={[styles.arenaTagText, { fontSize: tagFont, lineHeight: Math.round(tagFont * 1.4) }]} numberOfLines={1}>
+            {tag}
+          </Text>
+        ) : null}
         <Text
+          {...part("name")}
           style={[styles.arenaTitleText, { fontSize: layout.labelFont, lineHeight: Math.round(layout.labelFont * 1.3) }]}
           adjustsFontSizeToFit
           minimumFontScale={0.6}
@@ -277,13 +278,34 @@ function renderUpcomingGame(
           {title}
         </Text>
       </View>
-      <View style={[styles.arenaRibbon, ribbonStyle(layout), onPress && styles.playRibbon]}>
-        <Text
-          style={[styles.ribbonText, { fontSize: layout.ribbonFont, lineHeight: Math.round(layout.ribbonFont * 1.25) }]}
-          allowFontScaling={false}
-        >
-          {onPress ? "PLAY NOW" : "COMING SOON"}
-        </Text>
+      <View
+        {...part("badge")}
+        style={[
+          styles.arenaBadge,
+          { top: inset + 2, right: inset, height: badgeSize, borderRadius: badgeSize / 2, minWidth: badgeSize },
+          roomy && { paddingHorizontal: Math.round(badgeSize * 0.38) },
+        ]}
+      >
+        {onPress ? (
+          <View
+            style={{
+              width: 0,
+              height: 0,
+              borderTopWidth: badgeSize * 0.18,
+              borderBottomWidth: badgeSize * 0.18,
+              borderLeftWidth: badgeSize * 0.28,
+              borderTopColor: "transparent",
+              borderBottomColor: "transparent",
+              borderLeftColor: "#ffffff",
+              marginLeft: roomy ? 0 : badgeSize * 0.06,
+            }}
+          />
+        ) : null}
+        {roomy || !onPress ? (
+          <Text style={[styles.arenaBadgeText, { fontSize: badgeFont, lineHeight: Math.round(badgeFont * 1.3) }]} allowFontScaling={false}>
+            {onPress ? "PLAY" : "SOON"}
+          </Text>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -970,8 +992,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
   }
 
-  // Cards with a game behind them say PLAY NOW; the rest say COMING SOON.
+  // Cards with a game behind them get a play badge; the rest say SOON.
   function openCard(title: string): (() => void) | undefined {
+    if (title === "Fast Hoops") return openMiniBasketball;
     if (title === "Bullseye") return () => setScreen("bullseye");
     if (title === "Galaxy Blitz") return () => setScreen("galaxy");
     if (title === "Turbo Rush") return () => setScreen("turbo");
@@ -1429,67 +1452,10 @@ function Arena({ signOut }: { signOut: () => void }) {
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                <Pressable
-                  style={[
-                    styles.arenaCard,
-                    styles.arenaCardWinter,
-                    styles.arenaCardActive,
-                    styles.arenaCardPhoto,
-                    {
-                      flex: 1,
-                      flexBasis: 0,
-                      minWidth: 0,
-                      minHeight: 0,
-                      height: arenaLayout.cardHeight,
-                      borderRadius: arenaLayout.cardRadius,
-                      borderWidth: Math.max(arenaLayout.cardBorder, 2.5),
-                    },
-                  ]}
-                  nativeID="arena-tile-basketball"
-                  onPress={openMiniBasketball}
-                  accessibilityRole="button"
-                  accessibilityLabel="Fast Hoops"
-                >
-                  <View style={styles.arenaArt}>
-                    <Image
-                      source={miniBasketballCard}
-                      style={styles.arenaCardImage}
-                      resizeMode="cover"
-                      accessibilityIgnoresInvertColors
-                    />
-                  </View>
-                  <TileSnow index={0} height={arenaLayout.snowHeight} />
-                  <View style={[styles.arenaCardLabelBar, { paddingVertical: arenaLayout.labelPadV }]}>
-                    <Text
-                      style={[
-                        styles.arenaTitleText,
-                        { fontSize: arenaLayout.labelFont, lineHeight: Math.round(arenaLayout.labelFont * 1.3) },
-                      ]}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.6}
-                    >
-                      Fast Hoops
-                    </Text>
-                  </View>
-                  <View
-                    style={[styles.arenaRibbon, ribbonStyle(arenaLayout), styles.playRibbon]}
-                  >
-                    <Text
-                      style={[
-                        styles.ribbonText,
-                        { fontSize: arenaLayout.ribbonFont, lineHeight: Math.round(arenaLayout.ribbonFont * 1.25) },
-                      ]}
-                      allowFontScaling={false}
-                    >
-                      PLAY NOW
-                    </Text>
-                  </View>
-                </Pressable>
-                {COMING_SOON_CARDS.slice(0, 3).map((game) => renderUpcomingGame(game, arenaLayout, openCard(game.title)))}
+                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title)))}
               </View>
               <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {COMING_SOON_CARDS.slice(3).map((game) => renderUpcomingGame(game, arenaLayout, openCard(game.title)))}
+                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title)))}
               </View>
             </View>
             <View
@@ -2140,28 +2106,19 @@ const styles = StyleSheet.create({
   arenaGrid: { width: "100%", gap: 16, justifyContent: "center" },
   arenaRow: { flexDirection: "row", flexWrap: "nowrap", gap: 16, width: "100%", alignItems: "center", justifyContent: "center" },
   arenaCard: {
-    flexGrow: 1,
-    flexBasis: 148,
-    minWidth: 148,
-    minHeight: 168,
-    backgroundColor: "#2a1b13",
-    borderColor: "#5a3a28",
-    borderWidth: 1,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 16,
-  },
-  arenaCardWinter: {
+    flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "hidden",
+    justifyContent: "flex-end",
+    backgroundColor: "#0c1022",
     borderColor: "#e9b95c",
-    borderWidth: 2,
-    borderRadius: 18,
-    shadowColor: "#0a0300",
+    shadowColor: "#02030a",
     shadowOpacity: 0.6,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },
   },
-  arenaCardActive: { borderColor: "#ffd98a", borderWidth: 3 },
   arenaFeedbackWinter: {
     borderColor: "#e9b95c",
     borderWidth: 2,
@@ -2171,32 +2128,23 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
   },
-  arenaCardPhoto: { padding: 0, overflow: "hidden", justifyContent: "flex-end" },
+  arenaArt: { ...StyleSheet.absoluteFill },
   arenaCardImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
-  arenaCardLabelBar: { width: "100%", backgroundColor: "rgba(20, 13, 14, 0.94)", borderTopWidth: 2, borderTopColor: "#f0c36a", paddingVertical: 7, paddingHorizontal: 6 },
-  arenaArt: { width: "100%", flex: 1 },
-  arenaTitleText: { color: "#fff4dc", fontSize: 17, fontWeight: "900", textAlign: "center" },
-  arenaTitleTextCompact: { fontSize: 13 },
-  arenaRibbon: {
+  arenaCardPlate: { width: "100%", paddingHorizontal: 6, alignItems: "center", backgroundColor: Platform.OS === "web" ? "transparent" : "rgba(8, 11, 26, 0.82)" },
+  arenaTagText: { color: "#ffd98a", fontWeight: "800", letterSpacing: 2.2, textAlign: "center" },
+  arenaTitleText: { width: "100%", color: "#ffffff", fontSize: 17, fontWeight: "900", textAlign: "center" },
+  arenaBadge: {
     position: "absolute",
-    top: 22,
-    right: -34,
-    width: 132,
-    paddingVertical: 4,
-    backgroundColor: "#ffcf47",
-    borderColor: "#ffeb99",
+    zIndex: 3,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "rgba(10, 14, 32, 0.66)",
     borderWidth: 1,
-    transform: [{ rotate: "45deg" }],
+    borderColor: "rgba(255, 255, 255, 0.45)",
   },
-  arenaRibbonCompact: {
-    top: 14,
-    right: -28,
-    width: 104,
-    paddingVertical: 3,
-  },
-  playRibbon: { backgroundColor: "#55ed9e", borderColor: "#baffdb" },
-  ribbonText: { color: "#29160b", fontSize: 10, lineHeight: 12, fontWeight: "900", textAlign: "center" },
-  ribbonTextCompact: { fontSize: 8, lineHeight: 10 },
+  arenaBadgeText: { color: "#ffffff", fontWeight: "900", letterSpacing: 1.2 },
   arenaFeedbackWidget: {
     width: "100%",
     maxWidth: 440,

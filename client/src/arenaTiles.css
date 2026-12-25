@@ -1,36 +1,3 @@
-/* Match the highlight to each tile's availability ribbon. */
-[id^="arena-tile-"] {
-  --tile-accent: #ffcf47;
-  transition: transform 150ms ease-out, box-shadow 150ms ease-out, border-color 150ms ease-out;
-}
-
-[id^="arena-tile-"][role="button"] {
-  --tile-accent: #55ed9e;
-}
-
-@media (hover: hover) {
-  [id^="arena-tile-"]:hover {
-    border-color: var(--tile-accent);
-    box-shadow: 0 0 0 2px var(--tile-accent), 0 5px 16px #160900aa;
-    transform: translateY(-3px);
-  }
-}
-
-[id^="arena-tile-"]:focus-visible {
-  outline: 3px solid var(--tile-accent);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [id^="arena-tile-"] {
-    transition: none;
-  }
-
-  [id^="arena-tile-"]:hover {
-    transform: none;
-  }
-}
-
 #bullseye-stage, #bullseye-stage * {
   cursor: none !important;
 }
@@ -42,20 +9,6 @@
 
 #arena-vignette {
   background: radial-gradient(ellipse 90% 85% at 50% 55%, transparent 55%, rgba(3, 6, 18, 0.55) 100%);
-}
-
-[id^="arena-tile-"] {
-  box-shadow: 0 10px 24px rgba(12, 4, 0, 0.55);
-}
-
-[id^="arena-tile-"] img, [id^="arena-tile-"] [style*="background-image"] {
-  transition: transform 260ms ease-out;
-}
-
-@media (hover: hover) {
-  [id^="arena-tile-"]:hover [style*="background-image"] {
-    transform: scale(1.06);
-  }
 }
 
 /* Maximized game: the frame covers the window and keeps the play view's shape. */
@@ -308,105 +261,6 @@ body *:has([id^="game-max-"]) {
    Game Arena visual polish: home backdrop, cards, chrome, mini buttons, modals.
    ====================================================================== */
 
-/* ---- Home backdrop: warm winter light, depth behind the header and grid ---- */
-#arena-vignette {
-  background:
-    radial-gradient(ellipse 58% 40% at 50% 24%, rgba(255, 200, 120, 0.22) 0%, rgba(255, 170, 90, 0.08) 48%, transparent 74%),
-    radial-gradient(ellipse 40% 34% at 8% 88%, rgba(255, 166, 70, 0.40) 0%, rgba(255, 140, 50, 0.14) 45%, transparent 76%),
-    radial-gradient(ellipse 30% 26% at 92% 72%, rgba(160, 196, 255, 0.12) 0%, transparent 70%),
-    radial-gradient(ellipse 70% 34% at 50% 64%, rgba(255, 206, 140, 0.10) 0%, transparent 72%),
-    radial-gradient(ellipse 120% 50% at 50% 110%, rgba(255, 230, 196, 0.14) 0%, transparent 70%),
-    radial-gradient(ellipse 95% 90% at 50% 52%, transparent 50%, rgba(6, 5, 16, 0.40) 82%, rgba(3, 3, 10, 0.62) 100%) !important;
-}
-
-#arena-title img {
-  filter: drop-shadow(0 3px 0 rgba(60, 24, 4, 0.55)) drop-shadow(0 0 18px rgba(255, 184, 84, 0.45)) drop-shadow(0 0 42px rgba(255, 150, 60, 0.22));
-}
-
-/* ---- Game cards: gold bevel, inner rim light, layered elevation ---- */
-[id^="arena-tile-"] {
-  border-color: #e9b95c !important;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 240, 200, 0.55),
-    inset 0 0 0 3px rgba(92, 48, 14, 0.85),
-    inset 0 2px 0 rgba(255, 248, 224, 0.35),
-    0 2px 0 rgba(70, 34, 8, 0.9),
-    0 14px 26px rgba(8, 3, 0, 0.58),
-    0 0 22px rgba(255, 186, 90, 0.10) !important;
-  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease-out, border-color 180ms ease-out;
-}
-
-#arena-tile-basketball {
-  border-color: #ffd98a !important;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 246, 214, 0.7),
-    inset 0 0 0 4px rgba(120, 66, 16, 0.85),
-    inset 0 2px 0 rgba(255, 250, 230, 0.4),
-    0 2px 0 rgba(70, 34, 8, 0.9),
-    0 16px 30px rgba(8, 3, 0, 0.6),
-    0 0 28px rgba(255, 200, 100, 0.18) !important;
-}
-
-@media (hover: hover) {
-  [id^="arena-tile-"]:hover {
-    border-color: var(--tile-accent) !important;
-    transform: translateY(-4px);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 246, 214, 0.7),
-      inset 0 0 0 3px rgba(92, 48, 14, 0.85),
-      0 0 0 2px var(--tile-accent),
-      0 0 22px color-mix(in srgb, var(--tile-accent) 55%, transparent),
-      0 20px 34px rgba(8, 3, 0, 0.62) !important;
-  }
-}
-
-[id^="arena-tile-"]:active {
-  transform: translateY(-1px) scale(0.992);
-}
-
-/* Name plate: warm lacquered wood-glass with a gold rule and a soft top sheen. */
-/* :not(:last-child) keeps this off the corner ribbon, which also holds a text div (a COMING SOON ribbon would otherwise turn dark). */
-[id^="arena-tile-"] > div:has(> div[dir="auto"]):not(:last-child) {
-  background:
-    linear-gradient(180deg, rgba(255, 226, 170, 0.10) 0%, rgba(255, 226, 170, 0) 45%),
-    linear-gradient(180deg, rgba(48, 28, 18, 0.95) 0%, rgba(18, 11, 12, 0.97) 100%) !important;
-  border-top-color: #f3c977 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.35), 0 -6px 14px rgba(0, 0, 0, 0.35);
-}
-
-[id^="arena-tile-"] div[dir="auto"] {
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 0 10px rgba(255, 200, 120, 0.18);
-  letter-spacing: 0.2px;
-}
-
-/* Corner ribbons: satin finish with a folded shadow. */
-[id^="arena-tile-"] > div:last-child {
-  background-image: linear-gradient(180deg, #fff0a8 0%, #ffd24d 42%, #f2b52c 100%) !important;
-  border-top: 1px solid rgba(255, 252, 230, 0.9) !important;
-  border-bottom: 1px solid rgba(140, 84, 10, 0.7) !important;
-  box-shadow: 0 3px 8px rgba(20, 8, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-}
-
-[id^="arena-tile-"][role="button"] > div:last-child {
-  background-image: linear-gradient(180deg, #b6ffd9 0%, #55ed9e 45%, #2fc97e 100%) !important;
-  border-bottom-color: rgba(10, 90, 50, 0.7) !important;
-}
-
-/* Coming soon ribbons (tiles that are not buttons) stay bright gold with dark text. */
-[id^="arena-tile-"]:not([role="button"]) > div:last-child {
-  background-color: #ffcf47 !important;
-  background-image: linear-gradient(180deg, #fff4b8 0%, #ffd24d 42%, #f2b52c 100%) !important;
-}
-
-[id^="arena-tile-"]:not([role="button"]) > div:last-child > div[dir="auto"] {
-  color: #29160b !important;
-}
-
-[id^="arena-tile-"] > div:last-child > div[dir="auto"] {
-  letter-spacing: 0.8px;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
-}
-
 /* ---- Shared mini-button finish: layered border, top sheen, elevation ---- */
 #arena-signin,
 #arena-wallet,
@@ -552,11 +406,6 @@ body *:has([id^="game-max-"]) {
 #arena-board [role="button"]:focus-visible,
 #settings-close:focus-visible,
 #settings-name-save:focus-visible,
-[id^="arena-tile-"][role="button"]:focus-visible {
-  outline: 3px solid #ffe2a8 !important;
-  outline-offset: 2px;
-}
-
 /* Game page title: warm gold with depth */
 #arena-game-title {
   background-image: linear-gradient(180deg, #fff3d0 0%, #ffd98a 45%, #f0a94a 100%);
@@ -723,42 +572,12 @@ body *:has([id^="game-max-"]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [id^="arena-tile-"],
   #arena-signin,
   #settings-button,
   #arena-nav [role="button"],
   #maximize-button {
     transition: none !important;
   }
-}
-
-/* Card bevel drawn above the artwork, since the photo covers inset shadows on the tile. */
-[id^="arena-tile-"] {
-  position: relative;
-}
-
-[id^="arena-tile-"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 4;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 244, 210, 0.62),
-    inset 0 0 0 3px rgba(96, 52, 14, 0.55),
-    inset 0 3px 0 rgba(255, 250, 232, 0.28),
-    inset 0 -10px 18px rgba(10, 4, 0, 0.28),
-    inset 0 0 26px rgba(255, 190, 90, 0.10);
-}
-
-#arena-tile-basketball::after {
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 248, 220, 0.75),
-    inset 0 0 0 4px rgba(130, 72, 18, 0.55),
-    inset 0 3px 0 rgba(255, 252, 236, 0.32),
-    inset 0 -10px 18px rgba(10, 4, 0, 0.28),
-    inset 0 0 30px rgba(255, 200, 100, 0.14);
 }
 
 /* Close buttons in the Challenges and How to play modals hug their label. */
@@ -822,17 +641,6 @@ body *:has([id^="game-max-"]) {
 }
 #arena-provider-facebook div[dir="auto"] { color: #ffffff !important; }
 
-/* Mobile: keep the Cookies link clear of the home feedback bar. */
-@media (max-width: 600px) {
-  #arena-cookie-link {
-    bottom: auto !important;
-    top: 8px !important;
-    right: auto !important;
-    left: 50% !important;
-    transform: translateX(-50%);
-  }
-}
-
 /* Game posters sit behind the WebGL canvas once it is revealed. */
 div:has(> canvas) {
   position: relative;
@@ -841,4 +649,233 @@ div:has(> canvas) {
 canvas {
   position: relative;
   z-index: 1;
+}
+
+/* ======================================================================
+   Home lobby: aurora night, dark-glass game cards, console-style chrome.
+   ====================================================================== */
+
+/* ---- Atmosphere ---- */
+#arena-vignette {
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 62% 46% at 50% 52%, rgba(6, 9, 28, 0.46) 0%, rgba(6, 9, 28, 0.20) 60%, transparent 82%),
+    radial-gradient(ellipse 30% 22% at 9% 92%, rgba(255, 166, 70, 0.26) 0%, transparent 76%),
+    radial-gradient(ellipse 100% 92% at 50% 48%, transparent 56%, rgba(3, 4, 16, 0.52) 100%) !important;
+}
+
+/* Slow aurora light drifting across the sky. */
+#arena-vignette::before {
+  content: "";
+  position: absolute;
+  inset: -12% -18% 38% -18%;
+  background:
+    radial-gradient(ellipse 34% 26% at 24% 40%, rgba(64, 240, 190, 0.20), transparent 70%),
+    radial-gradient(ellipse 30% 34% at 58% 30%, rgba(150, 100, 255, 0.20), transparent 70%),
+    radial-gradient(ellipse 28% 22% at 82% 48%, rgba(70, 190, 255, 0.16), transparent 70%);
+  mix-blend-mode: screen;
+  animation: arena-aurora 18s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+/* Soft out-of-focus snow close to the camera; one 600px tile so the fall loops without a seam. */
+#arena-vignette::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -600px;
+  bottom: 0;
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(255, 255, 255, 0.55) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 37% 62%, rgba(214, 232, 255, 0.34) 0 4px, transparent 9px),
+    radial-gradient(circle at 64% 8%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2.5px),
+    radial-gradient(circle at 81% 44%, rgba(255, 224, 170, 0.20) 0 7px, transparent 14px),
+    radial-gradient(circle at 93% 84%, rgba(255, 255, 255, 0.50) 0 2px, transparent 4px),
+    radial-gradient(circle at 52% 90%, rgba(255, 255, 255, 0.38) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 6% 74%, rgba(190, 220, 255, 0.22) 0 6px, transparent 12px);
+  background-size: 600px 600px;
+  animation: arena-snowfall 34s linear infinite;
+  will-change: transform;
+}
+
+@keyframes arena-aurora {
+  from { transform: translate3d(-4%, 0, 0) scale(1); opacity: 0.65; }
+  to { transform: translate3d(5%, 2%, 0) scale(1.08); opacity: 1; }
+}
+
+@keyframes arena-snowfall {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 600px, 0); }
+}
+
+#arena-screen [data-part="ornament"] {
+  animation: arena-sway 6.5s ease-in-out infinite alternate;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 14px rgba(255, 214, 150, 0.28));
+}
+#arena-screen [data-part="ornament"]:nth-child(even) {
+  animation-duration: 8s;
+  animation-direction: alternate-reverse;
+}
+@keyframes arena-sway {
+  from { transform: rotate(-1.8deg); }
+  to { transform: rotate(1.8deg); }
+}
+
+/* ---- Title ---- */
+#arena-title { isolation: isolate; }
+#arena-title::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -30% 18%;
+  background: radial-gradient(closest-side, rgba(5, 8, 28, 0.66), rgba(5, 8, 28, 0.30) 55%, transparent);
+  pointer-events: none;
+}
+#arena-title img {
+  filter: drop-shadow(0 3px 0 rgba(48, 18, 2, 0.75)) drop-shadow(0 10px 16px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 26px rgba(255, 190, 92, 0.42));
+}
+
+/* ---- Game cards ---- */
+[id^="arena-tile-"] {
+  --tile-accent: #ffb347;
+  --tile-glow: rgba(255, 179, 71, 0.55);
+  isolation: isolate;
+  box-shadow:
+    0 2px 3px rgba(0, 0, 0, 0.55),
+    0 18px 34px rgba(2, 4, 16, 0.62),
+    0 0 26px -6px var(--tile-glow) !important;
+  transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 260ms ease-out;
+}
+#arena-tile-basketball { --tile-accent: #ff9d3d; --tile-glow: rgba(255, 140, 40, 0.60); }
+#arena-tile-bullseye { --tile-accent: #ff6a3d; --tile-glow: rgba(255, 90, 40, 0.58); }
+#arena-tile-galaxy-blitz { --tile-accent: #b98cff; --tile-glow: rgba(160, 105, 255, 0.62); }
+#arena-tile-turbo-rush { --tile-accent: #ff5d73; --tile-glow: rgba(255, 70, 90, 0.58); }
+#arena-tile-penalty-kings { --tile-accent: #5ce59a; --tile-glow: rgba(60, 220, 130, 0.55); }
+#arena-tile-strike-zone { --tile-accent: #e677ff; --tile-glow: rgba(215, 90, 255, 0.58); }
+#arena-tile-cricket-smash { --tile-accent: #58b8ff; --tile-glow: rgba(60, 160, 255, 0.60); }
+#arena-tile-hyper-puck { --tile-accent: #3fe6ff; --tile-glow: rgba(40, 220, 255, 0.60); }
+
+/* Glass rim: a specular top edge falling into the game's accent colour. */
+[id^="arena-tile-"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: clamp(1.5px, 0.18vw, 3px);
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.92) 0%, var(--tile-accent) 22%, rgba(255, 255, 255, 0.16) 50%, rgba(255, 255, 255, 0.10) 68%, var(--tile-accent) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* A band of light that crosses the card on hover or keyboard focus. */
+[id^="arena-tile-"]::before {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 55%;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.20) 50%, transparent 80%);
+  transform: translateX(-130%) skewX(-8deg);
+  transition: transform 650ms ease-out;
+}
+
+[id^="arena-tile-"] [data-part="art"] { transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 300ms ease-out; }
+[id^="arena-tile-"] [data-part="art"] [style*="background-image"] { background-position: center 30% !important; }
+
+#arena-tile-basketball [data-part="art"] [style*="background-image"] { background-position: center 62% !important; }
+
+[id^="arena-tile-"] [data-part="plate"] {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(180deg, rgba(6, 9, 24, 0) 0%, rgba(6, 9, 24, 0.66) 38%, rgba(6, 9, 24, 0.95) 100%);
+}
+/* Accent light bar under the name. */
+[id^="arena-tile-"] [data-part="plate"]::after {
+  content: "";
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--tile-accent), transparent);
+  box-shadow: 0 0 10px var(--tile-glow);
+  transition: left 260ms ease-out, right 260ms ease-out;
+}
+[id^="arena-tile-"] [data-part="tag"] { color: color-mix(in srgb, var(--tile-accent) 72%, #ffffff) !important; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+[id^="arena-tile-"] [data-part="name"] { letter-spacing: 0.35px; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 16px var(--tile-glow); }
+
+[id^="arena-tile-"] [data-part="badge"] {
+  z-index: 5;
+  -webkit-backdrop-filter: blur(10px) saturate(1.5);
+  backdrop-filter: blur(10px) saturate(1.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 10px rgba(0, 0, 0, 0.45);
+  transition: background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out;
+}
+
+@media (hover: hover) {
+  [id^="arena-tile-"]:hover {
+    transform: translateY(-6px) scale(1.012);
+    z-index: 2;
+    box-shadow:
+      0 0 0 1px var(--tile-accent),
+      0 26px 44px rgba(2, 4, 16, 0.66),
+      0 0 38px 0 var(--tile-glow) !important;
+  }
+  [id^="arena-tile-"]:hover::before { transform: translateX(290%) skewX(-8deg); }
+  [id^="arena-tile-"]:hover [data-part="art"] { transform: scale(1.07); filter: saturate(1.12) brightness(1.07); }
+  [id^="arena-tile-"]:hover [data-part="plate"]::after { left: 8%; right: 8%; }
+  [id^="arena-tile-"]:hover [data-part="badge"] {
+    background-color: color-mix(in srgb, var(--tile-accent) 55%, rgba(10, 14, 32, 0.8)) !important;
+    border-color: #ffffff !important;
+    box-shadow: 0 0 16px var(--tile-glow);
+  }
+}
+[id^="arena-tile-"]:focus-visible {
+  outline: 3px solid var(--tile-accent);
+  outline-offset: 3px;
+  transform: translateY(-4px);
+}
+[id^="arena-tile-"]:focus-visible::before { transform: translateX(290%) skewX(-8deg); }
+[id^="arena-tile-"]:active { transform: translateY(-1px) scale(0.985); }
+
+/* ---- Header chips: frosted night glass with a gold hairline ---- */
+#arena-screen #arena-player-badge,
+#arena-screen #arena-wallet,
+#arena-screen #arena-signin,
+#arena-screen #settings-button {
+  background: linear-gradient(180deg, rgba(48, 58, 104, 0.72) 0%, rgba(12, 16, 40, 0.80) 100%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  border: 1px solid rgba(255, 214, 140, 0.62) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 196, 110, 0.12) !important;
+}
+
+/* ---- Feedback bar ---- */
+#arena-screen #arena-feedback-bar {
+  background: linear-gradient(180deg, rgba(40, 50, 94, 0.66) 0%, rgba(10, 14, 36, 0.82) 100%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgba(255, 214, 140, 0.55) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 14px 30px rgba(2, 4, 16, 0.55) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #arena-vignette::before,
+  #arena-vignette::after,
+  #arena-screen [data-part="ornament"] { animation: none; }
+  [id^="arena-tile-"],
+  [id^="arena-tile-"]::before,
+  [id^="arena-tile-"] [data-part="art"] { transition: none; }
+  [id^="arena-tile-"]:hover,
+  [id^="arena-tile-"]:hover [data-part="art"],
+  [id^="arena-tile-"]:focus-visible { transform: none; }
+  [id^="arena-tile-"]::before { display: none; }
 }

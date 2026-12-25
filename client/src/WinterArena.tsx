@@ -154,7 +154,8 @@ function ornamentSpots(width: number, beamBottom: number, maxBottom: number): Or
   const small = Math.round(50 * unit);
   const bigDrop = big * 1.25;
   const smallDrop = small * 1.25;
-  const topBig = beamBottom * 0.5;
+  // Stay below the player badge and wallet chips that sit along the top edge.
+  const topBig = Math.max(beamBottom * 0.5, 54);
   const spots: OrnamentSpot[] = [];
   // Tall corner ornaments, only when they finish above the grid.
   if (topBig + bigDrop <= maxBottom) {
@@ -162,7 +163,7 @@ function ornamentSpots(width: number, beamBottom: number, maxBottom: number): Or
     spots.push({ left: Math.round(width - width * 0.012 - big), top: Math.round(topBig + 8 * unit), size: big, tint: "green" });
   }
   // Smaller ornaments tucked higher, beside the tall ones.
-  const topSmall = beamBottom * 0.3;
+  const topSmall = Math.max(beamBottom * 0.3, 52);
   if (topSmall + smallDrop <= maxBottom) {
     const inset = Math.round(width * 0.012 + big * 0.95);
     spots.push({ left: inset, top: Math.round(topSmall), size: small, tint: "blue" });
@@ -232,8 +233,11 @@ export function winterArenaLayout(width: number, height = 800) {
   const ornaments = ornamentSpots(width, beamBottom, gridTop - 4);
   const trimHeight = Math.max(beamHeight, contentTop, ...ornaments.map((spot) => spot.top + spot.size * 1.25));
 
+  // The web lobby pads at least 34px at the bottom for the build badge, so reserve it here too;
+  // otherwise short screens squeeze the cards into the feedback bar.
+  const reservedBottom = Platform.OS === "web" ? Math.max(34, bottomPad) : bottomPad;
   const reserved =
-    contentTop + welcomeLine + titleSize + titleGap * 2 + feedbackGap + gridGap + feedbackHeight + bottomPad;
+    contentTop + welcomeLine + titleSize + titleGap * 2 + feedbackGap + gridGap + feedbackHeight + reservedBottom;
   const available = Math.max(60, height - reserved);
   const rowSpace = Math.floor(available / 2);
   // Keep cards nicely proportioned: never much taller than wide, and never a thin strip.
@@ -314,7 +318,11 @@ export function WinterArenaTrim() {
     >
       {/* Side drops come first, so their cords run up behind the snowy beam. */}
       {layout.ornaments.map((spot, index) => (
-        <View key={`${spot.tint}-${index}`} style={StyleSheet.absoluteFill}>
+        <View
+          key={`${spot.tint}-${index}`}
+          {...({ dataSet: { part: "ornament" } } as object)}
+          style={[StyleSheet.absoluteFill, { transformOrigin: `${spot.left + spot.size / 2}px 0px` }]}
+        >
           <View style={[styles.cord, { left: spot.left + spot.size / 2 - 1, height: spot.top + spot.size * 0.1 }]} />
           <Image
             source={ORNAMENT_ART[spot.tint]}
