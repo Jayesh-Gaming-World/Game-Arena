@@ -15,7 +15,7 @@ import {
   View,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import { apiRequest, clientPlatform, defaultApiBase, resolveApiBase } from "./src/api";
+import { apiRequest, clientPlatform, defaultApiBase, feedbackCharacterCount, feedbackSubmitErrorMessage, resolveApiBase } from "./src/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
@@ -451,6 +451,9 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [feedbackSource, setFeedbackSource] = useState<FeedbackSource>("game");
   const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>([]);
   const [feedbackListError, setFeedbackListError] = useState("");
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  // True only after "My reports" has loaded successfully at least once for this session.
+  const [feedbackLoaded, setFeedbackLoaded] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [sessionToken, setSessionToken] = useState("");
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
@@ -1284,6 +1287,8 @@ function Arena({ signOut }: { signOut: () => void }) {
     guestFeedbackSession.current = "";
     feedbackRequest.current++;
     setFeedbackItems([]);
+    setFeedbackLoading(false);
+    setFeedbackLoaded(false);
     setFeedbackMessage("");
     setFeedbackStatus("");
     setFeedbackOpen(false);
@@ -1297,7 +1302,8 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   async function refreshFeedback() {
     const request = ++feedbackRequest.current;
-    setFeedbackItems([]);
+    // Keep the rows already on screen while refreshing so "My reports" never flashes empty.
+    setFeedbackLoading(true);
     setFeedbackListError("");
     try {
       const items = await apiRequest<FeedbackItem[]>(apiBase, "/api/feedback/mine", {
@@ -1307,8 +1313,11 @@ function Arena({ signOut }: { signOut: () => void }) {
       setFeedbackItems(items.reverse().map(item => ({
         ...item, source: feedbackSourceLabel(item.source),
       })));
+      setFeedbackLoaded(true);
     } catch {
       if (request === feedbackRequest.current) setFeedbackListError("Could not load your reports.");
+    } finally {
+      if (request === feedbackRequest.current) setFeedbackLoading(false);
     }
   }
 
@@ -1352,8 +1361,9 @@ function Arena({ signOut }: { signOut: () => void }) {
       if (feedbackSource === "arena") {
         await refreshWallet();
       }
-    } catch {
-      if (request === feedbackRequest.current) setFeedbackStatus("Could not send feedback. Please try again later.");
+    } catch (error) {
+      // Never clear feedbackMessage here: the draft stays so the player can retry.
+      if (request === feedbackRequest.current) setFeedbackStatus(feedbackSubmitErrorMessage(error));
     } finally {
       setSendingFeedback(false);
     }
@@ -1946,6 +1956,15 @@ function Arena({ signOut }: { signOut: () => void }) {
                 style={[styles.input, styles.textarea]}
               />
               <Text
+                nativeID="feedback-character-count"
+                accessibilityLiveRegion="polite"
+                accessibilityLabel={feedbackCharacterCount(feedbackMessage).label + " characters"}
+                style={[styles.hint, feedbackCharacterCount(feedbackMessage).atLimit && styles.error]}
+              >
+                {feedbackCharacterCount(feedbackMessage).label}
+                {feedbackCharacterCount(feedbackMessage).warning ? "  " + feedbackCharacterCount(feedbackMessage).warning : ""}
+              </Text>
+              <Text
                 accessibilityLiveRegion="polite"
                 style={[styles.status, feedbackStatus === EMPTY_FEEDBACK_MESSAGE && styles.error]}
               >
@@ -1961,7 +1980,10 @@ function Arena({ signOut }: { signOut: () => void }) {
               </View>
               <Text style={styles.cardTitle}>My reports</Text>
               {feedbackListError ? <Text style={styles.error}>{feedbackListError}</Text> : null}
-              {feedbackItems.length === 0 && !feedbackListError ? (
+              {feedbackLoading && feedbackItems.length === 0 && !feedbackListError ? (
+                <Text accessibilityLiveRegion="polite" style={styles.copy}>Loading your reports…</Text>
+              ) : null}
+              {!feedbackLoading && feedbackLoaded && feedbackItems.length === 0 && !feedbackListError ? (
                 <Text style={styles.copy}>You haven’t submitted any reports yet.</Text>
               ) : null}
               {feedbackItems.map((item) => (
