@@ -1,4 +1,11 @@
-.git
+# Only the pointers needed to identify a local checkout. Keep objects,
+# configuration, hooks and logs out of the build context.
+.git/*
+!.git/HEAD
+!.git/packed-refs
+!.git/refs
+.git/refs/*
+!.git/refs/heads
 .gitignore
 node_modules
 client/node_modules
