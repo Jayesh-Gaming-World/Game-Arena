@@ -19,10 +19,9 @@ test("cookie prompt only renders on the lobby or name screen", () => {
   assert.ok(before.includes("{cookiePromptOpen ? ("), "prompt renders only when cookiePromptOpen");
 });
 
-test("cookie prompt keeps its bottom-right styling on the lobby", () => {
-  const start = app.indexOf("cookieMini: {");
-  assert.ok(start >= 0);
-  const style = app.slice(start, app.indexOf("},", start));
-  assert.ok(style.includes("right: 8"));
-  assert.ok(style.includes("bottom: 6"));
+test("lobby footer puts feedback immediately before Cookies and keeps the name-screen anchor", () => {
+  const footer = app.slice(app.indexOf('nativeID="arena-footer"'), app.indexOf('<Modal', app.indexOf('nativeID="arena-footer"')));
+  assert.match(footer, /screen !== "arena" && styles.cookieAnchor/);
+  assert.match(footer, /<BuildBadge[\s\S]*nativeID="arena-feedback-send"[\s\S]*nativeID="arena-cookie-link"/);
+  assert.match(app, /cookieAnchor: \{ position: "absolute", right: 0, bottom: 0/);
 });

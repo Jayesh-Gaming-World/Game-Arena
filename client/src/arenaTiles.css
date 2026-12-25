@@ -1185,12 +1185,18 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   #hoops-controls > [role="button"] { display: none !important; }
 }
 
-/* Leave space for the pending cookie choice without obscuring the last lobby row. */
+/* Match the guest badge without enlarging the footer on wide displays. */
+#arena-screen :is(#arena-player-badge, #arena-wallet, #arena-signin, #settings-button) {
+  min-height: 36px;
+  padding-block: 5px !important;
+  justify-content: center;
+}
+#arena-footer { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+#arena-cookie > :first-child { flex-shrink: 1; }
+
 @media (any-pointer: coarse) {
-  #arena-cookie { max-width: calc(100% - 16px); }
-  #arena-cookie > :first-child { flex-shrink: 1; }
+  #arena-feedback-send::after, #arena-cookie-link::after { content: ""; position: absolute; inset: -4px 0; }
   #arena-cookie [role="button"] { min-height: 40px; justify-content: center; }
-  #arena-screen:has(#arena-cookie) #arena-lobby { margin-bottom: 36px; }
   #game-scroll { padding-bottom: env(safe-area-inset-bottom); }
 }
 
