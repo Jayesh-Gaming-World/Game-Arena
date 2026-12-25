@@ -128,7 +128,7 @@ function Ice() {
           emissive="#ffffff"
           emissiveMap={texture}
           emissiveIntensity={texture ? 0.3 : 0}
-          roughness={0.24}
+          roughness={0.42}
           metalness={0.3}
           envMapIntensity={0.3}
         />
@@ -368,7 +368,7 @@ function Atmosphere({ effects }: { effects: Effects }) {
     <group>
       {puffs.map((puff, i) => (
         <sprite key={i} ref={(o) => { clouds.current[i] = o; }} scale={[puff.size, puff.size * 0.55, 1]} renderOrder={-2}>
-          <spriteMaterial map={haze} color={puff.color} opacity={0.2} {...additive} />
+          <spriteMaterial map={haze} color={puff.color} opacity={0.17} depthTest={false} {...additive} />
         </sprite>
       ))}
       {lamps.map((lamp, i) => (
@@ -732,6 +732,8 @@ export function HyperPuckWorld({ onReady, ...props }: WorldProps) {
   return (
     <>
       <color attach="background" args={["#04060d"]} />
+      {/* Fades the floor into the dark before its far edge can show as a line. */}
+      <fog attach="fog" args={["#04060d", 13, 27]} />
       <Rig effects={effects} />
       <hemisphereLight args={["#8fb4ff", "#12040c", 0.55]} />
       <directionalLight position={[-3, 7, 3]} intensity={0.9} color="#cfe0ff" />
