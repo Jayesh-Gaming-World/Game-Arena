@@ -165,7 +165,7 @@ function Radar({behind,fielders}:{behind:boolean;fielders:Field}){
   const sign=behind?1:-1;
   const moving=progress<1;
   const size=moving?104:82;
-  return <View pointerEvents="none" style={{position:"absolute",top:9,right:Platform.OS==="web"?56:9,alignItems:"center"}}>
+  return <View pointerEvents="none" style={{position:"absolute",zIndex:2,top:9,right:Platform.OS==="web"?56:9,alignItems:"center"}}>
     <Svg width={size} height={size} viewBox="-62 -62 124 124">
       <Circle r={59} fill="#03203cd9" stroke={moving?"#ffcf53":"#ffffffaa"} strokeWidth={2}/>
       <Circle r={27} stroke="#ffffff66" fill="none"/>
@@ -195,7 +195,7 @@ function ShotStick({aim,behind,onAim,disabled}:{
   function move({nativeEvent:{locationX,locationY}}:GestureResponderEvent){
     if(!disabled)onAim(shotAngle(locationX-52,locationY-52,behind));
   }
-  return <View style={{position:"absolute",left:10,bottom:8,opacity:disabled ? .5 : 1}}>
+  return <View nativeID="cricket-aim" style={{position:"absolute",zIndex:2,left:10,bottom:8,opacity:disabled ? .5 : 1}}>
     <View accessibilityLabel="Shot direction. Drag to aim, tap center for automatic."
       style={{width:104,height:104,...Platform.select({web:{touchAction:"none"}})}}
       onStartShouldSetResponder={()=>!disabled} onResponderGrant={move}
@@ -592,6 +592,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
           <Text style={s.label}>{last.caught?`Caught by #${last.fielder}`:last.chase?`#${last.fielder} → ${last.chase.end===1?"Keeper":"Bowler"} · ${last.out?(batters[last.chase.reserve?other:striker]?.[0]??"Run out"):"Safe"}`:bowling?feedback:last.timing} · {last.out&&!last.chase?"Wicket":last.runs+(last.runs===1?" run":" runs")}</Text>
         </View>}
       </View>
+      <View nativeID="cricket-actions" style={{gap:10}}>
       <View nativeID="cricket-panel" style={[s.panel,{borderLeftColor:batting.color,borderRightColor:fielding.color,borderLeftWidth:6,borderRightWidth:6}]}>
         <View style={s.row}>
           <View style={{flex:1}}><Text style={s.kicker}>{batting.code}   BAT</Text><Text style={s.label}>{batters[striker]?.[0]} <Text style={s.figures}>{bat.runs} ({bat.balls})</Text></Text></View>
@@ -642,6 +643,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
         {!running&&<Key text="Scoreboard" go={()=>setShowCard(true)}/>}
         {game.complete&&<Key accent text="Rematch" go={begin}/>}
         <Key text={behind?"View from bowler":"View from batter"} go={()=>setBehind(!behind)}/></View>
+      </View>
     </>}
   </View></GameFrame>;
 }
@@ -690,10 +692,10 @@ const s=StyleSheet.create({
     backgroundImage:"linear-gradient(180deg, #24476b 0%, #18324e 100%)"},
   field:{borderRadius:14,overflow:"hidden",backgroundColor:"#16345a",borderWidth:1,borderColor:"rgba(255, 207, 107, 0.32)",boxShadow:"0 12px 30px rgba(0,0,0,0.45)"},
   backdrop:{flex:1,backgroundColor:"rgba(20, 10, 6, 0.72)",justifyContent:"center",alignItems:"center",padding:20},
-  speed:{position:"absolute",left:9,top:9,fontWeight:"800",color:"#eaf6ff",backgroundColor:"rgba(4, 14, 30, 0.78)",paddingVertical:6,paddingHorizontal:10,borderRadius:999,
+  speed:{position:"absolute",zIndex:2,left:9,top:9,fontWeight:"800",color:"#eaf6ff",backgroundColor:"rgba(4, 14, 30, 0.78)",paddingVertical:6,paddingHorizontal:10,borderRadius:999,
     borderWidth:1,borderColor:"rgba(160, 220, 255, 0.35)",overflow:"hidden",letterSpacing:.8,fontSize:12},
   speedLive:{color:"#ffe2a8",borderColor:"rgba(255, 207, 107, 0.55)"},
-  banner:{position:"absolute",bottom:10,alignSelf:"center",backgroundColor:"rgba(4, 14, 30, 0.9)",paddingVertical:8,paddingHorizontal:26,alignItems:"center",borderRadius:14,
+  banner:{position:"absolute",zIndex:3,bottom:10,alignSelf:"center",backgroundColor:"rgba(4, 14, 30, 0.9)",paddingVertical:8,paddingHorizontal:26,alignItems:"center",borderRadius:14,
     borderWidth:1,borderColor:"rgba(255, 207, 107, 0.55)",boxShadow:"0 10px 26px rgba(0,0,0,0.5)"},
   dot:{flex:1,textAlign:"center",backgroundColor:"#081d34",color:"white",paddingVertical:5,borderRadius:8,fontWeight:"800",borderWidth:1,borderColor:"rgba(160,200,240,0.12)"},
   track:{height:13,borderRadius:8,backgroundColor:"#7d4760",marginHorizontal:4},

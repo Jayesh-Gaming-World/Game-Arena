@@ -1,5 +1,5 @@
 import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
-import { randomUUID } from "expo-crypto";
+import { HoopsControls } from "./src/HoopsControls";
 import { StatusBar } from "expo-status-bar";
 import { lazy, Suspense, type ComponentRef, useEffect, useRef, useState } from "react";
 import {
@@ -19,7 +19,7 @@ import { apiRequest, clientPlatform, defaultApiBase, feedbackCharacterCount, fee
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
-import { loadOrCreateGuestId } from "./src/guest";
+import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
 import { guestTransferNotice } from "./src/guestTransfer";
 import {
   loadProfile,
@@ -41,7 +41,7 @@ import { GameGate } from "./src/GameGate";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
-import { GameTabs } from "./src/GameTabs";
+import { GameTabs, MobileMenuContext } from "./src/GameTabs";
 import {
   createPractice,
   nudgeMeter,
@@ -130,7 +130,7 @@ const GALAXY_HOW_TO = [
 
 const BULLSEYE_HOW_TO = [
   "You throw darts in 3D from a first-person view, with an overhand throw.",
-  "Move the mouse to aim. Your hand sways a little, and a red laser runs from the dart to the spot you are aiming at. The mouse cursor is hidden while it is over the play area.",
+  "Tap the board to throw, or move the mouse to aim. Your hand sways a little, and a red laser runs from the dart to the spot you are aiming at. The mouse cursor is hidden while it is over the play area.",
   "Throw with the Throw dart button, the Space bar, or by clicking the board.",
   "After each throw, the camera follows the dart and zooms in on where it lands.",
   "A dart that misses the board hits the wall or cabinet and falls to the floor.",
@@ -145,7 +145,7 @@ const BASKETBALL_HOW_TO = [
   "You shoot free throws in 3D from a first-person view, holding the ball in your own arms. A game is 10 free throws.",
   "Press Lock power (or Space or Enter) to lock the power meter when its marker is in the green zone.",
   "Then press Shoot (or Space or Enter) to lock the accuracy meter when its marker is in the green zone and release the ball.",
-  "Use the left and right arrow keys, or A and D, to aim left or right. The hoop moves to a new spot in the lane before each shot.",
+  "Tap the arrows to adjust aim or hold to keep moving. On a keyboard, use the arrow keys or A and D. The hoop moves to a new spot in the lane before each shot.",
   "Power matters: too little and the ball falls short of the hoop, far too much and it bounces off the backboard.",
   "After you shoot, the camera follows the ball to the hoop, then returns to you for the next shot.",
   "The ball has to come down through the rim to count as a make. Your score is how many of the 10 shots you make.",
@@ -527,7 +527,11 @@ function Arena({ signOut }: { signOut: () => void }) {
   const gameTitle = GAME_TITLES[titledScreen];
   const howTo = HOW_TO[titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
-  const paused = howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
+  const scrollDock = Platform.OS === "web" && screen !== "arena" && (windowWidth <= 640 || windowHeight <= 500);
+  const compactNav = scrollDock && screen !== "leaderboard" && !pickingGuestName;
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [screen, compactNav]);
+  const paused = menuOpen || howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
 
   // The Arena Currency dialog steps aside whenever Sign in, Settings or another dialog opens.
   const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice || cookieSettingsOpen;
@@ -642,7 +646,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (screen !== "game" || courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
+    if (screen !== "game" || courtLoading || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
       return;
     }
     let frame = 0;
@@ -666,13 +670,17 @@ function Arena({ signOut }: { signOut: () => void }) {
       hudPhaseRef.current = current.phase;
       hudShotRef.current = current.shotIndex;
       if (phaseChanged) {
+        if (current.phase === "flying") {
+          meterInputRef.current.left = false;
+          meterInputRef.current.right = false;
+        }
         setFrame((value) => value + 1);
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen, courtLoading]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, menuOpen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen, courtLoading]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -729,7 +737,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (courtLoading || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -769,13 +777,13 @@ function Arena({ signOut }: { signOut: () => void }) {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen, courtLoading]);
+  }, [menuOpen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen, courtLoading]);
 
   // Space on the Game over card plays again, like the Play again button.
   useSpacebarStartReplay(
     screen === "game" && resultOpen,
     () => beginPractice(),
-    courtLoading || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || acInfoOpen,
+    courtLoading || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || acInfoOpen,
   );
 
   function enteredUsername(): string {
@@ -1296,8 +1304,18 @@ function Arena({ signOut }: { signOut: () => void }) {
     setSubmitStatus("");
   }
 
+  // The lobby can paint before the session request completes. Preserve the first
+  // Fast Hoops tap, but never navigate over another game or an account dialog.
+  const pendingHoops = useRef(false);
+  useEffect(() => {
+    if (!pendingHoops.current || !prefsReady || !authReady) return;
+    pendingHoops.current = false;
+    if (screen === "arena" && !otherDialogOpen && !acInfoOpen) openMiniBasketball();
+  }, [prefsReady, authReady, screen, otherDialogOpen, acInfoOpen]);
+
   function openMiniBasketball() {
     if (!prefsReady || !authReady) {
+      pendingHoops.current = true;
       return;
     }
     setName(savedName);
@@ -1355,7 +1373,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function feedbackHeaders() {
     if (sessionToken) return currentWalletHeaders();
-    guestFeedbackSession.current ||= randomUUID();
+    guestFeedbackSession.current ||= newGuestUuid();
     return { "X-Feedback-Session": guestFeedbackSession.current };
   }
 
@@ -1441,21 +1459,15 @@ function Arena({ signOut }: { signOut: () => void }) {
     (cookieChoice === null || cookieSettingsOpen) &&
     (cookieSafeScreen || cookieSettingsOpen);
 
-  return (
-    <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
-      <StatusBar style="light" />
-      {screen === "arena" ? <WinterArenaBackdrop /> : null}
-      {screen !== "name" && screen !== "leaderboard" ? (
-        <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
-      ) : null}
-      <View style={styles.playerDock} pointerEvents="box-none">
-        {playerLabel ? (
+  const playerDock = (
+      <View nativeID="arena-player-dock" style={[styles.playerDock, scrollDock && styles.inlineDock]} pointerEvents="box-none">
+        {playerLabel && !(Platform.OS === "web" && screen === "arena" && windowWidth < 460) ? (
           <View
             nativeID="arena-player-badge"
             pointerEvents="none"
-            style={[styles.currencyChip, { maxWidth: badgeWidth, flexShrink: 1, minWidth: 0, paddingHorizontal: 10 }]}
+            style={[styles.currencyChip, { maxWidth: compactNav ? undefined : badgeWidth, flexShrink: 1, minWidth: 0, paddingHorizontal: 10 }]}
           >
-            <Text accessibilityLabel={playerLabel} numberOfLines={1} style={styles.playerLabel}>
+            <Text accessibilityLabel={playerLabel} numberOfLines={compactNav ? 2 : 1} style={styles.playerLabel}>
               {playerLabel}
             </Text>
           </View>
@@ -1482,16 +1494,17 @@ function Arena({ signOut }: { signOut: () => void }) {
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 styles.currencyChip,
                 styles.walletButton,
+                compactNav && { minHeight: 44, paddingHorizontal: 8 },
                 hovered && styles.walletButtonHover,
                 pressed && styles.walletButtonPressed,
                 acInfoOpen && styles.walletButtonOpen,
               ]}
               accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + acBalance + " AC. About Arena Currency"}
               accessibilityHint="Opens details about Arena Currency"
-              onPress={() => setAcInfoOpen((open) => !open)}
+              onPress={() => { setMenuOpen(false); setAcInfoOpen((open) => !open); }}
             >
               <Text nativeID="arena-wallet-owner" style={styles.walletOwnerLabel}>
-                {sessionToken ? "Account wallet" : "Guest wallet"}
+                {compactNav ? "Wallet" : sessionToken ? "Account wallet" : "Guest wallet"}
               </Text>
               <ArenaCurrencyAmount amount={acBalance} />
               <View nativeID="arena-wallet-info" style={styles.walletInfoDot} pointerEvents="none">
@@ -1504,6 +1517,16 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         ) : null}
       </View>
+  );
+
+  return (
+    <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
+      <StatusBar style="light" />
+      {screen === "arena" ? <WinterArenaBackdrop /> : null}
+      {screen !== "name" && screen !== "leaderboard" ? (
+        <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
+      ) : null}
+      {!scrollDock && playerDock}
       <View
         pointerEvents="box-none"
         style={[
@@ -1518,7 +1541,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       >
         <HyperPuckQueuePill inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
       </View>
-      {syncNotice && !badgeNotice ? (
+      {syncNotice && !badgeNotice && !compactNav ? (
         <View style={styles.badgeNoticeDock} pointerEvents="none">
           <Text accessibilityLiveRegion="polite" style={styles.badgeNotice}>{syncNotice}</Text>
         </View>
@@ -1533,12 +1556,13 @@ function Arena({ signOut }: { signOut: () => void }) {
         </View>
       ) : null}
       {screen === "arena" ? (
-        <View style={styles.arenaFill}>
+        <View nativeID="arena-lobby" style={styles.arenaFill}>
           <WinterArenaTrim />
           <View
             style={[
               styles.arena,
               styles.arenaContentPad,
+              Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight },
               {
                 paddingHorizontal: arenaLayout.sidePad,
                 // Keep main's responsive bottom padding, and on web keep PR #33's 34px so the build status beside Cookies never covers the feedback bar.
@@ -1570,12 +1594,15 @@ function Arena({ signOut }: { signOut: () => void }) {
               )}
             </View>
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
-              <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(0, 4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
-              </View>
-              <View style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                {ARENA_CARDS.slice(4).map((game) => renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
-              </View>
+              {Array.from({ length: Math.ceil(ARENA_CARDS.length / arenaLayout.columns) }, (_, row) => {
+                const start = row * arenaLayout.columns;
+                return (
+                  <View key={start} style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
+                    {ARENA_CARDS.slice(start, start + arenaLayout.columns).map((game) =>
+                      renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
+                  </View>
+                );
+              })}
             </View>
             <View
               nativeID="arena-feedback-bar"
@@ -1613,7 +1640,14 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={styles.shell} keyboardShouldPersistTaps="handled" style={[styles.arenaScroll, reserveBadgeSpace ? { marginTop: 36 } : null]}>
+      <MobileMenuContext.Provider value={compactNav ? { open: menuOpen, setOpen: setMenuOpen, dock: playerDock, syncNotice } : null}>
+      <ScrollView
+        nativeID="game-scroll"
+        contentContainerStyle={[styles.shell, scrollDock && { paddingHorizontal: 8, paddingTop: 4, gap: 8 }]}
+        keyboardShouldPersistTaps="handled"
+        style={[styles.arenaScroll, reserveBadgeSpace && !scrollDock ? { marginTop: 36 } : null]}
+      >
+        {scrollDock && !compactNav && playerDock}
         {screen === "hyperpuck" ? (
           <GameGate key="hyperpuck" game="hyperpuck" onExit={openArena}>
             {(loading) => (
@@ -1793,9 +1827,11 @@ function Arena({ signOut }: { signOut: () => void }) {
                     </Pressable>
                   </View>
                 ) : (
-                  <Pressable accessibilityRole="button" style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
-                    <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
-                  </Pressable>
+                  <HoopsControls practice={practice} input={meterInputRef}>
+                    <Pressable accessibilityRole="button" style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
+                      <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
+                    </Pressable>
+                  </HoopsControls>
                 )}
               </GameFrame>
             )}
@@ -1827,6 +1863,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         ) : null}
       </ScrollView>
+      </MobileMenuContext.Provider>
       )}
 
       {cookiePromptOpen ? (
@@ -2240,6 +2277,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 10,
   },
+  inlineDock: { position: "relative", top: 0, left: 0, right: 0, alignItems: "center" },
   currencyDock: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 12 },
   stackedWallet: { flexDirection: "column", alignItems: "flex-end", gap: 10 },
   playerLabel: { color: "#ffe2a8", fontSize: 13, lineHeight: 17, fontWeight: "700" },

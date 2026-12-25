@@ -80,6 +80,8 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
 
   function pointAt(x: number, y: number) {
     pointerRef.current = { x, y };
+    // A tap aims and throws in the same event, before the next animation frame.
+    aimRef.current = swayAt(timeRef.current, pointerRef.current);
   }
 
   function throwDart() {
@@ -152,7 +154,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   return (
     <GameFrame game="bullseye" gap={10}>
       <BullseyeStage aim={aim} stuck={shown} flight={flight} flightStart={flightStart} done={done} onAim={pointAt} onThrow={throwDart} />
-      <View style={styles.hud}>
+      <View nativeID="bullseye-hud" style={styles.hud}>
         <View style={styles.plaque}>
           <Text style={styles.plaqueLabel}>SCORE</Text>
           <Text style={styles.score}>{total}</Text>
@@ -181,7 +183,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
           <Text style={styles.buttonLabel}>Throw dart</Text>
         </Pressable>
       )}
-      <Text style={styles.hint}>Move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Throw 5 darts and get the highest score you can. Bullseye is 50.</Text>
+      <Text style={styles.hint}>Tap the board to throw, or move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Throw 5 darts and get the highest score you can. Bullseye is 50.</Text>
     </GameFrame>
   );
 }

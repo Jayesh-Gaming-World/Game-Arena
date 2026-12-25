@@ -97,8 +97,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   const paused = blocked || help || boardOpen || challengesOpen;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  const { width } = useWindowDimensions();
-  const small = width < 640;
+  const { width, height } = useWindowDimensions();
+  const small = width < 640 || (Platform.OS === "web" && height <= 500);
 
   function who() {
     if (!identity.current) identity.current = loadIdentity();

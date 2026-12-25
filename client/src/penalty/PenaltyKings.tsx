@@ -171,8 +171,8 @@ export function PenaltyKings({
     }
   }
   blockedRef.current = blocked || boardOpen || challengesOpen;
-  const { width } = useWindowDimensions();
-  const small = width < 640;
+  const { width, height } = useWindowDimensions();
+  const small = width < 640 || (Platform.OS === "web" && height <= 500);
 
   const game = gameRef.current;
   const input = inputRef.current;
@@ -291,7 +291,7 @@ export function PenaltyKings({
     const stage = document.getElementById("penalty-stage");
     const onCanvas = (event: PointerEvent) => (event.target as HTMLElement).tagName === "CANVAS";
     const move = (event: PointerEvent) => {
-      if (sketching) {
+      if (sketching === event.pointerId) {
         const p = local(event);
         const last = drawStroke.current[drawStroke.current.length - 1];
         if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 2) {
@@ -307,13 +307,13 @@ export function PenaltyKings({
       const box = stage!.getBoundingClientRect();
       return { x: event.clientX - box.left, y: event.clientY - box.top };
     };
-    let sketching = false;
+    let sketching: number | null = null;
     const press = (event: PointerEvent) => {
       // Drawing is the only way to shoot: every press on the pitch starts a stroke,
       // and a new stroke replaces a path that was already locked in.
       if (event.pointerType === "mouse" && event.button !== 0) return;
       if ((event.target as HTMLElement).closest?.('[role="button"]')) return;
-      if (!onCanvas(event)) return;
+      if (sketching !== null || !onCanvas(event)) return;
       const g = gameRef.current;
       if (g.phase !== "aim" && g.phase !== "charging") return;
       event.preventDefault();
@@ -322,15 +322,15 @@ export function PenaltyKings({
         g.phase = "aim";
         g.power = POWER_MIN;
       }
-      sketching = true;
+      sketching = event.pointerId;
       drawStroke.current = [local(event)];
       inputRef.current.stroke = [...drawStroke.current];
       inputRef.current.drawnStroke = null;
       setSketch([]);
     };
     const lift = (event: PointerEvent) => {
-      if (sketching) {
-        sketching = false;
+      if (sketching === event.pointerId) {
+        sketching = null;
         const stroke = [...drawStroke.current, local(event)];
         inputRef.current.drawnStroke = stroke;
         inputRef.current.stroke = null;
@@ -338,27 +338,35 @@ export function PenaltyKings({
         return;
       }
     };
+    const cancel = (event?: PointerEvent) => {
+      if (sketching === null || (event && event.pointerId !== sketching)) return;
+      sketching = null;
+      gameRef.current.draw.stroke = [];
+      drawStroke.current = [];
+      inputRef.current.stroke = null;
+      inputRef.current.drawnStroke = null;
+      setSketch([]);
+    };
     const clear = () => {
+      cancel();
       const i = inputRef.current;
       i.left = i.right = i.up = i.down = false;
     };
     window.addEventListener("keydown", onDown);
     window.addEventListener("keyup", onUp);
     window.addEventListener("blur", clear);
-    stage?.addEventListener("pointermove", move);
     stage?.addEventListener("pointerdown", press);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", lift);
-    window.addEventListener("pointercancel", lift);
+    window.addEventListener("pointercancel", cancel);
     return () => {
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", clear);
-      stage?.removeEventListener("pointermove", move);
       window.removeEventListener("pointermove", move);
       stage?.removeEventListener("pointerdown", press);
       window.removeEventListener("pointerup", lift);
-      window.removeEventListener("pointercancel", lift);
+      window.removeEventListener("pointercancel", cancel);
     };
   }, []);
 
