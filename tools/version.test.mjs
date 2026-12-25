@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildInfo } from "./build-info.mjs";
-import { compareBuilds, shortBuild } from "../client/src/buildStatus.ts";
+import { compareBuilds, environmentLabel, shortBuild } from "../client/src/buildStatus.ts";
 
 const current = buildInfo(".", { VERCEL: "1", VERCEL_ENV: "production",
   VERCEL_GIT_COMMIT_SHA: "a".repeat(40), VERCEL_DEPLOYMENT_ID: "dpl_example" });
@@ -48,4 +48,23 @@ test("container build reads loose, packed and detached Git revisions without Git
   assert.equal(build().revision, current.revision);
   writeFileSync(join(gitDir, "HEAD"), "invalid");
   assert.equal(build().revision, null);
+});
+
+test("production keeps its label before and after a new deployment", () => {
+  const stale = { ...current, id: "old", revision: "6e17e0d", environment: "local" };
+  assert.equal(compareBuilds(stale, current), "Update available");
+  assert.equal(shortBuild(stale), "6e17e0d");
+  for (const host of ["game-arena-live.vercel.app", "game-arena-venkat.vercel.app"]) {
+    assert.equal(environmentLabel(stale.environment, host), "PROD");
+    assert.equal(environmentLabel(stale.environment, host, current.environment), "PROD");
+  }
+  assert.equal(environmentLabel("local", "arena.example", "production"), "PROD");
+});
+
+test("preview and local labels stay distinct", () => {
+  assert.equal(environmentLabel("local", "arena-git-test-team.vercel.app"), "PREVIEW");
+  assert.equal(environmentLabel("local", "arena-123.vercel.app", "preview"), "PREVIEW");
+  assert.equal(environmentLabel("preview", "preview.example"), "PREVIEW");
+  assert.equal(environmentLabel("local", "localhost"), "LOCAL");
+  assert.equal(environmentLabel("local", "127.0.0.1"), "LOCAL");
 });
