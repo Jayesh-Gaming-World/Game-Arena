@@ -285,6 +285,25 @@ body *:has([id^="game-max-"]) {
   aspect-ratio: auto !important;
 }
 
+/* Hyper Puck: hide the mouse cursor over the table while a match is in progress. */
+#hyperpuck-stage[data-hp-playing="true"],
+#hyperpuck-stage[data-hp-playing="true"] * {
+  cursor: none !important;
+}
+
+/* Controls drawn over the table keep a normal pointer so they stay easy to click. */
+#hyperpuck-stage #maximize-button,
+#hyperpuck-stage #maximize-button *,
+#hyperpuck-stage [role="button"],
+#hyperpuck-stage [role="button"] * {
+  cursor: pointer !important;
+}
+
+/* Start and end cards, and anything inside them, show the normal cursor. */
+#hyperpuck-stage[data-hp-playing="false"] {
+  cursor: default !important;
+}
+
 /* ======================================================================
    Game Arena visual polish: home backdrop, cards, chrome, mini buttons, modals.
    ====================================================================== */

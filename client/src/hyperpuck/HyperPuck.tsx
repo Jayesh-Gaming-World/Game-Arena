@@ -322,6 +322,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
   }
 
   const playing = hud.phase !== "ready" && hud.phase !== "over";
+  // Hide the pointer only while the player is steering the mallet and no overlay or modal is up.
+  const hideCursor = playing && !paused;
   const won = hud.goals > hud.aiGoals;
   const levelPills = (
     <View style={styles.levels}>
@@ -359,7 +361,9 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
         <View
           ref={stageRef}
           nativeID="hyperpuck-stage"
-          style={[styles.stage, small && styles.stageTall]}
+          // While a match is on, the mouse cursor is hidden over the table (see arenaTiles.css).
+          {...(Platform.OS === "web" ? ({ dataSet: { hpPlaying: hideCursor ? "true" : "false" } } as object) : null)}
+          style={[styles.stage, small && styles.stageTall, hideCursor && styles.stagePlaying]}
           onLayout={(event) => { size.current = event.nativeEvent.layout; }}
           {...(Platform.OS === "web" ? {} : {
             onStartShouldSetResponder: () => playing,
@@ -507,6 +511,7 @@ const styles = StyleSheet.create({
       ? ({ touchAction: "none", cursor: "crosshair", boxShadow: "0 18px 48px rgba(0,0,0,0.65), 0 0 42px rgba(20,150,255,0.3), 0 0 80px rgba(255,30,80,0.14)" } as object)
       : null),
   },
+  stagePlaying: (Platform.OS === "web" ? ({ cursor: "none" } as object) : {}),
   stageTall: { aspectRatio: 3 / 4.5 },
   // The right padding leaves the corner free for the maximize button.
   cover: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 2 },
