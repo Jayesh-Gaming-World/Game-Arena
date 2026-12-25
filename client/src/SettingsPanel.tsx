@@ -233,8 +233,23 @@ function VolumeSlider({
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: 100, now: percent }}
+      accessibilityValue={{ min: 0, max: 100, now: percent, text: `${percent}%` }}
       accessibilityState={{ disabled }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(event) => {
+        if (disabled) return;
+        const action = event.nativeEvent.actionName;
+        if (action !== "increment" && action !== "decrement") return;
+        // VoiceOver / TalkBack swipe up or down steps the slider by 5%, staying within 0-100%.
+        const stepped = Math.round((value + (action === "increment" ? 0.05 : -0.05)) * 100) / 100;
+        onChange(Math.min(1, Math.max(0, stepped)));
+        onRelease?.();
+      }}
+      // react-native-web ignores the accessibilityValue object, so mirror it for web screen readers.
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      aria-valuetext={`${percent}%`}
       focusable={!disabled}
       onLayout={(event) => {
         widthRef.current = event.nativeEvent.layout.width;
