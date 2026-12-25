@@ -16,10 +16,10 @@ export function Court({ practice }: { practice: PracticeState }) {
     <View style={styles.court} accessibilityLabel="3D free-throw practice court">
       <StagePoster source={require("../assets/mini-basketball-card.png")} />
       <Canvas
-        shadows
+        shadows="percentage"
         dpr={[1, 2]}
         camera={{ fov: 62, near: 0.05, far: 60, position: [0.28, 1.95, -0.53] }}
-        gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.0 }}
+        gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05, powerPreference: "high-performance" }}
         style={styles.canvas}
         onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#070a12", 1); }}
       >

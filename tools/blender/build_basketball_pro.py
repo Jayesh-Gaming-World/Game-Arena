@@ -2,7 +2,7 @@
 
 Upgrades hoop.glb (breakaway rim, springs, draped nylon net), backboard.glb
 (beveled glass, alloy frame, shooter's square, padded stanchion) and ball.glb
-(ribbed seam grooves, pebbled leather) while keeping every node name, origin and
+(recessed channels, pebbled leather, gold foil) and court.glb (baked maple floor) while keeping every node name, origin and
 size the game code relies on (see CourtWorld.tsx MovingHoop).
 
 Game space is Y-up: X is left/right, Y is up, Z runs from the free-throw line
@@ -22,6 +22,9 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fast_hoops_textures as textures  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_DIR = os.path.join(ROOT, "client", "assets", "models")
@@ -228,6 +231,26 @@ def set_origin_game(obj, point):
     obj.location = target
 
 
+def braid(name, a, mid, b, mat, strand=0.0028, offset=0.0023, twists=2.0, steps=7):
+    """A cord of two twisted nylon strands along the curve a -> mid -> b."""
+    a, mid, b = Vector(a), Vector(mid), Vector(b)
+    control = mid * 2.0 - (a + b) * 0.5
+    axis = (b - a).normalized()
+    side = axis.orthogonal().normalized()
+    up = axis.cross(side).normalized()
+    strands = []
+    for phase in (0.0, math.pi):
+        pts = []
+        for i in range(steps):
+            t = i / (steps - 1)
+            p = a * (1 - t) ** 2 + control * 2 * (1 - t) * t + b * t ** 2
+            ang = phase + t * twists * math.tau
+            p = p + (side * math.cos(ang) + up * math.sin(ang)) * offset
+            pts.append(tuple(p))
+        strands.append(curve(name, pts, strand, mat, resolution=1, bevel_resolution=1))
+    return join(name, strands)
+
+
 # ---------------------------------------------------------------- hoop ----
 
 def build_hoop():
@@ -294,11 +317,11 @@ def build_net(net_mat, knot_mat):
                 angle = (index / loops) * math.tau
                 rim_point = (math.cos(angle) * (RIM_RADIUS - 0.004), HOOP_Y - 0.03, math.sin(angle) * (RIM_RADIUS - 0.004))
                 mid = ((rim_point[0] + knot[0]) / 2, (rim_point[1] + knot[1]) / 2 - 0.004, (rim_point[2] + knot[2]) / 2)
-                parts.append(curve("NetLoop%d" % index, [rim_point, mid, knot], thickness, net_mat, resolution=2, bevel_resolution=1))
+                parts.append(braid("NetLoop%d" % index, rim_point, mid, knot, net_mat))
 
     def sag_segment(name, a, b, sag):
         mid = ((a[0] + b[0]) / 2 * 0.985, (a[1] + b[1]) / 2 - sag, (a[2] + b[2]) / 2 * 0.985)
-        return curve(name, [a, mid, b], thickness, net_mat, resolution=2, bevel_resolution=1)
+        return braid(name, a, mid, b, net_mat)
 
     for row in range(rows - 1):
         for index in range(loops):
@@ -403,6 +426,40 @@ def build_backboard():
     arms.append(cylinder("ArmCollar", (0, 3.06, pz), 0.08, 0.10, steel_light, 32, bev=0.008))
     set_origin_game(join("Arm", arms), (0, 3.18, 0.68))
 
+    # Green-tinted polished edge of the tempered glass pane.
+    edge = material("GlassEdge", (0.35, 0.85, 0.72), 0.05, 0.1, 0.75, emission=(0.05, 0.22, 0.18), emission_strength=0.6)
+    edges = [box("BoardEdge", (0, 3.40 + sy * 0.509, bz), (1.79, 0.006, 0.043), edge) for sy in (-1.0, 1.0)]
+    edges += [box("BoardEdgeSide", (sx * 0.893, 3.40, bz), (0.006, 1.02, 0.043), edge) for sx in (-1.0, 1.0)]
+    set_origin_game(join("BoardEdge", edges), (0, 3.40, bz))
+
+    # Red LED strip framing the pane (the game lights it up on a make).
+    led = material("BoardLed", (0.9, 0.04, 0.02), 0.35, 0.0, emission=(1.0, 0.05, 0.02), emission_strength=1.0)
+    lz = bz - 0.033
+    leds = [box("LedTop", (0, 3.94, lz), (1.76, 0.012, 0.006), led, bev=0.002),
+            box("LedLeft", (-0.925, 3.40, lz), (0.012, 0.99, 0.006), led, bev=0.002),
+            box("LedRight", (0.925, 3.40, lz), (0.012, 0.99, 0.006), led, bev=0.002),
+            box("LedBottom", (0, 2.872, lz), (1.76, 0.008, 0.006), led, bev=0.002)]
+    set_origin_game(join("BoardLed", leds), (0, 3.40, bz))
+
+    # Shot-clock housing bolted on top of the frame; the digits are drawn by the game.
+    shell = material("ClockShell", (0.035, 0.038, 0.048), 0.32, 0.6)
+    glass_dark = material("ClockGlass", (0.008, 0.008, 0.01), 0.08, 0.2)
+    clock = [box("ClockBody", (0, 4.105, bz), (0.46, 0.22, 0.10), shell, bev=0.018, segments=4),
+             box("ClockScreen", (0, 4.105, bz - 0.0505), (0.40, 0.17, 0.004), glass_dark, bev=0.002),
+             box("ClockLight", (0, 4.228, bz - 0.02), (0.20, 0.016, 0.03), led, bev=0.004)]
+    for sx in (-0.16, 0.16):
+        clock.append(cylinder("ClockPost", (sx, 3.982, bz), 0.012, 0.036, steel_light, 16))
+    set_origin_game(join("ShotClock", clock), (0, 4.105, bz))
+
+    # Portable padded stanchion base behind the baseline.
+    base = [box("BaseBody", (0, 0.24, pz + 0.30), (0.95, 0.44, 0.96), pad, bev=0.09, segments=6),
+            box("BaseBand", (0, 0.36, pz + 0.30), (0.965, 0.05, 0.975), wrap_trim, bev=0.012),
+            box("BaseCap", (0, 0.475, pz + 0.30), (0.60, 0.05, 0.62), steel, bev=0.018)]
+    for sx in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            base.append(cylinder("BaseWheel", (sx * 0.43, 0.075, pz + 0.30 + sz * 0.40), 0.075, 0.07, pad_seam, 24, axis="x", bev=0.012))
+    set_origin_game(join("BaseUnit", base), (0, 0.24, pz + 0.30))
+
 
 # ---------------------------------------------------------------- ball ----
 
@@ -427,105 +484,6 @@ def nba_seam_curves(radius):
     return curves
 
 
-def _hash_noise(ix, iy):
-    ix = np.asarray(ix, dtype=np.int64) & 0xFFFFFFFF
-    iy = np.asarray(iy, dtype=np.int64) & 0xFFFFFFFF
-    value = (ix * 374761393 + iy * 668265263) & 0xFFFFFFFF
-    value = ((value ^ (value >> 13)) * 1274126177) & 0xFFFFFFFF
-    return ((value ^ (value >> 16)) & 0xFFFFFFFF) / 4294967295.0
-
-
-def _value_noise(x, y):
-    x0 = np.floor(x)
-    y0 = np.floor(y)
-    tx = x - x0
-    ty = y - y0
-    tx = tx * tx * (3.0 - 2.0 * tx)
-    ty = ty * ty * (3.0 - 2.0 * ty)
-    n00 = _hash_noise(x0, y0)
-    n10 = _hash_noise(x0 + 1, y0)
-    n01 = _hash_noise(x0, y0 + 1)
-    n11 = _hash_noise(x0 + 1, y0 + 1)
-    return (n00 * (1 - tx) + n10 * tx) * (1 - ty) + (n01 * (1 - tx) + n11 * tx) * ty
-
-
-def _pebble(u, v):
-    x = u * 150.0
-    y = v * 75.0
-    xi = np.floor(x)
-    yi = np.floor(y)
-    best = np.full_like(x, 10.0)
-    for ox in (-1, 0, 1):
-        for oy in (-1, 0, 1):
-            cx = xi + ox
-            cy = yi + oy
-            fx = cx + _hash_noise(cx, cy)
-            fy = cy + _hash_noise(cx + 71, cy + 17)
-            d = np.hypot(x - fx, y - fy)
-            best = np.minimum(best, d)
-    return np.clip(1.0 - best * 1.15, 0.0, 1.0) ** 0.7
-
-
-def make_ball_images():
-    width, height = 1024, 512
-    radius = BALL_RADIUS
-    samples = []
-    for c in nba_seam_curves(radius):
-        for i, p in enumerate(c):
-            q = c[(i + 1) % len(c)]
-            for s in range(4):
-                t = s / 4
-                samples.append(tuple(p[k] + (q[k] - p[k]) * t for k in range(3)))
-    samples = np.array(samples)
-    loc = np.stack([samples[:, 0], -samples[:, 2], samples[:, 1]], axis=1)
-    lon = np.arctan2(loc[:, 1], loc[:, 0])
-    lat = np.arcsin(np.clip(loc[:, 2] / radius, -1, 1))
-    su = (lon / math.tau + 0.5) * width
-    sv = (0.5 + lat / math.pi) * height
-
-    yy, xx = np.mgrid[0:height, 0:width]
-    px = xx + 0.5
-    py = yy + 0.5
-    dist = np.full((height, width), 1e9)
-    for start in range(0, len(su), 64):
-        cu = su[start:start + 64][:, None, None]
-        cv = sv[start:start + 64][:, None, None]
-        dx = np.abs(px[None] - cu)
-        dx = np.minimum(dx, width - dx)
-        dy = py[None] - cv
-        dist = np.minimum(dist, np.sqrt(dx * dx + dy * dy).min(axis=0))
-
-    u = (xx + 0.5) / width
-    v = (yy + 0.5) / height
-    pebble = _pebble(u, v)
-    fine = _value_noise(u * 420.0, v * 210.0)
-    grain = np.clip((pebble - 0.45) * 1.35 + 0.45, 0, 1) * 0.8 + fine * 0.2
-
-    groove_w = 3.2
-    groove = np.clip(1.0 - dist / groove_w, 0.0, 1.0)
-    groove = groove * groove * (3 - 2 * groove)
-    lip = np.exp(-((dist - groove_w * 1.45) / 1.6) ** 2) * 0.35
-
-    orange = np.stack([0.74 + grain * 0.13, 0.29 + grain * 0.09, 0.07 + grain * 0.04], axis=-1)
-    channel = np.stack([0.045 + grain * 0.02, 0.03 + grain * 0.012, 0.025 + grain * 0.01], axis=-1)
-    albedo = orange * (1 - groove[..., None]) + channel * groove[..., None]
-
-    heights = grain * 0.62 + lip - groove * 1.15
-    left = np.roll(heights, 1, axis=1)
-    right = np.roll(heights, -1, axis=1)
-    down = np.vstack([heights[:1], heights[:-1]])
-    up = np.vstack([heights[1:], heights[-1:]])
-    dx = (left - right) * 2.6
-    dy = (down - up) * 2.6
-    dz = np.ones_like(dx)
-    length = np.sqrt(dx * dx + dy * dy + dz * dz)
-    normal = np.stack([dx / length * 0.5 + 0.5, dy / length * 0.5 + 0.5, dz / length * 0.5 + 0.5], axis=-1)
-
-    rough = 0.50 + (1 - grain) * 0.10 + groove * 0.25
-    rough_rgb = np.repeat(rough[..., None], 3, axis=-1)
-    return albedo, normal, rough_rgb
-
-
 def image_from_array(name, array, colorspace):
     height, width = array.shape[:2]
     img = bpy.data.images.new(name, width, height, alpha=False)
@@ -536,12 +494,12 @@ def image_from_array(name, array, colorspace):
 
 
 def build_ball():
-    albedo, normal, rough = make_ball_images()
+    albedo, normal, rough = textures.ball_images(nba_seam_curves(1.0))
     albedo_img = image_from_array("ball-pro-leather", albedo, "sRGB")
     normal_img = image_from_array("ball-pro-normal", normal, "Non-Color")
     rough_img = image_from_array("ball-pro-roughness", rough, "Non-Color")
 
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=48, radius=BALL_RADIUS, location=(0, 0, 0))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=128, ring_count=64, radius=BALL_RADIUS, location=(0, 0, 0))
     ball = bpy.context.active_object
     ball.name = "Ball"
     shade(ball, True)
@@ -567,8 +525,48 @@ def build_ball():
     links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
     r = nodes.new("ShaderNodeTexImage")
     r.image = rough_img
-    links.new(r.outputs["Color"], bsdf.inputs["Roughness"])
+    split = nodes.new("ShaderNodeSeparateColor")
+    links.new(r.outputs["Color"], split.inputs["Color"])
+    links.new(split.outputs["Green"], bsdf.inputs["Roughness"])
+    links.new(split.outputs["Blue"], bsdf.inputs["Metallic"])
     assign(ball, mat)
+
+
+def build_court():
+    """A single lacquered-maple floor plane carrying baked albedo, normal and roughness maps."""
+    albedo, normal, orm = textures.court_images()
+    min_x, max_x, min_z, max_z = textures.COURT_BOUNDS
+    corners = [(min_x, min_z), (min_x, max_z), (max_x, max_z), (max_x, min_z)]
+    mesh = bpy.data.meshes.new("Court")
+    mesh.from_pydata([game_point(x, 0.03, z) for x, z in corners], [], [(0, 1, 2, 3)])
+    layer = mesh.uv_layers.new(name="UVMap")
+    for loop, (x, z) in zip(layer.data, corners):
+        loop.uv = ((x - min_x) / (max_x - min_x), 1.0 - (z - min_z) / (max_z - min_z))
+    mesh.update()
+    court = bpy.data.objects.new("Court", mesh)
+    bpy.context.collection.objects.link(court)
+    if court.data.polygons[0].normal.z < 0:
+        court.data.flip_normals()
+
+    mat = bpy.data.materials.new("Maple")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = nodes.get("Principled BSDF")
+
+    def tex(name, array, space):
+        node = nodes.new("ShaderNodeTexImage")
+        node.image = image_from_array(name, array, space)
+        return node
+
+    links.new(tex("court-albedo", albedo, "sRGB").outputs["Color"], bsdf.inputs["Base Color"])
+    nm = nodes.new("ShaderNodeNormalMap")
+    links.new(tex("court-normal", normal, "Non-Color").outputs["Color"], nm.inputs["Color"])
+    links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    split = nodes.new("ShaderNodeSeparateColor")
+    links.new(tex("court-orm", orm, "Non-Color").outputs["Color"], split.inputs["Color"])
+    links.new(split.outputs["Green"], bsdf.inputs["Roughness"])
+    links.new(split.outputs["Blue"], bsdf.inputs["Metallic"])
+    assign(court, mat)
 
 
 def export_glb(path, texcoords=True):
@@ -609,16 +607,11 @@ def recompress_ball_textures(path):
         im = Image.open(io.BytesIO(raw)).convert("RGB")
         name = image.get("name", "")
         out = io.BytesIO()
-        if "normal" in name:
-            im = im.resize((768, 384), Image.LANCZOS)
-            im.quantize(colors=64, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG).save(out, "PNG", optimize=True)
-            image["mimeType"] = "image/png"
-        elif "roughness" in name:
-            im.convert("L").resize((512, 256), Image.LANCZOS).save(out, "JPEG", quality=80, optimize=True)
-            image["mimeType"] = "image/jpeg"
-        else:
-            im.save(out, "JPEG", quality=86, subsampling=0, optimize=True)
-            image["mimeType"] = "image/jpeg"
+        quality = 90 if "normal" in name else 88
+        if "roughness" in name or "orm" in name:
+            im = im.resize((im.width // 2, im.height // 2), Image.LANCZOS)
+        im.save(out, "JPEG", quality=quality, subsampling=0, optimize=True)
+        image["mimeType"] = "image/jpeg"
         replacements[image["bufferView"]] = out.getvalue()
 
     new_blob = bytearray()
@@ -658,7 +651,12 @@ def main():
     ball_path = os.path.join(OUT_DIR, "ball.glb")
     export_glb(ball_path)
     recompress_ball_textures(ball_path)
-    for name in ("hoop.glb", "backboard.glb", "ball.glb"):
+    clear_scene()
+    build_court()
+    court_path = os.path.join(OUT_DIR, "court.glb")
+    export_glb(court_path)
+    recompress_ball_textures(court_path)
+    for name in ("hoop.glb", "backboard.glb", "ball.glb", "court.glb"):
         print("exported", name, os.path.getsize(os.path.join(OUT_DIR, name)))
 
 

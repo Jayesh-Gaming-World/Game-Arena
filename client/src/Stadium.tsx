@@ -5,10 +5,18 @@ import * as THREE from "three";
 import { useSpectatorGeometry } from "./ArenaLights";
 import { isMakeCelebration, type PracticeState } from "./freeThrow";
 
-const SEAT_COLORS = ["#2a58a8", "#3b74c9", "#1f448a"];
-const HAIR_COLORS = ["#1c130d", "#3b2416", "#6b4423", "#111111", "#b08a4a"];
-const SHIRT_COLORS = ["#d94b3a", "#2f7d4a", "#e0b03a", "#3d6fbf", "#c45b9a", "#efe6d6", "#2a2a2a", "#e8772e"];
-const SKIN_COLORS = ["#f0c7a0", "#c68642", "#8d5524", "#e8b894", "#a86b3c"];
+// Deep, low-key stands: the crowd sits back in shadow so the lit court and hoop lead the picture.
+const SEAT_COLORS = ["#14284f", "#19315e", "#102142"];
+const HAIR_COLORS = ["#140e0a", "#24170f", "#3d2a19", "#0b0b0b", "#6b5530"];
+const SHIRT_COLORS = ["#7a2f28", "#22503a", "#8a6f2c", "#284876", "#6e3658", "#8d8878", "#20222a", "#8a4a1f"];
+const SKIN_COLORS = ["#a5836a", "#855a33", "#5a3a20", "#9d7a62", "#724a2b"];
+const BANNERS = [
+  ["FAST HOOPS", "CHAMPIONS", "#7d1f1b"],
+  ["BUZZER", "BEATERS", "#163b66"],
+  ["FAST HOOPS", "ALL-STARS", "#0f2348"],
+  ["PERFECT", "10 / 10", "#163b66"],
+  ["FAST HOOPS", "HALL OF FAME", "#7d1f1b"],
+] as const;
 const CONFETTI_COLORS = ["#ff4d6d", "#ffd166", "#4cc9f0", "#80ed99", "#f72585", "#ffffff", "#ff9f1c", "#b5179e", "#ffbe0b", "#3a86ff"];
 const ROW_COUNT = 5;
 const STAND_START_Z = 16.85;
@@ -49,7 +57,7 @@ export function Stadium({ practice }: { practice: PracticeState }) {
     <group>
       <mesh position={[0, 1.7, 20.35]} receiveShadow>
         <boxGeometry args={[24.6, 4.6, 0.28]} />
-        <meshStandardMaterial color="#1a2034" roughness={0.82} />
+        <meshStandardMaterial color="#0e1220" roughness={0.82} />
       </mesh>
       <mesh position={[0, 0.08, 16.7]} receiveShadow>
         <boxGeometry args={[19.4, 0.16, 0.7]} />
@@ -57,15 +65,15 @@ export function Stadium({ practice }: { practice: PracticeState }) {
       </mesh>
       <mesh position={[-12.05, 1.7, 5.2]} receiveShadow>
         <boxGeometry args={[0.28, 4.6, 30.6]} />
-        <meshStandardMaterial color="#1a2034" roughness={0.82} />
+        <meshStandardMaterial color="#0e1220" roughness={0.82} />
       </mesh>
       <mesh position={[12.05, 1.7, 5.2]} receiveShadow>
         <boxGeometry args={[0.28, 4.6, 30.6]} />
-        <meshStandardMaterial color="#1a2034" roughness={0.82} />
+        <meshStandardMaterial color="#0e1220" roughness={0.82} />
       </mesh>
       <mesh position={[0, 1.7, -9.9]} receiveShadow>
         <boxGeometry args={[24.6, 4.6, 0.28]} />
-        <meshStandardMaterial color="#1a2034" roughness={0.82} />
+        <meshStandardMaterial color="#0e1220" roughness={0.82} />
       </mesh>
 
       {Array.from({ length: ROW_COUNT }, (_, row) => {
@@ -88,6 +96,8 @@ export function Stadium({ practice }: { practice: PracticeState }) {
       <Seats seats={seats} />
       <Crowd crowd={crowd} practice={practice} />
       <StandConfetti practice={practice} crowd={crowd} />
+      <CameraFlashes practice={practice} crowd={crowd} />
+      <UpperRibbon />
     </group>
   );
 }
@@ -123,45 +133,201 @@ function StandRow({
 
 function UpperWalls() {
   const banners = [-7.5, -3.8, 0, 3.8, 7.5];
+  const art = useMemo(() => BANNERS.map(([top, bottom, color]) => bannerTexture(top, bottom, color)), []);
   return (
     <group>
       <mesh position={[0, 5.3, 20.2]}>
         <boxGeometry args={[24.6, 3.6, 0.3]} />
-        <meshStandardMaterial color="#121829" roughness={0.8} />
+        <meshStandardMaterial color="#0b0f1c" roughness={0.8} />
       </mesh>
       <mesh position={[-12.05, 5.3, 5.2]}>
         <boxGeometry args={[0.3, 3.6, 30.6]} />
-        <meshStandardMaterial color="#121829" roughness={0.8} />
+        <meshStandardMaterial color="#0b0f1c" roughness={0.8} />
       </mesh>
       <mesh position={[12.05, 5.3, 5.2]}>
         <boxGeometry args={[0.3, 3.6, 30.6]} />
-        <meshStandardMaterial color="#121829" roughness={0.8} />
+        <meshStandardMaterial color="#0b0f1c" roughness={0.8} />
       </mesh>
       <mesh position={[0, 5.3, -9.9]}>
         <boxGeometry args={[24.6, 3.6, 0.3]} />
-        <meshStandardMaterial color="#121829" roughness={0.8} />
+        <meshStandardMaterial color="#0b0f1c" roughness={0.8} />
       </mesh>
       <mesh position={[0, 4.15, 20.0]}>
         <boxGeometry args={[24.4, 0.18, 0.12]} />
         <meshStandardMaterial color="#c6a15b" roughness={0.45} metalness={0.3} />
       </mesh>
       {banners.map((x, index) => (
-        <mesh key={`banner-${index}`} position={[x, 5.35, 19.98]}>
-          <boxGeometry args={[1.5, 2.1, 0.08]} />
-          <meshStandardMaterial color={index % 2 === 0 ? "#8e2f2a" : "#1f4e79"} roughness={0.7} />
-        </mesh>
+        <group key={x} position={[x, 5.3, 19.96]} rotation={[0, Math.PI, 0]}>
+          <Banner map={art[index]} />
+        </group>
       ))}
       {[-4, 1.5, 7, 12.5].map((z, index) => (
-        <group key={`side-banner-${index}`}>
-          <mesh position={[-11.86, 5.35, z]}>
-            <boxGeometry args={[0.08, 2.1, 1.5]} />
-            <meshStandardMaterial color={index % 2 === 0 ? "#1f4e79" : "#8e2f2a"} roughness={0.7} />
-          </mesh>
-          <mesh position={[11.86, 5.35, z]}>
-            <boxGeometry args={[0.08, 2.1, 1.5]} />
-            <meshStandardMaterial color={index % 2 === 0 ? "#1f4e79" : "#8e2f2a"} roughness={0.7} />
-          </mesh>
+        <group key={z}>
+          <group position={[-11.84, 5.3, z]} rotation={[0, Math.PI / 2, 0]}>
+            <Banner map={art[index % art.length]} />
+          </group>
+          <group position={[11.84, 5.3, z]} rotation={[0, -Math.PI / 2, 0]}>
+            <Banner map={art[(index + 2) % art.length]} />
+          </group>
         </group>
+      ))}
+    </group>
+  );
+}
+
+function Banner({ map }: { map: THREE.Texture }) {
+  return (
+    <>
+      <mesh>
+        <planeGeometry args={[1.5, 2.1]} />
+        <meshStandardMaterial map={map} emissive="#ffffff" emissiveMap={map} emissiveIntensity={0.16} roughness={0.85} transparent alphaTest={0.5} />
+      </mesh>
+      <mesh position={[0, 1.08, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.025, 0.025, 1.64, 10]} />
+        <meshStandardMaterial color="#c6a15b" roughness={0.3} metalness={0.9} />
+      </mesh>
+    </>
+  );
+}
+
+function bannerTexture(top: string, bottom: string, color: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 448;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const shape = (inset: number) => {
+      ctx.beginPath();
+      ctx.moveTo(inset, inset);
+      ctx.lineTo(320 - inset, inset);
+      ctx.lineTo(320 - inset, 380 - inset / 2);
+      ctx.lineTo(160, 448 - inset);
+      ctx.lineTo(inset, 380 - inset / 2);
+      ctx.closePath();
+    };
+    shape(0);
+    ctx.fillStyle = color;
+    ctx.fill();
+    shape(14);
+    ctx.strokeStyle = "#e2bd6e";
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fff3da";
+    ctx.font = "900 50px system-ui, sans-serif";
+    ctx.fillText(top, 160, 82, 270);
+    ctx.fillStyle = "#e2bd6e";
+    ctx.font = "800 36px system-ui, sans-serif";
+    ctx.fillText(bottom, 160, 318, 270);
+    // Basketball medallion.
+    ctx.beginPath();
+    ctx.arc(160, 200, 66, 0, Math.PI * 2);
+    ctx.fillStyle = "#e8772e";
+    ctx.fill();
+    ctx.strokeStyle = "#2a1206";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(94, 200);
+    ctx.lineTo(226, 200);
+    ctx.moveTo(160, 134);
+    ctx.lineTo(160, 266);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(72, 200, 62, -0.75, 0.75);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(248, 200, 62, Math.PI - 0.75, Math.PI + 0.75);
+    ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+// Phone cameras popping in the dark stands.
+function CameraFlashes({ crowd, practice }: { crowd: SpectatorSpec[]; practice: PracticeState }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const clock = useRef(0);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const fans = useMemo(() => crowd.filter((seat, index) => seat.side !== "near" && index % 7 === 0), [crowd]);
+
+  useFrame((_, delta) => {
+    const current = mesh.current;
+    if (!current) return;
+    clock.current += delta;
+    const excited = isMakeCelebration(practice);
+    fans.forEach((seat, index) => {
+      const cycle = excited ? 0.55 : 6.5;
+      const phase = (clock.current + ((index * 0.6180339) % 1) * cycle) % cycle;
+      const size = phase < 0.09 ? Math.sin((phase / 0.09) * Math.PI) : 0;
+      dummy.position.set(seat.x, seat.y + 0.78, seat.z);
+      dummy.scale.setScalar(size);
+      dummy.updateMatrix();
+      current.setMatrixAt(index, dummy.matrix);
+    });
+    current.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, fans.length]} frustumCulled={false}>
+      <sphereGeometry args={[0.035, 8, 6]} />
+      <meshBasicMaterial color={[7, 7.5, 9]} />
+    </instancedMesh>
+  );
+}
+
+// Upper-tier LED ribbon under the banners, scrolling around three walls.
+function UpperRibbon() {
+  const runs = useMemo(
+    () => [
+      { position: [0, 3.55, 19.9] as const, rotation: Math.PI, length: 23.6 },
+      { position: [-11.82, 3.55, 6] as const, rotation: Math.PI / 2, length: 27.6 },
+      { position: [11.82, 3.55, 6] as const, rotation: -Math.PI / 2, length: 27.6 },
+    ].map((run) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1024;
+      canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        const back = ctx.createLinearGradient(0, 0, 1024, 0);
+        back.addColorStop(0, "#1a0a02");
+        back.addColorStop(0.5, "#041028");
+        back.addColorStop(1, "#1a0a02");
+        ctx.fillStyle = back;
+        ctx.fillRect(0, 0, 1024, 64);
+        ctx.font = "900 38px system-ui, sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#ff9a3c";
+        ctx.fillText("FAST HOOPS", 40, 34);
+        ctx.fillStyle = "#7fd8ff";
+        ctx.fillText("▶ ▶ ▶", 370, 34);
+        ctx.fillStyle = "#fff3da";
+        ctx.fillText("MAKE IT COUNT", 600, 34);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+        for (let x = 0; x < 1024; x += 4) ctx.fillRect(x, 0, 1, 64);
+      }
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.repeat.set(run.length / 6.4, 1);
+      texture.anisotropy = 8;
+      return { ...run, texture };
+    }),
+    [],
+  );
+  useFrame((_, delta) => {
+    for (const run of runs) run.texture.offset.x = (run.texture.offset.x - delta * 0.03) % 1;
+  });
+  return (
+    <group>
+      {runs.map((run) => (
+        <mesh key={run.rotation} position={run.position} rotation={[0, run.rotation, 0]}>
+          <planeGeometry args={[run.length, 0.4]} />
+          <meshBasicMaterial map={run.texture} color={[1.5, 1.5, 1.5]} />
+        </mesh>
       ))}
     </group>
   );
@@ -310,19 +476,19 @@ function Crowd({ crowd, practice }: { crowd: SpectatorSpec[]; practice: Practice
   return (
     <group>
       <instancedMesh ref={torsos} args={[geometry.torso, undefined, crowd.length]} frustumCulled={false}>
-        <meshStandardMaterial color="#ffffff" roughness={0.68} />
+        <meshStandardMaterial color="#ffffff" roughness={0.82} envMapIntensity={0.35} />
       </instancedMesh>
       <instancedMesh ref={heads} args={[geometry.head, undefined, crowd.length]} frustumCulled={false}>
-        <meshStandardMaterial color="#ffffff" roughness={0.68} />
+        <meshStandardMaterial color="#ffffff" roughness={0.82} envMapIntensity={0.35} />
       </instancedMesh>
       <instancedMesh ref={hair} args={[geometry.hair, undefined, crowd.length]} frustumCulled={false}>
-        <meshStandardMaterial color="#ffffff" roughness={0.68} />
+        <meshStandardMaterial color="#ffffff" roughness={0.82} envMapIntensity={0.35} />
       </instancedMesh>
       <instancedMesh ref={leftArms} args={[geometry.arm, undefined, crowd.length]} frustumCulled={false}>
-        <meshStandardMaterial color="#ffffff" roughness={0.68} />
+        <meshStandardMaterial color="#ffffff" roughness={0.82} envMapIntensity={0.35} />
       </instancedMesh>
       <instancedMesh ref={rightArms} args={[geometry.arm, undefined, crowd.length]} frustumCulled={false}>
-        <meshStandardMaterial color="#ffffff" roughness={0.68} />
+        <meshStandardMaterial color="#ffffff" roughness={0.82} envMapIntensity={0.35} />
       </instancedMesh>
     </group>
   );
@@ -399,14 +565,18 @@ function StandConfetti({ practice, crowd }: { practice: PracticeState; crowd: Sp
   );
 }
 
+function dim(color: string, row: number) {
+  return "#" + new THREE.Color(color).multiplyScalar(1 - row * 0.11).getHexString();
+}
+
 function spectator(x: number, y: number, z: number, rotationY: number, row: number, seat: number, side: StandSide): SpectatorSpec {
   return {
     x,
     y,
     z,
     rotationY,
-    shirt: SHIRT_COLORS[(row * 3 + seat + side.length) % SHIRT_COLORS.length],
-    skin: SKIN_COLORS[(row + seat * 2 + side.length) % SHIRT_COLORS.length],
+    shirt: dim(SHIRT_COLORS[(row * 3 + seat + side.length) % SHIRT_COLORS.length], row),
+    skin: dim(SKIN_COLORS[(row + seat * 2 + side.length) % SKIN_COLORS.length], row),
     occupied: (row + seat) % 5 !== 0,
     side,
   };

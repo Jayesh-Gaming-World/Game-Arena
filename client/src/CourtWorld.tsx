@@ -11,12 +11,15 @@ import {
   flightPoint,
   HOOP_Y,
   readMeter,
+  isMakeCelebration,
+  SHOTS_PER_SESSION,
   type PracticeState,
   FLIGHT_SECONDS,
   shotTimeScale,
 } from "./freeThrow";
 import { loadCourtModel } from "./loadCourtModel";
 import { AdBoards, CourtFloor } from "./ArenaFloor";
+import { ArenaPostFx, CourtReflection } from "./courtFx";
 import { ArenaEnvironment, ArenaLights, Scoreboard } from "./ArenaLights";
 import { Stadium } from "./Stadium";
 
@@ -53,32 +56,19 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       <color attach="background" args={["#070a12"]} />
       <fog attach="fog" args={["#070a12", 26, 54]} />
       <CameraRig practice={practice} />
-      <hemisphereLight args={["#d6e0ff", "#5a3820", 0.62]} />
-      <directionalLight
-        castShadow
-        color="#fff1d6"
-        intensity={1.55}
-        position={[-4.5, 8, -2]}
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-camera-near={1}
-        shadow-camera-far={24}
-        shadow-camera-left={-8}
-        shadow-camera-right={8}
-        shadow-camera-top={8}
-        shadow-camera-bottom={-8}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.04}
-      />
-      <directionalLight color="#9eb6d8" intensity={0.3} position={[5, 3, 4]} />
+      <hemisphereLight args={["#cbd8ff", "#4a2a18", 0.42]} />
+      <KeyLight />
+      <directionalLight color="#9eb6d8" intensity={0.28} position={[5, 3, 4]} />
       {/* Cool rim light from behind the stanchion, separating the hoop from the stands. */}
-      <directionalLight color="#bcd2ff" intensity={0.55} position={[1.5, 5.5, 17]} />
+      <directionalLight color="#bcd2ff" intensity={0.45} position={[9, 7.5, 15]} />
+      {/* Soft camera-side fill so the ball and hands read clearly at the line. */}
+      <pointLight color="#ffe3c2" intensity={2.6} distance={4.5} decay={2} position={[-0.7, 2.5, -0.2]} />
       {/* Warm bounce from the court onto the underside of the rim and backboard. */}
-      <pointLight color="#ffc98a" intensity={3.2} distance={9} decay={2} position={[0, 0.6, 8.6]} />
+      <pointLight color="#ffc98a" intensity={2.4} distance={9} decay={2} position={[0, 0.6, 8.6]} />
       {models ? (
         <>
-          <CourtFloor />
-          <ThreePointLine />
+          <CourtFloor model={models.court} />
+          <CourtReflection />
           <MovingHoop practice={practice} hoop={models.hoop} backboard={models.backboard} />
           <Ball practice={practice} model={models.ball} />
         </>
@@ -92,76 +82,42 @@ export function CourtWorld({ practice }: { practice: PracticeState }) {
       <ShooterView practice={practice} />
       <AimArrow practice={practice} />
       <ShotArc practice={practice} />
+      <ArenaPostFx />
     </>
   );
 }
 
 
-function ThreePointLine() {
-  const geometry = useMemo(() => {
-    const centerZ = 12.2;
-    const radius = 6.35;
-    const cornerX = 6.15;
-    const baselineZ = 13.35;
-    const width = 0.12;
-    const y = 0.055;
-    const positions: number[] = [];
-    const indices: number[] = [];
-
-    const addStrip = (points: Array<[number, number]>) => {
-      const base = positions.length / 3;
-      for (let i = 0; i < points.length; i += 1) {
-        const [x, z] = points[i];
-        const prev = points[Math.max(0, i - 1)];
-        const next = points[Math.min(points.length - 1, i + 1)];
-        let dx = next[0] - prev[0];
-        let dz = next[1] - prev[1];
-        const len = Math.hypot(dx, dz) || 1;
-        dx /= len;
-        dz /= len;
-        const nx = -dz * width * 0.5;
-        const nz = dx * width * 0.5;
-        positions.push(x + nx, y, z + nz, x - nx, y, z - nz);
-      }
-      for (let i = 0; i < points.length - 1; i += 1) {
-        const a = base + i * 2;
-        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-      }
-    };
-
-    const joinZ = centerZ - Math.sqrt(radius * radius - cornerX * cornerX);
-    const leftCorner: Array<[number, number]> = [[-cornerX, baselineZ], [-cornerX, joinZ]];
-    const rightCorner: Array<[number, number]> = [[cornerX, baselineZ], [cornerX, joinZ]];
-    const arc: Array<[number, number]> = [];
-    // Sweep the front of the arc, toward the free-throw line.
-    const steps = 64;
-    for (let i = 0; i <= steps; i += 1) {
-      const angle = -Math.PI + (Math.PI * i) / steps;
-      const x = Math.cos(angle) * radius;
-      const z = centerZ + Math.sin(angle) * radius;
-      if (Math.abs(x) <= cornerX + 0.001) {
-        arc.push([x, z]);
-      }
-    }
-    addStrip(leftCorner);
-    addStrip(arc);
-    addStrip(rightCorner);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return geo;
-  }, []);
-
+// One shadow-casting key with a tight frustum over the lane, so the ball and hoop get crisp,
+// soft-edged contact shadows.
+function KeyLight() {
+  const target = useMemo(() => new THREE.Object3D(), []);
+  target.position.set(0, 0, 7.6);
   return (
-    <mesh geometry={geometry} receiveShadow>
-      <meshStandardMaterial color="#fffaf0" emissive="#fff6e6" emissiveIntensity={0.18} roughness={0.32} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} />
-    </mesh>
+    <>
+      <primitive object={target} />
+      <directionalLight
+        castShadow
+        color="#fff1d6"
+        intensity={1.45}
+        position={[-3.6, 11, 3.2]}
+        target={target}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-camera-near={2}
+        shadow-camera-far={24}
+        shadow-camera-left={-7}
+        shadow-camera-right={7}
+        shadow-camera-top={9}
+        shadow-camera-bottom={-9}
+        shadow-radius={3.5}
+        shadow-bias={-0.0003}
+        shadow-normalBias={0.025}
+      />
+    </>
   );
 }
 
-// PBR finishing for the Blender pro-arena models. Only material values change; geometry,
-// node names and transforms stay exactly as the gameplay code expects.
 function eachMaterial(root: THREE.Object3D, visit: (material: THREE.Material, mesh: THREE.Mesh) => void) {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
@@ -175,14 +131,17 @@ function dressBall(ball: THREE.Group) {
   eachMaterial(ball, (material) => {
     const leather = material as THREE.MeshPhysicalMaterial;
     if (!leather.isMeshStandardMaterial) return;
-    // Satin leather with pebbled relief; the seam grooves live in the normal map.
-    leather.roughness = 0.62;
-    leather.metalness = 0;
-    leather.envMapIntensity = 0.85;
-    if (leather.normalMap) leather.normalScale = new THREE.Vector2(0.95, 0.95);
+    // Full-grain leather: the roughness and foil metalness come from the packed ORM map,
+    // the pebbles and recessed channels from the normal map.
+    leather.roughness = 1;
+    leather.metalness = leather.metalnessMap ? 1 : 0;
+    leather.emissive = new THREE.Color("#000000");
+    leather.envMapIntensity = 1.15;
+    if (leather.map) leather.map.anisotropy = 8;
+    if (leather.normalMap) leather.normalScale = new THREE.Vector2(1.1, 1.1);
     if (leather.isMeshPhysicalMaterial) {
-      leather.clearcoat = 0.22;
-      leather.clearcoatRoughness = 0.38;
+      leather.clearcoat = 0.16;
+      leather.clearcoatRoughness = 0.34;
     }
   });
 }
@@ -197,7 +156,7 @@ function dressBackboard(backboard: THREE.Group) {
         standard.roughness = 0.04;
         standard.metalness = 0;
         standard.envMapIntensity = 1.6;
-        standard.opacity = 0.26;
+        standard.opacity = 0.2;
         break;
       case "GlassFrame":
         standard.roughness = 0.24;
@@ -208,7 +167,7 @@ function dressBackboard(backboard: THREE.Group) {
         // Crisp shooter's square with a soft broadcast-style glow.
         standard.color.set("#ff5a1f");
         standard.emissive = new THREE.Color("#ff4a12");
-        standard.emissiveIntensity = 0.55;
+        standard.emissiveIntensity = 0.5;
         standard.roughness = 0.35;
         break;
       case "GlassPad":
@@ -224,6 +183,17 @@ function dressBackboard(backboard: THREE.Group) {
       case "PoleTrim":
       case "PoleBolt":
         standard.envMapIntensity = 1.3;
+        break;
+      case "GlassEdge":
+        standard.envMapIntensity = 1.8;
+        standard.opacity = 0.7;
+        break;
+      case "BoardLed":
+        standard.emissiveIntensity = 1.4;
+        break;
+      case "ClockShell":
+      case "ClockGlass":
+        standard.envMapIntensity = 1.4;
         break;
       default:
         break;
@@ -250,17 +220,23 @@ function ArenaReflectionMap() {
           studio.add(mesh);
         };
         // Overhead arena lamp banks, warm from the scoreboard end, cool fill from the sides.
-        panel("#fff1dc", 5.0, 6, 2.2, -4, 9, 9);
-        panel("#fff1dc", 5.0, 6, 2.2, 4, 9, 9);
-        panel("#ffe2bd", 3.2, 10, 1.6, 0, 8.5, 15);
-        panel("#cfe0ff", 1.6, 1.4, 7, -10, 4, 4);
-        panel("#ffd9b0", 1.4, 1.4, 7, 10, 4, 4);
+        for (const x of [-7, -3.5, 0, 3.5, 7]) {
+          panel("#fff1dc", 7.0, 1.5, 0.9, x, 9, 10);
+          panel("#eef3ff", 5.0, 1.2, 0.8, x, 9, 1);
+        }
+        panel("#ffe2bd", 3.0, 12, 0.7, 0, 7, 16);
+        panel("#cfe0ff", 1.7, 1.2, 7, -10, 4, 4);
+        panel("#ffd9b0", 1.5, 1.2, 7, 10, 4, 4);
+        // LED ribbons and the warm lacquered floor.
+        panel("#ff9a3c", 1.1, 18, 0.6, 0, 0.6, 17);
+        panel("#3f7fd0", 0.9, 0.6, 18, -9, 0.6, 6);
+        panel("#3f7fd0", 0.9, 0.6, 18, 9, 0.6, 6);
         panel("#8a5a34", 0.8, 18, 18, 0, -4, 6);
         const pmrem = new THREE.PMREMGenerator(gl);
         target = pmrem.fromScene(studio, 0.04);
         pmrem.dispose();
         scene.environment = target.texture;
-        scene.environmentIntensity = 0.55;
+        scene.environmentIntensity = 0.62;
       } catch {
         // Reflections are optional on devices without float render targets.
       }
@@ -403,8 +379,8 @@ function Shooter() {
   const leftFore = useRef<THREE.Group>(null);
   const rightUpper = useRef<THREE.Group>(null);
   const rightFore = useRef<THREE.Group>(null);
-  const leftHand = useRef<THREE.Mesh>(null);
-  const rightHand = useRef<THREE.Mesh>(null);
+  const leftHand = useRef<THREE.Group>(null);
+  const rightHand = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const scratch = useMemo(
     () => ({
@@ -426,7 +402,7 @@ function Shooter() {
       body.current.position.y = -Math.sin(raise * Math.PI) * 0.05 + raise * 0.04;
     }
     const lift = body.current?.position.y ?? 0;
-    const sides: Array<[THREE.Group | null, THREE.Group | null, THREE.Mesh | null, number]> = [
+    const sides: Array<[THREE.Group | null, THREE.Group | null, THREE.Group | null, number]> = [
       [leftUpper.current, leftFore.current, leftHand.current, -1],
       [rightUpper.current, rightFore.current, rightHand.current, 1],
     ];
@@ -452,36 +428,86 @@ function Shooter() {
   return (
     <group ref={body} position={[SHOOTER_X, 0, SHOOTER_Z]}>
       <group ref={leftUpper}>
-        <mesh position={[0, 0.5, 0]}>
-          <cylinderGeometry args={[0.034, 0.04, 1, 10]} />
-          <meshStandardMaterial color="#1f4e79" roughness={0.55} />
-        </mesh>
+        <UpperArm />
       </group>
       <group ref={leftFore}>
-        <mesh position={[0, 0.5, 0]}>
-          <cylinderGeometry args={[0.028, 0.034, 1, 10]} />
-          <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
-        </mesh>
+        <ForeArm />
       </group>
-      <mesh ref={leftHand} scale={[0.045, 0.06, 0.03]}>
-        <sphereGeometry args={[1, 10, 8]} />
-        <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
-      </mesh>
+      <group ref={leftHand}>
+        <Hand side={-1} />
+      </group>
       <group ref={rightUpper}>
-        <mesh position={[0, 0.5, 0]}>
-          <cylinderGeometry args={[0.034, 0.04, 1, 10]} />
-          <meshStandardMaterial color="#1f4e79" roughness={0.55} />
-        </mesh>
+        <UpperArm />
       </group>
       <group ref={rightFore}>
-        <mesh position={[0, 0.5, 0]}>
-          <cylinderGeometry args={[0.028, 0.034, 1, 10]} />
-          <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
-        </mesh>
+        <ForeArm />
       </group>
-      <mesh ref={rightHand} scale={[0.05, 0.07, 0.035]}>
-        <sphereGeometry args={[1, 10, 8]} />
-        <meshStandardMaterial color="#f0c7a0" roughness={0.6} />
+      <group ref={rightHand}>
+        <Hand side={1} />
+      </group>
+    </group>
+  );
+}
+
+const SKIN = "#c98d63";
+const JERSEY = "#14315f";
+
+// Limb meshes span y 0..1; placeLimb stretches them between the joints.
+function UpperArm() {
+  return (
+    <>
+      <mesh position={[0, 0.5, 0]} castShadow>
+        <cylinderGeometry args={[0.034, 0.047, 1, 20, 1, true]} />
+        <meshStandardMaterial color={SKIN} roughness={0.55} />
+      </mesh>
+      <mesh position={[0, 0.2, 0]}>
+        <cylinderGeometry args={[0.052, 0.058, 0.4, 20, 1, true]} />
+        <meshStandardMaterial color={JERSEY} roughness={0.7} />
+      </mesh>
+      <mesh position={[0, 0.39, 0]}>
+        <cylinderGeometry args={[0.0525, 0.0525, 0.035, 20, 1, true]} />
+        <meshStandardMaterial color="#e8772e" roughness={0.6} />
+      </mesh>
+    </>
+  );
+}
+
+function ForeArm() {
+  return (
+    <>
+      <mesh position={[0, 0.5, 0]} castShadow>
+        <cylinderGeometry args={[0.023, 0.036, 1, 20, 1, true]} />
+        <meshStandardMaterial color={SKIN} roughness={0.55} />
+      </mesh>
+      <mesh position={[0, 0.9, 0]}>
+        <cylinderGeometry args={[0.028, 0.029, 0.11, 20, 1, true]} />
+        <meshStandardMaterial color="#f3efe6" roughness={0.85} />
+      </mesh>
+      <mesh>
+        <sphereGeometry args={[0.035, 16, 12]} />
+        <meshStandardMaterial color={SKIN} roughness={0.55} />
+      </mesh>
+    </>
+  );
+}
+
+// Fingers run up the ball, palm behind it, thumb angled toward the middle.
+function Hand({ side }: { side: number }) {
+  return (
+    <group>
+      <mesh scale={[0.034, 0.042, 0.017]} castShadow>
+        <sphereGeometry args={[1, 20, 14]} />
+        <meshStandardMaterial color={SKIN} roughness={0.55} />
+      </mesh>
+      {[-0.024, -0.008, 0.008, 0.024].map((x, index) => (
+        <mesh key={x} position={[x, 0.052 - Math.abs(index - 1.5) * 0.005, 0.006]} rotation={[0.22, 0, -x * 5]} castShadow>
+          <capsuleGeometry args={[0.0072, 0.046, 4, 10]} />
+          <meshStandardMaterial color={SKIN} roughness={0.55} />
+        </mesh>
+      ))}
+      <mesh position={[-side * 0.038, 0.008, 0.012]} rotation={[0.2, 0, side * 0.85]} castShadow>
+        <capsuleGeometry args={[0.0085, 0.036, 4, 10]} />
+        <meshStandardMaterial color={SKIN} roughness={0.55} />
       </mesh>
     </group>
   );
@@ -517,7 +543,7 @@ function MovingHoop({
 
     backboard.scale.set(1, 1, 1);
     backboard.position.set(0, 0, 0);
-    const boardParts = ["Board", "FrameBottom", "FrameLeft", "FrameRight", "FrameTop", "Pad", "Target"];
+    const boardParts = ["Board", "BoardEdge", "BoardLed", "FrameBottom", "FrameLeft", "FrameRight", "FrameTop", "Pad", "ShotClock", "Target"];
     for (const part of backboard.children) {
       const original = (part.userData.original ??= {
         position: part.position.clone(),
@@ -533,6 +559,8 @@ function MovingHoop({
         part.scale.y = original.scale.y * boardScale;
       } else if (part.name === "Arm") {
         part.position.y = HOOP_Y + (original.position.y - HOOP_Y) * boardScale;
+        part.position.z = original.position.z + boardShiftZ;
+      } else if (part.name === "BaseUnit") {
         part.position.z = original.position.z + boardShiftZ;
       } else if (part.name === "Pole") {
         const armLift = (3.18 - HOOP_Y) * (boardScale - 1);
@@ -562,11 +590,35 @@ function MovingHoop({
         if (standard.color) {
           standard.color.set("#ff5a1f");
           standard.emissive = new THREE.Color("#ff4a12");
-          standard.emissiveIntensity = 0.55;
+          // Powder-coated steel: mostly lit by the arena, with just enough glow to stay readable.
+          standard.emissiveIntensity = 0.22;
+          standard.roughness = 0.28;
+          standard.metalness = 0.55;
+          standard.envMapIntensity = 1.4;
         }
       }
     });
+    if (net) {
+      const cord = net.material as THREE.MeshStandardMaterial;
+      cord.roughness = 0.8;
+      cord.envMapIntensity = 0.5;
+      cord.color.set("#d9d6cd");
+      cord.emissive = new THREE.Color("#ffffff");
+      cord.emissiveIntensity = 0.03;
+    }
   }, [hoop, backboard, net]);
+
+  const clock = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 112;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return { canvas, texture };
+  }, []);
+  useEffect(() => () => clock.texture.dispose(), [clock]);
+  const clockShown = useRef(-1);
+  const ledLevel = useRef(0);
   const rest = useMemo(() => {
     if (!net) {
       return null;
@@ -586,6 +638,29 @@ function MovingHoop({
       group.current.position.x = practice.hoopX;
       group.current.position.z = practice.hoopZ;
     }
+
+    // Shot clock: free throws left in the set, in seven-segment red.
+    const left = Math.max(0, SHOTS_PER_SESSION - practice.shotIndex);
+    const ctx = clockShown.current === left ? null : clock.canvas.getContext("2d");
+    if (ctx) {
+      clockShown.current = left;
+      ctx.fillStyle = "#050305";
+      ctx.fillRect(0, 0, 256, 112);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "900 96px ui-monospace, Menlo, monospace";
+      ctx.fillStyle = "rgba(255, 40, 20, 0.14)";
+      ctx.fillText("88", 128, 60);
+      ctx.fillStyle = "#ff3a1e";
+      ctx.fillText(String(left).padStart(2, "0"), 128, 60);
+      clock.texture.needsUpdate = true;
+    }
+
+    // The backboard LEDs flare when a shot drops.
+    const flare = isMakeCelebration(practice) ? 1 : 0;
+    ledLevel.current = THREE.MathUtils.damp(ledLevel.current, flare, flare ? 14 : 4, frameDelta);
+    const leds = backboard.getObjectByName("BoardLed") as THREE.Mesh | undefined;
+    if (leds) (leds.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.75 + ledLevel.current * 3.5;
 
     const shot = practice.lastShot;
     const ball = shot
@@ -643,7 +718,11 @@ function MovingHoop({
     <group ref={group} position={[practice.hoopX, 0, practice.hoopZ]}>
       <primitive object={hoop} />
       <primitive object={backboard} />
-      <pointLight color="#fff6e8" intensity={6} distance={8} position={[0, 3.5, -0.6]} />
+      <mesh position={[0, HOOP_Y + (4.105 - HOOP_Y) * 1.4, 0.4216 + 0.04 - 0.054]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[0.52, 0.228]} />
+        <meshBasicMaterial map={clock.texture} color={[1.6, 1.6, 1.6]} />
+      </mesh>
+      <pointLight color="#fff6e8" intensity={1.5} distance={7} position={[0, 3.6, -1.1]} />
     </group>
   );
 }
@@ -721,8 +800,13 @@ function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group
       : heldBall(shooterPose.raise, heldPoint);
     group.current.position.set(point.x, point.y, point.z);
     if (spin.current) {
-      spin.current.rotation.x += delta * 2.4;
-      spin.current.rotation.y += delta * 1.8;
+      if (practice.phase === "flying" || practice.phase === "result") {
+        spin.current.rotation.x += delta * 2.4;
+        spin.current.rotation.y += delta * 1.8;
+      } else {
+        // Held at the line, the ball rests with its wordmark toward the shooter.
+        spin.current.rotation.set(0, Math.PI / 4, 0);
+      }
     }
 
     clock.current += delta;
@@ -760,18 +844,20 @@ function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group
         ))}
       </group>
       <pointLight ref={light} color="#ff8a2a" intensity={0} distance={1.4} decay={2} />
+      {/* Camera-side kiss of light so the leather stays readable in flight. */}
+      <pointLight color="#ffe6c8" intensity={0.32} distance={1.3} decay={2} position={[-0.15, 0.22, -0.42]} />
     </group>
   );
 }
 
-const AIM_ARROW_Y = 0.12;
+const AIM_ARROW_Y = 0.09;
 const AIM_START_Z = 0.2;
 const AIM_END_Z = 11.6;
-const AIM_SHAFT_RADIUS = 0.08;
-const AIM_OUTLINE_RADIUS = 0.12;
+const AIM_SHAFT_RADIUS = 0.042;
+const AIM_OUTLINE_RADIUS = 0.085;
 const AIM_HEAD_LENGTH = 0.58;
-const AIM_HEAD_RADIUS = 0.24;
-const AIM_OUTLINE_HEAD_RADIUS = 0.31;
+const AIM_HEAD_RADIUS = 0.17;
+const AIM_OUTLINE_HEAD_RADIUS = 0.23;
 const AIM_Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 function AimArrow({ practice }: { practice: PracticeState }) {
@@ -817,19 +903,19 @@ function AimArrow({ practice }: { practice: PracticeState }) {
     <group ref={group}>
       <mesh ref={outline} renderOrder={2}>
         <cylinderGeometry args={[AIM_OUTLINE_RADIUS, AIM_OUTLINE_RADIUS, 1, 18]} />
-        <meshBasicMaterial color="#5c0000" toneMapped={false} depthWrite={false} />
+        <meshBasicMaterial color="#ff5a1f" transparent opacity={0.22} depthWrite={false} />
       </mesh>
       <mesh ref={shaft} renderOrder={3}>
         <cylinderGeometry args={[AIM_SHAFT_RADIUS, AIM_SHAFT_RADIUS, 1, 18]} />
-        <meshBasicMaterial color="#ff1a1a" toneMapped={false} />
+        <meshBasicMaterial color={[2.2, 0.22, 0.06]} transparent opacity={0.9} />
       </mesh>
       <mesh ref={outlineHead} renderOrder={2}>
         <coneGeometry args={[AIM_OUTLINE_HEAD_RADIUS, AIM_HEAD_LENGTH + 0.08, 18]} />
-        <meshBasicMaterial color="#5c0000" toneMapped={false} depthWrite={false} />
+        <meshBasicMaterial color="#ff5a1f" transparent opacity={0.22} depthWrite={false} />
       </mesh>
       <mesh ref={head} renderOrder={3}>
         <coneGeometry args={[AIM_HEAD_RADIUS, AIM_HEAD_LENGTH, 18]} />
-        <meshBasicMaterial color="#ff2424" toneMapped={false} />
+        <meshBasicMaterial color={[2.4, 0.3, 0.08]} />
       </mesh>
     </group>
   );
