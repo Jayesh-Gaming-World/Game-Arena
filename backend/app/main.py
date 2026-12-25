@@ -12,6 +12,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from app.api_security import DEV_MODE, DEV_ORIGINS, permitted_write
 
+from app.account import router as account_router
 from app.auth import router as auth_router
 from app.auth import user_from_authorization
 from app.auth import session_cookie_token
@@ -142,6 +143,7 @@ async def read_session_cookie(request: Request, call_next):
 
 
 app.include_router(auth_router)
+app.include_router(account_router)
 app.include_router(wallet_router)
 app.include_router(hyper_puck_online_router)
 
@@ -195,7 +197,7 @@ async def no_store_html_entry(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/wallet", "/api/feedback", "/api/version/upstream")):
+    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/account", "/api/wallet", "/api/feedback", "/api/version/upstream")):
         response.headers["Cache-Control"] = "private, no-store"
     if _is_html_entry(request, response):
         response.headers["Cache-Control"] = HTML_NO_STORE
