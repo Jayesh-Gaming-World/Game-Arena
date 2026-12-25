@@ -205,11 +205,10 @@ export function winterArenaLayout(width: number, height = 800) {
   const welcomeSize = Math.round(clamp(titleSize * 0.3, 13, 60));
   const welcomeLine = Math.round(welcomeSize * 1.3) + 2;
 
-  const feedbackScale = clamp(scale, 0.72, 2.6);
-  const feedbackHeight = Math.round(clamp(58 * feedbackScale, short ? 38 : 46, 150));
-  const bottomPad = Math.round(clamp(10 * scale, short ? 4 : 6, 28));
-  // Extra breathing room between the bottom row of game cards and the Feedback bar.
-  const feedbackGap = Math.round(clamp(26 * scale, short ? 12 : 18, 64));
+  // The footer sits outside the scrollable grid. Narrow screens put the
+  // build status above the buttons, leaving the actions together.
+  const footerHeight = Platform.OS === "web" && width < 640 ? 76 : 48;
+  const bottomPad = Math.round(clamp(10 * scale, 6, 24));
 
   const cardWidth = Math.floor((width - sidePad * 2 - gridGap * (columns - 1)) / columns);
 
@@ -238,12 +237,9 @@ export function winterArenaLayout(width: number, height = 800) {
   const ornaments = ornamentSpots(width, beamBottom, gridTop - 4);
   const trimHeight = Math.max(beamHeight, contentTop, ...ornaments.map((spot) => spot.top + spot.size * 1.25));
 
-  // The web lobby pads at least 34px at the bottom for the build badge, so reserve it here too;
-  // otherwise short screens squeeze the cards into the feedback bar.
-  const reservedBottom = Platform.OS === "web" ? Math.max(34, bottomPad) : bottomPad;
   const reserved =
-    contentTop + welcomeLine + titleSize + titleGap * 2 + feedbackGap + gridGap * (rows - 1) + feedbackHeight + reservedBottom;
-  const available = Math.max(60, height - reserved);
+    contentTop + welcomeLine + titleSize + titleGap * 2 + gridGap * (rows - 1) + bottomPad;
+  const available = Math.max(60, height - reserved - footerHeight);
   const rowSpace = Math.floor(available / rows);
   // Keep cards nicely proportioned: never much taller than wide, and never a thin strip.
   const maxRatio = narrow ? 2.2 : width < 820 && height > width ? 1.65 : 1.12;
@@ -263,9 +259,7 @@ export function winterArenaLayout(width: number, height = 800) {
     titleSize,
     titleGap,
     gridGap,
-    feedbackHeight,
-    feedbackScale,
-    feedbackGap,
+    footerHeight,
     bottomPad,
     cardWidth,
     cardHeight,

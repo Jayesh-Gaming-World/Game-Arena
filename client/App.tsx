@@ -1452,6 +1452,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     (cookieChoice === null || cookieSettingsOpen) &&
     (cookieSafeScreen || cookieSettingsOpen);
 
+  const showCookieLink = Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen;
   const canEditGuest = guestVisit && Boolean(savedName) && !profile && !sessionToken && !loginOpen && authReady && prefsReady;
   const playerDock = (
       <View nativeID="arena-player-dock" style={[styles.playerDock, scrollDock && styles.inlineDock]} pointerEvents="box-none">
@@ -1577,8 +1578,7 @@ function Arena({ signOut }: { signOut: () => void }) {
               Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight },
               {
                 paddingHorizontal: arenaLayout.sidePad,
-                // Keep main's responsive bottom padding, and on web keep PR #33's 34px so the build status beside Cookies never covers the feedback bar.
-                paddingBottom: Platform.OS === "web" ? Math.max(34, arenaLayout.bottomPad) : arenaLayout.bottomPad,
+                paddingBottom: arenaLayout.bottomPad,
                 gap: arenaLayout.titleGap,
                 flex: 1,
               },
@@ -1615,39 +1615,6 @@ function Arena({ signOut }: { signOut: () => void }) {
                   </View>
                 );
               })}
-            </View>
-            <View
-              nativeID="arena-feedback-bar"
-              style={[
-                styles.arenaFeedbackBar,
-                styles.arenaFeedbackWinter,
-                {
-                  marginTop: arenaLayout.feedbackGap,
-                  minHeight: arenaLayout.feedbackHeight,
-                  flexShrink: 0,
-                  maxWidth: Math.round(Math.min(windowWidth - arenaLayout.sidePad * 2, 520 * Math.max(1, arenaLayout.feedbackScale * 0.9))),
-                  paddingVertical: Math.round(8 * arenaLayout.feedbackScale),
-                  paddingHorizontal: Math.round(14 * arenaLayout.feedbackScale),
-                  borderRadius: Math.round(14 * Math.min(arenaLayout.feedbackScale, 1.8)),
-                },
-              ]}
-            >
-              <Text style={[styles.arenaFeedbackLabel, { fontSize: Math.round(16 * arenaLayout.feedbackScale) }]}>Feedback</Text>
-              <Pressable
-                nativeID="arena-feedback-send"
-                accessibilityRole="button"
-                style={[
-                  styles.arenaFeedbackButton,
-                  {
-                    paddingVertical: Math.round(9 * arenaLayout.feedbackScale),
-                    paddingHorizontal: Math.round(14 * arenaLayout.feedbackScale),
-                    borderRadius: Math.round(12 * Math.min(arenaLayout.feedbackScale, 1.8)),
-                  },
-                ]}
-                onPress={() => openFeedback("arena")}
-              >
-                <Text style={[styles.primaryLabel, { fontSize: Math.round(14 * arenaLayout.feedbackScale) }]}>Send arena feedback</Text>
-              </Pressable>
             </View>
           </View>
         </View>
@@ -1860,34 +1827,57 @@ function Arena({ signOut }: { signOut: () => void }) {
       </MobileMenuContext.Provider>
       )}
 
-      {cookiePromptOpen ? (
-        <View nativeID="arena-cookie" style={styles.cookieMini} accessibilityRole="alert">
-          <Text style={styles.cookieMiniText}>Cookies to stay signed in?</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Accept cookies"
-            style={styles.cookieMiniAccept}
-            onPress={() => void chooseCookies("accepted")}
-          >
-            <Text style={styles.cookieMiniAcceptText}>Accept</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Decline cookies"
-            style={styles.cookieMiniDecline}
-            onPress={() => void chooseCookies("declined")}
-          >
-            <Text style={styles.cookieMiniDeclineText}>Decline</Text>
-          </Pressable>
-        </View>
-      ) : null}
-      {Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen ? (
-        <View style={styles.cookieSettingsLink}>
-          <BuildBadge info={build} compact={windowWidth < 455} open={() => setSettingsOpen(true)} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Cookie settings" nativeID="arena-cookie-link"
-            onPress={() => setCookieSettingsOpen(true)}>
-            <Text style={styles.cookieSettingsText}>Cookies</Text>
-          </Pressable>
+      {screen === "arena" || cookiePromptOpen ? (
+        <View
+          nativeID="arena-footer"
+          style={[
+            styles.arenaFooter,
+            screen !== "arena" && styles.cookieAnchor,
+            windowWidth < 640 && styles.stackedFooter,
+          ]}
+        >
+          {showCookieLink && (
+            <BuildBadge info={build} compact={windowWidth < 640} open={() => setSettingsOpen(true)} />
+          )}
+          <View style={[styles.footerActions, cookiePromptOpen && windowWidth < 640 && styles.stackedFooter]}>
+            {screen === "arena" && (
+              <Pressable
+                nativeID="arena-feedback-send"
+                accessibilityRole="button"
+                style={styles.arenaFeedbackButton}
+                onPress={() => openFeedback("arena")}
+              >
+                <Text style={styles.feedbackButtonLabel}>Send arena feedback</Text>
+              </Pressable>
+            )}
+            {cookiePromptOpen ? (
+              <View nativeID="arena-cookie" style={styles.cookieMini} accessibilityRole="alert">
+                <Text style={styles.cookieMiniText}>Cookies to stay signed in?</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Accept cookies"
+                  style={styles.cookieMiniAccept}
+                  onPress={() => void chooseCookies("accepted")}
+                >
+                  <Text style={styles.cookieMiniAcceptText}>Accept</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Decline cookies"
+                  style={styles.cookieMiniDecline}
+                  onPress={() => void chooseCookies("declined")}
+                >
+                  <Text style={styles.cookieMiniDeclineText}>Decline</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {showCookieLink && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Cookie settings" nativeID="arena-cookie-link"
+                style={styles.cookieSettingsLink} onPress={() => setCookieSettingsOpen(true)}>
+                <Text style={styles.cookieSettingsText}>Cookies</Text>
+              </Pressable>
+            )}
+          </View>
         </View>
       ) : null}
 
@@ -2441,11 +2431,16 @@ const styles = StyleSheet.create({
   cookieButtons: { flexDirection: "row", gap: 10, alignItems: "center" },
   cookieButton: { paddingVertical: 10, paddingHorizontal: 16 },
   cookieDecline: { borderColor: "#d4a24a", borderWidth: 1 },
+  arenaFooter: {
+    alignSelf: "flex-end", flexDirection: "row", alignItems: "center", flexShrink: 0,
+    maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 6, gap: 12, zIndex: 100,
+  },
+  footerActions: { flexDirection: "row", alignItems: "center", gap: 8, maxWidth: "100%" },
+  stackedFooter: { flexDirection: "column", alignItems: "flex-end", gap: 4 },
+  cookieAnchor: { position: "absolute", right: 0, bottom: 0 },
   cookieMini: {
-    position: "absolute",
-    right: 8,
-    bottom: 6,
-    zIndex: 100,
+    maxWidth: "100%",
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
@@ -2462,14 +2457,7 @@ const styles = StyleSheet.create({
   cookieMiniDecline: { borderRadius: 6, borderWidth: 1, borderColor: "#5a3a28", paddingVertical: 3, paddingHorizontal: 8 },
   cookieMiniDeclineText: { color: "#f6efe6", fontSize: 13, fontWeight: "700" },
   cookieSettingsLink: {
-    flexDirection: "row", alignItems: "center", gap: 12, maxWidth: "96%",
-    position: "absolute",
-    right: 8,
-    bottom: 6,
-    zIndex: 30,
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 6,
+    minHeight: 36, justifyContent: "center", paddingHorizontal: 10, borderRadius: 10,
     backgroundColor: "rgba(42, 27, 19, 0.6)",
   },
   cookieSettingsText: { color: "#ffd7a1", fontSize: 13, fontWeight: "700", textDecorationLine: "underline" },
@@ -2510,15 +2498,6 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 10 },
   },
-  arenaFeedbackWinter: {
-    borderColor: "#e9b95c",
-    borderWidth: 2,
-    backgroundColor: "rgba(24, 15, 12, 0.9)",
-    shadowColor: "#0a0300",
-    shadowOpacity: 0.55,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-  },
   arenaArt: { ...StyleSheet.absoluteFill },
   arenaCardImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
   arenaCardPlate: { width: "100%", paddingHorizontal: 6, alignItems: "center", backgroundColor: Platform.OS === "web" ? "transparent" : "rgba(8, 11, 26, 0.82)" },
@@ -2546,30 +2525,11 @@ const styles = StyleSheet.create({
     padding: 18,
     gap: 10,
   },
-  arenaFeedbackBar: {
-    width: "100%",
-    maxWidth: 520,
-    backgroundColor: "#2a1b13",
-    borderColor: "#5a3a28",
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  arenaFeedbackLabel: { color: "#ffe9c2", fontSize: 16, fontWeight: "800", letterSpacing: 0.3 },
   arenaFeedbackButton: {
-    backgroundColor: "#e8772e",
-    borderColor: "#ffd18a",
-    borderWidth: 1.5,
-    borderRadius: 12,
-    paddingVertical: 9,
-    paddingHorizontal: 14,
-    alignItems: "center",
+    minHeight: 36, justifyContent: "center", alignItems: "center", paddingHorizontal: 12,
+    backgroundColor: "#e8772e", borderColor: "#ffd18a", borderWidth: 1.5, borderRadius: 10,
   },
+  feedbackButtonLabel: { color: "#1b0f06", fontSize: 13, fontWeight: "800" },
   link: { color: "#e8772e", fontWeight: "700", textDecorationLine: "underline" },
   status: { color: "#cbb8a4" },
   copy: { color: "#cbb8a4", lineHeight: 20 },
