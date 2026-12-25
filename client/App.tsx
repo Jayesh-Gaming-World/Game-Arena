@@ -82,6 +82,7 @@ import { TurboRush, type TurboReport } from "./src/TurboRush";
 import { CricketSmash } from "./src/cricket/CricketSmash";
 import { PenaltyKings } from "./src/penalty/PenaltyKings";
 import { HyperPuck } from "./src/hyperpuck/HyperPuck";
+import { HyperPuckQueueOverlay } from "./src/hyperpuck/QueueOverlay";
 import { StrikeZone, type BowlingReport, type BowlingResult } from "./src/bowling/StrikeZone";
 
 const BOWLING_HOW_TO = [
@@ -1185,6 +1186,7 @@ export default function App() {
   return (
     <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
       <StatusBar style="light" />
+      <HyperPuckQueueOverlay inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
       {screen === "arena" ? <LobbyMusic /> : null}
       {screen === "game" || screen === "bullseye" || screen === "galaxy" || screen === "turbo" || screen === "bowling" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" ? <LobbyMusic volume={0.16} /> : null}
@@ -1370,6 +1372,7 @@ export default function App() {
             onExit={openArena}
             onSettings={() => setSettingsOpen(true)}
             onFeedback={() => openFeedback("game")}
+            onBrowseGames={openArena}
           />
         ) : screen === "penalty" ? (
           <PenaltyKings

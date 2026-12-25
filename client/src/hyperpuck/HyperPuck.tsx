@@ -11,10 +11,12 @@ import {
 } from "./api";
 import { DIFFICULTIES, WIN_GOALS, newGame, newInput, start, type Difficulty, type Game, type GameEvent } from "./game";
 import { HyperPuckChallenges, HyperPuckLeaderboard, HyperPuckNotice } from "./Panels";
+import { mirrorKeys, predictMallet, type OnlineEvent } from "./online";
 import {
-  Interpolator, OnlineLink, mirrorKeys, newPlayerId, predictMallet,
-  type MatchState, type OnlineEvent, type QueueStatus, type Seat,
-} from "./online";
+  cancelQueue as storeCancel, getOnlineSession, interp as storeInterp, leaveMatch as storeLeave,
+  predicted as storePredicted, queueClock, seenEvents as storeSeen, sendOnlineInput, startQueue,
+  useOnlineSession,
+} from "./onlineStore";
 import { hyperPuckSounds } from "./sound";
 import { HyperPuckStage } from "./Stage";
 import type { Pointer } from "./World";
@@ -34,21 +36,6 @@ const blur = () => {
 
 type Banner = { title: string; detail?: string; color: string; id: number };
 
-type OnlinePhase = "idle" | "searching" | "found" | "playing" | "over";
-type OnlineResult = { won: boolean; title: string; detail: string; you: number; them: number; opponent: string };
-
-function onlinePlayerId(): string {
-  try {
-    const saved = sessionStorage.getItem("hyper-puck-online-id");
-    if (saved) return saved;
-    const fresh = newPlayerId();
-    sessionStorage.setItem("hyper-puck-online-id", fresh);
-    return fresh;
-  } catch {
-    return newPlayerId();
-  }
-}
-
 function TopButton({ text, go }: { text: string; go: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={text} style={styles.topButton} onPress={go}>
@@ -57,12 +44,13 @@ function TopButton({ text, go }: { text: string; go: () => void }) {
   );
 }
 
-export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
+export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBrowseGames }: {
   blocked: boolean;
   onExit: () => void;
   name: string;
   onSettings?: () => void;
   onFeedback?: () => void;
+  onBrowseGames?: () => void;
 }) {
   const gameRef = useRef<Game>(newGame());
   const inputRef = useRef(newInput());
@@ -94,24 +82,20 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
   const [mode, setMode] = useState<"ai" | "online">("ai");
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  const [onlinePhase, setOnlinePhase] = useState<OnlinePhase>("idle");
-  const onlinePhaseRef = useRef<OnlinePhase>("idle");
-  onlinePhaseRef.current = onlinePhase;
-  const [queueInfo, setQueueInfo] = useState({ position: 1, waiting: 1, since: 0 });
-  const [queueSeconds, setQueueSeconds] = useState(0);
-  const [transport, setTransport] = useState<"websocket" | "http" | "connecting">("connecting");
-  const [onlineError, setOnlineError] = useState("");
-  const [opponentName, setOpponentName] = useState("Opponent");
-  const [opponentGone, setOpponentGone] = useState(false);
-  const [onlineScore, setOnlineScore] = useState({ you: 0, them: 0 });
-  const [result, setResult] = useState<OnlineResult | null>(null);
-  const linkRef = useRef<OnlineLink | null>(null);
-  const interpRef = useRef(new Interpolator());
-  const seatRef = useRef<Seat>(1);
-  const predicted = useRef<{ x: number; z: number } | null>(null);
-  const seenEvents = useRef(0);
-  const matchRef = useRef<string>("");
-  const foundTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const session = useOnlineSession();
+  const onlinePhase = session.phase;
+  const queueInfo = { position: session.position, waiting: session.waiting, since: session.since };
+  const transport = session.transport;
+  const onlineError = session.error;
+  const opponentName = session.opponent;
+  const opponentGone = session.opponentGone;
+  const onlineScore = session.score;
+  const result = session.result;
+  const seatRef = useRef(session.seat);
+  seatRef.current = session.seat;
+  const predicted = storePredicted;
+  const seenEvents = storeSeen;
+  const interpRef = { current: storeInterp };
   const identity = useRef<Promise<HyperPuckIdentity> | null>(null);
   const nameRef = useRef(name);
   nameRef.current = name;
@@ -175,101 +159,48 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
   }
 
 
-  function setPhase(next: OnlinePhase) {
-    onlinePhaseRef.current = next;
-    setOnlinePhase(next);
-  }
-
-  function finishOnline(state: MatchState) {
-    const seat = seatRef.current;
-    const you = state.goals[seat - 1];
-    const them = state.goals[2 - seat];
-    const won = state.winner === seat;
-    let title = won ? "VICTORY!" : "DEFEAT";
-    let detail = won ? "You won the online match" : "Your opponent won the online match";
-    if (state.reason === "forfeit") {
-      title = won ? "OPPONENT LEFT" : "YOU LEFT";
-      detail = won ? "Opponent left the match — You win!" : "You left the match";
-    } else if (state.reason === "disconnect") {
-      title = won ? "OPPONENT DISCONNECTED" : state.winner ? "DISCONNECTED" : "MATCH ENDED";
-      detail = won ? "Opponent disconnected — You win!" : state.winner ? "You lost connection — match over" : "Both players disconnected";
-    }
-    if (state.winner === null) {
-      title = "MATCH ENDED";
-    }
-    setResult({ won, title, detail, you, them, opponent: state.opponent });
-    setOnlineScore({ you, them });
-    setPhase("over");
-    clearTimeout(bannerTimer.current);
-    setBanner(null);
-    if (won) soundRef.current.victory();
-    else soundRef.current.defeat();
-  }
-
-  function onOnlineMessage(message: QueueStatus | MatchState | { type: "error"; detail: string }) {
-    if ("type" in message && message.type === "error") {
-      setOnlineError(String(message.detail || "Online play is unavailable right now"));
-      return;
-    }
-    const state: MatchState | null = "type" in message && message.type === "state"
-      ? message
-      : "status" in message && (message.status === "matched" || message.status === "ended") ? message.state : null;
-    if (!state) {
-      if ("status" in message && message.status === "queued" && onlinePhaseRef.current === "searching") {
-        setQueueInfo((prev) => ({ position: message.position, waiting: message.waiting, since: prev.since }));
-      }
-      return;
-    }
-    if (matchRef.current !== state.match_id) {
-      matchRef.current = state.match_id;
-      seatRef.current = state.seat;
-      interpRef.current = new Interpolator();
-      predicted.current = null;
-      seenEvents.current = 0;
-      setOpponentName(state.opponent);
-      setResult(null);
-      setOnlineScore({ you: 0, them: 0 });
-      setPhase("found");
+  const foundSeen = useRef(session.foundSeq);
+  useEffect(() => {
+    if (session.foundSeq !== foundSeen.current) {
+      foundSeen.current = session.foundSeq;
+      setMode("online");
       soundRef.current.unlock();
-      flash("MATCH FOUND", "#7dffb0", "vs " + state.opponent, 2200);
+      flash("MATCH FOUND!", "#7dffb0", "vs " + session.opponent, 2600);
     }
-    interpRef.current.push(state);
-    setOpponentGone(!state.opponent_connected && state.phase !== "over");
-    if (state.phase === "over" && onlinePhaseRef.current !== "over") finishOnline(state);
-  }
+  }, [session.foundSeq]);
+
+  const overSeen = useRef(false);
+  useEffect(() => {
+    if (onlinePhase === "over" && result && !overSeen.current) {
+      overSeen.current = true;
+      clearTimeout(bannerTimer.current);
+      setBanner(null);
+      if (result.won) soundRef.current.victory();
+      else soundRef.current.defeat();
+    }
+    if (onlinePhase !== "over") overSeen.current = false;
+  }, [onlinePhase, result]);
+
+  // Coming back from another game while queued or mid-match lands straight in Online 1v1.
+  useEffect(() => {
+    if (getOnlineSession().phase !== "idle") setMode("online");
+  }, []);
 
   async function findMatch() {
     soundRef.current.unlock();
-    linkRef.current?.close();
-    setOnlineError("");
-    setResult(null);
-    matchRef.current = "";
-    setTransport("connecting");
-    setQueueInfo({ position: 1, waiting: 1, since: Date.now() });
-    setQueueSeconds(0);
-    setPhase("searching");
+    setMode("online");
     blur();
     const id = await who();
-    if (onlinePhaseRef.current !== "searching") return;
-    const link = new OnlineLink(id.apiBase, onlinePlayerId(), nameRef.current || "Guest", onOnlineMessage);
-    link.onTransport = setTransport;
-    linkRef.current = link;
-    await link.join();
+    await startQueue(id.apiBase, nameRef.current || "Guest");
   }
 
   function cancelQueue() {
-    linkRef.current?.close();
-    linkRef.current = null;
-    setPhase("idle");
+    storeCancel();
     blur();
   }
 
   function leaveMatch() {
-    linkRef.current?.leave();
-    linkRef.current?.close();
-    linkRef.current = null;
-    matchRef.current = "";
-    setPhase("idle");
+    storeLeave();
     setBanner(null);
     Object.assign(gameRef.current, newGame(level));
     refresh();
@@ -277,10 +208,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
   }
 
   function backToAi() {
-    linkRef.current?.close();
-    linkRef.current = null;
-    matchRef.current = "";
-    setPhase("idle");
+    storeLeave();
     setMode("ai");
     Object.assign(gameRef.current, newGame(level));
     refresh();
@@ -299,7 +227,6 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
     const serverMe = state.mallets[seat - 1];
     if (!predicted.current) predicted.current = { x: serverMe.x, z: serverMe.z };
     let mine = predictMallet(predicted.current, input.target, keys, seat, dt);
-    // Reconcile gently with the authoritative mallet; snap only on a big disagreement.
     const gap = Math.hypot(serverMe.x - mine.x, serverMe.z - mine.z);
     if (gap > 0.7) mine = { x: serverMe.x, z: serverMe.z };
     else mine = { x: mine.x + (serverMe.x - mine.x) * 0.08, z: mine.z + (serverMe.z - mine.z) * 0.08 };
@@ -318,9 +245,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
     game.timer = state.timer;
     game.goals = state.goals[seat - 1];
     game.aiGoals = state.goals[2 - seat];
-
-    linkRef.current?.sendInput(input.target, keys);
-
+    sendOnlineInput(input.target, keys);
     for (const event of state.events as OnlineEvent[]) {
       if (event.id <= seenEvents.current) continue;
       seenEvents.current = event.id;
@@ -337,36 +262,19 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
         events.push({ type: "goal", by: event.by === seat ? "player" : "ai", points: 0, bank: Boolean(event.bank), smash: Boolean(event.smash), streak: 0 });
       }
     }
-    if (onlinePhaseRef.current === "found" && state.phase !== "countdown") setPhase("playing");
-    if (onlinePhaseRef.current === "found" && state.phase === "countdown") {
-      // Keep the Match Found banner up briefly, then show the live HUD.
-    }
-    const you = state.goals[seat - 1];
-    const themGoals = state.goals[2 - seat];
-    setOnlineScore((prev) => (prev.you === you && prev.them === themGoals ? prev : { you, them: themGoals }));
     return events;
   }
   const driveRef = useRef(driveOnline);
   driveRef.current = driveOnline;
   const driveStable = useRef((game: Game, dt: number) => driveRef.current(game, dt)).current;
 
+  const [, setClockTick] = useState(0);
   useEffect(() => {
     if (onlinePhase !== "searching") return;
-    const timer = setInterval(() => setQueueSeconds(Math.floor((Date.now() - queueInfo.since) / 1000)), 250);
+    const timer = setInterval(() => setClockTick((n) => n + 1), 250);
     return () => clearInterval(timer);
-  }, [onlinePhase, queueInfo.since]);
-
-  useEffect(() => {
-    if (onlinePhase !== "found") return;
-    foundTimer.current = setTimeout(() => {
-      if (onlinePhaseRef.current === "found") setPhase("playing");
-    }, 1800);
-    return () => clearTimeout(foundTimer.current);
   }, [onlinePhase]);
-
-  useEffect(() => () => {
-    linkRef.current?.close();
-  }, []);
+  const queueSeconds = Math.max(0, Math.floor((Date.now() - queueInfo.since) / 1000));
 
   function refresh() {
     const next = snapshot(gameRef.current);
@@ -679,7 +587,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
                   <Pressable accessibilityRole="button" accessibilityLabel="Play vs AI" accessibilityState={{ selected: mode === "ai" }} style={[styles.mode, mode === "ai" && styles.modeOn]} onPress={() => { setMode("ai"); cancelQueue(); setMode("ai"); }}>
                     <Text style={[styles.modeLabel, mode === "ai" && styles.modeLabelOn]}>vs AI</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Play Online 1v1" accessibilityState={{ selected: mode === "online" }} style={[styles.mode, mode === "online" && styles.modeOn]} onPress={() => { setMode("online"); setPhase("idle"); blur(); }}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Play Online 1v1" accessibilityState={{ selected: mode === "online" }} style={[styles.mode, mode === "online" && styles.modeOn]} onPress={() => { setMode("online"); blur(); }}>
                     <Text style={[styles.modeLabel, mode === "online" && styles.modeLabelOn]}>Online 1v1</Text>
                   </Pressable>
                 </View>
@@ -690,21 +598,29 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback }: {
                   </Pressable>
                 ) : onlinePhase === "searching" ? (
                   <View style={styles.queueBox}>
-                    <Text style={styles.searching}>Searching for opponent<Text style={styles.dots}>…</Text></Text>
-                    <Text style={styles.queueTime}>{Math.floor(queueSeconds / 60)}:{String(queueSeconds % 60).padStart(2, "0")}</Text>
+                    <Text style={styles.searching}>Searching for opponent…</Text>
+                    <Text style={styles.copy}>You can play other games while you wait!</Text>
+                    <Text style={styles.queueTime}>{queueClock(queueInfo.since)}</Text>
                     <Text style={styles.hint}>
                       {queueInfo.waiting > 1 ? "Queue position " + queueInfo.position + " · " + queueInfo.waiting + " players waiting" : "Waiting for another player to join the queue"}
                     </Text>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Cancel Queue" style={styles.cancel} onPress={cancelQueue}>
-                      <Text style={styles.cancelLabel}>CANCEL QUEUE</Text>
-                    </Pressable>
+                    <View style={styles.queueActions}>
+                      {onBrowseGames ? (
+                        <Pressable accessibilityRole="button" accessibilityLabel="Play Other Games" style={styles.browse} onPress={() => { blur(); onBrowseGames(); }}>
+                          <Text style={styles.browseLabel}>PLAY OTHER GAMES</Text>
+                        </Pressable>
+                      ) : null}
+                      <Pressable accessibilityRole="button" accessibilityLabel="Cancel Queue" style={styles.cancel} onPress={cancelQueue}>
+                        <Text style={styles.cancelLabel}>CANCEL</Text>
+                      </Pressable>
+                    </View>
                   </View>
                 ) : (
                   <View style={styles.queueBox}>
                     <Text style={styles.copy}>Playing as <Text style={styles.youName}>{name || "Guest"}</Text></Text>
                     <Text style={styles.hint}>Get paired live with another online player. First to 7 goals wins.</Text>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Find Match" style={styles.play} onPress={() => void findMatch()}>
-                      <Text style={styles.playLabel}>FIND MATCH</Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Queue for Online 1v1" style={styles.play} onPress={() => void findMatch()}>
+                      <Text style={styles.playLabel}>QUEUE</Text>
                     </Pressable>
                     <Text style={styles.onlineDot}>● Online queue ready</Text>
                   </View>
@@ -865,6 +781,9 @@ const styles = StyleSheet.create({
   modeLabel: { color: "#cfe0ff", fontWeight: "900", letterSpacing: 0.6 },
   modeLabelOn: { color: "#ffffff" },
   queueBox: { alignItems: "center", gap: 8 },
+  queueActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 },
+  browse: { borderRadius: 12, backgroundColor: "#0a84d6", borderWidth: 1.5, borderColor: "#8fe6ff", paddingVertical: 8, paddingHorizontal: 18 },
+  browseLabel: { color: "#ffffff", fontWeight: "900", letterSpacing: 1 },
   searching: { color: "#ffffff", fontSize: 20, fontWeight: "900", letterSpacing: 0.5 },
   dots: { color: "#35e4ff" },
   queueTime: { color: "#ffc23d", fontSize: 28, fontWeight: "900" },

@@ -85,6 +85,9 @@ type Sample = { at: number; state: MatchState };
 /** Keeps recent snapshots and returns the remote mallet and puck interpolated slightly in the past. */
 export class Interpolator {
   private samples: Sample[] = [];
+  reset(): void {
+    this.samples = [];
+  }
   push(state: MatchState, at = performance.now()): void {
     const last = this.samples[this.samples.length - 1];
     if (last && state.match_id === last.state.match_id && state.tick < last.state.tick) return;
