@@ -1025,17 +1025,60 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   }
 }
 
-/* Strike Zone on short, wide desktop windows (e.g. 1280x800): the stacked lane and controls run
-   past the bottom edge, so the controls move into a column beside the lane and every button,
-   including Roll ball and Reset aim, stays on screen without scrolling. On windows narrower than 1380px the
-   corner badges already push the page down, so the page may widen to use the side margins and keep
-   the lane broad; wider windows keep the usual width so the title stays clear of the badges. */
-@media (min-height: 501px) and (min-width: 1024px) and (max-width: 1379px) and (max-height: 850px) {
-  #game-screen div:has(#game-frame-bowling) {
-    max-width: 1320px !important;
+/* Only widen active desktop games. A hidden game can stay mounted behind
+   its leaderboard, which has no game title. Fullscreen uses game-max-* instead. */
+@media (min-width: 981px) and (min-height: 501px) {
+  #game-scroll:has(#arena-game-title):has([id^="game-frame-"]) {
+    /* The centered title fits between the corner badges. */
+    margin-top: 0 !important;
   }
+  #game-scroll:has(#arena-game-title):has([id^="game-frame-"]) > :first-child {
+    max-width: 100% !important;
+    padding: 12px 20px !important;
+    gap: 10px !important;
+  }
+  #game-scroll:has([id^="game-frame-"]) #arena-game-title {
+    text-align: center;
+    padding-right: 0 !important;
+    line-height: 40px;
+  }
+  #game-scroll:has([id^="game-frame-"]) #arena-nav {
+    justify-content: center;
+  }
+
+  /* Keep the authored aspect ratios. Reserve 132px for page padding,
+     title, navigation and gaps, plus space for each game's instructions. */
+  #game-scroll [id^="game-frame-"] {
+    --stage-space: calc(100dvh - 132px);
+    width: 100%;
+    align-self: center;
+  }
+  #game-frame-basketball {
+    max-width: calc(var(--stage-space) * 16 / 9);
+  }
+  :is(#game-frame-turbo, #game-frame-galaxy) {
+    max-width: calc((var(--stage-space) - 32px) * 940 / 580);
+  }
+  #game-frame-penalty {
+    max-width: calc((var(--stage-space) - 52px) * 940 / 580);
+  }
+  /* Hyper Puck includes its own navigation inside the frame. */
+  #game-frame-hyperpuck #hyperpuck-stage {
+    align-self: center;
+    max-width: calc((var(--stage-space) + 4px) * 16 / 10) !important;
+  }
+
+  /* These 3D stages already reframe their cameras on resize. */
+  #game-frame-bullseye #bullseye-stage { max-height: none !important; }
+  #game-frame-cricket #cricket-ground { height: 47dvh !important; }
+  #game-frame-cricket #cricket-meter { max-width: 100%; align-self: center; width: min(100%, 940px); }
 }
 
+@media (min-width: 981px) and (min-height: 851px) {
+  #game-frame-bowling #bowling-stage { height: 46dvh !important; }
+}
+
+/* Strike Zone on short, wide desktop windows: put controls beside the lane. */
 @media (min-height: 501px) and (min-width: 1024px) and (max-height: 850px) {
   #game-frame-bowling > #game-body {
     display: grid !important;
