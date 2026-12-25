@@ -5,6 +5,8 @@ COPY client/package.json client/package-lock.json ./client/
 RUN npm ci && npm ci --prefix client
 COPY tools ./tools
 COPY client ./client
+ARG ARENA_SHA
+ARG ARENA_DIRTY
 RUN npm run build
 
 FROM python:3.12-slim

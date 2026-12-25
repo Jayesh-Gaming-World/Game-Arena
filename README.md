@@ -244,3 +244,17 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 | `npm run build:android` | Generate the Expo Android project if needed and build a release APK |
 | `npm run build:ios` | Generate the Expo iOS project at `client/ios` |
 | `docker compose up -d --build` | Build and run Postgres, the FastAPI backend, and the web game |
+
+## Build and update status
+
+Use `bash tools/rebuild.sh` (or `npm run rebuild`) for a local Docker rebuild with the Git revision. An asterisk means the checkout had local changes. Plain Compose still identifies each web build by timestamp when Git metadata is unavailable. Vercel builds using `npm run build` pick up the deployment ID, Git SHA and environment automatically when system variables are available. Serve the resulting web output with the matching API. Build time is the time the bundle was generated.
+
+The Arena badge beside Cookies compares the loaded web bundle with the uncached `/api/version` response. Open Settings for full details and manual refresh. A different deployment ID means an update is available, even on a redeploy of the same commit. Change the protocol number in both the build generator and API fallback when introducing an incompatible API. Guest report access ends on refresh. Feedback records client-supplied and server-derived build identifiers separately.
+
+For a reviewer-only comparison with upstream main, set FEEDBACK_REVIEW_TOKEN in your shell securely and run:
+
+```sh
+curl -fsS -H "X-Feedback-Review-Token: $FEEDBACK_REVIEW_TOKEN" https://game-arena-live.vercel.app/api/version/upstream
+```
+
+A false match indicates different code or local edits. A missing revision gives a null match. The public badge never calls GitHub.
