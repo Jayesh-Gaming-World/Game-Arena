@@ -114,7 +114,7 @@ export type SceneProps = {
 
 export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:SceneProps){
   const transition=useRef<{angle:Angle; from:View; current:View; elapsed:number}|null>(null);
-  const {low}=useGraphicsQuality();
+  const {high}=useGraphicsQuality();
   const ball=useRef<T.Group>(null);
   const shade=useRef<T.Group>(null);
   const pins=useRef<(T.Group|null)[]>([]);
@@ -237,7 +237,7 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
     <Room alley={alley} pin={pin}/>
     <KeyLight follow={ball}/>
     <Impact roll={roll} time={()=>clock.current.time}/>
-    {Platform.OS==="web" && !low && <Studio/>}
+    {Platform.OS==="web" && high && <Studio/>}
     <Marquee roll={roll} replay={replay} time={()=>clock.current.time}/>
     {deck.map((p,i)=><group key={i} ref={obj=>{pins.current[i]=obj;}} position={[p.x,0,p.z]}>
       <group><Pin model={pin}/></group><Shadow radius={.27} texture={blob}/>

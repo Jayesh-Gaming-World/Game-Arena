@@ -333,18 +333,21 @@ function VolumeRow({
 const GRAPHICS_OPTIONS: { value: GraphicsQualityPreference; label: string }[] = [
   { value: "auto", label: "Auto" },
   { value: "high", label: "High" },
+  { value: "medium", label: "Medium" },
   { value: "low", label: "Low (Data Saver)" },
 ];
 
 function GraphicsQualityRow({ compact }: { compact: boolean }) {
   const graphics = useGraphicsQuality();
-  const effective = graphics.quality === "low" ? "Low" : "High";
+  const effective = graphics.quality === "low" ? "Low" : graphics.quality === "medium" ? "Medium" : "High";
   const hint =
     graphics.preference === "auto"
       ? `Currently ${effective}, picked from your connection and device`
       : graphics.quality === "low"
         ? "Flat lobby, simpler 3D, no lobby music"
-        : "Full 3D models, shadows and effects";
+        : graphics.quality === "medium"
+          ? "Lighter art and 3D, shadows on, no bloom"
+          : "Full 3D models, shadows and effects";
   return (
     <View style={styles.row}>
       <View style={styles.rowHead}>
@@ -384,7 +387,7 @@ function GraphicsQualityRow({ compact }: { compact: boolean }) {
         })}
       </View>
       <Text style={styles.graphicsNote}>
-        Low skips optional 3D model downloads and heavy effects for slow connections or older devices.
+        Medium downloads smaller art and models. Low skips optional ones for slow connections or older devices.
       </Text>
     </View>
   );

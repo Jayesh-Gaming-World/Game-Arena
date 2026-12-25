@@ -31,7 +31,7 @@ export function GameGate(props: Props) {
 
 function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, children }: Props & { onRetry: () => void }) {
   const { title, sceneOnDemand } = GAME_ASSETS[game];
-  const { low } = useGraphicsQuality();
+  const { low, quality } = useGraphicsQuality();
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [assetsReady, setAssetsReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -91,7 +91,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
     return () => {
       live = false;
     };
-  }, [game, low]);
+  }, [game, quality]);
 
   const loading = !dismissed && (!assetsReady || (sceneExpected && !sceneReady));
 
