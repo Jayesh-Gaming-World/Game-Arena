@@ -5,9 +5,33 @@ import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { WarmShaders } from "../warmShaders";
 import { HyperPuckWorld, type WorldProps } from "./World";
+
+/** A soft lens vignette, then a little grain so the dark gradients never band. */
+const finish = {
+  name: "HyperPuckFinish",
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 d = vUv - 0.5;
+      c.rgb *= 1.0 - 0.34 * smoothstep(0.18, 0.62, dot(d, d) * 1.5);
+      float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+      c.rgb += (n - 0.5) / 190.0;
+      gl_FragColor = c;
+    }`,
+};
 
 /** Neon bloom over the whole scene. */
 function Bloom() {
@@ -20,8 +44,9 @@ function Bloom() {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     const next = new EffectComposer(gl, target);
     next.addPass(new RenderPass(scene, camera));
-    next.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.42, 0.92));
+    next.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.42, 0.5, 0.9));
     next.addPass(new OutputPass());
+    next.addPass(new ShaderPass(finish));
     return next;
   }, [gl, scene, camera]);
   useEffect(() => {
@@ -36,9 +61,10 @@ function Bloom() {
 export function HyperPuckStage(props: WorldProps) {
   return (
     <Canvas
-      dpr={[1, 1.75]}
+      dpr={[1, 2]}
+      shadows="percentage"
       camera={{ fov: 50, near: 0.3, far: 80, position: [0, 4.6, 6.8] }}
-      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}
+      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1 }}
       style={styles.canvas}
     >
       <HyperPuckWorld {...props} />

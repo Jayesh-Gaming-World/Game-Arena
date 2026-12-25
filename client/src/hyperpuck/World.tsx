@@ -6,11 +6,13 @@ import {
   CORNER_CHAMFER, GOAL_HALF_X, MALLET_RADIUS, PUCK_RADIUS, TABLE_HALF_X, TABLE_HALF_Z,
   step, type Game, type GameEvent, type Input,
 } from "./game";
-import { BLUE, RED, glowTexture, iceGeometry, iceTexture, lineGeometry } from "./rink";
+import { IceReflection } from "./Reflection";
+import { BLUE, RED, glowTexture, iceGeometry, iceSurfaceMaps, iceTexture, lineGeometry } from "./rink";
 
 const tableModel = require("../../assets/models/hyper-puck-table.glb") as number;
 const malletModel = require("../../assets/models/hyper-puck-mallet.glb") as number;
 const puckModel = require("../../assets/models/hyper-puck-puck.glb") as number;
+const archModel = require("../../assets/models/hyper-puck-arch.glb") as number;
 
 const CYAN = "#00d4ff";
 const CRIMSON = "#ff1e4d";
@@ -39,6 +41,13 @@ const additive = { transparent: true, depthWrite: false, blending: THREE.Additiv
 const hdr = (color: string, strength: number) => new THREE.Color(color).multiplyScalar(strength);
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+/** Keeps the brushed grain and knurling sharp at the grazing angles the camera sees them from. */
+function sharpen(material: THREE.MeshStandardMaterial) {
+  for (const map of [material.map, material.normalMap, material.roughnessMap, material.aoMap]) {
+    if (map) map.anisotropy = 16;
+  }
+}
+
 /** Reflections for the glossy ice, metal rails and mallets: a small neon studio baked into an environment map. */
 function useArenaEnvironment() {
   const gl = useThree((s) => s.gl);
@@ -61,6 +70,11 @@ function useArenaEnvironment() {
       panel("#dbe8ff", 4, 1.4, 1.4, -4, 8, -3);
       panel("#dbe8ff", 3, 1.4, 1.4, 4, 8, 3);
       panel("#8aa4d8", 0.35, 7, 7, 0, 10, 0);
+      // Long soft boxes and pin lights: they draw crisp streaks along the brushed rails and chamfers.
+      for (const x of [-5.5, -2, 2, 5.5]) panel("#cfe0ff", 2.2, 0.22, 7, x, 7.5, -1);
+      panel("#ffffff", 1.1, 12, 0.3, 0, 5, -8);
+      panel("#ffb26a", 1.2, 0.5, 0.5, -7, 1.5, 6);
+      panel("#6ab8ff", 1.2, 0.5, 0.5, 7, 1.5, 6);
       const pmrem = new THREE.PMREMGenerator(gl);
       target = pmrem.fromScene(studio, 0.03);
       pmrem.dispose();
@@ -101,9 +115,9 @@ function Rig({ effects }: { effects: Effects }) {
         maxX = Math.max(maxX, Math.abs(scratch.x) / depth);
       }
     }
-    // Leave headroom above the table for the spotlights and scoreboard.
+    // Leave headroom above the table for the spotlights, light arch and scoreboard.
     const bottom = -0.985;
-    const top = 0.7 - 0.06 * tall;
+    const top = 0.65 - 0.05 * tall;
     const half = Math.max((maxY - minY) / (top - bottom), maxX / (0.985 * aspect));
     const center = (minY + maxY) / 2 - (half * (top + bottom)) / 2;
     const near = 0.3;
@@ -123,32 +137,48 @@ function Ice() {
   const geometry = useMemo(() => iceGeometry(), []);
   const blue = useMemo(() => lineGeometry(BLUE), []);
   const red = useMemo(() => lineGeometry(RED), []);
+  const blueCore = useMemo(() => lineGeometry(BLUE, 0.2), []);
+  const redCore = useMemo(() => lineGeometry(RED, 0.2), []);
+  const surface = useMemo(() => iceSurfaceMaps(), []);
   return (
     <group>
-      <mesh geometry={geometry} position={[0, 0.001, 0]}>
+      <mesh geometry={geometry} position={[0, 0.001, 0]} receiveShadow>
         <meshStandardMaterial
+          normalMap={surface?.normal ?? null}
+          normalScale={[0.75, 0.75]}
+          roughnessMap={surface?.rough ?? null}
           color={texture ? "#ffffff" : "#0d2040"}
           map={texture}
           emissive="#ffffff"
           emissiveMap={texture}
-          emissiveIntensity={texture ? 0.3 : 0}
-          roughness={0.42}
-          metalness={0.3}
+          emissiveIntensity={texture ? 0.27 : 0}
+          roughness={surface ? 1 : 0.3}
+          metalness={0.25}
           envMapIntensity={0.3}
         />
       </mesh>
       <mesh geometry={blue} position={[0, 0.006, 0]}>
-        <meshBasicMaterial color={hdr(BLUE, 1.25)} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={hdr(BLUE, 1.08)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
       <mesh geometry={red} position={[0, 0.006, 0]}>
         <meshBasicMaterial color={hdr(RED, 1.35)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
+      {/* A near-white core down the middle of each tube. */}
+      <mesh geometry={blueCore} position={[0, 0.0075, 0]}>
+        <meshBasicMaterial color={hdr("#9fe2ff", 1.05)} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      <mesh geometry={redCore} position={[0, 0.0075, 0]}>
+        <meshBasicMaterial color={hdr("#ff9db2", 1.1)} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+      {surface ? <IceReflection wear={surface.rough} /> : null}
     </group>
   );
 }
 
 /** Cut-corner wedges that match the physics, and the glowing pockets behind both goal slots. */
 function RinkTrim({ effects }: { effects: Effects }) {
+  const soft = useMemo(() => glowTexture(1.5), []);
+  const spills = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   const wedge = useMemo(() => {
     const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(CORNER_CHAMFER, 0), new THREE.Vector2(0, CORNER_CHAMFER)]);
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.13, bevelEnabled: false });
@@ -160,6 +190,9 @@ function RinkTrim({ effects }: { effects: Effects }) {
   useFrame(() => {
     playerGlow.current?.color.set(CYAN).multiplyScalar(0.9 + effects.flashPlayer * 4);
     aiGlow.current?.color.set(CRIMSON).multiplyScalar(1 + effects.flashAi * 4);
+    spills.current.forEach((spill, i) => {
+      if (spill) spill.opacity = 0.42 + (i === 0 ? effects.flashPlayer : effects.flashAi) * 0.58;
+    });
   });
   const corners: [number, number, number][] = [
     [-TABLE_HALF_X, TABLE_HALF_Z, 0],
@@ -180,8 +213,13 @@ function RinkTrim({ effects }: { effects: Effects }) {
           </mesh>
         </group>
       ))}
-      {[1, -1].map((s) => (
+      {[1, -1].map((s, side) => (
         <group key={s} position={[0, 0, s * TABLE_HALF_Z]}>
+          {/* Sensor light spilling up out of the pocket and onto the ice in front of the slot. */}
+          <mesh position={[0, 0.012, s * 0.06]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[GOAL_HALF_X * 2.7, 0.8]} />
+            <meshBasicMaterial ref={(o) => { spills.current[side] = o; }} map={soft} color={s > 0 ? CYAN : CRIMSON} opacity={0.42} {...additive} />
+          </mesh>
           <mesh position={[0, -0.04, s * 0.17]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[GOAL_HALF_X * 2, 0.36]} />
             <meshBasicMaterial color="#020309" />
@@ -190,11 +228,28 @@ function RinkTrim({ effects }: { effects: Effects }) {
             <boxGeometry args={[GOAL_HALF_X * 1.8, 0.04, 0.02]} />
             <meshBasicMaterial ref={s > 0 ? playerGlow : aiGlow} toneMapped={false} />
           </mesh>
+          {/* Goal posts: a lit glass tube held between two machined collars. */}
           {[-GOAL_HALF_X, GOAL_HALF_X].map((x) => (
-            <mesh key={x} position={[x, 0.12, 0]}>
-              <cylinderGeometry args={[0.032, 0.032, 0.25, 16]} />
-              <meshBasicMaterial color={hdr(s > 0 ? CYAN : CRIMSON, 2.2)} toneMapped={false} />
-            </mesh>
+            <group key={x} position={[x, 0, 0]}>
+              <mesh position={[0, 0.125, 0]}>
+                <cylinderGeometry args={[0.026, 0.026, 0.2, 24]} />
+                <meshBasicMaterial color={hdr(s > 0 ? CYAN : CRIMSON, 2.2)} toneMapped={false} />
+              </mesh>
+              <mesh position={[0, 0.125, 0]}>
+                <cylinderGeometry args={[0.04, 0.04, 0.2, 24, 1, true]} />
+                <meshStandardMaterial color="#dbe8ff" roughness={0.06} metalness={0.4} transparent opacity={0.24} depthWrite={false} />
+              </mesh>
+              {[0.015, 0.125, 0.24].map((y) => (
+                <mesh key={y} position={[0, y, 0]} castShadow>
+                  <cylinderGeometry args={[0.047, 0.047, y === 0.125 ? 0.012 : 0.034, 24]} />
+                  <meshStandardMaterial color="#aab6ca" roughness={0.24} metalness={1} />
+                </mesh>
+              ))}
+              <mesh position={[0, 0.262, 0]}>
+                <sphereGeometry args={[0.03, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
+                <meshBasicMaterial color={hdr(s > 0 ? CYAN : CRIMSON, 1.8)} toneMapped={false} />
+              </mesh>
+            </group>
           ))}
         </group>
       ))}
@@ -231,7 +286,12 @@ function Table({ onLoaded }: { onLoaded: () => void }) {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       const material = mesh.material as THREE.MeshStandardMaterial;
-      material.envMapIntensity = 0.9;
+      material.envMapIntensity = 1.15;
+      sharpen(material);
+      if (!material.name.startsWith("LED")) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
       if (material.name === "LEDCyan") {
         material.emissive.set("#12b4ff");
         material.emissiveIntensity = 1.5;
@@ -251,19 +311,86 @@ function Table({ onLoaded }: { onLoaded: () => void }) {
   return prepared ? <primitive object={prepared} /> : <FallbackTable />;
 }
 
+/** A tiny attract screen: blocks and a score bar, tinted by its cabinet's colour. */
+function screenTexture(seed: number): THREE.DataTexture {
+  const width = 32;
+  const height = 24;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const block = (((x >> 2) * 7 + (y >> 2) * 13 + seed * 5) % 11) < 3 && y > 3 && y < 19;
+      const bar = y === 21 && x > 4 && x < 27;
+      const v = block || bar ? 255 : 38 + Math.round((y / height) * 60);
+      data.set([v, v, v, 255], (y * width + x) * 4);
+    }
+  }
+  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /** The table's legs and the dark arena floor under it. */
 function Floor() {
   const glow = useMemo(() => glowTexture(1.6), []);
+  const grid = useMemo(() => {
+    const points: number[] = [];
+    for (let i = -20; i <= 20; i += 1) points.push(i * 1.4, 0, -28, i * 1.4, 0, 28, -28, 0, i * 1.4, 28, 0, i * 1.4);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+    return geometry;
+  }, []);
+  // Other machines in the dark of the arcade: cabinet, lit screen and marquee.
+  const cabinets = useMemo(
+    () =>
+      [-1, 1].flatMap((side) =>
+        [-10.4, -7.4, -4.4, -1.4].map((z, i) => ({
+          x: side * (7.5 + (i % 2) * 0.7), z, turn: -side * 0.95,
+          screen: ["#1a6bff", "#8a2be2", "#ff2a5c", "#00b3a4"][(i + (side > 0 ? 2 : 0)) % 4],
+          art: i,
+        })),
+      ),
+    [],
+  );
+  const screens = useMemo(() => [0, 1, 2, 3].map(screenTexture), []);
   return (
     <group>
-      {[-1.7, 1.7].map((x) =>
-        [-3.1, 0, 3.1].map((z) => (
-          <mesh key={x + "/" + z} position={[x, -1.2, z]}>
-            <boxGeometry args={[0.34, 1.15, 0.5]} />
-            <meshStandardMaterial color="#141a26" metalness={0.8} roughness={0.4} />
+      <lineSegments geometry={grid} position={[0, -1.79, 0]}>
+        <lineBasicMaterial color="#1c3a78" opacity={0.28} {...additive} />
+      </lineSegments>
+      {cabinets.map((c) => (
+        <group key={c.x + "/" + c.z} position={[c.x, -1.8, c.z]} rotation={[0, c.turn, 0]}>
+          <mesh position={[0, 0.5, 0]}>
+            <boxGeometry args={[0.9, 1, 0.78]} />
+            <meshStandardMaterial color="#080b15" roughness={0.42} metalness={0.6} />
           </mesh>
-        )),
-      )}
+          <mesh position={[0, 1.04, 0.3]} rotation={[0.22, 0, 0]}>
+            <boxGeometry args={[0.9, 0.08, 0.5]} />
+            <meshStandardMaterial color="#10162a" roughness={0.3} metalness={0.7} />
+          </mesh>
+          <mesh position={[0, 1.45, -0.1]}>
+            <boxGeometry args={[0.9, 0.9, 0.5]} />
+            <meshStandardMaterial color="#05070e" roughness={0.3} metalness={0.6} />
+          </mesh>
+          <mesh position={[0, 1.42, 0.156]}>
+            <planeGeometry args={[0.66, 0.5]} />
+            <meshBasicMaterial map={screens[c.art]} color={hdr(c.screen, 0.75)} toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 1.99, 0.06]}>
+            <boxGeometry args={[0.9, 0.2, 0.42]} />
+            <meshStandardMaterial color="#070a14" emissive={c.screen} emissiveIntensity={0.5} />
+          </mesh>
+          {[-0.455, 0.455].map((x) => (
+            <mesh key={x} position={[x, 1.06, 0.2]}>
+              <boxGeometry args={[0.018, 2.05, 0.018]} />
+              <meshBasicMaterial color={hdr(c.screen, 0.8)} toneMapped={false} />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.011, 0.75]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[2.2, 2]} />
+            <meshBasicMaterial map={glow} color={c.screen} opacity={0.17} {...additive} />
+          </mesh>
+        </group>
+      ))}
       <mesh position={[0, -1.8, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[60, 60]} />
         <meshStandardMaterial color="#05070d" roughness={0.45} metalness={0.5} envMapIntensity={0.25} />
@@ -400,13 +527,26 @@ function teamMallet(model: THREE.Group, color: string): THREE.Group {
   clone.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const name = (mesh.material as THREE.Material).name;
+    const source = mesh.material as THREE.MeshStandardMaterial;
+    const name = source.name;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    sharpen(source);
     if (name === "MalletShell") {
       mesh.material = new THREE.MeshPhysicalMaterial({
-        color, emissive: color, emissiveIntensity: 0.32, roughness: 0.08, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.93, envMapIntensity: 1.1,
+        color, emissive: color, emissiveIntensity: 0.24, roughness: 0.14, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.35,
+      });
+    } else if (name === "MalletCollar") {
+      // Brushed aluminium, straight from the model's own maps.
+      source.envMapIntensity = 1.5;
+      mesh.receiveShadow = false;
+    } else if (name === "MalletGrip") {
+      mesh.material = new THREE.MeshPhysicalMaterial({
+        color, emissive: color, emissiveIntensity: 0.12, roughness: 0.34, metalness: 0.45, clearcoat: 0.5, clearcoatRoughness: 0.25,
+        normalMap: source.normalMap, normalScale: new THREE.Vector2(1, 1), envMapIntensity: 1.4,
       });
     } else if (name === "MalletCoreGlow") {
-      mesh.material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.05, roughness: 0.3 });
+      mesh.material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.35, roughness: 0.55 });
     } else {
       mesh.material = new THREE.MeshStandardMaterial({ color: "#0b1220", emissive: color, emissiveIntensity: 0.2, roughness: 0.4, metalness: 0.7 });
     }
@@ -429,15 +569,27 @@ function FallbackMallet({ color }: { color: string }) {
   );
 }
 
+/** The tight dark ring where a striker or puck sits on the ice. */
+function ContactShadow({ radius }: { radius: number }) {
+  const soft = useMemo(() => glowTexture(0.75), []);
+  return (
+    <mesh position={[0, 0.0095, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={-1}>
+      <planeGeometry args={[radius * 3, radius * 3]} />
+      <meshBasicMaterial map={soft} color="#000000" opacity={0.85} transparent depthWrite={false} />
+    </mesh>
+  );
+}
+
 const Mallet = React.forwardRef<THREE.Group, { model: THREE.Group | null; color: string }>(function Mallet({ model, color }, ref) {
   const glow = useMemo(() => glowTexture(1.7), []);
   const mesh = useMemo(() => (model ? teamMallet(model, color) : null), [model, color]);
   return (
     <group ref={ref}>
       {mesh ? <primitive object={mesh} /> : <FallbackMallet color={color} />}
+      <ContactShadow radius={MALLET_RADIUS} />
       <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[1.55, 1.55]} />
-        <meshBasicMaterial map={glow} color={color} opacity={0.5} {...additive} />
+        <meshBasicMaterial map={glow} color={color} opacity={0.38} {...additive} />
       </mesh>
       <pointLight position={[0, 0.55, 0]} color={color} intensity={1.1} distance={2.6} decay={2} />
     </group>
@@ -461,6 +613,100 @@ function makeRibbon(): THREE.BufferGeometry {
   return geometry;
 }
 
+const IMPACTS = 8;
+type ImpactsHandle = { hit: (x: number, z: number, speed: number, color: string) => void };
+
+/** A shockwave ring and a white-hot flash wherever the puck is struck hard. */
+const Impacts = React.forwardRef<ImpactsHandle>(function Impacts(_, ref) {
+  const soft = useMemo(() => glowTexture(2.2), []);
+  const rings = useRef<(THREE.Mesh | null)[]>([]);
+  const flashes = useRef<(THREE.Sprite | null)[]>([]);
+  const pool = useMemo(() => ({ age: new Array<number>(IMPACTS).fill(1), power: new Array<number>(IMPACTS).fill(0), next: 0 }), []);
+  React.useImperativeHandle(ref, () => ({
+    hit(x, z, speed, color) {
+      const i = pool.next;
+      pool.next = (i + 1) % IMPACTS;
+      pool.age[i] = 0;
+      pool.power[i] = clamp01(speed / 11);
+      const ring = rings.current[i];
+      const flash = flashes.current[i];
+      if (!ring || !flash) return;
+      ring.position.set(x, 0.02, z);
+      flash.position.set(x, 0.12, z);
+      (ring.material as THREE.MeshBasicMaterial).color.set(color);
+      flash.material.color.set(color);
+    },
+  }), [pool]);
+  useFrame((_, delta) => {
+    for (let i = 0; i < IMPACTS; i += 1) {
+      const ring = rings.current[i];
+      const flash = flashes.current[i];
+      if (!ring || !flash) continue;
+      pool.age[i] = Math.min(1, pool.age[i] + delta / 0.38);
+      const t = pool.age[i];
+      ring.visible = flash.visible = t < 1;
+      if (t >= 1) continue;
+      const power = pool.power[i];
+      ring.scale.setScalar(0.18 + (1 - (1 - t) * (1 - t)) * (0.5 + power * 0.9));
+      (ring.material as THREE.MeshBasicMaterial).opacity = (1 - t) * (1 - t) * (0.4 + power * 0.6);
+      flash.scale.setScalar((0.5 + power) * (1 - t * 0.6));
+      flash.material.opacity = Math.pow(1 - t, 3) * (0.5 + power * 0.5);
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: IMPACTS }, (_, i) => (
+        <group key={i}>
+          <mesh ref={(o) => { rings.current[i] = o; }} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+            <ringGeometry args={[0.86, 1, 64]} />
+            <meshBasicMaterial {...additive} side={THREE.DoubleSide} />
+          </mesh>
+          <sprite ref={(o) => { flashes.current[i] = o; }} visible={false}>
+            <spriteMaterial map={soft} {...additive} />
+          </sprite>
+        </group>
+      ))}
+    </group>
+  );
+});
+
+/** The overhead light arch and name board behind the far goal. */
+function Arch({ effects }: { effects: Effects }) {
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    camera.layers.enable(1);
+  }, [camera]);
+  const model = useModel(archModel);
+  const sign = useRef<THREE.MeshStandardMaterial | null>(null);
+  const prepared = useMemo(() => {
+    if (!model) return null;
+    model.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      sharpen(material);
+      material.envMapIntensity = 1.1;
+      // Mirrored lettering reads as broken text on the ice, so only the main camera (layer 1) sees it.
+      if (material.name === "ArchSign") mesh.layers.set(1);
+      if (material.name === "ArchLEDA") {
+        material.emissive.set("#12b4ff");
+        material.emissiveIntensity = 2.1;
+      } else if (material.name === "ArchLEDB") {
+        material.emissive.set("#ff1a45");
+        material.emissiveIntensity = 2.4;
+      } else if (material.name === "ArchSign") {
+        material.emissive.set("#bfeaff");
+        sign.current = material;
+      }
+    });
+    return model;
+  }, [model]);
+  useFrame(({ clock }) => {
+    if (sign.current) sign.current.emissiveIntensity = 1.15 + Math.sin(clock.elapsedTime * 2.2) * 0.07 + (effects.flashAi + effects.flashPlayer) * 2.4;
+  });
+  return prepared ? <primitive object={prepared} /> : null;
+}
+
 /** Everything that moves: physics stepping, mallets, puck, its fiery trail and the sparks. */
 function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoaded, mirror, drive }: Omit<WorldProps, "onReady"> & { effects: Effects; onLoaded: () => void }) {
   const camera = useThree((s) => s.camera);
@@ -475,7 +721,16 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     clone.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const name = (mesh.material as THREE.Material).name;
+      const source = mesh.material as THREE.MeshStandardMaterial;
+      const name = source.name;
+      mesh.castShadow = true;
+      if (name === "PuckCollar") {
+        sharpen(source);
+        source.emissive.set("#ff5a00");
+        source.emissiveIntensity = 0.18;
+        source.envMapIntensity = 1.5;
+        return;
+      }
       const glow = name === "PuckRingGlow" ? ["#ffa81f", 1.45] as const : name === "PuckEdgeGlow" ? [ORANGE, 1.35] as const : ["#ff4a00", 0.55] as const;
       mesh.material = new THREE.MeshStandardMaterial({ color: "#9a3c00", emissive: glow[0], emissiveIntensity: glow[1], roughness: 0.2, metalness: 0.2 });
     });
@@ -490,7 +745,9 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
   const flashPlayer = useRef<THREE.PointLight>(null);
   const flashAi = useRef<THREE.PointLight>(null);
   const glow = useMemo(() => glowTexture(1.8), []);
+  const impacts = useRef<ImpactsHandle>(null);
   const haloRef = useRef<THREE.Mesh>(null);
+  const shadowRef = useRef<THREE.Group>(null);
 
   const ribbon = useMemo(makeRibbon, []);
   const aura = useMemo(makeRibbon, []);
@@ -550,6 +807,9 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     }
     const events = paused ? [] : drive ? drive(game, dt) : step(game, input, dt);
     for (const event of events) {
+      if (event.type === "wall" && event.speed > 4) impacts.current?.hit(event.x, event.z, event.speed, "#ffb347");
+      if (event.type === "hit" && (event.smash || event.speed > 5)) impacts.current?.hit(event.x, event.z, event.speed, event.smash ? "#ffe2a8" : "#8fdcff");
+      if (event.type === "goal") impacts.current?.hit(game.puck.x, event.by === "player" ? -TABLE_HALF_Z : TABLE_HALF_Z, 14, event.by === "player" ? CRIMSON : CYAN);
       if (event.type === "wall" && event.speed > 2.5) {
         burst(event.x, event.z, event.nx, event.nz, event.speed, Math.round(event.speed * (event.speed > 6 ? 9 : 3)));
         if (event.speed > 7) effects.shake = Math.max(effects.shake, 0.25);
@@ -595,6 +855,12 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     puckRef.current?.position.set(px, py, pz);
     if (spin.current) spin.current.rotation.y += dt * (1 + speed * 1.6);
     if (puckLight.current) puckLight.current.intensity = game.phase === "goal" ? 0.5 : 1.5 + heat * 2.4 + Math.sin(clock.elapsedTime * 9) * 0.15;
+    if (shadowRef.current) {
+      // The shadow stays on the ice and tightens as the puck drops onto it.
+      shadowRef.current.visible = game.phase !== "goal";
+      shadowRef.current.position.set(px, 0, pz);
+      shadowRef.current.scale.setScalar(1 + py * 0.5);
+    }
     if (haloRef.current) {
       haloRef.current.visible = game.phase !== "goal";
       haloRef.current.position.set(px, 0.014, pz);
@@ -696,10 +962,14 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
         </group>
         <pointLight ref={puckLight} position={[0, 0.55, 0]} color={ORANGE} distance={3.4} decay={2} />
       </group>
+      <group ref={shadowRef}>
+        <ContactShadow radius={PUCK_RADIUS} />
+      </group>
       <mesh ref={haloRef} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[1.25, 1.25]} />
         <meshBasicMaterial map={glow} color={ORANGE} opacity={0.75} {...additive} />
       </mesh>
+      <Impacts ref={impacts} />
       <mesh geometry={aura} frustumCulled={false}>
         <meshBasicMaterial vertexColors side={THREE.DoubleSide} {...additive} />
       </mesh>
@@ -743,11 +1013,27 @@ export function HyperPuckWorld({ onReady, ...props }: WorldProps) {
       <fog attach="fog" args={["#04060d", 13, 27]} />
       <Rig effects={effects} />
       <hemisphereLight args={["#8fb4ff", "#12040c", 0.55]} />
-      <directionalLight position={[-3, 7, 3]} intensity={0.9} color="#cfe0ff" />
+      <directionalLight
+        position={[-2.6, 7, 2.2]}
+        intensity={1.35}
+        color="#cfe0ff"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-radius={5}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.012}
+        shadow-camera-left={-5}
+        shadow-camera-right={5}
+        shadow-camera-top={5}
+        shadow-camera-bottom={-5}
+        shadow-camera-near={2}
+        shadow-camera-far={14}
+      />
       <pointLight position={[-3.6, 1.8, 1.2]} color={BLUE} intensity={7} distance={9} />
       <pointLight position={[3.6, 1.8, -2.4]} color={RED} intensity={9} distance={9} />
       <Atmosphere effects={effects} />
       <Floor />
+      <Arch effects={effects} />
       <group rotation={[0, props.mirror ? Math.PI : 0, 0]}>
         <Table onLoaded={bump} />
         <Ice />
