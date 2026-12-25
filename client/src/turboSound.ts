@@ -6,10 +6,10 @@
 //   layered with a short arcade zip/chime that climbs a little with the near-miss streak.
 //
 // Web only, like the other Game Arena effects; native clients stay silent. Every sound is
-// scaled by the Game volume setting and stays silent while the lobby music is muted.
+// scaled by the Game volume setting only; the lobby music mute does not affect them.
 
 import { Platform } from "react-native";
-import { getGameVolume, isMusicMuted } from "./audioSettings";
+import { getGameVolume } from "./audioSettings";
 
 const MASTER_LEVEL = 0.9;
 const NITRO_COOLDOWN = 0.22;
@@ -76,7 +76,7 @@ export function createTurboSounds(): TurboSounds {
   window.addEventListener("keydown", gesture, gestureOptions);
 
   function audible() {
-    return !disposed && !isMusicMuted() && getGameVolume() > 0;
+    return !disposed && getGameVolume() > 0;
   }
 
   /** Punchy attack, exponential decay to silence. */

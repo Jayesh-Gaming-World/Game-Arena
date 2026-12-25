@@ -1,7 +1,7 @@
 import { Asset } from "expo-asset";
-import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { getMusicVolume, isMusicMuted, setMusicMuted, subscribeAudioSettings } from "./audioSettings";
+import { useEffect, useRef } from "react";
+import { Platform } from "react-native";
+import { getMusicVolume, subscribeAudioSettings } from "./audioSettings";
 import lobbyLounge from "../assets/lobby-lounge.mp3";
 import firesideWaltz from "../assets/lobby/fireside-waltz.mp3";
 import midnightConcierge from "../assets/lobby/midnight-concierge.mp3";
@@ -57,9 +57,7 @@ const ease = (x: number) => {
 
 export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
   const decksRef = useRef<Deck[]>([]);
-  // Mute lives in the shared audio settings so the Settings panel stays in sync.
-  const [muted, setMuted] = useState(isMusicMuted);
-  const mutedRef = useRef(isMusicMuted());
+  // Music follows only the Settings Music volume slider (0% = silent).
   const musicVolumeRef = useRef(getMusicVolume());
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
@@ -81,7 +79,6 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
         audio.currentTime = time;
       }
       audio.volume = 0;
-      audio.muted = mutedRef.current;
       return { audio, track, gain: 0, startedAt: performance.now() };
     };
 
@@ -90,7 +87,7 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
 
     const play = (deck: Deck) => {
       // An ended deck must stay ended: play() would restart it from the beginning.
-      if (!mutedRef.current && deck.audio.paused && !deck.audio.ended) {
+      if (deck.audio.paused && !deck.audio.ended) {
         void deck.audio.play().catch(() => undefined);
       }
     };
@@ -148,10 +145,9 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
 
       for (const deck of decksRef.current) {
         deck.audio.volume = Math.min(1, Math.max(0, level * deck.gain));
-        deck.audio.muted = mutedRef.current;
       }
       // Keep trying while the browser still waits for a first click or key press.
-      if (!mutedRef.current && decksRef.current.some((deck) => deck.audio.paused && !deck.audio.ended)) {
+      if (decksRef.current.some((deck) => deck.audio.paused && !deck.audio.ended)) {
         if (now - mountedAt > 250) {
           playAll();
         }
@@ -185,70 +181,11 @@ export function LobbyMusic({ volume = 0.35 }: { volume?: number } = {}) {
   useEffect(() => {
     const sync = () => {
       musicVolumeRef.current = getMusicVolume();
-      const next = isMusicMuted();
-      if (next === mutedRef.current) {
-        return;
-      }
-      mutedRef.current = next;
-      setMuted(next);
-      for (const deck of decksRef.current) {
-        deck.audio.muted = next;
-        if (!next && !deck.audio.ended) {
-          void deck.audio.play().catch(() => undefined);
-        }
-      }
     };
     sync();
     return subscribeAudioSettings(sync);
   }, []);
 
-  if (Platform.OS !== "web") {
-    return null;
-  }
-
-  return (
-    <View style={styles.dock} pointerEvents="box-none">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={muted ? "Turn lobby music on" : "Turn lobby music off"}
-        style={styles.button}
-        onPress={() => {
-          const next = !mutedRef.current;
-          setMusicMuted(next);
-          mutedRef.current = next;
-          setMuted(next);
-          for (const deck of decksRef.current) {
-            deck.audio.muted = next;
-            if (!next && !deck.audio.ended) {
-              void deck.audio.play().catch(() => undefined);
-            }
-          }
-        }}
-      >
-        <Text style={styles.label}>{muted ? "Music off" : "Music on"}</Text>
-      </Pressable>
-    </View>
-  );
+  // No on-screen music button: Music volume lives in Settings.
+  return null;
 }
-
-const styles = StyleSheet.create({
-  dock: {
-    position: "absolute",
-    top: 10,
-    left: 12,
-    zIndex: 5,
-  },
-  button: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: "rgba(27, 18, 12, 0.72)",
-    borderWidth: 1,
-    borderColor: "#f0c36a",
-  },
-  label: {
-    color: "#f6efe6",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-});

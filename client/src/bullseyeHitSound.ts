@@ -22,13 +22,7 @@ export function dartSticksInBoard(x: number, y: number) {
 
 const HIT_VOLUME = 0.9;
 
-// The only sound setting in the app is the lobby music "Music on / Music off" button, and its
-// state lives inside LobbyMusic. When music is off the button's label is "Turn lobby music on",
-// so the dart sound follows the same choice without changing LobbyMusic.
-function soundMuted() {
-  if (typeof document === "undefined") return false;
-  return document.querySelector('[aria-label="Turn lobby music on"]') !== null;
-}
+// The level follows only the Game volume setting; the lobby music mute does not affect it.
 
 let ctx: AudioContext | undefined;
 let buffer: AudioBuffer | undefined;
@@ -60,12 +54,12 @@ export function unlockDartHitSound() {
   void load(audio);
 }
 
-/** Plays the board impact. Does nothing while the lobby music is turned off. */
+/** Plays the board impact. Does nothing while the Game volume is 0. */
 export function playDartHit() {
   const audio = context();
-  if (!audio || soundMuted() || getGameVolume() <= 0) return;
+  if (!audio || getGameVolume() <= 0) return;
   const start = () => {
-    if (!buffer || soundMuted()) return;
+    if (!buffer) return;
     const source = audio.createBufferSource();
     source.buffer = buffer;
     // Small variation so five darts in a row don't sound identical.

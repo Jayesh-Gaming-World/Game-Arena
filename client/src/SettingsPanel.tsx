@@ -15,7 +15,6 @@ import Svg, { Circle, Line, Path } from "react-native-svg";
 import {
   playTestSound,
   setGameVolume,
-  setMusicMuted,
   setMusicVolume,
   useAudioSettings,
 } from "./audioSettings";
@@ -353,25 +352,15 @@ export function SettingsPanel({
     if (testTimer.current) clearTimeout(testTimer.current);
   }, []);
 
-  const musicSilent = audio.musicMuted || audio.musicVolume === 0;
+  const musicSilent = audio.musicVolume === 0;
 
   function toggleMusicMute() {
-    if (audio.musicMuted) {
-      setMusicMuted(false);
-      if (audio.musicVolume === 0) setMusicVolume(lastMusic);
-      return;
-    }
-    if (audio.musicVolume === 0) {
-      setMusicVolume(lastMusic);
-      return;
-    }
-    setMusicMuted(true);
+    // Music is off exactly when Music volume is 0; unmuting restores the last level above 0.
+    setMusicVolume(musicSilent ? lastMusic : 0);
   }
 
   function changeMusic(value: number) {
     setMusicVolume(value);
-    // Dragging the music slider up while music is switched off turns it back on.
-    if (audio.musicMuted && value > 0) setMusicMuted(false);
   }
 
   function changeGame(value: number) {
@@ -447,10 +436,10 @@ export function SettingsPanel({
               <VolumeRow
                 id="settings-music"
                 title="Music volume"
-                hint={audio.musicMuted ? "Music is switched off" : "Lobby and in-game background music"}
+                hint={musicSilent ? "Music is switched off" : "Lobby and in-game background music"}
                 value={audio.musicVolume}
                 onChange={changeMusic}
-                dimmed={audio.musicMuted}
+                dimmed={musicSilent}
                 icon={<MusicNoteIcon muted={musicSilent} />}
                 action={
                   <Pressable

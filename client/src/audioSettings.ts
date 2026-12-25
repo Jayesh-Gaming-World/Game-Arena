@@ -4,8 +4,12 @@
 // (sound effects). Values are 0..1, saved in localStorage on the web (AsyncStorage on native),
 // and every player can read them or subscribe to changes so sliders apply live.
 //
-// Music mute is the existing "Music on / Music off" toggle. It is kept here so the Settings
-// panel and the toggle always agree. The lobby music keeps playing silently while muted.
+// Music and Game volume are saved in localStorage on the web and mirrored into first-party
+// preference cookies, so returning visitors keep their exact levels across reloads and visits.
+//
+// The old "Music on / Music off" button is gone; music now follows only the Music volume slider
+// (0% = off). Anyone who had switched music off with that button (legacy arena_music_muted flag)
+// is migrated to Music volume 0 so their music stays off until they raise the slider.
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useState } from "react";
@@ -16,7 +20,7 @@ export type AudioSettings = {
   musicVolume: number;
   /** 0..1 multiplier for game sound effects. */
   gameVolume: number;
-  /** True while the "Music off" toggle is active. */
+  /** Legacy: true only while an old "Music off" choice has not been migrated. Always false once migrated. */
   musicMuted: boolean;
 };
 
@@ -42,12 +46,53 @@ function parseVolume(raw: string | null | undefined, fallback: number): number {
   return clampVolume(value / 100);
 }
 
-function readWeb(key: string): string | null {
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
+function readCookie(key: string): string | null {
+  try {
+    if (typeof document === "undefined" || typeof document.cookie !== "string") return null;
+    for (const part of document.cookie.split(";")) {
+      const [name, ...rest] = part.trim().split("=");
+      if (name === key) return decodeURIComponent(rest.join("="));
+    }
+  } catch {
+    // Ignore unreadable cookies.
+  }
+  return null;
+}
+
+function writeCookie(key: string, value: string) {
+  try {
+    if (typeof document === "undefined") return;
+    const secure = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = key + "=" + encodeURIComponent(value) + "; Max-Age=" + COOKIE_MAX_AGE + "; Path=/; SameSite=Lax" + secure;
+  } catch {
+    // Settings still apply for this visit if cookies are unavailable.
+  }
+}
+
+function clearCookie(key: string) {
+  try {
+    if (typeof document === "undefined") return;
+    document.cookie = key + "=; Max-Age=0; Path=/; SameSite=Lax";
+  } catch {
+    // Ignore.
+  }
+}
+
+function readLocal(key: string): string | null {
   try {
     return typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
   } catch {
     return null;
   }
+}
+
+/** Web: localStorage first, then the preference cookie (covers cleared site storage). */
+function readWeb(key: string): string | null {
+  const local = readLocal(key);
+  if (local !== null && local !== "") return local;
+  return readCookie(key);
 }
 
 function writeWeb(key: string, value: string) {
@@ -56,6 +101,16 @@ function writeWeb(key: string, value: string) {
   } catch {
     // Settings still apply for this visit if storage is unavailable.
   }
+  writeCookie(key, value);
+}
+
+function removeWeb(key: string) {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(key);
+  } catch {
+    // Ignore.
+  }
+  clearCookie(key);
 }
 
 function emit() {
@@ -69,21 +124,37 @@ function emit() {
   }
 }
 
+/** Old "Music off" choice, from localStorage or a cookie. */
+let legacyMuted = false;
+
+function migrateLegacyMute(musicVolume: number): number {
+  if (!legacyMuted) return musicVolume;
+  // Keep the person's earlier "music off" choice: start at 0%. The legacy flag is cleared
+  // once they raise Music volume above 0 in Settings.
+  if (musicVolume !== 0) persist(MUSIC_VOLUME_KEY, "0");
+  return 0;
+}
+
 function loadInitial() {
   if (Platform.OS === "web") {
+    legacyMuted = readWeb(MUSIC_MUTED_KEY) === "1";
     current = {
-      musicVolume: parseVolume(readWeb(MUSIC_VOLUME_KEY), DEFAULTS.musicVolume),
+      musicVolume: migrateLegacyMute(parseVolume(readWeb(MUSIC_VOLUME_KEY), DEFAULTS.musicVolume)),
       gameVolume: parseVolume(readWeb(GAME_VOLUME_KEY), DEFAULTS.gameVolume),
-      musicMuted: readWeb(MUSIC_MUTED_KEY) === "1",
+      musicMuted: false,
     };
+    // Mirror saved levels into cookies so they are remembered even if site storage is cleared.
+    if (readLocal(MUSIC_VOLUME_KEY) !== null) writeCookie(MUSIC_VOLUME_KEY, readLocal(MUSIC_VOLUME_KEY)!);
+    if (readLocal(GAME_VOLUME_KEY) !== null) writeCookie(GAME_VOLUME_KEY, readLocal(GAME_VOLUME_KEY)!);
     if (typeof window !== "undefined") {
       // Keep other tabs in sync.
       window.addEventListener("storage", (event) => {
         if (event.key !== null && ![MUSIC_VOLUME_KEY, GAME_VOLUME_KEY, MUSIC_MUTED_KEY].includes(event.key)) return;
+        legacyMuted = readWeb(MUSIC_MUTED_KEY) === "1";
         const next: AudioSettings = {
-          musicVolume: parseVolume(readWeb(MUSIC_VOLUME_KEY), DEFAULTS.musicVolume),
+          musicVolume: legacyMuted ? 0 : parseVolume(readWeb(MUSIC_VOLUME_KEY), DEFAULTS.musicVolume),
           gameVolume: parseVolume(readWeb(GAME_VOLUME_KEY), DEFAULTS.gameVolume),
-          musicMuted: readWeb(MUSIC_MUTED_KEY) === "1",
+          musicMuted: false,
         };
         if (
           next.musicVolume !== current.musicVolume ||
@@ -103,10 +174,16 @@ function loadInitial() {
     AsyncStorage.getItem(MUSIC_MUTED_KEY),
   ])
     .then(([music, game, muted]) => {
+      legacyMuted = muted === "1";
+      let musicVolume = parseVolume(music, current.musicVolume);
+      if (legacyMuted && musicVolume !== 0) {
+        musicVolume = 0;
+        persist(MUSIC_VOLUME_KEY, "0");
+      }
       current = {
-        musicVolume: parseVolume(music, current.musicVolume),
+        musicVolume,
         gameVolume: parseVolume(game, current.gameVolume),
-        musicMuted: muted === "1",
+        musicMuted: false,
       };
       emit();
     })
@@ -134,23 +211,33 @@ export function getGameVolume(): number {
   return current.gameVolume;
 }
 
-/** 0..1. Music players multiply their base level by this (the mute toggle is separate). */
+/** 0..1. Music players multiply their base level by this. 0 means music is off. */
 export function getMusicVolume(): number {
   return current.musicVolume;
 }
 
+/** @deprecated The music mute button was removed; music is off exactly when Music volume is 0. */
 export function isMusicMuted(): boolean {
-  return current.musicMuted;
+  return current.musicVolume <= 0;
 }
 
-/** 0..1 music level including the mute toggle: 0 while muted. */
+/** 0..1 music level. Same as getMusicVolume(); kept for existing callers. */
 export function getEffectiveMusicVolume(): number {
-  return current.musicMuted ? 0 : current.musicVolume;
+  return current.musicVolume;
+}
+
+function clearLegacyMute() {
+  if (!legacyMuted) return;
+  legacyMuted = false;
+  if (Platform.OS === "web") removeWeb(MUSIC_MUTED_KEY);
+  else void AsyncStorage.removeItem(MUSIC_MUTED_KEY).catch(() => undefined);
 }
 
 export function setMusicVolume(value: number) {
   const next = clampVolume(value);
   persist(MUSIC_VOLUME_KEY, toPercent(next));
+  // Raising the slider above 0 is the new "music on": forget the old mute flag.
+  if (next > 0) clearLegacyMute();
   if (next === current.musicVolume) return;
   current = { ...current, musicVolume: next };
   emit();
@@ -164,11 +251,9 @@ export function setGameVolume(value: number) {
   emit();
 }
 
+/** @deprecated Kept for compatibility. Muting sets Music volume to 0; unmuting does nothing by itself. */
 export function setMusicMuted(muted: boolean) {
-  persist(MUSIC_MUTED_KEY, muted ? "1" : "0");
-  if (muted === current.musicMuted) return;
-  current = { ...current, musicMuted: muted };
-  emit();
+  if (muted) setMusicVolume(0);
 }
 
 /** Calls the listener whenever any audio setting changes. Returns an unsubscribe function. */

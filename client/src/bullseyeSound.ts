@@ -5,6 +5,7 @@ import { getGameVolume } from "./audioSettings";
 
 // Bullseye dart-throw whoosh. Web only, like the lobby music and Strike Zone effects;
 // native clients stay silent.
+// The level follows only the Game volume setting; the lobby music mute does not affect it.
 //
 // The clip is laid out on the throw timeline: it starts when the throw starts, stays
 // quiet through the wind-up, swells as the arm swings forward and peaks just after the
@@ -15,13 +16,6 @@ let clip: HTMLAudioElement | undefined;
 
 function webAudioAvailable() {
   return Platform.OS === "web" && typeof Audio !== "undefined" && typeof document !== "undefined";
-}
-
-// The lobby music button is the only sound control on the Bullseye screen. Its label reads
-// "Turn lobby music on" only while the music is switched off, so treat that as muted.
-export function soundMuted() {
-  if (typeof document === "undefined") return false;
-  return document.querySelector('[aria-label="Turn lobby music on"]') !== null;
 }
 
 function getClip() {
@@ -45,7 +39,7 @@ export function preloadDartThrow() {
 
 /** Play the whoosh for a dart that has just been thrown. */
 export function playDartThrow() {
-  if (!webAudioAvailable() || soundMuted() || getGameVolume() <= 0) return;
+  if (!webAudioAvailable() || getGameVolume() <= 0) return;
   try {
     const audio = getClip();
     audio.pause();
