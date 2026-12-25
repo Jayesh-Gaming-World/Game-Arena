@@ -25,10 +25,11 @@ test("interpolator blends snapshots and ignores stale ticks", () => {
     mallets: [{ x: 0, z: 2, vx: 0, vz: 0 }, { x: 0, z: -2, vx: 0, vz: 0 }],
     goals: [0, 0], you: "A", opponent: "B", opponent_connected: true, winner: null, reason: null, events: [], event_seq: 0,
   });
-  interp.push(snap(1, 0), 1000);
-  interp.push(snap(2, 1), 1100);
+  // Snapshots are timed by server tick: 6 ticks = 100 ms of server time.
+  interp.push(snap(0, 0), 1000);
+  interp.push(snap(6, 1), 1100);
   interp.push(snap(1, 9), 1110);
-  assert.equal(interp.latest().tick, 2);
+  assert.equal(interp.latest().tick, 6);
   const view = interp.view(1100 + 90);
   assert.ok(Math.abs(view.puck.x - 1) < 1e-6);
   const mid = interp.view(1050 + 90);

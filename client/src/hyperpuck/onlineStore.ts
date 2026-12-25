@@ -1,7 +1,7 @@
 // App-level Hyper Puck online session. Lives outside any screen component, so the queue
 // keeps running while the player browses Game Arena or plays any other game.
 import { useEffect, useState } from "react";
-import { Interpolator, OnlineLink, newPlayerId, type MatchState, type QueueStatus, type Seat } from "./online";
+import { Interpolator, OnlineLink, PuckPredictor, newPlayerId, type MatchState, type QueueStatus, type Seat } from "./online";
 
 export type OnlinePhase = "idle" | "searching" | "found" | "playing" | "over";
 export type OnlineResult = { won: boolean; title: string; detail: string; you: number; them: number; opponent: string };
@@ -45,6 +45,7 @@ const listeners = new Set<() => void>();
 const foundListeners = new Set<(opponent: string) => void>();
 
 export const interp = new Interpolator();
+export const puckPredictor = new PuckPredictor();
 export const seenEvents = { current: 0 };
 export const predicted: { current: { x: number; z: number } | null } = { current: null };
 
@@ -141,6 +142,7 @@ function onMessage(message: QueueStatus | MatchState | { type: "error"; detail: 
   }
   if (session.matchId !== state.match_id) {
     interp.reset();
+    puckPredictor.reset();
     predicted.current = null;
     seenEvents.current = 0;
     update({
