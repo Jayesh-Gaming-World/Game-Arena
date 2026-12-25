@@ -1300,8 +1300,18 @@ function Arena({ signOut }: { signOut: () => void }) {
     setSubmitStatus("");
   }
 
+  // The lobby can paint before the session request completes. Preserve the first
+  // Fast Hoops tap, but never navigate over another game or an account dialog.
+  const pendingHoops = useRef(false);
+  useEffect(() => {
+    if (!pendingHoops.current || !prefsReady || !authReady) return;
+    pendingHoops.current = false;
+    if (screen === "arena" && !otherDialogOpen && !acInfoOpen) openMiniBasketball();
+  }, [prefsReady, authReady, screen, otherDialogOpen, acInfoOpen]);
+
   function openMiniBasketball() {
     if (!prefsReady || !authReady) {
+      pendingHoops.current = true;
       return;
     }
     setName(savedName);
@@ -1432,15 +1442,10 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
   }
 
-  return (
-    <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
-      <StatusBar style="light" />
-      {screen === "arena" ? <WinterArenaBackdrop /> : null}
-      {screen !== "name" && screen !== "leaderboard" ? (
-        <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
-      ) : null}
-      <View style={styles.playerDock} pointerEvents="box-none">
-        {playerLabel ? (
+  const scrollDock = Platform.OS === "web" && screen !== "arena" && (windowWidth < 640 || windowHeight <= 500);
+  const playerDock = (
+      <View nativeID="arena-player-dock" style={styles.playerDock} pointerEvents="box-none">
+        {playerLabel && !(Platform.OS === "web" && screen === "arena" && windowWidth < 460) ? (
           <View
             nativeID="arena-player-badge"
             pointerEvents="none"
@@ -1495,6 +1500,16 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         ) : null}
       </View>
+  );
+
+  return (
+    <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[styles.screen, screen === "arena" && styles.arenaScreen]}>
+      <StatusBar style="light" />
+      {screen === "arena" ? <WinterArenaBackdrop /> : null}
+      {screen !== "name" && screen !== "leaderboard" ? (
+        <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
+      ) : null}
+      {!scrollDock && playerDock}
       <View
         pointerEvents="box-none"
         style={[
@@ -1608,7 +1623,13 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       ) : (
-      <ScrollView contentContainerStyle={[styles.shell, Platform.OS === "web" && windowWidth < 640 && { paddingHorizontal: 8, gap: 8 }]} keyboardShouldPersistTaps="handled" style={[styles.arenaScroll, reserveBadgeSpace ? { marginTop: 36 } : null]}>
+      <ScrollView
+        nativeID="game-scroll"
+        contentContainerStyle={[styles.shell, scrollDock && { paddingHorizontal: 8, gap: 8 }]}
+        keyboardShouldPersistTaps="handled"
+        style={[styles.arenaScroll, reserveBadgeSpace && !scrollDock ? { marginTop: 36 } : null]}
+      >
+        {scrollDock && playerDock}
         {screen === "hyperpuck" ? (
           <GameGate key="hyperpuck" game="hyperpuck" onExit={openArena}>
             {(loading) => (
@@ -1826,7 +1847,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       </ScrollView>
       )}
 
-      {Platform.OS === "web" && authReady && cookieChoiceLoaded && (cookieChoice === null || cookieSettingsOpen) ? (
+      {Platform.OS === "web" && authReady && cookieChoiceLoaded && ((screen === "arena" && cookieChoice === null) || cookieSettingsOpen) ? (
         <View nativeID="arena-cookie" style={styles.cookieMini} accessibilityRole="alert">
           <Text style={styles.cookieMiniText}>Cookies to stay signed in?</Text>
           <Pressable

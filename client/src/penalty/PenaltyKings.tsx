@@ -171,8 +171,8 @@ export function PenaltyKings({
     }
   }
   blockedRef.current = blocked || boardOpen || challengesOpen;
-  const { width } = useWindowDimensions();
-  const small = width < 640;
+  const { width, height } = useWindowDimensions();
+  const small = width < 640 || (Platform.OS === "web" && height <= 500);
 
   const game = gameRef.current;
   const input = inputRef.current;

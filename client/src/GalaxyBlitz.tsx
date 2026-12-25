@@ -41,7 +41,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   const bestRef = useRef(0);
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
 
   const game = gameRef.current;
   const input = inputRef.current;
@@ -177,7 +177,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   useSpacebarStartReplay(hud.phase === "ready" || hud.phase === "over", start, blocked);
 
   const playing = hud.phase === "playing";
-  const small = width < 600;
+  const small = width < 600 || (Platform.OS === "web" && height <= 500);
 
   return (
     <GameFrame game="galaxy" gap={10}>
