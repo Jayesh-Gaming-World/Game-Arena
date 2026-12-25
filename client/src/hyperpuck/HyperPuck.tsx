@@ -11,6 +11,7 @@ import {
 } from "./api";
 import { DIFFICULTIES, WIN_GOALS, newGame, newInput, start, type Difficulty, type Game, type GameEvent } from "./game";
 import { HyperPuckChallenges, HyperPuckLeaderboard, HyperPuckNotice } from "./Panels";
+import { activeKeys, newSteer, reconcileLocalMallet, steerKeyDown, steerPointer } from "./controls";
 import { mirrorKeys, predictMallet, type OnlineEvent } from "./online";
 import {
   cancelQueue as storeCancel, getOnlineSession, interp as storeInterp, leaveMatch as storeLeave, resumeOnlineIfActive,
@@ -47,6 +48,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   const gameRef = useRef<Game>(newGame());
   const inputRef = useRef(newInput());
   const pointerRef = useRef<Pointer>({ x: 0, y: 0, moved: false });
+  const steerRef = useRef(newSteer());
   const soundRef = useRef(hyperPuckSounds());
   const stageRef = useRef<React.ComponentRef<typeof View>>(null);
   const size = useRef({ width: 1, height: 1 });
@@ -222,16 +224,18 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     const seat = seatRef.current;
     const view = interpRef.current.view();
     const input = inputRef.current;
-    const keys = mirrorKeys(seat, input.keys);
+    const steer = steerRef.current;
+    const localKeys = activeKeys(steer, input.keys);
+    const keys = mirrorKeys(seat, localKeys);
     const events: GameEvent[] = [];
     if (!view) return events;
     const state = view.state;
     const serverMe = state.mallets[seat - 1];
     if (!predicted.current) predicted.current = { x: serverMe.x, z: serverMe.z };
+    // The local mallet is driven by the player's own input. Delayed server snapshots never
+    // snap it back during play (that snap-back was the online mallet vibration).
     let mine = predictMallet(predicted.current, input.target, keys, seat, dt);
-    const gap = Math.hypot(serverMe.x - mine.x, serverMe.z - mine.z);
-    if (gap > 0.7) mine = { x: serverMe.x, z: serverMe.z };
-    else mine = { x: mine.x + (serverMe.x - mine.x) * 0.08, z: mine.z + (serverMe.z - mine.z) * 0.08 };
+    mine = reconcileLocalMallet(mine, serverMe, state.phase);
     predicted.current = mine;
     const them = view.mallets[2 - seat];
     const put = (body: { x: number; z: number; vx: number; vz: number }, src: { x: number; z: number; vx?: number; vz?: number }) => {
@@ -247,7 +251,10 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     game.timer = state.timer;
     game.goals = state.goals[seat - 1];
     game.aiGoals = state.goals[2 - seat];
-    sendOnlineInput(input.target, keys);
+    // Keyboard steering: park the server target on our mallet so releasing the keys never
+    // pulls the server mallet back to a stale pointer spot.
+    const keyboard = steer.mode === "keys";
+    sendOnlineInput(keyboard || !input.target ? { x: mine.x, z: mine.z } : input.target, keys);
     for (const event of state.events as OnlineEvent[]) {
       if (event.id <= seenEvents.current) continue;
       seenEvents.current = event.id;
@@ -398,6 +405,9 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     const aim = (event: PointerEvent) => {
       const box = node.getBoundingClientRect();
       if (!box.width || !box.height) return;
+      // Last input wins: while the keyboard steers, ignore trackpad jitter under 4px.
+      if (!steerPointer(steerRef.current, event.clientX, event.clientY)) return;
+      inputRef.current.keys = { x: 0, z: 0 };
       pointerRef.current.x = ((event.clientX - box.left) / box.width) * 2 - 1;
       pointerRef.current.y = 1 - ((event.clientY - box.top) / box.height) * 2;
       pointerRef.current.moved = true;
@@ -432,7 +442,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
         x += keys[key][0];
         z += keys[key][1];
       });
-      inputRef.current.keys = { x: Math.sign(x), z: Math.sign(z) };
+      inputRef.current.keys = activeKeys(steerRef.current, { x: Math.sign(x), z: Math.sign(z) });
     };
     const typing = (target: EventTarget | null) => target instanceof HTMLElement && /INPUT|TEXTAREA|SELECT/.test(target.tagName);
     const onDown = (event: KeyboardEvent) => {
@@ -440,6 +450,11 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
       const key = event.key.toLowerCase();
       if (keys[key]) {
         event.preventDefault();
+        if (!held.has(key)) {
+          // A fresh key press takes steering from the pointer and drops the stale pointer target.
+          steerKeyDown(steerRef.current, inputRef.current);
+          pointerRef.current.moved = false;
+        }
         held.add(key);
         apply();
       } else if ((key === " " || key === "enter") && modeRef.current === "ai" && (gameRef.current.phase === "ready" || gameRef.current.phase === "over")) {
@@ -466,6 +481,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
 
   function drag(event: GestureResponderEvent) {
     const { locationX, locationY } = event.nativeEvent;
+    if (!steerPointer(steerRef.current, locationX, locationY)) return;
+    inputRef.current.keys = { x: 0, z: 0 };
     pointerRef.current.x = (locationX / size.current.width) * 2 - 1;
     pointerRef.current.y = 1 - (locationY / size.current.height) * 2;
     pointerRef.current.moved = true;

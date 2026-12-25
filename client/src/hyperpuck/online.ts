@@ -162,6 +162,8 @@ export class OnlineLink {
   private closed = false;
   private pendingInput: { target: { x: number; z: number } | null; keys: { x: number; z: number } } = { target: null, keys: { x: 0, z: 0 } };
   private queued = false;
+  private inputInFlight = false;
+  private inputSeq = 0;
   onTransport?: (transport: "websocket" | "http") => void;
 
   constructor(apiBase: string, playerId: string, name: string, listener: Listener) {
@@ -285,12 +287,18 @@ export class OnlineLink {
 
   private flushInput(): void {
     if (this.closed || !this.matchId || !this.token || this.transport !== "http") return;
+    // One input request at a time: concurrent POSTs can finish out of order, and an older
+    // input landing last would drag the server mallet back to where it was a moment ago.
+    if (this.inputInFlight) return;
+    this.inputInFlight = true;
+    this.inputSeq += 1;
     void this.post("/api/hyper-puck/match/" + this.matchId + "/input", {
       player_id: this.playerId,
       token: this.token,
       target: this.pendingInput.target,
       keys: this.pendingInput.keys,
-    }).then((state) => this.handle(state)).catch(() => {});
+      seq: this.inputSeq,
+    }).then((state) => this.handle(state)).catch(() => {}).finally(() => { this.inputInFlight = false; });
   }
 
   sendInput(target: { x: number; z: number } | null, keys: { x: number; z: number }): void {
