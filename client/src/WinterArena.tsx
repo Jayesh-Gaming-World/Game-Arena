@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Animated, Easing, Image, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, Image, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   snowBeamArt,
   ornamentBlue,
@@ -61,19 +61,42 @@ const SNOWFLAKES = [
   { left: 81, size: 18, delay: 4700, duration: 9000, art: snowflakeB },
 ];
 
-function Snowflake({
-  left,
-  size,
-  delay,
-  duration,
-  art,
-}: {
+type FlakeProps = {
   left: number;
   size: number;
   delay: number;
   duration: number;
   art: number;
-}) {
+};
+
+// Keep decorative motion off the browser's JS thread while the lobby loads.
+const webMotion = {
+  position: "absolute" as const,
+  top: 0,
+  animationKeyframes: {
+    from: { transform: "translateY(-40px)" },
+    to: { transform: "translateY(calc(100vh + 40px))" },
+  },
+  animationFillMode: "both",
+  animationIterationCount: "infinite",
+  animationTimingFunction: "linear",
+};
+const motion = Platform.OS === "web" ? StyleSheet.create({ fall: webMotion }) : null;
+
+function Snowflake(props: FlakeProps) {
+  if (!motion) return <NativeSnowflake {...props} />;
+  const { left, size, delay, duration, art } = props;
+  const timing = {
+    width: size,
+    height: size,
+    left: `${left}%` as const,
+    animationDuration: `${duration}ms`,
+    animationDelay: `${delay}ms`,
+  };
+  return <Image pointerEvents="none" source={art} resizeMode="contain" style={[motion.fall, timing]} />;
+}
+
+function NativeSnowflake({ left, size, delay, duration, art }: FlakeProps) {
   const [travel] = useState(() => new Animated.Value(0));
   const { height } = useWindowDimensions();
 
