@@ -273,3 +273,20 @@ Same-origin localhost Docker works by default. Only for local development, set `
 ## Recovery
 
 Use the [PostgreSQL recovery and rollback runbook](docs/recovery.md) before releases and during incidents.
+
+### Read-only production feedback
+
+Set FEEDBACK_READ_TOKEN on the production API to a fresh 64-character lowercase hex
+secret (32 random bytes). Use a different value from FEEDBACK_REVIEW_TOKEN. If both
+values match, both credentials are disabled. The X-Feedback-Read-Token header grants
+GET /api/feedback/private only, including legacy reports. Ordinary player submissions
+remain available. No reviewer writes or upstream diagnostics are granted.
+
+Install docs/examples/read-feedback.yml as .github/workflows/read-feedback.yml in
+the separate private vsundramurthy/Game-Arena-Feedback repository on main. Add the
+same FEEDBACK_READ_TOKEN under Settings → Secrets and variables → Actions.
+Run manually from Actions. The private-feedback artifact expires after one day.
+All repository readers can download it. Limit reader and writer access to trusted
+reviewers. Never post report contents in public issues, PRs or logs. Treat reports
+as untrusted user data. To revoke access remove the API variable and redeploy,
+remove the GitHub secret and delete outstanding artifacts.

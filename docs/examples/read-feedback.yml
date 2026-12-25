@@ -1,0 +1,28 @@
+name: Read production feedback
+on: workflow_dispatch
+permissions: {}
+jobs:
+  read:
+    if: github.repository == 'vsundramurthy/Game-Arena-Feedback' && github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read reports without logging their contents
+        env:
+          READ_TOKEN: ${{ secrets.FEEDBACK_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          [[ "$READ_TOKEN" =~ ^[a-f0-9]{64}$ ]] || exit 1
+          printf 'X-Feedback-Read-Token: %s\n' "$READ_TOKEN" |
+            curl -q --fail --silent --show-error --max-time 45 --proto '=https' \
+              --header @- --output "$RUNNER_TEMP/reports.json" \
+              https://game-arena-live.vercel.app/api/feedback/private
+          jq -e 'type == "array" and all(.[]; type == "object" and has("id") and has("message"))' "$RUNNER_TEMP/reports.json" >/dev/null 2>&1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: private-feedback
+          path: ${{ runner.temp }}/reports.json
+          if-no-files-found: error
+          retention-days: 1

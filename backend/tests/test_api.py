@@ -769,3 +769,29 @@ def test_login_throttle(client):
     assert result.headers["retry-after"] == "60"
     with db.get_connection() as connection:
         connection.execute("TRUNCATE login_limits")
+
+
+def test_feedback_read_only_access(client, reviewer, monkeypatch):
+    token = "reader-test-" * 4
+    reader = {"X-Feedback-Read-Token": token}
+    url = "/api/feedback/private"
+    monkeypatch.setenv("FEEDBACK_READ_TOKEN", token)
+    for name in ("Sam", "Lee"):
+        client.headers["X-Feedback-Session"] = str(uuid4())
+        payload = {"kind": "bug", "message": "Private note", "platform": "web", "player_name": name}
+        assert client.post(url, json=payload).status_code == 201
+    response = client.get(url, headers=reader)
+    assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
+    assert len(response.json()) == 2
+    assert response.json() == client.get(url, headers=reviewer).json()
+    path = f"/api/feedback/{response.json()[0]['id']}"
+    for headers in [reader, {"X-Feedback-Review-Token": token}]:
+        assert client.get("/api/version/upstream", headers=headers).status_code == 403
+        assert client.post(path + "/triage", headers=headers, json={"priority": "P1"}).status_code == 403
+        resolution = {"status": "fixed", "pr_details": "PR 42", "implementation": "Added validation."}
+        assert client.post(path + "/close", headers=headers, json=resolution).status_code == 403
+    monkeypatch.delenv("FEEDBACK_REVIEW_TOKEN")
+    assert client.get(url, headers=reader).status_code == 200
+    monkeypatch.delenv("FEEDBACK_READ_TOKEN")
+    assert client.get(url, headers=reader).status_code == 403
