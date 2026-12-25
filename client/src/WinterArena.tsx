@@ -148,7 +148,7 @@ function ornamentSpots(width: number, beamBottom: number, maxBottom: number): Or
   return spots;
 }
 
-export function winterArenaLayout(width: number, height = 800, welcomeBack = false) {
+export function winterArenaLayout(width: number, height = 800) {
   // Always two rows of four games; "compact" only tunes chrome on narrow screens.
   const compact = width < 640;
   const narrow = width < 480;
@@ -174,7 +174,7 @@ export function winterArenaLayout(width: number, height = 800, welcomeBack = fal
   );
   const titleGap = Math.round(clamp(9 * scale, short ? 3 : 5, 26));
   const welcomeSize = Math.round(clamp(titleSize * 0.3, 13, 60));
-  const welcomeLine = welcomeBack ? Math.round(welcomeSize * 1.3) + 2 : 0;
+  const welcomeLine = Math.round(welcomeSize * 1.3) + 2;
 
   const feedbackScale = clamp(scale, 0.72, 2.6);
   const feedbackHeight = Math.round(clamp(58 * feedbackScale, short ? 38 : 46, 150));
@@ -244,6 +244,7 @@ export function winterArenaLayout(width: number, height = 800, welcomeBack = fal
     ribbonFont,
     snowHeight,
     welcomeSize,
+    welcomeLine,
     dockScale,
     stackWallet,
   };
