@@ -227,7 +227,7 @@ test("opening queues blocks play and accepting a new match closes them across al
       "./src/club/layout": { matchBars },
       "./src/club/arenaDuel": duel,
       "./src/club/QueueBadge": { QueueBadge: "queue" },
-      "./src/hyperpuck/QueueOverlay": { HyperPuckQueueOverlay: "puck" },
+      "./src/hyperpuck/QueueOverlay": { HyperPuckQueueOverlay: "puck", HyperPuckQueuePill: "pill", QUEUE_PILL_ROW: 44, useQueuePillActive: () => false },
       "./src/WinterArena": winter,
     },
     { window: win, HTMLElement: class {} },

@@ -1,14 +1,24 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import { getOnlineSession, resumeOnlineIfActive, subscribeOnline, cancelQueue, queueClock, useOnlineSession } from "./onlineStore";
 import { announceFromOverlay, shouldAutoEnter } from "./autoEnter";
+
+/** Height the pill takes when it sits in its own row above a game. */
+export const QUEUE_PILL_ROW = 44;
+
+const pillPhase = () => ["searching", "found", "playing"].includes(getOnlineSession().phase);
+
+/** Whether the queue pill has something to show. Re-renders only when that changes. */
+export function useQueuePillActive(): boolean {
+  return useSyncExternalStore(subscribeOnline, pillPhase, () => false);
+}
 
 // Last match this tab was automatically taken into. Module-level so it survives re-renders
 // and remounts of the overlay.
 let lastEnteredMatchId = "";
 
 /** Queue status pill, rendered inside the top AC dock so it sits right beside the AC balance. */
-export function HyperPuckQueuePill({ inHyperPuck, onReturn }: { inHyperPuck: boolean; onReturn: () => void }) {
+export function HyperPuckQueuePill({ inHyperPuck, onReturn, style }: { inHyperPuck: boolean; onReturn: () => void; style?: StyleProp<ViewStyle> }) {
   const session = useOnlineSession();
   const [, tick] = useState(0);
   const pulse = useRef(new Animated.Value(0)).current;
@@ -29,9 +39,9 @@ export function HyperPuckQueuePill({ inHyperPuck, onReturn }: { inHyperPuck: boo
   if (!show) return null;
   const dotOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
   return (
-    <View style={styles.pill} accessibilityLabel="Hyper Puck queue">
+    <View style={[styles.pill, style]} accessibilityLabel="Hyper Puck queue">
       <Animated.View style={[styles.dot, { opacity: dotOpacity }]} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Return to Hyper Puck queue" onPress={onReturn}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Return to Hyper Puck queue" style={styles.label} onPress={onReturn}>
         <Text numberOfLines={1} style={styles.pillText}>
           {session.phase === "searching" ? "In Hyper Puck Queue · " + queueClock(session.since) : "Hyper Puck match vs " + session.opponent}
         </Text>
@@ -108,6 +118,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(6, 12, 32, 0.94)", borderWidth: 1.5, borderColor: "rgba(80, 210, 255, 0.8)",
     shadowColor: "#00b4ff", shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 0 },
   },
+  label: { flexShrink: 1, minWidth: 0 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#35e4ff" },
   pillText: { color: "#eaf6ff", fontWeight: "800", fontSize: 13 },
   cancel: { borderRadius: 999, borderWidth: 1, borderColor: "rgba(255, 120, 150, 0.8)", paddingVertical: 3, paddingHorizontal: 10 },
