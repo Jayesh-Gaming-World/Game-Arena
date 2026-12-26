@@ -4,7 +4,7 @@ import {useEffect,useEffectEvent,useRef,useState} from "react";
 import {useDuel} from "../club/arenaDuel";
 import {GameTabs} from "../GameTabs";
 import {Image,type GestureResponderEvent,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
-import {GameFrame,MaximizeButton} from "../GameFrame";
+import {GameFrame,MaximizeButton,gameStageFrame} from "../GameFrame";
 import {clientPlatform} from "../api";
 import type {DailyChallenge,WalletState} from "../wallet";
 import {CricketChallenges,CricketLeaderboard,CricketNotice} from "./CricketPanels";
@@ -729,7 +729,7 @@ const s=StyleSheet.create({
   panel:{backgroundColor:"#102842",padding:12,gap:10,borderRadius:14,borderWidth:1,borderColor:"rgba(140, 190, 240, 0.14)",
     backgroundImage:"linear-gradient(180deg, #153254 0%, #0e243d 100%)",boxShadow:"inset 0 1px 0 rgba(255,255,255,0.06)"},
   modalPanel:{borderColor:"rgba(255, 207, 107, 0.45)",boxShadow:"0 24px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,207,107,0.12), inset 0 1px 0 rgba(255,255,255,0.08)"},
-  setupPanel:{overflow:"hidden",paddingTop:18,paddingBottom:16,borderColor:"rgba(255, 207, 107, 0.38)",boxShadow:"0 18px 44px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,226,168,0.18)"},
+  setupPanel:{...gameStageFrame,padding:10,paddingTop:16,paddingBottom:14,boxShadow:"0 18px 44px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,226,168,0.18)"},
   setupBackdrop:{position:"absolute",top:0,left:0,right:0,bottom:0,opacity:.55},
   setupHeading:{alignItems:"center",gap:2},
   setupTitle:{color:"#fff4dc",fontSize:24,fontWeight:"900",letterSpacing:.4,textShadowColor:"rgba(0,0,0,0.55)",textShadowOffset:{width:0,height:2},textShadowRadius:8},
@@ -764,7 +764,7 @@ const s=StyleSheet.create({
   grid:{flexDirection:"row",flexWrap:"wrap",gap:5},
   option:{width:"48%",borderLeftWidth:5,padding:10,backgroundColor:"#1b3855",borderRadius:8,borderWidth:1,borderColor:"rgba(160,200,240,0.14)",
     backgroundImage:"linear-gradient(180deg, #24476b 0%, #18324e 100%)"},
-  field:{borderRadius:14,overflow:"hidden",backgroundColor:"#16345a",borderWidth:1,borderColor:"rgba(255, 207, 107, 0.32)",boxShadow:"0 12px 30px rgba(0,0,0,0.45)"},
+  field:{...gameStageFrame,backgroundColor:"#16345a",boxShadow:"0 12px 30px rgba(0,0,0,0.45)"},
   backdrop:{flex:1,backgroundColor:"rgba(20, 10, 6, 0.72)",justifyContent:"center",alignItems:"center",padding:20},
   speed:{position:"absolute",zIndex:2,left:9,top:9,fontWeight:"800",color:"#eaf6ff",backgroundColor:"rgba(4, 14, 30, 0.78)",paddingVertical:6,paddingHorizontal:10,borderRadius:999,
     borderWidth:1,borderColor:"rgba(160, 220, 255, 0.35)",overflow:"hidden",letterSpacing:.8,fontSize:12},
