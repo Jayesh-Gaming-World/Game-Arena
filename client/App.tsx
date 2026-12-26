@@ -1584,6 +1584,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     (cookieChoice === null || cookieSettingsOpen) &&
     (cookieSafeScreen || cookieSettingsOpen);
 
+  const arenaFeedbackLabel = feedbackMessage.trim() ? "Resume feedback draft" : "Send arena feedback";
   const showCookieLink = Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen;
   const canEditGuest = guestVisit && Boolean(savedName) && !profile && !sessionToken && !loginOpen && authReady && prefsReady;
   const playerDock = (
@@ -2035,7 +2036,7 @@ function Arena({ signOut }: { signOut: () => void }) {
                 style={styles.arenaFeedbackButton}
                 onPress={() => openFeedback("arena")}
               >
-                <Text style={styles.feedbackButtonLabel}>Send arena feedback</Text>
+                <Text style={styles.feedbackButtonLabel}>{arenaFeedbackLabel}</Text>
               </Pressable>
             </View>
           )}
