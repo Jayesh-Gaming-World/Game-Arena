@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useEffect, type ComponentType } from "react";
+import { lazy, Suspense, useContext, useEffect, useState, type ComponentType } from "react";
 import { Pressable, Text, View } from "react-native";
 import { GameGateContext } from "./gameGateContext";
 import type { PreloadGame } from "./preloadGames";
@@ -21,8 +21,8 @@ function Unavailable() {
 }
 
 // Keep the lobby and its controls mounted while Metro downloads the selected game.
-function game<P extends object>(load: () => Promise<ComponentType<P>>) {
-  const Screen = lazy(async () => ({ default: await load().catch(() => Unavailable) }));
+function game<P extends object>(load: () => Promise<ComponentType<P>>, failure: ComponentType<P> = Unavailable) {
+  const Screen = lazy(async () => ({ default: await load().catch(() => failure) }));
   return function GameScreen(props: P) {
     return <Suspense fallback={<LoadingGame />}><Screen {...props} /></Suspense>;
   };
@@ -38,7 +38,9 @@ function once<P>(load: () => Promise<P>) {
   });
 }
 
+const club = once(() => import("./club/Club").then(module => module.Club));
 const loaders = {
+  pool: club, spin: club, arrow: club, golf: club,
   basketball: once(() => import("./Court").then(module => module.Court)),
   bullseye: once(() => import("./Bullseye").then(module => module.Bullseye)),
   galaxy: once(() => import("./GalaxyBlitz").then(module => module.GalaxyBlitz)),
@@ -62,4 +64,16 @@ export const CricketSmash = game(loaders.cricket);
 export const PenaltyKings = game(loaders.penalty);
 export const HyperPuck = game(loaders.hyperpuck);
 export const StrikeZone = game(loaders.bowling);
-export const Club = game(once(() => import("./club/Club").then(module => module.Club)));
+
+function ClubUnavailable() {
+  const gate = useContext(GameGateContext);
+  useEffect(() => gate?.reportFailure(), [gate]);
+  return gate ? null : <Unavailable />;
+}
+
+export function Club(props: Parameters<Awaited<ReturnType<typeof club>>>[0]) {
+  // React.lazy caches the fallback too. Give each gate attempt its own wrapper
+  // so Retry can request a failed Club chunk again. Successful imports stay shared.
+  const [Screen] = useState(() => game(club, ClubUnavailable));
+  return <Screen {...props} />;
+}

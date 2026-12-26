@@ -39,7 +39,7 @@ function measureLoad(game: GateGame, phase: string, start: number | null) {
 }
 
 function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, children }: Props & { onRetry: () => void }) {
-  const { title, sceneOnDemand } = GAME_ASSETS[game];
+  const { title, sceneOnDemand, svg } = GAME_ASSETS[game];
   const { low, quality } = useGraphicsQuality();
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [assetsReady, setAssetsReady] = useState(false);
@@ -68,15 +68,15 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   // Only full-quality assets match the unmodified IDs. Smaller variants and
   // deferred models stay under the regular loader's selection rules.
   useLayoutEffect(() => {
-    if (Platform.OS === "web" && quality === "high" && !assets.current.ready) {
+    if (!svg && Platform.OS === "web" && quality === "high" && !assets.current.ready) {
       return stagePacks(GAME_ASSETS[game].models);
     }
   }, [game, quality]);
 
   const handle = useMemo<GateHandle>(() => ({
-    frame() {
+    frame(moving = true) {
       const sample = run.current;
-      if (sample && sample.elapsed < 10000) frame(sample, performance.now(), visible.current && !document.hidden);
+      if (sample && sample.elapsed < 10000) frame(sample, performance.now(), moving && visible.current && !document.hidden);
     },
     whenAssetsReady(callback) {
       if (assets.current.ready) callback();
@@ -90,7 +90,10 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
       return () => playable.current.waiting.delete(callback);
     },
     reportFailure: () => setFailed(true),
-    sceneReady: () => setSceneReady(true),
+    sceneReady() {
+      if (svg && run.current) run.current.assets = performance.now() - run.current.start;
+      setSceneReady(true);
+    },
     setSceneExpected(expected) {
       if (Platform.OS !== "web") return;
       sceneStart.current = expected ? performance.now() : null;
@@ -104,6 +107,15 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   // worker requests. All heavy loading stays behind the asynchronous imports.
   useLayoutEffect(() => {
     if (assets.current.ready) return;
+    if (svg) {
+      // No packs to decode. Keep the standard overlay until the lazy screen
+      // itself confirms a committed frame, including on a cold download.
+      assets.current.ready = true;
+      setAssetsReady(true);
+      for (const callback of assets.current.waiting) callback();
+      assets.current.waiting.clear();
+      return;
+    }
     let live = true;
     setFailed(false);
     void (async () => {

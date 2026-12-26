@@ -16,7 +16,7 @@ function load(file, globals = {}) {
   return exports;
 }
 
-test("dashboard renders all eight game titles with a first and repeat column", () => {
+test("dashboard renders all twelve game titles with a first and repeat column", () => {
   const { GAME_ASSETS } = load("gameAssets.ts", { require: path => path });
   const { renderToStaticMarkup } = require("react-dom/server");
   const { PerformancePanel } = load("PerformancePanel.web.tsx", {
@@ -26,14 +26,16 @@ test("dashboard renders all eight game titles with a first and repeat column", (
       if (path === "./gameAssets") return { GAME_ASSETS };
       if (path === "./gamePerformance") return { history: [
         { game: "bowling", play: 920 }, { game: "bowling", play: 84 },
+        { game: "pool", play: 320 }, { game: "pool", play: 28 },
       ] };
       return require(path);
     },
   });
   const html = renderToStaticMarkup(PerformancePanel());
-  assert.equal(Object.keys(GAME_ASSETS).length, 8);
+  assert.ok(html.includes("2 / 12"));
+  for (const title of ["Pool Masters", "Spin Clash", "Arrow Legends", "Mini Golf Paradise"]) assert.ok(html.includes(title));
   for (const { title } of Object.values(GAME_ASSETS)) assert.ok(html.includes(title));
-  for (const text of ["180 ms", "920 ms", "84 ms", "Export JSON", "Clear visits"]) assert.ok(html.includes(text));
+  for (const text of ["180 ms", "920 ms", "84 ms", "320 ms", "28 ms", "Export JSON", "Clear visits"]) assert.ok(html.includes(text));
 });
 
 test("first visits survive bounded history, duplicate readiness and late match starts", () => {
@@ -95,4 +97,87 @@ test("static and worker transfer counts exclude APIs, older requests and late co
   assert.equal(run.bytes, 175);
   assert.equal(run.decode, 12);
   assert.equal(run.packs, 1);
+});
+
+test("club visits capture the lazy load and count only visible, moving board paints", () => {
+  let now = 0;
+  const document = new EventTarget();
+  const environment = { window: new EventTarget(), document, performance: { now: () => now } };
+  const stats = load("gamePerformance.ts", environment);
+  const paints = new Map();
+  let id = 0;
+  const paint = time => {
+    now = time;
+    const callbacks = [...paints.values()];
+    paints.clear();
+    for (const cb of callbacks) cb(time);
+  };
+  const { GAME_ASSETS } = load("gameAssets.ts", { require: path => path });
+  for (const [kind, { title, svg }] of Object.entries(GAME_ASSETS)) {
+    if (!svg) continue;
+    let mounted = false, index, close;
+    const refs = [];
+    stats.selectGame(title);
+    const run = stats.beginRun(kind, title, "medium", now + 1);
+    const gate = {
+      sceneReady() { stats.finishRun(run, now); },
+      frame(moving = true) { stats.frame(run, now, moving && !document.hidden); },
+    };
+    const { useClubPerformance } = load("club/useClubPerformance.ts", {
+      ...environment,
+      requestAnimationFrame(cb) { paints.set(++id, cb); return id; },
+      cancelAnimationFrame(key) { paints.delete(key); },
+      require(path) {
+        if (path === "react-native") return { Platform: { OS: "web" } };
+        if (path === "../gameGateContext") return { GameGateContext: {} };
+        assert.equal(path, "react");
+        return {
+          useContext: () => gate,
+          useRef: initial => refs[index++] ??= { current: initial },
+          useLayoutEffect(callback, deps) {
+            if (!deps) callback();
+            else if (!mounted) close = callback();
+          },
+        };
+      },
+    });
+    function render(moving) {
+      index = 0;
+      useClubPerformance(moving);
+      mounted = true;
+    }
+    now += 3200;
+    render(false);
+    paint(now + 20);
+    assert.equal(stats.history.at(-1), run);
+    assert.equal(run.game, kind);
+    assert.equal(run.quality, "medium");
+
+    assert.equal(run.play, 3220);
+    render(true);
+    paint(now + 100);
+    render(true);
+    render(true);
+    assert.equal(paints.size, 1);
+    paint(now + 16);
+    render(false);
+    render(true);
+    paint(now + 9000);
+    render(true);
+    document.hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    paint(now + 200);
+    document.hidden = false;
+    render(true);
+    paint(now + 50);
+    render(true);
+    paint(now + 40);
+    assert.equal(run.elapsed, 56);
+    assert.equal(run.frames, 2);
+    assert.equal(run.slow, 1);
+    render(true);
+    close();
+    assert.equal(paints.size, 0);
+  }
+  assert.equal(stats.history.length, 4);
 });

@@ -18,6 +18,7 @@ import { apiRequest, clientPlatform } from "../api";
 import { newShotEventId, type WalletState } from "../wallet";
 import { hyperPuckSounds } from "../hyperpuck/sound";
 
+import { useClubPerformance } from "./useClubPerformance";
 import { Field } from "./Field";
 import { Match, clamp, dt, type Kind } from "./match";
 import { useQueues, join, leave, pending } from "./duel";
@@ -145,6 +146,14 @@ export function Club(p: Props) {
   const ended = duel ? duel.phase === "end" : m?.phase === "end",
     locked =
       p.blocked || !!panel || !!replay || (!!duel && duel.phase !== "live");
+  useClubPerformance(
+    !!m &&
+      !locked &&
+      !ended &&
+      !frame?.paused &&
+      !duel?.error &&
+      m.phase === "flight",
+  );
   const path = "/api/wallet/club/" + game;
   function start() {
     setReplay(null);

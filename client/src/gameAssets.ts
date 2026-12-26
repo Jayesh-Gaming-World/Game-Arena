@@ -9,11 +9,17 @@ export type GateGame =
   | "bowling"
   | "cricket"
   | "penalty"
-  | "hyperpuck";
+  | "hyperpuck"
+  | "pool"
+  | "spin"
+  | "arrow"
+  | "golf";
 
 type GameAssets = {
   title: string;
   models: number[];
+  /** SVG games report readiness after the setup view mounts, without a GL canvas. */
+  svg?: boolean;
   /** Requested by the stage after its first playable frame. */
   deferred?: number[];
   /** Textures that load outside the model files. */
@@ -101,4 +107,8 @@ export const GAME_ASSETS: Record<GateGame, GameAssets> = {
       require("../assets/models/hyper-puck-arch.glb") as number,
     ],
   },
+  pool: { title: "Pool Masters", models: [], svg: true },
+  spin: { title: "Spin Clash", models: [], svg: true },
+  arrow: { title: "Arrow Legends", models: [], svg: true },
+  golf: { title: "Mini Golf Paradise", models: [], svg: true },
 };

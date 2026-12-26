@@ -1667,10 +1667,14 @@ function Arena({ signOut }: { signOut: () => void }) {
       >
         {scrollDock && !compactNav && playerDock}
         {screen === "club" && clubCard.club ? (
-          <Club key={clubCard.club} kind={clubCard.club} card={clubCard} blocked={paused} apiBase={apiBase}
-            name={profile?.display_name || savedName || "Guest"} headers={currentWalletHeaders()}
-            refresh={refreshWallet} onExit={openArena} onSettings={() => setSettingsOpen(true)}
-            onFeedback={() => openFeedback("game")} />
+          <GameGate key={clubCard.club} game={clubCard.club} onExit={() => { duel?.cancel(); openArena(); }}>
+            {(loading) => (
+              <Club kind={clubCard.club!} card={clubCard} blocked={loading || paused} apiBase={apiBase}
+                name={profile?.display_name || savedName || "Guest"} headers={currentWalletHeaders()}
+                refresh={refreshWallet} onExit={openArena} onSettings={() => setSettingsOpen(true)}
+                onFeedback={() => openFeedback("game")} />
+            )}
+          </GameGate>
         ) : screen === "hyperpuck" ? (
           <GameGate key="hyperpuck" game="hyperpuck" onExit={openArena}>
             {(loading) => (

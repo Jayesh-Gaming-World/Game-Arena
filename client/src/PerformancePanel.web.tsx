@@ -12,7 +12,7 @@ const grid = { display: "grid", gridTemplateColumns: "1.6fr 1fr 1fr", gap: 4, al
 function detail(run: Run) {
   return {
     "Graphics": run.quality,
-    "Assets ready": time(run.assets),
+    [GAME_ASSETS[run.game].svg ? "Screen mounted" : "Assets ready"]: time(run.assets),
     "Transferred": (run.bytes / 1e6).toFixed(2) + " MB",
     "Packs decoded": run.packs,
     "Worker decode": run.packs ? time(run.decode) : "—",
@@ -60,7 +60,7 @@ export function PerformancePanel() {
           </div> : <p>Open {GAME_ASSETS[game].title} to record a visit.</p>)}
         </div>;
       })}
-      <p style={{ color: muted }}>Cricket starts timing at match launch. Assets and transfers cover game entry through readiness, including setup. Cached transfers may show zero. FPS samples up to 10 seconds of visible rendering. Slow frames exceed 33 ms.</p>
+      <p style={{ color: muted }}>Cricket starts timing at match launch. Pool, table tennis, archery and mini golf measure entry to the first interactive screen and sample FPS during shots and rallies. Assets and transfers cover game entry through readiness, including setup. Cached transfers may show zero. FPS samples up to 10 seconds of visible rendering. Slow frames exceed 33 ms.</p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <button type="button" style={button} disabled={!history.length} onClick={() => {
           const link = document.createElement("a");
