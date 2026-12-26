@@ -547,7 +547,7 @@ export function Club(p: Props) {
             ? "Smash now!"
             : m.message || "Slide to return. Watch for the glow.");
   return (
-    <>
+    <View nativeID="club-base" style={s.wrap}>
       {tabs}
       {!m ? (
         setup
@@ -831,10 +831,11 @@ export function Club(p: Props) {
           </View>
         </View>
       </Modal>
-    </>
+    </View>
   );
 }
 const s = StyleSheet.create({
+  wrap: { gap: 10 },
   frame: {
     backgroundColor: "#0b1928",
     borderWidth: 1,

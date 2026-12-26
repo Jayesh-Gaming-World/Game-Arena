@@ -18,7 +18,7 @@ assert.ok(["chromium", "firefox", "webkit"].includes(engine));
 const browser = await engines[engine].launch();
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const failures = [];
-async function player(width, height, keepQueue = false) {
+async function lobby(width, height) {
   const page = await browser.newPage({
     viewport: { width, height },
     hasTouch: true,
@@ -33,6 +33,11 @@ async function player(width, height, keepQueue = false) {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
   });
   await page.goto(site.href, { waitUntil: "domcontentloaded" });
+  return page;
+}
+
+async function player(width, height, keepQueue = false) {
+  const page = await lobby(width, height);
   if (keepQueue) {
     await page.locator("#arena-tile-spin-clash").tap();
     await button(page, "Find opponent").tap();
@@ -67,6 +72,60 @@ async function inReach(page, name) {
     visible,
     name + " is clipped or covered at " + JSON.stringify(page.viewportSize()),
   );
+}
+
+async function checkPanelGap(page, panel, slug) {
+  await panel.waitFor();
+  await page.locator("#game-loading").waitFor({ state: "hidden" });
+  const { width, height } = page.viewportSize();
+  const expected = width > height && height <= 500 ? 6 : 10;
+  const nav = page.locator("#arena-nav");
+  await nav.scrollIntoViewIfNeeded();
+  const gap = await panel.evaluate(async (el) => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    const buttons = document.querySelectorAll('#arena-nav [role="button"]');
+    const bottom = Math.max(
+      ...Array.from(buttons, (b) => b.getBoundingClientRect().bottom),
+    );
+    return el.getBoundingClientRect().top - bottom;
+  });
+  assert.ok(
+    Math.abs(gap - expected) <= 1,
+    slug + " at " + width + "×" + height + ": expected " + expected + "px, got " + gap,
+  );
+
+  // Hiding just the panel must leave every pixel of the buttons unchanged.
+  const visible = await nav.screenshot({ animations: "disabled" });
+  const unobstructed = await nav.screenshot({
+    animations: "disabled",
+    style: "#arena-topbar + div { visibility: hidden !important }",
+  });
+  assert.ok(visible.equals(unobstructed), slug + " panel covers the navigation");
+}
+
+async function checkClubLayout(slug) {
+  const page = await lobby(1280, 800);
+  try {
+    await page.locator("#arena-tile-" + slug).click();
+    await page.mouse.move(0, 0);
+    for (const playing of [false, true]) {
+      if (playing) await button(page, "Play solo").tap();
+      const panel = page.locator(playing
+        ? "#game-frame-club > #game-body > :first-child"
+        : "#arena-topbar + div");
+      for (const [width, height] of [[1280, 800], [660, 960], [390, 844], [844, 390]]) {
+        await page.setViewportSize({ width, height });
+        await checkPanelGap(page, panel, slug);
+      }
+    }
+  } catch (error) {
+    await page.screenshot({ path: "failure-" + slug + ".png" }).catch(() => {});
+    throw error;
+  } finally {
+    await page.context().close();
+  }
 }
 
 async function play(width, height, keepQueue) {
@@ -113,6 +172,9 @@ async function play(width, height, keepQueue) {
   assert.deepEqual(failures, []);
 }
 try {
+  for (const slug of ["pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"]) {
+    await checkClubLayout(slug);
+  }
   await play(844, 390, false);
   await play(568, 320, true);
   console.log(
