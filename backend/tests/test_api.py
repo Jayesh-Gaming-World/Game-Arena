@@ -429,6 +429,63 @@ def post_shot(client: TestClient, event_id: str, made: bool, finished: bool = Fa
     )
 
 
+@pytest.mark.parametrize("account", [False, True], ids=["guest", "account"])
+def test_concurrent_first_wallet_requests(client: TestClient, monkeypatch: pytest.MonkeyPatch, account: bool) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from psycopg import Connection
+
+    from app import auth
+
+    headers = GUEST_HEADERS
+    if account:
+        monkeypatch.setattr(
+            auth,
+            "verify_google",
+            lambda _: {"provider_user_id": "new-player", "display_name": "Sam"},
+        )
+        login = client.post("/api/auth/login", json={"provider": "google", "id_token": "wallet-test"})
+        assert login.status_code == 200
+        headers = {"Authorization": "Bearer " + login.json()["token"]}
+
+    # Pause /play after its initial lookup misses. Let the wallet read create
+    # the row and commit some progress before /play attempts its own insert.
+    waiting, resume = Event(), Event()
+    execute = Connection.execute
+
+    def delay_first_insert(connection, query, *args, **kwargs):
+        if not waiting.is_set() and str(query).lstrip().startswith("INSERT INTO wallets "):
+            waiting.set()
+            assert resume.wait(timeout=10)
+        return execute(connection, query, *args, **kwargs)
+
+    monkeypatch.setattr(Connection, "execute", delay_first_insert)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        play = pool.submit(client.post, "/api/wallet/play", headers=headers)
+        try:
+            assert waiting.wait(timeout=10)
+            assert client.get("/api/wallet", headers=headers).status_code == 200
+            assert post_shot(client, "first-shot", True, headers=headers).status_code == 200
+            with db.get_connection() as connection:
+                wallet = connection.execute(
+                    "UPDATE wallets SET balance = 23, player_name = 'Sam' RETURNING id"
+                ).fetchone()
+        finally:
+            resume.set()
+        response = play.result()
+    assert response.status_code == 200
+    assert response.json()["balance"] == 23
+    with db.get_connection() as connection:
+        assert connection.execute("SELECT id, balance, player_name FROM wallets").fetchall() == [
+            {"id": wallet["id"], "balance": 23, "player_name": "Sam"}
+        ]
+        progress = connection.execute(
+            "SELECT wallet_id, shots_made FROM daily_challenge_progress WHERE shots_made > 0"
+        ).fetchall()
+        assert progress == [{"wallet_id": wallet["id"], "shots_made": 1}]
+
+
 def set_today_challenge(challenge_id: str) -> None:
     with db.get_connection() as connection:
         connection.execute("UPDATE daily_challenge_progress SET challenge_id = %s", (challenge_id,))
