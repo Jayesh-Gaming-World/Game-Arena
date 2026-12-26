@@ -48,6 +48,7 @@ SNAPSHOT_EVERY = 2  # broadcast state at 30 Hz
 QUEUE_STALE_SECONDS = 12.0  # a waiter not heard from for this long leaves the queue
 MATCH_GRACE_SECONDS = 15.0  # reconnect grace before the opponent wins by forfeit
 SOCKET_IDLE_SECONDS = 8.0  # an open socket silent this long counts as gone
+RECONNECT_NOTICE_SECONDS = 3.0  # silent this long: tell the opponent, well before any forfeit
 MATCH_KEEP_SECONDS = 120.0
 COUNTDOWN_SECONDS = 3.2  # "Match found" banner plus 3-2-1
 LEASE_SECONDS = 2.0  # a match owner that stops renewing its lease is replaced
@@ -377,7 +378,7 @@ class Match:
             "goals": list(self.goals),
             "you": me.name,
             "opponent": other.name,
-            "opponent_connected": other.present(now),
+            "opponent_connected": other.connected(now),
             "winner": self.winner,
             "reason": self.reason,
             "left": [p.left for p in self.players],
@@ -402,6 +403,10 @@ class Player:
     rev: int | None = None
     db_status: str = "waiting"
     outbox: list[dict[str, Any]] = field(default_factory=list)
+
+    def connected(self, now: float) -> bool:
+        """Heard from just now. Drives the "reconnecting" notice; never decides a forfeit."""
+        return not self.left and now - self.seen_at < RECONNECT_NOTICE_SECONDS
 
     def present(self, now: float) -> bool:
         if self.left:

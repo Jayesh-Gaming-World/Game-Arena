@@ -41,3 +41,9 @@ test("websocket url follows the api base", () => {
   assert.equal(wsUrl("http://localhost:8001"), "ws://localhost:8001/ws/hyper-puck");
 });
 
+
+test("the reconnecting notice has its own pill so phones do not clip it", async () => {
+  const { readFileSync } = await import("node:fs");
+  const screen = readFileSync(new URL("../client/src/hyperpuck/HyperPuck.tsx", import.meta.url), "utf8");
+  assert.match(screen, /styles\.goneDock[\s\S]{0,200}Opponent reconnecting…/);
+});
