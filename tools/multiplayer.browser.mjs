@@ -3,8 +3,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
-
-const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
+import { assertNavUnchanged } from "./nav-screenshot.mjs";
 
 const site = new URL(process.argv[2]);
 assert.ok(
@@ -84,49 +83,43 @@ async function checkPanelGap(page, panel, slug) {
   const expected = width > height && height <= 500 ? 6 : 10;
   const nav = page.locator("#arena-nav");
   await nav.scrollIntoViewIfNeeded();
-  const gap = await panel.evaluate(async (el) => {
+  const context = slug + " at " + width + "×" + height;
+  const { gap, blocked } = await panel.evaluate(async (el) => {
     await new Promise((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
     );
-    const buttons = document.querySelectorAll('#arena-nav [role="button"]');
-    const bottom = Math.max(
-      ...Array.from(buttons, (b) => b.getBoundingClientRect().bottom),
-    );
-    return el.getBoundingClientRect().top - bottom;
+    const buttons = Array.from(document.querySelectorAll('#arena-nav [role="button"]'));
+    const bottom = Math.max(...buttons.map((b) => b.getBoundingClientRect().bottom));
+    const blocked = buttons.filter((button) => {
+      const r = button.getBoundingClientRect();
+      if (!r.width || !r.height || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) return true;
+      return [r.top + 3, r.top + r.height / 2, r.bottom - 3].some((y) =>
+        !button.contains(document.elementFromPoint(r.left + r.width / 2, y)),
+      );
+    });
+    return {
+      gap: el.getBoundingClientRect().top - bottom,
+      blocked: blocked.map((b) => b.getAttribute("aria-label") || b.textContent),
+    };
   });
   assert.ok(
     Math.abs(gap - expected) <= 1,
-    slug + " at " + width + "×" + height + ": expected " + expected + "px, got " + gap,
+    context + ": expected " + expected + "px, got " + gap,
   );
+  assert.deepEqual(blocked, [], context + " has obstructed navigation buttons");
 
-  const covered = await nav.locator('[role="button"]').evaluateAll((buttons) =>
-    buttons.some((button) => {
-      const r = button.getBoundingClientRect();
-      return [r.top + r.height / 2, r.bottom - 3].some((y) =>
-        !button.contains(document.elementFromPoint(r.left + r.width / 2, y)),
-      );
-    }),
-  );
-  assert.equal(covered, false, slug + " has an obstructed navigation button");
-
-  // Compare rendered pixels, allowing small compositing differences in shadows.
+  // Hide only the game panel, preserving the position of the navigation.
   const visible = await nav.screenshot({ animations: "disabled" });
   const unobstructed = await nav.screenshot({
     animations: "disabled",
     style: "#arena-topbar + div { visibility: hidden !important }",
   });
-  const a = PNG.sync.read(visible);
-  const b = PNG.sync.read(unobstructed);
-  assert.equal(a.width, b.width);
-  assert.equal(a.height, b.height);
-  let changed = 0;
-  for (let i = 0; i < a.data.length; i += 4) {
-    if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 16)) changed++;
-  }
-  if (changed > a.width * a.height * 0.002) {
+  try {
+    assertNavUnchanged(visible, unobstructed, context);
+  } catch (error) {
     writeFileSync("failure-" + slug + "-nav.png", visible);
     writeFileSync("failure-" + slug + "-reference.png", unobstructed);
-    assert.fail(slug + " panel changed " + changed + " navigation pixels at " + width + "×" + height);
+    throw error;
   }
 }
 

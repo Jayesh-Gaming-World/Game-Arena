@@ -10,6 +10,7 @@ on:
       - 'client/src/club/**'
       - 'backend/app/club*.py'
       - 'tools/multiplayer.browser.mjs'
+      - 'tools/nav-screenshot.mjs'
   workflow_dispatch:
 
 permissions:
