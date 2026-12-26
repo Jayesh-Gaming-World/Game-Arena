@@ -3,7 +3,7 @@ import { StagePoster } from "../StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
-import { GameFrame, MaximizeButton } from "../GameFrame";
+import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
 import { useDuel, type ArenaDuel } from "../club/arenaDuel";
 import { KICKS, duelGoals, duelShot, replayDuelKick, startDuel, newDraw, newGame, pathLocked, newInput, lockPower, start, POWER_MIN, POWER_MAX, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
 import Svg, { Defs, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
@@ -805,13 +805,10 @@ function PowerBar({ power, live, locked, small, compact }: { power: number; live
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
   stage: {
+    ...gameStageFrame,
     width: "100%",
     aspectRatio: 940 / 580,
     backgroundColor: "#041a14",
-    borderRadius: 16,
-    borderWidth: 3,
-    borderColor: "#d9a441",
-    overflow: "hidden",
     userSelect: "none",
     cursor: "pointer",
     boxShadow: "0 0 0 1px rgba(255, 207, 107, 0.25), 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 36px rgba(40, 230, 140, 0.28)",
