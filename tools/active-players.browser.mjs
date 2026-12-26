@@ -68,15 +68,22 @@ function compare(name, buffer) {
   }
   const a = PNG.sync.read(readFileSync(file));
   const b = PNG.sync.read(buffer);
-  if (a.width !== b.width || a.height !== b.height) {
+  // Element screenshots can differ by a few pixels across platforms when text metrics change.
+  if (Math.abs(a.width - b.width) > 8 || Math.abs(a.height - b.height) > 8) {
     writeFileSync("failure-" + name + ".png", buffer);
-    assert.fail(name + " screenshot size changed");
+    assert.fail(name + " screenshot size changed from " + a.width + "x" + a.height + " to " + b.width + "x" + b.height);
   }
+  const width = Math.min(a.width, b.width);
+  const height = Math.min(a.height, b.height);
   let changed = 0;
-  for (let i = 0; i < a.data.length; i += 4) {
-    if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 24)) changed++;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const ia = (y * a.width + x) * 4;
+      const ib = (y * b.width + x) * 4;
+      if ([0, 1, 2].some((c) => Math.abs(a.data[ia + c] - b.data[ib + c]) > 24)) changed++;
+    }
   }
-  const ratio = changed / (a.width * a.height);
+  const ratio = changed / (width * height);
   if (ratio > 0.12) {
     writeFileSync("failure-" + name + ".png", buffer);
     assert.fail(name + " differs from baseline by " + (ratio * 100).toFixed(2) + "% of pixels");
