@@ -185,10 +185,12 @@ def export_account_data(user_id: int) -> dict[str, Any]:
         ).fetchone()
         if account is None:
             raise HTTPException(status_code=401, detail="Sign in to restore your games.")
+        # The signed-in player's own OAuth email is part of their data export only.
+        # Public responses and other players' endpoints never include it.
         identities = _rows(
             connection,
             """
-            SELECT provider
+            SELECT provider, email, email_verified
             FROM user_identities
             WHERE user_id = %s
             ORDER BY provider

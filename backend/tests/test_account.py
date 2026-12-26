@@ -92,7 +92,7 @@ def test_account_export_returns_only_the_signed_in_users_data(
     body = exported.json()
     assert body["account"]["display_name"] == "Ada"
     assert body["account"]["id"] == _user_id(first)
-    assert body["identities"] == [{"provider": "google"}]
+    assert body["identities"] == [{"provider": "google", "email": None, "email_verified": False}]
     assert body["sessions"]
     assert all("token_hash" not in session for session in body["sessions"])
     assert all(set(session) == {"provider", "created_at", "expires_at"} for session in body["sessions"])
@@ -275,3 +275,42 @@ def test_cross_user_cannot_delete_another_account(
     exported = client.get("/api/account/data", headers=first)
     assert exported.status_code == 200
     assert exported.json()["account"]["display_name"] == "Ada"
+
+
+def test_account_export_includes_only_the_signed_in_users_oauth_email(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _login(client, monkeypatch, "email-one", "Ada")
+    second = _login(client, monkeypatch, "email-two", "Bea")
+    first_id = _user_id(first)
+    second_id = _user_id(second)
+    with db.get_connection() as connection:
+        connection.execute(
+            "UPDATE user_identities SET email = %s, email_verified = TRUE WHERE user_id = %s",
+            ("ada@example.com", first_id),
+        )
+        connection.execute(
+            "UPDATE user_identities SET email = %s, email_verified = FALSE WHERE user_id = %s",
+            ("bea@example.com", second_id),
+        )
+        connection.commit()
+
+    exported = client.get("/api/account/data", headers=first)
+    assert exported.status_code == 200
+    assert exported.json()["identities"] == [
+        {"provider": "google", "email": "ada@example.com", "email_verified": True}
+    ]
+    assert "bea@example.com" not in exported.text
+
+    other = client.get("/api/account/data", headers=second)
+    assert other.status_code == 200
+    assert other.json()["identities"] == [
+        {"provider": "google", "email": "bea@example.com", "email_verified": False}
+    ]
+    assert "ada@example.com" not in other.text
+
+    # Other signed-in endpoints stay email-free.
+    for response in (client.get("/api/me", headers=first), client.get("/api/leaderboard")):
+        assert response.status_code == 200
+        assert "example.com" not in response.text
+        assert '"email"' not in response.text

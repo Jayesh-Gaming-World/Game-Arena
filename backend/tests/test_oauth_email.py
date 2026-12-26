@@ -212,13 +212,19 @@ def test_public_responses_never_include_email(client: TestClient, monkeypatch: p
         client.get("/api/leaderboard"),
         client.get("/api/leaderboard?game=strike_zone"),
         client.get("/api/cricket/leaderboard"),
-        client.get("/api/account/data", headers=headers),
     ]
     for response in responses:
         assert response.status_code == 200, (response.request.url, response.text)
         assert "secret-dev@example.com" not in response.text.lower()
         assert '"email"' not in response.text
     assert _identity_row("google", "g-pub")["email"] == "secret-dev@example.com"
+
+    # The player's own data export includes their stored email and verified flag.
+    exported = client.get("/api/account/data", headers=headers)
+    assert exported.status_code == 200, exported.text
+    assert exported.json()["identities"] == [
+        {"provider": "google", "email": "secret-dev@example.com", "email_verified": True}
+    ]
 
 
 def test_normalize_email_helper() -> None:
