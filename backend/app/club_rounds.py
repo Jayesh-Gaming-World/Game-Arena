@@ -31,6 +31,10 @@ RULES = {
     "turbo_rush": (10_000_000, 90),
 }
 EVENTS = {"bullseye": 10, "cricket": 24, "penalty": 20}
+# Both seats score on their own screens, so when time runs out the server holds
+# the result briefly to collect the points earned since each seat's last poll.
+SCORE_ATTACK = {"basketball", "galaxy_blitz", "turbo_rush"}
+SETTLE = 5
 
 
 class Move(BaseModel):
@@ -139,27 +143,45 @@ def update(db, game, me, other, payload, left, gone, now):
     if active:
         seconds += RULES[game][1]
     playing = active and seconds > 0 and not (left or gone or me["finished"])
+    settling = (
+        game in SCORE_ATTACK
+        and active
+        and -SETTLE < seconds <= 0
+        and not (left or gone)
+    )
     move = payload.move
     if playing and move and move.index == len(events):
         if not legal(game, events, seat, move.data):
             raise HTTPException(422, "Invalid move")
         events.append({"seat": seat, "data": move.data})
         dirty = True
+    closing = False
+    if settling and not me["finished"]:
+        # The first reply after time-up freezes the game on that screen (any
+        # phase but "live" does). The poll after it carries the final score.
+        frozen = state.setdefault("frozen", [False, False])
+        closing = frozen[seat]
+        if not closing:
+            frozen[seat] = dirty = True
     if dirty:
         db.execute(
             "UPDATE club_live SET state=%s,updated_at=%s WHERE room=%s",
             (Jsonb(state), now, room),
         )
-    score = payload.score if playing else me["score"]
+    score = me["score"]
+    if playing:
+        score = payload.score
+    elif settling and not me["finished"]:
+        score = max(score, payload.score)
     can_finish = len(events) >= EVENTS.get(game, 0)
     if game == "strike_zone":
         can_finish = bowling_turn(events)[0] is None
-    done = me["finished"] or (playing and payload.done and can_finish)
+    done = me["finished"] or closing or (playing and payload.done and can_finish)
     ended = (
         cancelled
         or left
         or gone
-        or (active and seconds <= 0)
+        or (active and seconds <= 0 and not settling)
         or (done and other["finished"])
     )
     db.execute(
@@ -169,7 +191,13 @@ def update(db, game, me, other, payload, left, gone, now):
     if game == "penalty" and len(events) % 2 and events[-1]["seat"] != seat:
         events = [*events[:-1], {"seat": 1 - seat, "data": []}]
     return {
-        "phase": "end" if ended else "live" if active else "countdown",
+        "phase": "end"
+        if ended
+        else "settling"
+        if settling
+        else "live"
+        if active
+        else "countdown",
         "room": room,
         "ticket": me["ticket"],
         "seat": seat,

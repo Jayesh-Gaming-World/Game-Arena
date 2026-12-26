@@ -29,6 +29,8 @@ function snapshot(game: Game) {
 
 export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgress?: (report: GalaxyReport) => void }) {
   const duel = useDuel("galaxy_blitz");
+  const duelRef = useRef(duel);
+  duelRef.current = duel;
   const [game] = useState(newGame);
   const [input] = useState<Input>({ target: null, moveX: 0, moveZ: 0, firing: false });
   const inputRef = useRef(input);
@@ -89,7 +91,8 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
         }
       }
     }
-    setHud(snapshot(game));
+    // A held online run keeps the score it last showed and reported.
+    if (!duelRef.current || duelRef.current.live) setHud(snapshot(game));
   }
 
   useEffect(() => {
@@ -117,7 +120,14 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
         setBest(bestRef.current);
       })
       .catch(() => undefined);
-    const timer = setInterval(() => setHud(snapshot(game)), 100);
+    // Online, report the score in the same tick that shows it, and hold both once
+    // the run is held, so the result matches what was on screen.
+    const timer = setInterval(() => {
+      if (duel && !duel.live) return;
+      const next = snapshot(game);
+      setHud(next);
+      if (next.phase !== "ready") duel?.progress(next.score, next.phase === "over");
+    }, 100);
     return () => {
       clearInterval(timer);
       reportRef.current(false);

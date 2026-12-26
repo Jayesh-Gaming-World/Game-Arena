@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from app import club
+from app import club, club_rounds
 from app.db import get_connection, init_db
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -64,6 +64,17 @@ def start(disposable_database, monkeypatch):
         assert send(1)["phase"] == "live"
         return send
 
+    def advance(seconds):
+        nonlocal now
+        # Keep both seats' heartbeats fresh while the match clock runs down.
+        with get_connection() as db:
+            db.execute(
+                "UPDATE club_queue SET seen=seen+%s WHERE ticket=ANY(%s)",
+                (seconds, tickets),
+            )
+        now += seconds
+
+    match.advance = advance
     with TestClient(app) as client:
         yield match
     with get_connection() as db:
@@ -179,3 +190,36 @@ def test_late_second_load_cannot_restart_expired_match(start):
     for seat in [1, 0]:
         end = send(seat, ready=True)
         assert end["cancelled"] and end["phase"] == "end"
+
+
+@pytest.mark.parametrize("game", ["basketball", "galaxy_blitz", "turbo_rush"])
+def test_points_scored_since_the_last_poll_count_when_time_runs_out(start, game):
+    send = start(game)
+    assert send(0, score=5)["phase"] == "live"
+    send(1, score=3)
+    start.advance(club_rounds.RULES[game][1])
+    # Time is up: each screen is told to freeze before the result is decided.
+    for seat, score in ((0, 8), (1, 6)):
+        held = send(seat, score=score)
+        assert held["phase"] == "settling" and held["seconds"] == 0
+        assert held["score"] == score and not held["finished"]
+    closed = send(0, score=9)
+    assert closed["finished"] and closed["score"] == 9
+    assert closed["phase"] == "settling"
+    last = send(1, score=7)
+    assert (last["phase"], last["score"], last["rival"]) == ("end", 7, 9)
+    result = send(0, score=10)
+    assert (result["phase"], result["score"], result["rival"]) == ("end", 9, 7)
+
+
+def test_a_silent_rival_cannot_hold_the_result_open(start):
+    send = start("turbo_rush")
+    send(0, score=5)
+    send(1, score=3)
+    start.advance(club_rounds.RULES["turbo_rush"][1])
+    assert send(0, score=6)["phase"] == "settling"
+    start.advance(club_rounds.SETTLE)
+    late = send(0, score=10)
+    assert (late["phase"], late["score"], late["rival"]) == ("end", 6, 3)
+    late = send(1, score=10)
+    assert (late["phase"], late["score"], late["rival"]) == ("end", 3, 6)
