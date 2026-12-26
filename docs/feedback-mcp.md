@@ -33,7 +33,8 @@ destination on the approval screen, and press Allow.
 
 Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`.
 `create_feedback` needs writer access. It files a new open report; only `message` is required, and
-`player_name` defaults to the signed-in GitHub username.
+`reporter` (who filed the report) defaults to the signed-in GitHub username. Reports return the
+name as `reporter`; the legacy argument `player_name` is still accepted as an alias for `reporter`.
 
 ## Reusable learnings
 
