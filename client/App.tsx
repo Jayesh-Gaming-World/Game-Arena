@@ -95,7 +95,7 @@ import { OpponentAction } from "./src/GameTabs";
 import { QueueBadge } from "./src/club/QueueBadge";
 import { matchBars } from "./src/club/layout";
 import { join, useQueues, pending, clearQueues, resumeTable } from "./src/club/duel";
-import { HyperPuckQueueOverlay, HyperPuckQueuePill } from "./src/hyperpuck/QueueOverlay";
+import { HyperPuckQueueOverlay, HyperPuckQueuePill, QUEUE_PILL_ROW, useQueuePillActive } from "./src/hyperpuck/QueueOverlay";
 import type { BowlingReport, BowlingResult } from "./src/bowling/StrikeZone";
 
 const BOWLING_HOW_TO = [
@@ -617,6 +617,8 @@ function Arena({ signOut }: { signOut: () => void }) {
   const clubRoom = screen === "club" ? clubQueues.find(q => !pending(q) && q.game === gameId(clubCard.slug))?.room : undefined;
   const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
   const bars = matchBars(windowWidth, hasQueue, !!active, screen === "arena" ? arenaLayout.contentTop : undefined);
+  // Over a game the Hyper Puck queue pill gets its own row so it never covers the header.
+  const pillRow = useQueuePillActive() && screen !== "arena" && screen !== "hyperpuck" ? QUEUE_PILL_ROW : 0;
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
@@ -1656,7 +1658,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[
       styles.screen,
       screen === "arena" && styles.arenaScreen,
-      Platform.OS === "web" && ({ "--match-bars": bars.height + "px" } as object),
+      Platform.OS === "web" && ({ "--match-bars": bars.height + pillRow + "px" } as object),
     ]}>
       <StatusBar style="light" />
       {screen === "arena" ? <WinterArenaBackdrop /> : null}
@@ -1685,20 +1687,25 @@ function Arena({ signOut }: { signOut: () => void }) {
           )}
         </View>
       )}
-      <View
-        pointerEvents="box-none"
-        style={[
-          styles.queueDock,
-          {
-            // Centered above the "Game Arena" title, nudged slightly below the very top edge.
-            top: screen === "arena" ? Math.round(Math.max(16, 20 * arenaLayout.dockScale)) : 6,
-            left: 0,
-            right: 0,
-          },
-        ]}
-      >
-        <HyperPuckQueuePill inHyperPuck={screen === "hyperpuck"} onReturn={() => setScreen("hyperpuck")} />
-      </View>
+      {screen === "arena" ? (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.queueDock,
+            // Centered above the "Game Arena" title. Phones have no room between the corner
+            // controls, so the pill drops just below them, clear of the settings button.
+            windowWidth <= 640
+              ? { top: 58, left: 52, right: 52 }
+              : { top: Math.round(Math.max(16, 20 * arenaLayout.dockScale)), left: 0, right: 0 },
+          ]}
+        >
+          <HyperPuckQueuePill inHyperPuck={false} onReturn={() => setScreen("hyperpuck")} />
+        </View>
+      ) : pillRow ? (
+        <View pointerEvents="box-none" style={[styles.queueRow, { height: pillRow }]}>
+          <HyperPuckQueuePill inHyperPuck={false} onReturn={() => setScreen("hyperpuck")} />
+        </View>
+      ) : null}
       {syncNotice && !badgeNotice && !compactNav ? (
         <View style={styles.badgeNoticeDock} pointerEvents="none">
           <Text accessibilityLiveRegion="polite" style={styles.badgeNotice}>{syncNotice}</Text>
@@ -2453,6 +2460,7 @@ const styles = StyleSheet.create({
   matchBars: { zIndex: 1200, justifyContent: "center", alignItems: "center", gap: 4 },
   queueBar: { alignItems: "center", zIndex: 1 },
   queueDock: { position: "absolute", zIndex: 31, alignItems: "center" },
+  queueRow: { zIndex: 31, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   playerDock: {
     position: "absolute",
     top: 12,
