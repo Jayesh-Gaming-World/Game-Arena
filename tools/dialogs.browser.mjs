@@ -246,10 +246,20 @@ async function exercise(browser, mobile) {
         }
       }
 
+      step = "the inline cookie prompt does not block the wallet";
+      await press(button("Cookie settings"));
+      const prompt = page.locator("#arena-cookie");
+      await visible(prompt);
+      await press(page.locator("#arena-wallet"));
+      await dismiss("Close arena currency", "button");
+      await visible(prompt);
+      const beforeGame = await prompt.screenshot({ animations: "disabled" });
+
       step = "choose a non-default match length";
       await press(page.locator("#arena-tile-cricket-smash"));
       await visible(button("4 overs"));
       await page.locator("#game-loading").waitFor({ state: "hidden" });
+      assert.equal(await prompt.count(), 0, "Cookie prompt covers the game");
       await press(button("4 overs"));
       const selected = page.getByText(/4 overs \(24 balls\) per team/);
       await visible(selected);
@@ -275,6 +285,21 @@ async function exercise(browser, mobile) {
       await checkDraft();
       await dismiss("Close feedback", "button");
       await visible(selected);
+
+      step = "resume the cookie prompt on return without changing the saved choice";
+      await press(button("Game Arena"));
+      await visible(prompt);
+      const afterGame = await prompt.screenshot({ animations: "disabled" });
+      if (!beforeGame.equals(afterGame)) {
+        writeFileSync("failure-" + name + "-cookies-before.png", beforeGame);
+        writeFileSync("failure-" + name + "-cookies-after.png", afterGame);
+        assert.fail("Cookie prompt changed after returning from a game");
+      }
+      const savedChoice = () => page.evaluate(() => localStorage.getItem("mini-basketball-cookie-choice"));
+      assert.equal(await savedChoice(), "declined");
+      await press(button("Accept cookies"));
+      await visible(button("Cookie settings"));
+      assert.equal(await savedChoice(), "accepted");
     }
     assert.equal(navigations, 1, "Unexpected startup retry or reload");
     assert.deepEqual(errors, []);

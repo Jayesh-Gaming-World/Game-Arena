@@ -11,7 +11,8 @@ test("cookie prompt only renders on the lobby or name screen", () => {
   const start = app.indexOf("const cookiePromptOpen =");
   assert.ok(start >= 0, "cookiePromptOpen is declared");
   const decl = app.slice(start, app.indexOf(";", start));
-  assert.ok(decl.includes("cookieSafeScreen || cookieSettingsOpen"));
+  assert.match(decl, /\(cookieChoice === null \|\| cookieSettingsOpen\) &&\s*cookieSafeScreen$/,
+    "even a reopened prompt requires a lobby-safe screen");
   assert.ok(decl.includes('Platform.OS === "web"'));
   const render = app.indexOf('<View nativeID="arena-cookie"');
   assert.ok(render >= 0);
