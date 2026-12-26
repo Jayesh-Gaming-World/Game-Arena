@@ -12,6 +12,7 @@ import {
   loadChallenges, loadIdentity, loadLeaderboard, recordProgress, submitScore,
   type HyperPuckEntry, type HyperPuckIdentity, type HyperPuckReport,
 } from "./api";
+import { shouldResetTable } from "./autoEnter";
 import { DIFFICULTIES, WIN_GOALS, newGame, newInput, start, type Difficulty, type Game, type GameEvent } from "./game";
 import { HyperPuckChallenges, HyperPuckLeaderboard, HyperPuckNotice } from "./Panels";
 import { activeKeys, newSteer, reconcileLocalMallet, steerKeyDown, steerPointer } from "./controls";
@@ -184,6 +185,14 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     }
     if (onlinePhase !== "over") overSeen.current = false;
   }, [onlinePhase, result]);
+
+  // Find New Match, the queue badge and Cancel all leave the last online match on the table.
+  useEffect(() => {
+    if (!shouldResetTable(modeRef.current, onlinePhase, gameRef.current.phase)) return;
+    Object.assign(gameRef.current, newGame(level));
+    setBanner(null);
+    refresh();
+  }, [onlinePhase]);
 
   // Coming back from another game while queued or mid-match lands straight in Online 1v1.
   useEffect(() => {

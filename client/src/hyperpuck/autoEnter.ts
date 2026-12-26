@@ -16,3 +16,12 @@ export function shouldAutoEnter(session: AutoEnterSession, lastEnteredMatchId: s
   if (session.phase !== "found" && session.phase !== "playing") return false;
   return session.matchId !== lastEnteredMatchId;
 }
+
+/**
+ * True when a finished or abandoned online match is still on the table and the session is back
+ * to the queue. The start card only shows over a "ready" table, so without a reset "Find New
+ * Match" left an empty rink with no queue card and no way to cancel.
+ */
+export function shouldResetTable(mode: "ai" | "online", phase: OnlinePhase, tablePhase: string): boolean {
+  return mode === "online" && (phase === "idle" || phase === "searching") && tablePhase !== "ready";
+}
