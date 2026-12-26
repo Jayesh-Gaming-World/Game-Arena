@@ -215,6 +215,25 @@ class FixerField(BaseModel):
 class FeedbackUpdate(LearningFields, FixerField):
     status: FeedbackStatus | None = None
     priority: FeedbackPriority | None = None
+    # Optional reporter correction, e.g. to add an account tag such as (GitHub) or (Google).
+    # Omitted leaves the stored reporter unchanged; unlike fixer, it cannot be cleared.
+    reporter: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
+
+    @field_validator("reporter", mode="before")
+    @classmethod
+    def reporter_not_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("reporter cannot be null")
+        if not isinstance(value, str):
+            raise ValueError("reporter must be a string")
+        return value
+
+    @field_validator("reporter")
+    @classmethod
+    def clean_reporter(cls, value: str | None) -> str:
+        if not " ".join((value or "").split()):
+            raise ValueError("reporter cannot be blank")
+        return FeedbackCreate.clean_name(value or "")
 
 
 class FeedbackClose(LearningFields, FixerField):

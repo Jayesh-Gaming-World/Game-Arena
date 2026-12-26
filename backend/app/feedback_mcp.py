@@ -158,12 +158,18 @@ TOOLS = [
         "Metadata can be updated on reports in any status, including fixed and closed, without reopening them. "
         "Setting status to in_progress records you as the fixer and stamps in_progress_at. "
         "Pass fixer to set it explicitly, or null to clear it. "
+        "Pass reporter to correct who filed the report, e.g. to add its account tag; it can be "
+        "updated on reports in any status without reopening them, and omitting it keeps the stored reporter. "
         "Use close_feedback to mark it fixed or closed.",
         _schema({
             "id": FEEDBACK_ID,
             "priority": {"type": "string", "enum": PRIORITIES},
             "status": {"type": "string", "enum": ["open", "in_progress", "deployed"]},
             "fixer": FIXER_PROPERTY,
+            "reporter": {"type": "string", "minLength": 1, "maxLength": PLAYER_NAME_MAX, "description":
+                         "Who filed the report, e.g. 'jayeshVenkat (GitHub)' or 'Venkat Sundramurthy (Google)'. "
+                         "Up to 24 letters, numbers, spaces, _ and -, plus an optional (Google), (Facebook), "
+                         "(GitHub) or (Apple) tag. Omit to keep the stored reporter; blank or null is rejected."},
             **LEARNING_PROPERTIES,
         }, ("id",)), WRITE, read_only=False,
     ),
