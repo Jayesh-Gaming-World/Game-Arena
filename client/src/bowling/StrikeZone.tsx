@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Canvas } from "./Canvas";
 import { Lane } from "./Lane";
-import { advance, newMatch, simulate, symbols, totals, type Roll, type Shot } from "./game";
+import { advance, markRoll, newMatch, simulate, symbols, totals, type Roll, type Shot } from "./game";
 import { effects } from "./sound";
 import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
 import { WarmShaders } from "../warmShaders";
@@ -112,7 +112,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     const {shot,roll}=replayRoll(event.data,current.rack);
     setMatch(current);
     setShot(shot);
-    setTurn({roll,replay:false,color:colors[color]});
+    setTurn({roll:markRoll(current,roll),replay:false,color:colors[color]});
     if(sound) audio.roll(roll.impact);
   },[blocked,duel?.live,duel?.events,duel?.events.length,match,applied,audio,color,sound]);
 
@@ -131,7 +131,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       return;
     }
     busy.current=true;
-    const next=replay&&last?{...last,replay:true}:{roll:simulate(shot,match.rack),replay:false,color:colors[color]};
+    const next=replay&&last?{...last,replay:true}:{roll:markRoll(match,simulate(shot,match.rack)),replay:false,color:colors[color]};
     setTurn(next);
     if(sound) audio.roll(next.roll.impact);
   }
@@ -140,10 +140,10 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     busy.current=false;
     setTurn(null);
     if(turn.replay) return;
-    const {left,gutter}=turn.roll;
+    const {left,gutter,mark}=turn.roll;
     const count=match.rack.length-left.length;
     const next=advance(match,left);
-    setResult(gutter?"Gutter ball":count===10?"Strike!":!left.length?"Spare!":count===0?"Miss":count+" pin"+(count===1?"":"s")+" down");
+    setResult(gutter?"Gutter ball":mark==="X"?"Strike!":mark==="/"?"Spare!":count===0?"Miss":count+" pin"+(count===1?"":"s")+" down");
     setMatch(next);
     setLast(turn);
     setShot(initial);
@@ -152,10 +152,9 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       return;
     }
     const mine=match.player===0;
-    const mark=mine?symbols(next.cards[0][card.length-1]).split(" ").pop():"";
     const summary=summarize(next.cards[0]);
     if(mine||next.done) onRoll({
-      pins:mine?count:0,strikes:mark==="X"?1:0,spares:mark==="/"?1:0,
+      pins:mine?count:0,strikes:mine&&mark==="X"?1:0,spares:mine&&mark==="/"?1:0,
       gameFinished:next.done,score:summary.score,
     });
     if(next.done){

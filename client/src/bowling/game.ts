@@ -18,11 +18,13 @@ export function totals(frames: Frame[]) {
   });
 }
 
+function symbol(n: number, i: number, frame: Frame) {
+  if (i && frame[i-1] !== 10 && (i === 1 || frame[0] === 10) && frame[i-1]+n === 10) return "/";
+  return n === 10 ? "X" : n || "–";
+}
+
 export function symbols(f: Frame) {
-  return f.map((n,i) => {
-    if (i && f[i-1] !== 10 && (i === 1 || f[0] === 10) && f[i-1]+n === 10) return "/";
-    return n === 10 ? "X" : n || "–";
-  }).join(" ");
+  return f.map(symbol).join(" ");
 }
 
 export function newMatch(players: number) {
@@ -107,4 +109,12 @@ export function simulate(s: Shot, rack: number[]) {
   }
   return {samples, pins, contacts, impact, speed:s.speed, left:pins.filter(p=>p.fall<0).map(p=>p.id), gutter};
 }
-export type Roll = ReturnType<typeof simulate>;
+// Capture the mark before the turn advances so the lane, replay and scorecard agree.
+export function markRoll(match: ReturnType<typeof newMatch>, roll: ReturnType<typeof simulate>) {
+  const card = match.cards[match.player];
+  const frame = card[card.length - 1];
+  const count = match.rack.length - roll.left.length;
+  return {...roll, mark: symbol(count, frame.length, frame)};
+}
+
+export type Roll = ReturnType<typeof markRoll>;

@@ -186,6 +186,18 @@ async function checkStageLayout(slug, selector) {
         await checkGoldFrame(page, stage, "bullseye restored");
       }
     }
+    if (slug === "strike-zone") {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await button(page.locator("#arena-nav"), "Leaderboard").waitFor();
+      // Gutter on the first ball, then clear all ten pins with the second.
+      for (let i = 0; i < 26; i++) await page.keyboard.press("ArrowRight");
+      await button(page, "Roll ball").click();
+      await stage.getByText("Gutter ball", { exact: true }).waitFor({ timeout: 45000 });
+      for (let i = 0; i < 4; i++) await button(page, "Aim increase").tap();
+      await button(page, "Roll ball").click();
+      await stage.getByText("Spare!", { exact: true }).waitFor({ timeout: 45000 });
+      await page.locator("#bowling-board").getByText("– /", { exact: true }).waitFor();
+    }
   } catch (error) {
     await page.screenshot({ path: "failure-" + slug + ".png" }).catch(() => {});
     throw error;
