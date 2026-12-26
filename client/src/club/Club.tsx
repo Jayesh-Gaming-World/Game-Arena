@@ -11,7 +11,7 @@ import {
   Platform,
   type GestureResponderEvent,
 } from "react-native";
-import { GameFrame, MaximizeButton } from "../GameFrame";
+import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
 import { GameTabs } from "../GameTabs";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { apiRequest, clientPlatform } from "../api";
@@ -582,7 +582,8 @@ export function Club(p: Props) {
               {
                 alignItems: "center",
                 justifyContent: "center",
-                padding: 3,
+                // Keep the 4px inset used to size the field and its touch targets.
+                padding: 1,
               },
             ]}
           >
@@ -803,7 +804,7 @@ export function Club(p: Props) {
           <PanelBackdrop onClose={() => show(null)} />
           <View
             style={[
-              s.frame,
+              s.modalPanel,
               s.body,
               { width: "100%", maxWidth: 460, maxHeight: "88%" },
             ]}
@@ -841,7 +842,8 @@ export function Club(p: Props) {
 }
 const s = StyleSheet.create({
   wrap: { gap: 10 },
-  frame: {
+  frame: { ...gameStageFrame, backgroundColor: "#0b1928" },
+  modalPanel: {
     backgroundColor: "#0b1928",
     borderWidth: 1,
     borderColor: "#33465b",
