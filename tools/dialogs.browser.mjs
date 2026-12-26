@@ -86,6 +86,7 @@ async function exercise(browser, mobile) {
   const methods = ["outside", "escape", "button"];
   const draft = "Keep this unsent draft";
   const message = page.getByLabel("Message", { exact: true });
+  const feedbackReplies = [];
   let step = "lobby startup";
   let navigations = 0;
   page.on("pageerror", error => errors.push(error.message));
@@ -104,6 +105,10 @@ async function exercise(browser, mobile) {
       if (path === "/api/version") return route.fulfill({ json: build });
       if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
       if (path === "/api/feedback/mine" && request.method() === "GET") return route.fulfill({ json: reports });
+      if (path === "/api/feedback/private" && request.method() === "POST" && feedbackReplies.length) {
+        if (request.postDataJSON().message !== draft) errors.push("Wrong draft submitted");
+        return route.fulfill(await feedbackReplies.shift());
+      }
       if (path.startsWith("/api/feedback")) errors.push("Unexpected feedback submission");
       if (path.endsWith("/leaderboard")) return route.fulfill({ json: rows });
       if (path.startsWith("/api/wallet")) return route.fulfill({
@@ -168,12 +173,59 @@ async function exercise(browser, mobile) {
       "mini-golf-paradise"]) await visible(page.locator("#arena-tile-" + slug));
 
     const feedback = page.locator("#arena-feedback-send");
+    const send = button("Send arena feedback");
+    const resume = button("Resume feedback draft");
+    await visible(send);
     if (smoke) {
       step = "open and close lobby feedback";
       await press(feedback);
       await dismiss("Close feedback", "button");
       await visible(feedback);
     } else {
+      step = "whitespace is not a feedback draft";
+      await press(send);
+      await message.fill("   ");
+      await dismiss("Close feedback", "button");
+      await visible(send);
+
+      step = "resume a draft after a failed send";
+      await press(send);
+      await message.fill(draft);
+      await dismiss("Close feedback", "button");
+      await visible(resume);
+      const box = await resume.boundingBox();
+      assert(box && box.x >= 0 && box.x + box.width <= viewport.width, "Resume button clipped horizontally");
+      const beforeRetry = await resume.screenshot({ animations: "disabled" });
+      await press(resume);
+      assert.equal(await message.inputValue(), draft);
+      feedbackReplies.push({ status: 503, json: {} });
+      await press(button("Send"));
+      await visible(page.getByText(/server could not save/));
+      await dismiss("Close feedback", "button");
+      await visible(resume);
+      const afterFailure = await resume.screenshot({ animations: "disabled" });
+      if (!beforeRetry.equals(afterFailure)) {
+        writeFileSync("failure-" + name + "-draft-before.png", beforeRetry);
+        writeFileSync("failure-" + name + "-draft-after.png", afterFailure);
+        assert.fail("Resume button changed visually after a failed send");
+      }
+
+      step = "successful retry clears the draft even after reopening during a send";
+      await press(resume);
+      assert.equal(await message.inputValue(), draft);
+      const retry = Promise.withResolvers();
+      feedbackReplies.push(retry.promise);
+      await press(button("Send"));
+      await visible(page.getByText("Sending…", { exact: true }));
+      await dismiss("Close feedback", "button");
+      await press(resume);
+      await visible(message);
+      retry.resolve({ json: { id: 99, kind: "bug" } });
+      await visible(page.getByText(/Saved private report #99/));
+      assert.equal(await message.inputValue(), "");
+      await dismiss("Close feedback", "button");
+      await visible(send);
+
       for (const method of methods) {
         step = "lobby feedback / " + method;
         await press(feedback);
@@ -184,7 +236,7 @@ async function exercise(browser, mobile) {
         }
         await checkDraft();
         await dismiss("Close feedback", method, method === "button");
-        await visible(feedback);
+        await visible(resume);
       }
       for (const [selector, label] of [["#arena-wallet", "Close arena currency"], ["#arena-signin", "Close sign in"]]) {
         for (const method of methods) {

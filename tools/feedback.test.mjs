@@ -11,7 +11,7 @@ const app = ts.createSourceFile("App.tsx", readFileSync(new URL("../client/App.t
 const panel = ts.createSourceFile("PanelHeader.tsx", readFileSync(new URL("../client/src/PanelHeader.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 
 test("feedback buttons support Space and Enter once per press", (t) => {
-  const labels = new Set(["Send arena feedback", "{feedbackTypes[kind]}", "{level}", "Close feedback", "Cancel", "Send"]);
+  const labels = new Set(["{arenaFeedbackLabel}", "{feedbackTypes[kind]}", "{level}", "Close feedback", "Cancel", "Send"]);
   let release;
   t.after(() => { delete globalThis.document; });
   globalThis.document = {
