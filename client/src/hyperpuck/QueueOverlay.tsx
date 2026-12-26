@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { getOnlineSession, resumeOnlineIfActive, subscribeOnline, cancelQueue, queueClock, useOnlineSession } from "./onlineStore";
-import { shouldAutoEnter } from "./autoEnter";
+import { announceFromOverlay, shouldAutoEnter } from "./autoEnter";
 
 // Last match this tab was automatically taken into. Module-level so it survives re-renders
 // and remounts of the overlay.
@@ -56,8 +56,11 @@ export function HyperPuckQueuePill({ inHyperPuck, onReturn }: { inHyperPuck: boo
  * player, whose join reply is already "matched" (idle -> matched), and a match restored after
  * a reload are handled the same way as queued -> matched.
  */
-export function HyperPuckQueueOverlay({ onReturn }: { inHyperPuck?: boolean; onReturn: () => void }) {
+export function HyperPuckQueueOverlay({ inHyperPuck, onReturn }: { inHyperPuck?: boolean; onReturn: () => void }) {
   const [found, setFound] = useState<string | null>(null);
+  const inGameRef = useRef(Boolean(inHyperPuck));
+  inGameRef.current = Boolean(inHyperPuck);
+  const { width } = useWindowDimensions();
   const returnRef = useRef(onReturn);
   returnRef.current = onReturn;
 
@@ -67,8 +70,10 @@ export function HyperPuckQueueOverlay({ onReturn }: { inHyperPuck?: boolean; onR
       const session = getOnlineSession();
       if (!shouldAutoEnter(session, lastEnteredMatchId)) return;
       lastEnteredMatchId = session.matchId;
-      setFound(session.opponent);
+      const banner = announceFromOverlay(session.matchId, inGameRef.current);
       returnRef.current();
+      if (!banner) return;
+      setFound(session.opponent);
       clearTimeout(hideTimer);
       hideTimer = setTimeout(() => setFound(null), 3200);
     };
@@ -87,7 +92,7 @@ export function HyperPuckQueueOverlay({ onReturn }: { inHyperPuck?: boolean; onR
   return (
     <View pointerEvents="box-none" style={styles.layer}>
       <View pointerEvents="none" style={styles.found} accessibilityLiveRegion="assertive">
-        <Text style={styles.foundTitle}>MATCH FOUND!</Text>
+        <Text style={[styles.foundTitle, width < 500 && styles.foundTitleSmall]}>MATCH FOUND!</Text>
         <Text style={styles.foundVs}>vs {found}</Text>
         <Text style={styles.foundHint}>Heading to Hyper Puck…</Text>
       </View>
@@ -113,6 +118,7 @@ const styles = StyleSheet.create({
     shadowColor: "#7dffb0", shadowOpacity: 0.6, shadowRadius: 26, shadowOffset: { width: 0, height: 0 },
   },
   foundTitle: { color: "#7dffb0", fontSize: 40, fontWeight: "900", fontStyle: "italic", letterSpacing: 3, textShadowColor: "#7dffb0", textShadowRadius: 20, textShadowOffset: { width: 0, height: 0 } },
+  foundTitleSmall: { fontSize: 28, letterSpacing: 2 },
   foundVs: { color: "#ffffff", fontSize: 22, fontWeight: "900" },
   foundHint: { color: "#9fd8ff", fontSize: 13, fontWeight: "700" },
 });

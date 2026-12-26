@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { shouldAutoEnter, shouldResetTable } from "../client/src/hyperpuck/autoEnter.ts";
+import { announceFromOverlay, announcedByOverlay, shouldAutoEnter, shouldResetTable } from "../client/src/hyperpuck/autoEnter.ts";
 
 // Simulates the overlay: remembers the last match id it entered.
 function tracker() {
@@ -98,4 +98,14 @@ test("going back to the queue after an online match resets the table so the queu
   assert.equal(shouldResetTable("online", "idle", "ready"), false);
   const screen = readFileSync(new URL("../client/src/hyperpuck/HyperPuck.tsx", import.meta.url), "utf8");
   assert.match(screen, /shouldResetTable\(modeRef\.current, onlinePhase, gameRef\.current\.phase\)/);
+});
+
+test("only one Match Found banner: the app one away from Hyper Puck, the game one on it", () => {
+  assert.equal(announceFromOverlay("m-on-table", true), false);
+  assert.equal(announcedByOverlay("m-on-table"), false);
+  assert.equal(announceFromOverlay("m-from-lobby", false), true);
+  assert.equal(announcedByOverlay("m-from-lobby"), true);
+  assert.equal(announcedByOverlay(""), false);
+  const screen = readFileSync(new URL("../client/src/hyperpuck/HyperPuck.tsx", import.meta.url), "utf8");
+  assert.match(screen, /if \(!announcedByOverlay\(session\.matchId\)\) flash\("MATCH FOUND!"/);
 });
