@@ -13,7 +13,7 @@ This runbook covers how to detect, triage and recover from Game Arena production
 | `GET /api/leaderboard` | A database-backed read. Use it to confirm the database answers real queries. | `curl -s -o /dev/null -w '%{http_code}\n' https://game-arena-live.vercel.app/api/leaderboard` |
 | Lobby startup workflow | `.github/workflows/lobby-smoke.yml` runs startup checks on pull requests and checks the production alias after pushes to `main`. After three startup failures on `main`, it restores the verified previous deployment. | GitHub Actions runs for the commit |
 
-**Known observation (Dec 26, 2026, 01:27 PT):** on production revision `4aafe48`, `/health` returned 200 and `/api/leaderboard` returned 200, but `/api/ready` and `/ready` returned 503 `{"status":"unavailable"}` on repeated checks. Until this is explained, confirm database health with a database-backed read as well as `/api/ready`, and track the readiness mismatch as a follow-up.
+**Resolved (feedback #78):** on Dec 26, 2026, production returned 503 from `/api/ready` and `/ready` while database-backed reads succeeded. The probe passed `statement_timeout` as a libpq startup `options` parameter, which Neon's pooled (PgBouncer) endpoint rejects. It now sets the timeout inside the probe's transaction. Probe failures log only the error class (`Readiness check failed: ...`) in the server logs.
 
 ## Severity levels
 
@@ -58,4 +58,3 @@ Follow [recovery.md](recovery.md): restore to a separate isolated target, run th
 ## Monitoring gaps
 
 - No external uptime monitor or alert routing is configured in the repository. Add a monitor for `/`, `/health` and `/api/ready` once contacts are named.
-- Explain and fix the production `/api/ready` 503 noted above.
