@@ -194,6 +194,29 @@ async function checkStageLayout(slug, selector) {
   }
 }
 
+// Club setup and countdown have no GameFrame. They should use the same
+// desktop gutters and centered header as the normal play view.
+async function checkClubDesktop(panel, context) {
+  const { insets, titleOffset, navOffset } = await panel.evaluate((el) => {
+    const title = document.createRange();
+    title.selectNodeContents(document.querySelector("#arena-game-title"));
+    const buttons = document.querySelectorAll('#arena-nav [role="button"]');
+    const first = buttons[0].getBoundingClientRect();
+    const last = buttons[buttons.length - 1].getBoundingClientRect();
+    const text = title.getBoundingClientRect();
+    const { left, right } = el.getBoundingClientRect();
+    const width = document.querySelector("#game-scroll").clientWidth;
+    return {
+      insets: [left, width - right].map(Math.round),
+      titleOffset: (text.left + text.right - width) / 2,
+      navOffset: (first.left + last.right - width) / 2,
+    };
+  });
+  assert.deepEqual(insets, [20, 20], context + " desktop panel gutters");
+  assert.ok(Math.abs(titleOffset) <= 1, context + " title off center by " + titleOffset);
+  assert.ok(Math.abs(navOffset) <= 1, context + " navigation off center by " + navOffset);
+}
+
 async function checkClubLayout(slug) {
   const page = await lobby(1280, 800);
   try {
@@ -204,10 +227,12 @@ async function checkClubLayout(slug) {
       const panel = page.locator(playing
         ? "#game-frame-club > #game-body > :first-child"
         : "#arena-topbar + div");
-      for (const [width, height] of [[1280, 800], [660, 960], [390, 844], [844, 390]]) {
+      for (const [width, height] of [[1280, 800], [1440, 900], [660, 960], [390, 844], [844, 390]]) {
         await page.setViewportSize({ width, height });
         await checkPanelGap(page, panel, slug);
-        await checkGoldFrame(page, panel, slug + (playing ? " play" : " setup"));
+        const context = slug + (playing ? " play" : " setup") + " at " + width;
+        if (width >= 981) await checkClubDesktop(panel, context);
+        await checkGoldFrame(page, panel, context);
       }
     }
     if (slug === "pool-masters") {

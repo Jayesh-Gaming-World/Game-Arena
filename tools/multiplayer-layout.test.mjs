@@ -117,6 +117,21 @@ test("all four club panels leave the standard gap below the navigation buttons",
   assert.match(landscape, /#hyperpuck-base[^{}]*#club-base[^{}]*\{\s*gap: 6px/);
 });
 
+test("club setup and countdown share the desktop play layout before the frame mounts", () => {
+  const css = read("src/arenaTiles.css");
+  const desktop = css.split("@media (min-width: 981px) and (min-height: 501px) {")[1].split("@media")[0];
+  for (const [target, declaration] of [
+    ["> :first-child", "max-width: 100%"],
+    ["#arena-game-title", "text-align: center"],
+    ["#arena-nav", "justify-content: center"],
+  ]) {
+    const rule = desktop.split("}").find((block) =>
+      block.split("{")[0].trim().endsWith(target) && block.includes(declaration));
+    assert.ok(rule?.includes("#club-base"), target + " should include the pre-game club panel");
+    assert.ok(rule.includes("#game-max-club"), target + " should exclude maximized play");
+  }
+});
+
 test("club playfields, instructions and touch rows fit normal and maximized screens", () => {
   for (const [width, height] of [
     [320, 568],
