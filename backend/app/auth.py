@@ -108,13 +108,36 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+EMAIL_MAX_LENGTH = 254
+
+
+def _normalize_email(value: Any) -> str | None:
+    """Trim and lowercase an OAuth email, or None when it is missing or not email-shaped."""
+    if not isinstance(value, str):
+        return None
+    email = value.strip().lower()
+    if not email or len(email) > EMAIL_MAX_LENGTH or any(char.isspace() for char in email):
+        return None
+    local, separator, domain = email.partition("@")
+    if not separator or not local or not domain or "@" in domain:
+        return None
+    return email
+
+
+def _claim_is_true(value: Any) -> bool:
+    """OIDC email_verified arrives as a bool or as the string "true" (Google tokeninfo)."""
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("true", "1")
+
+
 def _safe_display_name(value: str | None) -> str:
     cleaned = "".join(char for char in (value or "") if char.isalnum() or char in " _-")
     cleaned = " ".join(cleaned.split())[:24]
     return cleaned or "Player"
 
 
-def verify_google(id_token: str) -> dict[str, str]:
+def verify_google(id_token: str) -> dict[str, Any]:
     client_id = google_client_id()
     if not client_id:
         raise HTTPException(status_code=503, detail="Google sign-in is not set up yet.")
@@ -130,13 +153,16 @@ def verify_google(id_token: str) -> dict[str, str]:
         raise HTTPException(status_code=401, detail="Google sign-in could not be verified.") from error
     if payload.get("aud") != client_id or not payload.get("sub"):
         raise HTTPException(status_code=401, detail="Google sign-in could not be verified.")
+    email = _normalize_email(payload.get("email"))
     return {
         "provider_user_id": str(payload["sub"]),
         "display_name": _safe_display_name(str(payload.get("name") or payload.get("given_name") or "")),
+        "email": email,
+        "email_verified": email is not None and _claim_is_true(payload.get("email_verified", "")),
     }
 
 
-def verify_facebook(access_token: str) -> dict[str, str]:
+def verify_facebook(access_token: str) -> dict[str, Any]:
     app_id = facebook_app_id()
     secret = facebook_app_secret()
     if not app_id or not secret:
@@ -151,7 +177,7 @@ def verify_facebook(access_token: str) -> dict[str, str]:
         debug_data = debug.json().get("data") or {}
         profile = httpx.get(
             "https://graph.facebook.com/me",
-            params={"fields": "id,name", "access_token": access_token},
+            params={"fields": "id,name,email", "access_token": access_token},
             timeout=10,
         )
         profile.raise_for_status()
@@ -163,10 +189,14 @@ def verify_facebook(access_token: str) -> dict[str, str]:
     return {
         "provider_user_id": str(payload["id"]),
         "display_name": _safe_display_name(str(payload.get("name") or "")),
+        # Facebook lets the person decline the email permission, so this can be missing.
+        "email": _normalize_email(payload.get("email")),
+        # The Graph API has no email_verified claim, so a Facebook email is never marked verified.
+        "email_verified": False,
     }
 
 
-def verify_apple(id_token: str) -> dict[str, str]:
+def verify_apple(id_token: str) -> dict[str, Any]:
     client_id = apple_client_id()
     if not client_id:
         raise HTTPException(status_code=503, detail="Apple sign-in is not set up yet.")
@@ -183,9 +213,12 @@ def verify_apple(id_token: str) -> dict[str, str]:
         raise HTTPException(status_code=401, detail="Apple sign-in could not be verified.") from error
     if not payload.get("sub"):
         raise HTTPException(status_code=401, detail="Apple sign-in could not be verified.")
+    email = _normalize_email(payload.get("email"))
     return {
         "provider_user_id": str(payload["sub"]),
         "display_name": _safe_display_name(str(payload.get("email") or "").split("@")[0]),
+        "email": email,
+        "email_verified": email is not None and _claim_is_true(payload.get("email_verified", "")),
     }
 
 
@@ -288,7 +321,7 @@ def _guest_id_for_transfer(value: str | None) -> str | None:
 
 def _upsert_identity(
     provider: Provider,
-    identity: dict[str, str],
+    identity: dict[str, Any],
     guest_id: str | None = None,
 ) -> tuple[int, str, bool, int]:
     with get_connection() as connection:
@@ -302,7 +335,21 @@ def _upsert_identity(
             """,
             (provider, identity["provider_user_id"]),
         ).fetchone()
+        email = identity.get("email")
+        email_verified = bool(email) and bool(identity.get("email_verified"))
         if existing:
+            # Backfill or refresh the stored OAuth email. A later sign-in that omits the email
+            # (for example Facebook permission declined) keeps the previously stored one.
+            if email:
+                connection.execute(
+                    """
+                    UPDATE user_identities
+                    SET email = %s, email_verified = %s
+                    WHERE provider = %s AND provider_user_id = %s
+                    """,
+                    (email, email_verified, provider, identity["provider_user_id"]),
+                )
+                connection.commit()
             # Returning player: the existing account keeps its own saved AC. Guest AC never
             # transfers into an account that already existed before this sign-in.
             return int(existing["id"]), str(existing["display_name"]), False, 0
@@ -316,10 +363,10 @@ def _upsert_identity(
         ).fetchone()
         connection.execute(
             """
-            INSERT INTO user_identities (user_id, provider, provider_user_id)
-            VALUES (%s, %s, %s)
+            INSERT INTO user_identities (user_id, provider, provider_user_id, email, email_verified)
+            VALUES (%s, %s, %s, %s, %s)
             """,
-            (created["id"], provider, identity["provider_user_id"]),
+            (created["id"], provider, identity["provider_user_id"], email, email_verified),
         )
         # First-time sign-up: the guest AC earned on this device moves into the new account,
         # in the same transaction that creates it.

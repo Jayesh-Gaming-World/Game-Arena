@@ -116,7 +116,7 @@ export async function signInWithProvider(
     // Apple rejects response_mode=fragment when name or email is requested (it requires form_post,
     // which a static page cannot read). The Apple ID token already carries the email when shared.
     scopes:
-      provider === "facebook" ? ["public_profile"] : provider === "apple" ? [] : ["openid", "profile", "email"],
+      provider === "facebook" ? ["public_profile", "email"] : provider === "apple" ? [] : ["openid", "profile", "email"],
     usePKCE: false,
     extraParams:
       provider === "apple"
@@ -208,7 +208,7 @@ export function buildWebAuthUrl(provider: AuthProvider, clientId: string, redire
   params.set("client_id", clientId);
   params.set("redirect_uri", redirectUri);
   params.set("response_type", provider === "facebook" ? "token" : "id_token");
-  const scopes = provider === "facebook" ? ["public_profile"] : provider === "apple" ? [] : ["openid", "profile", "email"];
+  const scopes = provider === "facebook" ? ["public_profile", "email"] : provider === "apple" ? [] : ["openid", "profile", "email"];
   if (scopes.length) params.set("scope", scopes.join(" "));
   params.set("state", state);
   if (provider === "google") params.set("nonce", nonce);
