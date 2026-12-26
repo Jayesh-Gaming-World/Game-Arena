@@ -147,3 +147,49 @@ def test_peer_leaves_before_live_handoff_and_survivor_can_requeue_immediately(
     assert final["phase"] == "end" and final["gone"]
     fresh = send(game, 0, "join")
     assert fresh["phase"] == "waiting" and fresh["ticket"] != original["ticket"]
+
+
+@pytest.mark.parametrize(
+    "game,points", [("mini_golf_paradise", 150), ("arrow_legends", 9)]
+)
+@pytest.mark.parametrize("requeue", [False, True])
+def test_exit_between_polls_preserves_both_timed_scores(pair, game, points, requeue):
+    start, send, _ = pair
+    start(game)
+    for seat in (0, 1):
+        assert send(game, seat)["score"] == 0
+    # Both players scored locally. The leaver may already have polled.
+    if not requeue:
+        assert send(game, 1, score=points)["score"] == points
+    send(game, 1, "leave", score=points if requeue else 0)
+    send(game, 1, "leave", score=points + 1)
+    if requeue:
+        assert send(game, 1, "join")["phase"] == "waiting"
+    result = send(game, 0, score=points)
+    assert result["phase"] == "end" and result["gone"]
+    assert (result["score"], result["rival"]) == (points, points)
+    assert send(game, 0, score=points + 1)["score"] == points
+
+
+@pytest.mark.parametrize("end", ["early", "timeout", "stale", "finished"])
+def test_exit_does_not_change_locked_timed_scores(pair, end):
+    start, send, clock = pair
+    game = "mini_golf_paradise"
+    start(game)
+    if end == "early":
+        clock.now -= 1
+    else:
+        for seat in (0, 1):
+            send(game, seat, score=150, done=end == "finished")
+        if end == "timeout":
+            for _ in range(1, club.DURATION // 10):
+                clock.now += 10
+                for seat in (0, 1):
+                    send(game, seat, score=150)
+            clock.now += 10
+        elif end == "stale":
+            clock.now += club.GRACE + 1
+    send(game, 1, "leave", score=300)
+    result = send(game, 0, score=300)
+    expected = 0 if end == "early" else 150
+    assert (result["score"], result["rival"]) == (expected, expected)
