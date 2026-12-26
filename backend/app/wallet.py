@@ -474,6 +474,8 @@ def _ensure_wallet(
     guest_id: str | None,
     player_name: str | None = None,
 ) -> dict[str, Any]:
+    # Keep established wallets read-only on lookup. Two first requests may
+    # both miss the row, so let the unique owner key arbitrate creation.
     if user_id is not None:
         row = connection.execute(
             "SELECT id, balance FROM wallets WHERE user_id = %s",
@@ -484,6 +486,8 @@ def _ensure_wallet(
                 """
                 INSERT INTO wallets (user_id, player_name, balance)
                 VALUES (%s, %s, 0)
+                ON CONFLICT (user_id) DO UPDATE
+                SET player_name = COALESCE(NULLIF(EXCLUDED.player_name, ''), wallets.player_name)
                 RETURNING id, balance
                 """,
                 (user_id, player_name),
@@ -503,6 +507,8 @@ def _ensure_wallet(
             """
             INSERT INTO wallets (guest_id, player_name, balance)
             VALUES (%s, %s, 0)
+            ON CONFLICT (guest_id) DO UPDATE
+            SET player_name = COALESCE(NULLIF(EXCLUDED.player_name, ''), wallets.player_name)
             RETURNING id, balance
             """,
             (guest_id, player_name),
