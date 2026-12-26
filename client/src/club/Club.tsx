@@ -22,6 +22,7 @@ import { useClubPerformance } from "./useClubPerformance";
 import { Field } from "./Field";
 import { clubLayout } from "./layout";
 import { Match, dt, type Kind } from "./match";
+import { poolMessage } from "./turnMessage";
 import { useQueues, join, leave, pending } from "./duel";
 
 const info = {
@@ -529,6 +530,10 @@ export function Club(p: Props) {
           Math.ceil(frame.table.seconds) +
           "s"
         : "Rally " + m.rally + " · Best " + m.best);
+  const tableMessage =
+    frame && m && kind === "pool"
+      ? poolMessage(m.message, mine, frame.table.winner === frame.seat)
+      : m?.message;
   const instruction =
     frame &&
     m &&
@@ -538,7 +543,7 @@ export function Club(p: Props) {
         ? (m.you === 7
             ? "You’re on the 8"
             : "You play " + group.toLowerCase()) +
-          (m.message ? " · " + m.message : "")
+          (tableMessage ? " · " + tableMessage : "")
         : m.phase === "ready"
           ? mine
             ? "Move the paddle, then serve."
@@ -673,7 +678,7 @@ export function Club(p: Props) {
                           ? frame.seat === frame.table.winner
                             ? "Opponent left the match"
                             : "Connection lost"
-                          : frame?.table.message || "Unranked duel")
+                          : (frame && tableMessage) || "Unranked duel")
                       : notice || "Saving round…"}
                   </Text>
                   <View style={s.row}>

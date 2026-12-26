@@ -225,6 +225,9 @@ async function play(width, height, keepQueue) {
     button(a, "Shoot").waitFor({ state: "hidden" }),
     button(b, "Rival aiming").waitFor({ state: "hidden" }),
   ]);
+  // The break passes the turn: each player reads it from their own side.
+  await b.getByText(/Rival .+ — your shot/).first().waitFor();
+  await a.getByText(/You .+ — Rival’s shot/).first().waitFor();
   await button(b, "Shoot").click();
   await a
     .getByText(/Shot in motion/)
