@@ -16,6 +16,11 @@ router = APIRouter()
 
 RATE_LIMIT = 10
 RATE_WINDOW_SECONDS = 60
+# Reports name the account that filed them, e.g. "Ada (Google)". GitHub is how developers sign in to the MCP.
+PROVIDER_LABELS = {"google": "Google", "facebook": "Facebook", "github": "GitHub", "apple": "Apple"}
+NAME_MAX = 24
+PLAYER_NAME_MAX = NAME_MAX + max(len(f" ({label})") for label in PROVIDER_LABELS.values())
+PROVIDER_SUFFIX = re.compile(r"\s*\((%s)\)$" % "|".join(PROVIDER_LABELS), re.IGNORECASE)
 FeedbackKind = Literal["bug", "feature", "ui", "gameplay", "accessibility", "performance",
                        "security", "privacy", "compliance", "operations"]
 FeedbackPriority = Literal["P0", "P1", "P2", "P3"]
@@ -26,6 +31,19 @@ FeedbackStatus = Literal["open", "in_progress", "fixed", "deployed", "closed"]
 FeedbackSource = Literal["arena", "game", "mcp"]
 # Players submit from the arena or a game; "mcp" is reserved for reports filed by developers.
 PlayerFeedbackSource = Literal["arena", "game"]
+
+def split_provider(name: str) -> tuple[str, str | None]:
+    """Split one trailing "(Provider)" tag from a name, returning its canonical label."""
+    match = PROVIDER_SUFFIX.search(name)
+    if not match:
+        return name, None
+    return name[:match.start()], PROVIDER_LABELS[match.group(1).lower()]
+
+
+def tag_provider(name: str, provider: str) -> str:
+    """Return the name tagged with the account provider, replacing any tag it already carries."""
+    return f"{split_provider(name)[0] or 'Player'} ({PROVIDER_LABELS.get(provider, provider.title())})"
+
 
 CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 FEEDBACK_COLUMNS = (
@@ -41,7 +59,7 @@ class FeedbackCreate(BaseModel):
     kind: FeedbackKind
     priority: FeedbackPriority = "P2"
     message: str = Field(min_length=1, max_length=1000)
-    player_name: str = Field(default="Player", max_length=24)
+    player_name: str = Field(default="Player", max_length=PLAYER_NAME_MAX)
     platform: Platform
     source: PlayerFeedbackSource = "game"
 
@@ -59,10 +77,16 @@ class FeedbackCreate(BaseModel):
         cleaned = " ".join(value.split())
         if not cleaned:
             return "Player"
+        base, label = split_provider(cleaned)
         allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")
-        if any(char not in allowed for char in cleaned):
-            raise ValueError("player_name may only contain letters, numbers, spaces, _ and -")
-        return cleaned
+        if any(char not in allowed for char in base):
+            raise ValueError("player_name may only contain letters, numbers, spaces, _ and -, "
+                             "plus an optional account tag such as (Google)")
+        if len(base) > NAME_MAX:
+            raise ValueError(f"player_name may be at most {NAME_MAX} characters before the account tag")
+        if not label:
+            return base
+        return f"{base or 'Player'} ({label})"
 
 
 class FeedbackUpdate(BaseModel):
@@ -118,7 +142,7 @@ class FeedbackMcpCreate(BaseModel):
     kind: FeedbackKind = "bug"
     priority: FeedbackPriority = "P2"
     message: str = Field(min_length=1, max_length=1000)
-    player_name: str | None = Field(default=None, max_length=24)
+    player_name: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
     platform: Platform = "web"
     source: FeedbackSource = "mcp"
 
@@ -137,7 +161,10 @@ class FeedbackMcpCreate(BaseModel):
 
 def create_report(payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
     """Store a new open report from an MCP writer. Callers must authorize first."""
-    player_name = payload.player_name or FeedbackCreate.clean_name(author[:24])
+    player_name = payload.player_name or FeedbackCreate.clean_name(author[:NAME_MAX])
+    # MCP writers sign in with GitHub. Keep an explicit tag, e.g. when relaying a Google player's report.
+    if not split_provider(player_name)[1]:
+        player_name = tag_provider(player_name, "github")
     with get_connection() as connection:
         row = connection.execute(
             f"""
@@ -218,18 +245,23 @@ def _client_key(request: Request) -> str:
 
 
 def _owner(request: Request, response: Response) -> str | None:
+    return _identity(request, response)[0]
+
+
+def _identity(request: Request, response: Response) -> tuple[str | None, str | None]:
+    """The report owner key, and the sign-in provider when there is an account session."""
     response.headers["Cache-Control"] = "private, no-store"
     authorization = request.headers.get("authorization")
     user = user_from_authorization(authorization)
     if user:
-        return f"user:{user['id']}"
+        return f"user:{user['id']}", str(user["provider"])
     if authorization:
         raise HTTPException(status_code=401, detail="Invalid session")
     # Guest wallet IDs and player names are public inputs, not proof of ownership.
     token = request.headers.get("x-feedback-session", "")
     if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", token):
-        return None
-    return "guest:" + hashlib.sha256(token.encode()).hexdigest()
+        return None, None
+    return "guest:" + hashlib.sha256(token.encode()).hexdigest(), None
 
 
 def _require_reviewer(request: Request, response: Response) -> None:
@@ -241,7 +273,9 @@ def _require_reviewer(request: Request, response: Response) -> None:
 @router.post("/api/feedback", response_model=FeedbackOut, status_code=201)
 @router.post("/api/feedback/private", response_model=FeedbackOut, status_code=201)
 def create_feedback(payload: FeedbackCreate, request: Request, response: Response) -> FeedbackOut:
-    owner = _owner(request, response)
+    owner, provider = _identity(request, response)
+    # The session, not the request body, decides a signed-in player's tag. Guests keep what they sent.
+    player_name = tag_provider(payload.player_name, provider) if provider else payload.player_name
     client_key = _client_key(request)
     with get_connection() as connection:
         connection.execute("SELECT pg_advisory_xact_lock(2, hashtext(%s))", (client_key,))
@@ -271,7 +305,7 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
                 payload.kind,
                 payload.priority,
                 payload.message,
-                payload.player_name,
+                player_name,
                 payload.platform,
                 payload.source,
                 client_key,

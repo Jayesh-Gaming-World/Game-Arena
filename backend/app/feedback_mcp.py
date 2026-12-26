@@ -19,6 +19,7 @@ from tools.feedback import (
     FeedbackClose,
     FeedbackMcpCreate,
     FeedbackUpdate,
+    PLAYER_NAME_MAX,
     all_feedback,
     apply_close,
     apply_triage,
@@ -103,15 +104,16 @@ TOOLS = [
     _tool(
         "create_feedback", "Create feedback",
         "File a new open feedback report. Only message is required. player_name defaults to your "
-        "GitHub username.",
+        "GitHub username, and is tagged (GitHub) unless it already ends with an account tag.",
         _schema({
             "message": {"type": "string", "minLength": 1, "maxLength": 1000,
                         "description": "What to report. Whitespace is collapsed."},
             "kind": {"type": "string", "enum": KINDS, "default": "bug"},
             "priority": {"type": "string", "enum": PRIORITIES, "default": "P2"},
-            "player_name": {"type": "string", "maxLength": 24, "description":
-                            "Defaults to your GitHub username when omitted or blank. Letters, "
-                            "numbers, spaces, _ and - only."},
+            "player_name": {"type": "string", "maxLength": PLAYER_NAME_MAX, "description":
+                            "Defaults to your GitHub username when omitted or blank. Up to 24 letters, "
+                            "numbers, spaces, _ and -, plus an optional (Google), (Facebook), (GitHub) "
+                            "or (Apple) tag; (GitHub) is added when there is none."},
             "platform": {"type": "string", "enum": PLATFORMS, "default": "web"},
             "source": {"type": "string", "enum": SOURCES, "default": "mcp"},
         }, ("message",)), WRITE, read_only=False,

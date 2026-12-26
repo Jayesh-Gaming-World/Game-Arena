@@ -222,7 +222,7 @@ def test_account_delete_removes_account_records_and_invalidates_session(
         assert remaining[open_report["id"]]["owner_key"] is None
         assert remaining[recent["id"]]["owner_key"] is None
         assert remaining[other["id"]]["owner_key"] == f"user:{second_id}"
-        assert remaining[other["id"]]["player_name"] == "Bea"
+        assert remaining[other["id"]]["player_name"] == "Bea (Google)"
         assert connection.execute("SELECT id FROM users WHERE id = %s", (second_id,)).fetchone() is not None
         assert connection.execute("SELECT id FROM scores WHERE user_id = %s", (second_id,)).fetchone() is not None
         assert connection.execute("SELECT id FROM wallets WHERE user_id = %s", (second_id,)).fetchone() is not None

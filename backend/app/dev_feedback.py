@@ -9,6 +9,7 @@ from app.db import get_connection
 from app.schemas import Platform
 from tools.feedback import (
     FEEDBACK_COLUMNS,
+    PLAYER_NAME_MAX,
     FeedbackClose,
     FeedbackCreate,
     FeedbackKind,
@@ -47,7 +48,7 @@ class DevFeedbackPatch(BaseModel):
     priority: FeedbackPriority | None = None
     kind: FeedbackKind | None = None
     message: str | None = Field(default=None, max_length=1000)
-    player_name: str | None = Field(default=None, max_length=24)
+    player_name: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
     platform: Platform | None = None
     source: FeedbackSource | None = None
     pr_details: str | None = Field(default=None, max_length=500)
