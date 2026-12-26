@@ -15,23 +15,35 @@ status checks alone do not start a new task.
 3. **Test and preview in isolation.** Follow the testing requirements below.
    For app changes, build an isolated Docker Compose preview with a separate
    database volume and a free loopback port. Replace the default port mapping
-   so the preview never binds port 8000. Verify `/api/version` against the
+   so the preview never binds port 8000. The default local app runs on the
+   single shared port `http://localhost:8000` for everyone; do not move it
+   to another port. Verify `/api/version` against the
    branch commit and exercise the changed behavior. Share the preview URL,
    test results and gaps. Rebuild after revisions. For documentation-only
    changes, check the rendered instructions and links.
-4. **Get explicit approval.** Wait for the requester's approval before
-   pushing, opening a PR or requesting review. Approval covers only the
-   reviewed changes.
-5. **Open the upstream PR.** Push the approved branch to the contributor's
-   fork and target upstream `main`. Include the feedback ID, change summary
+4. **Proceed when asked to ship.** When the requester asks to ship or
+   implement the work, move straight to implementation and swarm across
+   independent tasks, then push and open the PR without waiting for a
+   separate manual plan approval. Otherwise, wait for the requester's
+   approval before pushing, opening a PR or requesting review. Approval
+   covers only the reviewed changes.
+5. **Open the upstream PR.** Other bots and external collaborators push the
+   branch to their personal fork and open a cross-fork PR targeting upstream
+   `main`. This fork requirement does not apply to `jayeshVenkat`'s own
+   bots, which push branches directly to `Jayesh-Gaming-World/Game-Arena`
+   and open the PR from that branch. Include the feedback ID, change summary
    and test results. Verify the PR URL, base, head and diff. Record the link
    in the work log and keep feedback `in_progress` while the PR is open.
-6. **Verify the merge and mark feedback fixed.** Do not self-merge. Wait
+6. **Verify the merge and mark feedback fixed.** Other bots and external
+   collaborators must not merge their own PRs. This restriction does not
+   apply to `jayeshVenkat`'s own bots, whose PRs are merged by the
+   repository's auto-merge workflow (see CI and auto-merge below). Wait
    for GitHub to confirm the PR merged into upstream `main`. Approval,
    passing CI and closing an unmerged PR do not qualify. Record the PR URL
    and implementation on the report, set it to `fixed` and verify the status.
 7. **Sync in order.** Fetch the latest upstream `main` and verify it contains
-   the merge. Fast-forward the fork's `main`. In the local main worktree,
+   the merge. Fast-forward the fork's `main`; `jayeshVenkat`'s own bots,
+   which have no fork, skip this part. In the local main worktree,
    confirm `main` is checked out before running `git pull --ff-only origin main`.
    Verify all three revisions match. Stop and report divergence or conflicts.
    Never force-push or discard local work.
@@ -71,6 +83,15 @@ Keep existing tests running and include new suites in pull request CI.
 - **Visual tests.** Add repeatable screenshot comparisons for visual changes at
   the affected sizes. Use deterministic data, stabilize animations and inspect
   differences before updating any baseline. Preserve failure images in CI.
+
+## CI and auto-merge
+
+The auto-merge policy currently blocks a merge only when `security`,
+`game-performance` or `watchdog` fails. `Dialog regressions` and
+`two-players` are currently non-blocking because they have pre-existing
+failures on `main`. Still run and investigate them as described in
+[browser CI](docs/ci.md); once their failures on `main` are fixed, they can
+become blocking again.
 
 Use synthetic test data and isolated services. Never send test feedback to
 production. Run applicable tests and type checks locally and report the commands,
