@@ -20,7 +20,7 @@ import { hyperPuckSounds } from "../hyperpuck/sound";
 
 import { useClubPerformance } from "./useClubPerformance";
 import { Field } from "./Field";
-import { Match, clamp, dt, type Kind } from "./match";
+import { Match, dt, type Kind } from "./match";
 import { useQueues, join, leave, pending } from "./duel";
 
 const info = {
@@ -92,6 +92,25 @@ function snapshot(m: Match) {
     balls: m.balls.map((b) => ({ ...b })),
   });
 }
+class ReplayTape {
+  private frames: Match[] = [];
+  clear() {
+    this.frames = [];
+  }
+  record(m: Match) {
+    this.frames.push(snapshot(m));
+    if (this.frames.length > 180) this.frames.shift();
+  }
+  get available() {
+    return this.frames.length > 0;
+  }
+  first() {
+    return this.frames[0] ?? null;
+  }
+  next(m: Match) {
+    return this.frames[this.frames.indexOf(m) + 1] ?? null;
+  }
+}
 export function Club(p: Props) {
   const { width, height } = useWindowDimensions();
   const game = p.card.slug.replace(/-/g, "_"),
@@ -106,12 +125,16 @@ export function Club(p: Props) {
   const queue = queues.find((q) => q.game === game),
     duel = queue && !pending(queue) ? queue : null,
     m = duel ? duel.round : solo;
-  const [panel, show] = useState<Panel | null>(null),
+  const [panel, setPanel] = useState<Panel | null>(null),
     [rows, setRows] = useState<string[]>([]),
     [notice, setNotice] = useState("");
+  function show(next: Panel | null) {
+    if (next === "Challenges" || next === "Leaderboard") setRows(["Loading…"]);
+    setPanel(next);
+  }
   const [, render] = useState(0),
     draw = () => render((i) => i + 1);
-  const tape = useRef<Match[]>([]),
+  const [tape] = useState(() => new ReplayTape()),
     [replay, setReplay] = useState<Match | null>(null);
   const started = useRef(0),
     saved = useRef<Match | null>(null);
@@ -138,9 +161,7 @@ export function Club(p: Props) {
       Math.max(152, (height - chrome - controls) * 0.72),
     ),
   );
-  useEffect(() => {
-    if (!m) setFull(false);
-  }, [m]);
+
   const table = duel?.table,
     frame = table?.frame;
   const ended = duel ? duel.phase === "end" : m?.phase === "end",
@@ -157,7 +178,7 @@ export function Club(p: Props) {
   const path = "/api/wallet/club/" + game;
   function start() {
     setReplay(null);
-    tape.current = [];
+    tape.clear();
     setNotice("");
     show(null);
     setSolo(
@@ -169,6 +190,7 @@ export function Club(p: Props) {
     );
   }
   function reset() {
+    setFull(false);
     if (duel) leave(game);
     setSolo(null);
     setReplay(null);
@@ -178,7 +200,7 @@ export function Club(p: Props) {
   function act() {
     if (!m || locked || m.cpu) return;
     if (m.phase === "ready") {
-      tape.current = [];
+      tape.clear();
       audio.unlock();
     }
     if (table) duel?.sendInput?.(true);
@@ -190,19 +212,12 @@ export function Club(p: Props) {
     if (kind === "arrow") m.aim(m.ax + x * 3, m.ay + y * 3);
     else if (kind === "spin") m.aim(m.paddle + x * 14, 0);
     else if (m.phase === "ready") {
-      m.angle += x * 0.013;
-      m.power = clamp(m.power - y * 5, 5, 100);
+      m.adjustCue(x, y);
     }
     duel?.sendInput?.();
     draw();
   }
   useEffect(() => () => audio.close(), []);
-  useEffect(() => {
-    if (duel?.phase === "countdown" || duel?.phase === "live") {
-      show(null);
-      setReplay(null);
-    }
-  }, [duel?.phase]);
   useEffect(() => {
     if (!m || locked || m.phase === "end") return;
     let frame = 0,
@@ -230,32 +245,31 @@ export function Club(p: Props) {
       }
       if (m.phase === "flight" && !duel && now - started.current > 32) {
         started.current = now;
-        tape.current.push(snapshot(m));
-        if (tape.current.length > 180) tape.current.shift();
+        tape.record(m);
       }
       if (active) draw();
       if (m.phase !== "end") frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [m, locked, kind, table]);
+  }, [m, locked, kind, table, tape, duel]);
   useEffect(() => {
     if (!replay) return;
-    const id = setTimeout(
-      () => setReplay(tape.current[tape.current.indexOf(replay) + 1] ?? null),
-      48,
-    );
+    const id = setTimeout(() => setReplay(tape.next(replay)), 48);
     return () => clearTimeout(id);
-  }, [replay]);
+  }, [replay, tape]);
   useEffect(() => {
-    if (!m || !ended || duel || saved.current === m) return;
+    if (!m || !ended) {
+      saved.current = null;
+      return;
+    }
+    if (duel || saved.current === m) return;
     saved.current = m;
     const post = (body: object) => ({
       method: "POST",
       headers: { ...p.headers, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    setNotice("Saving round…");
     void Promise.allSettled([
       apiRequest(
         p.apiBase,
@@ -292,11 +306,10 @@ export function Club(p: Props) {
           .join("  ·  "),
       );
     });
-  }, [m, ended]);
+  }, [m, ended, duel, game, path, p]);
   useEffect(() => {
     if (!panel) return;
     let alive = true;
-    setRows(["Loading…"]);
     const result =
       panel === "Leaderboard"
         ? apiRequest<Board[]>(p.apiBase, "/api/leaderboard?game=" + game).then(
@@ -671,7 +684,7 @@ export function Club(p: Props) {
                             ? "Opponent left the match"
                             : "Connection lost"
                           : frame?.table.message || "Unranked duel")
-                      : notice}
+                      : notice || "Saving round…"}
                   </Text>
                   <View style={s.row}>
                     {!duel && button("Play again", start, true)}
@@ -774,10 +787,10 @@ export function Club(p: Props) {
                 </>
               )}
               {!duel &&
-                tape.current.length > 0 &&
+                tape.available &&
                 (ended || (wide && !compact && m.phase === "ready")) &&
                 button(replay ? "Stop replay" : "Watch replay", () =>
-                  setReplay(replay ? null : tape.current[0]),
+                  setReplay(replay ? null : tape.first()),
                 )}
             </View>
           </View>
@@ -807,10 +820,10 @@ export function Club(p: Props) {
               <>
                 {button("Resume", () => show(null), true)}
                 {!duel &&
-                  tape.current.length > 0 &&
+                  tape.available &&
                   button("Watch replay", () => {
                     show(null);
-                    setReplay(tape.current[0]);
+                    setReplay(tape.first());
                   })}
                 {button(duel ? "Leave duel" : "Match setup", reset)}
               </>

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { apiRequest, isApiError } from "../api";
 import type { SharedTable } from "./table";
+import type { ArenaDuel, Play } from "./arenaDuel";
 import type { Match } from "./match";
 import {
   startQueue,
@@ -17,8 +18,15 @@ type State = {
   left: boolean;
   gone: boolean;
   room?: string;
+  seat?: 0 | 1;
+  events?: Play[];
+  waitingForLoad?: boolean;
+  cancelled?: boolean;
+  finished?: boolean;
+  rivalFinished?: boolean;
 };
-type Queue = State & {
+export type Queue = State & {
+  online?: ArenaDuel;
   game: string;
   error: string;
   round?: Match;
@@ -112,6 +120,44 @@ export function join(
 ) {
   if (queues.some((q) => q.game === game)) return;
   const shared = game === "pool_masters" || game === "spin_clash";
+  let ready = false,
+    fastPoll = false,
+    points = 0,
+    done = false;
+  let move: { index: number; data: number[] } | undefined;
+  function wake() {
+    if (stopped || q.phase === "end") return;
+    if (busy) fastPoll = true;
+    else {
+      clearTimeout(timer);
+      void poll();
+    }
+  }
+  function session(room: string, seat: 0 | 1): ArenaDuel {
+    return {
+      seat,
+      room,
+      live: false,
+      events: [],
+      play(data) {
+        if (!this.live || move || done || stopped) return;
+        move = { index: this.events.length, data };
+        wake();
+      },
+      progress(score, finished) {
+        if (stopped || done || !this.live) return;
+        points = Math.max(0, Math.round(score));
+        done = finished;
+        if (done) wake();
+      },
+      ready() {
+        if (!ready) {
+          ready = true;
+          wake();
+        }
+      },
+    };
+  }
   let transport: { send: () => void; stop: () => void } | undefined;
   let stopped = false,
     busy = false,
@@ -129,8 +175,9 @@ export function join(
         body: JSON.stringify({
           action,
           ticket: q.ticket,
-          score: shared ? 0 : (round?.score ?? 0),
-          done: !shared && round?.phase === "end",
+          score: shared ? 0 : (round?.score ?? points),
+          done: !shared && (done || round?.phase === "end"),
+          ...(q.online && action === "poll" ? { ready, move } : {}),
         }),
       });
     } finally {
@@ -170,6 +217,7 @@ export function join(
   emit();
   async function poll() {
     busy = true;
+    fastPoll = false;
     const action = !q.ticket ? "join" : requested ? "accept" : "poll";
     requested = false;
     try {
@@ -191,7 +239,25 @@ export function join(
             other.cancel();
         if (!["idle", "over"].includes(getOnlineSession().phase)) leaveMatch();
       }
-      const changed = q.phase !== result.phase || q.error || !pending(q);
+      const changed =
+        q.phase !== result.phase ||
+        q.error ||
+        (!pending(q) &&
+          (!q.online ||
+            q.score !== result.score ||
+            q.rival !== result.rival ||
+            q.finished !== result.finished ||
+            q.rivalFinished !== result.rivalFinished ||
+            q.waitingForLoad !== result.waitingForLoad ||
+            Math.ceil(q.seconds) !== Math.ceil(result.seconds) ||
+            q.online.events.length !== (result.events?.length ?? 0)));
+      if (result.room && result.seat !== undefined) {
+        const online = (q.online ??= session(result.room, result.seat));
+        online.live = result.phase === "live";
+        if (result.events && result.events.length > online.events.length)
+          online.events = result.events;
+        if (move && online.events.length > move.index) move = undefined;
+      }
       Object.assign(q, result, { error: "" });
       if (game === "hyper_puck" && result.room && result.phase !== "end") {
         // Only after mutual consent, hand both seats to the existing live engine.
@@ -267,6 +333,11 @@ export function join(
       }
       const stop =
         !q.ticket || (isApiError(e) && [401, 404, 422].includes(e.status));
+      if (stop && q.online) {
+        q.online.live = false;
+        q.phase = "end";
+        q.left = true;
+      }
       q.error = stop
         ? "Queue unavailable. Cancel and try again."
         : "Reconnecting…";
@@ -277,7 +348,7 @@ export function join(
     }
     timer = setTimeout(
       poll,
-      requested
+      requested || fastPoll
         ? 0
         : q.phase === "countdown"
           ? 220
@@ -285,7 +356,11 @@ export function join(
             ? 450
             : pending(q)
               ? 1800
-              : 950,
+              : q.online
+                ? ["galaxy_blitz", "turbo_rush", "basketball"].includes(game)
+                  ? 600
+                  : 350
+                : 950,
     );
   }
   void poll();

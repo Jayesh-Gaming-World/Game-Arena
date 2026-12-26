@@ -156,6 +156,10 @@ export class Match {
             ? 32
             : 18;
   }
+  adjustCue(x: number, y: number) {
+    this.angle += x * 0.013;
+    this.power = clamp(this.power - y * 5, 5, 100);
+  }
   get powerSpeed() {
     return this.power * (this.kind === "pool" ? 8 : 5);
   }

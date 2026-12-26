@@ -2,6 +2,8 @@ import { createContext, useContext, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SettingsButton } from "./SettingsPanel";
 
+export const OpponentAction = createContext<{label:string; onPress:()=>void} | null>(null);
+
 export const MobileMenuContext = createContext<{
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -34,9 +36,11 @@ function Tab({ label, onPress }: { label: string; onPress: () => void }) {
 // The title and top-bar tabs every game shares. Styled further in arenaTiles.css (#arena-nav).
 export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChallenges, onSettings, onHowToPlay, extra, id = "arena-topbar" }: GameTabsProps) {
   const menu = useContext(MobileMenuContext);
+  const opponent = useContext(OpponentAction);
   if (menu) {
     const close = () => menu.setOpen(false);
     const actions = [
+      ...(opponent ? [opponent] : []),
       { label: "How to play", onPress: onHowToPlay },
       ...(extra ? [extra] : []),
       { label: "Leaderboard", onPress: onLeaderboard },
@@ -50,7 +54,8 @@ export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChalleng
           <Pressable accessibilityRole="button" accessibilityLabel="Game Arena" onPress={onArena} style={styles.edge}>
             <Text style={styles.label}>‹ Arena</Text>
           </Pressable>
-          <Text accessibilityRole="header" numberOfLines={1} style={styles.compactTitle}>{title}</Text>
+          {opponent ? <Pressable accessibilityRole="button" onPress={opponent.onPress} style={styles.opponent}><Text style={styles.online}>{opponent.label}</Text></Pressable>
+            : <Text accessibilityRole="header" numberOfLines={1} style={styles.compactTitle}>{title}</Text>}
           <Pressable accessibilityRole="button" accessibilityLabel="Game menu" aria-haspopup="dialog"
             aria-expanded={menu.open} onPress={() => menu.setOpen(true)} style={styles.edge}>
             <Text style={styles.label}>☰ Menu</Text>
@@ -95,6 +100,7 @@ export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChalleng
       <Text nativeID="arena-game-title" accessibilityRole="header" style={styles.title}>{title}</Text>
       <View nativeID="arena-nav" style={styles.nav}>
         <Tab label="Game Arena" onPress={onArena} />
+        {opponent && <Pressable accessibilityRole="button" onPress={opponent.onPress} style={styles.opponent}><Text style={styles.online}>{opponent.label}</Text></Pressable>}
         <Tab label="Leaderboard" onPress={onLeaderboard} />
         <Tab label="Feedback" onPress={onFeedback} />
         <Tab label="Challenges" onPress={onChallenges} />
@@ -107,6 +113,8 @@ export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChalleng
 }
 
 const styles = StyleSheet.create({
+  opponent: { alignItems:"center",justifyContent:"center",paddingHorizontal:11,paddingVertical:8,borderWidth:1,borderRadius:16,borderColor:"#50d2ac",backgroundColor:"#103539",minHeight:36 },
+  online: { color:"#9dffdf",fontWeight:"800",fontSize:13 },
   compact: { width: "100%", flexDirection: "row", alignItems: "center", gap: 4 },
   compactTitle: { flex: 1, minWidth: 0, textAlign: "center", color: "#ffdc94", fontWeight: "900", fontSize: 17 },
   edge: { width: 82, minHeight: 44, justifyContent: "center", alignItems: "center", borderRadius: 14,

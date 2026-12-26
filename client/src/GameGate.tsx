@@ -42,14 +42,14 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   const { title, sceneOnDemand, svg } = GAME_ASSETS[game];
   const { low, quality } = useGraphicsQuality();
   const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [assetsReady, setAssetsReady] = useState(false);
+  const [assetsReady, setAssetsReady] = useState(!!svg);
   const [failed, setFailed] = useState(false);
   const [slow, setSlow] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   // Native stages have no web canvas to report back, so only their assets are awaited.
   const [sceneExpected, setSceneExpected] = useState(Platform.OS === "web" && !sceneOnDemand);
   const [sceneReady, setSceneReady] = useState(false);
-  const assets = useRef({ ready: false, waiting: new Set<() => void>() });
+  const assets = useRef({ ready: !!svg, waiting: new Set<() => void>() });
 
   const playable = useRef({ ready: false, waiting: new Set<() => void>() });
   const run = useRef<Run | null>(null);
@@ -71,7 +71,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
     if (!svg && Platform.OS === "web" && quality === "high" && !assets.current.ready) {
       return stagePacks(GAME_ASSETS[game].models);
     }
-  }, [game, quality]);
+  }, [game, quality, svg]);
 
   const handle = useMemo<GateHandle>(() => ({
     frame(moving = true) {
@@ -101,21 +101,12 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
       if (!expected) setSceneReady(false);
     },
     dismiss: () => setDismissed(true),
-  }), [game]);
+  }), [game, svg]);
 
   // Start the parser and extra texture imports in the same commit as the
   // worker requests. All heavy loading stays behind the asynchronous imports.
   useLayoutEffect(() => {
     if (assets.current.ready) return;
-    if (svg) {
-      // No packs to decode. Keep the standard overlay until the lazy screen
-      // itself confirms a committed frame, including on a cold download.
-      assets.current.ready = true;
-      setAssetsReady(true);
-      for (const callback of assets.current.waiting) callback();
-      assets.current.waiting.clear();
-      return;
-    }
     let live = true;
     setFailed(false);
     void (async () => {

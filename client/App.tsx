@@ -87,8 +87,11 @@ import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
 import type { TurboReport } from "./src/TurboRush";
+import { SCREENS, originalGame, roomRandom, type OriginalGame } from "./src/club/arenaDuel";
+import { DuelBar } from "./src/club/DuelBar";
+import { OpponentAction } from "./src/GameTabs";
 import { QueueBadge } from "./src/club/QueueBadge";
-import { useQueues, pending, clearQueues, resumeTable } from "./src/club/duel";
+import { join, useQueues, pending, clearQueues, resumeTable } from "./src/club/duel";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill } from "./src/hyperpuck/QueueOverlay";
 import type { BowlingReport, BowlingResult } from "./src/bowling/StrikeZone";
 
@@ -221,7 +224,13 @@ type FeedbackItem = {
   implementation: string | null;
 };
 
-/** Lobby games in their fixed slot order: two rows of four. */
+function gameId(slug: string) {
+  if (slug === "penalty-kings") return "penalty";
+  if (slug === "cricket-smash") return "cricket";
+  return slug.replace(/-/g,"_");
+}
+
+/** Lobby games in their fixed slot order. */
 const ARENA_CARDS = [
   { title: "Fast Hoops", slug: "basketball", tag: "BASKETBALL", image: require("./assets/arena/fast-hoops.webp"), thumb: require("./assets/arena/medium/fast-hoops.webp") },
   { title: "Bullseye", slug: "bullseye", tag: "DARTS", image: require("./assets/arena/bullseye.webp"), thumb: require("./assets/arena/medium/bullseye.webp") },
@@ -532,11 +541,30 @@ function Arena({ signOut }: { signOut: () => void }) {
   const clubQueues = useQueues();
   const hasQueue = clubQueues.some(pending);
   const duel = clubQueues.find(q => !pending(q) && q.phase !== "end");
-  const duelIndex = ARENA_CARDS.findIndex(c => c.slug.replace(/-/g, "_") === duel?.game);
+  const original = originalGame(screen === "leaderboard" ? boardReturn.current : screen);
+  const entry = original && clubQueues.find(q => q.game === original);
+  const active = entry?.online ? entry : undefined;
+  const hoops = screen === "game" ? active?.online : undefined;
+  const hoopsHeld = !!hoops && (!hoops.live || !!active?.finished);
+  const [leaving, setLeaving] = useState(false);
+  const duelIndex = ARENA_CARDS.findIndex(c => gameId(c.slug) === duel?.game);
   useEffect(() => {
     if (duelIndex < 0 || !duel || duel.phase === "waiting") return;
-    setClubIndex(duelIndex);
-    setScreen("club");
+    const next = SCREENS[duel.game as OriginalGame];
+    if (next) {
+      if (next === "game") {
+        submittedRef.current = false;
+        handledShotRef.current = -1;
+        startPractice(practiceRef.current, roomRandom(duel.room!));
+        setCourtLoading(true);
+      }
+      setScreen(next);
+    } else {
+      setClubIndex(duelIndex);
+      setScreen("club");
+    }
+    setLeaving(false);
+    setResultOpen(false);
     setMenuOpen(false);
     setSettingsOpen(false);
     setFeedbackOpen(false);
@@ -545,9 +573,10 @@ function Arena({ signOut }: { signOut: () => void }) {
     setBadgesOpen(false);
     setAcInfoOpen(false);
     setCookieSettingsOpen(false);
-  }, [duelIndex, duel?.phase]);
+  }, [duelIndex, duel?.room]);
   const [clubIndex, setClubIndex] = useState(ARENA_CARDS.findIndex(card => card.slug === "pool-masters"));
   const clubCard = ARENA_CARDS[clubIndex];
+  const clubRoom = screen === "club" ? clubQueues.find(q => !pending(q) && q.game === gameId(clubCard.slug))?.room : undefined;
   const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
@@ -560,7 +589,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const compactNav = scrollDock && screen !== "leaderboard" && !pickingGuestName;
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [screen, compactNav]);
-  const paused = menuOpen || howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
+  const paused = leaving || menuOpen || howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
 
   // The Arena Currency dialog steps aside whenever Sign in, Settings or another dialog opens.
   const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice || cookieSettingsOpen;
@@ -675,7 +704,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (screen !== "game" || courtLoading || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
+    if (screen !== "game" || courtLoading || hoopsHeld || leaving || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || resultOpen) {
       return;
     }
     let frame = 0;
@@ -688,12 +717,16 @@ function Arena({ signOut }: { signOut: () => void }) {
       const current = practiceRef.current;
       if (current.phase === "result" && current.lastShot && handledShotRef.current !== current.shotIndex) {
         handledShotRef.current = current.shotIndex;
-        queueShot(Boolean(current.lastShot.made), current.shotIndex >= SHOTS_PER_SESSION - 1);
+        if (hoops) hoops.progress(current.makes, false);
+        else queueShot(Boolean(current.lastShot.made), current.shotIndex >= SHOTS_PER_SESSION - 1);
       }
       if (current.phase === "done" && !submittedRef.current) {
         submittedRef.current = true;
-        setResultOpen(true);
-        void submitFinalScore();
+        if (hoops) hoops.progress(current.makes, true);
+        else {
+          setResultOpen(true);
+          void submitFinalScore();
+        }
       }
       const phaseChanged = hudPhaseRef.current !== current.phase || hudShotRef.current !== current.shotIndex;
       hudPhaseRef.current = current.phase;
@@ -709,7 +742,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, menuOpen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen, courtLoading]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, menuOpen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, resultOpen, courtLoading, hoops, hoopsHeld, leaving]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -766,7 +799,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (courtLoading || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (courtLoading || hoopsHeld || leaving || menuOpen || feedbackOpen || badgesOpen || howToOpen || loginOpen || settingsOpen || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -806,7 +839,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [menuOpen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen, courtLoading]);
+  }, [menuOpen, feedbackOpen, badgesOpen, howToOpen, loginOpen, settingsOpen, screen, resultOpen, courtLoading, hoops, hoopsHeld, leaving]);
 
   // Space on the Game over card plays again, like the Play again button.
   useSpacebarStartReplay(
@@ -1312,7 +1345,18 @@ function Arena({ signOut }: { signOut: () => void }) {
     setLoginError("");
   }
 
+  function exitDuel() {
+    active?.cancel();
+    setLeaving(false);
+    setScreen("arena");
+  }
+
   function openArena() {
+    if (active) {
+      if (active.phase === "end") exitDuel();
+      else setLeaving(true);
+      return;
+    }
     setNameError("");
     setResultOpen(false);
     setScreen("arena");
@@ -1576,8 +1620,9 @@ function Arena({ signOut }: { signOut: () => void }) {
         <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
       ) : null}
       {!scrollDock && playerDock}
+      {active && <DuelBar q={active} confirming={leaving} onConfirm={setLeaving} exit={exitDuel} />}
       {hasQueue && <View pointerEvents="box-none" nativeID="club-queue-badge" style={{alignItems:"center",zIndex:1200,position:screen==="arena"?"absolute":"relative",left:0,right:0,marginTop:screen==="arena" && windowWidth<740?55:4,marginBottom:4}}>
-        <QueueBadge title={game => ARENA_CARDS.find(c => c.slug.replace(/-/g, "_") === game)?.title ?? game} />
+        <QueueBadge title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
       </View>}
       <View
         pointerEvents="box-none"
@@ -1658,8 +1703,13 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       ) : (
+      <OpponentAction.Provider value={!original || active ? null : {
+        label: entry ? "Cancel queue" : "Find opponent",
+        onPress: entry ? entry.cancel : () => join(apiBase,original,currentWalletHeaders()),
+      }}>
       <MobileMenuContext.Provider value={compactNav ? { open: menuOpen, setOpen: setMenuOpen, dock: playerDock, syncNotice } : null}>
       <ScrollView
+        key={active?.room ?? clubRoom ?? "solo"}
         nativeID="game-scroll"
         contentContainerStyle={[styles.shell, scrollDock && { paddingHorizontal: 8, paddingTop: 4, gap: 8 }]}
         keyboardShouldPersistTaps="handled"
@@ -1676,7 +1726,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             )}
           </GameGate>
         ) : screen === "hyperpuck" ? (
-          <GameGate key="hyperpuck" game="hyperpuck" onExit={openArena}>
+          <GameGate key="hyperpuck" game="hyperpuck" onExit={active ? exitDuel : openArena}>
             {(loading) => (
               <HyperPuck
                 name={profile?.display_name || savedName || "Guest"}
@@ -1689,7 +1739,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             )}
           </GameGate>
         ) : screen === "penalty" ? (
-          <GameGate key="penalty" game="penalty" onExit={openArena}>
+          <GameGate key="penalty" game="penalty" onExit={active ? exitDuel : openArena}>
             {(loading) => (
               <PenaltyKings
                 name={profile?.display_name || savedName || "Guest"}
@@ -1702,7 +1752,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             )}
           </GameGate>
         ) : screen === "cricket" ? (
-          <GameGate key="cricket" game="cricket" onExit={openArena}>
+          <GameGate key="cricket" game="cricket" onExit={active ? exitDuel : openArena}>
             {(loading) => (
               <CricketSmash name={profile?.display_name || savedName || "Guest"} blocked={loading || paused} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
             )}
@@ -1778,7 +1828,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         {/* Each stays mounted behind its leaderboard so Back returns to the game in progress. */}
         {screen === "bullseye" || (screen === "leaderboard" && boardReturn.current === "bullseye") ? (
           <View style={screen === "bullseye" ? null : { display: "none" }}>
-            <GameGate key="bullseye" game="bullseye" active={screen === "bullseye"} onExit={openArena}>
+            <GameGate key="bullseye" game="bullseye" active={screen === "bullseye"} onExit={active ? exitDuel : openArena}>
               {(loading) => (
                 <Bullseye blocked={loading || screen !== "bullseye" || paused} onDart={reportBullseyeDart} />
               )}
@@ -1788,7 +1838,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
         {screen === "turbo" || (screen === "leaderboard" && boardReturn.current === "turbo") ? (
           <View style={screen === "turbo" ? null : { display: "none" }}>
-            <GameGate key="turbo" game="turbo" active={screen === "turbo"} onExit={openArena}>
+            <GameGate key="turbo" game="turbo" active={screen === "turbo"} onExit={active ? exitDuel : openArena}>
               {(loading) => (
                 <TurboRush blocked={loading || screen !== "turbo" || paused} onProgress={reportTurboProgress} />
               )}
@@ -1799,7 +1849,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         {/* Stays mounted behind its leaderboard so Back returns to the game in progress. */}
         {screen === "bowling" || (screen === "leaderboard" && boardReturn.current === "bowling") ? (
           <View style={screen === "bowling" ? null : { display: "none" }}>
-            <GameGate key="bowling" game="bowling" active={screen === "bowling"} onExit={openArena}>
+            <GameGate key="bowling" game="bowling" active={screen === "bowling"} onExit={active ? exitDuel : openArena}>
               {(loading) => (
                 <StrikeZone
                   blocked={loading || screen !== "bowling" || paused}
@@ -1813,7 +1863,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
         {screen === "galaxy" || (screen === "leaderboard" && boardReturn.current === "galaxy") ? (
           <View style={screen === "galaxy" ? null : { display: "none" }}>
-            <GameGate key="galaxy" game="galaxy" active={screen === "galaxy"} onExit={openArena}>
+            <GameGate key="galaxy" game="galaxy" active={screen === "galaxy"} onExit={active ? exitDuel : openArena}>
               {(loading) => (
                 <GalaxyBlitz blocked={loading || screen !== "galaxy" || paused} onProgress={reportGalaxyProgress} />
               )}
@@ -1822,7 +1872,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         ) : null}
 
         {screen === "game" ? (
-          <GameGate key="basketball" game="basketball" onExit={openArena} onLoadingChange={setCourtLoading}>
+          <GameGate key="basketball" game="basketball" onExit={active ? exitDuel : openArena} onLoadingChange={loading => { setCourtLoading(loading); if (!loading) hoops?.ready(); }}>
             {() => (
               <GameFrame game="basketball" gap={14}>
                 <Court practice={practice} />
@@ -1837,7 +1887,7 @@ function Arena({ signOut }: { signOut: () => void }) {
                   </View>
                 ) : (
                   <HoopsControls practice={practice} input={meterInputRef}>
-                    <Pressable accessibilityRole="button" style={styles.shootButton} onPress={() => releaseShot(practiceRef.current)}>
+                    <Pressable accessibilityRole="button" style={styles.shootButton} disabled={hoopsHeld} onPress={() => releaseShot(practiceRef.current)}>
                       <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
                     </Pressable>
                   </HoopsControls>
@@ -1848,6 +1898,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         ) : null}
       </ScrollView>
       </MobileMenuContext.Provider>
+      </OpponentAction.Provider>
       )}
 
       {screen === "leaderboard" && (

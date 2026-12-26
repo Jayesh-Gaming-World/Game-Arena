@@ -22,10 +22,12 @@ export function QueueBadge({ title }: { title: (game: string) => string }) {
     !["idle", "over"].includes(hp.phase);
   const [hidden, hide] = useState("");
   const signature = ready.map((q) => q.game + q.phase).join();
-  React.useEffect(() => {
+  // A new invitation must expand even if the last one was dismissed.
+  const [lastSignature, setLastSignature] = useState(signature);
+  if (signature !== lastSignature) {
+    setLastSignature(signature);
     hide("");
-    if (!waiting.length) setOpen(false);
-  }, [signature, waiting.length]);
+  }
   if (!waiting.length) return null;
   return (
     <>
