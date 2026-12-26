@@ -12,6 +12,7 @@ and auth/session endpoints, then confirm that:
 * stored markup is only ever returned as JSON data with
   `Content-Type: application/json` and `X-Content-Type-Options: nosniff`.
 """
+import re
 from uuid import uuid4
 
 import pytest
@@ -423,23 +424,25 @@ def test_hostile_display_names_are_rejected_and_profile_unchanged(client: TestCl
 
 @pytest.mark.parametrize("payload", XSS_PAYLOADS + SQL_PAYLOADS)
 def test_provider_profile_names_drop_markup_and_sql_metacharacters(payload: str) -> None:
-    """Provider profile names pass through _safe_display_name before they are stored."""
+    """Provider names are sanitized separately from the public nickname."""
     name = auth._safe_display_name(payload)
     assert name
     assert all(char.isalnum() or char in " _-" for char in name), name
     assert len(name) <= 24
 
 
-def test_sanitized_provider_name_is_stored_and_returned_as_plain_data(client: TestClient, monkeypatch) -> None:
+def test_new_profile_uses_neutral_nickname_instead_of_sanitized_provider_name(client: TestClient, monkeypatch) -> None:
     safe = auth._safe_display_name("<img src=x onerror=alert(1)>")
     headers = _sign_in_dev(client, monkeypatch, display_name=safe)
     profile = client.get("/api/me", headers=headers)
     assert profile.status_code == 200
     _assert_safe_json(profile)
-    assert profile.json()["display_name"] == safe
+    nickname = profile.json()["display_name"]
+    assert nickname != safe
+    assert re.fullmatch(r"Player-[0-9A-F]{4}", nickname)
     with db.get_connection() as connection:
         stored = connection.execute("SELECT display_name FROM users").fetchall()
-    assert [row["display_name"] for row in stored] == [safe]
+    assert [row["display_name"] for row in stored] == [nickname]
 
 
 def test_hostile_logout_token_is_harmless(client: TestClient, monkeypatch) -> None:
