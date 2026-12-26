@@ -3,9 +3,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { rollback } from "./rollback.mjs";
 
-function fixture() {
+const upstream = "Jayesh-Gaming-World/Game-Arena";
+const fork = "vsundramurthy/Game-Arena";
+const sites = new Map([
+  [upstream, "game-arena-live.vercel.app"],
+  [fork, "game-arena-venkat.vercel.app"],
+]);
+
+function fixture(repository = fork) {
   const env = {
-    GITHUB_REPOSITORY: "vsundramurthy/Game-Arena", GITHUB_REF: "refs/heads/main",
+    GITHUB_REPOSITORY: repository, GITHUB_REF: "refs/heads/main",
     GITHUB_EVENT_NAME: "push", GITHUB_SHA: "a".repeat(40), FAILED_BUILD: "bad",
     VERCEL_TEAM_ID: "team_example", VERCEL_PROJECT_ID: "prj_example", VERCEL_ROLLBACK_TOKEN: "fake",
   };
@@ -42,17 +49,25 @@ test("the lobby browser job includes both production repositories on main", () =
   assert.ok(gate, "Missing browser job condition");
   assert.match(gate, /github\.ref == 'refs\/heads\/main'/);
   const repos = [...gate.matchAll(/github\.repository == '([^']+)'/g)].map(match => match[1]);
-  assert.deepEqual(repos.sort(), ["Jayesh-Gaming-World/Game-Arena", "vsundramurthy/Game-Arena"]);
+  assert.deepEqual(repos.sort(), [...sites.keys()].sort());
+  const selector = `github.repository == '${upstream}' && 'https://${sites.get(upstream)}/' || 'https://${sites.get(fork)}/'`;
+  const site = workflow.split("\n").find(line => line.trim().startsWith("SITE:"));
+  assert.ok(site?.includes(selector), "The main-branch smoke test must target the matching site");
 });
 
-test("validates the previous build then verifies restored traffic", async () => {
-  const f = fixture();
-  await rollback(f.env, f.deps);
-  assert.deepEqual(f.posts, ["/v1/projects/prj_example/rollback/dpl_prior"]);
-  assert.deepEqual(f.checks, ["old.vercel.app", "game-arena-venkat.vercel.app"]);
-});
+for (const [repository, host] of sites) {
+  test("validates the previous build and checks the restored alias for " + repository, async () => {
+    const f = fixture(repository);
+    await rollback(f.env, f.deps);
+    assert.deepEqual(f.posts, ["/v1/projects/prj_example/rollback/dpl_prior"]);
+    assert.deepEqual(f.checks, ["old.vercel.app", host]);
+  });
+}
 
 for (const [reason, modify] of Object.entries({
+  "previous fork name": f => f.env.GITHUB_REPOSITORY = "vsundramurthy/Mini-Basketball",
+  "non-main branch": f => f.env.GITHUB_REF = "refs/heads/feature",
+  "manual run": f => f.env.GITHUB_EVENT_NAME = "workflow_dispatch",
   "unlisted fork": f => f.env.GITHUB_REPOSITORY = "another-owner/Game-Arena",
   "PR run": f => f.env.GITHUB_EVENT_NAME = "pull_request",
   "wrong project": f => f.env.VERCEL_PROJECT_ID = "prj_wrong",
