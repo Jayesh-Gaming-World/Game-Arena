@@ -115,7 +115,7 @@
 
 /* Table */
 .devfb-table { flex: 1; min-height: 0; overflow: auto; border: 1.5px solid var(--line-strong); border-radius: 16px; background: rgba(8, 5, 3, 0.45); box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.18), 0 14px 32px rgba(0, 0, 0, 0.45); overscroll-behavior: contain; }
-.devfb table { width: 100%; min-width: 1040px; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.devfb table { width: 100%; min-width: 1180px; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .devfb th { position: sticky; top: 0; z-index: 1; padding: 10px 12px; border-bottom: 1px solid var(--line-strong); background: #35210f; color: var(--gold); font-size: 11px; font-weight: 800; letter-spacing: 0.7px; text-align: left; text-transform: uppercase; white-space: nowrap; }
 .devfb td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .devfb tbody tr { cursor: pointer; transition: background-color 120ms ease-out; }
@@ -128,10 +128,38 @@
 .devfb th:first-child, .devfb td:first-child { position: sticky; left: 0; }
 .devfb th:first-child { z-index: 2; }
 .devfb td:first-child { background: #1b110a; }
-.devfb-message { width: 40%; min-width: 260px; }
+.devfb-message { width: 30%; min-width: 220px; }
 .devfb-message p { display: -webkit-box; margin: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .devfb td.devfb-message small { display: flex; gap: 10px; margin-top: 3px; color: #f0c36a; font-size: 11px; font-weight: 700; }
+/* PR details: gold link chips that open the fix on GitHub. */
+.devfb-pr { width: 24%; min-width: 230px; max-width: 300px; }
+/* Inline flow keeps the stored wording, spacing and punctuation around each chip. */
+.devfb-prdetails { display: block; line-height: 2; overflow-wrap: anywhere; }
+.devfb-prdetails .devfb-prlink { margin: 0 1px; vertical-align: middle; line-height: 1.3; }
+.devfb-prtext { color: var(--muted); font-size: 12px; font-weight: 700; white-space: pre-wrap; }
+.devfb-none { color: #8d7564; font-weight: 700; }
+.devfb-prlink {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 8px 3px 9px;
+  border: 1px solid rgba(240, 195, 106, 0.6); border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 196, 112, 0.2) 0%, rgba(138, 82, 36, 0.28) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 180, 0.28), 0 1px 3px rgba(0, 0, 0, 0.35);
+  color: var(--gold-strong); font-size: 12px; font-weight: 800; line-height: 1.3; text-decoration: none; white-space: nowrap;
+  transition: border-color 140ms ease-out, filter 140ms ease-out, transform 140ms ease-out;
+}
+.devfb-prlink > span:not(.devfb-prlink-mark) { overflow: hidden; text-overflow: ellipsis; }
+.devfb-prlink:hover { border-color: #ffe2a8; color: #fff4d8; filter: brightness(1.18); text-decoration: underline; text-underline-offset: 2px; }
+.devfb-prlink:active { transform: translateY(1px); }
+.devfb-prlink:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.devfb-prlink-mark { color: var(--gold); font-size: 11px; opacity: 0.9; }
+.devfb-ext { flex: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+.devfb-prpreview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: -4px; }
+.devfb-prpreview-label { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; }
+.devfb-prpreview .devfb-prlink { min-height: 32px; padding: 5px 12px 5px 13px; font-size: 13px; background: var(--wood); }
+.devfb-prpreview .devfb-ext { width: 12px; height: 12px; }
+
 .devfb-player { min-width: 130px; max-width: 170px; overflow-wrap: break-word; }
+/* The extra PR details column fits at desktop widths with slightly tighter cell padding. */
+.devfb th, .devfb td { padding-inline: 9px; }
 .devfb .devfb-edit { min-height: 34px; padding: 4px 14px; font-size: 13px; }
 .devfb-empty { position: sticky; left: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 44px 16px; color: var(--muted); text-align: center; }
 
@@ -174,7 +202,7 @@
   .devfb-toggle { display: inline-flex; }
   .devfb-toolbar[data-open="true"] .devfb-selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; max-height: 40dvh; overflow: auto; }
   .devfb-clear { width: 100%; min-height: 34px; }
-  .devfb table { min-width: 940px; }
+  .devfb table { min-width: 1080px; }
   .devfb :is(input, select, textarea) { font-size: 16px; }
 }
 @media (max-width: 720px) {
