@@ -246,3 +246,68 @@ def test_forfeit_after_both_heartbeats_expire_is_independent_of_reconnect_order(
     assert result["reason"] == "forfeit"
     assert result["table"]["winner"] == (0 if explicit_leave else 1)
     assert http(client, players[1 - first_back])["table"] == result["table"]
+
+
+@pytest.mark.parametrize(
+    ("game", "action"), [("pool_masters", "shoot"), ("spin_clash", "serve")]
+)
+@pytest.mark.parametrize("outage", [0.03, 2.1], ids=["one-seat", "both-seats"])
+def test_pause_preserves_last_frame_between_checkpoints(
+    client, pair, monkeypatch, game, action, outage
+):
+    a, b = pair(game)
+    clock = clock_at_countdown(monkeypatch, a)
+    with client.websocket_connect("/ws/club") as sock:
+        sock.send_json({"guest": a.guest})
+        frame(sock, a)
+        http(client, b)
+        clock.now += 1.1
+        frame(sock, a)
+        http(client, b)
+        # B disappears. A starts a shot just before B crosses the heartbeat limit.
+        clock.now += club_live.STALE - 0.2
+        shot = frame(sock, a, action=action, seq=1, angle=-math.pi / 2, power=100)
+        clock.now += 0.18
+        visible = frame(sock, a)
+        assert visible["table"] != shot["table"]
+        assert not visible["paused"]
+        clock.now += outage
+        frozen = frame(sock, a)
+        assert frozen["paused"] and frozen["table"] == visible["table"]
+        clock.now += 0.05
+        resumed = http(client, b)
+        assert not resumed["paused"] and resumed["table"] == visible["table"]
+        clock.now += 0.05
+        current = frame(sock, a)
+        assert current["table"] != visible["table"]
+        assert http(client, b)["table"] == current["table"]
+
+
+def test_delayed_smash_updates_paddle_without_changing_the_return(
+    client, pair, monkeypatch
+):
+    a, b = pair("spin_clash")
+    clock = clock_at_countdown(monkeypatch, a)
+    http(client, a)
+    http(client, b)
+    clock.now += 1.1
+    serve = http(client, a, action="serve", seq=1)
+    http(client, b)
+    clock.now += 0.85
+    incoming = http(client, b)
+    assert incoming["table"]["depth"] > 0.68
+    # B swipes just before contact. The server receives it 100ms later.
+    clock.now += 0.1
+    returned = http(client, a)
+    late = http(client, b, action="smash", epoch=serve["epoch"], seq=1, paddle=120)
+    assert late["ack"] == 1 and late["epoch"] == returned["epoch"]
+    assert late["table"] == {**returned["table"], "paddles": [180, 240]}
+    assert late["table"]["rally"] == 1 and late["table"]["pace"] < 2.5
+    assert http(client, a)["table"] == late["table"]
+    duplicate = http(client, b, action="smash", epoch=serve["epoch"], seq=1, paddle=130)
+    assert duplicate["table"] == late["table"]
+
+
+def test_turn_game_ticket_cannot_enter_a_live_table(client, pair):
+    a, _ = pair("bullseye")
+    http(client, a, expected=404)

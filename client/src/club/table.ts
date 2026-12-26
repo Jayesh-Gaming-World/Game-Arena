@@ -43,6 +43,13 @@ export type Input = {
   seq: number;
 };
 
+function closesGap(x: number, y: number, vx: number, vy: number) {
+  return (
+    x * vx + y * vy > 0 &&
+    x * x + y * y < (20 + Math.hypot(vx, vy) * 0.035) ** 2
+  );
+}
+
 export class SharedTable {
   match: Match;
   frame?: Frame;
@@ -52,6 +59,10 @@ export class SharedTable {
   pending?: Input;
   private dirty = false;
   private deferredMove = false;
+  private cadence = 0;
+  private lastPaint = 0;
+  private blend?: { from: Match["balls"]; at: number };
+  private clear: boolean[] = [];
   constructor(match: Match) {
     this.match = match;
   }
@@ -117,6 +128,12 @@ export class SharedTable {
     const old = this.frame,
       t = f.table,
       m = this.match;
+    if (old && (f.epoch < old.epoch || f.ack < old.ack)) return;
+    const pending = this.pending;
+    this.cadence = Math.min(
+      160,
+      Math.max(0, old ? now - this.received : latency),
+    );
     this.received = now;
     this.delay = Math.min(65, latency / 2);
     this.seq = Math.max(this.seq, f.ack);
@@ -144,12 +161,54 @@ export class SharedTable {
         m.power = t.power;
         m.spin = t.spin;
       }
+      // Interpolate only within one uninterrupted shot. At local socket speeds
+      // a short prediction alone covers the gap without adding a frame of lag.
+      this.blend =
+        old &&
+        !old.paused &&
+        !f.paused &&
+        old.table.phase === "flight" &&
+        t.phase === "flight" &&
+        t.shots === m.shots &&
+        this.cadence > 35 &&
+        now - this.lastPaint < this.cadence
+          ? { from: m.balls, at: this.lastPaint }
+          : undefined;
+      // Test once per packet. If another ball can close the gap in the
+      // prediction window, render the actual sample until contact is known.
+      this.clear = t.balls.map(
+        (b) =>
+          !b.out &&
+          !!(b.vx || b.vy) &&
+          !t.balls.some((other) => {
+            if (other === b || other.out) return false;
+            const x = other.x - b.x,
+              y = other.y - b.y;
+            // A third ball can hold this neighbor at its sampled position.
+            // Check the gap both with and without the neighbor's motion.
+            return (
+              closesGap(x, y, b.vx, b.vy) ||
+              (!!(other.vx || other.vy) &&
+                closesGap(x, y, b.vx - other.vx, b.vy - other.vy))
+            );
+          }),
+      );
       m.shots = t.shots;
       m.balls = t.balls.map((b) => ({ ...b }));
     } else {
       // Looking across the net from the far baseline reverses both axes.
       const x = (v: number) => (f.seat ? 360 - v : v);
-      if (!old) m.paddle = x(t.paddles[f.seat]);
+      const paddle = x(t.paddles[f.seat]);
+      // A rally can change while a swipe is queued behind an in-flight poll.
+      // Keep the position, never replay the expired smash or serve.
+      if (
+        pending &&
+        !this.pending &&
+        pending.action !== "move" &&
+        (f.ack < pending.seq || Math.abs(m.paddle - paddle) > 0.001)
+      )
+        this.deferredMove = true;
+      if (!this.pending && !this.deferredMove) m.paddle = paddle;
       m.enemy = x(t.paddles[1 - f.seat]);
       m.dir = f.seat ? -t.dir : t.dir;
       m.depth = f.seat ? 1 - t.depth : t.depth;
@@ -171,18 +230,42 @@ export class SharedTable {
     const m = this.match,
       t = f.table;
     if (t.phase !== "flight" || f.paused) return dirty;
-    // Short, bounded prediction only. Never invent a hit, point or pocket.
-    const dt = Math.min(
-      0.12,
-      Math.max(0, now - this.received + this.delay) / 1000,
-    );
+    const elapsed = Math.max(0, now - this.received);
     if ("balls" in t) {
-      const lead = Math.min(dt, 0.035);
+      this.lastPaint = now;
+      const mix = this.blend
+        ? Math.min(1, Math.max(0, now - this.blend.at) / this.cadence)
+        : 1;
+      const lead = this.blend
+        ? 0.035
+        : Math.min(35, elapsed + Math.min(10, this.delay)) / 1000;
       t.balls.forEach((b, i) => {
-        m.balls[i].x = Math.min(302, Math.max(58, b.x + b.vx * lead));
-        m.balls[i].y = Math.min(468, Math.max(32, b.y + b.vy * lead));
+        if (b.out) return;
+        const prev = this.blend?.from[i];
+        const speed = Math.hypot(b.vx, b.vy);
+        const dt = this.clear[i] ? lead : 0;
+        const x = Math.min(302, Math.max(58, b.x + b.vx * dt));
+        const y = Math.min(468, Math.max(32, b.y + b.vy * dt));
+        // Skip interpolation across impacts, cushion rebounds and respots.
+        const straight =
+          this.clear[i] &&
+          prev &&
+          !prev.out &&
+          speed &&
+          prev.vx * b.vx + prev.vy * b.vy > 0 &&
+          Math.abs((b.x - prev.x) * b.vy - (b.y - prev.y) * b.vx) <= speed &&
+          (x - prev.x) * b.vx + (y - prev.y) * b.vy >= 0;
+        m.balls[i].x = straight ? prev.x + (x - prev.x) * mix : x;
+        m.balls[i].y = straight ? prev.y + (y - prev.y) * mix : y;
       });
     } else {
+      // One observed packet interval plus the capped one-way delay. Never
+      // predict beyond the baseline, where the server decides contact.
+      const dt =
+        Math.min(
+          Math.max(120, this.cadence + this.delay),
+          elapsed + this.delay,
+        ) / 1000;
       m.depth = Math.max(
         0,
         Math.min(1, (f.seat ? 1 - t.depth : t.depth) + m.dir * m.pace * dt),
