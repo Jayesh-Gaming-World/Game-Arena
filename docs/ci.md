@@ -33,6 +33,9 @@ approve the run. A Vercel preview authorization notice does not block review.
    the changed behavior separately. For docs, check rendered text and links.
 3. After a new push, repeat these checks on the new head. Mark the draft
    ready once the four required checks pass and the change is verified.
+   The same draft-first rule applies to every pull request, including
+   pull requests opened directly in the upstream repository by
+   `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
 
 ## Run locally
 
