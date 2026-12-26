@@ -37,6 +37,8 @@ export type Input = {
 };
 
 export type Game = {
+  // Combat outcomes must never consume the next wave's random draws.
+  random?: { wave: () => number; drops: () => number; fragments: () => number; fire: () => number };
   phase: Phase;
   time: number;
   score: number;
@@ -86,8 +88,8 @@ export function newGame(): Game {
   };
 }
 
-export function launch(game: Game): void {
-  Object.assign(game, newGame(), { phase: "playing" as Phase, nextId: game.nextId });
+export function launch(game: Game, random?: Game["random"]): void {
+  Object.assign(game, newGame(), { phase: "playing" as Phase, nextId: game.nextId, random });
   startWave(game, 1);
 }
 
@@ -100,7 +102,7 @@ function startWave(game: Game, wave: number) {
   const droneShare = Math.min(0.5, 0.2 + wave * 0.05);
   game.queue = Array.from({ length: count }, (_, index) => {
     if (wave === 1 && index < 3) return "rock";
-    const roll = Math.random();
+    const roll = game.random?.wave() ?? Math.random();
     if (roll < droneShare) return "drone";
     return roll < droneShare + 0.3 ? "big" : "rock";
   });
@@ -110,22 +112,23 @@ function startWave(game: Game, wave: number) {
 }
 
 function spawn(game: Game, kind: Game["queue"][number]) {
+  const random = game.random?.wave ?? Math.random;
   const id = game.nextId++;
-  const x = (Math.random() * 2 - 1) * SHIP_X;
+  const x = (random() * 2 - 1) * SHIP_X;
   const pace = 1 + Math.min(0.8, (game.wave - 1) * 0.09);
   if (kind === "drone") {
-    game.drones.push({ id, x, z: SPAWN_Z, baseX: x * 0.8, holdZ: -7 + Math.random() * 4.5, age: Math.random() * 6, hp: game.wave >= 5 ? 3 : 2, cooldown: 1.2 + Math.random(), flash: 0 });
+    game.drones.push({ id, x, z: SPAWN_Z, baseX: x * 0.8, holdZ: -7 + random() * 4.5, age: random() * 6, hp: game.wave >= 5 ? 3 : 2, cooldown: 1.2 + random(), flash: 0 });
   } else if (kind === "boss") {
     const hp = 70 + (game.wave / BOSS_EVERY - 1) * 45;
     game.boss = { id, x: 0, z: SPAWN_Z - 2, hp, maxHp: hp, age: 0, cooldown: 2.4, volley: 0, flash: 0 };
   } else {
-    const size = kind === "big" ? 2 : Math.random() < 0.6 ? 1 : 0;
-    game.rocks.push(rock(id, x, SPAWN_Z, (Math.random() - 0.5) * 1.6, (2.1 + Math.random() * 1.6) * pace, size));
+    const size = kind === "big" ? 2 : random() < 0.6 ? 1 : 0;
+    game.rocks.push(rock(id, x, SPAWN_Z, (random() - 0.5) * 1.6, (2.1 + random() * 1.6) * pace, size, random));
   }
 }
 
-function rock(id: number, x: number, z: number, vx: number, vz: number, size: 0 | 1 | 2): Rock {
-  return { id, x, z, vx, vz, size, hp: [1, 2, 4][size], variant: id % 3, spin: 0.4 + Math.random() * 1.4, flash: 0 };
+function rock(id: number, x: number, z: number, vx: number, vz: number, size: 0 | 1 | 2, random: () => number): Rock {
+  return { id, x, z, vx, vz, size, hp: [1, 2, 4][size], variant: id % 3, spin: 0.4 + random() * 1.4, flash: 0 };
 }
 
 export const ROCK_RADIUS = [0.46, 0.74, 1.2] as const;
@@ -152,9 +155,10 @@ function fire(game: Game) {
 }
 
 function drop(game: Game, x: number, z: number, chance: number, only?: PowerKind) {
-  if (Math.random() >= chance) return;
+  const random = game.random?.drops ?? Math.random;
+  if (random() >= chance) return;
   const kinds: PowerKind[] = game.hull < MAX_HULL ? ["spread", "rapid", "shield", "repair"] : ["spread", "rapid", "shield"];
-  game.powers.push({ id: game.nextId++, x: clamp(x, -SHIP_X, SHIP_X), z, kind: only ?? kinds[Math.floor(Math.random() * kinds.length)], age: 0 });
+  game.powers.push({ id: game.nextId++, x: clamp(x, -SHIP_X, SHIP_X), z, kind: only ?? kinds[Math.floor(random() * kinds.length)], age: 0 });
 }
 
 function breakRock(game: Game, target: Rock) {
@@ -162,8 +166,9 @@ function breakRock(game: Game, target: Rock) {
   game.score += [20, 40, 60][target.size];
   game.events.push({ type: "explode", x: target.x, z: target.z, size: ROCK_RADIUS[target.size], color: "rock" });
   if (target.size === 2) {
+    const random = game.random?.fragments ?? Math.random;
     for (const side of [-1, 1]) {
-      game.rocks.push(rock(game.nextId++, target.x + side * 0.55, target.z, side * (1.3 + Math.random()), target.vz * 1.1, 1));
+      game.rocks.push(rock(game.nextId++, target.x + side * 0.55, target.z, side * (1.3 + random()), target.vz * 1.1, 1, random));
     }
   }
   drop(game, target.x, target.z, target.size === 2 ? 0.14 : 0.025);
@@ -276,7 +281,7 @@ export function stepGame(game: Game, delta: number, input: Input): void {
     const waiting = game.queue[0] === "boss" && game.rocks.length + game.drones.length > 2;
     if (game.spawnIn <= 0 && !waiting) {
       spawn(game, game.queue.shift()!);
-      game.spawnIn = Math.max(0.42, 1.15 - game.wave * 0.07) * (0.6 + Math.random() * 0.8);
+      game.spawnIn = Math.max(0.42, 1.15 - game.wave * 0.07) * (0.6 + (game.random?.wave() ?? Math.random()) * 0.8);
     }
   }
 
@@ -305,7 +310,7 @@ export function stepGame(game: Game, delta: number, input: Input): void {
       const dz = ship.z - drone.z;
       const speed = Math.min(9, 5.5 + game.wave * 0.3) / Math.hypot(dx, dz);
       addShot(game, game.enemyShots, drone.x, drone.z + 0.6, dx * speed, dz * speed);
-      drone.cooldown = Math.max(1, 2.6 - game.wave * 0.16) + Math.random();
+      drone.cooldown = Math.max(1, 2.6 - game.wave * 0.16) + (game.random?.fire() ?? Math.random());
     }
   }
 

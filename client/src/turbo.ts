@@ -63,6 +63,7 @@ export type Vehicle = {
   target: number;
   signal: number;
   changer: boolean;
+  laneRoll?: number;
   passed: boolean;
 };
 export type Pickup = { id: number; x: number; s: number };
@@ -85,6 +86,7 @@ export type Input = {
 };
 
 export type Game = {
+  courseRandom?: () => number;
   phase: Phase;
   time: number;
   timer: number;
@@ -142,8 +144,9 @@ export function newGame(): Game {
   };
 }
 
-export function launch(game: Game): void {
-  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: 2.4, nextId: game.nextId });
+export function launch(game: Game, courseRandom?: () => number): void {
+  // Online races use the room countdown. Both seats start on the same course.
+  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: courseRandom ? 0 : 2.4, nextId: game.nextId, courseRandom });
   fill(game);
 }
 
@@ -153,43 +156,51 @@ export function cruiseSpeed(distance: number): number {
   return 40 + Math.min(30, distance / 130);
 }
 
-function pick<T>(list: T[]): T {
-  return list[Math.floor(Math.random() * list.length)];
+function pick<T>(list: T[], roll: number): T {
+  return list[Math.floor(roll * list.length)];
 }
 
 /** Adds rows of traffic ahead. Every row leaves a lane open, next to the open lane before it. */
 function fill(game: Game) {
+  const random = game.courseRandom ?? Math.random;
   while (game.nextRow < game.distance + SPAWN_AHEAD) {
     const s = game.nextRow;
     const hard = Math.min(1, s / 5000);
     const moves = [-1, 0, 1].map((step) => game.openLane + step).filter((lane) => lane >= 0 && lane <= 3);
-    const open = pick(moves);
-    const others = [0, 1, 2, 3].filter((lane) => lane !== open).sort(() => Math.random() - 0.5);
-    const roll = Math.random();
+    const open = pick(moves, random());
+    const others = [0, 1, 2, 3].filter((lane) => lane !== open);
+    // A random sort comparator consumes a different number of draws across JS engines.
+    for (let i = others.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [others[i], others[j]] = [others[j], others[i]];
+    }
+    const roll = random();
     const count = s < 200 ? 1 : roll < 0.12 + hard * 0.3 ? 3 : roll < 0.6 + hard * 0.25 ? 2 : 1;
     for (const lane of others.slice(0, count)) {
-      const kind = pick<VehicleKind>(["sedan", "sedan", "suv", "coupe", "coupe", "truck"]);
+      const kind = pick<VehicleKind>(["sedan", "sedan", "suv", "coupe", "coupe", "truck"], random());
       game.traffic.push({
         id: game.nextId++,
         kind,
-        paint: Math.floor(Math.random() * 6),
+        paint: Math.floor(random() * 6),
         x: LANES[lane],
-        s: s + (Math.random() - 0.5) * 5,
+        s: s + (random() - 0.5) * 5,
         lane,
         open,
         target: lane,
         signal: 0,
-        changer: s > 1500 && Math.random() < 0.1 + hard * 0.12,
+        changer: s > 1500 && random() < 0.1 + hard * 0.12,
+        // Preselect the maneuver so a crash or a different speed cannot shift later rows.
+        laneRoll: game.courseRandom?.(),
         passed: false,
       });
     }
     if (s >= game.nextPickup) {
       game.pickups.push({ id: game.nextId++, x: LANES[open], s: s + 14 });
-      game.nextPickup = s + 260 + Math.random() * 180;
+      game.nextPickup = s + 260 + random() * 180;
     }
     game.openLane = open;
     const gap = 46 - hard * 14;
-    game.nextRow = s + gap + Math.random() * 24;
+    game.nextRow = s + gap + random() * 24;
   }
 }
 
@@ -206,7 +217,7 @@ function changeLanes(game: Game, dt: number) {
           !game.traffic.some((other) => other !== car && (other.lane === lane || other.target === lane) && Math.abs(other.s - car.s) < 24),
       );
       if (choices.length) {
-        car.target = pick(choices);
+        car.target = pick(choices, car.laneRoll ?? Math.random());
         car.signal = 1;
       }
     }

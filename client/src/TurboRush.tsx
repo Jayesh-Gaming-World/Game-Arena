@@ -1,3 +1,4 @@
+import { roomRandom, useDuel } from "./club/arenaDuel";
 import { StagePoster } from "./StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
@@ -34,6 +35,7 @@ const blur = () => {
 };
 
 export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgress?: (report: TurboReport) => void }) {
+  const duel = useDuel("turbo_rush");
   const gameRef = useRef<Game>(newGame());
   const inputRef = useRef<Input>({ steer: 0, targetX: null, boost: false, brake: false });
   const fingers = useRef(new Map<number, Control>());
@@ -50,7 +52,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const sounds = useRef<ReturnType<typeof createTurboSounds> | null>(null);
   const wasBoosting = useRef(false);
   const blockedRef = useRef(blocked);
-  blockedRef.current = blocked;
+  blockedRef.current = blocked || (!!duel && !duel.live);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const { width } = useWindowDimensions();
@@ -91,6 +93,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
   /** Sends what has happened since the last report to the daily challenges. */
   function report(gameFinished: boolean) {
+    if (duel) return;
     const current = gameRef.current;
     const distance = Math.floor(current.distance) - reported.current.distance;
     const nearMisses = current.nearMisses - reported.current.near;
@@ -105,7 +108,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     report(false);
     reported.current = { distance: 0, near: 0 };
     release();
-    launch(game);
+    launch(game, duel ? roomRandom(duel.room + "/course") : undefined);
     setNewBest(false);
     setPaused(false);
     setBanner(null);
@@ -134,7 +137,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
       if (event.type === "over") {
         report(true);
         release();
-        if (game.score > bestRef.current) {
+        if (!duel && game.score > bestRef.current) {
           bestRef.current = game.score;
           setBest(game.score);
           setNewBest(true);
@@ -147,7 +150,17 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   }
 
   useEffect(() => {
-    void AsyncStorage.getItem(BEST_KEY)
+    if (!duel || blocked) return;
+    duel.ready();
+    if (duel.live && game.phase === "ready") start();
+  }, [duel?.live, duel?.room, blocked]);
+
+  useEffect(() => {
+    if (duel?.live && hud.phase !== "ready") duel.progress(hud.score, hud.phase === "over");
+  }, [duel?.live, hud.score, hud.phase]);
+
+  useEffect(() => {
+    if (!duel) void AsyncStorage.getItem(BEST_KEY)
       .then((value) => {
         bestRef.current = Number(value) || 0;
         setBest(bestRef.current);
@@ -185,7 +198,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   useEffect(() => {
     if (blocked && running()) {
       release();
-      setPaused(true);
+      if (!duel) setPaused(true);
     }
   }, [blocked]);
 
@@ -194,7 +207,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     const keyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (blockedRef.current || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
-      if (event.code === "KeyP" && running()) {
+      if (!duel && event.code === "KeyP" && running()) {
         setPaused((value) => !value);
         return;
       }
@@ -210,7 +223,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     };
     const away = () => {
       release();
-      if (running()) setPaused(true);
+      if (!duel && running()) setPaused(true);
     };
     window.addEventListener("keydown", keyDown);
     window.addEventListener("keyup", keyUp);
@@ -232,7 +245,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   }, []);
 
   // Space starts the race from the ready card and plays again after Wrecked (without boosting).
-  useSpacebarStartReplay(hud.phase === "ready" || hud.phase === "over", start, blocked);
+  useSpacebarStartReplay(!duel && (hud.phase === "ready" || hud.phase === "over"), start, blocked);
 
   const playing = hud.phase === "playing";
   const onRoad = hud.phase !== "ready" && hud.phase !== "over";
@@ -272,7 +285,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
-            <TurboStage game={game} input={input} paused={paused || blocked} onEvents={onEvents} />
+            <TurboStage game={game} input={input} paused={duel ? !duel.live : paused || blocked} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />
 
@@ -322,7 +335,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
               <Text style={[styles.banner, small && styles.bannerSmall]}>{banner.text}</Text>
             </View>
           ) : null}
-          {hud.phase === "countdown" ? (
+          {!duel && hud.phase === "countdown" ? (
             <View style={styles.bannerDock} pointerEvents="none">
               <Text style={styles.countdown}>{hud.count}</Text>
             </View>
@@ -341,7 +354,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
             </View>
           ) : null}
 
-          {hud.phase === "ready" ? (
+          {!duel && hud.phase === "ready" ? (
             <View style={styles.startDock} pointerEvents="box-none">
               <View style={[styles.card, small && styles.cardSmall]}>
                 <View style={styles.stripe} pointerEvents="none">
@@ -362,7 +375,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
               </View>
             </View>
           ) : null}
-          {hud.phase === "over" ? (
+          {!duel && hud.phase === "over" ? (
             <View style={styles.overlay}>
               <Text style={[styles.title, small && styles.titleSmall]}>WRECKED</Text>
               <Text style={styles.finalScore}>{hud.score}</Text>
@@ -394,7 +407,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         </View>
         <MaximizeButton />
       </View>
-      <Text style={styles.hint}>{small ? "Drag or hold the arrows to steer. Hold Boost or Brake to change speed." : "Arrows or A/D to steer, or drag on the road. Space or Up to boost, Down to brake. P pauses."}</Text>
+      <Text style={styles.hint}>{small ? "Drag or hold the arrows to steer. Hold Boost or Brake to change speed." : "Arrows or A/D to steer, or drag on the road. Space or Up to boost, Down to brake."}{!duel && !small ? " P pauses." : ""}</Text>
     </GameFrame>
   );
 }

@@ -45,7 +45,7 @@ test("portrait and rotated lobby rows fit the viewport or scroll within the lobb
       const layout = winterArenaLayout(width,height);
       assert.equal(layout.columns,columns);
       assert.ok(layout.cardWidth * columns + layout.gridGap * (columns - 1) + layout.sidePad * 2 <= width);
-      assert.ok(layout.minimumContentHeight >= layout.cardHeight * 8 / columns + layout.bottomPad);
+      assert.ok(layout.minimumContentHeight >= layout.cardHeight * 12 / columns + layout.bottomPad);
       assert.equal(layout.footerHeight, width < 640 ? 88 : 48);
       if (columns === 2) assert.ok(layout.labelFont >= 13 && layout.cardHeight >= 84);
     }
@@ -57,6 +57,7 @@ test("Bullseye scores the tapped position before another animation frame", () =>
   let frame;
   let result;
   const { Bullseye } = load("Bullseye.tsx", {
+    "./club/arenaDuel": { useDuel: () => null },
     "./bullseyeSound": { playDartThrow: noop },
     "./bullseyeHitSound": { unlockDartHitSound: noop, dartSticksInBoard: () => false },
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
@@ -77,6 +78,7 @@ test("Penalty Kings ignores unrelated fingers and discards cancelled strokes", (
   const input = {};
   const effects = [];
   const { PenaltyKings } = load("penalty/PenaltyKings.tsx", {
+    "../club/arenaDuel": {useDuel:()=>null},
     react: { useRef: current => ({current}), useEffect: fn => effects.push(fn), useState: v => [typeof v === "function" ? v() : v,noop] },
     "./game": { newGame: () => ({ phase:"aim", results:[], draw:{ mode:"drawing", stroke:[] } }), newInput: () => input },
     "./sound": { effects: noop },
@@ -103,6 +105,7 @@ test("Penalty Kings ignores unrelated fingers and discards cancelled strokes", (
 
 test("landscape Turbo Rush can steer and boost with independent fingers", () => {
   const { TurboRush } = load("TurboRush.tsx", {
+    "./club/arenaDuel": { useDuel: () => null },
     "./turbo": { newGame: () => ({phase:"playing"}), MAX_HULL:3 },
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
     "./TurboStage": { TurboStage: "stage" },

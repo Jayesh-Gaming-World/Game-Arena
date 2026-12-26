@@ -39,17 +39,17 @@ function measureLoad(game: GateGame, phase: string, start: number | null) {
 }
 
 function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, children }: Props & { onRetry: () => void }) {
-  const { title, sceneOnDemand } = GAME_ASSETS[game];
+  const { title, sceneOnDemand, svg } = GAME_ASSETS[game];
   const { low, quality } = useGraphicsQuality();
   const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [assetsReady, setAssetsReady] = useState(false);
+  const [assetsReady, setAssetsReady] = useState(!!svg);
   const [failed, setFailed] = useState(false);
   const [slow, setSlow] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   // Native stages have no web canvas to report back, so only their assets are awaited.
   const [sceneExpected, setSceneExpected] = useState(Platform.OS === "web" && !sceneOnDemand);
   const [sceneReady, setSceneReady] = useState(false);
-  const assets = useRef({ ready: false, waiting: new Set<() => void>() });
+  const assets = useRef({ ready: !!svg, waiting: new Set<() => void>() });
 
   const playable = useRef({ ready: false, waiting: new Set<() => void>() });
   const run = useRef<Run | null>(null);
@@ -68,15 +68,15 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   // Only full-quality assets match the unmodified IDs. Smaller variants and
   // deferred models stay under the regular loader's selection rules.
   useLayoutEffect(() => {
-    if (Platform.OS === "web" && quality === "high" && !assets.current.ready) {
+    if (!svg && Platform.OS === "web" && quality === "high" && !assets.current.ready) {
       return stagePacks(GAME_ASSETS[game].models);
     }
-  }, [game, quality]);
+  }, [game, quality, svg]);
 
   const handle = useMemo<GateHandle>(() => ({
-    frame() {
+    frame(moving = true) {
       const sample = run.current;
-      if (sample && sample.elapsed < 10000) frame(sample, performance.now(), visible.current && !document.hidden);
+      if (sample && sample.elapsed < 10000) frame(sample, performance.now(), moving && visible.current && !document.hidden);
     },
     whenAssetsReady(callback) {
       if (assets.current.ready) callback();
@@ -90,7 +90,10 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
       return () => playable.current.waiting.delete(callback);
     },
     reportFailure: () => setFailed(true),
-    sceneReady: () => setSceneReady(true),
+    sceneReady() {
+      if (svg && run.current) run.current.assets = performance.now() - run.current.start;
+      setSceneReady(true);
+    },
     setSceneExpected(expected) {
       if (Platform.OS !== "web") return;
       sceneStart.current = expected ? performance.now() : null;
@@ -98,7 +101,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
       if (!expected) setSceneReady(false);
     },
     dismiss: () => setDismissed(true),
-  }), [game]);
+  }), [game, svg]);
 
   // Start the parser and extra texture imports in the same commit as the
   // worker requests. All heavy loading stays behind the asynchronous imports.

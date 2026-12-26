@@ -10,6 +10,10 @@ const TILES: Record<string, { accent: string; back: string; icon: string; dots?:
   "penalty-kings": { accent: "#5ce59a", back: "#10301f", icon: "M24 6a18 18 0 1 0 0.01 0M24 16l8 6-3 9h-10l-3-9zM24 16V6M32 22l10-3M29 31l6 8M19 31l-6 8M16 22L6 19" },
   "strike-zone": { accent: "#e677ff", back: "#30143a", icon: "M20 5c4 0 6 4 5 9l-1 5c6 7 7 14 3 24h-14c-4-10-3-17 3-24l-1-5c-1-5 1-9 5-9zM15 17h10", dots: [[37, 36, 7]] },
   "cricket-smash": { accent: "#58b8ff", back: "#10263a", icon: "M30 6l12 12-22 22-9 1-1-1 1-9zM11 31l6 6M6 42l5-5", dots: [[37, 36, 5]] },
+  "pool-masters": { accent: "#53f3bc", back: "#122038", icon: "M24 5a19 19 0 1 0 .01 0M24 15a5 5 0 1 0 .01 0M24 25a5 5 0 1 0 .01 0" },
+  "spin-clash": { accent: "#ff7765", back: "#122038", icon: "M18 30L7 40l3 3 11-10C49 42 49 2 27 6Q9 9 18 30Z" },
+  "arrow-legends": { accent: "#ffcc61", back: "#122038", icon: "M8 6Q50 24 8 42L18 24ZM10 24h33l-6-6M43 24l-6 6" },
+  "mini-golf-paradise": { accent: "#9eed59", back: "#122038", icon: "M20 35V6l19 8-19 6M15 31a15 6 0 1 0 11 0" },
   "hyper-puck": { accent: "#3fe6ff", back: "#0d2c36", icon: "M7 30c0-5 7-8 15-8s15 3 15 8-7 8-15 8-15-3-15-8zM16 23v-9c0-4 12-4 12 0v9", dots: [[39, 12, 5]] },
 };
 

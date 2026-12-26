@@ -281,7 +281,7 @@ function Trail({play}:{play:Play}){
   </mesh>)}</>;
 }
 
-export function World({play,behind,running,paused=false,onTick,onResult,batKit,bowlKit,fielders}:{fielders:Field;batKit:Country;bowlKit:Country;play:Play;behind:boolean;running:boolean;paused?:boolean;
+export function World({play,behind,running,paused=false,waitAt,onTick,onResult,batKit,bowlKit,fielders}:{waitAt?:number;fielders:Field;batKit:Country;bowlKit:Country;play:Play;behind:boolean;running:boolean;paused?:boolean;
   onTick:(t:number)=>void;onResult:(r:Result)=>void}){
   const { high } = useGraphicsQuality();
   const gloves=useRef<T.Group>(null);
@@ -298,8 +298,11 @@ export function World({play,behind,running,paused=false,onTick,onResult,batKit,b
     // A blocking modal freezes the delivery: no clock, no result, no wicket.
     if(running&&!paused&&finished.current!==play){
       play.time=advanceDelivery(play.time,dt,paused);
+      // Online the bowler waits at release, the batter at contact. Only
+      // paired inputs can resolve the ball, even if a packet arrives late.
+      if(waitAt!==undefined)play.time=Math.min(play.time,waitAt);
       onTick(play.time);
-      if(play.time>=contact(d)&&!play.result)play.result=resolve(d,play.swing,fielders);
+      if(waitAt===undefined&&play.time>=contact(d)&&!play.result)play.result=resolve(d,play.swing,fielders);
       if(play.result&&play.time>=contact(d)+play.result.duration){
         finished.current=play;
         onResult(play.result);

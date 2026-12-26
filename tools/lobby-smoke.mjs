@@ -7,7 +7,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const [url, revision] = process.argv.slice(2);
 assert.ok(url && /^[a-f0-9]{40}$/.test(revision), "Expected site URL and full commit SHA");
 const tiles = ["basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings",
-  "strike-zone", "cricket-smash", "hyper-puck"];
+  "strike-zone", "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"];
 
 // main is pushed before Vercel assigns the production alias. Never pass on the old build.
 const deadline = Date.now() + 12 * 60_000;
@@ -59,6 +59,9 @@ async function probe(browser) {
     assert.equal(await page.locator('meta[name="arena-build"]').getAttribute("content", {timeout: 5000}), encodeURIComponent(buildId));
     if (failures.has("startup_timeout") && await page.locator("#arena-recovery").isVisible()) return false;
     assert.equal(await page.locator("#arena-recovery").count(), 0);
+    const badges = page.locator('[id^="arena-tile-"] [data-part="multiplayer"]');
+    assert.equal(await badges.count(), tiles.length, "Expected a multiplayer marker on every playable tile");
+    assert.ok((await badges.allTextContents()).every(text => /^(Live 1v1|2P Turns|2P Duel)$/.test(text.trim())));
     const readyMs = await page.evaluate(() => Math.round(performance.now()));
     await page.waitForFunction(() => document.images.length > 0 &&
       Array.from(document.images).every(image => image.complete), null, {timeout: 15000});
@@ -86,7 +89,7 @@ const browser = await chromium.launch();
 try {
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (await probe(browser)) {
-      console.log("Verified eight lobby tiles on", url, revision);
+      console.log("Verified twelve lobby tiles on", url, revision);
       break;
     }
     console.warn("Confirmed recovery screen on attempt", attempt);

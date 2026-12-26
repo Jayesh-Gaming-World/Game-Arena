@@ -1,8 +1,8 @@
+import { roomRandom, useDuel } from "./club/arenaDuel";
 import { StagePoster } from "./StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useEffect as useDomEffect } from "react";
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input, type PowerKind } from "./galaxy";
 import { GalaxyStage } from "./GalaxyStage";
 import { POWER_COLORS } from "./GalaxyWorld";
@@ -28,35 +28,38 @@ function snapshot(game: Game) {
 }
 
 export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgress?: (report: GalaxyReport) => void }) {
-  const gameRef = useRef<Game>(newGame());
-  const inputRef = useRef<Input>({ target: null, moveX: 0, moveZ: 0, firing: false });
+  const duel = useDuel("galaxy_blitz");
+  const [game] = useState(newGame);
+  const [input] = useState<Input>({ target: null, moveX: 0, moveZ: 0, firing: false });
+  const inputRef = useRef(input);
   const reported = useRef({ kills: 0, bosses: 0 });
-  const onProgressRef = useRef(onProgress);
-  onProgressRef.current = onProgress;
-  const [hud, setHud] = useState(() => snapshot(gameRef.current));
+  const reportRef = useRef(report);
+  const [hud, setHud] = useState(() => snapshot(game));
   const [paused, setPaused] = useState(false);
   const [banner, setBanner] = useState("");
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
   const bestRef = useRef(0);
   const blockedRef = useRef(blocked);
-  blockedRef.current = blocked;
+  useEffect(() => {
+    reportRef.current = report;
+    blockedRef.current = blocked || (!!duel && !duel.live);
+  });
   const { width, height } = useWindowDimensions();
-
-  const game = gameRef.current;
-  const input = inputRef.current;
 
   /** Sends what has happened since the last report to the daily challenges. */
   function report(gameFinished: boolean) {
-    const current = gameRef.current;
+    if (duel) return;
+    const current = game;
     const kills = current.kills - reported.current.kills;
     const bosses = current.bosses - reported.current.bosses;
     if (!gameFinished && kills === 0 && bosses === 0) return;
     reported.current = { kills: current.kills, bosses: current.bosses };
-    onProgressRef.current?.({ kills, bosses, gameFinished, score: current.score });
+    onProgress?.({ kills, bosses, gameFinished, score: current.score });
   }
 
   function start() {
+    const input = inputRef.current;
     report(false);
     reported.current = { kills: 0, bosses: 0 };
     launch(game);
@@ -78,7 +81,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
       }
       if (event.type === "over") {
         report(true);
-        if (game.score > bestRef.current) {
+        if (!duel && game.score > bestRef.current) {
           bestRef.current = game.score;
           setBest(game.score);
           setNewBest(true);
@@ -90,18 +93,36 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   }
 
   useEffect(() => {
-    void AsyncStorage.getItem(BEST_KEY)
+    if (!duel || blocked) return;
+    duel.ready();
+    if (!duel.live || game.phase !== "ready") return;
+    inputRef.current.target = null;
+    inputRef.current.firing = false;
+    launch(game, {
+      wave: roomRandom(duel.room + "/waves"),
+      drops: roomRandom(duel.room + "/drops"),
+      fragments: roomRandom(duel.room + "/fragments"),
+      fire: roomRandom(duel.room + "/fire"),
+    });
+  }, [duel, duel?.live, blocked, game]);
+
+  useEffect(() => {
+    if (duel?.live && hud.phase !== "ready") duel.progress(hud.score, hud.phase === "over");
+  }, [duel, duel?.live, hud.score, hud.phase]);
+
+  useEffect(() => {
+    if (!duel) void AsyncStorage.getItem(BEST_KEY)
       .then((value) => {
         bestRef.current = Number(value) || 0;
         setBest(bestRef.current);
       })
       .catch(() => undefined);
-    const timer = setInterval(() => setHud(snapshot(gameRef.current)), 100);
+    const timer = setInterval(() => setHud(snapshot(game)), 100);
     return () => {
       clearInterval(timer);
-      report(false);
+      reportRef.current(false);
     };
-  }, []);
+  }, [duel, game]);
 
   useEffect(() => {
     if (!banner) return;
@@ -111,48 +132,48 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
 
   // Opening Challenges, How to play or Feedback pauses the fight.
   useEffect(() => {
-    if (blocked && gameRef.current.phase === "playing") {
-      input.firing = false;
-      setPaused(true);
-    }
-  }, [blocked]);
+    if (!blocked || game.phase !== "playing") return;
+    inputRef.current.firing = false;
+  }, [blocked, game]);
+  if (blocked && !duel && !paused && hud.phase === "playing") setPaused(true);
 
   useEffect(() => {
     if (Platform.OS !== "web") return;
+    const input = inputRef.current;
     const held = new Set<string>();
     const steer = () => {
       const has = (...codes: string[]) => (codes.some((code) => held.has(code)) ? 1 : 0);
-      inputRef.current.moveX = has("ArrowRight", "KeyD") - has("ArrowLeft", "KeyA");
-      inputRef.current.moveZ = has("ArrowDown", "KeyS") - has("ArrowUp", "KeyW");
-      if (inputRef.current.moveX || inputRef.current.moveZ) inputRef.current.target = null;
+      input.moveX = has("ArrowRight", "KeyD") - has("ArrowLeft", "KeyA");
+      input.moveZ = has("ArrowDown", "KeyS") - has("ArrowUp", "KeyW");
+      if (input.moveX || input.moveZ) input.target = null;
     };
     const release = () => {
       held.clear();
       steer();
-      inputRef.current.firing = false;
+      input.firing = false;
     };
     const keyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (blockedRef.current || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
-      if (event.code === "KeyP" && gameRef.current.phase === "playing") {
+      if (!duel && event.code === "KeyP" && game.phase === "playing") {
         setPaused((value) => !value);
         return;
       }
       if (!/^(Space|Arrow(Up|Down|Left|Right)|Key[WASD])$/.test(event.code)) return;
-      if (gameRef.current.phase !== "playing") return;
+      if (game.phase !== "playing") return;
       event.preventDefault();
-      if (event.code === "Space") inputRef.current.firing = true;
+      if (event.code === "Space") input.firing = true;
       else held.add(event.code);
       steer();
     };
     const keyUp = (event: KeyboardEvent) => {
-      if (event.code === "Space") inputRef.current.firing = false;
+      if (event.code === "Space") input.firing = false;
       held.delete(event.code);
       steer();
     };
     const away = () => {
       release();
-      if (gameRef.current.phase === "playing") setPaused(true);
+      if (!duel && game.phase === "playing") setPaused(true);
     };
     window.addEventListener("keydown", keyDown);
     window.addEventListener("keyup", keyUp);
@@ -162,9 +183,9 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
       window.removeEventListener("keyup", keyUp);
       window.removeEventListener("blur", away);
     };
-  }, []);
+  }, [duel, game]);
 
-  useDomEffect(() => {
+  useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     const style = document.createElement("style");
     style.id = "galaxy-maximize-style";
@@ -174,7 +195,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   }, []);
 
   // Space launches from the ready card and plays again after Game over (without firing).
-  useSpacebarStartReplay(hud.phase === "ready" || hud.phase === "over", start, blocked);
+  useSpacebarStartReplay(!duel && (hud.phase === "ready" || hud.phase === "over"), start, blocked);
 
   const playing = hud.phase === "playing";
   const small = width < 600 || (Platform.OS === "web" && height <= 500);
@@ -185,7 +206,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
         <View nativeID="galaxy-stage" style={[styles.stage, small && styles.stageTall]} accessibilityLabel="3D space shooter">
           <View nativeID={playing && !paused ? "galaxy-flying" : "galaxy-idle"} style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/galaxy-blitz.jpg")} />
-            <GalaxyStage game={game} input={input} paused={paused || blocked} onEvents={onEvents} />
+            <GalaxyStage game={game} input={input} paused={duel ? !duel.live : paused || blocked} onEvents={onEvents} />
           </View>
 
           <View style={styles.cockpit} pointerEvents="none" />
@@ -236,7 +257,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
             </View>
           ) : null}
 
-          {hud.phase === "ready" ? (
+          {!duel && hud.phase === "ready" ? (
             <View style={styles.overlay}>
               <View style={[styles.startCard, small && styles.startCardSmall]}>
               <Text style={styles.eyebrow}>STARFIGHTER COMMAND</Text>
@@ -252,7 +273,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
               </View>
             </View>
           ) : null}
-          {hud.phase === "over" ? (
+          {!duel && hud.phase === "over" ? (
             <View style={styles.overlay}>
               <Text style={[styles.title, small && styles.titleSmall]}>GAME OVER</Text>
               <Text style={styles.finalScore}>{hud.score}</Text>
@@ -282,7 +303,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
         </View>
         <MaximizeButton />
       </View>
-      <Text style={styles.hint}>Drag to fly and fire. Mouse or arrow keys (WASD) to fly. Hold the mouse button or Space to fire. P pauses.</Text>
+      <Text style={styles.hint}>Drag to fly and fire. Mouse or arrow keys (WASD) to fly. Hold the mouse button or Space to fire.{duel ? "" : " P pauses."}</Text>
     </GameFrame>
   );
 }

@@ -70,6 +70,7 @@ export interface ShotResult {
 }
 
 export interface PracticeState {
+  hoopRandom?: () => number;
   phase: ShotPhase;
   shotIndex: number;
   makes: number;
@@ -107,7 +108,8 @@ export function createPractice(): PracticeState {
   };
 }
 
-export function startPractice(state: PracticeState): void {
+export function startPractice(state: PracticeState, random?: () => number): void {
+  state.hoopRandom = random;
   Object.assign(state, createPractice());
   state.phase = "power";
 }
@@ -503,10 +505,11 @@ function sampleArc(arc: Vec3[], start: number, end: number, progress: number): V
 }
 
 function moveHoop(state: PracticeState): void {
+  const random = state.hoopRandom ?? Math.random;
   for (let attempt = 0; attempt < 12; attempt += 1) {
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const hoopX = side * (HOOP_AIM_SHIFT + Math.random() * (LANE_HOOP_X - HOOP_AIM_SHIFT));
-    const hoopZ = LANE_HOOP_Z_MIN + Math.random() * (LANE_HOOP_Z_MAX - LANE_HOOP_Z_MIN);
+    const side = random() < 0.5 ? -1 : 1;
+    const hoopX = side * (HOOP_AIM_SHIFT + random() * (LANE_HOOP_X - HOOP_AIM_SHIFT));
+    const hoopZ = LANE_HOOP_Z_MIN + random() * (LANE_HOOP_Z_MAX - LANE_HOOP_Z_MIN);
     if (Math.abs(hoopX - state.hoopX) >= 0.35 || Math.abs(hoopZ - state.hoopZ) >= 0.45) {
       state.hoopX = hoopX;
       state.hoopZ = hoopZ;

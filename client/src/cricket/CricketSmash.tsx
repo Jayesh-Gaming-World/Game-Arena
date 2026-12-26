@@ -1,6 +1,7 @@
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { StagePoster } from "../StagePoster";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useEffectEvent,useRef,useState} from "react";
+import {useDuel} from "../club/arenaDuel";
 import {GameTabs} from "../GameTabs";
 import {Image,type GestureResponderEvent,Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from "react-native";
 import {GameFrame,MaximizeButton} from "../GameFrame";
@@ -14,7 +15,7 @@ import * as T from "three";
 import {World} from "./World";
 import {fielders} from "./Ground";
 import {teams,opponent,lineup,type Team} from "./teams";
-import {playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation} from "./match";
+import {releaseEvent,strokeEvent,onlineBall,resolve,contact,variations,playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation} from "./match";
 import { WarmShaders } from "../warmShaders";
 import {useGameScene} from "../gameGateContext";
 import {useCanvasQuality} from "../graphicsQuality";
@@ -318,19 +319,25 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
   </Modal>;
 }
 
-export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:string;blocked:boolean;onExit:()=>void;onSettings:()=>void;onFeedback:()=>void}){
+type Props={name:string;blocked:boolean;onExit:()=>void;onSettings:()=>void;onFeedback:()=>void};
+export function CricketSmash(props:Props){
+  const duel=useDuel("cricket");
+  return <CricketMatch key={duel?.room??"solo"} {...props} duel={duel}/>;
+}
+
+function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {duel:ReturnType<typeof useDuel>}){
   const quality=useCanvasQuality("percentage");
-  const [firstRole,setRole]=useState<Role>("Batting");
+  const [firstRole,setRole]=useState<Role>(duel?.seat===1?"Bowling":"Batting");
   const [opening,setOpening]=useState<BattingCard|null>(null);
   const [showCard,setShowCard]=useState(false);
   const role=currentRole(firstRole,opening);
   const [overs,setOvers]=useState<Overs>(2);
-  const [home,setHome]=useState(teams[0]);
-  const [away,setAway]=useState(()=>opponent(teams[0]));
+  const [home,setHome]=useState(teams[duel?.seat??0]);
+  const [away,setAway]=useState(()=>duel?teams[1-duel.seat]:opponent(teams[0]));
   const [random,setRandom]=useState(true);
   const [picker,setPicker]=useState<"home"|"away"|null>(null);
   const [showXI,setShowXI]=useState(false);
-  const [phase,setPhase]=useState<"setup"|"ready"|"running"|"result">("setup");
+  const [phase,setPhase]=useState<"setup"|"ready"|"running"|"playback"|"result">(duel?"ready":"setup");
   const [results,setResults]=useState<Result[]>([]);
   const [play,setPlay]=useState<Play>(fresh);
   const [variation,setVariation]=useState<Variation>("Pace");
@@ -338,7 +345,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
   const [field,setField]=useState(fielders);
   const [editing,setEditing]=useState(false);
   const [aim,setAim]=useState<number>();
-  const [behind,setBehind]=useState(false);
+  const [behind,setBehind]=useState(duel?.seat===0);
   const [help,setHelp]=useState(false);
   const [meter,setMeter]=useState(0);
   const [locked,setLocked]=useState(false);
@@ -417,14 +424,19 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
     }
   }
   const {width,height}=useWindowDimensions();
-  const bowling=role==="Bowling", running=phase==="running", setup=phase==="setup";
+  const bowling=role==="Bowling", running=phase==="running"||phase==="playback", setup=phase==="setup";
   // Feedback, Settings and other app modals arrive as blocked; Cricket's own overlays hold play too.
   const held=blocked||help||boardOpen||challengesOpen||showCard||editing;
   useGameScene(!setup);
-  const xi=lineup(home,name,firstRole==="Bowling");
+  useEffect(()=>{if(duel&&!blocked)duel.ready();},[duel,blocked]);
+  const xi=duel?home.players:lineup(home,name,firstRole==="Bowling");
   const batting=bowling?away:home, fielding=bowling?home:away;
   const batters=bowling?away.players:xi, bowlers=bowling?xi:away.players;
-  const game=score(results,overs,role,opening);
+  const matchOvers=duel?1:overs;
+  const game=score(results,matchOvers,role,opening);
+  const eventIndex=((opening?6:0)+results.length)*2;
+  const events=duel?.events;
+  const waitAt=duel&&phase==="running"?(bowling?windup:contact(play.delivery)):undefined;
   const over=currentOver(results,game.done);
   const last=results[results.length-1];
   const suggested=bowling&&phase==="result"?coverGap(field,results):field;
@@ -432,7 +444,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
     .filter(p=>p.category==="Bowl"||p.category==="All")
     .sort((a,b)=>Number(b.category==="Bowl")-Number(a.category==="Bowl"))
     .map(p=>p.i);
-  const bowlerForOver=(over:number)=>bowling&&over%2===0?0:attack[(bowling?Math.floor(over/2):over)%Math.max(2,attack.length)]??10;
+  const bowlerForOver=(over:number)=>duel?attack[0]:bowling&&over%2===0?0:attack[(bowling?Math.floor(over/2):over)%Math.max(2,attack.length)]??10;
   function battingCard(played:Result[],totals:ReturnType<typeof score>):BattingCard{
     return {team:{...batting,players:batters},runs:totals.runs,lost:totals.lost,
       deliveries:played.length,card:playerFigures(played,bowlerForOver,true).card};
@@ -454,15 +466,31 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
     setFeedback("");setLocked(false);setPhase("ready");setShowXI(false);setPicker(null);
   }
   function next(){
-    if(held)return;
+    if(held||game.done||running)return;
+    if(duel&&(!duel.live||!bowling||duel.events.length!==eventIndex))return;
     const d=bowling?bowl(variation,line,release):delivery(results.length);
     setPlay({delivery:d,time:0});setMeter(0);setLocked(false);action.current=false;
     setFeedback("");setPhase("running");
   }
   function act(stroke:Stroke){
     if(held||!running||action.current||play.result)return;
+    if(duel&&(!duel.live||phase==="playback"))return;
     action.current=true;setLocked(true);
     const at=play.time;
+    if(duel){
+      if(bowling){
+        const event=releaseEvent(variation,line,at);
+        play.delivery=onlineBall(event).delivery;
+        duel.play(event);
+        setFeedback("Waiting for the batter…");
+      }else{
+        const event=at>=contact(play.delivery)?strokeEvent():strokeEvent(stroke,at,aim);
+        play.swing=onlineBall(duel.events[eventIndex].data,event).swing;
+        duel.play(event);
+        setFeedback(event[0]?"Shot played":"No shot");
+      }
+      return;
+    }
     if(bowling){
       play.delivery=bowl(variation,line,at);
       play.swing=computer(play.delivery,at,repetition);
@@ -477,24 +505,59 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
     }
     if(action.current)return;
     if(bowling&&t>=windup){act("Drive");return;}
+    if(duel&&!bowling&&t>=contact(play.delivery)){act("Drive");return;}
     const target=bowling?release:sweetSpot(play.delivery);
     setMeter(Math.min(100,Math.round(75*t/target)));
   }
   function finish(r:Result){
     const played=[...results,r];
-    const updated=score(played,overs,role,opening);
+    const updated=score(played,matchOvers,role,opening);
+    if(duel)duel.progress(bowling?(opening?.runs??0):updated.runs,updated.complete);
     if(updated.done && !opening){
       openingResults.current=played;
       startInnings(battingCard(played,updated));
       return;
     }
-    if(updated.complete && opening && !reported.current){
+    if(!duel && updated.complete && opening && !reported.current){
       reported.current=true;
       void reportMatch(played,updated,opening);
     }
-    if(!bowling&&!updated.done)setField(coverGap(field,played));
+    if(!duel&&!bowling&&!updated.done)setField(coverGap(field,played));
     setResults(played);setPhase("result");
   }
+  // The bowler chooses the ball first. The batter plays that exact
+  // delivery locally, so network latency never moves the timing window.
+  const sent=duel?.live&&!held&&!game.complete&&phase!=="playback"?events?.[eventIndex]:undefined;
+  const reply=events?.[eventIndex+1];
+  const syncBall=useEffectEvent(()=>{
+    if(!sent)return;
+    const ball=onlineBall(sent.data,reply?.data);
+    if(reply){
+      if(!running){
+        // Rejoin from the event history without replaying prior animations.
+        finish(resolve(ball.delivery,ball.swing,fielders));
+        return;
+      }
+      action.current=true;
+      setLocked(true);
+      setPlay({...ball,time:play.time});
+      setPhase("playback");
+      if(bowling)setFeedback(ball.swing?.stroke??"No shot");
+    }else if(!running){
+      action.current=bowling;
+      setLocked(bowling);
+      setFeedback(bowling?"Waiting for the batter…":"");
+      setMeter(0);
+      setPlay({...ball,time:bowling?windup:0});
+      setPhase("running");
+    }
+  });
+  // Apply network updates at a frame boundary with the latest delivery clock.
+  useEffect(()=>{
+    if(!sent||(running&&!reply))return;
+    const frame=requestAnimationFrame(()=>syncBall());
+    return ()=>cancelAnimationFrame(frame);
+  },[sent,reply,running]);
   useEffect(()=>{
     if(Platform.OS!=="web"||blocked||setup||editing||showCard||help||boardOpen||challengesOpen)return;
     function key(e:KeyboardEvent){
@@ -511,7 +574,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
   });
   // Space starts the match from Match setup and plays a rematch once the match is complete.
   // Between balls Space keeps its normal job (next ball / drive).
-  useSpacebarStartReplay(setup||game.complete,begin,held);
+  useSpacebarStartReplay(!duel&&(setup||game.complete),begin,held);
   return <GameFrame game="cricket" gap={10}><View nativeID="cricket-base" style={s.base}>
     <CricketNotice text={notice}/>
     <GameTabs
@@ -523,7 +586,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
       onChallenges={openChallenges}
       onSettings={onSettings}
       onHowToPlay={()=>setHelp(true)}
-      extra={setup?null:{label:"Match setup",onPress:()=>{setOpening(null);setPhase("setup");setPlay(fresh());setResults([]);}}}
+      extra={duel||setup?null:{label:"Match setup",onPress:()=>{setOpening(null);setPhase("setup");setPlay(fresh());setResults([]);}}}
     />
     <CricketChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={()=>setChallengesOpen(false)}/>
     {boardOpen?<Modal visible transparent animationType="fade" onRequestClose={()=>setBoardOpen(false)}>
@@ -540,7 +603,8 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
           <PanelHeader label="Close how to play" onClose={() => setHelp(false)}>
             <Text style={s.title}>How to play Cricket Smash</Text>
           </PanelHeader>
-          <ScrollView style={{flexShrink:1}}><Text style={[s.copy,{textAlign:"left"}]}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Drag the joystick to aim anywhere, even behind you. Release to keep your aim across balls. Tap the center for automatic direction. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A fielder who catches it before the first bounce can appeal for a wicket. A missed ball that hits the stumps costs a wicket. Both teams run automatically. Fielders chase ground shots and throw to the end where they have the best chance of a run-out. Only completed runs count on a run-out. After a boundary or three runs in the same area within six balls, watch the radar for a field change. When bowling, tap Close gap to accept the suggested move or Set field to place players yourself. Vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings.</Text></ScrollView>
+          <ScrollView style={{flexShrink:1}}>{duel?<Text style={s.copy}>Each side bats for six balls. Pick a delivery and line, start your run-up and tap Release in the green. When batting, aim before your opponent releases, then tap Drive or Loft in the green. Both players see the same ball and field. The higher score wins after both overs.</Text>:
+          <Text style={[s.copy,{textAlign:"left"}]}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Drag the joystick to aim anywhere, even behind you. Release to keep your aim across balls. Tap the center for automatic direction. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A fielder who catches it before the first bounce can appeal for a wicket. A missed ball that hits the stumps costs a wicket. Both teams run automatically. Fielders chase ground shots and throw to the end where they have the best chance of a run-out. Only completed runs count on a run-out. After a boundary or three runs in the same area within six balls, watch the radar for a field change. When bowling, tap Close gap to accept the suggested move or Set field to place players yourself. Vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings.</Text>}</ScrollView>
           <View style={s.row}><Key accent text="Close" go={()=>setHelp(false)}/></View>
         </View>
       </View>
@@ -588,11 +652,11 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
     </View>:<>
       <View nativeID="cricket-ground" style={[s.field,{height:Math.max(225,Math.min(520,height*.47,(width-40)*.86))}]}>
         <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas {...quality} camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false,toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:1.02}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#14213f",1)}}>
-          <World fielders={field} play={play} behind={behind} running={running} paused={held} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
+          <World fielders={field} play={play} behind={behind} running={running&&(!duel||duel.live)} paused={held} waitAt={waitAt} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
         <WarmShaders /></Canvas>
         <Radar key={role} fielders={field} behind={behind}/>
         <MaximizeButton/>
-        {!bowling&&!game.done&&<ShotStick behind={behind} aim={aim} onAim={setAim} disabled={running&&locked}/>}
+        {!bowling&&!game.done&&<ShotStick behind={behind} aim={aim} onAim={setAim} disabled={(running&&locked)||!!(duel&&!duel.live)}/>}
         <Text style={[s.speed,phase!=="ready"&&s.speedLive]}>{phase==="ready"?role.toUpperCase():play.delivery.speed+" km/h"}</Text>
         {running&&play.result?.caught&&fieldTime(play)>=play.result.caught.at&&feedback&&<Text accessibilityLiveRegion="polite"
           style={[s.speed,{top:undefined,bottom:12,right:12,left:undefined,color:"#ffcf53",fontSize:18}]}>{feedback}</Text>}
@@ -605,7 +669,7 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
       <View nativeID="cricket-panel" style={[s.panel,{borderLeftColor:batting.color,borderRightColor:fielding.color,borderLeftWidth:6,borderRightWidth:6}]}>
         <View style={s.row}>
           <View style={{flex:1}}><Text style={s.kicker}>{batting.code}   BAT</Text><Text style={s.label}>{batters[striker]?.[0]} <Text style={s.figures}>{bat.runs} ({bat.balls})</Text></Text></View>
-          <View style={{alignItems:"center"}}><Text style={s.big}>{game.runs}/{game.lost}</Text><Text style={s.label}>{formatOvers(results.length)} / {overs} ov</Text></View>
+          <View style={{alignItems:"center"}}><Text style={s.big}>{game.runs}/{game.lost}</Text><Text style={s.label}>{formatOvers(results.length)} / {matchOvers} ov</Text></View>
           <View style={{flex:1,alignItems:"flex-end"}}><Text style={s.kicker}>{fielding.code}   BOWL</Text><Text style={[s.label,{textAlign:"right"}]}>{bowlers[bowler][0]} <Text style={s.figures}>{formatOvers(figures.balls)} ov · {figures.wickets} W</Text></Text></View>
         </View>
         {opening&&<Text style={s.copy}>1st innings · {fielding.code} {opening.runs}/{opening.lost} in {formatOvers(opening.deliveries)} overs</Text>}
@@ -628,8 +692,8 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
       </View>
       {running&&<>
         <TimingBar meter={meter} locked={locked} bowling={bowling} status={locked?(feedback||(bowling?"Released":"Shot played")):(bowling?"Release in the green":"Stop it in the green")}/>
-        <View style={s.row}><Key accent text={bowling?"Release":"Drive"} disabled={locked} go={()=>act("Drive")}/>
-          {!bowling&&<Key text="Loft" disabled={locked} go={()=>act("Loft")}/>}</View>
+        <View style={s.row}><Key accent text={bowling?"Release":"Drive"} disabled={locked||!!(duel&&!duel.live)} go={()=>act("Drive")}/>
+          {!bowling&&<Key text="Loft" disabled={locked||!!(duel&&!duel.live)} go={()=>act("Loft")}/>}</View>
       </>}
       {!running&&!game.done&&<>
         {bowling&&<>
@@ -637,20 +701,21 @@ export function CricketSmash({name,blocked,onExit,onSettings,onFeedback}:{name:s
             if(updated)setField(updated);
             setEditing(false);
           }}/>}
-          <View style={s.row}>
+          {!duel&&<View style={s.row}>
             <Key text="Set field" go={()=>setEditing(true)}/>
             {suggested!==field&&<Key text="Close gap" go={()=>setField(suggested)}/>}
-          </View>
-          <View style={s.row}>{(["Pace","Yorker","Spin"] as const).map(v=><Key key={v} text={v} on={v===variation} go={()=>setVariation(v)}/>)}</View>
+          </View>}
+          <View style={s.row}>{variations.map(v=><Key key={v} text={v} on={v===variation} go={()=>setVariation(v)}/>)}</View>
           <View style={s.row}>{["Left","Middle","Right"].map((v,i)=><Key key={v} text={v} on={line===i-1} go={()=>setLine(i-1)}/>)}</View>
         </>}
-        <View style={s.row}><Key accent text={results.length>0&&results.length%6===0?"Start over "+over.number:bowling?"Start run-up":results.length?"Next ball":"Face first ball"} go={next}/></View>
+        {duel&&!bowling?<Text style={s.copy}>You bat · Aim now. The delivery starts when your opponent releases.</Text>:
+          <View style={s.row}><Key accent disabled={!!duel&&!duel.live} text={results.length>0&&results.length%6===0?"Start over "+over.number:bowling?"Start run-up":results.length?"Next ball":"Face first ball"} go={next}/></View>}
       </>}
       {game.complete&&saveStatus?<Text accessibilityLiveRegion="polite" style={s.copy}>{saveStatus}</Text>:null}
       {showCard&&<Scoreboard current={battingCard(results,game)} first={opening} close={()=>setShowCard(false)}/>}
       <View style={s.row}>
         {!running&&<Key text="Scoreboard" go={()=>setShowCard(true)}/>}
-        {game.complete&&<Key accent text="Rematch" go={begin}/>}
+        {!duel&&game.complete&&<Key accent text="Rematch" go={begin}/>}
         <Key text={behind?"View from bowler":"View from batter"} go={()=>setBehind(!behind)}/></View>
       </View>
     </>}

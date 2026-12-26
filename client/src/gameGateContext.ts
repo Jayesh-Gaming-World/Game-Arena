@@ -3,7 +3,7 @@
 import { createContext, useContext, useLayoutEffect } from "react";
 
 export type GateHandle = {
-  frame: () => void;
+  frame: (moving?: boolean) => void;
   /** Runs the callback once every essential asset is in memory. Returns unsubscribe. */
   whenAssetsReady: (callback: () => void) => () => void;
   /** The stage has drawn the loaded scene. */

@@ -41,8 +41,10 @@ test("every model a game loads is listed for its loading screen", () => {
   assert.deepEqual([...used].filter((name) => !listed.has(name)), []);
 });
 
-test("all eight games sit behind the loading gate", () => {
+test("all twelve games sit behind the loading gate", () => {
   const app = readFileSync(new URL("../client/App.tsx", import.meta.url), "utf8");
+  assert.ok(app.includes("<GameGate key={clubCard.club} game={clubCard.club}"));
+  for (const kind of ["pool", "spin", "arrow", "golf"]) assert.ok(app.includes(`club: "${kind}"`));
   for (const game of ["basketball", "bullseye", "galaxy", "turbo", "bowling", "cricket", "penalty", "hyperpuck"]) {
     assert.ok(app.includes(`<GameGate key="${game}" game="${game}"`), game);
   }

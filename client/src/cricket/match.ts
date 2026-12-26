@@ -240,7 +240,7 @@ export function currentRole(first:Role, opening:Innings|null):Role {
   return first==="Batting" ? "Bowling" : "Batting";
 }
 
-export function score(results: Result[], overs: Overs, role: Role, opening:Innings|null=null) {
+export function score(results: Result[], overs: Overs | 1, role: Role, opening:Innings|null=null) {
   const runs = results.reduce((n, r) => n + r.runs, 0);
   const lost = results.filter(r => r.out).length;
   const target = opening ? opening.runs + 1 : null;
@@ -265,6 +265,34 @@ export function bowl(variation: Variation, line: number, at: number): Delivery {
     turn: spin ? (line > 0 ? -0.19 : 0.19) : 0,
     line: line * 0.105 + error * 0.52,
   };
+}
+
+// Online cricket relays controls in alternating delivery / shot pairs.
+// Round once on input. Both seats replay the same recorded choices.
+export const variations: Variation[] = ["Pace", "Yorker", "Spin"];
+const autoAim = 4000;
+export function releaseEvent(variation: Variation, line: number, at: number) {
+  return [variations.indexOf(variation), line, Math.round(Math.min(windup, at) * 1000)];
+}
+
+export function strokeEvent(stroke?: Stroke, at = 0, aim?: number) {
+  return [
+    stroke === "Loft" ? 2 : stroke === "Drive" ? 1 : 0,
+    Math.round(at * 1000),
+    aim === undefined ? autoAim : Math.round(aim * 1000),
+  ];
+}
+
+export function onlineBall([variation, line, ms]: number[], reply?: number[]): Play {
+  const play: Play = { delivery: bowl(variations[variation], line, ms / 1000), time: 0 };
+  if (reply?.[0]) {
+    play.swing = {
+      stroke: reply[0] === 2 ? "Loft" : "Drive",
+      at: reply[1] / 1000,
+      aim: reply[2] === autoAim ? undefined : reply[2] / 1000,
+    };
+  }
+  return play;
 }
 
 // A batter learns repeated deliveries. Well-timed changes of pace widen its error.

@@ -1,3 +1,5 @@
+import { join, leave, useQueues } from "../club/duel";
+import { walletHeaders } from "../wallet";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
@@ -16,7 +18,7 @@ import { activeKeys, newSteer, reconcileLocalMallet, steerKeyDown, steerPointer 
 import { mirrorKeys, predictMallet, type OnlineEvent } from "./online";
 import {
   cancelQueue as storeCancel, getOnlineSession, interp as storeInterp, leaveMatch as storeLeave, resumeOnlineIfActive,
-  predicted as storePredicted, puckPredictor as storePuckPredictor, queueClock, seenEvents as storeSeen, sendOnlineInput, startQueue,
+  predicted as storePredicted, puckPredictor as storePuckPredictor, queueClock, seenEvents as storeSeen, sendOnlineInput,
   useOnlineSession,
 } from "./onlineStore";
 import { hyperPuckSounds } from "./sound";
@@ -78,6 +80,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   const [mode, setMode] = useState<"ai" | "online">("ai");
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const invitation = useQueues().find(q=>q.game==="hyper_puck");
   const session = useOnlineSession();
   const onlinePhase = session.phase;
   const queueInfo = { position: session.position, waiting: session.waiting, since: session.since };
@@ -197,10 +200,12 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     setMode("online");
     blur();
     const id = await who();
-    await startQueue(id.apiBase, nameRef.current || "Guest");
+    if (getOnlineSession().phase === "over") storeCancel();
+    join(id.apiBase, "hyper_puck", walletHeaders(id.token,id.guestId), undefined, nameRef.current || "Guest");
   }
 
   function cancelQueue() {
+    leave("hyper_puck");
     storeCancel();
     blur();
   }
@@ -630,6 +635,11 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
                   <Pressable accessibilityRole="button" accessibilityLabel="Drop the puck" style={styles.play} onPress={begin}>
                     <Text style={styles.playLabel}>DROP THE PUCK</Text>
                   </Pressable>
+                ) : invitation ? (
+                  <View style={styles.queueBox}>
+                    <Text style={styles.copy}>{invitation.error || "Use the queue badge at the top to join when a player is available."}</Text>
+                    <Pressable accessibilityRole="button" style={styles.cancel} onPress={cancelQueue}><Text style={styles.copy}>Cancel queue</Text></Pressable>
+                  </View>
                 ) : onlinePhase === "searching" ? (
                   <View style={styles.queueBox}>
                     <Text style={styles.searching}>Searching for opponent…</Text>
