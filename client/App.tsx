@@ -1856,6 +1856,7 @@ function Arena({ signOut }: { signOut: () => void }) {
                 }
               }}
               maxLength={24}
+              accessibilityLabel="Name"
               placeholder="Enter a name"
               placeholderTextColor="#8d7564"
               autoCapitalize="none"
@@ -2134,6 +2135,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       <Modal
         visible={authReady && loginOpen && !feedbackOpen && !accountDeletedNotice}
         transparent
+        accessibilityLabel="Sign in to Game Arena"
         animationType="fade"
         onRequestClose={() => { if (guestVisit) setLoginOpen(false); }}
       >
@@ -2323,7 +2325,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         <DeveloperTools apiBase={apiBase} token={sessionToken} onClose={() => setDeveloperOpen(false)} />
       )}
 
-      <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
+      <Modal visible={feedbackOpen} transparent animationType="fade" accessibilityLabel="Send feedback" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
           <PanelBackdrop onClose={() => setFeedbackOpen(false)} />
           <View nativeID="arena-modal" style={[styles.card, styles.feedbackCard]}>

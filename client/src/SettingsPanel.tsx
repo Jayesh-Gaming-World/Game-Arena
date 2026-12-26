@@ -571,7 +571,7 @@ export function SettingsPanel({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" accessibilityLabel="Settings" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close settings" nativeID="settings-backdrop">
         <Pressable
           style={[styles.card, compact && styles.cardCompact, { maxHeight: Math.max(320, height - (compact ? 24 : 48)) }]}
