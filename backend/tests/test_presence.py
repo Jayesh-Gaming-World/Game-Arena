@@ -14,7 +14,7 @@ DEV_EMAIL = "presence-dev@example.com"
 def _clear():
     with get_connection() as connection:
         connection.execute(
-            "TRUNCATE active_player_sessions, login_limits, sessions, user_identities, users RESTART IDENTITY CASCADE"
+            "TRUNCATE presence_writes, active_player_sessions, login_limits, sessions, user_identities, users RESTART IDENTITY CASCADE"
         )
         connection.commit()
 
@@ -221,3 +221,33 @@ def test_hostile_and_oversized_heartbeat_values_are_bounded(client, monkeypatch)
     assert big.status_code == 413
     with get_connection() as connection:
         assert connection.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] >= 0
+
+
+def test_presence_writes_are_rate_limited_per_client(client, monkeypatch):
+    from app import presence
+
+    monkeypatch.setattr(presence, "MAX_LIVE_SESSIONS_PER_CLIENT", 10_000)
+
+    for _ in range(presence.WRITE_LIMIT):
+        assert _beat(client, str(uuid.uuid4())).status_code == 200
+    blocked = _beat(client, str(uuid.uuid4()))
+    assert blocked.status_code == 429, blocked.text
+    assert blocked.headers.get("retry-after")
+    leave = client.post("/api/presence/leave", json={"session_id": str(uuid.uuid4())})
+    assert leave.status_code == 429
+
+
+def test_live_sessions_per_client_are_capped(client, monkeypatch):
+    from app import presence
+
+    monkeypatch.setattr(presence, "WRITE_LIMIT", 10_000)
+    ids = [str(uuid.uuid4()) for _ in range(presence.MAX_LIVE_SESSIONS_PER_CLIENT)]
+    for sid in ids:
+        assert _beat(client, sid).status_code == 200
+    extra = _beat(client, str(uuid.uuid4()))
+    assert extra.status_code == 429, extra.text
+    # Existing sessions keep updating even at the cap.
+    assert _beat(client, ids[0], activity_label="Settings").status_code == 200
+    # Once a session leaves, a new one is accepted again.
+    assert client.post("/api/presence/leave", json={"session_id": ids[1]}).status_code == 200
+    assert _beat(client, str(uuid.uuid4())).status_code == 200

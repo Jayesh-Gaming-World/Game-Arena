@@ -3,6 +3,7 @@
 Every open browser tab sends a small heartbeat stored in Postgres (serverless-safe).
 Identity always comes from the session cookie or bearer token, never from the client body.
 """
+import hashlib
 import re
 import uuid
 from typing import Any
@@ -17,6 +18,10 @@ router = APIRouter()
 
 ACTIVE_WINDOW_SECONDS = 90
 PRUNE_AFTER = "24 hours"
+# One tab sends about 3 heartbeats a minute plus activity changes; allow several tabs behind one address.
+WRITE_LIMIT = 120
+WRITE_WINDOW_SECONDS = 60
+MAX_LIVE_SESSIONS_PER_CLIENT = 40
 MAX_BODY_BYTES = 4096
 
 ACTIVITY_STATES = ("hanging_out", "playing")
@@ -102,6 +107,7 @@ def init_presence() -> None:
                 touch_points INTEGER,
                 network_type TEXT,
                 gpu_renderer TEXT,
+                client_key TEXT,
                 session_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 activity_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -111,7 +117,54 @@ def init_presence() -> None:
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_active_player_sessions_seen ON active_player_sessions (last_seen_at)"
         )
+        connection.execute(
+            "ALTER TABLE active_player_sessions ADD COLUMN IF NOT EXISTS client_key TEXT"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_active_player_sessions_client ON active_player_sessions (client_key)"
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS presence_writes (
+                id BIGSERIAL PRIMARY KEY,
+                client_key TEXT NOT NULL,
+                written_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_presence_writes_client ON presence_writes (client_key, written_at)"
+        )
         connection.commit()
+
+
+def _client_key(request: Request) -> str:
+    peer = request.client.host if request.client and request.client.host else "unknown"
+    return hashlib.sha256(("presence:" + peer).encode()).hexdigest()
+
+
+def _limit_writes(connection: Any, key: str) -> None:
+    """Per-client sliding window over heartbeat and leave writes."""
+    connection.execute("SELECT pg_advisory_xact_lock(2, hashtext(%s))", (key,))
+    connection.execute(
+        "DELETE FROM presence_writes WHERE written_at < NOW() - (%s * INTERVAL '1 second')",
+        (WRITE_WINDOW_SECONDS,),
+    )
+    recent = connection.execute(
+        """
+        SELECT COUNT(*) AS count FROM presence_writes
+        WHERE client_key = %s AND written_at >= NOW() - (%s * INTERVAL '1 second')
+        """,
+        (key, WRITE_WINDOW_SECONDS),
+    ).fetchone()
+    if int(recent["count"]) >= WRITE_LIMIT:
+        connection.commit()
+        raise HTTPException(
+            status_code=429,
+            detail="Too many presence updates. Try again shortly.",
+            headers={"Retry-After": str(WRITE_WINDOW_SECONDS)},
+        )
+    connection.execute("INSERT INTO presence_writes (client_key) VALUES (%s)", (key,))
 
 
 async def _json_body(request: Request) -> dict[str, Any]:
@@ -189,6 +242,8 @@ async def presence_heartbeat(request: Request, authorization: str | None = Heade
         "network_type": clean_text(data.get("network_type"), 16),
         "gpu_renderer": clean_text(data.get("gpu_renderer"), 80),
     }
+    client_key = _client_key(request)
+    values["client_key"] = client_key
     columns = list(values)
     updates = ", ".join(
         f"{column} = EXCLUDED.{column}"
@@ -196,6 +251,25 @@ async def presence_heartbeat(request: Request, authorization: str | None = Heade
         if column != "session_id"
     )
     with get_connection() as connection:
+        _limit_writes(connection, client_key)
+        exists = connection.execute(
+            "SELECT 1 FROM active_player_sessions WHERE session_id = %s", (session_id,)
+        ).fetchone()
+        if exists is None:
+            live = connection.execute(
+                """
+                SELECT COUNT(*) AS count FROM active_player_sessions
+                WHERE client_key = %s AND last_seen_at >= NOW() - make_interval(secs => %s)
+                """,
+                (client_key, ACTIVE_WINDOW_SECONDS),
+            ).fetchone()
+            if int(live["count"]) >= MAX_LIVE_SESSIONS_PER_CLIENT:
+                connection.commit()
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many active sessions from this client.",
+                    headers={"Retry-After": str(ACTIVE_WINDOW_SECONDS)},
+                )
         connection.execute(
             f"""
             INSERT INTO active_player_sessions ({", ".join(columns)})
@@ -222,6 +296,7 @@ async def presence_leave(request: Request) -> PresenceOk:
     data = await _json_body(request)
     session_id = clean_session_id(data.get("session_id"))
     with get_connection() as connection:
+        _limit_writes(connection, _client_key(request))
         connection.execute("DELETE FROM active_player_sessions WHERE session_id = %s", (session_id,))
         connection.commit()
     return PresenceOk()

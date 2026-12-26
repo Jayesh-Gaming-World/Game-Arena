@@ -20,6 +20,10 @@ jobs:
             args: --smoke
           - check: Dialog regressions
             args: ""
+          - check: Active Players UI
+            args: --active-players
+          - check: Active Players UI
+            args: --active-players
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -36,13 +40,17 @@ jobs:
       - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - run: node --experimental-strip-types tools/build-web.ts
       - name: Prepare in-game assets
-        if: matrix.check == 'Dialog regressions'
+        if: matrix.check != 'Lobby smoke'
         run: npm run build:models
       - name: Exercise the exported app
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/dialogs.browser.mjs ${{ matrix.args }}
+          if [ "${{ matrix.args }}" = "--active-players" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
+          else
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/dialogs.browser.mjs ${{ matrix.args }}
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

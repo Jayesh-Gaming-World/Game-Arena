@@ -1,0 +1,235 @@
+// Developer > Active Players Online: browser, viewport and visual checks with deterministic mocked data.
+// Runs the exported web app in Chromium at desktop 1280x800 and phone 390x844.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
+const web = resolve(import.meta.dirname, "../web");
+const baselines = resolve(import.meta.dirname, "baselines/active-players");
+const updateBaselines = process.argv.includes("--update-baselines");
+const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
+const site = "https://arena.test";
+
+const player = (overrides) => ({
+  session_id: overrides.session_id,
+  user_id: null,
+  display_name: "Guest",
+  account_type: "guest",
+  provider_label: null,
+  activity_state: "hanging_out",
+  activity_label: "Lobby",
+  game_slug: null,
+  game_mode: "none",
+  device_type: "desktop",
+  os_name: "macOS",
+  browser_name: "Chrome",
+  viewport_width: 1280,
+  viewport_height: 800,
+  screen_width: 1440,
+  screen_height: 900,
+  pixel_ratio: 2,
+  cpu_cores: 8,
+  memory_gb: 16,
+  touch_points: 0,
+  network_type: null,
+  gpu_renderer: null,
+  session_started_at: "2026-12-26T20:00:00+00:00",
+  activity_started_at: "2026-12-26T20:10:00+00:00",
+  last_seen_at: "2026-12-26T20:14:20+00:00",
+  session_duration_seconds: 862,
+  activity_duration_seconds: 250,
+  last_seen_seconds_ago: 4,
+  ...overrides,
+});
+
+const players = [
+  player({ session_id: "p1", display_name: "Noah", activity_state: "playing", activity_label: "Fast Hoops", game_slug: "basketball", game_mode: "1v1", device_type: "mobile", os_name: "Android", viewport_width: 412, viewport_height: 915, screen_width: 412, screen_height: 915, pixel_ratio: 2.625, cpu_cores: 8, memory_gb: 8, touch_points: 5, network_type: "4g" }),
+  player({ session_id: "p2", display_name: "Kai", activity_state: "playing", activity_label: "Hyper Puck", game_slug: "hyper_puck", game_mode: "1v1", gpu_renderer: "Apple M2" }),
+  player({ session_id: "p3", display_name: "Aria", activity_state: "playing", activity_label: "Strike Zone", game_slug: "strike_zone", game_mode: "dual", device_type: "tablet", os_name: "iPadOS", browser_name: "Safari", viewport_width: 820, viewport_height: 1180, screen_width: 820, screen_height: 1180, cpu_cores: null, memory_gb: null, touch_points: 5 }),
+  player({ session_id: "p4", display_name: "Leo", activity_state: "playing", activity_label: "Bullseye", game_slug: "bullseye", game_mode: "solo", os_name: "Windows", browser_name: "Edge", pixel_ratio: 1.25, cpu_cores: 12, memory_gb: 32 }),
+  player({ session_id: "p5", user_id: 7, display_name: "jayeshVenkat", account_type: "google", provider_label: "Google", activity_label: "Developer", session_duration_seconds: 95, activity_duration_seconds: 12, last_seen_seconds_ago: 1 }),
+  player({ session_id: "p6", display_name: "Maya", activity_label: "Lobby", device_type: "mobile", os_name: "iOS", browser_name: "Safari", viewport_width: 390, viewport_height: 844, screen_width: 390, screen_height: 844, pixel_ratio: 3, cpu_cores: null, memory_gb: null, touch_points: 5, network_type: "4g", last_seen_seconds_ago: 12 }),
+];
+
+const summary = {
+  total_online: 6, playing: 4, hanging_out: 2, solo: 1, dual: 1, one_v_one: 2, desktop: 3, mobile: 2, tablet: 1,
+};
+
+function compare(name, buffer) {
+  mkdirSync(baselines, { recursive: true });
+  const file = resolve(baselines, name + ".png");
+  if (updateBaselines || !existsSync(file)) {
+    writeFileSync(file, buffer);
+    console.log("baseline written", name);
+    return;
+  }
+  const a = PNG.sync.read(readFileSync(file));
+  const b = PNG.sync.read(buffer);
+  if (a.width !== b.width || a.height !== b.height) {
+    writeFileSync("failure-" + name + ".png", buffer);
+    assert.fail(name + " screenshot size changed");
+  }
+  let changed = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 24)) changed++;
+  }
+  const ratio = changed / (a.width * a.height);
+  if (ratio > 0.01) {
+    writeFileSync("failure-" + name + ".png", buffer);
+    assert.fail(name + " differs from baseline by " + (ratio * 100).toFixed(2) + "% of pixels");
+  }
+}
+
+async function noOverflow(page, label) {
+  const sizes = await page.evaluate(() => {
+    const list = document.querySelector(".devap-list");
+    const root = document.querySelector("#dev-active-players");
+    return {
+      doc: document.documentElement.scrollWidth,
+      win: window.innerWidth,
+      list: list ? [list.scrollWidth, list.clientWidth] : null,
+      root: root ? [root.scrollWidth, root.clientWidth] : null,
+    };
+  });
+  assert.ok(sizes.doc <= sizes.win, label + " page overflows horizontally: " + JSON.stringify(sizes));
+  if (sizes.list) assert.ok(sizes.list[0] <= sizes.list[1] + 1, label + " list overflows: " + JSON.stringify(sizes));
+  if (sizes.root) assert.ok(sizes.root[0] <= sizes.root[1] + 1, label + " view overflows: " + JSON.stringify(sizes));
+}
+
+async function inside(page, selector, label) {
+  const box = await page.locator(selector).first().boundingBox();
+  const width = page.viewportSize().width;
+  assert.ok(box, label + " is not visible");
+  assert.ok(box.x >= -1 && box.x + box.width <= width + 1, label + " is clipped horizontally");
+}
+
+async function run(browser, mobile) {
+  const viewport = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
+  const tag = mobile ? "phone" : "desktop";
+  const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1, serviceWorkers: "block", reducedMotion: "reduce" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  let mode = "ok";
+  await page.addInitScript(() => {
+    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("arena-continue-as-guest", "1");
+    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+  });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== site) return route.abort();
+    const path = url.pathname;
+    if (path.startsWith("/api/")) {
+      if (path === "/api/version") return route.fulfill({ json: build });
+      if (path === "/api/me") return route.fulfill({ json: { display_name: "jayeshVenkat", provider: "google", games_played: 0, best_score: 0, average_score: 0, progress_scope: "x", is_dev: true } });
+      if (path === "/api/dev/active-players") {
+        if (mode === "error") return route.fulfill({ status: 500, json: { detail: "boom" } });
+        if (mode === "empty") return route.fulfill({ json: { summary: { total_online: 0, playing: 0, hanging_out: 0, solo: 0, dual: 0, one_v_one: 0, desktop: 0, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
+        return route.fulfill({ json: { summary, players, active_window_seconds: 90 } });
+      }
+      if (path.startsWith("/api/presence/")) return route.fulfill({ json: { ok: true } });
+      if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
+      if (path.startsWith("/api/wallet")) return route.fulfill({ json: { balance: 0, badges: [], newly_earned: [], newly_completed: [], challenges: [] } });
+      return route.fulfill({ json: {} });
+    }
+    const file = resolve(web, path === "/" ? "index.html" : "." + decodeURIComponent(path));
+    if (!file.startsWith(web + sep)) return route.abort();
+    try {
+      await route.fulfill({ path: file });
+    } catch {
+      await route.abort().catch(() => {});
+    }
+  });
+
+  await page.goto(site + "/", { waitUntil: "networkidle" });
+  const dev = page.locator("#arena-developer");
+  await dev.waitFor({ timeout: 20000 });
+  await dev.click();
+  const tool = page.locator("#developer-tool-players");
+  await tool.waitFor();
+  await page.waitForFunction(() => /\d/.test(document.querySelector("#developer-tool-players")?.textContent ?? ""));
+  assert.match(await tool.innerText(), /Active Players[\s\S]*6/, tag + " Developer menu shows the online count");
+  await inside(page, "#developer-tool-players", tag + " Active Players button");
+  await page.waitForTimeout(700);
+  compare(tag + "-developer-menu", await page.locator("#developer-tool-players").locator("xpath=ancestor::*[@id='arena-modal']").screenshot({ caret: "hide" }));
+
+  await tool.click();
+  await page.locator("#dev-active-players").waitFor();
+  await page.locator(".devap-card").first().waitFor();
+  assert.equal(await page.locator(".devap-card").count(), 6, tag + " lists every active player");
+  const text = (await page.locator("#dev-active-players").innerText()).replace(/\s+/g, " ");
+  for (const expected of ["Active Players Online", "Playing · Fast Hoops · 1v1", "Playing · Strike Zone · Dual", "Playing · Bullseye · Solo", "Hanging out · Developer", "Session 14m 22s", "In game 4m 10s", "Android · Chrome", "8 cores"]) {
+    assert.ok(text.toLowerCase().includes(expected.toLowerCase()), tag + " missing " + expected + " in " + text.slice(0, 900));
+  }
+  await noOverflow(page, tag);
+  for (const selector of [".devap-stats", ".devap-filters", ".devap-card"]) await inside(page, selector, tag + " " + selector);
+  await page.waitForTimeout(700);
+  compare(tag + "-active-players", await page.screenshot({ caret: "hide" }));
+
+  // Filters and search.
+  await page.getByRole("button", { name: "1v1", exact: true }).click();
+  assert.equal(await page.locator(".devap-card").count(), 2, tag + " 1v1 filter");
+  await page.getByRole("button", { name: "Dual", exact: true }).click();
+  assert.equal(await page.locator(".devap-card").count(), 1, tag + " Dual filter");
+  await page.getByRole("button", { name: "Hanging Out", exact: true }).click();
+  assert.equal(await page.locator(".devap-card").count(), 2, tag + " Hanging Out filter");
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.getByPlaceholder("Search name, game, device, OS or browser").fill("safari");
+  assert.equal(await page.locator(".devap-card").count(), 2, tag + " search");
+  await page.getByPlaceholder("Search name, game, device, OS or browser").fill("nobody-matches");
+  await page.getByText("No players match this filter").waitFor();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  assert.equal(await page.locator(".devap-card").count(), 6, tag + " clear filters");
+
+  // Auto-refresh toggle.
+  const auto = page.locator(".devap-auto");
+  assert.equal(await auto.getAttribute("aria-pressed"), "true");
+  await auto.click();
+  assert.equal(await auto.getAttribute("aria-pressed"), "false");
+  await auto.click();
+
+  // Escape returns to the Developer menu; Back does the same; Close closes Developer tools.
+  await page.keyboard.press("Escape");
+  await tool.waitFor();
+  assert.equal(await page.locator("#dev-active-players").count(), 0, tag + " Escape leaves Active Players");
+  await tool.click();
+  await page.locator("#dev-active-players").waitFor();
+  await page.getByRole("button", { name: "Back to Developer tools" }).click();
+  await tool.waitFor();
+  await tool.click();
+  await page.locator("#dev-active-players").waitFor();
+  await page.getByRole("button", { name: "Close developer tools" }).click();
+  await dev.waitFor();
+  assert.equal(await page.locator("#dev-active-players").count(), 0, tag + " Close closes Developer tools");
+
+  // Empty and error states.
+  mode = "empty";
+  await dev.click();
+  await tool.click();
+  await page.getByText("No players online right now").waitFor();
+  await noOverflow(page, tag + " empty");
+  await page.waitForTimeout(700);
+  compare(tag + "-empty", await page.screenshot({ caret: "hide" }));
+  mode = "error";
+  await page.getByRole("button", { name: "Refresh active players" }).click();
+  await page.getByRole("alert").waitFor();
+  assert.match(await page.getByRole("alert").innerText(), /Could not load active players/);
+  await noOverflow(page, tag + " error");
+
+  assert.deepEqual(errors, [], tag + " page errors");
+  await context.close();
+  console.log("ok", tag);
+}
+
+const browser = await chromium.launch();
+try {
+  await run(browser, false);
+  await run(browser, true);
+} finally {
+  await browser.close();
+}

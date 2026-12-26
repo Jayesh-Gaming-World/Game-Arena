@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
 import { apiRequest } from "../api";
 import { authHeaders } from "../auth";
@@ -143,47 +143,53 @@ function gpuRenderer(): string | null {
 
 export type PresenceIdentity = { displayName: string; token: string };
 
-/** Sends heartbeats for this tab while the app is open. Web only. */
-export function usePresenceHeartbeat(
-  apiBase: string,
-  shell: ShellState,
-  identity: PresenceIdentity,
-  enabled: boolean,
-  club: { slug: string; title: string } | null = null,
-) {
+export type PresenceHeartbeatProps = {
+  apiBase: string;
+  shell: ShellState;
+  identity: PresenceIdentity;
+  enabled: boolean;
+  club?: { slug: string; title: string } | null;
+};
+
+/**
+ * Sends heartbeats for this tab while the app is open. Web only.
+ * Rendered as its own leaf so presence never re-renders the Arena or a running game.
+ */
+export function PresenceHeartbeat({ apiBase, shell, identity, enabled, club = null }: PresenceHeartbeatProps) {
   const queues = useQueues();
   const onlineSession = useOnlineSession();
-  const [, setTick] = useState(0);
   const active = Platform.OS === "web" && enabled && typeof window !== "undefined";
-  // Re-read the game's rendered state regularly so setup, play and game over are picked up.
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => setTick((n) => (n + 1) % 1_000_000), 2000);
-    return () => clearInterval(timer);
-  }, [active]);
   const matched = queues.find((q) => !pending(q) && q.phase !== "end" && q.phase !== "waiting");
-  const game = active
-    ? observeGame(
-        shell.screen,
-        club,
-        matched ? { game: matched.game, phase: matched.phase } : null,
-        onlineSession.phase === "found" || onlineSession.phase === "playing",
-      )
-    : null;
-  const activity = classifyActivity(shell, game);
-  const latest = useRef({ activity, identity, apiBase });
-  latest.current = { activity, identity, apiBase };
+  const latest = useRef<{ shell: ShellState; club: { slug: string; title: string } | null; identity: PresenceIdentity; apiBase: string; matched: { game: string; phase: string } | null; hyperOnline: boolean }>({ shell, club, identity, apiBase, matched: null, hyperOnline: false });
+  latest.current = {
+    shell,
+    club,
+    identity,
+    apiBase,
+    matched: matched ? { game: matched.game, phase: matched.phase } : null as { game: string; phase: string } | null,
+    hyperOnline: onlineSession.phase === "found" || onlineSession.phase === "playing",
+  };
   const sendRef = useRef<(() => void) | null>(null);
+  const lastKey = useRef("");
+
+  const currentActivity = () => {
+    const now = latest.current;
+    const game = observeGame(now.shell.screen, now.club, now.matched, now.hyperOnline);
+    return classifyActivity(now.shell, game);
+  };
+
   useEffect(() => {
     if (!active) return;
     const sessionId = presenceSessionId();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     let inFlight = false;
+    let queued = false;
 
     const payload = () => {
       const specs = readDeviceSpecs(navigator as never, window, window.screen, gpuRenderer());
-      const current: PresenceActivity = latest.current.activity;
+      const current: PresenceActivity = currentActivity();
+      lastKey.current = activityKey(current) + "|" + latest.current.identity.displayName + "|" + latest.current.identity.token;
       return {
         session_id: sessionId,
         display_name: latest.current.identity.displayName || undefined,
@@ -199,7 +205,12 @@ export function usePresenceHeartbeat(
     };
 
     const beat = async () => {
-      if (stopped || inFlight) return;
+      if (stopped) return;
+      if (inFlight) {
+        // Don't drop a change made while a heartbeat is in flight; send one follow-up.
+        queued = true;
+        return;
+      }
       inFlight = true;
       try {
         await apiRequest(latest.current.apiBase, "/api/presence/heartbeat", {
@@ -212,7 +223,12 @@ export function usePresenceHeartbeat(
         // Presence is best effort and must never disturb play.
       } finally {
         inFlight = false;
-        schedule();
+        if (queued && !stopped) {
+          queued = false;
+          void beat();
+        } else {
+          schedule();
+        }
       }
     };
 
@@ -220,8 +236,9 @@ export function usePresenceHeartbeat(
       try {
         const url = latest.current.apiBase.replace(/\/$/, "") + "/api/presence/leave";
         const body = JSON.stringify({ session_id: sessionId });
-        if (navigator.sendBeacon) navigator.sendBeacon(url, new Blob([body], { type: "application/json" }));
-        else void fetch(url, { method: "POST", body, headers: { "Content-Type": "application/json" }, keepalive: true, credentials: "include" });
+        // text/plain keeps the beacon a simple request, so it also works cross-origin.
+        if (navigator.sendBeacon) navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }));
+        else void fetch(url, { method: "POST", body, headers: { "Content-Type": "text/plain" }, keepalive: true, credentials: "include" });
       } catch { /* leaving is best effort */ }
     };
 
@@ -229,6 +246,12 @@ export function usePresenceHeartbeat(
       if (document.visibilityState === "visible") void beat();
     };
     const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) void beat(); };
+
+    // Watch rendered game state without React state, so nothing re-renders because of presence.
+    const watch = setInterval(() => {
+      const key = activityKey(currentActivity()) + "|" + latest.current.identity.displayName + "|" + latest.current.identity.token;
+      if (key !== lastKey.current) void beat();
+    }, 2000);
 
     sendRef.current = () => void beat();
     void beat();
@@ -238,6 +261,7 @@ export function usePresenceHeartbeat(
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
+      clearInterval(watch);
       sendRef.current = null;
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", leave);
@@ -245,11 +269,15 @@ export function usePresenceHeartbeat(
     };
   }, [active]);
 
-  const key = activity.activity_state + "|" + activity.game_slug + "|" + activity.game_mode + "|" + activity.activity_label + "|" + identity.displayName + "|" + identity.token;
-  const first = useRef(true);
+  const key = activityKey(currentActivity()) + "|" + identity.displayName + "|" + identity.token;
   useEffect(() => {
     if (!active) return;
-    if (first.current) { first.current = false; return; }
-    sendRef.current?.();
+    if (lastKey.current && key !== lastKey.current) sendRef.current?.();
   }, [key, active]);
+
+  return null;
+}
+
+function activityKey(activity: PresenceActivity) {
+  return activity.activity_state + "|" + activity.game_slug + "|" + activity.game_mode + "|" + activity.activity_label;
 }

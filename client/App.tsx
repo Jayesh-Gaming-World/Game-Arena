@@ -650,24 +650,6 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   // The inline Cookies prompt is not a modal. Keep the wallet usable while it is open.
   const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice;
-  // Live presence for Developer > Active Players Online (web only, best effort).
-  // Optional call: source-level test harnesses stub unknown modules with an empty object.
-  const usePresenceHeartbeat: typeof presence.usePresenceHeartbeat | undefined = presence.usePresenceHeartbeat;
-  usePresenceHeartbeat?.(
-    apiBase,
-    {
-      screen,
-      developerOpen,
-      settingsOpen,
-      feedbackOpen,
-      loginOpen,
-      hoopsFinished: resultOpen,
-      hoopsOnline: !!hoops,
-    },
-    { displayName: savedName || profile?.display_name || "", token: sessionToken },
-    authReady,
-    screen === "club" ? { slug: clubCard.slug.replace(/-/g, "_"), title: clubCard.title } : null,
-  );
   useEffect(() => {
     if (otherDialogOpen) setAcInfoOpen(false);
   }, [otherDialogOpen]);
@@ -2408,6 +2390,25 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       </Modal>
+
+      {/* Live presence for Developer > Active Players Online: a leaf that renders nothing. */}
+      {presence.PresenceHeartbeat ? (
+        <presence.PresenceHeartbeat
+          apiBase={apiBase}
+          shell={{
+            screen,
+            developerOpen,
+            settingsOpen,
+            feedbackOpen,
+            loginOpen,
+            hoopsFinished: resultOpen,
+            hoopsOnline: !!hoops,
+          }}
+          identity={{ displayName: savedName || profile?.display_name || "", token: sessionToken }}
+          enabled={authReady}
+          club={screen === "club" ? { slug: clubCard.slug.replace(/-/g, "_"), title: clubCard.title } : null}
+        />
+      ) : null}
 
       {isDeveloper && developerOpen && (
         <DeveloperTools apiBase={apiBase} token={sessionToken} onClose={() => setDeveloperOpen(false)} />
