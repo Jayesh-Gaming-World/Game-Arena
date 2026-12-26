@@ -119,9 +119,15 @@ user to run commands.
    free local port) and/or the public production URL
    (`https://game-arena-live.vercel.app`) once the change is live. No
    Vercel dashboard or Vercel preview access is required.
-   Visually check the affected screens and interactions there at the
-   relevant desktop and mobile sizes. For documentation-only changes,
-   inspect the rendered merged document and links.
+   For any UI, layout or game change, this post-merge visual verification
+   of merged `main` MUST cover **both desktop web (e.g., 1280×800) and
+   mobile web (e.g., 390×844, plus landscape when relevant)**. This applies
+   to every contributor, including every maintainer bot, collaborator and
+   AI coding assistant. On each viewport, confirm the layout, the
+   interactions, and that nothing is clipped or overlapping, and save
+   screenshots when practical. For documentation-only, backend-only or
+   operations-only changes that do not alter the UI, inspect the rendered
+   merged document and links or run an end-to-end check instead.
    Only after verification passes, mark feedback `closed`, confirm the status
    and report the PR, revision and results. Retire only this task's preview.
 
@@ -142,8 +148,9 @@ Keep existing tests running and include new suites in pull request CI.
   disposable database. Verify success, validation, authorization, error
   responses and persisted state where applicable. Browser fixtures alone
   cannot establish API behavior.
-- **Viewport tests.** Check changed layouts on desktop and narrow phones.
-  Include short or landscape viewports for responsive or fullscreen changes.
+- **Viewport tests.** Check changed layouts on both desktop web (e.g.,
+  1280×800) and mobile web (e.g., 390×844). Include landscape viewports when
+  relevant, and short viewports for responsive or fullscreen changes.
   Assert controls remain visible, reachable and free of overlap or clipping.
 - **Browser tests.** Exercise changed interactions in the exported app with
   Playwright using real mouse, keyboard and touch input. For dismissible dialogs,

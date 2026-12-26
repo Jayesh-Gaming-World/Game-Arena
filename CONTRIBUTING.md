@@ -31,7 +31,9 @@ and the maintainer's bots:
   `watchdog`) finish on the latest head commit.
 - **Full review.** The reviewer reads the whole diff, the tests and the
   quality of the change, including visual quality for UI and game changes,
-  and checks that the pull request follows the shared rules below.
+  and checks that the pull request follows the shared rules below. For UI
+  and game changes, the reviewer also checks desktop and mobile web
+  responsiveness and viewport coverage.
 - **Changes requested when not satisfied.** If anything falls short, the
   reviewer leaves review comments or requests changes (`REQUEST_CHANGES`)
   that explain what to fix. When the author pushes new commits, the
@@ -56,7 +58,9 @@ collaborator and every AI assistant a collaborator uses.
   The lifecycle is `open` → `in_progress` → linked in the pull request
   with `Feedback: #<id>` → `fixed`, with the pull request details and an
   implementation summary, after the merge → `closed` only after visual
-  verification of merged `main`.
+  verification of merged `main` on both desktop web (e.g., 1280×800) and
+  mobile web (e.g., 390×844, plus landscape when relevant) for UI, layout
+  or game changes.
 - **Reporter names and structured learnings.** Write the reporter name with
   the account provider in parentheses, such as `<handle> (GitHub)` or
   `<Name> (Google)`. Record `scope`, `game` (when it applies), `tags`
@@ -74,10 +78,14 @@ collaborator and every AI assistant a collaborator uses.
     reviewer re-reviews automatically.
 - **Quality and visual verification.** Aim for high visual quality across
   games, backgrounds, home screens, buttons and the Developer UI. Add
-  regression tests for fixes. After the merge, visually verify the change
-  on merged `main` from a local server on any free port before marking the
-  feedback item `closed`. For documentation changes, check the rendered
-  text and links.
+  regression tests for fixes. After the merge, for any UI, layout or game
+  change, visually verify merged `main` on **both desktop web (e.g.,
+  1280×800) and mobile web (e.g., 390×844, plus landscape when relevant)**
+  from a local server on any free port before marking the feedback item
+  `closed`. On each viewport, confirm the layout, the interactions, and
+  that nothing is clipped or overlapping. This applies to every
+  contributor. For documentation-only, backend-only or operations-only
+  changes, check the rendered text and links or run an end-to-end check.
 
 ### Always-on and on-demand work
 
@@ -102,8 +110,9 @@ collaborator and every AI assistant a collaborator uses.
    the re-review run again on the new head.
 6. When the reviewer is satisfied, the pull request is merged into `main`,
    and the linked feedback item is marked `fixed`.
-7. After visual verification of merged `main`, the feedback item is marked
-   `closed`.
+7. After visual verification of merged `main` on both desktop web (e.g.,
+   1280×800) and mobile web (e.g., 390×844, plus landscape when relevant)
+   for UI, layout or game changes, the feedback item is marked `closed`.
 
 ## Connect your accounts once
 
@@ -181,9 +190,13 @@ maintainer. After merge, sync, verify and update feedback per AGENTS.md.
   the learning metadata and confirm the report is `fixed`.
 - Check that upstream contains the merge. Fast-forward your fork, then the
   isolated checkout, and verify all three SHAs match. Stop on divergence.
-  Check the push run for that revision. Verify the merged app or, for docs,
-  the rendered text and links. After verification passes, mark feedback
-  `closed` and confirm its status.
+  Check the push run for that revision. For UI, layout or game changes,
+  visually verify merged `main` on both desktop web (e.g., 1280×800) and
+  mobile web (e.g., 390×844, plus landscape when relevant), confirming the
+  layout, the interactions, and that nothing is clipped or overlapping.
+  For documentation-only, backend-only or operations-only changes, check
+  the rendered text and links or run an end-to-end check. After
+  verification passes, mark feedback `closed` and confirm its status.
 
 ## If the draft does not open
 
