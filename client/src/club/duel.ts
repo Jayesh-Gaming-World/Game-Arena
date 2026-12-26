@@ -166,7 +166,9 @@ export function join(
       },
       progress(score, finished) {
         if (stopped || done || !this.live) return;
-        points = Math.max(0, Math.round(score));
+        // Score-attack points only climb during a match, so a stale report
+        // must never lower the score that the next poll sends.
+        points = Math.max(points, Math.round(score));
         done = finished;
         if (done) wake();
       },

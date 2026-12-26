@@ -36,6 +36,8 @@ const blur = () => {
 
 export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgress?: (report: TurboReport) => void }) {
   const duel = useDuel("turbo_rush");
+  const duelRef = useRef(duel);
+  duelRef.current = duel;
   const gameRef = useRef<Game>(newGame());
   const inputRef = useRef<Input>({ steer: 0, targetX: null, boost: false, brake: false });
   const fingers = useRef(new Map<number, Control>());
@@ -143,9 +145,11 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
           setNewBest(true);
           void AsyncStorage.setItem(BEST_KEY, String(game.score)).catch(() => undefined);
         }
-        setHud(snapshot(game));
+        // A held online race keeps the score it last showed and reported.
+        if (!duelRef.current || duelRef.current.live) setHud(snapshot(game));
       }
-      if (event.type === "crash") setHud(snapshot(game));
+      if (event.type === "crash" && (!duelRef.current || duelRef.current.live))
+        setHud(snapshot(game));
     }
   }
 
@@ -168,7 +172,15 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
       .catch(() => undefined);
     const engine = createTurboSounds();
     sounds.current = engine;
-    const timer = setInterval(() => setHud(snapshot(gameRef.current)), 80);
+    // Online, report the score in the same tick that shows it, and hold both once
+    // the race is held, so the result matches what was on screen.
+    const timer = setInterval(() => {
+      const online = duelRef.current;
+      if (online && !online.live) return;
+      const next = snapshot(gameRef.current);
+      setHud(next);
+      if (next.phase !== "ready") online?.progress(next.score, next.phase === "over");
+    }, 80);
     // Nitro boost has no game event of its own, so watch for it switching on.
     const boostWatch = setInterval(() => {
       const current = gameRef.current;
