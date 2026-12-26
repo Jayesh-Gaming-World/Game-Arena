@@ -317,7 +317,9 @@ def all_feedback() -> list[FeedbackOut]:
 
 def _update(feedback_id: int, changes: dict) -> FeedbackOut:
     # Only explicitly selected model fields can become SQL identifiers.
-    columns = [key for key in ("priority", "status", "pr_details", "implementation") if key in changes]
+    editable = ("kind", "priority", "message", "player_name", "platform", "source", "status",
+                "pr_details", "implementation")
+    columns = [key for key in editable if key in changes]
     if not columns:
         raise HTTPException(status_code=422, detail="Specify priority or status.")
     assignments = ", ".join(f"{key} = %s" for key in columns)

@@ -1,0 +1,133 @@
+"""Developer mode: list and edit production feedback. Every route requires require_developer."""
+from typing import Annotated
+
+from fastapi import APIRouter, Header, HTTPException, Path, Query
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.auth import require_developer
+from app.db import get_connection
+from app.schemas import Platform
+from tools.feedback import (
+    FEEDBACK_COLUMNS,
+    FeedbackClose,
+    FeedbackCreate,
+    FeedbackKind,
+    FeedbackOut,
+    FeedbackPriority,
+    FeedbackSource,
+    FeedbackStatus,
+    _update,
+)
+
+router = APIRouter(prefix="/api/dev")
+
+# Reports live in two tables: current private reports and the older public ones.
+ALL_REPORTS = (
+    f"(SELECT {FEEDBACK_COLUMNS} FROM private_feedback "
+    f"UNION ALL SELECT {FEEDBACK_COLUMNS} FROM feedback) AS reports"
+)
+SEARCHED_COLUMNS = ("message", "player_name", "pr_details", "implementation")
+
+
+class DevFeedbackList(BaseModel):
+    feedback: list[FeedbackOut]
+    # Reports matching the filters, including any beyond `limit`.
+    total: int
+
+
+class DevFeedbackItem(BaseModel):
+    feedback: FeedbackOut
+
+
+class DevFeedbackPatch(BaseModel):
+    """Any subset of the editable fields. Only pr_details and implementation can be cleared."""
+    model_config = ConfigDict(extra="forbid")
+
+    status: FeedbackStatus | None = None
+    priority: FeedbackPriority | None = None
+    kind: FeedbackKind | None = None
+    message: str | None = Field(default=None, max_length=1000)
+    player_name: str | None = Field(default=None, max_length=24)
+    platform: Platform | None = None
+    source: FeedbackSource | None = None
+    pr_details: str | None = Field(default=None, max_length=500)
+    implementation: str | None = Field(default=None, max_length=1000)
+
+    # Field validators only run for values the request sent, so these reject an explicit null.
+    @field_validator("status", "priority", "kind", "platform", "source", "message", "player_name", mode="before")
+    @classmethod
+    def not_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("this field cannot be null")
+        return value
+
+    @field_validator("message")
+    @classmethod
+    def clean_message(cls, value: str) -> str:
+        return FeedbackCreate.clean_message(value)
+
+    @field_validator("player_name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        return FeedbackCreate.clean_name(value)
+
+    @field_validator("pr_details")
+    @classmethod
+    def clean_pr_details(cls, value: str | None) -> str | None:
+        return " ".join((value or "").split()) or None
+
+    @field_validator("implementation")
+    @classmethod
+    def clean_implementation(cls, value: str | None) -> str | None:
+        return FeedbackClose.clean_implementation(value)
+
+
+@router.get("/feedback", response_model=DevFeedbackList)
+def list_dev_feedback(
+    status: FeedbackStatus | None = None,
+    priority: FeedbackPriority | None = None,
+    kind: FeedbackKind | None = None,
+    platform: Platform | None = None,
+    source: FeedbackSource | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    authorization: str | None = Header(default=None),
+) -> DevFeedbackList:
+    require_developer(authorization)
+    clauses: list[str] = []
+    values: list[object] = []
+    filters = {"status": status, "priority": priority, "kind": kind, "platform": platform, "source": source}
+    for column, value in filters.items():
+        if value is not None:
+            clauses.append(f"{column} = %s")
+            values.append(value)
+    needle = " ".join((q or "").split()).lower()
+    if needle:
+        # strpos matches the text literally, so % and _ are not wildcards.
+        matches = [f"strpos(lower(COALESCE({column}, '')), %s) > 0" for column in SEARCHED_COLUMNS]
+        values.extend([needle] * len(SEARCHED_COLUMNS))
+        # "12" or "#12" also finds report 12.
+        matches.append("id::text = %s")
+        values.append(needle.removeprefix("#"))
+        clauses.append("(" + " OR ".join(matches) + ")")
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with get_connection() as connection:
+        total = connection.execute(f"SELECT COUNT(*) AS count FROM {ALL_REPORTS} {where}", values).fetchone()
+        rows = connection.execute(
+            f"SELECT * FROM {ALL_REPORTS} {where} ORDER BY id DESC LIMIT %s",
+            (*values, limit),
+        ).fetchall()
+    return DevFeedbackList(feedback=[FeedbackOut(**row) for row in rows], total=int(total["count"]))
+
+
+@router.patch("/feedback/{feedback_id}", response_model=DevFeedbackItem)
+def edit_dev_feedback(
+    feedback_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    payload: DevFeedbackPatch,
+    authorization: str | None = Header(default=None),
+) -> DevFeedbackItem:
+    require_developer(authorization)
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=422, detail="Specify at least one field to change.")
+    return DevFeedbackItem(feedback=_update(feedback_id, changes))
