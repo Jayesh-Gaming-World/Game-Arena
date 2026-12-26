@@ -9,6 +9,7 @@ import {
 import { IceReflection } from "./Reflection";
 import { BLUE, RED, glowTexture, iceGeometry, iceSurfaceMaps, iceTexture, lineGeometry } from "./rink";
 import { useGraphicsQuality } from "../graphicsQuality";
+import { goalEndZ } from "./controls";
 
 const tableModel = require("../../assets/models/hyper-puck-table.glb") as number;
 const malletModel = require("../../assets/models/hyper-puck-mallet.glb") as number;
@@ -822,11 +823,11 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
         if (event.smash) effects.shake = Math.max(effects.shake, 0.45);
       } else if (event.type === "goal") {
         const mine = event.by === "player";
-        const z = mine ? -TABLE_HALF_Z : TABLE_HALF_Z;
+        const z = goalEndZ(mine, mirror, TABLE_HALF_Z);
         if (mine) effects.flashAi = 1;
         else effects.flashPlayer = 1;
         effects.shake = 0.9;
-        burst(game.puck.x, z, 0, mine ? 1 : -1, 11, 220);
+        burst(game.puck.x, z, 0, z < 0 ? 1 : -1, 11, 220);
       }
     }
     if (events.length) onEvents(events);
@@ -984,8 +985,8 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
       <points geometry={sparks.dots} frustumCulled={false}>
         <pointsMaterial vertexColors size={0.045} map={glow} {...additive} />
       </points>
-      <pointLight ref={flashAi} position={[0, 0.9, -TABLE_HALF_Z]} color={CYAN} intensity={0} distance={9} />
-      <pointLight ref={flashPlayer} position={[0, 0.9, TABLE_HALF_Z]} color={CRIMSON} intensity={0} distance={9} />
+      <pointLight ref={flashAi} position={[0, 0.9, goalEndZ(true, mirror, TABLE_HALF_Z)]} color={CYAN} intensity={0} distance={9} />
+      <pointLight ref={flashPlayer} position={[0, 0.9, goalEndZ(false, mirror, TABLE_HALF_Z)]} color={CRIMSON} intensity={0} distance={9} />
     </group>
   );
 }
@@ -1036,10 +1037,12 @@ export function HyperPuckWorld({ onReady, ...props }: WorldProps) {
       <Atmosphere effects={effects} />
       <Floor />
       <Arch effects={effects} />
+      {/* The rink never turns: each player keeps blue at their own end and red at the far end. */}
+      <Table onLoaded={bump} />
+      <Ice />
+      <RinkTrim effects={effects} />
+      {/* Only the live pieces turn for seat 2, from the server's table space into its view. */}
       <group rotation={[0, props.mirror ? Math.PI : 0, 0]}>
-        <Table onLoaded={bump} />
-        <Ice />
-        <RinkTrim effects={effects} />
         <Play {...props} effects={effects} onLoaded={bump} />
       </group>
     </>

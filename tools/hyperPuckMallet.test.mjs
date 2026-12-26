@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeKeys, newSteer, reconcileLocalMallet, steerKeyDown, steerPointer } from "../client/src/hyperpuck/controls.ts";
+import { activeKeys, newSteer, goalEndZ, reconcileLocalMallet, steerKeyDown, steerPointer } from "../client/src/hyperpuck/controls.ts";
 import { predictMallet, Interpolator } from "../client/src/hyperpuck/online.ts";
 
 test("keyboard takes over and drops the stale pointer target; trackpad jitter does not take it back", () => {
@@ -94,4 +94,17 @@ test("interpolator ignores snapshots older than the latest tick", () => {
   interp.push(snap(7, 1), 1033);
   interp.push(snap(6, -1), 1040);
   assert.equal(interp.latest().tick, 7);
+});
+
+test("seat 2 sees its own goals light the far end, and the rink itself never turns", async () => {
+  // Game space: seat 1 / vs AI attacks -z, mirrored seat 2 attacks +z.
+  assert.equal(goalEndZ(true, false, 3.6), -3.6);
+  assert.equal(goalEndZ(false, false, 3.6), 3.6);
+  assert.equal(goalEndZ(true, true, 3.6), 3.6);
+  assert.equal(goalEndZ(false, true, 3.6), -3.6);
+  const { readFileSync } = await import("node:fs");
+  const world = readFileSync(new URL("../client/src/hyperpuck/World.tsx", import.meta.url), "utf8");
+  const turned = world.match(/<group rotation=\{\[0, props\.mirror[^\n]*\n([\s\S]*?)<\/group>/)[1];
+  assert.match(turned, /<Play /);
+  assert.doesNotMatch(turned, /<Table |<Ice |<RinkTrim /);
 });
