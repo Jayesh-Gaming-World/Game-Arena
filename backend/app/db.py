@@ -72,6 +72,10 @@ def init_db() -> None:
                     """
                 )
                 connection.execute("CREATE INDEX IF NOT EXISTS club_queue_room ON club_queue(room)")
+                # Post-match rematch votes for shared tables ('' / want / no).
+                connection.execute(
+                    "ALTER TABLE club_queue ADD COLUMN IF NOT EXISTS rematch TEXT NOT NULL DEFAULT ''"
+                )
                 connection.execute(
                     """
                     CREATE TABLE IF NOT EXISTS users (

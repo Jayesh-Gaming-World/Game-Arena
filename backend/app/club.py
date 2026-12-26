@@ -23,7 +23,7 @@ QueueGame = Literal[Club, "hyper_puck", club_rounds.Original]
 
 
 class Update(BaseModel):
-    action: Literal["join", "poll", "leave", "accept"]
+    action: Literal["join", "poll", "leave", "accept", "rematch", "decline"]
     ticket: str = Field(default="", max_length=64)
     score: int = Field(default=0, ge=0)
     done: bool = False
@@ -91,6 +91,78 @@ def _join(db, owner, game, now):
     return ticket
 
 
+REMATCH_PRESENCE = 8
+
+
+def _rematch(db, game, me, other, action, ticket, now):
+    """Coordinate a direct rematch between the two seats of a finished table.
+
+    Both clients keep polling the queue after the table ends, which renews
+    seen. A seat that leaves the end screen is marked left_game; one that
+    closes the tab simply stops polling and counts as gone after
+    REMATCH_PRESENCE seconds. Once both seats ask, a fresh table is created
+    for the same two tickets and both clients pick up the new room.
+    """
+    db.execute("UPDATE club_queue SET seen=%s WHERE ticket=%s", (now, ticket))
+    rival_here = (
+        bool(other)
+        and not other["left_game"]
+        and now - other["seen"] <= REMATCH_PRESENCE
+    )
+    mine = me["rematch"]
+    theirs = other["rematch"] if other else ""
+    if not me["left_game"] and action in ("rematch", "decline"):
+        if action == "decline":
+            mine = "no"
+        elif rival_here and theirs != "no" and mine != "no":
+            mine = "want"
+        db.execute(
+            "UPDATE club_queue SET rematch=%s WHERE ticket=%s", (mine, ticket)
+        )
+    if (
+        rival_here
+        and not me["left_game"]
+        and mine == "want"
+        and theirs == "want"
+    ):
+        room = secrets.token_hex(12)
+        club_live.create_table(db, room, game, [ticket, me["rival"]], now)
+        db.execute(
+            """UPDATE club_queue SET room=%s, start_at=%s, finished=FALSE,
+                      left_game=FALSE, score=0, rematch='', seen=%s
+               WHERE ticket IN (%s, %s)""",
+            (room, now + 3, now, ticket, me["rival"]),
+        )
+        return {
+            "phase": "countdown",
+            "ticket": ticket,
+            "room": room,
+            "seconds": 3,
+            "gone": False,
+            "left": False,
+            "rematch": "",
+        }
+    if me["left_game"] or not rival_here:
+        status = "unavailable"
+    elif mine == "no" or theirs == "no":
+        status = "declined"
+    elif mine == "want":
+        status = "waiting"
+    elif theirs == "want":
+        status = "offered"
+    else:
+        status = "idle"
+    return {
+        "phase": "end",
+        "ticket": ticket,
+        "room": me["room"],
+        "seconds": 0,
+        "gone": not rival_here,
+        "left": me["left_game"],
+        "rematch": status,
+    }
+
+
 @router.post("/api/club/{game}/queue")
 def queue(
     game: QueueGame,
@@ -143,6 +215,14 @@ def queue(
                            WHERE ticket=%s AND NOT finished AND NOT left_game""",
                         (payload.score if _can_score(me, now) else 0, ticket),
                     )
+                    if live:
+                        # Leaving the end screen also withdraws from a rematch,
+                        # so a rival waiting for one learns about it promptly.
+                        db.execute(
+                            """UPDATE club_queue SET left_game=TRUE
+                               WHERE ticket=%s AND finished""",
+                            (ticket,),
+                        )
                 else:
                     db.execute("DELETE FROM club_queue WHERE ticket=%s", (ticket,))
                 return {"phase": "left"}
@@ -238,6 +318,8 @@ def queue(
         )
         if original:
             return club_rounds.update(db, game, me, other, payload, left, gone, now)
+        if live and me["finished"]:
+            return _rematch(db, game, me, other, payload.action, ticket, now)
         if live:
             # A peer can leave before the handoff. The surviving client sees
             # an end result and never opens the table to finish its seat.
