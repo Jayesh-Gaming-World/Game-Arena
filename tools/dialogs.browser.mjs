@@ -25,10 +25,17 @@ const challenges = rows.slice(0, 14).map(({ rank }) => ({
 async function scrollPanel(page, dialog, mobile) {
   const body = await dialog.evaluateHandle(el => Array.from(el.querySelectorAll("div")).find(node =>
     /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 40));
+  let scroll;
   try {
     assert(body.asElement(), "Expected a long, scrollable dialog body");
     const { x, y, width, height } = await body.asElement().boundingBox();
-    const start = await body.evaluate(el => el.scrollTop);
+    // A tap during momentum scrolling stops the fling instead of activating Close.
+    // Install the listener before input so even a short scroll cannot race the wait.
+    scroll = await body.evaluateHandle(el => {
+      const state = { start: el.scrollTop, ended: false };
+      el.addEventListener("scrollend", () => { state.ended = true; }, { once: true });
+      return state;
+    });
     if (mobile) {
       const session = await page.context().newCDPSession(page);
       try {
@@ -45,8 +52,10 @@ async function scrollPanel(page, dialog, mobile) {
       await page.mouse.move(x + width / 2, y + height * 0.8);
       await page.mouse.wheel(0, 360);
     }
-    await page.waitForFunction(({ body, start }) => body.scrollTop > start + 20, { body, start });
+    await page.waitForFunction(({ body, scroll }) => scroll.ended && body.scrollTop > scroll.start + 20,
+      { body, scroll });
   } finally {
+    await scroll?.dispose();
     await body.dispose();
   }
 }

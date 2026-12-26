@@ -2,6 +2,8 @@
 // Each page has an independent browser context so the guest identities cannot collide.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { writeFileSync } from "node:fs";
+import { assertNavUnchanged } from "./nav-screenshot.mjs";
 
 const site = new URL(process.argv[2]);
 assert.ok(
@@ -79,30 +81,51 @@ async function checkPanelGap(page, panel, slug) {
   await page.locator("#game-loading").waitFor({ state: "hidden" });
   const { width, height } = page.viewportSize();
   const expected = width > height && height <= 500 ? 6 : 10;
+  // Resizing swaps the desktop tabs and phone menu, replacing #arena-nav.
+  // Wait for the new controls before scrolling or measuring their container.
   const nav = page.locator("#arena-nav");
+  const action = width <= 640 || height <= 500 ? "Game menu" : "Leaderboard";
+  await button(nav, action).waitFor();
   await nav.scrollIntoViewIfNeeded();
-  const gap = await panel.evaluate(async (el) => {
+  const context = slug + " at " + width + "×" + height;
+  const { gap, blocked } = await panel.evaluate(async (el) => {
     await new Promise((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
     );
-    const buttons = document.querySelectorAll('#arena-nav [role="button"]');
-    const bottom = Math.max(
-      ...Array.from(buttons, (b) => b.getBoundingClientRect().bottom),
-    );
-    return el.getBoundingClientRect().top - bottom;
+    const buttons = Array.from(document.querySelectorAll('#arena-nav [role="button"]'));
+    const bottom = Math.max(...buttons.map((b) => b.getBoundingClientRect().bottom));
+    const blocked = buttons.filter((button) => {
+      const r = button.getBoundingClientRect();
+      if (!r.width || !r.height || r.left < 0 || r.right > innerWidth ||
+          r.top < 0 || r.bottom > innerHeight) return true;
+      return [r.top + 3, r.top + r.height / 2, r.bottom - 3].some((y) =>
+        !button.contains(document.elementFromPoint(r.left + r.width / 2, y)),
+      );
+    });
+    return {
+      gap: el.getBoundingClientRect().top - bottom,
+      blocked: blocked.map((b) => b.getAttribute("aria-label") || b.textContent),
+    };
   });
   assert.ok(
     Math.abs(gap - expected) <= 1,
-    slug + " at " + width + "×" + height + ": expected " + expected + "px, got " + gap,
+    context + ": expected " + expected + "px, got " + gap,
   );
+  assert.deepEqual(blocked, [], context + " has obstructed navigation buttons");
 
-  // Hiding just the panel must leave every pixel of the buttons unchanged.
+  // Hide only the game panel, preserving the position of the navigation.
   const visible = await nav.screenshot({ animations: "disabled" });
   const unobstructed = await nav.screenshot({
     animations: "disabled",
     style: "#arena-topbar + div { visibility: hidden !important }",
   });
-  assert.ok(visible.equals(unobstructed), slug + " panel covers the navigation");
+  try {
+    assertNavUnchanged(visible, unobstructed, context);
+  } catch (error) {
+    writeFileSync("failure-" + slug + "-nav.png", visible);
+    writeFileSync("failure-" + slug + "-reference.png", unobstructed);
+    throw error;
+  }
 }
 
 async function checkClubLayout(slug) {
