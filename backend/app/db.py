@@ -56,6 +56,15 @@ def init_db() -> None:
                 """)
                 connection.execute(
                     """
+                    CREATE TABLE IF NOT EXISTS club_live (
+                        room TEXT PRIMARY KEY, game TEXT NOT NULL, state JSONB NOT NULL,
+                        updated_at DOUBLE PRECISION NOT NULL
+                    )
+                    """
+                )
+                connection.execute("CREATE INDEX IF NOT EXISTS club_queue_room ON club_queue(room)")
+                connection.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS users (
                         id SERIAL PRIMARY KEY,
                         display_name TEXT NOT NULL,

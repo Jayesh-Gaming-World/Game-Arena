@@ -1,6 +1,4 @@
-"""Unranked simultaneous score duels. Like Hyper Puck, use Postgres for FIFO
-pairing and reconnect grace. Only scores cross the wire, never physics frames.
-"""
+"""Mutual-acceptance queues for live tables, Hyper Puck and timed score duels."""
 
 import secrets
 import time
@@ -9,13 +7,14 @@ from typing import Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app import club_live
 from app.db import get_connection
 from app.schemas import CLUB_LIMITS
-from app.wallet import require_wallet_owner
 
 router = APIRouter()
 Club = Literal["pool_masters", "spin_clash", "arrow_legends", "mini_golf_paradise"]
-GRACE = 15
+router.include_router(club_live.router)
+GRACE = club_live.GRACE
 DURATION = 120
 
 
@@ -36,8 +35,10 @@ def queue(
     authorization: str | None = Header(default=None),
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ):
-    user, guest = require_wallet_owner(authorization, x_guest_id)
-    owner = f"user:{user}" if user else f"guest:{guest}"
+    owner = club_live.owner_id(authorization, x_guest_id)
+    live = game in club_live.ENGINES
+    if live and (payload.score or payload.done):
+        raise HTTPException(422, "Only the table decides the result")
     if payload.score > CLUB_LIMITS.get(game, 0):
         raise HTTPException(422, "Invalid score")
     with get_connection() as db:
@@ -55,7 +56,11 @@ def queue(
                 row
                 and row["start_at"]
                 and not row["left_game"]
-                and now < row["start_at"] + DURATION
+                and (
+                    now - row["seen"] <= GRACE
+                    if live
+                    else now < row["start_at"] + DURATION
+                )
                 and not row["finished"]
             ):
                 raise HTTPException(409, "Already playing")
@@ -103,6 +108,10 @@ def queue(
                 )
                 if available["ready_until"] > now:
                     room = secrets.token_hex(12)
+                    if live:
+                        club_live.create_table(
+                            db, room, game, [available["ticket"], ticket], now
+                        )
                     for first, second in [
                         (ticket, available["ticket"]),
                         (available["ticket"], ticket),
@@ -156,6 +165,16 @@ def queue(
             or other["left_game"]
             or (not other["finished"] and now - other["seen"] > GRACE)
         )
+        if live:
+            # The queue only hands off the room. Table updates own both heartbeats.
+            return {
+                "phase": "end" if left or gone else "countdown",
+                "ticket": ticket,
+                "room": me["room"],
+                "seconds": max(0, start - now),
+                "gone": gone,
+                "left": left,
+            }
         active = start <= now < start + DURATION and not (
             gone or left or me["finished"]
         )

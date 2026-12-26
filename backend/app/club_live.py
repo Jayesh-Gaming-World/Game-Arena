@@ -1,0 +1,225 @@
+"""One authoritative table per mutually accepted match.
+
+Both transports run the same transaction. Advance to the current time on demand
+rather than needing a resident game loop on a specific Vercel worker. A sync can
+reconstruct frames between checkpoints without writing a new table every frame.
+"""
+
+import asyncio
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Header, HTTPException, WebSocket, WebSocketDisconnect
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app import club_pool, club_spin
+from app.api_security import permitted_write
+from app.auth import session_cookie_token
+from app.db import get_connection
+from app.wallet import require_wallet_owner
+
+router = APIRouter()
+ENGINES = {"spin_clash": club_spin, "pool_masters": club_pool}
+GRACE = 15
+STALE = 2
+
+
+class Command(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    ticket: str = Field(pattern="^[a-f0-9]{32}$")
+    room: str = Field(pattern="^[a-f0-9]{24}$")
+    action: Literal["sync", "move", "aim", "shoot", "serve", "smash"] = "sync"
+    seq: int = Field(0, ge=0, le=2**53 - 1)
+    epoch: int = Field(0, ge=0, le=2**53 - 1)
+    angle: float = Field(0, ge=-7, le=7)
+    power: float = Field(65, ge=5, le=100)
+    spin: Literal[-1, 0, 1] = 0
+    paddle: float = Field(180, ge=30, le=330)
+
+
+def owner_id(authorization, guest_id):
+    user, guest = require_wallet_owner(authorization, guest_id)
+    return f"user:{user}" if user else f"guest:{guest}"
+
+
+def create_table(db, room, game, tickets, now):
+    state = {
+        "table": ENGINES[game].initial(),
+        "seq": [0, 0],
+        "epoch": 0,
+        "tickets": tickets,
+        "reason": "",
+        "connected": [False, False],
+    }
+    db.execute("DELETE FROM club_live WHERE updated_at < %s", (now - 3600,))
+    db.execute(
+        "INSERT INTO club_live (room, game, state, updated_at) VALUES (%s,%s,%s,%s)",
+        (room, game, Jsonb(state), now + 3),
+    )
+
+
+def _period(table):
+    # Bind one-shot inputs to this particular visit / rally, including clock turnovers.
+    return (
+        table["turn"],
+        table["phase"],
+        tuple(table["score"]),
+        table.get("rally"),
+        table.get("shots"),
+    )
+
+
+def exchange(db, owner: str, cmd: Command):
+    with db.transaction():
+        row = db.execute(
+            "SELECT * FROM club_live WHERE room=%s FOR UPDATE", (cmd.room,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Table expired")
+        state = row["state"]
+        seats = {
+            p["ticket"]: p
+            for p in db.execute(
+                "SELECT ticket,owner,seen,start_at,left_game FROM club_queue WHERE room=%s",
+                (cmd.room,),
+            )
+        }
+        me = seats.get(cmd.ticket)
+        if not me or me["owner"] != owner or cmd.ticket not in state["tickets"]:
+            raise HTTPException(403, "Not a player at this table")
+        seat = state["tickets"].index(cmd.ticket)
+        table = state["table"]
+        engine = ENGINES[row["game"]]
+        other = seats.get(state["tickets"][1 - seat])
+        now = time.time()
+        start = me["start_at"]
+        age = now - row["updated_at"]
+        lost = now - me["seen"] > GRACE or me["left_game"]
+        gone = not other or other["left_game"] or now - other["seen"] > GRACE
+        stalled = not other or now - other["seen"] > STALE
+        changed = not state["connected"][seat]
+        state["connected"][seat] = True
+        connected = all(state["connected"])
+        previous = _period(table)
+        was_over = table["winner"] is not None
+        if not was_over:
+            if lost or gone:
+                # Both heartbeats may be stale after an outage. Resolve against
+                # the stored seats, never the order in which clients reconnect.
+                if not other:
+                    winner = seat
+                elif me["left_game"] != other["left_game"]:
+                    winner = 1 - seat if me["left_game"] else seat
+                elif me["seen"] == other["seen"]:
+                    winner = 0
+                else:
+                    winner = seat if me["seen"] > other["seen"] else 1 - seat
+                table.update(winner=winner, phase="end", message="Forfeit")
+                state["reason"] = "forfeit"
+            elif now >= start and connected:
+                # Stop play on a lost heartbeat. Never fast-forward through an outage.
+                if age > 0 and not (changed or stalled or now - me["seen"] > STALE):
+                    engine.advance(table, min(age, STALE))
+                if _period(table) != previous:
+                    state["epoch"] += 1
+                if (
+                    not stalled
+                    and cmd.action != "sync"
+                    and cmd.seq > state["seq"][seat]
+                ):
+                    state["seq"][seat] = cmd.seq
+                    changed = True
+                    before = _period(table)
+                    if cmd.epoch == state["epoch"] or cmd.action == "move":
+                        engine.control(table, seat, cmd.action, cmd.model_dump())
+                    if before != _period(table):
+                        state["epoch"] += 1
+            if now - me["seen"] >= 0.35:
+                db.execute(
+                    "UPDATE club_queue SET seen=%s WHERE ticket=%s", (now, cmd.ticket)
+                )
+            if table["winner"] is not None:
+                db.execute(
+                    "UPDATE club_queue SET finished=TRUE WHERE room=%s", (cmd.room,)
+                )
+            if changed or age >= 0.2 or _period(table) != previous or stalled:
+                db.execute(
+                    "UPDATE club_live SET state=%s, updated_at=%s WHERE room=%s",
+                    (Jsonb(state), max(start, now), cmd.room),
+                )
+        phase = (
+            "end"
+            if table["winner"] is not None
+            else "countdown"
+            if now < start
+            else "live"
+        )
+        return {
+            "phase": phase,
+            "seat": seat,
+            "epoch": state["epoch"],
+            "ack": state["seq"][seat],
+            "countdown": max(0, start - now),
+            "paused": not connected or stalled,
+            "reason": state["reason"],
+            "table": engine.snapshot(table),
+        }
+
+
+@router.post("/api/club/live")
+def http_exchange(
+    cmd: Command,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+):
+    owner = owner_id(authorization, x_guest_id)
+    with get_connection() as db:
+        return exchange(db, owner, cmd)
+
+
+class Hello(BaseModel):
+    authorization: str | None = Field(None, max_length=4096)
+    guest: str | None = Field(None, max_length=64)
+
+
+@router.websocket("/ws/club")
+async def websocket(socket: WebSocket):
+    if not permitted_write(socket):
+        await socket.close(code=1008)
+        return
+    await socket.accept()
+    try:
+        hello = Hello.model_validate(await asyncio.wait_for(socket.receive_json(), 5))
+        marker = session_cookie_token.set(socket.cookies.get("mb_session"))
+        try:
+            owner = await asyncio.to_thread(owner_id, hello.authorization, hello.guest)
+        finally:
+            session_cookie_token.reset(marker)
+        # Validate the seat before accepting further frames on this connection.
+        cmd = Command.model_validate(await asyncio.wait_for(socket.receive_json(), 5))
+        binding = cmd.room, cmd.ticket
+        db = await asyncio.to_thread(get_connection)
+        # A pooled connection may use a different backend on each transaction.
+        db.prepare_threshold = None
+        try:
+            while True:
+                if (cmd.room, cmd.ticket) != binding:
+                    raise HTTPException(403, "Table changed")
+                response = await asyncio.to_thread(exchange, db, owner, cmd)
+                await socket.send_json(response)
+                if response["phase"] == "end":
+                    await socket.close()
+                    return
+                await asyncio.sleep(0.015)
+                cmd = Command.model_validate(
+                    await asyncio.wait_for(socket.receive_json(), 6)
+                )
+        finally:
+            await asyncio.to_thread(db.close)
+    except WebSocketDisconnect:
+        return
+    except HTTPException as error:
+        await socket.close(code=4400 + error.status_code % 100)
+    except (ValueError, ValidationError, TimeoutError):
+        await socket.close(code=1008)
