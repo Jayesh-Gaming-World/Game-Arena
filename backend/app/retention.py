@@ -175,7 +175,7 @@ def apply_account_deletion_to_private_feedback(connection, user_id: int) -> dict
         """
         UPDATE private_feedback
         SET owner_key = NULL,
-            player_name = %s
+            reporter = %s
         WHERE owner_key = %s
           AND (
             retention_hold

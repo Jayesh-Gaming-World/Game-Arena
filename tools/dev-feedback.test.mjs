@@ -21,7 +21,7 @@ const model = load("src/dev/feedbackModel.ts");
 // Values built inside the vm context have their own prototypes; compare them as plain data.
 const plain = value => JSON.parse(JSON.stringify(value));
 const row = (id, extra) => ({
-  id, kind: "bug", priority: "P2", message: "Net floats", player_name: "Sam", platform: "web", source: "arena",
+  id, kind: "bug", priority: "P2", message: "Net floats", reporter: "Sam", platform: "web", source: "arena",
   status: "open", pr_details: null, implementation: null, client_build: null, server_build: null,
   created_at: `2026-12-${String(id).padStart(2, "0")} 08:00:00`, ...extra,
 });
@@ -32,7 +32,7 @@ const rows = [
 ];
 const ids = filters => plain(model.filterFeedback(rows, { ...model.NO_FILTERS, ...filters }).map(r => r.id));
 
-test("developer feedback search covers id, text, player, PR and implementation", () => {
+test("developer feedback search covers id, text, reporter, PR and implementation", () => {
   assert.deepEqual(ids({ q: "#2" }), [2]);
   assert.deepEqual(ids({ q: "2" }), [1, 2]);
   assert.deepEqual(ids({ q: "pr 90" }), [2]);
@@ -66,7 +66,7 @@ test("saving sends only changed fields and refuses an empty message or name", ()
   assert.deepEqual(plain(patch), { status: "fixed", pr_details: "" });
   assert.equal(model.draftProblem(patch), "");
   assert.match(model.draftProblem({ message: "  " }), /Message/);
-  assert.match(model.draftProblem({ player_name: "" }), /Player name/);
+  assert.match(model.draftProblem({ reporter: "" }), /Reporter/);
 });
 
 test("server timestamps are read as UTC and stored values stay selectable", () => {

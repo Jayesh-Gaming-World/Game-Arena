@@ -222,7 +222,7 @@ def export_account_data(user_id: int) -> dict[str, Any]:
         feedback = _rows(
             connection,
             f"""
-            SELECT id, kind, priority, message, player_name, platform,
+            SELECT id, kind, priority, message, reporter, platform,
                    COALESCE(NULLIF(source, ''), 'game') AS source, status, pr_details,
                    implementation, client_build, server_build, retention_hold,
                    {_stamp("created_at")} AS created_at, {_stamp("closed_at")} AS closed_at

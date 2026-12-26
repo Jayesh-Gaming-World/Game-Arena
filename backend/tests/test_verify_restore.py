@@ -63,7 +63,7 @@ def seeded(disposable_database):
         for table in ("feedback", "private_feedback"):
             for n in range(2):
                 connection.execute(
-                    f"INSERT INTO {table} (id, kind, message, player_name, platform, client_key, status, source, priority, created_at) "
+                    f"INSERT INTO {table} (id, kind, message, reporter, platform, client_key, status, source, priority, created_at) "
                     "VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), 'bug', 'Drill feedback text', 'Drill Player 1', 'web', %s, 'open', 'arena', 'P2', NOW())",
                     (f"drill-client-{n}",),
                 )

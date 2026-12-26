@@ -10,7 +10,7 @@ from app.main import app
 
 DEV_EMAIL = "dev@example.com"
 FEEDBACK_KEYS = {
-    "id", "kind", "priority", "message", "player_name", "platform", "source", "status",
+    "id", "kind", "priority", "message", "reporter", "platform", "source", "status",
     "pr_details", "implementation", "client_build", "server_build", "created_at",
     "scope", "game", "tags", "learning", "fixer", "in_progress_at",
 }
@@ -121,7 +121,7 @@ def test_list_returns_private_and_legacy_reports_newest_first(client, dev):
     second = _report(client, kind="ui", message="Button clipped", platform="ios", source="game")
     with get_connection() as connection:
         connection.execute(
-            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key, source) "
+            "INSERT INTO feedback (id, kind, message, reporter, platform, client_key, source) "
             "VALUES (100, 'feature', 'Old public idea', 'Vet', 'web', 'x', '')"
         )
         connection.commit()
@@ -138,7 +138,7 @@ def test_list_returns_private_and_legacy_reports_newest_first(client, dev):
 def test_list_filters_search_and_limit(client, dev):
     bug = _report(client)
     ui = _report(client, kind="ui", priority="P0", message="Button 50% clipped",
-                 player_name="Bo", platform="ios", source="game")
+                 reporter="Bo", platform="ios", source="game")
 
     def ids(**params):
         response = client.get("/api/dev/feedback", headers=dev, params=params)
@@ -169,14 +169,14 @@ def test_edit_persists_every_editable_field(client, dev):
     report = _report(client)
     changes = {
         "status": "fixed", "priority": "P0", "kind": "gameplay", "message": "  New   wording ",
-        "player_name": " Dev One ", "platform": "android", "source": "mcp",
+        "reporter": " Dev One ", "platform": "android", "source": "mcp",
         "pr_details": "PR 12", "implementation": "Reworked the rim.",
     }
     response = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json=changes)
     assert response.status_code == 200, response.text
     saved = response.json()["feedback"]
     # Marking a report fixed records the developer as its fixer when it had none.
-    assert saved == {**report, **changes, "message": "New wording", "player_name": "Dev One",
+    assert saved == {**report, **changes, "message": "New wording", "reporter": "Dev One",
                      "fixer": "Tester (Google)"}
     assert client.get("/api/dev/feedback", headers=dev).json()["feedback"] == [saved]
 
@@ -188,7 +188,7 @@ def test_edit_persists_every_editable_field(client, dev):
 def test_edit_updates_legacy_reports(client, dev):
     with get_connection() as connection:
         connection.execute(
-            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key) "
+            "INSERT INTO feedback (id, kind, message, reporter, platform, client_key) "
             "VALUES (7, 'bug', 'Old', 'Vet', 'web', 'x')"
         )
         connection.commit()
@@ -199,7 +199,7 @@ def test_edit_updates_legacy_reports(client, dev):
 @pytest.mark.parametrize("changes", [
     {}, {"status": "done"}, {"priority": "P4"}, {"kind": "idea"}, {"platform": "tv"}, {"source": "x"},
     {"status": None}, {"message": None}, {"message": "   "}, {"message": "x" * 1001},
-    {"player_name": "x" * 25}, {"player_name": "<b>"}, {"pr_details": "x" * 501},
+    {"reporter": "x" * 25}, {"reporter": "<b>"}, {"player_name": "<b>"}, {"pr_details": "x" * 501},
     {"implementation": "x" * 1001}, {"implementation": "A. B. C. D. E. F."},
     {"id": 99}, {"created_at": "2000-01-01"}, {"owner_key": "user:1"},
 ])
@@ -279,7 +279,7 @@ def test_developer_ui_filters_by_fixer_and_searches_it(client, dev):
     assert third["id"] not in ids(fixer="tester")
     with get_connection() as connection:
         connection.execute(
-            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key, fixer) "
+            "INSERT INTO feedback (id, kind, message, reporter, platform, client_key, fixer) "
             "VALUES (77, 'bug', 'Old', 'Vet', 'web', 'x', 'Legacy Dev (GitHub)')"
         )
         connection.commit()
@@ -289,7 +289,7 @@ def test_developer_ui_filters_by_fixer_and_searches_it(client, dev):
 def test_developer_ui_fixer_on_legacy_reports(client, dev):
     with get_connection() as connection:
         connection.execute(
-            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key) "
+            "INSERT INTO feedback (id, kind, message, reporter, platform, client_key) "
             "VALUES (78, 'bug', 'Old', 'Vet', 'web', 'x')"
         )
         connection.commit()
