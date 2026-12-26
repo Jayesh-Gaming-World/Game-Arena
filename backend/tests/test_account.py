@@ -30,7 +30,14 @@ def _login(client: TestClient, monkeypatch: pytest.MonkeyPatch, identity: str, n
     client.cookies.clear()
     result = client.post("/api/auth/login", json={"provider": "google", "id_token": identity})
     assert result.status_code == 200
-    return {"Authorization": "Bearer " + result.json()["token"]}
+    headers = {"Authorization": "Bearer " + result.json()["token"]}
+    # New accounts start with a neutral nickname. These tests use a chosen name,
+    # the same way a player can rename themselves in Settings.
+    if result.json().get("new_account"):
+        renamed = client.post("/api/me/name", headers=headers, json={"display_name": name})
+        assert renamed.status_code == 200
+        assert renamed.json()["display_name"] == name
+    return headers
 
 
 def _user_id(headers: dict[str, str]) -> int:

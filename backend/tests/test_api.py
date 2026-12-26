@@ -359,7 +359,10 @@ def test_login_restores_returning_player(client: TestClient, monkeypatch: pytest
     first = client.post("/api/auth/login", json={"provider": "google", "id_token": "token-1"})
     assert first.status_code == 200
     token = first.json()["token"]
-    assert first.json()["player"]["display_name"] == "Jayesh"
+    nickname = first.json()["player"]["display_name"]
+    assert nickname != "Jayesh"
+    assert nickname.startswith("Player-")
+    assert len(nickname) == len("Player-XXXX")
     assert first.json()["player"]["games_played"] == 0
 
     saved = client.post(
@@ -377,13 +380,13 @@ def test_login_restores_returning_player(client: TestClient, monkeypatch: pytest
 
     restored = client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
     assert restored.status_code == 200
-    assert restored.json()["display_name"] == "Jayesh"
+    assert restored.json()["display_name"] == nickname
     assert restored.json()["best_score"] == 8
     assert restored.json()["games_played"] == 1
 
     again = client.post("/api/auth/login", json={"provider": "google", "id_token": "token-2"})
     assert again.status_code == 200
-    assert again.json()["player"]["display_name"] == "Jayesh"
+    assert again.json()["player"]["display_name"] == nickname
     assert again.json()["player"]["best_score"] == 8
     assert again.json()["player"]["games_played"] == 1
 

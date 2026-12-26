@@ -130,6 +130,8 @@ def test_signed_in_side_game_scores_use_account_name(client: TestClient, monkeyp
     )
     token = client.post("/api/auth/login", json={"provider": "google", "id_token": "token-side"}).json()["token"]
     headers = {"Authorization": f"Bearer {token}"}
+    renamed = client.post("/api/me/name", headers=headers, json={"display_name": "Jayesh"})
+    assert renamed.status_code == 200
     created = client.post("/api/cricket/scores", headers=headers, json={"player_name": "Someone", "score": 42, "platform": "web"})
     assert created.status_code == 201
     assert created.json()["player_name"] == "Jayesh"

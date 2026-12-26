@@ -47,7 +47,18 @@ def _sign_in(client, monkeypatch, provider="google", email=DEV_EMAIL, verified=T
     body = {"provider": provider, "id_token": "t"} if provider == "google" else {"provider": provider, "access_token": "t"}
     response = client.post("/api/auth/login", json=body)
     assert response.status_code == 200, response.text
-    return response.json()
+    login = response.json()
+    # New accounts start with a neutral nickname. Developer-mode tests expect the
+    # chosen display name "Tester", which a player can set in Settings.
+    if login.get("new_account") and identity.get("display_name"):
+        renamed = client.post(
+            "/api/me/name",
+            headers={"Authorization": "Bearer " + login["token"]},
+            json={"display_name": identity["display_name"]},
+        )
+        assert renamed.status_code == 200, renamed.text
+        login["player"] = renamed.json()
+    return login
 
 
 def _bearer(login):
