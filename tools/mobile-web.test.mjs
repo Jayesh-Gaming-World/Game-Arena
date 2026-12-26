@@ -78,6 +78,7 @@ test("Penalty Kings ignores unrelated fingers and discards cancelled strokes", (
   const input = {};
   const effects = [];
   const { PenaltyKings } = load("penalty/PenaltyKings.tsx", {
+    "../club/arenaDuel": {useDuel:()=>null},
     react: { useRef: current => ({current}), useEffect: fn => effects.push(fn), useState: v => [typeof v === "function" ? v() : v,noop] },
     "./game": { newGame: () => ({ phase:"aim", results:[], draw:{ mode:"drawing", stroke:[] } }), newInput: () => input },
     "./sound": { effects: noop },

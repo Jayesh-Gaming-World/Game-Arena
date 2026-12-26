@@ -4,12 +4,14 @@ export const SCREENS = {
   basketball: "game",
   bullseye: "bullseye",
   strike_zone: "bowling",
+  penalty: "penalty",
 } as const;
 export type OriginalGame = keyof typeof SCREENS;
 export const RULES: Record<OriginalGame, string> = {
   basketball: "10 shots each · Same hoops",
   bullseye: "Alternate throws · 5 darts each",
   strike_zone: "Alternate frames · 10 frames each",
+  penalty: "Take turns in goal · 5 kicks each",
 };
 export type Play = { seat: number; data: number[] };
 export type ArenaDuel = {
