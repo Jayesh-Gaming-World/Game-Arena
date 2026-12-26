@@ -23,6 +23,7 @@ import { Field } from "./Field";
 import { clubLayout } from "./layout";
 import { Match, dt, type Kind } from "./match";
 import { poolMessage } from "./turnMessage";
+import { rivalClock } from "./rivalClock";
 import { useQueues, join, leave, pending } from "./duel";
 
 const info = {
@@ -714,11 +715,7 @@ export function Club(p: Props) {
                         : "First to 5"
                       : visit
                     : duel
-                      ? "Rival " +
-                        duel.rival +
-                        "  ·  " +
-                        Math.max(0, Math.ceil(duel.seconds)) +
-                        "s"
+                      ? rivalClock(duel.rival, duel.seconds, ended)
                       : m.status}
                 </Text>
               </View>
