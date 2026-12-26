@@ -1,6 +1,6 @@
 import hashlib
 import re
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -29,6 +29,86 @@ FeedbackPriority = Literal["P0", "P1", "P2", "P3"]
 
 FeedbackStatus = Literal["open", "in_progress", "fixed", "deployed", "closed"]
 FeedbackSource = Literal["arena", "game", "mcp"]
+# Reusable-learning metadata: where a lesson applies when designing the next game.
+FeedbackScope = Literal["all_games", "multiplayer", "arena_shell", "single_game"]
+SCOPES = ("all_games", "multiplayer", "arena_shell", "single_game")
+GAME_SLUG_MAX = 40
+TAG_MAX = 32
+TAGS_MAX = 12
+LEARNING_MAX = 500
+GAME_SLUG = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
+TAG_PATTERN = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")
+
+
+def clean_game_slug(value: str | None) -> str | None:
+    """Normalize a game slug such as "Fast Hoops" or "fast-hoops" to "fast_hoops"."""
+    if value is None:
+        return None
+    slug = re.sub(r"[\s-]+", "_", value.strip().lower())
+    if not slug:
+        return None
+    if len(slug) > GAME_SLUG_MAX or not GAME_SLUG.fullmatch(slug):
+        raise ValueError("game must be a slug of lowercase letters, numbers and underscores, "
+                         f"up to {GAME_SLUG_MAX} characters, e.g. fast_hoops")
+    return slug
+
+
+def clean_tags(value: list[str] | None) -> list[str] | None:
+    """Lowercase, trim and de-duplicate tags, keeping their order."""
+    if value is None:
+        return None
+    tags: list[str] = []
+    for raw in value:
+        if not isinstance(raw, str):
+            raise ValueError("tags must be a list of strings")
+        tag = re.sub(r"\s+", "-", raw.strip().lower())
+        if not tag:
+            continue
+        if len(tag) > TAG_MAX or not TAG_PATTERN.fullmatch(tag):
+            raise ValueError(f"each tag must be up to {TAG_MAX} lowercase letters, numbers, - or _")
+        if tag not in tags:
+            tags.append(tag)
+    if len(tags) > TAGS_MAX:
+        raise ValueError(f"at most {TAGS_MAX} tags")
+    return tags
+
+
+def clean_learning(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        return None
+    if len(cleaned) > LEARNING_MAX:
+        raise ValueError(f"learning may be at most {LEARNING_MAX} characters")
+    return cleaned
+
+
+class LearningFields(BaseModel):
+    """Optional reusable-learning metadata shared by triage, close and developer edits.
+
+    An explicit null (or blank text, or an empty tag list) clears the stored value.
+    """
+    scope: FeedbackScope | None = None
+    game: str | None = Field(default=None, max_length=80)
+    tags: list[Annotated[str, Field(max_length=80)]] | None = Field(default=None, max_length=48)
+    learning: str | None = Field(default=None, max_length=LEARNING_MAX * 2)
+
+    @field_validator("game")
+    @classmethod
+    def normalize_game(cls, value: str | None) -> str | None:
+        return clean_game_slug(value)
+
+    @field_validator("tags")
+    @classmethod
+    def normalize_tags(cls, value: list[str] | None) -> list[str] | None:
+        # Tags are never null in storage: an explicit null clears them to an empty list.
+        return [] if value is None else clean_tags(value)
+
+    @field_validator("learning")
+    @classmethod
+    def normalize_learning(cls, value: str | None) -> str | None:
+        return clean_learning(value)
 # Players submit from the arena or a game; "mcp" is reserved for reports filed by developers.
 PlayerFeedbackSource = Literal["arena", "game"]
 
@@ -50,7 +130,8 @@ FEEDBACK_COLUMNS = (
     "id, kind, priority, message, player_name, platform, "
     "COALESCE(NULLIF(source, ''), 'game') AS source, "
     "status, pr_details, implementation, client_build, server_build, "
-    f"{CREATED_AT} AS created_at"
+    f"{CREATED_AT} AS created_at, "
+    "scope, game, COALESCE(tags, '{}') AS tags, learning"
 )
 
 
@@ -89,12 +170,12 @@ class FeedbackCreate(BaseModel):
         return f"{base or 'Player'} ({label})"
 
 
-class FeedbackUpdate(BaseModel):
+class FeedbackUpdate(LearningFields):
     status: FeedbackStatus | None = None
     priority: FeedbackPriority | None = None
 
 
-class FeedbackClose(BaseModel):
+class FeedbackClose(LearningFields):
     status: FeedbackStatus
     pr_details: str = Field(min_length=1, max_length=500)
     implementation: str | None = Field(default=None, max_length=1000)
@@ -135,6 +216,10 @@ class FeedbackOut(BaseModel):
     client_build: str | None
     server_build: str | None
     created_at: str
+    scope: str | None = None
+    game: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    learning: str | None = None
 
 
 class FeedbackMcpCreate(BaseModel):
@@ -235,6 +320,22 @@ def init_feedback() -> None:
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_private_feedback_owner ON private_feedback (owner_key, id)"
         )
+        # Reusable learnings for future games. Added to both tables because private_feedback was
+        # created LIKE feedback before these columns existed. Nullable or defaulted, so no row changes.
+        for table in ("feedback", "private_feedback"):
+            connection.execute(
+                f"ALTER TABLE {table} "
+                "ADD COLUMN IF NOT EXISTS scope TEXT, "
+                "ADD COLUMN IF NOT EXISTS game TEXT, "
+                "ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}', "
+                "ADD COLUMN IF NOT EXISTS learning TEXT"
+            )
+            connection.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_scope ON {table} (scope)"
+            )
+            connection.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_tags ON {table} USING GIN (tags)"
+            )
         connection.commit()
 
 
@@ -332,11 +433,35 @@ def list_feedback(request: Request, response: Response) -> list[FeedbackOut]:
 
 
 @router.get("/api/feedback/private", response_model=list[FeedbackOut])
-def review_feedback(request: Request, response: Response) -> list[FeedbackOut]:
+def review_feedback(
+    request: Request,
+    response: Response,
+    status: FeedbackStatus | None = None,
+    kind: FeedbackKind | None = None,
+    priority: FeedbackPriority | None = None,
+    scope: FeedbackScope | None = None,
+    game: str | None = None,
+    tag: str | None = None,
+    has_learning: bool | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[FeedbackOut]:
+    """Reviewer list, newest first, with the same optional filters as MCP list_feedback."""
     response.headers["Cache-Control"] = "private, no-store"
     if not is_reader(request.headers.get("x-feedback-read-token")):
         _require_reviewer(request, response)
-    return all_feedback()
+    if offset < 0:
+        raise HTTPException(status_code=422, detail="offset must be 0 or more")
+    if limit is not None and not 1 <= limit <= 200:
+        raise HTTPException(status_code=422, detail="limit must be from 1 to 200")
+    try:
+        rows = filter_feedback(all_feedback(), status=status, kind=kind, game=game, scope=scope,
+                               tag=tag, priority=priority, has_learning=has_learning)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    response.headers["X-Total-Matching"] = str(len(rows))
+    rows = rows[offset:]
+    return rows[:limit] if limit is not None else rows
 
 
 def all_feedback() -> list[FeedbackOut]:
@@ -349,13 +474,50 @@ def all_feedback() -> list[FeedbackOut]:
     return [FeedbackOut(**row) for row in rows]
 
 
+def game_matches(row: FeedbackOut, game: str) -> bool:
+    """Structured game slug match, or the older message substring match."""
+    needle = game.strip().casefold()
+    if not needle:
+        return True
+    if row.game:
+        slug = needle.replace(" ", "_").replace("-", "_")
+        if row.game.casefold() == slug or needle in row.game.casefold().replace("_", " "):
+            return True
+    return needle in row.message.casefold()
+
+
+def filter_feedback(
+    rows: list[FeedbackOut],
+    *,
+    status: str | None = None,
+    kind: str | None = None,
+    game: str | None = None,
+    scope: str | None = None,
+    tag: str | None = None,
+    priority: str | None = None,
+    has_learning: bool | None = None,
+) -> list[FeedbackOut]:
+    """Apply the list_feedback filters, keeping newest-first order."""
+    wanted_tag = (clean_tags([tag]) or [""])[0] if tag and tag.strip() else None
+    return [
+        row for row in rows
+        if status in (None, row.status)
+        and kind in (None, row.kind)
+        and priority in (None, row.priority)
+        and scope in (None, row.scope)
+        and (not game or game_matches(row, game))
+        and (wanted_tag is None or wanted_tag in row.tags)
+        and (has_learning is None or bool(row.learning) == has_learning)
+    ]
+
+
 def _update(feedback_id: int, changes: dict) -> FeedbackOut:
     # Only explicitly selected model fields can become SQL identifiers.
     editable = ("kind", "priority", "message", "player_name", "platform", "source", "status",
-                "pr_details", "implementation")
+                "pr_details", "implementation", "scope", "game", "tags", "learning")
     columns = [key for key in editable if key in changes]
     if not columns:
-        raise HTTPException(status_code=422, detail="Specify priority or status.")
+        raise HTTPException(status_code=422, detail="Specify priority, status or learning metadata.")
     assignments = ", ".join(f"{key} = %s" for key in columns)
     with get_connection() as connection:
         for table in ("private_feedback", "feedback"):
@@ -375,10 +537,19 @@ def triage(feedback_id: int, payload: FeedbackUpdate, request: Request, response
 
 
 def apply_triage(feedback_id: int, payload: FeedbackUpdate) -> FeedbackOut:
-    """Triage rules shared with the MCP tools. Callers must authorize first."""
+    """Triage rules shared with the MCP tools. Callers must authorize first.
+
+    Learning metadata (scope, game, tags, learning) can be set on a report in any status,
+    including fixed and closed, so past reports can be backfilled without reopening them.
+    """
     if payload.status in ("closed", "fixed"):
         raise HTTPException(status_code=422, detail="Use the resolution endpoint with PR details.")
-    return _update(feedback_id, payload.model_dump(exclude_none=True))
+    # exclude_unset keeps explicit nulls, which clear a metadata field.
+    changes = payload.model_dump(exclude_unset=True)
+    for key in ("status", "priority"):
+        if changes.get(key, "") is None:
+            del changes[key]
+    return _update(feedback_id, changes)
 
 
 @router.post("/api/feedback/{feedback_id}/close", response_model=FeedbackOut)
@@ -391,7 +562,11 @@ def apply_close(feedback_id: int, payload: FeedbackClose) -> FeedbackOut:
     """Resolution rules shared with the MCP tools. Callers must authorize first."""
     if payload.status not in ("fixed", "closed"):
         raise HTTPException(status_code=422, detail="Expected fixed or closed.")
-    return _update(feedback_id, payload.model_dump(exclude_none=True))
+    changes = payload.model_dump(exclude_unset=True)
+    # A blank implementation keeps its old meaning of "leave unchanged".
+    if changes.get("implementation", "") is None:
+        del changes["implementation"]
+    return _update(feedback_id, changes)
 
 
 @router.get("/api/version/upstream")

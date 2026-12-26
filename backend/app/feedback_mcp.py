@@ -20,10 +20,12 @@ from tools.feedback import (
     FeedbackMcpCreate,
     FeedbackUpdate,
     PLAYER_NAME_MAX,
+    SCOPES,
     all_feedback,
     apply_close,
     apply_triage,
     create_report,
+    filter_feedback,
 )
 
 router = APIRouter()
@@ -51,6 +53,16 @@ KINDS = ["bug", "feature", "ui", "gameplay", "accessibility", "performance",
          "security", "privacy", "compliance", "operations"]
 PLATFORMS = ["web", "android", "ios"]
 SOURCES = ["arena", "game", "mcp"]
+LEARNING_PROPERTIES = {
+    "scope": {"type": ["string", "null"], "enum": [*SCOPES, None], "description":
+               "Where the lesson applies: all_games, multiplayer, arena_shell or single_game. Null clears it."},
+    "game": {"type": ["string", "null"], "maxLength": 80, "description":
+             "Structured game slug, e.g. fast_hoops, hyper_puck, pool_masters. Null or blank clears it."},
+    "tags": {"type": ["array", "null"], "maxItems": 12, "items": {"type": "string", "maxLength": 32},
+             "description": "Short lowercase tags such as mobile, hud, layout, controls. Empty list clears them."},
+    "learning": {"type": ["string", "null"], "maxLength": 500, "description":
+                 "One concise reusable design or engineering rule for future games. Null or blank clears it."},
+}
 FEEDBACK_ID = {"type": "integer", "minimum": 1, "description": "Feedback report id."}
 
 
@@ -92,13 +104,23 @@ TOOLS = [
     ),
     _tool(
         "list_feedback", "List feedback",
-        "List player feedback, newest first. All filters are optional.",
+        "List player feedback, newest first. All filters are optional. Each report includes scope, game, "
+        "tags and learning. Use scope all_games or multiplayer, or has_learning true, to collect reusable "
+        "lessons before designing a new game. Page through results with offset.",
         _schema({
             "status": {"type": "string", "enum": STATUSES},
             "kind": {"type": "string", "enum": KINDS},
             "game": {"type": "string", "maxLength": 80, "description":
-                     "Reports have no game field, so this matches text in the message, e.g. 'cricket'."},
+                     "Matches the report's structured game slug (e.g. 'fast_hoops' or 'fast hoops') "
+                     "or text in the message, e.g. 'cricket'."},
+            "scope": {"type": "string", "enum": list(SCOPES)},
+            "tag": {"type": "string", "maxLength": 32, "description": "Reports carrying this tag."},
+            "priority": {"type": "string", "enum": PRIORITIES},
+            "has_learning": {"type": "boolean", "description":
+                             "True for reports with a learning, false for reports without one."},
             "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+            "offset": {"type": "integer", "minimum": 0, "default": 0, "description":
+                       "Skip this many matching reports, newest first."},
         }), READ, read_only=True,
     ),
     _tool(
@@ -120,21 +142,26 @@ TOOLS = [
     ),
     _tool(
         "triage_feedback", "Triage feedback",
-        "Set a report's priority and/or status. Use close_feedback to mark it fixed or closed.",
+        "Set a report's priority and/or status, and/or its learning metadata (scope, game, tags, learning). "
+        "Metadata can be updated on reports in any status, including fixed and closed, without reopening them. "
+        "Use close_feedback to mark it fixed or closed.",
         _schema({
             "id": FEEDBACK_ID,
             "priority": {"type": "string", "enum": PRIORITIES},
             "status": {"type": "string", "enum": ["open", "in_progress", "deployed"]},
+            **LEARNING_PROPERTIES,
         }, ("id",)), WRITE, read_only=False,
     ),
     _tool(
         "close_feedback", "Close feedback",
-        "Mark a report fixed or closed, recording the pull request and what was done.",
+        "Mark a report fixed or closed, recording the pull request and what was done. "
+        "Optionally record its learning metadata (scope, game, tags, learning).",
         _schema({
             "id": FEEDBACK_ID,
             "status": {"type": "string", "enum": ["fixed", "closed"]},
             "pr_details": {"type": "string", "minLength": 1, "maxLength": 500},
             "implementation": {"type": "string", "maxLength": 1000, "description": "At most 5 sentences."},
+            **LEARNING_PROPERTIES,
         }, ("id", "status", "pr_details")), WRITE, read_only=False,
     ),
 ]
@@ -163,19 +190,38 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         limit = arguments.get("limit", 50)
         if type(limit) is not int or not 1 <= limit <= 200:
             raise ToolError("limit must be an integer from 1 to 200.")
-        for key, choices in (("status", STATUSES), ("kind", KINDS)):
+        offset = arguments.get("offset", 0)
+        if type(offset) is not int or offset < 0:
+            raise ToolError("offset must be an integer of 0 or more.")
+        for key, choices in (("status", STATUSES), ("kind", KINDS), ("priority", PRIORITIES),
+                             ("scope", list(SCOPES))):
             if arguments.get(key) is not None and arguments[key] not in choices:
                 raise ToolError(f"{key} must be one of: {', '.join(choices)}")
-        game = arguments.get("game")
-        if game is not None and not isinstance(game, str):
-            raise ToolError("game must be a string.")
-        rows = [
-            row for row in all_feedback()
-            if arguments.get("status") in (None, row.status)
-            and arguments.get("kind") in (None, row.kind)
-            and (not game or game.casefold() in row.message.casefold())
-        ]
-        return {"feedback": [row.model_dump() for row in rows[:limit]], "total_matching": len(rows)}
+        for key in ("game", "tag"):
+            if arguments.get(key) is not None and not isinstance(arguments[key], str):
+                raise ToolError(f"{key} must be a string.")
+        has_learning = arguments.get("has_learning")
+        if has_learning is not None and not isinstance(has_learning, bool):
+            raise ToolError("has_learning must be true or false.")
+        try:
+            rows = filter_feedback(
+                all_feedback(),
+            status=arguments.get("status"),
+            kind=arguments.get("kind"),
+            game=arguments.get("game"),
+            scope=arguments.get("scope"),
+            tag=arguments.get("tag"),
+            priority=arguments.get("priority"),
+                has_learning=has_learning,
+            )
+        except ValueError as error:
+            raise ToolError(str(error)) from error
+        page = rows[offset:offset + limit]
+        return {
+            "feedback": [row.model_dump() for row in page],
+            "total_matching": len(rows),
+            "offset": offset,
+        }
 
     if name == "create_feedback":
         for key, choices in (("kind", KINDS), ("priority", PRIORITIES),

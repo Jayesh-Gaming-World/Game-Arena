@@ -1,5 +1,5 @@
 """Developer mode: list and edit production feedback. Every route requires require_developer."""
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -12,6 +12,7 @@ from tools.feedback import (
     PLAYER_NAME_MAX,
     FeedbackClose,
     FeedbackCreate,
+    LearningFields,
     FeedbackKind,
     FeedbackOut,
     FeedbackPriority,
@@ -27,7 +28,7 @@ ALL_REPORTS = (
     f"(SELECT {FEEDBACK_COLUMNS} FROM private_feedback "
     f"UNION ALL SELECT {FEEDBACK_COLUMNS} FROM feedback) AS reports"
 )
-SEARCHED_COLUMNS = ("message", "player_name", "pr_details", "implementation")
+SEARCHED_COLUMNS = ("message", "player_name", "pr_details", "implementation", "learning", "game")
 
 
 class DevFeedbackList(BaseModel):
@@ -40,7 +41,7 @@ class DevFeedbackItem(BaseModel):
     feedback: FeedbackOut
 
 
-class DevFeedbackPatch(BaseModel):
+class DevFeedbackPatch(LearningFields):
     """Any subset of the editable fields. Only pr_details and implementation can be cleared."""
     model_config = ConfigDict(extra="forbid")
 
@@ -53,6 +54,14 @@ class DevFeedbackPatch(BaseModel):
     source: FeedbackSource | None = None
     pr_details: str | None = Field(default=None, max_length=500)
     implementation: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def split_tags(cls, value: Any) -> Any:
+        """The developer editor sends tags as one comma-separated string."""
+        if isinstance(value, str):
+            return [part for part in value.split(",")]
+        return value
 
     # Field validators only run for values the request sent, so these reject an explicit null.
     @field_validator("status", "priority", "kind", "platform", "source", "message", "player_name", mode="before")

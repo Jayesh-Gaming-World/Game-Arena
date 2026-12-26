@@ -12,6 +12,7 @@ DEV_EMAIL = "dev@example.com"
 FEEDBACK_KEYS = {
     "id", "kind", "priority", "message", "player_name", "platform", "source", "status",
     "pr_details", "implementation", "client_build", "server_build", "created_at",
+    "scope", "game", "tags", "learning",
 }
 
 
@@ -219,3 +220,23 @@ def test_cookie_edits_need_a_trusted_origin(client, monkeypatch, dev):
     assert hostile.status_code == 403
     same = client.patch(url, headers={"Origin": "https://testserver"}, json={"priority": "P0"})
     assert same.status_code == 200
+
+
+def test_edit_saves_and_clears_learning_metadata(client, dev):
+    report = _report(client)
+    url = f"/api/dev/feedback/{report['id']}"
+    saved = client.patch(url, headers=dev, json={
+        "scope": "all_games", "game": "Fast Hoops", "tags": "Mobile, hud, mobile", "learning": "  Keep   headers clear. "})
+    assert saved.status_code == 200, saved.text
+    row = saved.json()["feedback"]
+    assert (row["scope"], row["game"], row["tags"], row["learning"]) == (
+        "all_games", "fast_hoops", ["mobile", "hud"], "Keep headers clear.")
+    listed = client.get("/api/dev/feedback", headers=dev, params={"q": "headers"}).json()["feedback"]
+    assert [item["id"] for item in listed] == [report["id"]]
+    cleared = client.patch(url, headers=dev, json={"scope": None, "game": "", "tags": "", "learning": None})
+    assert cleared.status_code == 200, cleared.text
+    row = cleared.json()["feedback"]
+    assert (row["scope"], row["game"], row["tags"], row["learning"]) == (None, None, [], None)
+    assert row["status"] == report["status"]
+    for bad in ({"scope": "everything"}, {"game": "no!"}, {"tags": "bad!"}):
+        assert client.patch(url, headers=dev, json=bad).status_code == 422, bad
