@@ -10,6 +10,8 @@ from app.schemas import Platform
 from tools.feedback import (
     FEEDBACK_COLUMNS,
     PLAYER_NAME_MAX,
+    actor_label,
+    clean_fixer,
     FeedbackClose,
     FeedbackCreate,
     LearningFields,
@@ -28,7 +30,7 @@ ALL_REPORTS = (
     f"(SELECT {FEEDBACK_COLUMNS} FROM private_feedback "
     f"UNION ALL SELECT {FEEDBACK_COLUMNS} FROM feedback) AS reports"
 )
-SEARCHED_COLUMNS = ("message", "player_name", "pr_details", "implementation", "learning", "game")
+SEARCHED_COLUMNS = ("message", "player_name", "pr_details", "implementation", "learning", "game", "fixer")
 
 
 class DevFeedbackList(BaseModel):
@@ -54,6 +56,9 @@ class DevFeedbackPatch(LearningFields):
     source: FeedbackSource | None = None
     pr_details: str | None = Field(default=None, max_length=500)
     implementation: str | None = Field(default=None, max_length=1000)
+    # Explicit fixer; null or blank clears it. Omitted lets the server record the developer
+    # who moves the report to in_progress (or to fixed/closed while it has no fixer).
+    fixer: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
 
     @field_validator("tags", mode="before")
     @classmethod
@@ -91,6 +96,11 @@ class DevFeedbackPatch(LearningFields):
     def clean_implementation(cls, value: str | None) -> str | None:
         return FeedbackClose.clean_implementation(value)
 
+    @field_validator("fixer")
+    @classmethod
+    def clean_fixer_value(cls, value: str | None) -> str | None:
+        return clean_fixer(value)
+
 
 @router.get("/feedback", response_model=DevFeedbackList)
 def list_dev_feedback(
@@ -99,6 +109,7 @@ def list_dev_feedback(
     kind: FeedbackKind | None = None,
     platform: Platform | None = None,
     source: FeedbackSource | None = None,
+    fixer: Annotated[str | None, Query(max_length=PLAYER_NAME_MAX)] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     authorization: str | None = Header(default=None),
@@ -111,6 +122,14 @@ def list_dev_feedback(
         if value is not None:
             clauses.append(f"{column} = %s")
             values.append(value)
+    wanted_fixer = " ".join((fixer or "").split()).lower()
+    if wanted_fixer:
+        # Full stored value, or the name before its " (Provider)" tag.
+        clauses.append(
+            "(lower(COALESCE(fixer, '')) = %s OR "
+            "regexp_replace(lower(COALESCE(fixer, '')), '[[:space:]]*[(](google|facebook|github|apple)[)]$', '') = %s)"
+        )
+        values.extend([wanted_fixer, wanted_fixer])
     needle = " ".join((q or "").split()).lower()
     if needle:
         # strpos matches the text literally, so % and _ are not wildcards.
@@ -136,8 +155,9 @@ def edit_dev_feedback(
     payload: DevFeedbackPatch,
     authorization: str | None = Header(default=None),
 ) -> DevFeedbackItem:
-    require_developer(authorization)
+    developer = require_developer(authorization)
     changes = payload.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(status_code=422, detail="Specify at least one field to change.")
-    return DevFeedbackItem(feedback=_update(feedback_id, changes))
+    actor = actor_label(developer.get("display_name"), str(developer.get("provider") or "google"))
+    return DevFeedbackItem(feedback=_update(feedback_id, changes, actor))
