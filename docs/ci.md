@@ -37,3 +37,25 @@ node tools/dialogs.browser.mjs
 On failure, inspect the reported viewport and step and the matching
 `failure-*.png` files. GitHub Actions retains these images for five days.
 Reproduce on the affected revision and investigate before taking release action.
+
+## Isolated preview in GitHub Actions
+
+The [isolated preview workflow](../.github/workflows/isolated-preview.yml)
+runs on pull requests targeting `main` and on pushes to `main`. It checks
+out the PR head or pushed commit, builds the web export and serves it on
+the runner's loopback interface with FastAPI and a disposable PostgreSQL
+database. The server stops when the job ends.
+
+To verify a run, match its commit to the PR head or merged revision. Check
+the logs for health, readiness and the expected API revision. The test
+also compares the HTML build ID with the API build and rejects dirty builds.
+Chromium opens and dismisses feedback by mouse on desktop and by touch on
+a phone. It never submits feedback.
+
+Under **Artifacts**, `preview-<sha>-<attempt>` contains `verified.json` and
+screenshots of the lobby and open dialog at both sizes after a successful
+run. Failed runs may have partial evidence. Artifacts expire after five days.
+
+This smoke test supplements the [repository workflow](../AGENTS.md).
+Follow its local checks, review rules and post-merge verification steps.
+Test any affected game or interaction separately.
