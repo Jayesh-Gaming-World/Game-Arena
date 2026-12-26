@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from app import club_live
+from app import club_live, club_rounds
 from app.db import get_connection
 from app.schemas import CLUB_LIMITS
 
@@ -18,7 +18,7 @@ GRACE = club_live.GRACE
 DURATION = 120
 
 
-QueueGame = Literal[Club, "hyper_puck"]
+QueueGame = Literal[Club, "hyper_puck", club_rounds.Original]
 
 
 class Update(BaseModel):
@@ -26,6 +26,8 @@ class Update(BaseModel):
     ticket: str = Field(default="", max_length=64)
     score: int = Field(default=0, ge=0)
     done: bool = False
+    ready: bool = False
+    move: club_rounds.Move | None = None
 
 
 @router.post("/api/club/{game}/queue")
@@ -39,55 +41,68 @@ def queue(
     live = game in club_live.ENGINES
     if live and (payload.score or payload.done):
         raise HTTPException(422, "Only the table decides the result")
-    if payload.score > CLUB_LIMITS.get(game, 0):
+    original = game in club_rounds.RULES
+    limit = club_rounds.RULES[game][0] if original else CLUB_LIMITS.get(game, 0)
+    if payload.score > limit or (payload.move and not original):
         raise HTTPException(422, "Invalid score")
     with get_connection() as db:
-        db.execute("SELECT pg_advisory_xact_lock(1129076034)")
-        now = time.time()
-        db.execute(
-            "DELETE FROM club_queue WHERE seen < %s AND (start_at IS NULL OR start_at < %s)",
-            (now - GRACE, now - DURATION - 60),
-        )
-        if payload.action == "join":
-            row = db.execute(
-                "SELECT * FROM club_queue WHERE owner=%s AND game=%s", (owner, game)
+        if original and payload.action == "poll" and payload.ready:
+            me = db.execute(
+                """SELECT * FROM club_queue WHERE owner=%s AND game=%s
+                       AND ticket=%s AND rival IS NOT NULL FOR UPDATE""",
+                (owner, game, payload.ticket),
             ).fetchone()
-            if (
-                row
-                and row["start_at"]
-                and not row["left_game"]
-                and (
-                    now - row["seen"] <= GRACE
-                    if live
-                    else now < row["start_at"] + DURATION
-                )
-                and not row["finished"]
-            ):
-                raise HTTPException(409, "Already playing")
-            db.execute(
-                "DELETE FROM club_queue WHERE owner=%s AND game=%s", (owner, game)
-            )
-            ticket = secrets.token_hex(16)
-            db.execute(
-                "INSERT INTO club_queue(owner,game,ticket,seen) VALUES(%s,%s,%s,%s)",
-                (owner, game, ticket, now),
-            )
+            if not me:
+                raise HTTPException(404, "Queue expired")
+            now = time.time()
         else:
-            ticket = payload.ticket
-        me = db.execute(
-            "SELECT * FROM club_queue WHERE owner=%s AND game=%s AND ticket=%s",
-            (owner, game, ticket),
-        ).fetchone()
-        if not me:
-            raise HTTPException(404, "Queue expired")
-        if payload.action == "leave":
-            if me["rival"]:
+            db.execute("SELECT pg_advisory_xact_lock(1129076034)")
+            now = time.time()
+            db.execute(
+                "DELETE FROM club_queue WHERE seen < %s AND (start_at IS NULL OR start_at < %s)",
+                (now - GRACE, now - DURATION - 60),
+            )
+            if payload.action == "join":
+                row = db.execute(
+                    "SELECT * FROM club_queue WHERE owner=%s AND game=%s", (owner, game)
+                ).fetchone()
+                if (
+                    row
+                    and row["start_at"]
+                    and not row["left_game"]
+                    and (
+                        now - row["seen"] <= GRACE
+                        if live or original
+                        else now < row["start_at"] + DURATION
+                    )
+                    and not row["finished"]
+                ):
+                    raise HTTPException(409, "Already playing")
                 db.execute(
-                    "UPDATE club_queue SET left_game=TRUE WHERE ticket=%s", (ticket,)
+                    "DELETE FROM club_queue WHERE owner=%s AND game=%s", (owner, game)
+                )
+                ticket = secrets.token_hex(16)
+                db.execute(
+                    "INSERT INTO club_queue(owner,game,ticket,seen) VALUES(%s,%s,%s,%s)",
+                    (owner, game, ticket, now),
                 )
             else:
-                db.execute("DELETE FROM club_queue WHERE ticket=%s", (ticket,))
-            return {"phase": "left"}
+                ticket = payload.ticket
+            me = db.execute(
+                "SELECT * FROM club_queue WHERE owner=%s AND game=%s AND ticket=%s",
+                (owner, game, ticket),
+            ).fetchone()
+            if not me:
+                raise HTTPException(404, "Queue expired")
+            if payload.action == "leave":
+                if me["rival"]:
+                    db.execute(
+                        "UPDATE club_queue SET left_game=TRUE WHERE ticket=%s",
+                        (ticket,),
+                    )
+                else:
+                    db.execute("DELETE FROM club_queue WHERE ticket=%s", (ticket,))
+                return {"phase": "left"}
         if not me["rival"]:
             db.execute("UPDATE club_queue SET seen=%s WHERE ticket=%s", (now, ticket))
             # Availability is only an invitation. Two players must explicitly accept.
@@ -112,6 +127,10 @@ def queue(
                         club_live.create_table(
                             db, room, game, [available["ticket"], ticket], now
                         )
+                    if original:
+                        club_rounds.create(
+                            db, room, game, [available["ticket"], ticket], now
+                        )
                     for first, second in [
                         (ticket, available["ticket"]),
                         (available["ticket"], ticket),
@@ -132,7 +151,8 @@ def queue(
                     return {
                         "phase": "countdown",
                         "ticket": ticket,
-                        "seconds": 3,
+                        "seconds": 0 if original else 3,
+                        **({"seat": 1, "waitingForLoad": True} if original else {}),
                         "room": room,
                     }
                 db.execute(
@@ -165,6 +185,8 @@ def queue(
             or other["left_game"]
             or (not other["finished"] and now - other["seen"] > GRACE)
         )
+        if original:
+            return club_rounds.update(db, game, me, other, payload, left, gone, now)
         if live:
             # The queue only hands off the room. Table updates own both heartbeats.
             return {

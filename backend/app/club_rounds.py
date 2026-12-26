@@ -1,0 +1,186 @@
+"""Short, unranked matches for the original games.
+
+Both clients replay the same ordered inputs. Never echo a keeper's hidden
+choice to the kicker before the paired shot is committed. No leaderboard
+or currency is awarded by this endpoint.
+"""
+
+from typing import Literal
+
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field
+
+Original = Literal[
+    "basketball",
+    "bullseye",
+    "strike_zone",
+    "penalty",
+    "cricket",
+    "galaxy_blitz",
+    "turbo_rush",
+]
+# Max score and time in seconds. A match clock starts only once both stages loaded.
+RULES = {
+    "basketball": (10, 150),
+    "bullseye": (250, 180),
+    "strike_zone": (300, 900),
+    "penalty": (5, 360),
+    "cricket": (36, 480),
+    "galaxy_blitz": (10_000_000, 90),
+    "turbo_rush": (10_000_000, 90),
+}
+EVENTS = {"bullseye": 10, "cricket": 24, "penalty": 20}
+
+
+class Move(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    index: int = Field(ge=0, lt=42)
+    data: list[float] = Field(min_length=1, max_length=5)
+
+
+def create(db, room, game, tickets, now):
+    state = {
+        "tickets": tickets,
+        "ready": [False, False],
+        "events": [],
+        "start": None,
+        "created": now,
+    }
+    db.execute("DELETE FROM club_live WHERE updated_at < %s", (now - 3600,))
+    db.execute(
+        "INSERT INTO club_live(room,game,state,updated_at) VALUES(%s,%s,%s,%s)",
+        (room, game, Jsonb(state), now),
+    )
+
+
+def bowling_turn(events):
+    # Ten frames per player. A strike resets the rack, including on bonus balls.
+    frame, rolls, left = 0, [], 10
+    for event in events:
+        pins = int(event["data"][4])
+        rolls.append(pins)
+        left = left - pins or 10
+        if (frame < 18 and (pins == 10 or len(rolls) == 2)) or (
+            frame >= 18 and (len(rolls) == 3 or (len(rolls) == 2 and sum(rolls) < 10))
+        ):
+            frame += 1
+            rolls, left = [], 10
+    return (None if frame >= 20 else frame % 2), left
+
+
+def legal(game, events, seat, data):
+    i = len(events)
+    if i >= EVENTS.get(game, 42):
+        return False
+    if game == "strike_zone":
+        turn, left = bowling_turn(events)
+        return (
+            turn == seat
+            and len(data) == 5
+            and -1.5 <= data[0] <= 1.5
+            and -2.6 <= data[1] <= 2.6
+            and -2 <= data[2] <= 2
+            and 22 <= data[3] <= 38
+            and data[4].is_integer()
+            and 0 <= data[4] <= left
+        )
+    if game == "bullseye":
+        return seat == i % 2 and len(data) == 2 and all(-600 <= x <= 1200 for x in data)
+    if not all(x.is_integer() for x in data):
+        return False
+    if game == "penalty":
+        striker = (i // 2) % 2
+        if i % 2 == 0:
+            return seat != striker and len(data) == 1 and 0 <= data[0] <= 5
+        return (
+            seat == striker
+            and len(data) == 4
+            and -4100 <= data[0] <= 4100
+            and 200 <= data[1] <= 2750
+            and 50 <= data[2] <= 980
+            and -2600 <= data[3] <= 2600
+        )
+    if game == "cricket" and len(data) == 3:
+        bat = int(i >= 12)
+        a, b, c = data
+        if i % 2 == 0:
+            return seat != bat and 0 <= a <= 2 and -1 <= b <= 1 and 0 <= c <= 850
+        return (
+            seat == bat
+            and 0 <= a <= 2
+            and 0 <= b <= 2400
+            and (-3142 <= c <= 3142 or c == 4000)
+        )
+    return False
+
+
+def update(db, game, me, other, payload, left, gone, now):
+    room = me["room"]
+    row = db.execute(
+        "SELECT state FROM club_live WHERE room=%s AND game=%s FOR UPDATE", (room, game)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Room expired")
+    state = row["state"]
+    seat = state["tickets"].index(me["ticket"])
+    dirty = False
+    if payload.ready and not state["ready"][seat] and now - state["created"] < 60:
+        state["ready"][seat] = True
+        dirty = True
+        if all(state["ready"]):
+            state["start"] = now + 3
+    events = state["events"]
+    start = state["start"]
+    waiting = start is None
+    cancelled = waiting and now - state["created"] >= 60
+    seconds = 0 if waiting else start - now
+    active = not waiting and seconds <= 0
+    if active:
+        seconds += RULES[game][1]
+    playing = active and seconds > 0 and not (left or gone or me["finished"])
+    move = payload.move
+    if playing and move and move.index == len(events):
+        if not legal(game, events, seat, move.data):
+            raise HTTPException(422, "Invalid move")
+        events.append({"seat": seat, "data": move.data})
+        dirty = True
+    if dirty:
+        db.execute(
+            "UPDATE club_live SET state=%s,updated_at=%s WHERE room=%s",
+            (Jsonb(state), now, room),
+        )
+    score = payload.score if playing else me["score"]
+    can_finish = len(events) >= EVENTS.get(game, 0)
+    if game == "strike_zone":
+        can_finish = bowling_turn(events)[0] is None
+    done = me["finished"] or (playing and payload.done and can_finish)
+    ended = (
+        cancelled
+        or left
+        or gone
+        or (active and seconds <= 0)
+        or (done and other["finished"])
+    )
+    db.execute(
+        "UPDATE club_queue SET seen=%s,score=%s,finished=%s,left_game=%s WHERE ticket=%s",
+        (now, score, done or ended, left, me["ticket"]),
+    )
+    if game == "penalty" and len(events) % 2 and events[-1]["seat"] != seat:
+        events = [*events[:-1], {"seat": 1 - seat, "data": []}]
+    return {
+        "phase": "end" if ended else "live" if active else "countdown",
+        "room": room,
+        "ticket": me["ticket"],
+        "seat": seat,
+        "seconds": round(max(0, seconds), 2),
+        "score": score,
+        "rival": other["score"] if other else 0,
+        "left": left,
+        "gone": gone,
+        "events": events,
+        "cancelled": cancelled,
+        "waitingForLoad": waiting,
+        "finished": done,
+        "rivalFinished": bool(other and other["finished"]),
+    }
