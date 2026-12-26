@@ -172,3 +172,112 @@ test("Pool predictions respect cushions without changing server positions or awa
   t.paint(700);
   assert.deepEqual(t.match.balls, balls);
 });
+
+test("A swipe delayed past contact retries only the paddle move and ignores older frames", () => {
+  const t = new SharedTable(new Match("spin"));
+  const incoming = {
+    ...spin,
+    phase: "flight",
+    paddles: [180, 180],
+    x: 200,
+    depth: 0.935,
+    pace: 1.1,
+  };
+  const outgoing = { ...incoming, dir: -1, rally: 1, pace: 1.17 };
+  const before = frame(incoming, { seat: 1 });
+  t.receive(before, 850, 0);
+  t.match.aim(120, 0);
+  t.input(true);
+  assert.equal(t.pending.action, "smash");
+  t.receive(frame(outgoing, { seat: 1, epoch: 5 }), 950, 100);
+  assert.equal(t.match.paddle, 120);
+  assert.equal(t.pending.action, "move");
+  assert.equal(t.pending.seq, 9);
+  assert.equal(t.pending.paddle, 120);
+  t.receive(before, 965, 100);
+  assert.equal(t.frame.epoch, 5);
+  assert.equal(t.match.dir, 1);
+  t.receive(
+    frame({ ...outgoing, paddles: [180, 240] }, { seat: 1, epoch: 5, ack: 9 }),
+    1010,
+    60,
+  );
+  assert.equal(t.pending, undefined);
+  assert.equal(t.match.paddle, 120);
+  t.receive(frame(outgoing, { seat: 1, epoch: 5, ack: 7 }), 1040, 60);
+  assert.equal(t.match.paddle, 120);
+});
+
+test("Pool paints intermediate positions on slow links, snapping on rebounds and pockets", () => {
+  const t = new SharedTable(new Match("pool"));
+  const sample = (x, vx, out = false) =>
+    frame({
+      ...pool,
+      phase: "flight",
+      balls: [{ n: 0, x, y: 90, vx, vy: 0, out }],
+    });
+  t.receive(sample(70, 500), 0, 80);
+  t.paint(65);
+  const next = sample(110, 500);
+  t.receive(next, 80, 80);
+  t.paint(80);
+  let previous = t.match.cue.x;
+  for (let ms = 96; ms <= 160; ms += 16) {
+    t.paint(ms);
+    assert.ok(t.match.cue.x > previous && t.match.cue.x - previous < 12);
+    previous = t.match.cue.x;
+  }
+  assert.equal(next.table.balls[0].x, 110);
+  assert.equal(t.match.cue.x, 127.5);
+  t.receive(sample(290, -200), 240, 80);
+  t.paint(241);
+  assert.ok(t.match.cue.x >= 283 && t.match.cue.x <= 290);
+  t.receive(sample(312, 0, true), 320, 80);
+  t.paint(340);
+  assert.equal(t.match.cue.out, true);
+  assert.equal(t.match.cue.x, 312);
+});
+
+test("Pool does not extrapolate into a nearby ball or a missing player's pause", () => {
+  const t = new SharedTable(new Match("pool"));
+  const balls = [
+    { n: 0, x: 80, y: 100, vx: 500, vy: 0, out: false },
+    { n: 3, x: 108, y: 100, vx: 0, vy: 0, out: false },
+  ];
+  const shot = { ...pool, phase: "flight", balls };
+  t.receive(frame(shot), 0, 80);
+  t.paint(60);
+  assert.deepEqual(t.match.balls, balls);
+  t.receive(frame(shot, { paused: true }), 80, 80);
+  t.paint(350);
+  assert.deepEqual(t.match.balls, balls);
+});
+
+test("Pool holds a trailing ball when the ball ahead is blocked by a third", () => {
+  const t = new SharedTable(new Match("pool"));
+  const balls = [90, 114, 145, 200].map((x, n) => ({
+    n, x, y: 100, vx: n === 2 ? 0 : 500, vy: 0, out: false,
+  }));
+  t.receive(frame({ ...pool, phase: "flight", balls }), 0, 80);
+  t.paint(45);
+  assert.deepEqual(t.match.balls.slice(0, 3), balls.slice(0, 3));
+  assert.ok(t.match.balls[3].x > 200);
+});
+
+test("Spin moves between 160ms packets and stops at the baseline until contact is confirmed", () => {
+  const t = new SharedTable(new Match("spin"));
+  const sample = (depth) =>
+    frame({ ...spin, phase: "flight", depth, pace: 1, from: 90, targetX: 220 });
+  t.receive(sample(0.1), 0, 160);
+  t.receive(sample(0.26), 160, 160);
+  t.paint(255);
+  const mid = t.match.depth;
+  t.paint(305);
+  assert.ok(t.match.depth > mid && t.match.depth < 0.5);
+  t.receive(sample(0.93), 320, 160);
+  t.paint(1200);
+  assert.equal(t.match.depth, 1);
+  assert.equal(t.match.dir, 1);
+  assert.equal(t.match.rally, 0);
+  assert.equal(t.match.cue.x, 220);
+});

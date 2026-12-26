@@ -75,7 +75,7 @@ def exchange(db, owner: str, cmd: Command):
         row = db.execute(
             "SELECT * FROM club_live WHERE room=%s FOR UPDATE", (cmd.room,)
         ).fetchone()
-        if not row:
+        if not row or row["game"] not in ENGINES:
             raise HTTPException(404, "Table expired")
         state = row["state"]
         seats = {
@@ -118,9 +118,16 @@ def exchange(db, owner: str, cmd: Command):
                 table.update(winner=winner, phase="end", message="Forfeit")
                 state["reason"] = "forfeit"
             elif now >= start and connected:
-                # Stop play on a lost heartbeat. Never fast-forward through an outage.
-                if age > 0 and not (changed or stalled or now - me["seen"] > STALE):
-                    engine.advance(table, min(age, STALE))
+                # A client may already have seen motion since the last checkpoint.
+                # Recover up to the last delivered frame only, skipping the outage.
+                elapsed = age
+                paused = stalled or now - me["seen"] > STALE
+                if paused:
+                    elapsed = max(me["seen"], other["seen"]) - row["updated_at"]
+                if elapsed > 0 and not changed:
+                    engine.advance(table, min(elapsed, STALE))
+                if paused:
+                    changed = True
                 if _period(table) != previous:
                     state["epoch"] += 1
                 if (
@@ -133,9 +140,18 @@ def exchange(db, owner: str, cmd: Command):
                     before = _period(table)
                     if cmd.epoch == state["epoch"] or cmd.action == "move":
                         engine.control(table, seat, cmd.action, cmd.model_dump())
+                    elif engine is club_spin and cmd.action in ("serve", "smash"):
+                        # A late strike cannot change a return that already happened,
+                        # but its paddle position is still the latest movement.
+                        engine.control(table, seat, "move", cmd.model_dump())
                     if before != _period(table):
                         state["epoch"] += 1
-            if now - me["seen"] >= 0.35:
+            checkpoint = changed or age >= 0.2 or _period(table) != previous or stalled
+            # During motion the heartbeat doubles as the last visible frame time.
+            # A full checkpoint already includes that frame.
+            if now - me["seen"] >= 0.35 or (
+                table["phase"] == "flight" and not checkpoint
+            ):
                 db.execute(
                     "UPDATE club_queue SET seen=%s WHERE ticket=%s", (now, cmd.ticket)
                 )
@@ -143,7 +159,7 @@ def exchange(db, owner: str, cmd: Command):
                 db.execute(
                     "UPDATE club_queue SET finished=TRUE WHERE room=%s", (cmd.room,)
                 )
-            if changed or age >= 0.2 or _period(table) != previous or stalled:
+            if checkpoint:
                 db.execute(
                     "UPDATE club_live SET state=%s, updated_at=%s WHERE room=%s",
                     (Jsonb(state), max(start, now), cmd.room),
