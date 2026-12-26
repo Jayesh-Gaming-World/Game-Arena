@@ -1,0 +1,266 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { evaluatePrRules, findFeedbackIds, isTestFile, changedPaths, PROTECTED_PATHS } from "./check_pr_rules.mjs";
+
+const CLI = fileURLToPath(new URL("./check_pr_rules.mjs", import.meta.url));
+
+const base = (over = {}) => ({
+  author: "jayeshVenkat",
+  title: "Add collaborator rule enforcement (#93)",
+  body: "Feedback: #93\n\nAdds the enforce-rules check.",
+  files: ["tools/check_pr_rules.mjs", "tools/check-pr-rules.test.mjs"],
+  ...over,
+});
+
+// ---------- passing baseline ----------
+
+test("owner PR with one feedback reference passes", () => {
+  const r = evaluatePrRules(base());
+  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.feedbackIds, [93]);
+});
+
+// ---------- Rule 1: protected files ----------
+
+test("protected path list matches CODEOWNERS scope", () => {
+  assert.deepEqual(PROTECTED_PATHS, [
+    "AGENTS.md",
+    "docs/feedback-mcp.md",
+    ".github/CODEOWNERS",
+    ".github/workflows/enforce-rules.yml",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+  ]);
+});
+
+for (const p of PROTECTED_PATHS) {
+  test(`collaborator cannot modify protected file ${p}`, () => {
+    const r = evaluatePrRules(base({ author: "vsundramurthy", files: [p, "README.md"] }));
+    assert.equal(r.ok, false);
+    assert.match(r.errors.join(" "), /read-only for collaborators/);
+    assert.match(r.errors.join(" "), /@jayeshVenkat/);
+    assert.deepEqual(r.protectedChanges, [p]);
+  });
+
+  test(`owner may modify protected file ${p}`, () => {
+    const r = evaluatePrRules(base({ author: "jayeshVenkat", files: [p] }));
+    assert.equal(r.ok, true, r.errors.join("\n"));
+  });
+}
+
+test("owner check is case-insensitive", () => {
+  const r = evaluatePrRules(base({ author: "JayeshVenkat", files: ["AGENTS.md"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("collaborator renaming a protected file away is rejected", () => {
+  const r = evaluatePrRules(base({
+    author: "y3shw8nth",
+    files: [{ filename: "AGENTS-old.md", previous_filename: "AGENTS.md", status: "renamed" }],
+  }));
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.protectedChanges, ["AGENTS.md"]);
+});
+
+test("collaborator changing unprotected workflow files is allowed", () => {
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/lobby-smoke.yml", "docs/ci.md"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("similarly named but unprotected paths are not protected", () => {
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: ["client/AGENTS.md", "docs/AGENTS.md", ".github/workflows/enforce-rules.yaml"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("missing author is treated as a collaborator for protected files", () => {
+  const r = evaluatePrRules(base({ author: "", files: [".github/CODEOWNERS"] }));
+  assert.equal(r.ok, false);
+});
+
+test("changedPaths normalizes strings and API objects", () => {
+  assert.deepEqual(changedPaths(["./AGENTS.md", { filename: "a.js" }, { filename: "b.js", previous_filename: "c.js" }]), ["AGENTS.md", "a.js", "b.js", "c.js"]);
+});
+
+// ---------- Rule 2: exactly one feedback item ----------
+
+test("recognizes Feedback: #N in body", () => {
+  assert.deepEqual(findFeedbackIds({ title: "Something", body: "Feedback: #12" }), [12]);
+});
+
+test("recognizes Feedback #N", () => {
+  assert.deepEqual(findFeedbackIds({ title: "Feedback #7: fix", body: "" }), [7]);
+});
+
+test("recognizes feedback item #N case-insensitively", () => {
+  assert.deepEqual(findFeedbackIds({ title: "", body: "Implements feedback item #42." }), [42]);
+});
+
+test("recognizes markdown-emphasized feedback label", () => {
+  assert.deepEqual(findFeedbackIds({ title: "", body: "**Feedback:** #5" }), [5]);
+  assert.deepEqual(findFeedbackIds({ title: "", body: "- **Feedback**: #6" }), [6]);
+});
+
+test("recognizes trailing (#N) in the title only", () => {
+  assert.deepEqual(findFeedbackIds({ title: "Fix score sync (#88)", body: "" }), [88]);
+  assert.deepEqual(findFeedbackIds({ title: "Fix score sync", body: "See notes (#88)" }), []);
+});
+
+test("same feedback ID repeated counts once", () => {
+  const r = evaluatePrRules(base({ title: "Expandable learnings (#91)", body: "Feedback: #91\nAlso feedback item #91." }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.feedbackIds, [91]);
+});
+
+test("PR number mentions are not feedback references", () => {
+  assert.deepEqual(findFeedbackIds({ title: "Follow-up", body: "Builds on PR #127 and pull/128. See pull request #129." }), []);
+  assert.deepEqual(findFeedbackIds({ title: "Follow-up", body: "Fixes PR #127. Closes PR #128. Merges PR #129." }), []);
+  assert.deepEqual(findFeedbackIds({ title: "Follow-up (PR #127)", body: "" }), []);
+  assert.deepEqual(findFeedbackIds({ title: "Follow-up PR (#127)", body: "" }), []);
+});
+
+test("feedback reference plus PR mentions still resolves to one feedback item", () => {
+  const r = evaluatePrRules(base({
+    title: "Turbo Rush score sync (#88)",
+    body: "Feedback: #88\n\nFollows PR #128 and pull request #129 (https://github.com/Jayesh-Gaming-World/Game-Arena/pull/127).",
+  }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.feedbackIds, [88]);
+});
+
+test("bare #N without a feedback label is not a feedback reference", () => {
+  assert.deepEqual(findFeedbackIds({ title: "Fix #12", body: "Closes #13" }), []);
+});
+
+test("missing feedback reference fails with guidance pointing to AGENTS.md", () => {
+  const r = evaluatePrRules(base({ title: "Misc cleanup", body: "No reference here. PR #12." }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /No feedback item referenced/);
+  assert.match(r.errors.join(" "), /AGENTS\.md/);
+});
+
+test("more than one distinct feedback item fails", () => {
+  const r = evaluatePrRules(base({ title: "Two things (#91)", body: "Feedback: #92" }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /More than one feedback item/);
+  assert.match(r.errors.join(" "), /#91, #92/);
+});
+
+test("null title and body are handled", () => {
+  const r = evaluatePrRules({ author: "jayeshVenkat", title: null, body: null, files: [] });
+  assert.equal(r.ok, false);
+});
+
+// ---------- Rule 3: tests for code changes ----------
+
+test("backend/app change without tests fails", () => {
+  const r = evaluatePrRules(base({ files: ["backend/app/main.py"] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /without a changed test file/);
+});
+
+test("backend/tools change without tests fails", () => {
+  const r = evaluatePrRules(base({ files: ["backend/tools/feedback.py"] }));
+  assert.equal(r.ok, false);
+});
+
+test("client/src change without tests fails", () => {
+  const r = evaluatePrRules(base({ files: ["client/src/club/duel.ts"] }));
+  assert.equal(r.ok, false);
+});
+
+test("code change with backend/tests change passes", () => {
+  const r = evaluatePrRules(base({ files: ["backend/app/main.py", "backend/tests/test_main.py"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("code change with tools/*.test.mjs change passes", () => {
+  const r = evaluatePrRules(base({ files: ["client/src/App.tsx", "tools/feedback-ux.test.mjs"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("code change with client test change passes", () => {
+  const r = evaluatePrRules(base({ files: ["client/src/App.tsx", "client/src/__tests__/app.test.tsx"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("code change with top-level tests/ change passes", () => {
+  const r = evaluatePrRules(base({ files: ["client/src/App.tsx", "tests/app.spec.ts"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("code change with non-empty No-tests-reason passes", () => {
+  const r = evaluatePrRules(base({ files: ["backend/app/main.py"], body: "Feedback: #93\nNo-tests-reason: comment-only change" }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("empty No-tests-reason does not satisfy the test rule", () => {
+  const r = evaluatePrRules(base({ files: ["backend/app/main.py"], body: "Feedback: #93\nNo-tests-reason:   " }));
+  assert.equal(r.ok, false);
+});
+
+test("changed test file under client/src alone is not a code change", () => {
+  const r = evaluatePrRules(base({ files: ["client/src/foo.test.ts"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.codeChanges, []);
+});
+
+test("docs-only change does not require tests", () => {
+  const r = evaluatePrRules(base({ files: ["README.md", "docs/ci.md"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("isTestFile classification", () => {
+  assert.equal(isTestFile("backend/tests/test_x.py"), true);
+  assert.equal(isTestFile("tools/a.test.mjs"), true);
+  assert.equal(isTestFile("tools/nested/a.test.mjs"), false);
+  assert.equal(isTestFile("client/src/a.test.tsx"), true);
+  assert.equal(isTestFile("tests/x.py"), true);
+  assert.equal(isTestFile("backend/app/main.py"), false);
+});
+
+test("multiple violations are all reported", () => {
+  const r = evaluatePrRules({ author: "someone", title: "No ref", body: "", files: ["AGENTS.md", "backend/app/x.py"] });
+  assert.equal(r.ok, false);
+  assert.equal(r.errors.length, 3);
+});
+
+// ---------- CLI ----------
+
+function runCli(args, opts = {}) {
+  return spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", ...opts });
+}
+
+test("CLI reads a JSON file and exits 0 on pass", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pr-rules-"));
+  const file = join(dir, "pr.json");
+  const summary = join(dir, "summary.md");
+  writeFileSync(file, JSON.stringify(base()));
+  const res = runCli([file], { env: { ...process.env, GITHUB_STEP_SUMMARY: summary } });
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.match(res.stdout, /passed/);
+  assert.match(readFileSync(summary, "utf8"), /enforce-rules: passed/);
+});
+
+test("CLI reads stdin and exits 1 on failure with annotations", () => {
+  const res = runCli(["-"], { input: JSON.stringify(base({ title: "No ref", body: "" })) });
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /::error title=enforce-rules::No feedback item referenced/);
+});
+
+test("CLI reads PR_* environment variables", () => {
+  const res = runCli([], {
+    input: "",
+    env: { ...process.env, PR_AUTHOR: "vsundramurthy", PR_TITLE: "Docs (#93)", PR_BODY: "", PR_FILES: "AGENTS.md\nREADME.md" },
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /read-only for collaborators/);
+});
+
+test("CLI exits 2 on invalid input", () => {
+  const res = runCli(["-"], { input: "{not json" });
+  assert.equal(res.status, 2);
+});
