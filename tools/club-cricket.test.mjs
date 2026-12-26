@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
-  bowl, contact, currentRole, onlineBall, releaseEvent, resolve, score,
+  ballsLeft, bowl, contact, currentRole, onlineBall, releaseEvent, resolve, score,
   strokeEvent, sweetSpot, windup,
 } from "../client/src/cricket/match.ts";
 
@@ -57,4 +58,12 @@ test("Both players reconstruct two six-ball innings, alternate roles and agree o
     assert.equal(chase.complete, true);
     assert.equal(chase.won, seat === 0);
   }
+});
+
+test("The scoreboard counts one remaining ball in the singular", () => {
+  assert.equal(ballsLeft(1), "1 ball left");
+  assert.equal(ballsLeft(0), "0 balls left");
+  assert.equal(ballsLeft(2), "2 balls left");
+  const view = readFileSync(new URL("../client/src/cricket/CricketSmash.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(view, /" balls left"/);
 });

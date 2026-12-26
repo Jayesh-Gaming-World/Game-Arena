@@ -15,7 +15,7 @@ import * as T from "three";
 import {World} from "./World";
 import {fielders} from "./Ground";
 import {teams,opponent,lineup,type Team} from "./teams";
-import {releaseEvent,strokeEvent,onlineBall,resolve,contact,variations,playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation} from "./match";
+import {releaseEvent,strokeEvent,onlineBall,resolve,contact,variations,playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation, ballsLeft} from "./match";
 import { WarmShaders } from "../warmShaders";
 import {useGameScene} from "../gameGateContext";
 import {useCanvasQuality} from "../graphicsQuality";
@@ -675,10 +675,10 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
         {opening&&<Text style={s.copy}>1st innings · {fielding.code} {opening.runs}/{opening.lost} in {formatOvers(opening.deliveries)} overs</Text>}
         <Text accessibilityLiveRegion="polite" style={s.copy}>
           {game.target===null
-            ? "1st innings · "+batting.code+" batting · "+game.remaining+" balls left"
+            ? "1st innings · "+batting.code+" batting · "+ballsLeft(game.remaining)
             : game.complete
               ? game.tie?"Scores level":(game.won?home.code:away.code)+" win by "+Math.abs(game.runs-game.target+1)+(Math.abs(game.runs-game.target+1)===1?" run":" runs")
-              : "2nd innings · "+(bowling?"You bowl":"You bat")+" · "+batting.code+" "+(game.runs>=game.target?"lead by "+(game.runs-game.target+1)+" · "+game.remaining+" balls left":"need "+(game.target-game.runs)+" off "+game.remaining)+" · Target "+game.target}
+              : "2nd innings · "+(bowling?"You bowl":"You bat")+" · "+batting.code+" "+(game.runs>=game.target?"lead by "+(game.runs-game.target+1)+" · "+ballsLeft(game.remaining):"need "+(game.target-game.runs)+" off "+game.remaining)+" · Target "+game.target}
         </Text>
         <View nativeID="cricket-over" style={s.row}>
           <Text style={s.kicker}>Over {over.number}</Text>

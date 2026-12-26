@@ -304,6 +304,10 @@ export function computer(d: Delivery, at: number, streak: number, random = Math.
   return { stroke: random() < 0.45 ? "Loft" : "Drive", at: sweetSpot(d) + offset };
 }
 
+export function ballsLeft(balls: number) {
+  return balls + (balls === 1 ? " ball left" : " balls left");
+}
+
 export function currentOver(results:Result[],done:boolean){
   const index=Math.floor(Math.max(0,results.length-(done?1:0))/6);
   const balls=Array.from({length:6},(_,i)=>results[index*6+i]??null);
