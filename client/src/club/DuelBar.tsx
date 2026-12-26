@@ -35,15 +35,17 @@ export function DuelBar({ q, confirming, onConfirm, exit }: Props) {
             : "Defeat";
   const status =
     q.error ||
-    (counting
-      ? q.waitingForLoad
-        ? "Waiting for both players…"
-        : "Starting in " + remaining
-      : q.finished
-        ? "Waiting for rival"
-        : q.rivalFinished
-          ? "Rival finished"
-          : clock);
+    (ended
+      ? "Final"
+      : counting
+        ? q.waitingForLoad
+          ? "Waiting for both players…"
+          : "Starting in " + remaining
+        : q.finished
+          ? "Waiting for rival"
+          : q.rivalFinished
+            ? "Rival finished"
+            : clock);
   return (
     <>
       <View nativeID="duel-score" style={s.row}>
