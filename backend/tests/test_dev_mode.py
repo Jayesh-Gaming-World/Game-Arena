@@ -279,7 +279,7 @@ def test_developer_ui_filters_by_fixer_and_searches_it(client, dev):
     assert third["id"] not in ids(fixer="tester")
     with get_connection() as connection:
         connection.execute(
-            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key, fixer) "
+            "INSERT INTO feedback (id, kind, message, reporter, platform, client_key, fixer) "
             "VALUES (77, 'bug', 'Old', 'Vet', 'web', 'x', 'Legacy Dev (GitHub)')"
         )
         connection.commit()
@@ -289,7 +289,7 @@ def test_developer_ui_filters_by_fixer_and_searches_it(client, dev):
 def test_developer_ui_fixer_on_legacy_reports(client, dev):
     with get_connection() as connection:
         connection.execute(
-            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key) "
+            "INSERT INTO feedback (id, kind, message, reporter, platform, client_key) "
             "VALUES (78, 'bug', 'Old', 'Vet', 'web', 'x')"
         )
         connection.commit()
