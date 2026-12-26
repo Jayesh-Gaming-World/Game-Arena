@@ -12,7 +12,7 @@ DEV_EMAIL = "dev@example.com"
 FEEDBACK_KEYS = {
     "id", "kind", "priority", "message", "player_name", "platform", "source", "status",
     "pr_details", "implementation", "client_build", "server_build", "created_at",
-    "scope", "game", "tags", "learning",
+    "scope", "game", "tags", "learning", "fixer", "in_progress_at",
 }
 
 
@@ -175,7 +175,9 @@ def test_edit_persists_every_editable_field(client, dev):
     response = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json=changes)
     assert response.status_code == 200, response.text
     saved = response.json()["feedback"]
-    assert saved == {**report, **changes, "message": "New wording", "player_name": "Dev One"}
+    # Marking a report fixed records the developer as its fixer when it had none.
+    assert saved == {**report, **changes, "message": "New wording", "player_name": "Dev One",
+                     "fixer": "Tester (Google)"}
     assert client.get("/api/dev/feedback", headers=dev).json()["feedback"] == [saved]
 
     cleared = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev,
@@ -240,3 +242,56 @@ def test_edit_saves_and_clears_learning_metadata(client, dev):
     assert row["status"] == report["status"]
     for bad in ({"scope": "everything"}, {"game": "no!"}, {"tags": "bad!"}):
         assert client.patch(url, headers=dev, json=bad).status_code == 422, bad
+
+def test_developer_ui_records_the_developer_as_fixer(client, dev):
+    report = _report(client)
+    started = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json={"status": "in_progress"})
+    assert started.status_code == 200, started.text
+    row = started.json()["feedback"]
+    assert row["fixer"] == "Tester (Google)" and row["in_progress_at"] is not None
+
+    # Explicit fixer wins, e.g. when backfilling who actually fixed a historical report.
+    explicit = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev,
+                            json={"status": "in_progress", "fixer": "vsundramurthy (GitHub)"}).json()["feedback"]
+    assert explicit["fixer"] == "vsundramurthy (GitHub)"
+    assert explicit["in_progress_at"] == row["in_progress_at"]
+
+    fixed = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev,
+                         json={"status": "fixed", "pr_details": "PR #9"}).json()["feedback"]
+    assert fixed["fixer"] == "vsundramurthy (GitHub)"
+
+    cleared = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json={"fixer": None}).json()["feedback"]
+    assert cleared["fixer"] is None
+    closed = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json={"status": "closed"}).json()["feedback"]
+    assert closed["fixer"] == "Tester (Google)"
+    assert client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json={"fixer": "<b>"}).status_code == 422
+
+
+def test_developer_ui_filters_by_fixer_and_searches_it(client, dev):
+    first, second, third = _report(client), _report(client), _report(client)
+    client.patch(f"/api/dev/feedback/{first['id']}", headers=dev, json={"status": "in_progress"})
+    client.patch(f"/api/dev/feedback/{second['id']}", headers=dev, json={"fixer": "y3shw8nth (GitHub)"})
+    ids = lambda **params: [row["id"] for row in client.get("/api/dev/feedback", headers=dev, params=params).json()["feedback"]]
+    assert ids(fixer="tester") == [first["id"]]
+    assert ids(fixer="Tester (Google)") == [first["id"]]
+    assert ids(fixer="y3shw8nth (GitHub)") == [second["id"]]
+    assert ids(q="y3shw8nth") == [second["id"]]
+    assert third["id"] not in ids(fixer="tester")
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key, fixer) "
+            "VALUES (77, 'bug', 'Old', 'Vet', 'web', 'x', 'Legacy Dev (GitHub)')"
+        )
+        connection.commit()
+    assert ids(fixer="legacy dev") == [77]
+
+
+def test_developer_ui_fixer_on_legacy_reports(client, dev):
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key) "
+            "VALUES (78, 'bug', 'Old', 'Vet', 'web', 'x')"
+        )
+        connection.commit()
+    row = client.patch("/api/dev/feedback/78", headers=dev, json={"status": "in_progress"}).json()["feedback"]
+    assert row["fixer"] == "Tester (Google)" and row["in_progress_at"] is not None

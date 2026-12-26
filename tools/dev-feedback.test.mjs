@@ -130,3 +130,35 @@ test("developer feedback rows keep learnings collapsed behind an on-demand toggl
   const css = source("src/dev/feedbacks.css");
   assert.match(css, /\.devfb-learntoggle \{/);
 });
+
+test("fixer filter, fixer search and in-progress age", () => {
+  const fixerRows = [
+    row(21, { status: "in_progress", fixer: "jayeshVenkat (GitHub)", in_progress_at: "2026-12-26 08:00:00" }),
+    row(22, { status: "fixed", fixer: "vsundramurthy (GitHub)" }),
+    row(23, { status: "in_progress" }),
+  ];
+  const pick = filters => plain(model.filterFeedback(fixerRows, { ...model.NO_FILTERS, ...filters }).map(r => r.id));
+  assert.deepEqual(pick({ fixer: "jayeshVenkat (GitHub)" }), [21]);
+  assert.deepEqual(pick({ fixer: "none" }), [23]);
+  assert.deepEqual(pick({ status: "in_progress", fixer: "jayeshVenkat (GitHub)" }), [21]);
+  assert.deepEqual(pick({ q: "sundram" }), [22]);
+  assert.deepEqual(plain(model.knownFixers(fixerRows)), ["jayeshVenkat (GitHub)", "vsundramurthy (GitHub)"]);
+  assert.equal(model.rowFixer(fixerRows[2]), "");
+  const start = Date.parse("2026-12-26T08:00:00Z");
+  assert.equal(model.inProgressFor(fixerRows[0], start + 30 * 1000), "just now");
+  assert.equal(model.inProgressFor(fixerRows[0], start + 12 * 60000), "12m");
+  assert.equal(model.inProgressFor(fixerRows[0], start + 5 * 3600000), "5h");
+  assert.equal(model.inProgressFor(fixerRows[0], start + 72 * 3600000), "3d");
+  assert.equal(model.inProgressFor(fixerRows[1], start + 5 * 3600000), "");
+  assert.equal(model.inProgressFor({ ...fixerRows[0], in_progress_at: null }), "");
+});
+
+test("fixer drafts round-trip and clear with null", () => {
+  const saved = row(24, { fixer: "Ada (Google)" });
+  const draft = model.toDraft(saved);
+  assert.equal(draft.fixer, "Ada (Google)");
+  assert.deepEqual(plain(model.changedFields(saved, draft)), {});
+  assert.deepEqual(plain(model.toApiPatch({ fixer: "  " })), { fixer: null });
+  assert.deepEqual(plain(model.toApiPatch({ fixer: " Bob (GitHub) " })), { fixer: "Bob (GitHub)" });
+  assert.equal(model.NO_FILTERS.fixer, "");
+});
