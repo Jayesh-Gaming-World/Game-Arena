@@ -174,6 +174,17 @@ async function checkStageLayout(slug, selector) {
       await button(page, "Maximize").scrollIntoViewIfNeeded();
       await inReach(page, "Maximize");
       await checkGoldFrame(page, stage, slug);
+      if (slug === "bullseye" && height <= 500) {
+        // The Throw dart button casts a shadow beside the frame in landscape.
+        await inReach(page, "Throw dart");
+        await button(page, "Maximize").click();
+        await inReach(page, "Minimize");
+        await inReach(page, "Throw dart");
+        await checkGoldFrame(page, stage, "bullseye maximized");
+        await button(page, "Minimize").click();
+        await inReach(page, "Maximize");
+        await checkGoldFrame(page, stage, "bullseye restored");
+      }
     }
   } catch (error) {
     await page.screenshot({ path: "failure-" + slug + ".png" }).catch(() => {});
