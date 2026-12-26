@@ -38,7 +38,7 @@ test("the AC dialog explains that AC is in progress and will not be wiped", () =
 });
 
 test("the AC dialog closes when Sign in, Settings or another dialog opens, and pauses games", () => {
-  assert.match(app, /const otherDialogOpen = loginOpen \|\| settingsOpen \|\| feedbackOpen \|\| howToOpen \|\| badgesOpen \|\| accountDeletedNotice \|\| cookieSettingsOpen;/);
+  assert.match(app, /const otherDialogOpen = loginOpen \|\| settingsOpen \|\| feedbackOpen \|\| howToOpen \|\| badgesOpen \|\| accountDeletedNotice;/);
   assert.match(app, /if \(otherDialogOpen\) setAcInfoOpen\(false\);/);
   assert.match(app, /visible=\{acInfoOpen && !otherDialogOpen\}/);
   assert.match(app, /const paused = [^;]*acInfoOpen;/);

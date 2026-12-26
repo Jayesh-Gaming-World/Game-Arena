@@ -643,8 +643,8 @@ function Arena({ signOut }: { signOut: () => void }) {
   useEffect(() => setMenuOpen(false), [screen, compactNav]);
   const paused = queueOpen || leaving || menuOpen || howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
 
-  // The Arena Currency dialog steps aside whenever Sign in, Settings or another dialog opens.
-  const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice || cookieSettingsOpen;
+  // The inline Cookies prompt is not a modal. Keep the wallet usable while it is open.
+  const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice;
   useEffect(() => {
     if (otherDialogOpen) setAcInfoOpen(false);
   }, [otherDialogOpen]);
@@ -1584,7 +1584,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     authReady &&
     cookieChoiceLoaded &&
     (cookieChoice === null || cookieSettingsOpen) &&
-    (cookieSafeScreen || cookieSettingsOpen);
+    cookieSafeScreen;
 
   const arenaFeedbackLabel = feedbackMessage.trim() ? "Resume feedback draft" : "Send arena feedback";
   const showCookieLink = Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen;
