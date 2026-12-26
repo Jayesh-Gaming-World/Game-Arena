@@ -251,6 +251,14 @@ function part(name: string): object {
   return { dataSet: { part: name } };
 }
 
+// Use the same mode names in the lobby and on small touch screens.
+const MULTIPLAYER: Record<string, "Live 1v1" | "2P Turns" | "2P Duel"> = {
+  hyper_puck: "Live 1v1", spin_clash: "Live 1v1", pool_masters: "2P Turns",
+  strike_zone: "2P Turns", bullseye: "2P Turns", cricket: "2P Turns", penalty: "2P Turns",
+  basketball: "2P Duel", galaxy_blitz: "2P Duel", turbo_rush: "2P Duel",
+  arrow_legends: "2P Duel", mini_golf_paradise: "2P Duel",
+};
+
 function renderArenaCard(
   { title, slug, tag, image, thumb }: (typeof ARENA_CARDS)[number],
   layout: ArenaTileLayout,
@@ -258,6 +266,8 @@ function renderArenaCard(
   lite = false,
   medium = false,
 ) {
+  const mode = onPress && MULTIPLAYER[gameId(slug)];
+  const tint = mode === "Live 1v1" ? "#7effce" : mode === "2P Turns" ? "#ffda8f" : "#9eecff";
   const snow = ARENA_CARDS.findIndex((card) => card.title === title);
   // Wide cards spell out the genre and the play pill; phone-sized cards keep just the play disc.
   const roomy = layout.cardWidth >= 170 && layout.cardHeight >= 120;
@@ -272,6 +282,7 @@ function renderArenaCard(
       accessible
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={onPress ? title : `${title}, coming soon`}
+      accessibilityHint={mode ? "Multiplayer available. " + (mode === "2P Duel" ? "Paired score challenge" : mode === "2P Turns" ? "Take turns with your opponent" : "Live head-to-head") : undefined}
       onPress={onPress ? () => { selectGame(title); onPress(); } : undefined}
       style={[
         styles.arenaCard,
@@ -310,6 +321,18 @@ function renderArenaCard(
           {title}
         </Text>
       </View>
+      {mode && (
+        <View {...part("multiplayer")} pointerEvents="none" style={{
+          position:"absolute", left:inset, top:inset+2, zIndex:5, flexDirection:"row", alignItems:"center", gap:4,
+          paddingHorizontal:roomy?8:6, height:roomy?24:19, borderRadius:14, backgroundColor:"rgba(5,16,34,0.92)",
+          borderWidth:1, borderColor:tint+"85",
+        }}>
+          <Svg width={roomy?16:13} height={roomy?16:13} viewBox="0 0 24 24">
+            <Path d="M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4a3.5 3.5 0 0 1 0 7 M18 15a4 4 0 0 1 4 4v2" fill="none" stroke={tint} strokeWidth={2.3} strokeLinecap="round" />
+          </Svg>
+          <Text numberOfLines={1} style={{color:tint,fontSize:roomy?11:9,fontWeight:"900",letterSpacing:0.2}}>{mode}</Text>
+        </View>
+      )}
       <View
         {...part("badge")}
         style={[

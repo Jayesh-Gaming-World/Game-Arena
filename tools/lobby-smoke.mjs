@@ -59,6 +59,9 @@ async function probe(browser) {
     assert.equal(await page.locator('meta[name="arena-build"]').getAttribute("content", {timeout: 5000}), encodeURIComponent(buildId));
     if (failures.has("startup_timeout") && await page.locator("#arena-recovery").isVisible()) return false;
     assert.equal(await page.locator("#arena-recovery").count(), 0);
+    const badges = page.locator('[id^="arena-tile-"] [data-part="multiplayer"]');
+    assert.equal(await badges.count(), tiles.length, "Expected a multiplayer marker on every playable tile");
+    assert.ok((await badges.allTextContents()).every(text => /^(Live 1v1|2P Turns|2P Duel)$/.test(text.trim())));
     const readyMs = await page.evaluate(() => Math.round(performance.now()));
     await page.waitForFunction(() => document.images.length > 0 &&
       Array.from(document.images).every(image => image.complete), null, {timeout: 15000});
