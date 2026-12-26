@@ -28,6 +28,17 @@ mandatory GitHub Actions checks pass, as described in
 Use your own authorization for both connections. Keep tokens, secrets and
 private player messages out of prompts, logs and PRs.
 
+## Set up notifications for your fork PRs
+
+Use the [GitHub hooks guide](docs/bot-hooks.md) to set up your own assistant
+or notification service. Each collaborator configures this separately.
+If a hook is unavailable, check the same events on GitHub.
+
+- [ ] Watch your drafts and new commits for Actions results on the latest head.
+- [ ] Include human and bot reviews, inline comments and PR conversations.
+- [ ] Handle merges and unmerged closures separately. Test for duplicate
+      notifications on your first draft.
+
 ## Start your first task
 
 Replace `<id>` and `<your-login>` in this prompt and give it to your coding
