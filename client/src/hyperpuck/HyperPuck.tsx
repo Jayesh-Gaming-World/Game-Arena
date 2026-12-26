@@ -4,7 +4,7 @@ import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
-import { GameFrame, MaximizeButton } from "../GameFrame";
+import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
 import { GameTabs } from "../GameTabs";
 import { StagePoster } from "../StagePoster";
 import type { DailyChallenge, WalletState } from "../wallet";
@@ -783,13 +783,10 @@ const shadow = { textShadowColor: "rgba(0, 0, 0, 0.85)", textShadowOffset: { wid
 const styles = StyleSheet.create({
   wrap: { gap: 10 },
   stage: {
+    ...gameStageFrame,
     width: "100%",
     aspectRatio: 16 / 10,
     backgroundColor: "#04060d",
-    borderRadius: 18,
-    borderWidth: 2,
-    borderColor: "rgba(64, 196, 255, 0.7)",
-    overflow: "hidden",
     userSelect: "none",
     ...(Platform.OS === "web"
       ? ({ touchAction: "none", cursor: "crosshair", boxShadow: "0 18px 48px rgba(0,0,0,0.65), 0 0 42px rgba(20,150,255,0.3), 0 0 80px rgba(255,30,80,0.14)" } as object)
