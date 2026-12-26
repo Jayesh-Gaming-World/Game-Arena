@@ -1241,7 +1241,7 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     padding: 4px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)) !important;
     gap: 6px !important;
   }
-  #game-body, #hyperpuck-base, #cricket-base, #bowling-controls {
+  #game-body, #hyperpuck-base, #cricket-base, #club-base, #bowling-controls {
     gap: 6px !important;
   }
   #game-body #turbo-stage, #game-body #galaxy-stage, #game-body #penalty-stage,

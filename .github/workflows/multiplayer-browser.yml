@@ -53,7 +53,7 @@ jobs:
           npm ci --ignore-scripts
           npm ci --prefix client --ignore-scripts
           npm run build
-      - name: Exercise two independent players on loopback
+      - name: Check game spacing and exercise two independent players on loopback
         env:
           DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
           ARENA_LOCAL_DEV: '1'
@@ -63,3 +63,10 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8046/api/ready
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/multiplayer.browser.mjs http://127.0.0.1:8046
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Game layout screenshots
+          path: failure-*.png
+          if-no-files-found: ignore
+          retention-days: 5

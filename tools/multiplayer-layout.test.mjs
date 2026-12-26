@@ -92,6 +92,31 @@ test("score and queues share one landscape row, and the controls fit at both siz
   }
 });
 
+test("all four club panels leave the standard gap below the navigation buttons", () => {
+  const { Club } = load("src/club/Club.tsx", {
+    react: {
+      useState: (initial) => [initial, noop],
+      useRef: (current) => ({ current }),
+      useEffect: noop,
+    },
+    "../GameTabs": { GameTabs: "tabs" },
+    "../hyperpuck/sound": { hyperPuckSounds: noop },
+    "./useClubPerformance": { useClubPerformance: noop },
+    "./duel": { useQueues: () => [], pending: noop },
+    "./layout": { clubLayout },
+  });
+  for (const kind of ["pool", "spin", "arrow", "golf"]) {
+    const { props } = Club({ kind, card: { slug: kind } });
+    assert.equal(props.children[0].type, "tabs");
+    assert.equal(props.style?.gap ?? 0, 10, kind + " navigation gap");
+    assert.equal(props.nativeID, "club-base");
+  }
+  const landscape = read("src/arenaTiles.css").split(
+    "@media (orientation: landscape) and (max-height: 500px) {",
+  ).at(-1);
+  assert.match(landscape, /#hyperpuck-base[^{}]*#club-base[^{}]*\{\s*gap: 6px/);
+});
+
 test("club playfields, instructions and touch rows fit normal and maximized screens", () => {
   for (const [width, height] of [
     [320, 568],
