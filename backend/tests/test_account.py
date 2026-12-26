@@ -92,7 +92,7 @@ def test_account_export_returns_only_the_signed_in_users_data(
     body = exported.json()
     assert body["account"]["display_name"] == "Ada"
     assert body["account"]["id"] == _user_id(first)
-    assert body["identities"] == [{"provider": "google"}]
+    assert body["identities"] == [{"provider": "google", "email": None, "email_verified": False}]
     assert body["sessions"]
     assert all("token_hash" not in session for session in body["sessions"])
     assert all(set(session) == {"provider", "created_at", "expires_at"} for session in body["sessions"])
@@ -275,3 +275,134 @@ def test_cross_user_cannot_delete_another_account(
     exported = client.get("/api/account/data", headers=first)
     assert exported.status_code == 200
     assert exported.json()["account"]["display_name"] == "Ada"
+
+
+def test_account_export_includes_only_the_signed_in_users_oauth_email(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _login(client, monkeypatch, "email-one", "Ada")
+    second = _login(client, monkeypatch, "email-two", "Bea")
+    first_id = _user_id(first)
+    second_id = _user_id(second)
+    with db.get_connection() as connection:
+        connection.execute(
+            "UPDATE user_identities SET email = %s, email_verified = TRUE WHERE user_id = %s",
+            ("ada@example.com", first_id),
+        )
+        connection.execute(
+            "UPDATE user_identities SET email = %s, email_verified = FALSE WHERE user_id = %s",
+            ("bea@example.com", second_id),
+        )
+        connection.commit()
+
+    exported = client.get("/api/account/data", headers=first)
+    assert exported.status_code == 200
+    assert exported.json()["identities"] == [
+        {"provider": "google", "email": "ada@example.com", "email_verified": True}
+    ]
+    assert "bea@example.com" not in exported.text
+
+    other = client.get("/api/account/data", headers=second)
+    assert other.status_code == 200
+    assert other.json()["identities"] == [
+        {"provider": "google", "email": "bea@example.com", "email_verified": False}
+    ]
+    assert "ada@example.com" not in other.text
+
+    # Other signed-in endpoints stay email-free.
+    for response in (client.get("/api/me", headers=first), client.get("/api/leaderboard")):
+        assert response.status_code == 200
+        assert "example.com" not in response.text
+        assert '"email"' not in response.text
+
+
+def _seed_multiplayer_rows(user_id: int, other_id: int) -> None:
+    from app.hyper_puck_store import SCHEMA
+
+    mine = f"user:{user_id}"
+    other = f"user:{other_id}"
+    with db.get_connection() as connection:
+        connection.execute(SCHEMA)
+        for table in ("club_queue", "hyper_puck_queue", "hyper_puck_matches", "hyper_puck_reward_claims"):
+            connection.execute(f"DELETE FROM {table}")
+        for index, owner in enumerate((mine, other, "guest:abc")):
+            connection.execute(
+                "INSERT INTO club_queue (owner, game, ticket, seen) VALUES (%s, 'pool', %s, 1)",
+                (owner, f"{index:032x}"),
+            )
+        for player in (mine, other, "hp-random-guest"):
+            connection.execute(
+                """
+                INSERT INTO hyper_puck_queue (player_id, display_name, token, session_key, joined_at, last_heartbeat_at)
+                VALUES (%s, 'Player', 'tok', %s, 1, 1)
+                """,
+                (player, player),
+            )
+        connection.execute(
+            """
+            INSERT INTO hyper_puck_matches (match_id, host_id, guest_id, host_token, guest_token, state_json,
+                                            host_last_seen_at, guest_last_seen_at, sim_at)
+            VALUES ('m-mine', %s, 'hp-rival', 'a', 'b', '{}'::jsonb, 1, 1, 1),
+                   ('m-guest-seat', 'hp-rival-2', %s, 'a', 'b', '{}'::jsonb, 1, 1, 1),
+                   ('m-other', %s, 'hp-rival-3', 'a', 'b', '{}'::jsonb, 1, 1, 1)
+            """,
+            (mine, mine, other),
+        )
+        connection.execute(
+            "INSERT INTO hyper_puck_reward_claims (match_id, player_key, outcome) VALUES ('m-mine', %s, 'win'), ('m-other', %s, 'win')",
+            (mine, other),
+        )
+        connection.commit()
+
+
+def _multiplayer_keys() -> dict[str, list[str]]:
+    with db.get_connection() as connection:
+        return {
+            "club": sorted(r["owner"] for r in connection.execute("SELECT owner FROM club_queue").fetchall()),
+            "hp_queue": sorted(r["player_id"] for r in connection.execute("SELECT player_id FROM hyper_puck_queue").fetchall()),
+            "hp_matches": sorted(r["match_id"] for r in connection.execute("SELECT match_id FROM hyper_puck_matches").fetchall()),
+            "hp_claims": sorted(r["player_key"] for r in connection.execute("SELECT player_key FROM hyper_puck_reward_claims").fetchall()),
+        }
+
+
+def test_account_delete_removes_multiplayer_queue_rows_keyed_by_the_account(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _login(client, monkeypatch, "queue-one", "Ada")
+    second = _login(client, monkeypatch, "queue-two", "Bea")
+    first_id = _user_id(first)
+    second_id = _user_id(second)
+    _seed_multiplayer_rows(first_id, second_id)
+
+    deleted = client.post("/api/account/delete", headers=first, json={"confirm": "DELETE"})
+    assert deleted.status_code == 200
+
+    keys = _multiplayer_keys()
+    assert keys["club"] == sorted([f"user:{second_id}", "guest:abc"])
+    assert keys["hp_queue"] == sorted([f"user:{second_id}", "hp-random-guest"])
+    assert keys["hp_matches"] == ["m-other"]
+    assert keys["hp_claims"] == [f"user:{second_id}"]
+
+
+def test_account_delete_succeeds_when_multiplayer_tables_are_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.hyper_puck_store import SCHEMA
+
+    headers = _login(client, monkeypatch, "queue-missing", "Ada")
+    user_id = _user_id(headers)
+    with db.get_connection() as connection:
+        connection.execute(
+            "DROP TABLE IF EXISTS hyper_puck_reward_claims, hyper_puck_matches, hyper_puck_queue, club_queue"
+        )
+        connection.commit()
+    try:
+        deleted = client.post("/api/account/delete", headers=headers, json={"confirm": "DELETE"})
+        assert deleted.status_code == 200
+        with db.get_connection() as connection:
+            assert connection.execute("SELECT id FROM users WHERE id = %s", (user_id,)).fetchone() is None
+    finally:
+        db.init_db()
+        with db.get_connection() as connection:
+            connection.execute(SCHEMA)
+            connection.commit()
