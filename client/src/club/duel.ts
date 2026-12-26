@@ -37,6 +37,9 @@ export type Queue = State & {
   accept: () => void;
 };
 let queues: Queue[] = [];
+// A quick cancel and rejoin must release the previous same-tab ticket first,
+// including one still on its way back from a join request.
+const releasing = new Map<string, Promise<void>>();
 export function clearQueues() {
   for (const q of queues) q.cancel();
 }
@@ -125,6 +128,7 @@ export function join(
     points = 0,
     done = false;
   let move: { index: number; data: number[] } | undefined;
+  let joining: Promise<State> | undefined;
   function wake() {
     if (stopped || q.phase === "end") return;
     if (busy) fastPoll = true;
@@ -185,11 +189,28 @@ export function join(
     }
   };
   function cancel() {
+    if (stopped) return;
     stopped = true;
     transport?.stop();
     if (shared) remember(game, q.ticket, true);
     clearTimeout(timer);
-    if (q.ticket && q.phase !== "end") void send("leave").catch(() => {});
+    if (q.phase !== "end" && (q.ticket || joining)) {
+      const release = async () => {
+        if (!q.ticket && joining) q.ticket = (await joining).ticket;
+        if (!q.ticket) return;
+        try {
+          await send("leave");
+        } catch (e) {
+          // Retry a transient failure once. A missing ticket is already released.
+          if (!isApiError(e) || e.status >= 500) await send("leave");
+        }
+      };
+      const finished = release().catch(() => {});
+      releasing.set(game, finished);
+      void finished.then(() => {
+        if (releasing.get(game) === finished) releasing.delete(game);
+      });
+    }
     queues = queues.filter((item) => item !== q);
     emit();
   }
@@ -216,19 +237,17 @@ export function join(
   queues.push(q);
   emit();
   async function poll() {
+    if (!q.ticket && releasing.has(game)) await releasing.get(game);
+    if (stopped) return;
     busy = true;
     fastPoll = false;
     const action = !q.ticket ? "join" : requested ? "accept" : "poll";
     requested = false;
     try {
-      const result = await send(action);
-      if (stopped) {
-        if (!q.ticket) {
-          q.ticket = result.ticket;
-          void send("leave").catch(() => {});
-        }
-        return;
-      }
+      const request = send(action);
+      if (action === "join") joining = request;
+      const result = await request;
+      if (stopped) return;
       if (resumeTicket && (!result.room || result.phase === "end")) {
         cancel();
         return;
@@ -321,6 +340,15 @@ export function join(
         cancel();
         return;
       }
+      if (action === "join" && isApiError(e) && e.status === 409) {
+        const reason =
+          e.detail === "Already queued" ? "Already queued" : "Match active";
+        q.error =
+          reason +
+          " in another tab or a recent session. Leave there or retry 15s after disconnecting.";
+        emit();
+        return;
+      }
       // A suspended tab can miss the heartbeat lease. Rejoin only pending
       // queues; never silently start a second game after a disconnect.
       if (q.ticket && pending(q) && isApiError(e) && e.status === 404) {
@@ -344,6 +372,7 @@ export function join(
       emit();
       if (stop) return;
     } finally {
+      joining = undefined;
       busy = false;
     }
     timer = setTimeout(
