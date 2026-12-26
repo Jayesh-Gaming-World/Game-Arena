@@ -5,7 +5,7 @@ import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDev
 import {
   changedFields, DEV_GAMES, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
   FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, labelFor, NO_FILTERS, optionsWith, parseServerTime,
-  parsePrDetails, prDetailLinks, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
+  parsePrDetails, prDetailLinks, reporterOf, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
 import type { FeedbacksPageProps } from "./FeedbacksPage";
@@ -248,7 +248,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
             <input
               type="search"
               value={filters.q}
-              placeholder="#id, message, player, PR, learning, tag"
+              placeholder="#id, message, reporter, PR, learning, tag"
               onChange={(event) => set("q", event.target.value)}
             />
           </label>
@@ -302,7 +302,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                 <th scope="col">Kind</th>
                 <th scope="col">Message</th>
                 <th scope="col">PR details</th>
-                <th scope="col">Player</th>
+                <th scope="col">Reporter</th>
                 <th scope="col">Platform / Source</th>
                 <th scope="col">Created</th>
                 <th scope="col"><span className="devfb-sr">Action</span></th>
@@ -325,7 +325,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                       <LearningMeta row={row} collapsible expanded={expandedLearnings.has(row.id)} onToggle={() => toggleLearning(row.id)} />
                     </td>
                     <td className="devfb-pr"><PrDetailsCell value={row.pr_details} /></td>
-                    <td className="devfb-player">{row.player_name}</td>
+                    <td className="devfb-reporter">{reporterOf(row)}</td>
                     <td><b>{labelFor(row.platform)}</b><small>{labelFor(row.source ?? "")}</small></td>
                     <td className="devfb-date"><b>{when.day}</b><small>{when.time}</small></td>
                     <td>
@@ -469,8 +469,8 @@ function EditDrawer({ row, save, onClose, registerClose }: {
             {choice("platform", "Platform", DEV_PLATFORMS)}
             {choice("source", "Source", DEV_SOURCES)}
             <label className="devfb-field">
-              <span>Player name</span>
-              <input value={draft.player_name} maxLength={FIELD_LIMITS.player_name} onChange={(e) => change("player_name", e.target.value)} />
+              <span>Reporter</span>
+              <input value={draft.reporter} maxLength={FIELD_LIMITS.reporter} onChange={(e) => change("reporter", e.target.value)} />
             </label>
             {text("message", "Message", (limit) => (
               <textarea rows={6} maxLength={limit} value={draft.message} onChange={(e) => change("message", e.target.value)} />

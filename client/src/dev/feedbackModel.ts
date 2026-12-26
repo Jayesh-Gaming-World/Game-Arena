@@ -20,7 +20,9 @@ export type DevFeedback = {
   kind: string;
   priority: string;
   message: string;
-  player_name: string;
+  reporter: string;
+  /** Legacy name for reporter, only sent by servers from before the rename. */
+  player_name?: string;
   platform: string;
   source: string | null;
   status: string;
@@ -37,7 +39,7 @@ export type DevFeedback = {
 };
 
 export const EDITABLE_FIELDS = [
-  "status", "priority", "kind", "platform", "source", "player_name", "message", "pr_details", "implementation",
+  "status", "priority", "kind", "platform", "source", "reporter", "message", "pr_details", "implementation",
   "scope", "game", "tags", "learning",
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
@@ -59,9 +61,14 @@ export function toApiPatch(patch: FeedbackPatch): FeedbackPatch {
   return out;
 }
 
-export const FIELD_LIMITS = { message: 1000, player_name: 35, pr_details: 500, implementation: 1000, learning: 500 } as const;
+export const FIELD_LIMITS = { message: 1000, reporter: 35, pr_details: 500, implementation: 1000, learning: 500 } as const;
 export const GAME_LIMIT = 40;
 export const TAGS_LIMIT = 12;
+
+/** The reporter's name, falling back to the legacy player_name from older servers. */
+export function reporterOf(row: DevFeedback): string {
+  return row.reporter ?? row.player_name ?? "";
+}
 
 /** Tags as stored on a row, tolerating older servers that omit them. */
 export function rowTags(row: DevFeedback): string[] {
@@ -136,7 +143,7 @@ function matchesSearch(row: DevFeedback, query: string): boolean {
   if (!q) return true;
   // "#12" means that report, not every message that happens to contain "12".
   if (/^#\d+$/.test(q)) return String(row.id) === q.slice(1);
-  return [String(row.id), row.message, row.player_name, row.pr_details, row.implementation, row.learning,
+  return [String(row.id), row.message, reporterOf(row), row.pr_details, row.implementation, row.learning,
     row.game, row.scope, ...rowTags(row)]
     .some((text) => (text ?? "").toLowerCase().includes(q));
 }
@@ -194,7 +201,9 @@ export function optionsWith(known: readonly string[], values: (string | null)[])
 export function toDraft(row: DevFeedback): FeedbackDraft {
   return Object.fromEntries(EDITABLE_FIELDS.map((field) => [
     field,
-    field === "tags" ? rowTags(row).join(", ") : ((row as Record<string, unknown>)[field] ?? ""),
+    field === "tags" ? rowTags(row).join(", ")
+      : field === "reporter" ? reporterOf(row)
+      : ((row as Record<string, unknown>)[field] ?? ""),
   ])) as FeedbackDraft;
 }
 
@@ -208,7 +217,7 @@ export function changedFields(row: DevFeedback, draft: FeedbackDraft): FeedbackP
 
 export function draftProblem(patch: FeedbackPatch): string {
   if (patch.message !== undefined && !patch.message.trim()) return "Message cannot be empty.";
-  if (patch.player_name !== undefined && !patch.player_name.trim()) return "Player name cannot be empty.";
+  if (patch.reporter !== undefined && !patch.reporter.trim()) return "Reporter cannot be empty.";
   if (patch.scope && !(DEV_SCOPES as readonly string[]).includes(patch.scope)) return "Choose a listed scope.";
   if (patch.game && !/^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(gameSlug(patch.game))) {
     return "Game must be a slug such as fast_hoops.";
