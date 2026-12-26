@@ -282,13 +282,19 @@ def queue(
                     "UPDATE club_queue SET ready_until=%s WHERE ticket=%s",
                     (now + 15, ticket),
                 )
-                return {"phase": "accepted", "ticket": ticket}
+                return {"phase": "accepted", "ticket": ticket, "rivalAccepted": False}
             if not available:
                 db.execute(
                     "UPDATE club_queue SET ready_until=0 WHERE ticket=%s", (ticket,)
                 )
             phase = "accepted" if me["ready_until"] > now else "ready"
-            return {"phase": phase if available else "waiting", "ticket": ticket}
+            return {
+                "phase": phase if available else "waiting",
+                "ticket": ticket,
+                # Tells a player who has not accepted yet that the opponent has, so
+                # their Join is the one that starts the match.
+                "rivalAccepted": bool(available and available["ready_until"] > now),
+            }
         if game == "hyper_puck" and not me["left_game"]:
             # Each seat consumes its own handoff independently. The first caller
             # can reach the live engine before the second polls.
