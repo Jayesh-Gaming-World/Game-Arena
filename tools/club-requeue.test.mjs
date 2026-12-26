@@ -13,24 +13,26 @@ const { outputText } = ts.transpileModule(source, {
 
 function tab() {
   const timers = new Set(), requests = [], exports = {};
+  const window = new EventTarget();
   const dependencies = {
     react: { useSyncExternalStore: (_, snapshot) => snapshot() },
     "../api": {
       isApiError: error => !!error.status,
-      apiRequest: (_, path, { body }) => new Promise((resolve, reject) => {
-        requests.push({ path, ...JSON.parse(body), resolve, reject });
+      apiRequest: (_, path, { body, keepalive }) => new Promise((resolve, reject) => {
+        requests.push({ path, keepalive, ...JSON.parse(body), resolve, reject });
       }),
     },
   };
   runInNewContext(outputText, {
-    exports, AbortController, require: name => dependencies[name],
+    exports, window, AbortController, require: name => dependencies[name],
     setTimeout(fn) { timers.add(fn); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
   });
   return {
     requests, timers,
-    join(game = "bullseye") {
-      exports.join("", game, {});
+    page(type) { window.dispatchEvent(new Event(type)); },
+    join(game = "bullseye", resumeTicket) {
+      exports.join("", game, {}, undefined, "Guest", resumeTicket);
       return exports.useQueues().find(q => q.game === game);
     },
     tick() {
@@ -70,7 +72,7 @@ for (const early of [true, false]) {
 }
 
 for (const detail of ["Already queued", "Already playing"]) {
-  test("an expired tab stops retrying when another tab owns the seat (" + detail + ")", async () => {
+  test("an expired tab backs off without evicting the tab that owns the seat (" + detail + ")", async () => {
     const t = tab();
     const q = t.join();
     t.requests[0].resolve({ phase: "waiting", ticket: "expired" });
@@ -85,11 +87,95 @@ for (const detail of ["Already queued", "Already playing"]) {
     assert.match(q.error, /another tab/i);
     assert.match(q.error, /15s/);
     assert.match(q.error, detail === "Already queued" ? /queued/i : /match/i);
-    assert.equal(t.timers.size, 0);
-    q.cancel();
-    assert.equal(t.requests.length, 3);
+    // Another refusal keeps waiting; only joins are sent, so the owner keeps its seat.
+    t.tick();
+    t.requests[3].reject({ status: 409, detail });
+    await flush();
+    t.tick();
+    assert.deepEqual(t.requests.slice(2).map(r => r.action), ["join", "join", "join"]);
+    t.requests[4].resolve({ phase: "waiting", ticket: "new" });
+    await flush();
+    assert.equal(q.ticket, "new");
+    assert.equal(q.error, "");
   });
 }
+
+test("cancelling during the 409 backoff stops the retry and leaves nothing", async () => {
+  const t = tab();
+  const q = t.join();
+  t.requests[0].reject({ status: 409, detail: "Already queued" });
+  await flush();
+  assert.equal(t.timers.size, 1);
+  q.cancel();
+  assert.equal(t.timers.size, 0);
+  assert.equal(t.requests.length, 1);
+});
+
+for (const phase of ["waiting", "ready", "accepted"]) {
+  test("closing or reloading the page releases a " + phase + " seat with a keepalive leave", async () => {
+    const t = tab();
+    const q = t.join("pool_masters");
+    t.requests[0].resolve({ phase, ticket: "seat" });
+    await flush();
+    t.page("pagehide");
+    const leave = t.requests[1];
+    assert.equal(leave.action, "leave");
+    assert.equal(leave.ticket, "seat");
+    assert.equal(leave.keepalive, true);
+    leave.resolve({ phase: "left" });
+    await flush();
+    assert.equal(t.timers.size, 0);
+    // Restored from the back-forward cache: search again with a fresh ticket.
+    t.page("pageshow");
+    assert.equal(t.requests[2].action, "join");
+    t.requests[2].resolve({ phase: "waiting", ticket: "new" });
+    await flush();
+    assert.equal(q.ticket, "new");
+  });
+}
+
+test("a poll answered after the page is hidden cannot revive the released seat", async () => {
+  const t = tab();
+  const q = t.join();
+  t.requests[0].resolve({ phase: "waiting", ticket: "seat" });
+  await flush();
+  t.tick();
+  t.page("pagehide");
+  t.requests[1].resolve({ phase: "ready", ticket: "seat" });
+  t.requests[2].resolve({ phase: "left" });
+  await flush();
+  assert.equal(q.ticket, "");
+  assert.equal(t.timers.size, 0);
+});
+
+for (const phase of ["countdown", "live", "end"]) {
+  test("reloading during a match never leaves it (" + phase + ")", async () => {
+    const t = tab();
+    t.join();
+    t.requests[0].resolve({ phase, ticket: "seat", room: "room", seat: 0, seconds: 1 });
+    await flush();
+    t.page("pagehide");
+    assert.deepEqual(t.requests.map(r => r.action), ["join"]);
+  });
+}
+
+test("reloading again before a resumed match answers never leaves it", async () => {
+  const t = tab();
+  t.join("pool_masters", "live-seat");
+  t.page("pagehide");
+  assert.deepEqual(t.requests.map(r => r.action), ["poll"]);
+});
+
+test("a cancelled queue stops listening for page hide", async () => {
+  const t = tab();
+  const q = t.join();
+  t.requests[0].resolve({ phase: "waiting", ticket: "seat" });
+  await flush();
+  q.cancel();
+  t.page("pagehide");
+  assert.deepEqual(t.requests.map(r => r.action), ["join", "leave"]);
+  assert.equal(t.requests[1].keepalive, true);
+});
 
 test("a failed leave retries once with its old ticket before the next join", async () => {
   const t = tab();

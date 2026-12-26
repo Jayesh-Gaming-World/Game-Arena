@@ -175,6 +175,8 @@ export function join(
       return await apiRequest<State>(base, "/api/club/" + game + "/queue", {
         method: "POST",
         signal: controller.signal,
+        // A leave must outlive the page that sends it.
+        keepalive: action === "leave",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
@@ -188,9 +190,36 @@ export function join(
       clearTimeout(deadline);
     }
   };
+  // Closing or reloading while searching frees the seat at once. A match is
+  // never left here, so that a reload can resume it.
+  let suspended = false;
+  const page =
+    typeof window !== "undefined" && typeof window.addEventListener === "function"
+      ? window
+      : undefined;
+  function hide() {
+    if (stopped || suspended || resumeTicket || !pending(q)) return;
+    suspended = true;
+    clearTimeout(timer);
+    if (q.ticket) void send("leave").catch(() => {});
+    q.ticket = "";
+    q.phase = "waiting";
+    q.error = "";
+    emit();
+  }
+  // The back-forward cache can bring the page back: search again.
+  function show() {
+    if (stopped || !suspended) return;
+    suspended = false;
+    if (!busy) void poll();
+  }
+  page?.addEventListener("pagehide", hide);
+  page?.addEventListener("pageshow", show);
   function cancel() {
     if (stopped) return;
     stopped = true;
+    page?.removeEventListener("pagehide", hide);
+    page?.removeEventListener("pageshow", show);
     transport?.stop();
     if (shared) remember(game, q.ticket, true);
     clearTimeout(timer);
@@ -238,7 +267,7 @@ export function join(
   emit();
   async function poll() {
     if (!q.ticket && releasing.has(game)) await releasing.get(game);
-    if (stopped) return;
+    if (stopped || suspended) return;
     busy = true;
     fastPoll = false;
     const action = !q.ticket ? "join" : requested ? "accept" : "poll";
@@ -247,7 +276,7 @@ export function join(
       const request = send(action);
       if (action === "join") joining = request;
       const result = await request;
-      if (stopped) return;
+      if (stopped || suspended) return;
       if (resumeTicket && (!result.room || result.phase === "end")) {
         cancel();
         return;
@@ -335,7 +364,7 @@ export function join(
       if (changed) emit();
       if (result.phase === "end") return;
     } catch (e) {
-      if (stopped) return;
+      if (stopped || suspended) return;
       if (resumeTicket && isApiError(e) && [401, 403, 404].includes(e.status)) {
         cancel();
         return;
@@ -343,10 +372,16 @@ export function join(
       if (action === "join" && isApiError(e) && e.status === 409) {
         const reason =
           e.detail === "Already queued" ? "Already queued" : "Match active";
-        q.error =
+        const error =
           reason +
-          " in another tab or a recent session. Leave there or retry 15s after disconnecting.";
-        emit();
+          " in another tab or a recent session. Retrying… Leave there, or wait 15s after disconnecting.";
+        if (q.error !== error) {
+          q.error = error;
+          emit();
+        }
+        // The server never hands over a live seat, so retrying is safe: it
+        // succeeds once the other seat leaves or its lease expires.
+        timer = setTimeout(poll, 3000);
         return;
       }
       // A suspended tab can miss the heartbeat lease. Rejoin only pending
