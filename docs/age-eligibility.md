@@ -50,8 +50,14 @@ the child-safe default and any follow-up for the policy owner.
 
 ## Parental consent and deletion contact path
 
-There is no self-serve account deletion or parental consent flow yet (feedback
-#6 tracks account deletion and data requests). Until one exists:
+Signed-in players can download their data or delete their account themselves
+from **Settings → Player → Account & data**. **Download my data** exports the
+data stored for that account, and **Delete my account** removes it after the
+player types `DELETE` to confirm (feedback #6).
+
+There is no separate parental consent flow yet. Guests, and parents or
+guardians who cannot use the signed-in settings, can use the Privacy feedback
+path:
 
 1. A parent or guardian opens **Send feedback** in Game Arena and chooses the
    **Privacy** category.
