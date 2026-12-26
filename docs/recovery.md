@@ -36,3 +36,78 @@ Pause affected writes and preserve a fresh snapshot and logs. For a code-only re
 ## Evidence for each drill
 
 Record owner, UTC start and end, source and target revisions, snapshot time, last recovered transaction time, measured outage and loss against approved limits, aggregate checks, smoke results, rollback result, cleanup and unresolved items. Repeat after schema or hosting changes.
+
+## Production environment
+
+| Item | Value |
+| --- | --- |
+| Database provider | Neon Postgres (production project; connection string only in Vercel environment variables) |
+| Application hosting | Vercel Pro (`game-arena-live.vercel.app`, deployed from `Jayesh-Gaming-World/Game-Arena` `main`) |
+| Recovery owner | Jayesh Venkatesan |
+| Backup operator | To be assigned by the owner (record the name here before launch) |
+| Provider PITR / history window | To confirm in the Neon console (Project → Settings → History / restore window) and record here |
+| Last verified provider backup | Not yet verified; record the date and the Neon console evidence reference here |
+
+### Backup and PITR verification checklist
+
+- [ ] In the Neon console, confirm the production branch, region and Postgres major version.
+- [ ] Confirm the history retention (point-in-time restore) window and that it covers the RPO target below.
+- [ ] Confirm instant restore / branch-from-timestamp is available on the current Neon plan.
+- [ ] Confirm who has console access and that access is limited to the owner and backup operator.
+- [ ] Confirm storage encryption at rest and TLS-only connections (`sslmode=require`).
+- [ ] Record the date, operator and result here or in the dated drill record. Never paste connection strings or credentials.
+
+## Recovery objectives (baseline)
+
+| Objective | Baseline target | Notes |
+| --- | --- | --- |
+| RPO (acceptable data loss) | ≤ 24 hours, and never beyond the Neon PITR window | The effective RPO is the smaller of 24 hours and the confirmed Neon history window. |
+| RTO (acceptable downtime) | ≤ 2 hours | Measured from incident declaration to verified service on the recovered database or rolled-back deployment. |
+
+These are baseline targets pending owner approval. Update them if the owner approves different limits.
+
+## Isolated restore drill commands
+
+Run every command against isolated databases only. Never restore over production and never point the test suite at restored production data.
+
+### Option A: PostgreSQL archive (`pg_dump -Fc` / `pg_restore`)
+
+```bash
+# 1. Take a custom-format archive of the source (read-only on the source).
+#    Use a libpq service or .pgpass entry so no password appears on the command line.
+pg_dump -Fc --no-owner --no-privileges --file=arena-drill.dump "$SOURCE_DATABASE_URL"
+
+# 2. Create an empty isolated target database.
+createdb --maintenance-db="$ADMIN_DATABASE_URL" arena_drill_restored
+
+# 3. Restore into the isolated target and stop on the first error.
+pg_restore --no-owner --no-privileges --exit-on-error \
+  --dbname="$RESTORED_DATABASE_URL" arena-drill.dump
+
+# 4. Verify aggregate integrity on both databases and compare.
+cd backend
+DATABASE_URL="$SOURCE_DATABASE_URL"   python -m tools.verify_restore > source.json
+DATABASE_URL="$RESTORED_DATABASE_URL" python -m tools.verify_restore > restored.json
+diff source.json restored.json   # ignore only the checked_at timestamp
+
+# 5. Delete the archive and drop the drill databases when finished.
+rm -f arena-drill.dump
+```
+
+### Option B: Neon branch restore (production drill)
+
+1. In the Neon console, open the production project and choose **Restore** → restore to a new branch (or **Create branch** from a timestamp / snapshot). Pick the recovery timestamp in UTC.
+2. Name the branch `recovery-drill-<date>` and do not set it as the primary branch. The production branch stays untouched.
+3. Copy the new branch's connection string into a private shell variable (`RESTORED_DATABASE_URL`); never commit it or paste it into tickets.
+4. Run `python -m tools.verify_restore` against the branch and compare with the production aggregates captured at the recovery timestamp.
+5. Point a private preview deployment (no production traffic, notifications disabled) at the branch for the smoke checks below.
+6. Delete the drill branch after recording the evidence.
+
+## Schema-compatible previous-release rollback
+
+1. Record the running revision from `/api/version` and identify the last known good deployment.
+2. List schema changes between the two revisions (`git diff <previous> <current> -- backend/app backend/tools`). Rollback is schema-compatible only when changes are additive (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`) and the previous release does not assume removed or renamed columns.
+3. Check out the previous release in a separate directory and start its backend against the isolated restored database. Startup calls `init_db()`, so confirm it does not fail or rewrite data.
+4. Verify `/health`, `/api/ready`, `/api/version` and core read endpoints (`/api/leaderboard`, `/api/stats`, `/api/scores/{id}`) return the expected results.
+5. Re-run `python -m tools.verify_restore` and confirm the aggregates are unchanged.
+6. Only after the isolated rehearsal passes, roll the Vercel production alias back to the previous deployment (`tools/rollback.mjs` automates this for failed `main` builds) and repeat the smoke checks.
