@@ -1,6 +1,6 @@
 import { artPreloadScript } from "./art-preload.mjs";
 import { installStartup } from "./startup.mjs";
-import { buildInfo } from "./build-info.mjs";
+import { buildInfo, withCommitCount } from "./build-info.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,7 +15,7 @@ if (!existsSync(resolve(client, "package.json"))) {
 }
 
 rmSync(output, { recursive: true, force: true });
-const build = buildInfo(root);
+const build = await withCommitCount(buildInfo(root), root, process.env, { source: process.env.ARENA_BUILD_SOURCE });
 const metadata = JSON.stringify(build);
 const result = spawnSync(
   "npx",
