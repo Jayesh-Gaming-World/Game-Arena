@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input } from "./turbo";
 import { TurboStage } from "./TurboStage";
-import { GameFrame, MaximizeButton } from "./GameFrame";
+import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { createTurboSounds } from "./turboSound";
 import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 
@@ -451,13 +451,10 @@ const styles = StyleSheet.create({
   stripeB: { flex: 1, backgroundColor: "#ffb347" },
   eyebrow: { color: "#ffb27a", fontSize: 11, fontWeight: "900", letterSpacing: 4, marginTop: 4 },
   stage: {
+    ...gameStageFrame,
     width: "100%",
     aspectRatio: 940 / 580,
     backgroundColor: "#3a1442",
-    borderRadius: 16,
-    borderWidth: 3,
-    borderColor: "#d9a441",
-    overflow: "hidden",
     userSelect: "none",
     boxShadow: "0 0 0 1px rgba(255, 207, 107, 0.25), 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 36px rgba(255, 110, 70, 0.35)",
   },
