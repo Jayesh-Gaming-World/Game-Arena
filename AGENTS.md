@@ -45,7 +45,8 @@ user to run commands.
    rendered instructions and links.
 4. **Proceed when asked to ship.** When the requester asks to ship or
    implement the work, move straight to implementation and swarm across
-   independent tasks, then push and open the PR without waiting for a
+   independent tasks, then push and open the PR as a draft (see step 5)
+   without waiting for a
    separate manual plan approval. Otherwise, wait for the requester's
    approval before pushing, opening a PR or requesting review. Approval
    covers only the reviewed changes.
@@ -56,6 +57,23 @@ user to run commands.
    and open the PR from that branch. Include the feedback ID, change summary
    and test results. Verify the PR URL, base, head and diff. Record the link
    in the work log and keep feedback `in_progress` while the PR is open.
+
+   **Open every pull request as a draft first.** This rule applies to every
+   bot, including `jayeshVenkat`'s own bots, and to every collaborator,
+   whether the branch lives in a personal fork or in the upstream repository.
+
+   - Always create the pull request as a **draft** (`draft: true`).
+   - While the pull request is still a draft, wait until all four mandatory
+     GitHub Actions checks (`enforce-rules`, `security`,
+     `game-performance` and `watchdog`) pass on the latest head, and
+     finish any applicable verification. After a new push, wait for the
+     checks on the new head again.
+   - Only once all four mandatory checks are green, mark the pull request
+     **ready for review** (`ready_for_review`). Never mark it ready while
+     a mandatory check is pending, failing or missing.
+   - Once it is marked ready for review, the maintainer or the auto-merge
+     `ready_for_review` webhook merges it into `main` as usual.
+
    If using `tools/send-collab-pr`, pass both `--main-dir <isolated-main>`
    and `--no-rebuild` when opening or resuming a PR. This prevents automatic
    checkout selection and the default rebuild on port `8000`.
@@ -71,7 +89,8 @@ user to run commands.
 6. **Verify the merge and mark feedback fixed.** Other bots and external
    collaborators must not merge their own PRs. This restriction does not
    apply to `jayeshVenkat`'s own bots, whose PRs are merged by the
-   repository's auto-merge workflow (see CI and auto-merge below). Wait
+   repository's auto-merge workflow once the PR is marked ready for review
+   (see step 5 and CI and auto-merge below). Wait
    for GitHub to confirm the PR merged into upstream `main`. Approval,
    passing CI and closing an unmerged PR do not qualify. Record the PR URL
    and implementation on the report, keep its learning metadata set, set it
@@ -133,6 +152,11 @@ collaborators. The four mandatory GitHub Actions checks are
 preview checks are not required: collaborators do not have Vercel access
 (only `jayeshVenkat` does), and a Vercel fork-preview
 `"Authorization required to deploy"` notice is expected and non-blocking.
+
+Every pull request, from every bot (including `jayeshVenkat`'s own bots)
+and every collaborator, is opened as a draft and marked ready for review
+only after the four mandatory checks pass (see step 5). The auto-merge
+`ready_for_review` webhook then handles merging it into `main`.
 
 The auto-merge policy blocks a merge when `enforce-rules`, `security`,
 `game-performance` or `watchdog` fails. `Dialog regressions` and

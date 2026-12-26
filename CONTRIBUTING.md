@@ -3,7 +3,11 @@
 Use this guide only when the branch you are submitting lives in your own
 fork and the PR targets `Jayesh-Gaming-World/Game-Arena:main`. If both
 branches live in the upstream repository, skip this guide and follow the
-[repository workflow](AGENTS.md).
+[repository workflow](AGENTS.md). Either way, every pull request, from
+every bot (including `jayeshVenkat`'s own bots) and every collaborator,
+is opened as a draft and marked ready for review only after the four
+mandatory GitHub Actions checks pass, as described in
+[AGENTS.md](AGENTS.md).
 
 ## Connect your accounts once
 
