@@ -220,7 +220,7 @@ type FeedbackItem = {
   kind: FeedbackKind;
   priority: FeedbackPriority;
   message: string;
-  player_name: string;
+  reporter: string;
   platform: string;
   source: FeedbackSource;
   status: keyof typeof feedbackStates;
@@ -1552,7 +1552,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           kind: feedbackKind,
           priority,
           message,
-          player_name: enteredUsername() || "Player",
+          reporter: enteredUsername() || "Player",
           platform: clientPlatform(),
           source: feedbackSource,
           client_build: clientBuild,
