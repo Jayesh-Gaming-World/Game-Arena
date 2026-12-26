@@ -83,9 +83,10 @@ let lastApiBase = "";
 let lastName = "Guest";
 let requeuedAfterCancel = false;
 
+let activeRoom = "";
 function rememberActive(active: boolean) {
   try {
-    if (active) sessionStorage.setItem(ACTIVE_KEY, JSON.stringify({ name: lastName, apiBase: lastApiBase }));
+    if (active) sessionStorage.setItem(ACTIVE_KEY, JSON.stringify({ name: lastName, apiBase: lastApiBase, room: activeRoom }));
     else sessionStorage.removeItem(ACTIVE_KEY);
   } catch {
     /* storage unavailable */
@@ -178,7 +179,8 @@ function onMessage(message: QueueStatus | MatchState | { type: "error"; detail: 
   }
 }
 
-export async function startQueue(apiBase: string, name: string): Promise<void> {
+export async function startQueue(apiBase: string, name: string, room = ""): Promise<void> {
+  activeRoom = room;
   lastApiBase = apiBase;
   lastName = name || "Guest";
   rememberActive(true);
@@ -186,7 +188,7 @@ export async function startQueue(apiBase: string, name: string): Promise<void> {
   link = null;
   session = { ...initial(), phase: "searching", since: Date.now() };
   emit();
-  const next = new OnlineLink(apiBase, onlinePlayerId(), name || "Guest", onMessage);
+  const next = new OnlineLink(apiBase, (room ? "arena-" + room + "_" : "") + onlinePlayerId(), name || "Guest", onMessage);
   next.onTransport = (transport) => update({ transport });
   link = next;
   await next.join();
@@ -226,7 +228,7 @@ export function queueClock(since: number, now = Date.now()): string {
  */
 export function resumeOnlineIfActive(): void {
   if (session.phase !== "idle") return;
-  let saved: { name?: string; apiBase?: string } | null = null;
+  let saved: { name?: string; apiBase?: string; room?: string } | null = null;
   try {
     const raw = sessionStorage.getItem(ACTIVE_KEY);
     saved = raw ? JSON.parse(raw) : null;
@@ -234,5 +236,5 @@ export function resumeOnlineIfActive(): void {
     saved = null;
   }
   if (!saved) return;
-  void startQueue(saved.apiBase || "", saved.name || "Guest");
+  void startQueue(saved.apiBase || "", saved.name || "Guest", saved.room);
 }

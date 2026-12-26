@@ -87,6 +87,8 @@ import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
 import type { TurboReport } from "./src/TurboRush";
+import { QueueBadge } from "./src/club/QueueBadge";
+import { useQueues, pending, clearQueues } from "./src/club/duel";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill } from "./src/hyperpuck/QueueOverlay";
 import type { BowlingReport, BowlingResult } from "./src/bowling/StrikeZone";
 
@@ -523,6 +525,8 @@ function Arena({ signOut }: { signOut: () => void }) {
   const reserveBadgeSpace = playerLabel && (Platform.OS !== "web" || windowWidth > 640)
     && windowWidth < 980 + 2 * badgeWidth;
   // Reserve the greeting row before session restoration so the lobby never shifts.
+  const clubQueues = useQueues();
+  const hasQueue = clubQueues.some(pending);
   const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
@@ -866,6 +870,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   const [syncNotice, setSyncNotice] = useState("");
   const progressQueue = useRef<ReturnType<typeof challengeQueue> | null>(null);
+  useEffect(() => () => clearQueues(), [apiBase, sessionToken, guestId]);
   const owner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
 
   useEffect(() => {
@@ -1545,6 +1550,9 @@ function Arena({ signOut }: { signOut: () => void }) {
         <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
       ) : null}
       {!scrollDock && playerDock}
+      {hasQueue && <View pointerEvents="box-none" nativeID="club-queue-badge" style={{alignItems:"center",zIndex:1200,position:screen==="arena"?"absolute":"relative",left:0,right:0,marginTop:screen==="arena" && windowWidth<740?55:4,marginBottom:4}}>
+        <QueueBadge title={game => ARENA_CARDS.find(c => c.slug.replace(/-/g, "_") === game)?.title ?? game} />
+      </View>}
       <View
         pointerEvents="box-none"
         style={[
