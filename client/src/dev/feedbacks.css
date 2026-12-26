@@ -158,10 +158,10 @@
 .devfb-prpreview .devfb-ext { width: 12px; height: 12px; }
 
 .devfb-reporter { min-width: 130px; max-width: 170px; overflow-wrap: break-word; }
-/* Fixer stays on one line so rows keep their height; long names truncate with the full name in the title. */
-.devfb-fixer-cell { min-width: 120px; max-width: 190px; }
-.devfb-fixer { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; vertical-align: middle; }
-.devfb-fixer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+/* Table Fixer names wrap like Reporter (e.g. "(GitHub)" drops to a second line) so the column stays compact (#103). */
+.devfb-fixer-cell { min-width: 130px; max-width: 170px; overflow-wrap: break-word; }
+.devfb-fixer { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; min-width: 0; vertical-align: middle; }
+.devfb-fixer-name { overflow-wrap: break-word; font-weight: 700; }
 /* Table Fixer text matches the Reporter cell: same inherited size, weight and line-height (#101). The detail drawer keeps its own weight. */
 .devfb td .devfb-fixer-name,
 .devfb td .devfb-fixer[data-unassigned="true"] .devfb-fixer-name,

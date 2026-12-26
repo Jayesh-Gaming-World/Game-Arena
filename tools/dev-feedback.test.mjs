@@ -181,3 +181,27 @@ test("table Fixer text uses the same size, weight and line-height as the Reporte
   // The compact in-progress age pill keeps its own smaller styling.
   assert.match(css, /\.devfb-age \{[^}]*font-size: 11px/);
 });
+
+test("table Fixer names wrap like the Reporter column and the Fixer column stays compact (#103)", () => {
+  const css = source("src/dev/feedbacks.css");
+  const reporter = css.match(/\.devfb-reporter \{([^}]*)\}/);
+  const cell = css.match(/\.devfb-fixer-cell \{([^}]*)\}/);
+  assert.ok(reporter && cell, "reporter and fixer column rules exist");
+  // Same compact column bounds as Reporter.
+  for (const prop of ["min-width", "max-width"]) {
+    const want = reporter[1].match(new RegExp(prop + ":\\s*([^;]+)"));
+    const got = cell[1].match(new RegExp(prop + ":\\s*([^;]+)"));
+    assert.ok(want && got, prop + " set on both columns");
+    assert.equal(got[1].trim(), want[1].trim(), prop + " matches Reporter");
+  }
+  // The Fixer name is not forced onto one line or clipped with an ellipsis.
+  const name = css.match(/\.devfb-fixer-name \{([^}]*)\}/);
+  assert.ok(name, "fixer name rule exists");
+  assert.doesNotMatch(name[1], /white-space:\s*nowrap/);
+  assert.doesNotMatch(name[1], /text-overflow:\s*ellipsis/);
+  assert.doesNotMatch(css, /\.devfb td [^{]*\.devfb-fixer-name[^{]*\{[^}]*white-space:\s*nowrap/);
+  assert.match(name[1], /overflow-wrap:\s*break-word/);
+  // The age pill may sit beside or beneath the wrapped name, and stays on one line itself.
+  assert.match(css, /\.devfb-fixer \{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.devfb-age \{[^}]*white-space:\s*nowrap/);
+});
