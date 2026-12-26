@@ -16,7 +16,7 @@ export function Court({ practice }: { practice: PracticeState }) {
   const quality = useCanvasQuality("percentage");
   return (
     <View style={styles.court} accessibilityLabel="3D free-throw practice court">
-      <StagePoster source={require("../assets/mini-basketball-card.png")} />
+      <StagePoster source={require("../assets/fast-hoops-card.png")} />
       <Canvas
         {...quality}
         camera={{ fov: 62, near: 0.05, far: 60, position: [0.28, 1.95, -0.53] }}

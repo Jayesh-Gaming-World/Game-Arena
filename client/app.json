@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Game Arena",
-    "slug": "mini-basketball",
+    "slug": "game-arena",
     "experiments": { "chunking": { "mode": "granular" } },
     "scheme": "minibasketball",
     "version": "2.0.0",

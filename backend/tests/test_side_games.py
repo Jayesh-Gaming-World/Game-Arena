@@ -63,7 +63,7 @@ def names(entries):
     return [(e["player_name"], e["score"]) for e in entries]
 
 
-def test_scores_without_game_or_basketball_stay_mini_basketball(client: TestClient) -> None:
+def test_scores_without_game_or_basketball_stay_in_fast_hoops(client: TestClient) -> None:
     assert basketball(client, "Jayesh", 7).json()["game"] == "basketball"
     assert basketball(client, "Hoops", 5, game="basketball").json()["game"] == "basketball"
     assert names(client.get("/api/leaderboard").json()) == [("Jayesh", 7), ("Hoops", 5)]
@@ -84,7 +84,7 @@ def test_basketball_still_requires_consistent_shots(client: TestClient) -> None:
     assert over.status_code == 422
 
 
-def test_strike_zone_scores_do_not_reach_mini_basketball(client: TestClient) -> None:
+def test_strike_zone_scores_do_not_reach_fast_hoops(client: TestClient) -> None:
     assert basketball(client, "Hoops", 9).status_code == 201
     created = strike(client, "Bowler", 187)
     assert created.status_code == 201

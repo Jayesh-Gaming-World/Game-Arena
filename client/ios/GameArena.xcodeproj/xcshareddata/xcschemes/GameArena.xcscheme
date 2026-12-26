@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-               BuildableName = "MiniBasketball.app"
-               BlueprintName = "MiniBasketball"
-               ReferencedContainer = "container:MiniBasketball.xcodeproj">
+               BuildableName = "GameArena.app"
+               BlueprintName = "GameArena"
+               ReferencedContainer = "container:GameArena.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -27,18 +27,7 @@
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES">
-      <Testables>
-         <TestableReference
-            skipped = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "00E356ED1AD99517003FC87E"
-               BuildableName = "MiniBasketballTests.xctest"
-               BlueprintName = "MiniBasketballTests"
-               ReferencedContainer = "container:MiniBasketball.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-      </Testables>
+      <Testables/>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -55,9 +44,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "MiniBasketball.app"
-            BlueprintName = "MiniBasketball"
-            ReferencedContainer = "container:MiniBasketball.xcodeproj">
+            BuildableName = "GameArena.app"
+            BlueprintName = "GameArena"
+            ReferencedContainer = "container:GameArena.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -72,9 +61,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "MiniBasketball.app"
-            BlueprintName = "MiniBasketball"
-            ReferencedContainer = "container:MiniBasketball.xcodeproj">
+            BuildableName = "GameArena.app"
+            BlueprintName = "GameArena"
+            ReferencedContainer = "container:GameArena.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

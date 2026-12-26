@@ -179,13 +179,13 @@ def test_lists_and_closes_feedback(client: TestClient, reviewer) -> None:
         headers=reviewer,
         json={
             "status": "closed",
-            "pr_details": "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6",
+            "pr_details": "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/6",
             "implementation": "Arrow keys now set power and direction. Holding a key keeps moving that value.",
         },
     )
     assert closed.status_code == 200
     assert closed.json()["status"] == "closed"
-    assert closed.json()["pr_details"] == "https://github.com/Jayesh-Gaming-World/Mini-Basketball/pull/6"
+    assert closed.json()["pr_details"] == "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/6"
     assert closed.json()["implementation"] == "Arrow keys now set power and direction. Holding a key keeps moving that value."
 
     listed_after = client.get("/api/feedback")
@@ -259,7 +259,7 @@ def test_feedback_records_arena_and_game_sources(client: TestClient) -> None:
         "/api/feedback",
         json={
             "kind": "feature",
-            "message": "Add a shot clock to Mini-Basketball.",
+            "message": "Add a shot clock to Fast Hoops.",
             "player_name": "Riley",
             "platform": "web",
             "source": "game",

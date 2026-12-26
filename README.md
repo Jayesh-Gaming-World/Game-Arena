@@ -8,7 +8,7 @@ Repository: [https://github.com/Jayesh-Gaming-World/Game-Arena](https://github.c
 
 ## The games
 
-The Game Arena home shows two rows of four game cards. Cards with a game behind them say **PLAY NOW**; the rest say **COMING SOON**.
+The lobby has 12 playable games. Each tile shows its multiplayer mode. **Live 1v1** connects two players in real time, **2P Turns** alternates turns, and **2P Duel** compares scores.
 
 | Game | What it is |
 | --- | --- |
@@ -19,7 +19,11 @@ The Game Arena home shows two rows of four game cards. Cards with a game behind 
 | **Penalty Kings** | 3D 10-kick penalty shootout where you draw straight or curved shots and time the green power bar to bend the ball past the keeper. |
 | **Strike Zone** | Bowling with its own leaderboard, daily challenges, and fullscreen play. |
 | **Cricket Smash** | Interactive cricket with 360-degree batting, customizable field placements, bowling, live stats and team scorecards, its own leaderboard, and daily challenges. |
-| **Hyper Puck** | 3D arcade air hockey against the computer (Rookie, Pro, Legend). First to 7, with bank shot and power smash bonuses. |
+| **Hyper Puck** | Air hockey against a live opponent or the computer, with bank shots and power smashes. |
+| **Pool Masters** | Line up shots and take turns on a shared pool table. |
+| **Spin Clash** | Trade table tennis shots in a live rally. |
+| **Arrow Legends** | Aim at targets and compete for the higher archery score. |
+| **Mini Golf Paradise** | Line up putts and compare scores across the course. |
 
 ### Fast Hoops
 
@@ -115,6 +119,8 @@ If Google or Facebook is not configured, choosing it reports that sign-in is not
 Use Node 22.15+ for the web build. Both Docker and Vercel run `npm run build` to export the game, check startup chunks, pack full-quality models and verify the decoder. Original GLBs remain available as fallbacks. With `VERCEL=1`, the worker can inflate gzip-packed files directly. Docker generates additional gzip variants for FastAPI to serve through content negotiation.
 
 ## Docker
+
+If you renamed an existing checkout to `Game-Arena`, keep the original Compose project name in your local `.env` before rebuilding. For example, use `COMPOSE_PROJECT_NAME=mini-basketball` if that was the previous project name. This keeps Compose connected to the existing Postgres volume. New checkouts can use the default project name.
 
 ```bash
 docker compose up -d --build
