@@ -162,3 +162,22 @@ test("fixer drafts round-trip and clear with null", () => {
   assert.deepEqual(plain(model.toApiPatch({ fixer: " Bob (GitHub) " })), { fixer: "Bob (GitHub)" });
   assert.equal(model.NO_FILTERS.fixer, "");
 });
+
+test("table Fixer text uses the same size, weight and line-height as the Reporter cell (#101)", () => {
+  const css = source("src/dev/feedbacks.css");
+  // The Reporter cell sets no typography of its own, so it renders with the table's inherited text.
+  const reporter = css.match(/\.devfb-reporter \{([^}]*)\}/);
+  assert.ok(reporter, "reporter cell rule exists");
+  assert.doesNotMatch(reporter[1], /font/);
+  // Table Fixer names, the unassigned state and the empty dash inherit that same text styling.
+  const rule = css.match(/([^{}]*\.devfb td \.devfb-fixer-name[^{}]*)\{([^}]*)\}/);
+  assert.ok(rule, "table fixer typography rule exists");
+  for (const sel of [".devfb td .devfb-fixer-name", '.devfb td .devfb-fixer[data-unassigned="true"] .devfb-fixer-name', ".devfb td.devfb-fixer-cell .devfb-none"]) {
+    assert.ok(rule[1].includes(sel), "covers " + sel);
+  }
+  for (const prop of ["font-size", "font-weight", "line-height", "letter-spacing"]) {
+    assert.match(rule[2], new RegExp(prop + ":\\s*inherit"));
+  }
+  // The compact in-progress age pill keeps its own smaller styling.
+  assert.match(css, /\.devfb-age \{[^}]*font-size: 11px/);
+});
