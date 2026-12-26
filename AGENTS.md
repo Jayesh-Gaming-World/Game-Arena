@@ -59,6 +59,15 @@ user to run commands.
    If using `tools/send-collab-pr`, pass both `--main-dir <isolated-main>`
    and `--no-rebuild` when opening or resuming a PR. This prevents automatic
    checkout selection and the default rebuild on port `8000`.
+   **GitHub Actions is the required PR verification method** for every PR,
+   including PRs from collaborators and other bots. The four mandatory
+   GitHub Actions checks are `enforce-rules`, `security`,
+   `game-performance` and `watchdog`; report their results on the PR.
+   **Vercel preview checks are not required** for collaborators or for PR
+   verification: collaborators do not have Vercel access, and only
+   `jayeshVenkat` has Vercel access. A Vercel fork-preview
+   `"Authorization required to deploy"` notice is expected and
+   non-blocking; never wait for or rely on a Vercel preview deployment.
 6. **Verify the merge and mark feedback fixed.** Other bots and external
    collaborators must not merge their own PRs. This restriction does not
    apply to `jayeshVenkat`'s own bots, whose PRs are merged by the
@@ -76,8 +85,12 @@ user to run commands.
 8. **Rebuild, visually verify and close.** For app changes, rebuild from
    the synced isolated `main` using the setup in step 3; any free local port
    is fine, leaving host port `8000` untouched. Check container
-   health when using Docker. At the preview URL, check `/health` and
+   health when using Docker. At the local server URL, check `/health` and
    `/api/ready` and confirm `/api/version` matches the synced revision.
+   Post-merge verification uses this local server on merged `main` (any
+   free local port) and/or the public production URL
+   (`https://game-arena-live.vercel.app`) once the change is live. No
+   Vercel dashboard or Vercel preview access is required.
    Visually check the affected screens and interactions there at the
    relevant desktop and mobile sizes. For documentation-only changes,
    inspect the rendered merged document and links.
@@ -114,7 +127,14 @@ Keep existing tests running and include new suites in pull request CI.
 
 ## CI and auto-merge
 
-The auto-merge policy currently blocks a merge only when `security`,
+**GitHub Actions is the required PR verification method** for all PRs and
+collaborators. The four mandatory GitHub Actions checks are
+`enforce-rules`, `security`, `game-performance` and `watchdog`. Vercel
+preview checks are not required: collaborators do not have Vercel access
+(only `jayeshVenkat` does), and a Vercel fork-preview
+`"Authorization required to deploy"` notice is expected and non-blocking.
+
+The auto-merge policy blocks a merge when `enforce-rules`, `security`,
 `game-performance` or `watchdog` fails. `Dialog regressions` and
 `two-players` are currently non-blocking because they have pre-existing
 failures on `main`. Still run and investigate them as described in
