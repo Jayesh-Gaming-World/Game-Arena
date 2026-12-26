@@ -117,6 +117,29 @@ def _respot(balls):
                 return
 
 
+def _face_next_ball(state):
+    """Give the incoming player a fresh cue, not the opponent's leftover aim."""
+    balls, seat = state["balls"], state["turn"]
+    cue = balls[0]
+    on_eight = state["score"][seat] == 7
+    targets = [
+        b
+        for b in balls[1:]
+        if not b["out"]
+        and (b["n"] == 8 if on_eight else b["n"] != 8 and (b["n"] > 8) == seat)
+    ]
+    target = min(
+        targets,
+        key=lambda b: math.hypot(b["x"] - cue["x"], b["y"] - cue["y"]),
+        default=None,
+    )
+    state["angle"] = (
+        math.atan2(target["y"] - cue["y"], target["x"] - cue["x"])
+        if target
+        else -math.pi / 2
+    )
+
+
 def _settle(state):
     balls, seat, first = state["balls"], state["turn"], state["first"]
     for b in balls:
@@ -150,6 +173,8 @@ def _settle(state):
         spin=0,
         power=65,
     )
+    if not keep:
+        _face_next_ball(state)
 
 
 def advance(state: dict, dt: float) -> None:
@@ -179,6 +204,7 @@ def advance(state: dict, dt: float) -> None:
                 spin=0,
                 power=65,
             )
+            _face_next_ball(state)
 
 
 def snapshot(state: dict) -> dict:

@@ -137,3 +137,62 @@ def test_cushion_uses_shooter_spin_and_rejects_changes_in_flight():
         assert s["balls"][0]["vx"] < 0
     assert flat["balls"][0]["vy"] == 0
     assert left["balls"][0]["vy"] < 0
+
+def _aimed_at(s, number):
+    cue = s["balls"][0]
+    ball = next(b for b in s["balls"] if b["n"] == number)
+    return math.atan2(ball["y"] - cue["y"], ball["x"] - cue["x"])
+
+
+@pytest.mark.parametrize(
+    ("seat", "cleared", "expected"), [(0, False, 9), (1, False, 1), (0, True, 8)]
+)
+def test_timeout_handoff_aims_at_incoming_players_nearest_legal_ball(
+    seat, cleared, expected
+):
+    incoming = 1 - seat
+    s = pool.initial()
+    s["turn"] = seat
+    if cleared:
+        for b in s["balls"]:
+            if (b["n"] > 8 if incoming else 0 < b["n"] < 8):
+                b["out"] = True
+        s["score"][incoming] = 7
+    # Keep the expected target closest to the cue, well away from the rack.
+    s["balls"][0].update(x=100, y=420)
+    next(b for b in s["balls"] if b["n"] == expected).update(x=250, y=380)
+    pool.control(s, seat, "aim", {"angle": 2.5, "power": 20, "spin": 1})
+    pool.advance(s, pool.TURN_SECONDS)
+    assert s["turn"] == incoming
+    assert s["angle"] == pytest.approx(_aimed_at(s, expected))
+
+
+@pytest.mark.parametrize(("seat", "target", "expected"), [(0, 9, 10), (1, 1, 2)])
+def test_shot_handoff_replaces_the_shooters_aim(seat, target, expected):
+    s = _side_pocket(target, seat)
+    next(b for b in s["balls"] if b["n"] == expected).update(x=250, y=300)
+    _shoot(s)
+    assert s["phase"] == "ready" and s["turn"] == 1 - seat
+    assert s["angle"] == pytest.approx(_aimed_at(s, expected))
+
+
+def test_scratch_handoff_aims_from_the_respotted_cue():
+    s = pool.initial()
+    s["balls"][0].update(x=150, y=250)
+    s["balls"][1].update(x=180, y=380)
+    _shoot(s)
+    assert s["turn"] == 1 and s["message"] == "Scratch"
+    cue = s["balls"][0]
+    nearest = min(
+        (b for b in s["balls"] if b["n"] > 8 and not b["out"]),
+        key=lambda b: math.hypot(b["x"] - cue["x"], b["y"] - cue["y"]),
+    )
+    assert s["angle"] == pytest.approx(_aimed_at(s, nearest["n"]))
+
+
+@pytest.mark.parametrize(("seat", "target"), [(0, 1), (1, 9)])
+def test_keeping_the_turn_keeps_the_aim(seat, target):
+    s = _side_pocket(target, seat)
+    _shoot(s)
+    assert s["turn"] == seat
+    assert s["angle"] == math.pi
