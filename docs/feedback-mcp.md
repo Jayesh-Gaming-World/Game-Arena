@@ -56,6 +56,12 @@ Before designing a new game, list `scope: "all_games"` and `scope: "multiplayer"
 `triage_feedback` and `close_feedback` accept `scope`, `game`, `tags` and `learning`. Sending `null`
 (or blank text, or `[]` for tags) clears a field. `triage_feedback` can update this metadata on
 fixed or closed reports without changing their status, so past reports can be backfilled.
+
+`triage_feedback` also accepts an optional `reporter` (who filed the report, up to 24 letters,
+numbers, spaces, `_` and `-`, plus an optional `(Google)`, `(Facebook)`, `(GitHub)` or `(Apple)`
+tag). Use it to standardize historical reporter names, e.g. `jayeshVenkat (GitHub)` or
+`Venkat Sundramurthy (Google)`, on reports in any status, including fixed and closed, without
+changing their status. Omitting `reporter` keeps the stored name; blank or `null` is rejected.
 The reviewer REST endpoints (`POST /api/feedback/{id}/triage`, `POST /api/feedback/{id}/close` and
 `GET /api/feedback/private`) accept the same fields and filters.
 
