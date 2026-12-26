@@ -27,6 +27,8 @@ export type PlayerProfile = {
   games_played: number;
   best_score: number;
   average_score: number;
+  /** True for whitelisted developers. Unlocks the Developer tools. */
+  is_dev?: boolean;
 };
 
 export type LoginResponse = {

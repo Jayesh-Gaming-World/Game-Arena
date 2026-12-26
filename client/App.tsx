@@ -84,6 +84,8 @@ import { LiteTileArt, LiteTitle } from "./src/LiteLobby";
 import { useGraphicsQuality } from "./src/graphicsQuality";
 import { LobbyMusic } from "./src/LobbyMusic";
 import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
+import { DeveloperButton } from "./src/dev/DeveloperButton";
+import { DeveloperTools } from "./src/dev/DeveloperTools";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
 import type { TurboReport } from "./src/TurboRush";
@@ -528,6 +530,10 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [authReady, setAuthReady] = useState(false);
   const [sessionToken, setSessionToken] = useState("");
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  // The server decides who is a developer and checks it again on every developer request.
+  const isDeveloper = Platform.OS === "web" && Boolean(profile?.is_dev);
+  const [developerOpen, setDeveloperOpen] = useState(false);
+  useEffect(() => { if (!isDeveloper) setDeveloperOpen(false); }, [isDeveloper]);
   const [providers, setProviders] = useState<AuthProviders | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
   const [accountDeletedNotice, setAccountDeletedNotice] = useState(false);
@@ -2001,14 +2007,17 @@ function Arena({ signOut }: { signOut: () => void }) {
           ]}
         >
           {screen === "arena" && (
-            <Pressable
-              nativeID="arena-feedback-send"
-              accessibilityRole="button"
-              style={styles.arenaFeedbackButton}
-              onPress={() => openFeedback("arena")}
-            >
-              <Text style={styles.feedbackButtonLabel}>Send arena feedback</Text>
-            </Pressable>
+            <View style={styles.arenaFooterActions}>
+              {isDeveloper && <DeveloperButton onPress={() => setDeveloperOpen(true)} />}
+              <Pressable
+                nativeID="arena-feedback-send"
+                accessibilityRole="button"
+                style={styles.arenaFeedbackButton}
+                onPress={() => openFeedback("arena")}
+              >
+                <Text style={styles.feedbackButtonLabel}>Send arena feedback</Text>
+              </Pressable>
+            </View>
           )}
           {cookiePromptOpen ? (
             <View nativeID="arena-cookie" style={styles.cookieMini} accessibilityRole="alert">
@@ -2309,6 +2318,10 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       </Modal>
+
+      {isDeveloper && developerOpen && (
+        <DeveloperTools apiBase={apiBase} token={sessionToken} onClose={() => setDeveloperOpen(false)} />
+      )}
 
       <Modal visible={feedbackOpen} transparent animationType="fade" onRequestClose={() => setFeedbackOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -2711,6 +2724,7 @@ const styles = StyleSheet.create({
     padding: 18,
     gap: 10,
   },
+  arenaFooterActions: { flexDirection: "row", alignItems: "center", gap: 8 },
   arenaFeedbackButton: {
     minHeight: 36, justifyContent: "center", alignItems: "center", paddingHorizontal: 12,
     backgroundColor: "#e8772e", borderColor: "#ffd18a", borderWidth: 1.5, borderRadius: 10,

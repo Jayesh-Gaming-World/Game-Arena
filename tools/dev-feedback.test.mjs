@@ -1,0 +1,84 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
+
+const require = createRequire(new URL("../client/package.json", import.meta.url));
+const ts = require("typescript");
+const source = file => readFileSync(new URL("../client/" + file, import.meta.url), "utf8");
+
+function load(file) {
+  const { outputText } = ts.transpileModule(source(file), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  runInNewContext(outputText, { exports });
+  return exports;
+}
+
+const model = load("src/dev/feedbackModel.ts");
+// Values built inside the vm context have their own prototypes; compare them as plain data.
+const plain = value => JSON.parse(JSON.stringify(value));
+const row = (id, extra) => ({
+  id, kind: "bug", priority: "P2", message: "Net floats", player_name: "Sam", platform: "web", source: "arena",
+  status: "open", pr_details: null, implementation: null, client_build: null, server_build: null,
+  created_at: `2026-12-${String(id).padStart(2, "0")} 08:00:00`, ...extra,
+});
+const rows = [
+  row(1, { priority: "P3", status: "closed", message: "Ticket 2 again" }),
+  row(2, { priority: "P0", pr_details: "PR 90", platform: "ios" }),
+  row(3, { priority: "P1", status: "fixed", implementation: "Clamped the rim", source: null }),
+];
+const ids = filters => plain(model.filterFeedback(rows, { ...model.NO_FILTERS, ...filters }).map(r => r.id));
+
+test("developer feedback search covers id, text, player, PR and implementation", () => {
+  assert.deepEqual(ids({ q: "#2" }), [2]);
+  assert.deepEqual(ids({ q: "2" }), [1, 2]);
+  assert.deepEqual(ids({ q: "pr 90" }), [2]);
+  assert.deepEqual(ids({ q: "RIM" }), [3]);
+  assert.deepEqual(ids({ q: "sam" }), [1, 2, 3]);
+});
+
+test("developer feedback filters combine and P0P1 means both urgent levels", () => {
+  assert.deepEqual(ids({ priority: "P0P1" }), [2, 3]);
+  assert.deepEqual(ids({ priority: "P0P1", status: "open", platform: "ios" }), [2]);
+  assert.equal(model.hasActiveFilters(model.NO_FILTERS), false);
+  assert.equal(model.hasActiveFilters({ ...model.NO_FILTERS, kind: "bug" }), true);
+});
+
+test("developer feedback sorts by date, priority and status without mutating the list", () => {
+  const order = key => plain(model.sortFeedback(rows, key).map(r => r.id));
+  assert.deepEqual(order("newest"), [3, 2, 1]);
+  assert.deepEqual(order("oldest"), [1, 2, 3]);
+  assert.deepEqual(order("priority"), [2, 3, 1]);
+  assert.deepEqual(order("status"), [2, 3, 1]);
+  assert.deepEqual(plain(rows.map(r => r.id)), [1, 2, 3]);
+  assert.deepEqual(plain(model.summarize(rows)), {
+    total: 3, open: 1, in_progress: 0, fixed: 1, deployed: 0, closed: 1, urgent: 2,
+  });
+});
+
+test("saving sends only changed fields and refuses an empty message or name", () => {
+  const draft = model.toDraft(rows[1]);
+  assert.deepEqual(plain(model.changedFields(rows[1], draft)), {});
+  const patch = model.changedFields(rows[1], { ...draft, status: "fixed", pr_details: "" });
+  assert.deepEqual(plain(patch), { status: "fixed", pr_details: "" });
+  assert.equal(model.draftProblem(patch), "");
+  assert.match(model.draftProblem({ message: "  " }), /Message/);
+  assert.match(model.draftProblem({ player_name: "" }), /Player name/);
+});
+
+test("server timestamps are read as UTC and stored values stay selectable", () => {
+  assert.equal(model.parseServerTime("2026-12-26 08:09:50").toISOString(), "2026-12-26T08:09:50.000Z");
+  assert.equal(model.parseServerTime("2026-12-26T08:09:50+00:00").toISOString(), "2026-12-26T08:09:50.000Z");
+  assert.equal(model.parseServerTime("soon"), null);
+  assert.deepEqual(plain(model.optionsWith(["web"], ["web", "tv", null])), ["web", "tv"]);
+});
+
+test("the Developer button is gated on is_dev and sits directly before arena feedback", () => {
+  const app = source("App.tsx");
+  assert.match(app, /const isDeveloper = Platform\.OS === "web" && Boolean\(profile\?\.is_dev\);/);
+  assert.match(app, /\{isDeveloper && <DeveloperButton [^\n]*\/>\}\s*<Pressable\s+nativeID="arena-feedback-send"/);
+  assert.match(app, /\{isDeveloper && developerOpen && \(\s*<DeveloperTools /);
+});
