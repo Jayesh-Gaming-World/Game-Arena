@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import * as turbo from "../client/src/turbo.ts";
+import * as galaxy from "../client/src/galaxy.ts";
+import * as bowling from "../client/src/bowling/game.ts";
+
+const ts = createRequire(new URL("../client/package.json", import.meta.url))("typescript");
+const noop = () => {};
+const jsx = (type, props) => ({ type, props });
+
+function compile(file) {
+  return ts.transpileModule(readFileSync(new URL("../client/src/" + file, import.meta.url), "utf8"), {
+    fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+}
+const arena = {};
+runInNewContext(compile("club/arenaDuel.ts"), { exports: arena, require: () => ({}) });
+
+// Run each seat's actual handlers and effects. The 3D renderer is replaced by explicit animation ticks.
+function player(game, seat, events=[]) {
+  const outputText = compile(game === "StrikeZone" ? "bowling/StrikeZone.tsx" : game+".tsx");
+  const sent = [], scores = [], slots = [];
+  let index, effects, frame, ready = 0;
+  const duel = { seat, room: "test", live: false, events, ready: () => ready++,
+    play: data => sent.push({ seat, data: [...data] }), progress: (...s) => scores.push(s) };
+  const modules = {
+    react: {
+      useState: init => {
+        const i = index++;
+        if (!(i in slots)) slots[i] = typeof init === "function" ? init() : init;
+        return [slots[i], v => { slots[i] = typeof v === "function" ? v(slots[i]) : v; }];
+      },
+      useRef: current => slots[index++] ??= { current },
+      useEffect: (fn, deps) => {
+        const prior = slots[index];
+        slots[index++] = deps;
+        if (!prior || !deps || deps.some((v,i) => v !== prior[i])) effects.push(fn);
+      },
+    },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { Platform: { OS: "ios" }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({width:390,height:844}) },
+    "./turbo": turbo, "./galaxy": galaxy,
+    "./TurboStage": { TurboStage: "stage" }, "./GalaxyStage": { GalaxyStage: "stage" },
+    "./turboSound": { createTurboSounds: () => ({ unlock: noop }) },
+    "./club/arenaDuel": { useDuel: () => duel, roomRandom: arena.roomRandom }, "../club/arenaDuel": { useDuel: () => duel },
+    "./useSpacebarStartReplay": { useSpacebarStartReplay: noop }, "../useSpacebarStartReplay": { useSpacebarStartReplay: noop },
+    "./bullseyeSound": { playDartThrow: noop, preloadDartThrow: noop },
+    "./bullseyeHitSound": { unlockDartHitSound: noop, dartSticksInBoard: () => false },
+    "./game": bowling, "./camera": { angles: [] }, "./Lane": { Lane: "lane" },
+    "./sound": { effects: () => ({ roll:noop }) }, "../graphicsQuality": { useCanvasQuality: noop },
+    "@react-native-async-storage/async-storage": { __esModule:true, default: { getItem: async () => null } },
+  };
+  const exports = {};
+  runInNewContext(outputText, { exports, require: id => modules[id] ?? {}, setTimeout: noop, setInterval: noop, performance: {now: () => 0}, requestAnimationFrame: f => {frame=f;} });
+  function render(blocked=false) {
+    index=0;
+    effects=[];
+    const tree = exports[game]({ blocked, onProgress: assert.fail, onDart: assert.fail, onRoll: assert.fail, onGameOver: assert.fail });
+    effects.forEach(f => f());
+    if (game === "Bullseye") {
+      const stage = tree.props.children[0].props;
+      return { fire: () => { stage.onAim(seat ? 0 : 300,seat ? 0 : 280); stage.onThrow(); }, flight:stage.flight, finish:()=>frame(10000) };
+    }
+    const nodes=[];
+    function visit(node) {
+      if(Array.isArray(node)) return node.forEach(visit);
+      if(!node?.props) return;
+      nodes.push(node);
+      visit(node.props.children);
+    }
+    visit(tree);
+    if (game==="TurboRush" || game==="GalaxyBlitz") return nodes.find(n=>n.type==="stage").props;
+    const lane=nodes.find(n=>n.type==="lane").props;
+    const roll=nodes.find(n=>n.props.nativeID==="bowling-roll").props.children[0].props;
+    const aim=nodes.find(n=>n.props.label==="Aim increase").props;
+    return { fire:roll.action, flight:lane.roll, finish:lane.onFinish, aim:aim.action };
+  }
+  render(true);
+  assert.equal(ready,0);
+  const waiting=render();
+  if (waiting.fire) waiting.fire();
+  else {
+    assert.equal(waiting.game.phase, "ready");
+    assert.equal(waiting.paused,true);
+  }
+  assert.equal(ready,1);
+  assert.equal(sent.length,0);
+  duel.live=true;
+  return { render, sent, scores };
+}
+
+for (const game of ["Bullseye","StrikeZone"]) {
+  test(game+" gates input, replays each accepted shot for both seats, and reports only personal scores",()=>{
+    const events=[];
+    const players=[0,1].map(seat=>player(game,seat,events));
+    let match=bowling.newMatch(2);
+    while (game==="Bullseye" ? events.length<10 : !match.done) {
+      const seat=game==="Bullseye" ? events.length%2 : match.player;
+      // Seat 0 aims for strikes, seat 1 rolls straight. This also exercises bonus balls.
+      if (game==="StrikeZone" && seat===0) for (let i=0;i<4;i++) players[0].render().aim();
+      for(const p of players){
+        const view=p.render();
+        view.fire();
+        view.fire();
+        assert.equal(p.render().flight,null);
+      }
+      assert.equal(players[1-seat].sent.length,0);
+      assert.equal(players[seat].sent.length,1);
+      const event=players[seat].sent.pop();
+      events.push(event);
+      if(game==="StrikeZone"){
+        const aim=seat===0 ? .4 : 0;
+        assert.deepEqual(event.data.slice(0,4),[0,aim,0,30]);
+        const left=bowling.simulate({start:0,aim,hook:0,speed:30},match.rack).left;
+        assert.equal(event.data[4],match.rack.length-left.length);
+        match=bowling.advance(match,left);
+      }
+      for(const p of players){
+        p.render();
+        const view=p.render();
+        assert.ok(view.flight);
+        view.fire();
+        assert.equal(p.sent.length,0);
+        view.finish();
+        assert.equal(p.scores.length,events.length);
+      }
+    }
+    for(const [seat,p] of players.entries()){
+      const score=game==="Bullseye" ? (seat?0:250) : bowling.totals(match.cards[seat])[9];
+      assert.deepEqual(p.scores.at(-1),[score,true]);
+      p.render().fire();
+      assert.equal(p.sent.length,0);
+      const restored=player(game,seat,events);
+      restored.render();
+      restored.render().finish();
+      assert.deepEqual(restored.scores,[[score,true]]);
+    }
+  });
+}

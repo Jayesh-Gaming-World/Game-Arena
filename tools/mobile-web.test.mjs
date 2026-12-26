@@ -57,6 +57,7 @@ test("Bullseye scores the tapped position before another animation frame", () =>
   let frame;
   let result;
   const { Bullseye } = load("Bullseye.tsx", {
+    "./club/arenaDuel": { useDuel: () => null },
     "./bullseyeSound": { playDartThrow: noop },
     "./bullseyeHitSound": { unlockDartHitSound: noop, dartSticksInBoard: () => false },
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
