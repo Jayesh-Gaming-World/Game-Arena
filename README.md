@@ -6,6 +6,8 @@ One Expo React Native TypeScript app runs the games on web, Android, and iOS. A 
 
 Repository: [https://github.com/Jayesh-Gaming-World/Game-Arena](https://github.com/Jayesh-Gaming-World/Game-Arena)
 
+**New collaborator?** Start with [Roles & Responsibilities: Maintainer vs. Collaborators](CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators) in the contributor guide, then follow the [development workflow](AGENTS.md). The same rules apply to people and to any AI coding assistant.
+
 Submitting a PR from your own fork? [Set up GitHub and Game Arena Feedback for your coding assistant](CONTRIBUTING.md).
 
 ## The games

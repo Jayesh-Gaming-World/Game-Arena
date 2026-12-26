@@ -1,13 +1,109 @@
-# Contributing to Game Arena from a fork
+# Contributing to Game Arena
 
-Use this guide only when the branch you are submitting lives in your own
+The roles and shared rules below apply to every contributor. Use the fork
+setup steps only when the branch you are submitting lives in your own
 fork and the PR targets `Jayesh-Gaming-World/Game-Arena:main`. If both
-branches live in the upstream repository, skip this guide and follow the
-[repository workflow](AGENTS.md). Either way, every pull request, from
+branches live in the upstream repository, skip the fork setup steps and
+follow the [repository workflow](AGENTS.md). Either way, every pull request, from
 every bot (including `jayeshVenkat`'s own bots) and every collaborator,
 is opened as a draft and marked ready for review only after the four
 mandatory GitHub Actions checks pass, as described in
 [AGENTS.md](AGENTS.md).
+
+## Roles & Responsibilities: Maintainer vs. Collaborators
+
+These roles apply to every contributor, whether a person or any AI coding
+assistant. Codex, Claude, Cursor and every other assistant follow the same
+rules on equal terms. The step-by-step workflow is in [AGENTS.md](AGENTS.md).
+
+### Maintainer and maintainer bots
+
+These responsibilities belong to the repository maintainer (`jayeshVenkat`)
+and the maintainer's bots:
+
+- **Always-on pull request review and merge gatekeeping.** A GitHub webhook
+  starts a review when a non-draft pull request is marked ready for review
+  (`ready_for_review`), when a pull request is opened as non-draft, and
+  when new commits are pushed to a non-draft pull request (`synchronize`).
+  Draft pull requests are not reviewed.
+- **Checks first.** The reviewer waits until the four mandatory GitHub
+  Actions checks (`enforce-rules`, `security`, `game-performance` and
+  `watchdog`) finish on the latest head commit.
+- **Full review.** The reviewer reads the whole diff, the tests and the
+  quality of the change, including visual quality for UI and game changes,
+  and checks that the pull request follows the shared rules below.
+- **Changes requested when not satisfied.** If anything falls short, the
+  reviewer leaves review comments or requests changes (`REQUEST_CHANGES`)
+  that explain what to fix. When the author pushes new commits, the
+  reviewer re-reviews the updated head automatically.
+- **Merge only when satisfied.** The reviewer merges a pull request only
+  when the mandatory checks pass and the review is satisfactory, and
+  resolves merge conflicts onto `main` when needed. After the merge, the
+  linked feedback item is marked `fixed`.
+- **Upstream access and operations.** The maintainer's bots push branches
+  directly to `Jayesh-Gaming-World/Game-Arena`. The maintainer verifies
+  production deployments on
+  [game-arena-live.vercel.app](https://game-arena-live.vercel.app) and runs
+  the maintainer's local development environment. Collaborators do not need
+  Vercel access; GitHub Actions is the required pull request verification.
+
+### Shared rules for everyone
+
+These rules apply to the maintainer, the maintainer's bots, every
+collaborator and every AI assistant a collaborator uses.
+
+- **Feedback first.** Never start work without a Game Arena feedback item.
+  The lifecycle is `open` → `in_progress` → linked in the pull request
+  with `Feedback: #<id>` → `fixed`, with the pull request details and an
+  implementation summary, after the merge → `closed` only after visual
+  verification of merged `main`.
+- **Reporter names and structured learnings.** Write the reporter name with
+  the account provider in parentheses, such as `<handle> (GitHub)` or
+  `<Name> (Google)`. Record `scope`, `game` (when it applies), `tags`
+  and a reusable `learning` on every feedback item. Before designing or
+  building a new game or a multiplayer feature, query past learnings
+  (`scope="all_games"` and `scope="multiplayer"`, `has_learning=true`).
+- **Separate, focused, draft-first pull requests.** Give each feedback item
+  its own branch and its own pull request, with clean, meaningful commits.
+  - Always open the pull request as a draft (`draft: true`).
+  - Keep it a draft until `enforce-rules`, `security`,
+    `game-performance` and `watchdog` pass on the latest head commit.
+  - Only then mark it ready for review.
+  - If the maintainer review requests changes, push the fixes to the same
+    pull request branch. The checks run again on the new head, and the
+    reviewer re-reviews automatically.
+- **Quality and visual verification.** Aim for high visual quality across
+  games, backgrounds, home screens, buttons and the Developer UI. Add
+  regression tests for fixes. After the merge, visually verify the change
+  on merged `main` from a local server on any free port before marking the
+  feedback item `closed`. For documentation changes, check the rendered
+  text and links.
+
+### Always-on and on-demand work
+
+| Work | When it runs |
+| --- | --- |
+| Pull request review, re-review after new commits, change requests and merge gatekeeping | **Always on.** Starts automatically on `ready_for_review`, non-draft `opened` and `synchronize` events. |
+| Feature work and bug fixes | **On demand**, when requested. |
+| Visual QA and post-merge verification before closing feedback | **On demand**, after a merge. |
+| Feedback audits, backfills and learning updates | **On demand**, when requested. |
+| Production deployment checks | **On demand**, by the maintainer. |
+
+### Pull request review and merge lifecycle
+
+1. Open or create the feedback item and mark it `in_progress`.
+2. Work on a separate branch and open the pull request as a **draft** with
+   exactly one `Feedback: #<id>` reference.
+3. While it is a draft, wait until all four mandatory GitHub Actions checks
+   pass on the latest head, then mark it **ready for review**.
+4. The always-on maintainer review waits for the checks, then reviews the
+   diff, tests and quality.
+5. If changes are requested, push fixes to the same branch. The checks and
+   the re-review run again on the new head.
+6. When the reviewer is satisfied, the pull request is merged into `main`,
+   and the linked feedback item is marked `fixed`.
+7. After visual verification of merged `main`, the feedback item is marked
+   `closed`.
 
 ## Connect your accounts once
 

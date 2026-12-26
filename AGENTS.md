@@ -4,6 +4,10 @@ Follow these eight steps for each feature, fix or other repository change.
 For work already underway, resume at the last verified step. Questions and
 status checks alone do not start a new task.
 
+See [Roles & Responsibilities: Maintainer vs. Collaborators](CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators)
+for what the maintainer and maintainer bots do, the rules shared by every
+contributor, and which work is always on versus on demand.
+
 Use an agent-owned clone for development, testing and post-merge verification.
 Leave the user's regular checkout (including local `main`) and host port
 `8000` untouched unless the user explicitly requests that specific resource.
@@ -71,8 +75,13 @@ user to run commands.
    - Only once all four mandatory checks are green, mark the pull request
      **ready for review** (`ready_for_review`). Never mark it ready while
      a mandatory check is pending, failing or missing.
-   - Once it is marked ready for review, the maintainer or the auto-merge
-     `ready_for_review` webhook merges it into `main` as usual.
+   - Once it is marked ready for review, the always-on maintainer review
+     (started by the `ready_for_review` webhook) reviews the diff, tests
+     and quality. If the reviewer is not satisfied, it leaves review
+     comments or requests changes; push the fixes to the same branch so
+     the checks and the re-review run again. The pull request is merged
+     into `main` only when the reviewer is satisfied. See
+     [the review and merge lifecycle](CONTRIBUTING.md#pull-request-review-and-merge-lifecycle).
 
    If using `tools/send-collab-pr`, pass both `--main-dir <isolated-main>`
    and `--no-rebuild` when opening or resuming a PR. This prevents automatic
@@ -155,8 +164,10 @@ preview checks are not required: collaborators do not have Vercel access
 
 Every pull request, from every bot (including `jayeshVenkat`'s own bots)
 and every collaborator, is opened as a draft and marked ready for review
-only after the four mandatory checks pass (see step 5). The auto-merge
-`ready_for_review` webhook then handles merging it into `main`.
+only after the four mandatory checks pass (see step 5). The always-on
+maintainer review, started by the `ready_for_review` webhook, then reviews
+it and merges it into `main` only when the review is satisfactory. New
+commits pushed after review comments are re-reviewed automatically.
 
 The auto-merge policy blocks a merge when `enforce-rules`, `security`,
 `game-performance` or `watchdog` fails. `Dialog regressions` and
