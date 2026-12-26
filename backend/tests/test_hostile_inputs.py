@@ -445,6 +445,21 @@ def test_new_profile_uses_neutral_nickname_instead_of_sanitized_provider_name(cl
     assert [row["display_name"] for row in stored] == [nickname]
 
 
+@pytest.mark.parametrize("payload", XSS_PAYLOADS + SQL_PAYLOADS)
+def test_new_account_never_publishes_a_hostile_provider_name(client: TestClient, monkeypatch, payload: str) -> None:
+    """New accounts get a neutral Player-XXXX nickname, so a raw hostile provider name is never stored or returned."""
+    headers = _sign_in_dev(client, monkeypatch, display_name=payload)
+    profile = client.get("/api/me", headers=headers)
+    assert profile.status_code == 200
+    _assert_safe_json(profile)
+    name = profile.json()["display_name"]
+    assert re.fullmatch(r"Player-[0-9A-F]{4}", name), name
+    assert payload not in profile.text
+    with db.get_connection() as connection:
+        stored = connection.execute("SELECT display_name FROM users").fetchall()
+    assert [row["display_name"] for row in stored] == [name]
+
+
 def test_hostile_logout_token_is_harmless(client: TestClient, monkeypatch) -> None:
     dev = _sign_in_dev(client, monkeypatch)
     for payload in SQL_PAYLOADS:
