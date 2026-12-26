@@ -6,6 +6,8 @@ export const SCREENS = {
   strike_zone: "bowling",
   penalty: "penalty",
   cricket: "cricket",
+  galaxy_blitz: "galaxy",
+  turbo_rush: "turbo",
 } as const;
 export type OriginalGame = keyof typeof SCREENS;
 export const RULES: Record<OriginalGame, string> = {
@@ -14,6 +16,8 @@ export const RULES: Record<OriginalGame, string> = {
   strike_zone: "Alternate frames · 10 frames each",
   penalty: "Take turns in goal · 5 kicks each",
   cricket: "Bat and bowl · 1 over each",
+  galaxy_blitz: "90 seconds · Highest score wins",
+  turbo_rush: "90 seconds · Highest score wins",
 };
 export type Play = { seat: number; data: number[] };
 export type ArenaDuel = {

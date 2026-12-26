@@ -140,3 +140,55 @@ for (const game of ["Bullseye","StrikeZone"]) {
     }
   });
 }
+
+for (const name of ["TurboRush", "GalaxyBlitz"]) {
+  test(name+" starts on the server signal, shares the schedule, and submits once on game over", () => {
+    const players = [player(name,0), player(name,1)];
+    const stages = players.map(p=>p.render());
+    const [a,b] = stages.map(s=>s.game);
+    assert.ok(stages.every(s=>!s.paused));
+    if(name==="TurboRush") {
+      assert.equal(a.timer,0);
+      assert.deepEqual(a.traffic,b.traffic);
+      const idle={steer:0,targetX:null,boost:false,brake:false};
+      for(let i=0;i<1800;i++) {
+        a.safe=b.safe=2;
+        turbo.step(a,idle,1/60);
+        turbo.step(b,idle,1/60);
+      }
+      assert.ok(a.distance>1000);
+      assert.deepEqual(a.traffic,b.traffic);
+      assert.deepEqual(a.pickups,b.pickups);
+    } else {
+      assert.equal(a.phase,"playing");
+      assert.deepEqual(a.queue,b.queue);
+      const idle={target:null,moveX:0,moveZ:0,firing:false};
+      for(let i=0;i<600;i++){
+        // Extra random draws on one seat must not shift the spawn order or timing.
+        a.random.drops();
+        a.random.fragments();
+        a.random.fire();
+        galaxy.stepGame(a,1/60,idle);
+        galaxy.stepGame(b,1/60,idle);
+      }
+      assert.ok(a.rocks.length+a.drones.length>0);
+      assert.deepEqual(a.rocks,b.rocks);
+      assert.deepEqual(a.drones.map(d=>d.baseX),b.drones.map(d=>d.baseX));
+      assert.equal(a.spawnIn,b.spawnIn);
+    }
+    for(const [seat,p] of players.entries()){
+      const stage=stages[seat];
+      stage.game.score=240+seat;
+      stage.onEvents([{type:"damage"}]);
+      // Turbo updates its HUD from the crash callback or an interval.
+      if(name==="TurboRush") stage.onEvents([{type:"crash",hull:2}]);
+      p.render();
+      assert.deepEqual(p.scores.at(-1),[240+seat,false]);
+      stage.game.phase="over";
+      stage.onEvents([{type:"over"}]);
+      p.render();
+      p.render();
+      assert.deepEqual(p.scores.filter(([,done])=>done),[[240+seat,true]]);
+    }
+  });
+}

@@ -105,6 +105,7 @@ test("Penalty Kings ignores unrelated fingers and discards cancelled strokes", (
 
 test("landscape Turbo Rush can steer and boost with independent fingers", () => {
   const { TurboRush } = load("TurboRush.tsx", {
+    "./club/arenaDuel": { useDuel: () => null },
     "./turbo": { newGame: () => ({phase:"playing"}), MAX_HULL:3 },
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
     "./TurboStage": { TurboStage: "stage" },
