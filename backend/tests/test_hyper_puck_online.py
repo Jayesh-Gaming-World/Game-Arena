@@ -225,3 +225,12 @@ def test_websocket_cancel(client):
             msg = wa.receive_json()
         assert client.get("/api/hyper-puck/online").json()["waiting"] == 0
 
+
+
+def test_accepted_rooms_do_not_mix_with_other_pairs(client):
+    room = "arena-" + "a" * 24 + "_"
+    first = join(client, room+"one", "One")
+    outsider = join(client, "legacy-waiter", "Guest")
+    assert first["status"] == outsider["status"] == "queued"
+    assert join(client, room+"two", "Two")["status"] == "matched"
+    assert join(client, "legacy-next", "Guest")["status"] == "matched"

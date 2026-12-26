@@ -1024,8 +1024,19 @@ class Hub:
 
     def _pair(self, now: float) -> None:
         while len(self.queue) >= 2:
-            a = self.queue.pop(0)
-            b = self.queue.pop(0)
+            # Accepted badge invitations share a random room prefix. Legacy
+            # clients still pair FIFO, without stealing either accepted seat.
+            waiting = {}
+            for index, player in enumerate(self.queue):
+                prefix = player.player_id.split("_", 1)[0]
+                room = prefix if prefix.startswith("arena-") and len(prefix) == 30 else ""
+                if room in waiting:
+                    b = self.queue.pop(index)
+                    a = self.queue.pop(waiting[room])
+                    break
+                waiting[room] = index
+            else:
+                return
             match = Match(secrets.token_urlsafe(9), [a, b], now)
             a.seat, b.seat = 1, 2
             a.match_id = b.match_id = match.id

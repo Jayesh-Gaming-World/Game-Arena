@@ -7,10 +7,13 @@ Platform = Literal["web", "android", "ios"]
 
 # Each game keeps its own leaderboard. Scores without a game are Fast Hoops.
 # Add a new game here (and its score limit) to give it a separate leaderboard, e.g. "penalty".
-Game = Literal["basketball", "strike_zone", "cricket", "penalty", "hyper_puck", "bullseye", "galaxy_blitz", "turbo_rush"]
+Game = Literal["basketball", "strike_zone", "cricket", "penalty", "hyper_puck", "bullseye", "galaxy_blitz", "turbo_rush", "pool_masters", "spin_clash", "arrow_legends", "mini_golf_paradise"]
 GAME_SCORE_LIMITS: dict[str, int] = {"basketball": 300, "strike_zone": 300, "cricket": 1000, "penalty": 4500, "hyper_puck": 10000}
 # Five darts at 50 each; the arcade games have no natural ceiling.
 GAME_SCORE_LIMITS.update({"bullseye": 250, "galaxy_blitz": 10_000_000, "turbo_rush": 10_000_000})
+CLUB_LIMITS = {"pool_masters": 2000, "spin_clash": 15000, "arrow_legends": 120, "mini_golf_paradise": 3600}
+GAME_SCORE_LIMITS.update(CLUB_LIMITS)
+
 # Older names some clients may send.
 GAME_ALIASES: dict[str, str] = {"strike": "strike_zone", "bowling": "strike_zone", "mini_basketball": "basketball"}
 
