@@ -514,6 +514,57 @@ export function Club(p: Props) {
           : kind === "pool"
             ? m?.message
             : "Round complete";
+  const rematch = table && duel ? duel.rematch : undefined;
+  const rematchNote =
+    rematch === "waiting"
+      ? "Rematch requested — waiting for rival…"
+      : rematch === "offered"
+        ? "Rival wants a rematch"
+        : rematch === "declined"
+          ? "Rematch declined. Find a new match from Match setup."
+          : rematch === "unavailable"
+            ? "Rival left — rematch unavailable. Find a new match from Match setup."
+            : "";
+  function rematchButton(
+    label: string,
+    f: () => void,
+    primary = false,
+    disabled = false,
+  ) {
+    return (
+      <Pressable
+        key={label}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={f}
+        style={({ pressed }) => [
+          s.btn,
+          rs.btn,
+          primary && {
+            backgroundColor: accent,
+            borderColor: accent,
+            shadowColor: accent,
+          },
+          primary && rs.glow,
+          pressed && { opacity: 0.7, transform: [{ scale: 0.98 }] },
+          disabled && rs.waiting,
+        ]}
+      >
+        <Text
+          style={[
+            s.btnText,
+            rs.text,
+            primary && { color: "#091d25" },
+            disabled && { color: accent },
+          ]}
+        >
+          {primary && label === "Rematch" ? "↻  Rematch" : label}
+        </Text>
+      </Pressable>
+    );
+  }
   const mine = !!table?.mine;
   const group = frame?.seat === 1 ? "Stripes" : "Solids";
   const visit =
@@ -681,9 +732,38 @@ export function Club(p: Props) {
                           : (frame && tableMessage) || "Unranked duel")
                       : notice || "Saving round…"}
                   </Text>
+                  {table && duel && rematchNote ? (
+                    <View
+                      nativeID="club-rematch-note"
+                      accessibilityLiveRegion="polite"
+                      style={[
+                        rs.note,
+                        { borderColor: accent + "88" },
+                        rematch === "offered" && { backgroundColor: accent + "22" },
+                      ]}
+                    >
+                      <Text style={[rs.noteText, rematch === "offered" && { color: accent }]}>
+                        {rematchNote}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {table && duel && rematch === "offered" ? (
+                    <View style={s.row}>
+                      {rematchButton("Accept Rematch", () => duel.requestRematch?.(), true)}
+                      {rematchButton("Decline", () => duel.declineRematch?.())}
+                    </View>
+                  ) : null}
                   <View style={s.row}>
                     {!duel && button("Play again", start, true)}
-                    {button("Match setup", reset, !!duel)}
+                    {table && duel && (rematch === "idle" || rematch === "waiting")
+                      ? rematchButton(
+                          rematch === "waiting" ? "Rematch requested" : "Rematch",
+                          () => duel.requestRematch?.(),
+                          rematch !== "waiting",
+                          rematch === "waiting",
+                        )
+                      : null}
+                    {button("Match setup", reset, !!duel && !(table && (rematch === "idle" || rematch === "offered")))}
                     <MaximizeButton inline />
                   </View>
                 </>
@@ -897,5 +977,33 @@ const s = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 18,
+  },
+});
+const rs = StyleSheet.create({
+  btn: { minHeight: 46, borderRadius: 13, paddingHorizontal: 10 },
+  glow: {
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  waiting: {
+    opacity: 1,
+    backgroundColor: "#12263a",
+    borderStyle: "dashed",
+  },
+  text: { fontSize: 14, letterSpacing: 0.2 },
+  note: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    backgroundColor: "#0f2236",
+  },
+  noteText: {
+    color: "#e6f1fb",
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: "800",
+    textAlign: "center",
   },
 });

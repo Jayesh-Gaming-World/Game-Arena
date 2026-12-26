@@ -24,7 +24,10 @@ type State = {
   cancelled?: boolean;
   finished?: boolean;
   rivalFinished?: boolean;
+  /** Shared tables after the match: idle, waiting, offered, declined, unavailable. */
+  rematch?: Rematch;
 };
+export type Rematch = "" | "idle" | "waiting" | "offered" | "declined" | "unavailable";
 export type Queue = State & {
   online?: ArenaDuel;
   game: string;
@@ -35,6 +38,8 @@ export type Queue = State & {
   since: number;
   cancel: () => void;
   accept: () => void;
+  requestRematch?: () => void;
+  declineRematch?: () => void;
 };
 let queues: Queue[] = [];
 // A quick cancel and rejoin must release the previous same-tab ticket first,
@@ -130,7 +135,7 @@ export function join(
   let move: { index: number; data: number[] } | undefined;
   let joining: Promise<State> | undefined;
   function wake() {
-    if (stopped || q.phase === "end") return;
+    if (stopped || (q.phase === "end" && !watching)) return;
     if (busy) fastPoll = true;
     else {
       clearTimeout(timer);
@@ -166,6 +171,9 @@ export function join(
   let stopped = false,
     busy = false,
     requested = false,
+    // After a shared table ends, the queue is polled again for rematch votes.
+    watching = false,
+    vote = "",
     timer: ReturnType<typeof setTimeout>;
   const send = async (action: string) => {
     // Bound a stalled poll so a second attempt can still renew the seat.
@@ -198,7 +206,13 @@ export function join(
       ? window
       : undefined;
   function hide() {
-    if (stopped || suspended || resumeTicket || !pending(q)) return;
+    if (stopped || suspended || resumeTicket) return;
+    if (shared && watching && q.phase === "end" && q.ticket) {
+      // Closing the tab on the end screen withdraws from any rematch.
+      void send("leave").catch(() => {});
+      return;
+    }
+    if (!pending(q)) return;
     suspended = true;
     clearTimeout(timer);
     if (q.ticket) void send("leave").catch(() => {});
@@ -223,7 +237,8 @@ export function join(
     transport?.stop();
     if (shared) remember(game, q.ticket, true);
     clearTimeout(timer);
-    if (q.phase !== "end" && (q.ticket || joining)) {
+    // Leaving a finished shared table tells the rival a rematch is off.
+    if ((q.phase !== "end" || (shared && watching)) && (q.ticket || joining)) {
       const release = async () => {
         if (!q.ticket && joining) q.ticket = (await joining).ticket;
         if (!q.ticket) return;
@@ -256,6 +271,21 @@ export function join(
     round,
     since: Date.now(),
     cancel,
+    requestRematch() {
+      if (!watching || q.phase !== "end") return;
+      if (!["idle", "offered", undefined, ""].includes(q.rematch)) return;
+      vote = "rematch";
+      q.rematch = "waiting";
+      emit();
+      wake();
+    },
+    declineRematch() {
+      if (!watching || q.phase !== "end" || q.rematch !== "offered") return;
+      vote = "decline";
+      q.rematch = "declined";
+      emit();
+      wake();
+    },
     accept() {
       if (q.phase !== "ready") return;
       requested = true;
@@ -270,14 +300,35 @@ export function join(
     if (stopped || suspended) return;
     busy = true;
     fastPoll = false;
-    const action = !q.ticket ? "join" : requested ? "accept" : "poll";
+    const action = !q.ticket
+      ? "join"
+      : requested
+        ? "accept"
+        : watching && vote
+          ? vote
+          : "poll";
     requested = false;
+    if (action === vote) vote = "";
     try {
       const request = send(action);
       if (action === "join") joining = request;
       const result = await request;
       if (stopped || suspended) return;
-      if (resumeTicket && (!result.room || result.phase === "end")) {
+      if (watching) {
+        if (result.phase === "end") {
+          const status = result.rematch ?? "idle";
+          const update =
+            q.phase !== "end" || q.rematch !== status || q.error ||
+            q.gone !== result.gone;
+          Object.assign(q, { rematch: status, gone: result.gone, error: "" });
+          if (update) emit();
+          if (status === "unavailable" || status === "declined") {
+            watching = false;
+            return;
+          }
+        }
+        // Otherwise both players asked: fall through and open the new table.
+      } else if (resumeTicket && (!result.room || result.phase === "end")) {
         cancel();
         return;
       }
@@ -321,7 +372,18 @@ export function join(
           import("./live"),
         ]);
         if (stopped) return;
-        const table = new SharedTable(round);
+        // A rematch starts from a clean rack, score and turn.
+        if (watching) {
+          const { Match } = await import("./match");
+          if (stopped) return;
+          round = new Match(game === "pool_masters" ? "pool" : "spin");
+          q.round = round;
+          q.rematch = "";
+          watching = false;
+          transport?.stop();
+        }
+        const current = round;
+        const table = new SharedTable(current);
         q.table = table;
         remember(game, q.ticket);
         q.sendInput = (fire = false) => {
@@ -342,10 +404,17 @@ export function join(
               Math.ceil(frame.countdown) !== Math.ceil(q.seconds);
             q.phase = frame.phase;
             q.seconds = frame.countdown;
-            q.score = round.you;
-            q.rival = round.them;
+            q.score = current.you;
+            q.rival = current.them;
             q.error = "";
-            if (frame.phase === "end") remember(game, q.ticket, true);
+            if (frame.phase === "end") {
+              remember(game, q.ticket, true);
+              if (!watching) {
+                watching = true;
+                q.rematch = frame.reason === "forfeit" ? "unavailable" : "idle";
+                if (q.rematch === "idle") timer = setTimeout(poll, 400);
+              }
+            }
             if (update) emit();
           },
           (fatal) => {
@@ -353,6 +422,8 @@ export function join(
             if (fatal) {
               q.phase = "end";
               q.left = true;
+              watching = false;
+              q.rematch = "unavailable";
               remember(game, q.ticket, true);
             }
             emit();
@@ -362,7 +433,7 @@ export function join(
         return;
       }
       if (changed) emit();
-      if (result.phase === "end") return;
+      if (result.phase === "end" && !watching) return;
     } catch (e) {
       if (stopped || suspended) return;
       if (resumeTicket && isApiError(e) && [401, 403, 404].includes(e.status)) {
@@ -396,6 +467,12 @@ export function join(
       }
       const stop =
         !q.ticket || (isApiError(e) && [401, 404, 422].includes(e.status));
+      if (watching && isApiError(e) && [401, 403, 404, 422].includes(e.status)) {
+        watching = false;
+        q.rematch = "unavailable";
+        emit();
+        return;
+      }
       if (stop && q.online) {
         q.online.live = false;
         q.phase = "end";
@@ -414,7 +491,9 @@ export function join(
       poll,
       requested || fastPoll
         ? 0
-        : q.phase === "countdown"
+        : watching
+          ? 900
+          : q.phase === "countdown"
           ? 220
           : q.phase === "accepted"
             ? 450
