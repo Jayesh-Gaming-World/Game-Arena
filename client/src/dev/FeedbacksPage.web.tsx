@@ -3,10 +3,10 @@ import { Modal } from "react-native";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDevFeedback } from "./devFeedbackApi";
 import {
-  changedFields, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SOURCES, DEV_STATUSES, draftProblem,
-  FIELD_LIMITS, filterFeedback, hasActiveFilters, labelFor, NO_FILTERS, optionsWith, parseServerTime,
-  parsePrDetails, prDetailLinks, sortFeedback, summarize, toDraft,
-  type DevFeedback, type EditableField, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
+  changedFields, DEV_GAMES, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
+  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, labelFor, NO_FILTERS, optionsWith, parseServerTime,
+  parsePrDetails, prDetailLinks, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
+  type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
 import type { FeedbacksPageProps } from "./FeedbacksPage";
 import "./feedbacks.css";
@@ -66,6 +66,27 @@ function PrDetailsCell({ value }: { value: string | null }) {
         ? <PrDetailChip key={index} link={segment} />
         : <span key={index} className="devfb-prtext">{segment.text}</span>)}
     </span>
+  );
+}
+
+/** Scope, game and tag chips for a report's reusable-learning metadata. */
+function LearningMeta({ row, learning = true }: { row: DevFeedback; learning?: boolean }) {
+  const tags = rowTags(row);
+  const show = row.scope || row.game || tags.length || (learning && hasLearning(row));
+  if (!show) return null;
+  return (
+    <div className="devfb-learn">
+      {row.scope || row.game || tags.length ? (
+        <div className="devfb-chips">
+          {row.scope ? <span className="devfb-chip" data-chip="scope" title="Scope">{scopeLabel(row.scope)}</span> : null}
+          {row.game ? <span className="devfb-chip" data-chip="game" title="Game">{gameLabel(row.game)}</span> : null}
+          {tags.map((tag) => <span key={tag} className="devfb-chip" data-chip="tag">#{tag}</span>)}
+        </div>
+      ) : null}
+      {learning && hasLearning(row) ? (
+        <div className="devfb-learning"><span className="devfb-learning-label">Learning</span>{row.learning}</div>
+      ) : null}
+    </div>
   );
 }
 
@@ -136,7 +157,11 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const visible = sortFeedback(filterFeedback(rows, filters), sort);
   const counts = summarize(rows);
   const editing = rows.find((row) => row.id === editingId) ?? null;
-  const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source].filter(Boolean).length;
+  const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source,
+    filters.scope, filters.game, filters.tag, filters.learning].filter(Boolean).length;
+  const games = [...new Set(rows.map((row) => row.game).filter((game): game is string => Boolean(game)))].sort();
+  const tags = [...new Set(rows.flatMap(rowTags))].sort();
+  const learningCount = rows.filter(hasLearning).length;
 
   const stats: { label: string; count: number; tone: string; key?: "status" | "priority"; value?: string }[] = [
     { label: "Total", count: counts.total, tone: "total" },
@@ -189,7 +214,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
             <input
               type="search"
               value={filters.q}
-              placeholder="#id, message, player, PR, implementation"
+              placeholder="#id, message, player, PR, learning, tag"
               onChange={(event) => set("q", event.target.value)}
             />
           </label>
@@ -207,6 +232,14 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
               options={optionsWith(DEV_PLATFORMS, rows.map((row) => row.platform))} />
             <Select label="Source" all="All sources" value={filters.source} onChange={(v) => set("source", v)}
               options={optionsWith(DEV_SOURCES, rows.map((row) => row.source))} />
+            <Select label="Scope" all="All scopes" value={filters.scope} onChange={(v) => set("scope", v)}
+              options={[...DEV_SCOPES, "unset"]} format={(v) => (v === "unset" ? "No scope yet" : scopeLabel(v))} />
+            <Select label="Learnings" all="All reports" value={filters.learning} onChange={(v) => set("learning", v)}
+              options={["yes", "no"]} format={(v) => (v === "yes" ? "With learning" + (loaded ? " (" + learningCount + ")" : "") : "Without learning")} />
+            <Select label="Game" all="All games" value={filters.game} onChange={(v) => set("game", v)}
+              options={games} format={gameLabel} />
+            <Select label="Tag" all="All tags" value={filters.tag} onChange={(v) => set("tag", v)}
+              options={tags} format={(v) => "#" + v} />
             <Select label="Sort" value={sort} onChange={(v) => setSort(v as SortKey)}
               options={Object.keys(SORT_LABELS)} format={(v) => SORT_LABELS[v as SortKey]} />
           </div>
@@ -255,6 +288,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                       {row.implementation ? (
                         <small><span title={row.implementation}>✓ Implementation notes</span></small>
                       ) : null}
+                      <LearningMeta row={row} />
                     </td>
                     <td className="devfb-pr"><PrDetailsCell value={row.pr_details} /></td>
                     <td className="devfb-player">{row.player_name}</td>
@@ -288,7 +322,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
             registerClose={(close) => { closeDrawer.current = close; }}
             onClose={() => setEditingId(null)}
             save={async (patch) => {
-              const { feedback } = await updateDevFeedback(apiBase, token, editing.id, patch);
+              const { feedback } = await updateDevFeedback(apiBase, token, editing.id, toApiPatch(patch));
               // Swap the one row in place: filters, sort and scroll position stay put.
               setRows((current) => current.map((row) => (row.id === feedback.id ? feedback : row)));
               return feedback;
@@ -317,7 +351,7 @@ function PrDetailsPreview({ value }: { value: string }) {
 
 function EditDrawer({ row, save, onClose, registerClose }: {
   row: DevFeedback;
-  save: (patch: Partial<FeedbackDraft>) => Promise<DevFeedback>;
+  save: (patch: FeedbackPatch) => Promise<DevFeedback>;
   onClose: () => void;
   registerClose: (close: () => void) => void;
 }) {
@@ -361,7 +395,7 @@ function EditDrawer({ row, save, onClose, registerClose }: {
   };
 
   const choice = (field: EditableField, label: string, known: readonly string[]) => (
-    <Select label={label} value={draft[field]} options={optionsWith(known, [row[field], draft[field]])}
+    <Select label={label} value={draft[field]} options={optionsWith(known, [row[field] as string | null, draft[field]])}
       format={field === "priority" ? (v) => v : labelFor} onChange={(v) => change(field, v)} />
   );
   const text = (field: keyof typeof FIELD_LIMITS, label: string, control: (limit: number) => ReactNode) => (
@@ -389,6 +423,11 @@ function EditDrawer({ row, save, onClose, registerClose }: {
             <div><dt>Client build</dt><dd>{row.client_build || "—"}</dd></div>
             <div><dt>Server build</dt><dd>{row.server_build || "—"}</dd></div>
           </dl>
+          {row.scope || row.game || rowTags(row).length || hasLearning(row) ? (
+            <section className="devfb-learnbox" aria-label="Reusable learning">
+              <LearningMeta row={row} />
+            </section>
+          ) : null}
           <div className="devfb-grid">
             {choice("status", "Status", DEV_STATUSES)}
             {choice("priority", "Priority", DEV_PRIORITIES)}
@@ -410,6 +449,23 @@ function EditDrawer({ row, save, onClose, registerClose }: {
             {text("implementation", "Implementation", (limit) => (
               <textarea rows={4} maxLength={limit} value={draft.implementation} placeholder="What changed and how it was verified"
                 onChange={(e) => change("implementation", e.target.value)} />
+            ))}
+            <div className="devfb-learntitle devfb-wide">Reusable learning <small>for designing future games</small></div>
+            <Select label="Scope" all="No scope" value={draft.scope} onChange={(v) => change("scope", v)}
+              options={optionsWith(DEV_SCOPES, [row.scope ?? null, draft.scope || null])} format={scopeLabel} />
+            <label className="devfb-field">
+              <span>Game</span>
+              <input value={draft.game} maxLength={60} list="devfb-games" placeholder="e.g. fast_hoops"
+                onChange={(e) => change("game", e.target.value)} />
+              <datalist id="devfb-games">{optionsWith(DEV_GAMES, [row.game ?? null]).map((game) => <option key={game} value={game} />)}</datalist>
+            </label>
+            <label className="devfb-field devfb-wide">
+              <span>Tags<i>comma separated</i></span>
+              <input value={draft.tags} placeholder="e.g. mobile, hud, layout" onChange={(e) => change("tags", e.target.value)} />
+            </label>
+            {text("learning", "Learning", (limit) => (
+              <textarea rows={3} maxLength={limit} value={draft.learning} placeholder="One reusable design or engineering rule for future games"
+                onChange={(e) => change("learning", e.target.value)} />
             ))}
           </div>
         </fieldset>

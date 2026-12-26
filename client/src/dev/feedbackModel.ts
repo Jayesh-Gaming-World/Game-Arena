@@ -8,6 +8,12 @@ export const DEV_KINDS = [
 ] as const;
 export const DEV_PLATFORMS = ["web", "android", "ios"] as const;
 export const DEV_SOURCES = ["arena", "game", "mcp"] as const;
+export const DEV_SCOPES = ["all_games", "multiplayer", "arena_shell", "single_game"] as const;
+/** Games with a structured slug, for the editor's suggestions. */
+export const DEV_GAMES = [
+  "fast_hoops", "hyper_puck", "bullseye", "galaxy_blitz", "turbo_rush", "cricket_smash",
+  "penalty_kings", "strike_zone", "pool_masters", "spin_clash", "mini_golf_paradise", "arrow_legends",
+] as const;
 
 export type DevFeedback = {
   id: number;
@@ -23,16 +29,74 @@ export type DevFeedback = {
   client_build: string | null;
   server_build: string | null;
   created_at: string;
+  /** Reusable-learning metadata. Older servers omit these. */
+  scope?: string | null;
+  game?: string | null;
+  tags?: string[] | null;
+  learning?: string | null;
 };
 
 export const EDITABLE_FIELDS = [
   "status", "priority", "kind", "platform", "source", "player_name", "message", "pr_details", "implementation",
+  "scope", "game", "tags", "learning",
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 export type FeedbackDraft = Record<EditableField, string>;
-export type FeedbackPatch = Partial<FeedbackDraft>;
+/** Sent to PATCH /api/dev/feedback/{id}. Cleared learning metadata is sent as null. */
+export type FeedbackPatch = Partial<Omit<FeedbackDraft, "scope" | "game" | "learning">> & {
+  scope?: string | null;
+  game?: string | null;
+  learning?: string | null;
+};
 
-export const FIELD_LIMITS = { message: 1000, player_name: 35, pr_details: 500, implementation: 1000 } as const;
+/** Turn an editor diff into the API patch: normalize slugs and clear emptied metadata with null. */
+export function toApiPatch(patch: FeedbackPatch): FeedbackPatch {
+  const out: FeedbackPatch = { ...patch };
+  if (typeof patch.scope === "string") out.scope = patch.scope || null;
+  if (typeof patch.game === "string") out.game = gameSlug(patch.game) || null;
+  if (typeof patch.learning === "string") out.learning = patch.learning.trim() ? patch.learning : null;
+  if (typeof patch.tags === "string") out.tags = parseTags(patch.tags).join(", ");
+  return out;
+}
+
+export const FIELD_LIMITS = { message: 1000, player_name: 35, pr_details: 500, implementation: 1000, learning: 500 } as const;
+export const GAME_LIMIT = 40;
+export const TAGS_LIMIT = 12;
+
+/** Tags as stored on a row, tolerating older servers that omit them. */
+export function rowTags(row: DevFeedback): string[] {
+  return Array.isArray(row.tags) ? row.tags.filter((tag) => typeof tag === "string" && tag.trim() !== "") : [];
+}
+
+export function hasLearning(row: DevFeedback): boolean {
+  return Boolean(row.learning && row.learning.trim());
+}
+
+/** "fast hoops" / "fast-hoops" -> "fast_hoops", matching the server. */
+export function gameSlug(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+}
+
+/** Comma-separated editor text -> normalized, de-duplicated tags. */
+export function parseTags(value: string): string[] {
+  const tags: string[] = [];
+  for (const part of value.split(",")) {
+    const tag = part.trim().toLowerCase().replace(/\s+/g, "-");
+    if (tag && !tags.includes(tag)) tags.push(tag);
+  }
+  return tags;
+}
+
+export function scopeLabel(value: string): string {
+  if (value === "all_games") return "All games";
+  if (value === "arena_shell") return "Arena shell";
+  if (value === "single_game") return "Single game";
+  return labelFor(value);
+}
+
+export function gameLabel(value: string): string {
+  return value.split("_").filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+}
 
 export type SortKey = "newest" | "oldest" | "priority" | "status";
 
@@ -44,9 +108,16 @@ export type FeedbackFilters = {
   kind: string;
   platform: string;
   source: string;
+  scope: string;
+  game: string;
+  tag: string;
+  /** "" any, "yes" only reports with a learning, "no" only reports without one. */
+  learning: string;
 };
 
-export const NO_FILTERS: FeedbackFilters = { q: "", status: "", priority: "", kind: "", platform: "", source: "" };
+export const NO_FILTERS: FeedbackFilters = {
+  q: "", status: "", priority: "", kind: "", platform: "", source: "", scope: "", game: "", tag: "", learning: "",
+};
 
 export function hasActiveFilters(filters: FeedbackFilters): boolean {
   return Object.values(filters).some((value) => value.trim() !== "");
@@ -65,7 +136,8 @@ function matchesSearch(row: DevFeedback, query: string): boolean {
   if (!q) return true;
   // "#12" means that report, not every message that happens to contain "12".
   if (/^#\d+$/.test(q)) return String(row.id) === q.slice(1);
-  return [String(row.id), row.message, row.player_name, row.pr_details, row.implementation]
+  return [String(row.id), row.message, row.player_name, row.pr_details, row.implementation, row.learning,
+    row.game, row.scope, ...rowTags(row)]
     .some((text) => (text ?? "").toLowerCase().includes(q));
 }
 
@@ -78,6 +150,10 @@ export function filterFeedback(rows: DevFeedback[], filters: FeedbackFilters): D
     (!filters.kind || row.kind === filters.kind) &&
     (!filters.platform || row.platform === filters.platform) &&
     (!filters.source || row.source === filters.source) &&
+    (!filters.scope || (filters.scope === "unset" ? !row.scope : row.scope === filters.scope)) &&
+    (!filters.game || row.game === filters.game) &&
+    (!filters.tag || rowTags(row).includes(filters.tag)) &&
+    (!filters.learning || hasLearning(row) === (filters.learning === "yes")) &&
     matchesSearch(row, filters.q));
 }
 
@@ -116,7 +192,10 @@ export function optionsWith(known: readonly string[], values: (string | null)[])
 }
 
 export function toDraft(row: DevFeedback): FeedbackDraft {
-  return Object.fromEntries(EDITABLE_FIELDS.map((field) => [field, row[field] ?? ""])) as FeedbackDraft;
+  return Object.fromEntries(EDITABLE_FIELDS.map((field) => [
+    field,
+    field === "tags" ? rowTags(row).join(", ") : ((row as Record<string, unknown>)[field] ?? ""),
+  ])) as FeedbackDraft;
 }
 
 /** Only the fields that differ from the stored row. An empty patch means nothing to save. */
@@ -130,6 +209,16 @@ export function changedFields(row: DevFeedback, draft: FeedbackDraft): FeedbackP
 export function draftProblem(patch: FeedbackPatch): string {
   if (patch.message !== undefined && !patch.message.trim()) return "Message cannot be empty.";
   if (patch.player_name !== undefined && !patch.player_name.trim()) return "Player name cannot be empty.";
+  if (patch.scope && !(DEV_SCOPES as readonly string[]).includes(patch.scope)) return "Choose a listed scope.";
+  if (patch.game && !/^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(gameSlug(patch.game))) {
+    return "Game must be a slug such as fast_hoops.";
+  }
+  if (patch.game && gameSlug(patch.game).length > GAME_LIMIT) return "Game slug is too long.";
+  const tags = patch.tags !== undefined ? parseTags(patch.tags) : [];
+  if (tags.length > TAGS_LIMIT) return "Use at most " + TAGS_LIMIT + " tags.";
+  if (tags.some((tag) => tag.length > 32 || !/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(tag))) {
+    return "Tags may only use letters, numbers, - and _.";
+  }
   return "";
 }
 
