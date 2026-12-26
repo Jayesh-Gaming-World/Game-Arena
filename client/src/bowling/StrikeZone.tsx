@@ -8,7 +8,7 @@ import { Canvas } from "./Canvas";
 import { Lane } from "./Lane";
 import { advance, newMatch, simulate, symbols, totals, type Roll, type Shot } from "./game";
 import { effects } from "./sound";
-import { GameFrame, MaximizeButton } from "../GameFrame";
+import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
 import { WarmShaders } from "../warmShaders";
 import {useCanvasQuality} from "../graphicsQuality";
 import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
@@ -310,7 +310,7 @@ const styles=StyleSheet.create({
   selectedCamera:{backgroundColor:"#82e5ed",backgroundImage:"linear-gradient(180deg, #b6f6fa 0%, #7fe0ea 55%, #55c6d4 100%)",
     boxShadow:"0 2px 10px rgba(110,230,240,0.45), inset 0 1px 0 rgba(255,255,255,0.6)"},
   cameraLabel:{color:"#e5ddfa",fontSize:12,fontWeight:"800",letterSpacing:.3},
-  stage:{overflow:"hidden",borderRadius:16,backgroundColor:"#161326",borderColor:"rgba(255,206,132,0.5)",borderWidth:1,
+  stage:{...gameStageFrame,backgroundColor:"#161326",
     boxShadow:"0 14px 36px rgba(0,0,0,0.5), 0 0 0 1px rgba(120,80,200,0.25)"},
   stageRim:{position:"absolute",top:0,left:0,right:0,bottom:0,borderRadius:16,borderWidth:1,borderColor:"rgba(255,255,255,0.06)",
     boxShadow:"inset 0 0 60px rgba(5,3,16,0.55), inset 0 1px 0 rgba(255,226,168,0.25)"},

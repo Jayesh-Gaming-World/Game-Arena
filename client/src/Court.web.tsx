@@ -5,7 +5,7 @@ import { memo } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import * as THREE from "three";
 import { CourtHud } from "./CourtHud";
-import { MaximizeButton } from "./GameFrame";
+import { MaximizeButton, gameStageFrame } from "./GameFrame";
 import { CourtWorld } from "./CourtWorld";
 import type { PracticeState } from "./freeThrow";
 import { WarmShaders } from "./warmShaders";
@@ -35,13 +35,10 @@ export function Court({ practice }: { practice: PracticeState }) {
 
 const styles = StyleSheet.create({
   court: {
+    ...gameStageFrame,
     width: "100%",
     aspectRatio: 960 / 540,
-    borderWidth: 3,
-    borderColor: "#d9a441",
-    borderRadius: 16,
     boxShadow: "0 0 0 1px rgba(255, 207, 107, 0.25), 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 36px rgba(232, 119, 46, 0.22)",
-    overflow: "hidden",
     backgroundColor: "#142033",
     position: "relative",
   },

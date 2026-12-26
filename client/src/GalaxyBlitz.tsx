@@ -6,7 +6,7 @@ import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input, type PowerKind } from "./galaxy";
 import { GalaxyStage } from "./GalaxyStage";
 import { POWER_COLORS } from "./GalaxyWorld";
-import { GameFrame, MaximizeButton } from "./GameFrame";
+import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 
 const BEST_KEY = "galaxy-blitz-best";
@@ -355,13 +355,10 @@ const styles = StyleSheet.create({
   eyebrow: { color: "#7fd8ff", fontSize: 11, fontWeight: "900", letterSpacing: 5 },
   titleRule: { width: 180, height: 2, borderRadius: 1, backgroundColor: "rgba(120, 200, 255, 0.7)", boxShadow: "0 0 12px rgba(90, 180, 255, 0.9)", marginBottom: 2 },
   stage: {
+    ...gameStageFrame,
     width: "100%",
     aspectRatio: 940 / 580,
     backgroundColor: "#05060f",
-    borderRadius: 16,
-    borderWidth: 3,
-    borderColor: "#c8903f",
-    overflow: "hidden",
     boxShadow: "0 0 0 1px rgba(160, 210, 255, 0.35), 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 44px rgba(72, 128, 255, 0.38)",
   },
   stageTall: { aspectRatio: 4 / 5 },

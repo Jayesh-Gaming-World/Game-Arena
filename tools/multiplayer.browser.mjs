@@ -14,6 +14,7 @@ assert.ok(
   site.port && site.port !== "8000",
   "Use a separate test server and database.",
 );
+const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
 const engines = createRequire(import.meta.url)("playwright");
 const engine = process.env.ARENA_TEST_ENGINE ?? "chromium";
 assert.ok(["chromium", "firefox", "webkit"].includes(engine));
@@ -128,6 +129,60 @@ async function checkPanelGap(page, panel, slug) {
   }
 }
 
+// The scene can move and the panel can be taller than the viewport. Compare
+// just the middle pixel of both 3px edges, away from rounded corners and HUDs.
+async function checkGoldFrame(page, panel, slug) {
+  const { width, height } = page.viewportSize();
+  const context = slug + " at " + width + "×" + height;
+  const { border, left, right, top, bottom } = await panel.evaluate(el => {
+    const style = getComputedStyle(el);
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return { border: [style.borderWidth, style.borderRadius, style.borderColor], left, right, top, bottom };
+  });
+  assert.deepEqual(border, ["3px", "16px", "rgb(217, 164, 65)"], context);
+  const y = Math.round((Math.max(top, 0) + Math.min(bottom, height)) / 2);
+  assert.ok(y > top + 24 && y < bottom - 24 && left >= -0.5 && right <= width + 0.5, context);
+  const strip = PNG.sync.read(await page.screenshot({
+    clip: { x: 0, y: y - 8, width, height: 16 }, animations: "disabled", scale: "css",
+  }));
+  for (const x of [Math.round(left) + 1, Math.round(right) - 2]) {
+    for (let row = 0; row < strip.height; row++) {
+      const i = 4 * (row * strip.width + x);
+      assert.ok([217, 164, 65].every((v, j) => Math.abs(strip.data[i + j] - v) <= 4),
+        context + " missing gold at " + x + "," + (y - 8 + row));
+    }
+  }
+}
+
+async function checkStageLayout(slug, selector) {
+  const page = await lobby(1280, 800);
+  try {
+    await page.locator("#arena-tile-" + slug).click();
+    await page.mouse.move(0, 0);
+    if (slug === "cricket-smash") {
+      await inReach(page, "Maximize");
+      await checkGoldFrame(page, page.locator("#cricket-panel"), slug + " setup");
+      await button(page, "Start match").tap();
+    }
+    const stage = page.locator(selector);
+    await stage.waitFor();
+    // Let the first WebGL frame finish on software-rendered CI workers.
+    await page.locator("#game-loading").waitFor({ state: "hidden", timeout: 45000 });
+    for (const [width, height] of [[1280, 800], [390, 844], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await button(page.locator("#arena-nav"), width === 1280 ? "Leaderboard" : "Game menu").waitFor();
+      await button(page, "Maximize").scrollIntoViewIfNeeded();
+      await inReach(page, "Maximize");
+      await checkGoldFrame(page, stage, slug);
+    }
+  } catch (error) {
+    await page.screenshot({ path: "failure-" + slug + ".png" }).catch(() => {});
+    throw error;
+  } finally {
+    await page.context().close();
+  }
+}
+
 async function checkClubLayout(slug) {
   const page = await lobby(1280, 800);
   try {
@@ -141,7 +196,17 @@ async function checkClubLayout(slug) {
       for (const [width, height] of [[1280, 800], [660, 960], [390, 844], [844, 390]]) {
         await page.setViewportSize({ width, height });
         await checkPanelGap(page, panel, slug);
+        await checkGoldFrame(page, panel, slug + (playing ? " play" : " setup"));
       }
+    }
+    if (slug === "pool-masters") {
+      const panel = page.locator("#game-body > :first-child");
+      await button(page, "Maximize").click();
+      await inReach(page, "Minimize");
+      await checkGoldFrame(page, panel, slug + " maximized");
+      await button(page, "Minimize").tap();
+      await inReach(page, "Maximize");
+      await checkGoldFrame(page, panel, slug + " restored");
     }
   } catch (error) {
     await page.screenshot({ path: "failure-" + slug + ".png" }).catch(() => {});
@@ -243,10 +308,20 @@ try {
   for (const slug of ["pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"]) {
     await checkClubLayout(slug);
   }
+  for (const [slug, selector] of Object.entries({
+    basketball: "#game-frame-basketball #game-body > :first-child",
+    bullseye: "#bullseye-stage",
+    "galaxy-blitz": "#galaxy-stage",
+    "turbo-rush": "#turbo-stage",
+    "penalty-kings": "#penalty-stage",
+    "strike-zone": "#bowling-stage",
+    "cricket-smash": "#cricket-ground",
+    "hyper-puck": "#hyperpuck-stage",
+  })) await checkStageLayout(slug, selector);
   await play(844, 390, false);
   await play(568, 320, true);
   console.log(
-    "Passed two-window Pool Masters, turn exchange, fullscreen, controls and leave.",
+    "Passed 12 game frames, two-window Pool Masters, turn exchange, fullscreen, controls and leave.",
   );
 } finally {
   await browser.close();

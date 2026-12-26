@@ -2,6 +2,14 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
+// Frame only the play surface. The outer GameFrame also contains controls and navigation.
+export const gameStageFrame = {
+  borderWidth: 3,
+  borderColor: "#d9a441",
+  borderRadius: 16,
+  overflow: "hidden",
+} as const;
+
 const MaximizeContext = createContext<{ maximized: boolean; toggle: () => void } | null>(null);
 
 // Wraps a game and its controls so the whole block can fill the screen. It only restyles the
