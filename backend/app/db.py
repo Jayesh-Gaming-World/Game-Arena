@@ -44,6 +44,16 @@ def init_db() -> None:
     for attempt in range(1, 21):
         try:
             with get_connection() as connection:
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS club_queue (
+                        id BIGSERIAL PRIMARY KEY, owner TEXT NOT NULL,
+                        game TEXT NOT NULL, ticket TEXT UNIQUE NOT NULL, rival TEXT,
+                        seen DOUBLE PRECISION NOT NULL, start_at DOUBLE PRECISION,
+                        score INTEGER NOT NULL DEFAULT 0, finished BOOLEAN DEFAULT FALSE,
+                        left_game BOOLEAN DEFAULT FALSE, ready_until DOUBLE PRECISION DEFAULT 0,
+                        room TEXT, UNIQUE(owner, game)
+                    )
+                """)
                 connection.execute(
                     """
                     CREATE TABLE IF NOT EXISTS users (

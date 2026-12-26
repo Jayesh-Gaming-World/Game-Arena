@@ -14,9 +14,11 @@ Counter changes are {"add": {counter: amount}, "max": {counter: value}}. A chall
 
 from typing import Any, Literal
 
-from fastapi import Header
+from fastapi import Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.club import Club
+from app.schemas import CLUB_LIMITS
 from app.db import get_connection
 from app.wallet import (
     BADGES,
@@ -527,3 +529,37 @@ def record_hyper_puck(
         },
         maximum={"best_score": payload.game_score},
     )
+
+
+
+for key, goal in [("pool_masters", 300), ("spin_clash", 200), ("arrow_legends", 40), ("mini_golf_paradise", 250)]:
+    GAME_CHALLENGES[key] = [
+        {"id": f"{key}_{metric}_{target}", "name": title, "description": description,
+         "metric": metric, "target": target, "reward_ac": reward}
+        for metric, target, reward, title, description in [
+            ("rounds", 1, 5, "Opening act", "Finish a solo round."),
+            ("best_score", goal, 10, "On form", f"Score {goal} in one round."),
+            ("points", goal * 3, 15, "On a roll", f"Collect {goal * 3} points today."),
+            ("rounds", 4, 15, "Encore", "Finish four solo rounds."),
+        ]
+    ]
+
+
+class ClubReport(BaseModel):
+    event_id: str = EVENT_ID
+    score: int = Field(ge=0)
+
+
+@router.get("/api/wallet/club/{game}", response_model=WalletOut)
+def club_wallet(game: Club, authorization: str | None = Header(default=None),
+                x_guest_id: str | None = Header(default=None, alias="X-Guest-Id")):
+    return load_game_wallet(game, *require_wallet_owner(authorization, x_guest_id))
+
+
+@router.post("/api/wallet/club/{game}", response_model=WalletOut)
+def club_result(game: Club, payload: ClubReport, authorization: str | None = Header(default=None),
+                x_guest_id: str | None = Header(default=None, alias="X-Guest-Id")):
+    if payload.score > CLUB_LIMITS[game]:
+        raise HTTPException(422, "Invalid score")
+    return record_game_progress(game, *require_wallet_owner(authorization, x_guest_id), payload.event_id,
+                                add={"rounds": 1, "points": payload.score}, maximum={"best_score": payload.score})
