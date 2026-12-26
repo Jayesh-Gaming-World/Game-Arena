@@ -14,24 +14,16 @@ if [[ -f Podfile ]]; then
   pod install
 fi
 
-if [[ -d *.xcworkspace ]]; then
-  WORKSPACE="$(ls -d *.xcworkspace | head -n 1)"
-  xcodebuild \
-    -workspace "$WORKSPACE" \
-    -scheme "$(basename "$WORKSPACE" .xcworkspace)" \
-    -sdk iphonesimulator \
-    -configuration Debug \
-    -destination "generic/platform=iOS Simulator" \
-    CODE_SIGNING_ALLOWED=NO \
-    build
+if [[ -d GameArena.xcworkspace ]]; then
+  target=(-workspace GameArena.xcworkspace)
 else
-  PROJECT="$(ls -d *.xcodeproj | head -n 1)"
-  xcodebuild \
-    -project "$PROJECT" \
-    -scheme "$(basename "$PROJECT" .xcodeproj)" \
-    -sdk iphonesimulator \
-    -configuration Debug \
-    -destination "generic/platform=iOS Simulator" \
-    CODE_SIGNING_ALLOWED=NO \
-    build
+  target=(-project GameArena.xcodeproj)
 fi
+
+xcodebuild "${target[@]}" \
+  -scheme GameArena \
+  -sdk iphonesimulator \
+  -configuration Debug \
+  -destination "generic/platform=iOS Simulator" \
+  CODE_SIGNING_ALLOWED=NO \
+  build
