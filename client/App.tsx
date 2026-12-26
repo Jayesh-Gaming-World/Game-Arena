@@ -93,6 +93,7 @@ import { SCREENS, originalGame, roomRandom, type OriginalGame } from "./src/club
 import { DuelBar } from "./src/club/DuelBar";
 import { OpponentAction } from "./src/GameTabs";
 import { QueueBadge } from "./src/club/QueueBadge";
+import { JoinNotice } from "./src/club/JoinNotice";
 import { matchBars } from "./src/club/layout";
 import { join, useQueues, pending, clearQueues, resumeTable } from "./src/club/duel";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill, QUEUE_PILL_ROW, useQueuePillActive } from "./src/hyperpuck/QueueOverlay";
@@ -615,6 +616,15 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [clubIndex, setClubIndex] = useState(ARENA_CARDS.findIndex(card => card.slug === "pool-masters"));
   const clubCard = ARENA_CARDS[clubIndex];
   const clubRoom = screen === "club" ? clubQueues.find(q => !pending(q) && q.game === gameId(clubCard.slug))?.room : undefined;
+  // A Club match used to remount the whole game screen (and flash its loading
+  // gate) when the room arrived. Keep it mounted and only reset the scroll.
+  const gameScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const shownClubRoom = useRef(clubRoom);
+  useEffect(() => {
+    if (shownClubRoom.current === clubRoom) return;
+    shownClubRoom.current = clubRoom;
+    gameScroll.current?.scrollTo({ y: 0, animated: false });
+  }, [clubRoom]);
   const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
   const bars = matchBars(windowWidth, hasQueue, !!active, screen === "arena" ? arenaLayout.contentTop : undefined);
   // Over a game the Hyper Puck queue pill gets its own row so it never covers the header.
@@ -1706,6 +1716,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           <HyperPuckQueuePill inHyperPuck={false} onReturn={() => setScreen("hyperpuck")} />
         </View>
       ) : null}
+      <JoinNotice title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
       {syncNotice && !badgeNotice && !compactNav ? (
         <View style={styles.badgeNoticeDock} pointerEvents="none">
           <Text accessibilityLiveRegion="polite" style={styles.badgeNotice}>{syncNotice}</Text>
@@ -1778,7 +1789,8 @@ function Arena({ signOut }: { signOut: () => void }) {
       }}>
       <MobileMenuContext.Provider value={compactNav ? { open: menuOpen, setOpen: setMenuOpen, dock: playerDock, syncNotice } : null}>
       <ScrollView
-        key={active?.room ?? clubRoom ?? "solo"}
+        ref={gameScroll}
+        key={active?.room ?? "solo"}
         nativeID="game-scroll"
         contentContainerStyle={[styles.shell, scrollDock && { paddingHorizontal: 8, paddingTop: 4, gap: 8 }]}
         keyboardShouldPersistTaps="handled"
