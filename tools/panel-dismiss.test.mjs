@@ -42,7 +42,7 @@ test("the 44px close target and the separate backdrop each invoke the supplied a
 
 test("Escape and outside taps use the same action, behind the card and outside scrolling content", () => {
   const files = ["App", "src/SettingsPanel", "src/cricket/CricketSmash", "src/cricket/CricketPanels",
-    "src/hyperpuck/HyperPuck", "src/hyperpuck/Panels", "src/penalty/PenaltyKings", "src/penalty/PenaltyPanels"];
+    "src/hyperpuck/HyperPuck", "src/hyperpuck/Panels", "src/penalty/PenaltyKings", "src/penalty/PenaltyPanels", "src/dev/DeveloperTools"];
   const labels = [];
   for (const file of files) {
     const source = ts.createSourceFile(file + ".tsx", read(file), ts.ScriptTarget.Latest, true);
