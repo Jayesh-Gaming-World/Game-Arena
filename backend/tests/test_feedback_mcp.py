@@ -514,17 +514,17 @@ def test_writer_creates_feedback_with_defaults(client, github):
     assert created["id"] >= 1
     assert created["message"] == "Menu overlaps the score"
     assert (created["kind"], created["priority"], created["status"]) == ("bug", "P2", "open")
-    assert created["player_name"] == "JAYESHVENKAT"
+    assert created["player_name"] == "JAYESHVENKAT (GitHub)"
     assert (created["platform"], created["source"]) == ("web", "mcp")
     assert created["created_at"]
     assert json.loads(result["content"][0]["text"]) == created
 
     blank = call(client, token, "create_feedback", message="Blank name", player_name="   ")
-    assert blank["structuredContent"]["player_name"] == "JAYESHVENKAT"
+    assert blank["structuredContent"]["player_name"] == "JAYESHVENKAT (GitHub)"
 
     listed = call(client, token, "list_feedback", status="open")["structuredContent"]["feedback"]
     assert [row["id"] for row in listed][:2] == [blank["structuredContent"]["id"], created["id"]]
-    assert listed[1]["source"] == "mcp" and listed[1]["player_name"] == "JAYESHVENKAT"
+    assert listed[1]["source"] == "mcp" and listed[1]["player_name"] == "JAYESHVENKAT (GitHub)"
     # Created reports are private: they are not owned by any player session.
     with db.get_connection() as connection:
         rows = connection.execute("SELECT owner_key, client_key FROM private_feedback ORDER BY id").fetchall()
@@ -539,7 +539,7 @@ def test_writer_creates_feedback_with_explicit_fields(client, github):
                    priority="P1", player_name="Arena QA", platform="ios", source="arena")
     assert created["isError"] is False, created
     created = created["structuredContent"]
-    assert (created["kind"], created["priority"], created["player_name"]) == ("feature", "P1", "Arena QA")
+    assert (created["kind"], created["priority"], created["player_name"]) == ("feature", "P1", "Arena QA (GitHub)")
     assert (created["platform"], created["source"], created["status"]) == ("ios", "arena", "open")
     listed = call(client, token, "list_feedback", kind="feature")["structuredContent"]["feedback"]
     assert [row["id"] for row in listed] == [created["id"]]
@@ -640,3 +640,15 @@ def test_existing_rest_tokens_are_separate(client, github, monkeypatch):
     assert client.get("/api/feedback/private",
                       headers={"X-Feedback-Read-Token": token}).status_code == 403
     assert rpc(client, reader, "ping").status_code == 401
+
+
+@pytest.mark.parametrize("sent,stored", [
+    ("Ada (Google)", "Ada (Google)"),
+    ("Ada (github)", "Ada (GitHub)"),
+    ("n" * 24, "n" * 24 + " (GitHub)"),
+])
+def test_mcp_report_names_carry_one_account_tag(client, github, sent, stored):
+    _, tokens = sign_in(client, github)
+    token = tokens["access_token"]
+    result = call(client, token, "create_feedback", message="Tagged", player_name=sent)
+    assert result["structuredContent"]["player_name"] == stored

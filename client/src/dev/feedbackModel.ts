@@ -32,7 +32,7 @@ export type EditableField = (typeof EDITABLE_FIELDS)[number];
 export type FeedbackDraft = Record<EditableField, string>;
 export type FeedbackPatch = Partial<FeedbackDraft>;
 
-export const FIELD_LIMITS = { message: 1000, player_name: 24, pr_details: 500, implementation: 1000 } as const;
+export const FIELD_LIMITS = { message: 1000, player_name: 35, pr_details: 500, implementation: 1000 } as const;
 
 export type SortKey = "newest" | "oldest" | "priority" | "status";
 
