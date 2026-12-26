@@ -18,8 +18,11 @@ assert.ok(["chromium", "firefox", "webkit"].includes(engine));
 const browser = await engines[engine].launch();
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const failures = [];
-async function player(width, height) {
-  const page = await browser.newPage({ viewport: { width, height } });
+async function player(width, height, keepQueue = false) {
+  const page = await browser.newPage({
+    viewport: { width, height },
+    hasTouch: true,
+  });
   page.setDefaultTimeout(15000);
   page.on("pageerror", (error) => failures.push(error.name));
   page.on("response", (res) => {
@@ -30,14 +33,23 @@ async function player(width, height) {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
   });
   await page.goto(site.href, { waitUntil: "domcontentloaded" });
-  await page.locator("#arena-tile-pool-masters").click();
+  if (keepQueue) {
+    await page.locator("#arena-tile-spin-clash").tap();
+    await button(page, "Find opponent").tap();
+    await button(page, "Browse Arena").tap();
+  }
+  await page.locator("#arena-tile-pool-masters").tap();
   await button(page, "Find opponent").click();
   return page;
 }
 async function inReach(page, name) {
   const control = button(page, name);
   await control.waitFor();
-  const visible = await control.evaluate((el) => {
+  await page.locator("#game-loading").waitFor({ state: "hidden" });
+  const visible = await control.evaluate(async (el) => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
     const r = el.getBoundingClientRect();
     return (
       r.width > 0 &&
@@ -57,15 +69,27 @@ async function inReach(page, name) {
   );
 }
 
-try {
-  const [a, b] = await Promise.all([player(844, 390), player(390, 844)]);
+async function play(width, height, keepQueue) {
+  const [a, b] = await Promise.all([
+    player(width, height, keepQueue),
+    player(height, width),
+  ]);
   const accept = (p) => button(p, "Join Pool Masters");
   await Promise.all([accept(a).waitFor(), accept(b).waitFor()]);
   await accept(a).click();
   await a.getByText("Confirming…", { exact: true }).first().waitFor();
   await accept(b).click();
   await Promise.all([inReach(a, "Shoot"), button(b, "Rival aiming").waitFor()]);
+  if (keepQueue) {
+    await a.getByRole("button", { name: /^Queues,/ }).tap();
+    await button(a, "Close queues").waitFor();
+    await a.keyboard.press("Space");
+    await button(a, "Close queues").tap();
+    await button(a, "Shoot").waitFor();
+  }
   for (const page of [a, b]) {
+    assert.equal(await page.locator("#club-field #maximize-button").count(), 0);
+    await inReach(page, "Maximize");
     await inReach(page, "Leave");
     await button(page, "Maximize").click();
     await inReach(page, "Minimize");
@@ -85,7 +109,12 @@ try {
   await button(b, "Leave").click();
   await button(b, "Leave duel").click();
   await button(a, "Match setup").waitFor();
+  await Promise.all([a.context().close(), b.context().close()]);
   assert.deepEqual(failures, []);
+}
+try {
+  await play(844, 390, false);
+  await play(568, 320, true);
   console.log(
     "Passed two-window Pool Masters, turn exchange, fullscreen, controls and leave.",
   );
