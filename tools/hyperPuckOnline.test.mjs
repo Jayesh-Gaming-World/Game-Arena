@@ -47,3 +47,9 @@ test("the reconnecting notice has its own pill so phones do not clip it", async 
   const screen = readFileSync(new URL("../client/src/hyperpuck/HyperPuck.tsx", import.meta.url), "utf8");
   assert.match(screen, /styles\.goneDock[\s\S]{0,200}Opponent reconnecting…/);
 });
+
+test("online HUD has no points box, since online play never scores points", async () => {
+  const { readFileSync } = await import("node:fs");
+  const screen = readFileSync(new URL("../client/src/hyperpuck/HyperPuck.tsx", import.meta.url), "utf8");
+  assert.match(screen, /mode === "online" \? \([\s\S]{0,200}styles\.sideGap[\s\S]{0,300}>SCORE</);
+});

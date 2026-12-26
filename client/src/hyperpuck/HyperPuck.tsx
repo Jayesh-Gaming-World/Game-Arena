@@ -589,10 +589,15 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
 
           {playing ? (
             <View pointerEvents="none" style={styles.hud}>
-              <View style={[styles.side, small && styles.sideSmall]}>
-                <Text style={styles.hudLabel}>SCORE</Text>
-                <Text style={[styles.points, small && styles.pointsSmall]}>{hud.score}</Text>
-              </View>
+              {mode === "online" ? (
+                // Online play awards no points; an empty slot keeps the scoreboard centred.
+                <View style={[styles.sideGap, small && styles.sideGapSmall]} />
+              ) : (
+                <View style={[styles.side, small && styles.sideSmall]}>
+                  <Text style={styles.hudLabel}>SCORE</Text>
+                  <Text style={[styles.points, small && styles.pointsSmall]}>{hud.score}</Text>
+                </View>
+              )}
               <View style={[styles.board, small && styles.boardSmall]} accessibilityLabel={"You " + shownYou + ", " + themLabel + " " + shownThem}>
                 <View style={styles.team}>
                   <Text style={[styles.teamLabel, styles.cyan]}>YOU</Text>
@@ -799,6 +804,8 @@ const styles = StyleSheet.create({
   sideSmall: { minWidth: 52, paddingHorizontal: 6 },
   boardSmall: { gap: 6, paddingHorizontal: 8 },
   sideRight: { alignItems: "flex-end" },
+  sideGap: { width: 70 },
+  sideGapSmall: { width: 52 },
   goneDock: { zIndex: 4, position: "absolute", top: 62, left: 0, right: 0, alignItems: "center" },
   gone: { color: "#ffb02e", fontSize: 13, fontWeight: "800", backgroundColor: "rgba(5, 8, 22, 0.86)", borderColor: "rgba(255, 176, 46, 0.7)", borderWidth: 1.5, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 14, overflow: "hidden" },
   hudLabel: { color: "#9fc4ff", fontSize: 10, fontWeight: "900", letterSpacing: 2 },
