@@ -36,6 +36,12 @@ approve the run. A Vercel preview authorization notice does not block review.
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
+4. After the pull request is marked ready for review, the always-on
+   maintainer review checks the diff, tests and quality. Address any
+   requested changes on the same branch; the checks and the re-review run
+   again on the new head. The pull request is merged only when the reviewer
+   is satisfied. See
+   [Roles & Responsibilities](../CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators).
 
 ## Run locally
 
