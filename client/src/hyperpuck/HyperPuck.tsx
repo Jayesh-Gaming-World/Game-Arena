@@ -13,6 +13,7 @@ import {
   type HyperPuckEntry, type HyperPuckIdentity, type HyperPuckReport,
 } from "./api";
 import { shouldResetTable } from "./autoEnter";
+import { announcedByOverlay } from "./autoEnter";
 import { DIFFICULTIES, WIN_GOALS, newGame, newInput, start, type Difficulty, type Game, type GameEvent } from "./game";
 import { HyperPuckChallenges, HyperPuckLeaderboard, HyperPuckNotice } from "./Panels";
 import { activeKeys, newSteer, reconcileLocalMallet, steerKeyDown, steerPointer } from "./controls";
@@ -170,7 +171,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
       setHelp(false);
       setChallengesOpen(false);
       soundRef.current.unlock();
-      flash("MATCH FOUND!", "#7dffb0", "vs " + session.opponent, 2600);
+      if (!announcedByOverlay(session.matchId)) flash("MATCH FOUND!", "#7dffb0", "vs " + session.opponent, 2600);
     }
   }, [session.foundSeq]);
 

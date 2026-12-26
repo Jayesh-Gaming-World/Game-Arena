@@ -25,3 +25,18 @@ export function shouldAutoEnter(session: AutoEnterSession, lastEnteredMatchId: s
 export function shouldResetTable(mode: "ai" | "online", phase: OnlinePhase, tablePhase: string): boolean {
   return mode === "online" && (phase === "idle" || phase === "searching") && tablePhase !== "ready";
 }
+
+// Which match the app-wide "Match Found!" banner already announced, so the Hyper Puck screen
+// does not stack its own banner under it.
+let overlayMatchId = "";
+
+/** The app-wide banner is only for players who are not already looking at Hyper Puck. */
+export function announceFromOverlay(matchId: string, inHyperPuck: boolean): boolean {
+  if (inHyperPuck) return false;
+  overlayMatchId = matchId;
+  return true;
+}
+
+export function announcedByOverlay(matchId: string): boolean {
+  return Boolean(matchId) && matchId === overlayMatchId;
+}
