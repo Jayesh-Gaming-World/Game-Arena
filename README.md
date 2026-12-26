@@ -6,6 +6,8 @@ One Expo React Native TypeScript app runs the games on web, Android, and iOS. A 
 
 Repository: [https://github.com/Jayesh-Gaming-World/Game-Arena](https://github.com/Jayesh-Gaming-World/Game-Arena)
 
+Submitting a PR from your own fork? [Set up GitHub and Game Arena Feedback in Codex](CONTRIBUTING.md).
+
 ## The games
 
 The lobby has 12 playable games. Each tile shows its multiplayer mode. **Live 1v1** connects two players in real time, **2P Turns** alternates turns, and **2P Duel** compares scores.
@@ -196,7 +198,7 @@ All categories are private. Kinds are `bug`, `feature`, `ui`, `gameplay`, `acces
 
 A signed-in player's report name is tagged with the session's account provider, such as `Ada (Google)`; reports filed through the Feedback MCP are tagged `(GitHub)`. Guest names are stored as sent, so a tag on a guest report is not verified. Signed-in users see their own reports. Guests use a random UUID v4 in X-Feedback-Session held in app memory. Refreshing or leaving the guest session clears access. Submissions without an account or session key remain reviewer-only. Names, IPs and wallet IDs do not grant access. Earlier reports have no verified owner and remain reviewer-only. New submissions use a separate table with the original ID sequence. Retire old deployments connected to the same database, since their old endpoints can still expose legacy rows.
 
-Set a separate random `FEEDBACK_REVIEW_TOKEN` on each API server. Without it, reviewer operations are disabled. Use the `X-Feedback-Review-Token` header over HTTPS for the complete backlog and all triage and resolution calls. Never put it in the web client or feedback text. The reporter sees PR and implementation details. Use `fixed` for a submitted PR and `closed` after verification. Deploy the backend before the client. For private audit submissions use POST `/api/feedback/private` and never fall back to the legacy URL.
+Set a separate random `FEEDBACK_REVIEW_TOKEN` on each API server. Without it, reviewer operations are disabled. Use the `X-Feedback-Review-Token` header over HTTPS for the complete backlog and all triage and resolution calls. Never put it in the web client or feedback text. The reporter sees PR and implementation details. For a PR from a fork, keep feedback `in_progress` until merge, mark it `fixed` after merge and `closed` after verification. Deploy the backend before the client. For private audit submissions use POST `/api/feedback/private` and never fall back to the legacy URL.
 
 `source` is `arena` or `game` and records which screen sent the item. If `source` is omitted, it is stored as `game`. New feedback starts with `status` `open` and empty `pr_details` and `implementation` values. Feedback is stored in Postgres.
 
@@ -260,6 +262,8 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 | `docker compose up -d --build` | Build and run Postgres, the FastAPI backend, and the web game |
 
 ### Send a collaborator PR
+
+If your branch is on a personal fork, follow the [draft PR checklist](CONTRIBUTING.md#open-the-draft) for Codex. When using the CLI helper in an isolated checkout, pass `--main-dir <isolated-main> --no-rebuild` when opening or resuming a fork PR.
 
 Run `tools/send-collab-pr` from a committed feature branch with Python 3, Git, and an authenticated GitHub CLI (`gh auth login`). Use a GitHub HTTPS or SSH `origin` pointing to your fork or the main Game Arena repository. If you have an `upstream` remote, point it at Game Arena. Keep a local `main` branch.
 
