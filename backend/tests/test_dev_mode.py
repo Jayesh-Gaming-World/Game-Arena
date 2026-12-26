@@ -1,0 +1,221 @@
+"""Developer mode: who gets it, and the dev-only feedback list and edit endpoints."""
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import api_security, auth
+from app.db import get_connection, init_db
+from app.main import app
+
+DEV_EMAIL = "dev@example.com"
+FEEDBACK_KEYS = {
+    "id", "kind", "priority", "message", "player_name", "platform", "source", "status",
+    "pr_details", "implementation", "client_build", "server_build", "created_at",
+}
+
+
+def _clear():
+    with get_connection() as connection:
+        connection.execute(
+            "TRUNCATE login_limits, sessions, user_identities, users, private_feedback, feedback, wallets "
+            "RESTART IDENTITY CASCADE"
+        )
+        connection.commit()
+
+
+@pytest.fixture
+def client(disposable_database, monkeypatch):
+    monkeypatch.setenv("DEV_MODE_EMAILS", f" Someone@Else.test , {DEV_EMAIL.upper()} ,,")
+    monkeypatch.setattr(auth, "google_client_id", lambda: "google-test-id")
+    init_db()
+    _clear()
+    with TestClient(app) as test_client:
+        yield test_client
+    _clear()
+
+
+def _identity(email, verified):
+    return {"provider_user_id": str(uuid.uuid4()), "display_name": "Tester",
+            "email": email, "email_verified": verified}
+
+
+def _sign_in(client, monkeypatch, provider="google", email=DEV_EMAIL, verified=True, identity=None):
+    identity = identity or _identity(email, verified)
+    monkeypatch.setattr(auth, f"verify_{provider}", lambda _token: identity)
+    body = {"provider": provider, "id_token": "t"} if provider == "google" else {"provider": provider, "access_token": "t"}
+    response = client.post("/api/auth/login", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _bearer(login):
+    return {"Authorization": f"Bearer {login['token']}"}
+
+
+@pytest.fixture
+def dev(client, monkeypatch):
+    return _bearer(_sign_in(client, monkeypatch))
+
+
+def _report(client, **overrides):
+    body = {"kind": "bug", "priority": "P2", "message": "Rim rattles", "player_name": "Ace",
+            "platform": "web", "source": "arena", **overrides}
+    response = client.post("/api/feedback", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_verified_whitelisted_google_login_is_dev(client, monkeypatch):
+    login = _sign_in(client, monkeypatch, email="  Dev@Example.COM ")
+    assert login["player"]["is_dev"] is True
+    profile = client.get("/api/me", headers=_bearer(login)).json()
+    assert profile["is_dev"] is True
+    assert "email" not in profile and "email" not in login["player"]
+    assert DEV_EMAIL not in client.get("/api/me", headers=_bearer(login)).text.lower()
+    renamed = client.post("/api/me/name", headers=_bearer(login), json={"display_name": "Coder"})
+    assert renamed.json()["is_dev"] is True
+
+
+@pytest.mark.parametrize("provider, email, verified", [
+    ("google", "player@example.com", True),
+    ("google", DEV_EMAIL, False),
+    ("google", None, False),
+    ("facebook", DEV_EMAIL, True),
+])
+def test_other_logins_are_not_dev(client, monkeypatch, provider, email, verified):
+    login = _sign_in(client, monkeypatch, provider=provider, email=email, verified=verified)
+    assert login["player"]["is_dev"] is False
+    assert client.get("/api/me", headers=_bearer(login)).json()["is_dev"] is False
+    assert client.get("/api/dev/feedback", headers=_bearer(login)).status_code == 403
+    assert client.patch("/api/dev/feedback/1", headers=_bearer(login), json={"priority": "P0"}).status_code == 403
+
+
+@pytest.mark.parametrize("value", ["", " , ,"])
+def test_empty_whitelist_turns_developer_mode_off(client, monkeypatch, value):
+    monkeypatch.setenv("DEV_MODE_EMAILS", value)
+    login = _sign_in(client, monkeypatch)
+    assert login["player"]["is_dev"] is False
+    assert client.get("/api/dev/feedback", headers=_bearer(login)).status_code == 403
+
+
+def test_removing_an_email_revokes_existing_sessions(client, monkeypatch, dev):
+    assert client.get("/api/dev/feedback", headers=dev).status_code == 200
+    monkeypatch.setenv("DEV_MODE_EMAILS", "someone@else.test")
+    assert client.get("/api/dev/feedback", headers=dev).status_code == 403
+    assert client.get("/api/me", headers=dev).json()["is_dev"] is False
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer nope"}])
+def test_signed_out_and_guest_requests_get_401(client, headers):
+    assert client.get("/api/me", headers=headers).status_code == 401
+    assert client.get("/api/dev/feedback", headers=headers).status_code == 401
+    assert client.patch("/api/dev/feedback/1", headers=headers, json={"priority": "P0"}).status_code == 401
+    guest = {**headers, "X-Guest-Id": str(uuid.uuid4())}
+    assert client.get("/api/dev/feedback", headers=guest).status_code == 401
+
+
+def test_list_returns_private_and_legacy_reports_newest_first(client, dev):
+    first = _report(client)
+    second = _report(client, kind="ui", message="Button clipped", platform="ios", source="game")
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key, source) "
+            "VALUES (100, 'feature', 'Old public idea', 'Vet', 'web', 'x', '')"
+        )
+        connection.commit()
+    response = client.get("/api/dev/feedback", headers=dev)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    body = response.json()
+    assert body["total"] == 3
+    assert [row["id"] for row in body["feedback"]] == [100, second["id"], first["id"]]
+    assert all(set(row) == FEEDBACK_KEYS for row in body["feedback"])
+    assert body["feedback"][0]["source"] == "game"
+
+
+def test_list_filters_search_and_limit(client, dev):
+    bug = _report(client)
+    ui = _report(client, kind="ui", priority="P0", message="Button 50% clipped",
+                 player_name="Bo", platform="ios", source="game")
+
+    def ids(**params):
+        response = client.get("/api/dev/feedback", headers=dev, params=params)
+        assert response.status_code == 200, response.text
+        return [row["id"] for row in response.json()["feedback"]]
+
+    assert ids(kind="ui") == ids(priority="P0") == ids(platform="ios") == ids(source="game") == [ui["id"]]
+    assert ids(status="open") == [ui["id"], bug["id"]]
+    assert ids(status="closed") == []
+    assert ids(q="RIM RATT") == ids(q="ace") == [bug["id"]]
+    assert ids(q=f"#{bug['id']}") == ids(q=str(bug["id"])) == [bug["id"]]
+    assert ids(q="%") == [ui["id"]]
+    assert ids(q="_") == []
+    assert ids(q="clipped", kind="bug") == []
+    limited = client.get("/api/dev/feedback", headers=dev, params={"limit": 1}).json()
+    assert len(limited["feedback"]) == 1 and limited["total"] == 2
+
+
+@pytest.mark.parametrize("params", [
+    {"status": "done"}, {"priority": "P9"}, {"kind": "x"}, {"platform": "tv"},
+    {"source": "x"}, {"limit": 0}, {"limit": 501},
+])
+def test_list_rejects_bad_filters(client, dev, params):
+    assert client.get("/api/dev/feedback", headers=dev, params=params).status_code == 422
+
+
+def test_edit_persists_every_editable_field(client, dev):
+    report = _report(client)
+    changes = {
+        "status": "fixed", "priority": "P0", "kind": "gameplay", "message": "  New   wording ",
+        "player_name": " Dev One ", "platform": "android", "source": "mcp",
+        "pr_details": "PR 12", "implementation": "Reworked the rim.",
+    }
+    response = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json=changes)
+    assert response.status_code == 200, response.text
+    saved = response.json()["feedback"]
+    assert saved == {**report, **changes, "message": "New wording", "player_name": "Dev One"}
+    assert client.get("/api/dev/feedback", headers=dev).json()["feedback"] == [saved]
+
+    cleared = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev,
+                           json={"pr_details": "", "implementation": None}).json()["feedback"]
+    assert cleared == {**saved, "pr_details": None, "implementation": None}
+
+
+def test_edit_updates_legacy_reports(client, dev):
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO feedback (id, kind, message, player_name, platform, client_key) "
+            "VALUES (7, 'bug', 'Old', 'Vet', 'web', 'x')"
+        )
+        connection.commit()
+    response = client.patch("/api/dev/feedback/7", headers=dev, json={"status": "closed"})
+    assert response.json()["feedback"]["status"] == "closed"
+
+
+@pytest.mark.parametrize("changes", [
+    {}, {"status": "done"}, {"priority": "P4"}, {"kind": "idea"}, {"platform": "tv"}, {"source": "x"},
+    {"status": None}, {"message": None}, {"message": "   "}, {"message": "x" * 1001},
+    {"player_name": "x" * 25}, {"player_name": "<b>"}, {"pr_details": "x" * 501},
+    {"implementation": "x" * 1001}, {"implementation": "A. B. C. D. E. F."},
+    {"id": 99}, {"created_at": "2000-01-01"}, {"owner_key": "user:1"},
+])
+def test_edit_rejects_invalid_changes(client, dev, changes):
+    report = _report(client)
+    response = client.patch(f"/api/dev/feedback/{report['id']}", headers=dev, json=changes)
+    assert response.status_code == 422, response.text
+    assert client.get("/api/dev/feedback", headers=dev).json()["feedback"] == [report]
+
+
+def test_edit_missing_report_is_404(client, dev):
+    assert client.patch("/api/dev/feedback/999", headers=dev, json={"priority": "P1"}).status_code == 404
+
+
+def test_cookie_edits_need_a_trusted_origin(client, monkeypatch, dev):
+    report = _report(client)
+    client.cookies.set("mb_session", dev["Authorization"].split()[1])
+    url = f"/api/dev/feedback/{report['id']}"
+    hostile = client.patch(url, headers={"Origin": "https://evil.example"}, json={"priority": "P0"})
+    assert hostile.status_code == 403
+    same = client.patch(url, headers={"Origin": "https://testserver"}, json={"priority": "P0"})
+    assert same.status_code == 200

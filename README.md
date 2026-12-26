@@ -104,6 +104,7 @@ Google and Facebook sign-in need these environment variables on the API:
 | Variable | Purpose |
 | --- | --- |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
+| `DEV_MODE_EMAILS` | Comma-separated emails that get Developer mode. Works only with a Google sign-in whose email Google has verified; leave empty to turn it off |
 | `FACEBOOK_APP_ID` | Facebook app ID |
 | `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
 

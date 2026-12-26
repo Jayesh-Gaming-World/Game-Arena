@@ -16,6 +16,7 @@ from app.account import router as account_router
 from app.auth import router as auth_router
 from app.auth import user_from_authorization
 from app.auth import session_cookie_token
+from app.dev_feedback import router as dev_feedback_router
 from app.feedback_mcp import router as feedback_mcp_router
 from app.mcp_oauth import router as mcp_oauth_router
 from app.db import check_database_ready, get_connection, init_db
@@ -124,7 +125,7 @@ app.add_middleware(ServiceGate)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=DEV_ORIGINS,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Content-Type", "Authorization", "X-Guest-Id", "X-Feedback-Session", "X-Cookie-Remember"],
     allow_credentials=True,
 )
@@ -134,6 +135,7 @@ app.include_router(client_errors_router)
 app.include_router(feedback_router)
 app.include_router(mcp_oauth_router)
 app.include_router(feedback_mcp_router)
+app.include_router(dev_feedback_router)
 
 
 @app.middleware("http")
@@ -205,7 +207,7 @@ async def no_store_html_entry(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/account", "/api/wallet", "/api/feedback", "/api/version/upstream")):
+    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/account", "/api/wallet", "/api/feedback", "/api/dev/", "/api/version/upstream")):
         response.headers["Cache-Control"] = "private, no-store"
     if _is_html_entry(request, response):
         response.headers["Cache-Control"] = HTML_NO_STORE

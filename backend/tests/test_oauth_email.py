@@ -200,7 +200,7 @@ def test_public_responses_never_include_email(client: TestClient, monkeypatch: p
     login = _google_login(client)
     token_hash_lookup = login["token"]
     headers = {"Authorization": "Bearer " + token_hash_lookup}
-    assert set(login["player"]) == {"progress_scope", "display_name", "provider", "games_played", "best_score", "average_score"}
+    assert set(login["player"]) == {"progress_scope", "display_name", "provider", "games_played", "best_score", "average_score", "is_dev"}
     client.post(
         "/api/scores",
         headers=headers,

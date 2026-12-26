@@ -55,6 +55,8 @@ class PlayerProfile(BaseModel):
     games_played: int
     best_score: int
     average_score: float
+    # Shows the Developer tools. Every /api/dev route checks this again on the server.
+    is_dev: bool = False
 
 
 class LoginResponse(BaseModel):
@@ -222,6 +224,40 @@ def verify_apple(id_token: str) -> dict[str, Any]:
     }
 
 
+def developer_emails() -> frozenset[str]:
+    """Emails allowed into Developer mode, from the comma-separated DEV_MODE_EMAILS."""
+    entries = (entry.strip().lower() for entry in _env("DEV_MODE_EMAILS").split(","))
+    return frozenset(entry for entry in entries if entry)
+
+
+def is_dev_user(connection: Any, user_id: int, provider: str) -> bool:
+    """True only for a Google session whose verified Google email is on the developer list."""
+    allowed = developer_emails()
+    if not allowed or provider != "google":
+        return False
+    rows = connection.execute(
+        """
+        SELECT email
+        FROM user_identities
+        WHERE user_id = %s AND provider = 'google' AND email_verified IS TRUE
+        """,
+        (user_id,),
+    ).fetchall()
+    return any((row["email"] or "").strip().lower() in allowed for row in rows)
+
+
+def require_developer(authorization: str | None) -> dict[str, Any]:
+    """The signed-in developer: 401 without a session, 403 for anyone else."""
+    user = user_from_authorization(authorization)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to use Developer mode.")
+    with get_connection() as connection:
+        allowed = is_dev_user(connection, int(user["id"]), str(user["provider"]))
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Developer access required.")
+    return user
+
+
 def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerProfile:
     user = connection.execute(
         "SELECT display_name FROM users WHERE id = %s",
@@ -245,6 +281,7 @@ def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerPro
         games_played=int(stats["games_played"]),
         best_score=int(stats["best_score"]),
         average_score=round(float(stats["average_score"]), 1),
+        is_dev=is_dev_user(connection, user_id, provider),
     )
 
 
