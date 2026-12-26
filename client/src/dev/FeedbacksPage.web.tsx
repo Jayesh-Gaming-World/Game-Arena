@@ -4,8 +4,8 @@ import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDevFeedback } from "./devFeedbackApi";
 import {
   changedFields, DEV_GAMES, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
-  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, labelFor, NO_FILTERS, optionsWith, parseServerTime,
-  parsePrDetails, prDetailLinks, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
+  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFixers, labelFor, NO_FILTERS, optionsWith, parseServerTime,
+  parsePrDetails, prDetailLinks, rowFixer, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
 import type { FeedbacksPageProps } from "./FeedbacksPage";
@@ -117,6 +117,19 @@ function LearningMeta({ row, learning = true, collapsible = false, expanded = fa
   );
 }
 
+/** Fixer on one line: the name, plus a small "in progress for" age while the report is in progress. */
+function FixerCell({ row }: { row: DevFeedback }) {
+  const fixer = rowFixer(row);
+  const age = inProgressFor(row);
+  if (!fixer && !age) return <span className="devfb-none" aria-label="No fixer">—</span>;
+  return (
+    <span className="devfb-fixer" data-unassigned={!fixer}>
+      <span className="devfb-fixer-name" title={fixer ? "Fixer: " + fixer : "No fixer recorded"}>{fixer || "Unassigned"}</span>
+      {age ? <span className="devfb-age" title={"In progress for " + age} aria-label={"In progress for " + age}>{age}</span> : null}
+    </span>
+  );
+}
+
 const StatusPill = ({ value }: { value: string }) => <span className="devfb-status" data-status={value}>{labelFor(value)}</span>;
 const PriorityPill = ({ value }: { value: string }) => <span className="devfb-priority" data-priority={value}>{value}</span>;
 
@@ -192,10 +205,11 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const counts = summarize(rows);
   const editing = rows.find((row) => row.id === editingId) ?? null;
   const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source,
-    filters.scope, filters.game, filters.tag, filters.learning].filter(Boolean).length;
+    filters.scope, filters.game, filters.tag, filters.learning, filters.fixer].filter(Boolean).length;
   const games = [...new Set(rows.map((row) => row.game).filter((game): game is string => Boolean(game)))].sort();
   const tags = [...new Set(rows.flatMap(rowTags))].sort();
   const learningCount = rows.filter(hasLearning).length;
+  const fixers = knownFixers(rows);
 
   const stats: { label: string; count: number; tone: string; key?: "status" | "priority"; value?: string }[] = [
     { label: "Total", count: counts.total, tone: "total" },
@@ -248,7 +262,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
             <input
               type="search"
               value={filters.q}
-              placeholder="#id, message, player, PR, learning, tag"
+              placeholder="#id, message, player, fixer, PR, learning, tag"
               onChange={(event) => set("q", event.target.value)}
             />
           </label>
@@ -274,6 +288,8 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
               options={games} format={gameLabel} />
             <Select label="Tag" all="All tags" value={filters.tag} onChange={(v) => set("tag", v)}
               options={tags} format={(v) => "#" + v} />
+            <Select label="Fixer" all="All fixers" value={filters.fixer} onChange={(v) => set("fixer", v)}
+              options={[...fixers, "none"]} format={(v) => (v === "none" ? "No fixer yet" : v)} />
             <Select label="Sort" value={sort} onChange={(v) => setSort(v as SortKey)}
               options={Object.keys(SORT_LABELS)} format={(v) => SORT_LABELS[v as SortKey]} />
           </div>
@@ -303,6 +319,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                 <th scope="col">Message</th>
                 <th scope="col">PR details</th>
                 <th scope="col">Player</th>
+                <th scope="col">Fixer</th>
                 <th scope="col">Platform / Source</th>
                 <th scope="col">Created</th>
                 <th scope="col"><span className="devfb-sr">Action</span></th>
@@ -326,6 +343,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                     </td>
                     <td className="devfb-pr"><PrDetailsCell value={row.pr_details} /></td>
                     <td className="devfb-player">{row.player_name}</td>
+                    <td className="devfb-fixer-cell"><FixerCell row={row} /></td>
                     <td><b>{labelFor(row.platform)}</b><small>{labelFor(row.source ?? "")}</small></td>
                     <td className="devfb-date"><b>{when.day}</b><small>{when.time}</small></td>
                     <td>
@@ -456,6 +474,8 @@ function EditDrawer({ row, save, onClose, registerClose }: {
             <div><dt>Created</dt><dd>{when.day} {when.time}</dd></div>
             <div><dt>Client build</dt><dd>{row.client_build || "—"}</dd></div>
             <div><dt>Server build</dt><dd>{row.server_build || "—"}</dd></div>
+            <div><dt>Fixer</dt><dd><FixerCell row={row} /></dd></div>
+            <div><dt>In progress since</dt><dd>{row.in_progress_at ? created(row.in_progress_at).day + " " + created(row.in_progress_at).time : "—"}</dd></div>
           </dl>
           {row.scope || row.game || rowTags(row).length || hasLearning(row) ? (
             <section className="devfb-learnbox" aria-label="Reusable learning">
@@ -471,6 +491,11 @@ function EditDrawer({ row, save, onClose, registerClose }: {
             <label className="devfb-field">
               <span>Player name</span>
               <input value={draft.player_name} maxLength={FIELD_LIMITS.player_name} onChange={(e) => change("player_name", e.target.value)} />
+            </label>
+            <label className="devfb-field">
+              <span>Fixer</span>
+              <input value={draft.fixer} maxLength={FIELD_LIMITS.fixer} placeholder="Set automatically on In progress"
+                onChange={(e) => change("fixer", e.target.value)} />
             </label>
             {text("message", "Message", (limit) => (
               <textarea rows={6} maxLength={limit} value={draft.message} onChange={(e) => change("message", e.target.value)} />
