@@ -139,6 +139,30 @@ def _safe_display_name(value: str | None) -> str:
     return cleaned or "Player"
 
 
+NEUTRAL_NICKNAME_PREFIX = "Player-"
+_NEUTRAL_NICKNAME_ATTEMPTS = 8
+
+
+def _neutral_display_name() -> str:
+    """A friendly public nickname that does not copy the provider profile name."""
+    # 4 hex characters: Player-A1B2. Letters, numbers and '-' are valid display names.
+    return f"{NEUTRAL_NICKNAME_PREFIX}{secrets.token_hex(2).upper()}"
+
+
+def _unused_neutral_display_name(connection: Any) -> str:
+    """Pick a neutral nickname, retrying a few times if that exact name is already used."""
+    candidate = _neutral_display_name()
+    for _ in range(_NEUTRAL_NICKNAME_ATTEMPTS):
+        taken = connection.execute(
+            "SELECT 1 FROM users WHERE display_name = %s LIMIT 1",
+            (candidate,),
+        ).fetchone()
+        if not taken:
+            return candidate
+        candidate = _neutral_display_name()
+    return candidate
+
+
 def verify_google(id_token: str) -> dict[str, Any]:
     client_id = google_client_id()
     if not client_id:
@@ -390,13 +414,16 @@ def _upsert_identity(
             # Returning player: the existing account keeps its own saved AC. Guest AC never
             # transfers into an account that already existed before this sign-in.
             return int(existing["id"]), str(existing["display_name"]), False, 0
+        # Brand-new accounts get a neutral nickname so the provider's real name
+        # is not published on leaderboards by default. The player can rename
+        # themselves later in Settings. Returning sign-ins never reach this path.
         created = connection.execute(
             """
             INSERT INTO users (display_name)
             VALUES (%s)
             RETURNING id, display_name
             """,
-            (identity["display_name"],),
+            (_unused_neutral_display_name(connection),),
         ).fetchone()
         connection.execute(
             """
