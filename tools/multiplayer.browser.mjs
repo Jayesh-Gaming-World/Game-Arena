@@ -170,9 +170,11 @@ async function checkStageLayout(slug, selector) {
     await page.locator("#game-loading").waitFor({ state: "hidden", timeout: 45000 });
     await stage.waitFor({ state: "visible" });
     for (const [width, height] of [[1280, 800], [390, 844], [844, 390]]) {
+      console.log("Checking", slug, "at", width, "×", height);
       await page.setViewportSize({ width, height });
       await button(page.locator("#arena-nav"), width === 1280 ? "Leaderboard" : "Game menu").waitFor();
-      await button(page, "Maximize").scrollIntoViewIfNeeded();
+      // Resizing the canvas can also take several frames on software renderers.
+      await button(page, "Maximize").scrollIntoViewIfNeeded({ timeout: 45000 });
       await inReach(page, "Maximize");
       await checkGoldFrame(page, stage, slug);
       if (slug === "bullseye" && height <= 500) {
