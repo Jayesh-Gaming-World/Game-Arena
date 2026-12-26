@@ -2,14 +2,11 @@
 // Runs the exported web app in Chromium at desktop 1280x800 and phone 390x844.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
 const web = resolve(import.meta.dirname, "../web");
-const baselines = resolve(import.meta.dirname, "baselines/active-players");
-const updateBaselines = process.argv.includes("--update-baselines");
 const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
 const site = "https://arena.test";
 
@@ -58,36 +55,50 @@ const summary = {
   total_online: 6, playing: 4, hanging_out: 2, solo: 1, dual: 1, one_v_one: 2, desktop: 3, mobile: 2, tablet: 1,
 };
 
-function compare(name, buffer) {
-  mkdirSync(baselines, { recursive: true });
-  const file = resolve(baselines, name + ".png");
-  if (updateBaselines || !existsSync(file)) {
-    writeFileSync(file, buffer);
-    console.log("baseline written", name);
-    return;
+// Screenshots are saved as failure-<name>.png only when an assertion fails, so CI uploads them as artifacts.
+const shots = [];
+async function capture(page, name) {
+  shots.push([name, await page.screenshot({ caret: "hide" })]);
+}
+
+function overlaps(a, b) {
+  return a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
+}
+
+async function boxes(page, selector) {
+  const all = await page.locator(selector).all();
+  const result = [];
+  for (const item of all) {
+    if (!(await item.isVisible())) continue;
+    const box = await item.boundingBox();
+    if (box) result.push(box);
   }
-  const a = PNG.sync.read(readFileSync(file));
-  const b = PNG.sync.read(buffer);
-  // Element screenshots can differ by a few pixels across platforms when text metrics change.
-  if (Math.abs(a.width - b.width) > 8 || Math.abs(a.height - b.height) > 8) {
-    writeFileSync("failure-" + name + ".png", buffer);
-    assert.fail(name + " screenshot size changed from " + a.width + "x" + a.height + " to " + b.width + "x" + b.height);
+  return result;
+}
+
+/** Every visible element of selector is inside the viewport horizontally and none overlap each other. */
+async function noClipOrOverlap(page, selector, label) {
+  const width = page.viewportSize().width;
+  const list = await boxes(page, selector);
+  assert.ok(list.length > 0, label + " " + selector + " is not visible");
+  for (const box of list) {
+    assert.ok(box.x >= -1 && box.x + box.width <= width + 1, label + " " + selector + " is clipped horizontally: " + JSON.stringify(box));
+    assert.ok(box.width > 0 && box.height > 0, label + " " + selector + " has no size");
   }
-  const width = Math.min(a.width, b.width);
-  const height = Math.min(a.height, b.height);
-  let changed = 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const ia = (y * a.width + x) * 4;
-      const ib = (y * b.width + x) * 4;
-      if ([0, 1, 2].some((c) => Math.abs(a.data[ia + c] - b.data[ib + c]) > 24)) changed++;
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      assert.ok(!overlaps(list[i], list[j]), label + " " + selector + " elements overlap");
     }
   }
-  const ratio = changed / (width * height);
-  if (ratio > 0.12) {
-    writeFileSync("failure-" + name + ".png", buffer);
-    assert.fail(name + " differs from baseline by " + (ratio * 100).toFixed(2) + "% of pixels");
-  }
+  return list;
+}
+
+/** Text inside an element is not cut off (unless it deliberately ellipsizes a long name). */
+async function textFits(page, selector, label) {
+  const clipped = await page.locator(selector).evaluateAll((nodes) => nodes
+    .filter((node) => node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).textOverflow !== "ellipsis")
+    .map((node) => (node.textContent ?? "").trim()));
+  assert.deepEqual(clipped, [], label + " text clipped in " + selector);
 }
 
 async function noOverflow(page, label) {
@@ -118,6 +129,7 @@ async function run(browser, mobile) {
   const tag = mobile ? "phone" : "desktop";
   const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1, serviceWorkers: "block", reducedMotion: "reduce" });
   const page = await context.newPage();
+  openPage = page;
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   let mode = "ok";
@@ -163,7 +175,11 @@ async function run(browser, mobile) {
   assert.match(await tool.innerText(), /Active Players[\s\S]*6/, tag + " Developer menu shows the online count");
   await inside(page, "#developer-tool-players", tag + " Active Players button");
   await page.waitForTimeout(700);
-  compare(tag + "-developer-menu", await page.locator("#developer-tool-players").locator("xpath=ancestor::*[@id='arena-modal']").screenshot({ caret: "hide" }));
+  await capture(page, tag + "-developer-menu");
+  await noClipOrOverlap(page, "#developer-tool-feedbacks, #developer-tool-players", tag + " Developer menu");
+  const menuBoxes = await boxes(page, "#developer-tool-feedbacks, #developer-tool-players");
+  assert.equal(menuBoxes.length, 2, tag + " Developer menu shows Feedbacks and Active Players");
+  await textFits(page, "#developer-tool-players", tag + " Active Players button");
 
   await tool.click();
   await page.locator("#dev-active-players").waitFor();
@@ -176,7 +192,24 @@ async function run(browser, mobile) {
   await noOverflow(page, tag);
   for (const selector of [".devap-stats", ".devap-filters", ".devap-card"]) await inside(page, selector, tag + " " + selector);
   await page.waitForTimeout(700);
-  compare(tag + "-active-players", await page.screenshot({ caret: "hide" }));
+  await capture(page, tag + "-active-players");
+  await noClipOrOverlap(page, ".devap-card", tag);
+  await noClipOrOverlap(page, ".devap-stat", tag);
+  await noClipOrOverlap(page, ".devap-pill", tag);
+  await noClipOrOverlap(page, ".devap-controls .devfb-btn, .devfb-back", tag + " header controls");
+  const title = (await boxes(page, ".devap-heading h1"))[0];
+  for (const control of await boxes(page, ".devap-controls .devfb-btn")) {
+    assert.ok(!overlaps(title, control), tag + " header control overlaps the title");
+  }
+  await textFits(page, ".devap-badge, .devap-stat-label, .devap-session, .devap-activity, .devap-os, .devap-pill", tag);
+  const statText = (await page.locator(".devap-stats").innerText()).replace(/\s+/g, " ");
+  for (const expected of ["Total Online 6", "Playing Now 4", "Solo 1 · Dual 1 · 1v1 2", "Hanging Out 2", "Desktop 3 · Mobile 2 · Tablet 1"]) {
+    assert.ok(statText.toLowerCase().includes(expected.toLowerCase()), tag + " summary missing " + expected + " in " + statText);
+  }
+  const firstCard = (await page.locator(".devap-card").first().innerText()).replace(/\s+/g, " ");
+  for (const expected of ["Noah", "Guest", "Mobile", "412×915", "8 GB", "4g", "Touch"]) {
+    assert.ok(firstCard.includes(expected), tag + " first card missing " + expected + " in " + firstCard);
+  }
 
   // Filters and search.
   await page.getByRole("button", { name: "1v1", exact: true }).click();
@@ -221,7 +254,8 @@ async function run(browser, mobile) {
   await page.getByText("No players online right now").waitFor();
   await noOverflow(page, tag + " empty");
   await page.waitForTimeout(700);
-  compare(tag + "-empty", await page.screenshot({ caret: "hide" }));
+  await capture(page, tag + "-empty");
+  await inside(page, ".devap-empty", tag + " empty state");
   mode = "error";
   await page.getByRole("button", { name: "Refresh active players" }).click();
   await page.getByRole("alert").waitFor();
@@ -234,9 +268,19 @@ async function run(browser, mobile) {
 }
 
 const browser = await chromium.launch();
+let current = null;
+let openPage = null;
 try {
-  await run(browser, false);
-  await run(browser, true);
+  for (const mobile of [false, true]) {
+    current = mobile ? "phone" : "desktop";
+    shots.length = 0;
+    await run(browser, mobile);
+  }
+} catch (error) {
+  for (const [name, buffer] of shots) writeFileSync("failure-" + name + ".png", buffer);
+  if (openPage) await openPage.screenshot({ path: "failure-" + (current ?? "page") + "-at-failure.png", caret: "hide" }).catch(() => {});
+  console.error("Active Players UI check failed on", current);
+  throw error;
 } finally {
   await browser.close();
 }
