@@ -11,6 +11,7 @@ import { effects } from "./sound";
 import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
 import { WarmShaders } from "../warmShaders";
 import {useCanvasQuality} from "../graphicsQuality";
+import { StageNote } from "./StageNote";
 import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
 
 const BEST="strike-zone-device-best";
@@ -222,7 +223,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       <WarmShaders /></Canvas>
       <View pointerEvents="none" style={styles.overlay}>
         <Text style={styles.chip}>{turn?.replay?"REPLAY":match.done?"FINAL":(duel?name(match.player):"P"+(match.player+1))+"   ·   Frame "+card.length+"   ·   Ball "+(frame.length+1)}</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.chip}>{turn||duel&&match.done?"":match.done?outcome:result}</Text>
+        <StageNote text={turn||duel&&match.done?"":match.done?outcome:result} style={styles.chip}/>
       </View>
       <View pointerEvents="none" style={styles.stageRim}/>
       <MaximizeButton />
