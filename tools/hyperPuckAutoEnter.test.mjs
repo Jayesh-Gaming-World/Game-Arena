@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { shouldAutoEnter } from "../client/src/hyperpuck/autoEnter.ts";
+import { shouldAutoEnter, shouldResetTable } from "../client/src/hyperpuck/autoEnter.ts";
 
 // Simulates the overlay: remembers the last match id it entered.
 function tracker() {
@@ -85,4 +85,17 @@ test("app closes covering panels and Hyper Puck closes its own panels on match e
   const qo = readFileSync(new URL("../client/src/hyperpuck/QueueOverlay.tsx", import.meta.url), "utf8");
   assert.ok(qo.includes("subscribeOnline(check)"));
   assert.ok(qo.includes("resumeOnlineIfActive()"));
+});
+
+test("going back to the queue after an online match resets the table so the queue card shows", () => {
+  for (const table of ["over", "play", "goal", "faceoff"]) {
+    assert.equal(shouldResetTable("online", "idle", table), true);
+    assert.equal(shouldResetTable("online", "searching", table), true);
+  }
+  // Live and result screens keep the table, and a vs AI game is never touched.
+  for (const phase of ["found", "playing", "over"]) assert.equal(shouldResetTable("online", phase, "over"), false);
+  assert.equal(shouldResetTable("ai", "idle", "play"), false);
+  assert.equal(shouldResetTable("online", "idle", "ready"), false);
+  const screen = readFileSync(new URL("../client/src/hyperpuck/HyperPuck.tsx", import.meta.url), "utf8");
+  assert.match(screen, /shouldResetTable\(modeRef\.current, onlinePhase, gameRef\.current\.phase\)/);
 });
