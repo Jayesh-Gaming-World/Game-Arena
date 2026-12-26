@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 
 const sites = {
   "Jayesh-Gaming-World/Game-Arena": "game-arena-live.vercel.app",
-  "vsundramurthy/Mini-Basketball": "game-arena-venkat.vercel.app",
+  "vsundramurthy/Game-Arena": "game-arena-venkat.vercel.app",
 };
 
 async function api(path, method = "GET") {

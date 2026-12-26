@@ -1163,7 +1163,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   function openCard(title: string): (() => void) | undefined {
     const index = ARENA_CARDS.findIndex(card => card.title === title);
     if (ARENA_CARDS[index]?.club) return () => { setClubIndex(index); setScreen("club"); };
-    if (title === "Fast Hoops") return openMiniBasketball;
+    if (title === "Fast Hoops") return openFastHoops;
     if (title === "Bullseye") return () => setScreen("bullseye");
     if (title === "Galaxy Blitz") return () => setScreen("galaxy");
     if (title === "Turbo Rush") return () => setScreen("turbo");
@@ -1430,10 +1430,10 @@ function Arena({ signOut }: { signOut: () => void }) {
   useEffect(() => {
     if (!pendingHoops.current || !prefsReady || !authReady) return;
     pendingHoops.current = false;
-    if (screen === "arena" && !otherDialogOpen && !acInfoOpen) openMiniBasketball();
+    if (screen === "arena" && !otherDialogOpen && !acInfoOpen) openFastHoops();
   }, [prefsReady, authReady, screen, otherDialogOpen, acInfoOpen]);
 
-  function openMiniBasketball() {
+  function openFastHoops() {
     if (!prefsReady || !authReady) {
       pendingHoops.current = true;
       return;

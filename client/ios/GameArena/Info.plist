@@ -28,6 +28,7 @@
         <key>CFBundleURLSchemes</key>
         <array>
           <string>com.minibasketball.game</string>
+          <string>minibasketball</string>
         </array>
       </dict>
     </array>
