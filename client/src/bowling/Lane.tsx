@@ -180,6 +180,10 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
     const state=clock.current;
     let x=shot.start,z=distance,y=.435,travel=0;
     if(roll){
+      // A replay can start after a fresh rack. Only the recorded pins below should be visible.
+      if(replay && state.time===0){
+        for(const obj of pins.current) if(obj) obj.visible=false;
+      }
       const slow=smooth((state.time-roll.impact+.28)/.25)*(1-smooth((state.time-roll.impact-.34)/.4));
       state.time+=Math.min(dt,.055)*(1-slow*(replay?.76:.48));
       const at=Math.min(state.time*hz,roll.samples.length-1);
