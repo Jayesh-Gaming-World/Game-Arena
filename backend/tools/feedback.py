@@ -125,14 +125,40 @@ def tag_provider(name: str, provider: str) -> str:
     return f"{split_provider(name)[0] or 'Player'} ({PROVIDER_LABELS.get(provider, provider.title())})"
 
 
-CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
+def _utc(column: str) -> str:
+    return f"to_char({column} AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
+
+
+CREATED_AT = _utc("created_at")
 FEEDBACK_COLUMNS = (
     "id, kind, priority, message, player_name, platform, "
     "COALESCE(NULLIF(source, ''), 'game') AS source, "
     "status, pr_details, implementation, client_build, server_build, "
     f"{CREATED_AT} AS created_at, "
-    "scope, game, COALESCE(tags, '{}') AS tags, learning"
+    "scope, game, COALESCE(tags, '{}') AS tags, learning, "
+    # Who is fixing the report, and when it was last moved to in_progress (UTC, like created_at).
+    f"fixer, {_utc('in_progress_at')} AS in_progress_at"
 )
+# Statuses that record the acting developer as the fixer when the report has none yet.
+FIXER_STATUSES = ("in_progress", "fixed", "closed")
+
+
+def actor_label(name: str | None, provider: str) -> str:
+    """The signed-in developer as stored for fixers, e.g. "jayeshVenkat (GitHub)" or "Ada (Google)"."""
+    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")
+    base = "".join(char for char in split_provider(" ".join((name or "").split()))[0] if char in allowed)
+    base = " ".join(base.split())[:NAME_MAX].strip()
+    return tag_provider(base or "Developer", provider)
+
+
+def clean_fixer(value: str | None) -> str | None:
+    """Normalize an explicit fixer; blank or null clears it."""
+    if value is None:
+        return None
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        return None
+    return FeedbackCreate.clean_name(cleaned)
 
 
 class FeedbackCreate(BaseModel):
@@ -170,12 +196,22 @@ class FeedbackCreate(BaseModel):
         return f"{base or 'Player'} ({label})"
 
 
-class FeedbackUpdate(LearningFields):
+class FixerField(BaseModel):
+    """Optional explicit fixer. Omitted keeps the automatic rules; null or blank clears it."""
+    fixer: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
+
+    @field_validator("fixer")
+    @classmethod
+    def normalize_fixer(cls, value: str | None) -> str | None:
+        return clean_fixer(value)
+
+
+class FeedbackUpdate(LearningFields, FixerField):
     status: FeedbackStatus | None = None
     priority: FeedbackPriority | None = None
 
 
-class FeedbackClose(LearningFields):
+class FeedbackClose(LearningFields, FixerField):
     status: FeedbackStatus
     pr_details: str = Field(min_length=1, max_length=500)
     implementation: str | None = Field(default=None, max_length=1000)
@@ -220,6 +256,8 @@ class FeedbackOut(BaseModel):
     game: str | None = None
     tags: list[str] = Field(default_factory=list)
     learning: str | None = None
+    fixer: str | None = None
+    in_progress_at: str | None = None
 
 
 class FeedbackMcpCreate(BaseModel):
@@ -336,6 +374,13 @@ def init_feedback() -> None:
             connection.execute(
                 f"CREATE INDEX IF NOT EXISTS idx_{table}_tags ON {table} USING GIN (tags)"
             )
+        # Fixer tracking. Nullable, so existing rows migrate untouched and simply have no fixer yet.
+        for table in ("feedback", "private_feedback"):
+            connection.execute(
+                f"ALTER TABLE {table} "
+                "ADD COLUMN IF NOT EXISTS fixer TEXT, "
+                "ADD COLUMN IF NOT EXISTS in_progress_at TIMESTAMPTZ"
+            )
         connection.commit()
 
 
@@ -443,6 +488,7 @@ def review_feedback(
     game: str | None = None,
     tag: str | None = None,
     has_learning: bool | None = None,
+    fixer: str | None = None,
     limit: int | None = None,
     offset: int = 0,
 ) -> list[FeedbackOut]:
@@ -456,7 +502,7 @@ def review_feedback(
         raise HTTPException(status_code=422, detail="limit must be from 1 to 200")
     try:
         rows = filter_feedback(all_feedback(), status=status, kind=kind, game=game, scope=scope,
-                               tag=tag, priority=priority, has_learning=has_learning)
+                               tag=tag, priority=priority, has_learning=has_learning, fixer=fixer)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     response.headers["X-Total-Matching"] = str(len(rows))
@@ -496,9 +542,15 @@ def filter_feedback(
     tag: str | None = None,
     priority: str | None = None,
     has_learning: bool | None = None,
+    fixer: str | None = None,
 ) -> list[FeedbackOut]:
-    """Apply the list_feedback filters, keeping newest-first order."""
+    """Apply the list_feedback filters, keeping newest-first order.
+
+    fixer matches case-insensitively: the full stored value ("jayeshVenkat (GitHub)") or just the
+    name before the account tag ("jayeshvenkat").
+    """
     wanted_tag = (clean_tags([tag]) or [""])[0] if tag and tag.strip() else None
+    wanted_fixer = " ".join((fixer or "").split()).casefold()
     return [
         row for row in rows
         if status in (None, row.status)
@@ -508,25 +560,56 @@ def filter_feedback(
         and (not game or game_matches(row, game))
         and (wanted_tag is None or wanted_tag in row.tags)
         and (has_learning is None or bool(row.learning) == has_learning)
+        and (not wanted_fixer or fixer_matches(row.fixer, wanted_fixer))
     ]
 
 
-def _update(feedback_id: int, changes: dict) -> FeedbackOut:
+def fixer_matches(stored: str | None, wanted: str) -> bool:
+    if not stored:
+        return False
+    full = " ".join(stored.split()).casefold()
+    return wanted in (full, split_provider(full)[0].strip())
+
+
+def _update(feedback_id: int, changes: dict, actor: str | None = None) -> FeedbackOut:
+    """Apply changes, recording the fixer.
+
+    An explicit fixer in changes always wins (null clears it). Otherwise, when the requested
+    status is in_progress the acting developer becomes the fixer, and when it is fixed or closed
+    the actor fills in a fixer that is still empty. Moving a report into in_progress stamps
+    in_progress_at; re-sending in_progress for a report already in progress keeps the original time.
+    """
     # Only explicitly selected model fields can become SQL identifiers.
     editable = ("kind", "priority", "message", "player_name", "platform", "source", "status",
-                "pr_details", "implementation", "scope", "game", "tags", "learning")
+                "pr_details", "implementation", "scope", "game", "tags", "learning", "fixer")
     columns = [key for key in editable if key in changes]
     if not columns:
         raise HTTPException(status_code=422, detail="Specify priority, status or learning metadata.")
-    assignments = ", ".join(f"{key} = %s" for key in columns)
+    assignments = [f"{key} = %s" for key in columns]
+    new_status = changes.get("status")
     with get_connection() as connection:
         for table in ("private_feedback", "feedback"):
-            row = connection.execute(
-                f"UPDATE {table} SET {assignments} WHERE id = %s RETURNING {FEEDBACK_COLUMNS}",
-                (*[changes[key] for key in columns], feedback_id),
+            current = connection.execute(
+                f"SELECT status, fixer FROM {table} WHERE id = %s FOR UPDATE", (feedback_id,)
             ).fetchone()
-            if row:
-                return FeedbackOut(**row)
+            if not current:
+                continue
+            values: list[object] = [changes[key] for key in columns]
+            if "fixer" not in changes and actor and new_status in FIXER_STATUSES:
+                if new_status == "in_progress":
+                    assignments.append("fixer = %s")
+                    values.append(actor)
+                elif not (current["fixer"] or "").strip():
+                    assignments.append("fixer = %s")
+                    values.append(actor)
+            if new_status == "in_progress" and current["status"] != "in_progress":
+                assignments.append("in_progress_at = NOW()")
+            row = connection.execute(
+                f"UPDATE {table} SET {', '.join(assignments)} WHERE id = %s RETURNING {FEEDBACK_COLUMNS}",
+                (*values, feedback_id),
+            ).fetchone()
+            connection.commit()
+            return FeedbackOut(**row)
     raise HTTPException(status_code=404, detail="Feedback not found")
 
 
@@ -536,7 +619,7 @@ def triage(feedback_id: int, payload: FeedbackUpdate, request: Request, response
     return apply_triage(feedback_id, payload)
 
 
-def apply_triage(feedback_id: int, payload: FeedbackUpdate) -> FeedbackOut:
+def apply_triage(feedback_id: int, payload: FeedbackUpdate, actor: str | None = None) -> FeedbackOut:
     """Triage rules shared with the MCP tools. Callers must authorize first.
 
     Learning metadata (scope, game, tags, learning) can be set on a report in any status,
@@ -549,7 +632,7 @@ def apply_triage(feedback_id: int, payload: FeedbackUpdate) -> FeedbackOut:
     for key in ("status", "priority"):
         if changes.get(key, "") is None:
             del changes[key]
-    return _update(feedback_id, changes)
+    return _update(feedback_id, changes, actor)
 
 
 @router.post("/api/feedback/{feedback_id}/close", response_model=FeedbackOut)
@@ -558,7 +641,7 @@ def close_feedback(feedback_id: int, payload: FeedbackClose, request: Request, r
     return apply_close(feedback_id, payload)
 
 
-def apply_close(feedback_id: int, payload: FeedbackClose) -> FeedbackOut:
+def apply_close(feedback_id: int, payload: FeedbackClose, actor: str | None = None) -> FeedbackOut:
     """Resolution rules shared with the MCP tools. Callers must authorize first."""
     if payload.status not in ("fixed", "closed"):
         raise HTTPException(status_code=422, detail="Expected fixed or closed.")
@@ -566,7 +649,7 @@ def apply_close(feedback_id: int, payload: FeedbackClose) -> FeedbackOut:
     # A blank implementation keeps its old meaning of "leave unchanged".
     if changes.get("implementation", "") is None:
         del changes["implementation"]
-    return _update(feedback_id, changes)
+    return _update(feedback_id, changes, actor)
 
 
 @router.get("/api/version/upstream")

@@ -21,6 +21,7 @@ from tools.feedback import (
     FeedbackUpdate,
     PLAYER_NAME_MAX,
     SCOPES,
+    actor_label,
     all_feedback,
     apply_close,
     apply_triage,
@@ -64,6 +65,9 @@ LEARNING_PROPERTIES = {
                  "One concise reusable design or engineering rule for future games. Null or blank clears it."},
 }
 FEEDBACK_ID = {"type": "integer", "minimum": 1, "description": "Feedback report id."}
+FIXER_PROPERTY = {"type": ["string", "null"], "maxLength": PLAYER_NAME_MAX, "description":
+                  "Who is fixing the report, e.g. 'Ada (Google)'. Omit to record the signed-in "
+                  "developer automatically; null or blank clears it."}
 
 
 def _schema(properties: dict, required: tuple = ()) -> dict:
@@ -105,8 +109,10 @@ TOOLS = [
     _tool(
         "list_feedback", "List feedback",
         "List player feedback, newest first. All filters are optional. Each report includes scope, game, "
-        "tags and learning. Use scope all_games or multiplayer, or has_learning true, to collect reusable "
-        "lessons before designing a new game. Page through results with offset.",
+        "tags and learning, plus fixer (who marked it in progress) and in_progress_at (UTC). Use scope "
+        "all_games or multiplayer, or has_learning true, to collect reusable "
+        "lessons before designing a new game. Combine status in_progress with fixer to find one "
+        "developer's in-progress reports. Page through results with offset.",
         _schema({
             "status": {"type": "string", "enum": STATUSES},
             "kind": {"type": "string", "enum": KINDS},
@@ -118,6 +124,9 @@ TOOLS = [
             "priority": {"type": "string", "enum": PRIORITIES},
             "has_learning": {"type": "boolean", "description":
                              "True for reports with a learning, false for reports without one."},
+            "fixer": {"type": "string", "maxLength": PLAYER_NAME_MAX, "description":
+                      "Reports whose fixer matches, case-insensitively, e.g. 'jayeshVenkat' or "
+                      "'jayeshVenkat (GitHub)'."},
             "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
             "offset": {"type": "integer", "minimum": 0, "default": 0, "description":
                        "Skip this many matching reports, newest first."},
@@ -144,23 +153,29 @@ TOOLS = [
         "triage_feedback", "Triage feedback",
         "Set a report's priority and/or status, and/or its learning metadata (scope, game, tags, learning). "
         "Metadata can be updated on reports in any status, including fixed and closed, without reopening them. "
+        "Setting status to in_progress records you as the fixer and stamps in_progress_at. "
+        "Pass fixer to set it explicitly, or null to clear it. "
         "Use close_feedback to mark it fixed or closed.",
         _schema({
             "id": FEEDBACK_ID,
             "priority": {"type": "string", "enum": PRIORITIES},
             "status": {"type": "string", "enum": ["open", "in_progress", "deployed"]},
+            "fixer": FIXER_PROPERTY,
             **LEARNING_PROPERTIES,
         }, ("id",)), WRITE, read_only=False,
     ),
     _tool(
         "close_feedback", "Close feedback",
         "Mark a report fixed or closed, recording the pull request and what was done. "
+        "If the report has no fixer yet, you are recorded as its fixer. "
+        "Pass fixer to set it explicitly, or null to clear it. "
         "Optionally record its learning metadata (scope, game, tags, learning).",
         _schema({
             "id": FEEDBACK_ID,
             "status": {"type": "string", "enum": ["fixed", "closed"]},
             "pr_details": {"type": "string", "minLength": 1, "maxLength": 500},
             "implementation": {"type": "string", "maxLength": 1000, "description": "At most 5 sentences."},
+            "fixer": FIXER_PROPERTY,
             **LEARNING_PROPERTIES,
         }, ("id", "status", "pr_details")), WRITE, read_only=False,
     ),
@@ -197,7 +212,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
                              ("scope", list(SCOPES))):
             if arguments.get(key) is not None and arguments[key] not in choices:
                 raise ToolError(f"{key} must be one of: {', '.join(choices)}")
-        for key in ("game", "tag"):
+        for key in ("game", "tag", "fixer"):
             if arguments.get(key) is not None and not isinstance(arguments[key], str):
                 raise ToolError(f"{key} must be a string.")
         has_learning = arguments.get("has_learning")
@@ -213,6 +228,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
             tag=arguments.get("tag"),
             priority=arguments.get("priority"),
                 has_learning=has_learning,
+                fixer=arguments.get("fixer"),
             )
         except ValueError as error:
             raise ToolError(str(error)) from error
@@ -243,7 +259,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
     model, apply = ((FeedbackUpdate, apply_triage) if name == "triage_feedback"
                     else (FeedbackClose, apply_close))
     try:
-        result = apply(feedback_id, model(**changes))
+        result = apply(feedback_id, model(**changes), actor_label(identity.login, "github"))
     except ValidationError as error:
         details = "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
         raise ToolError(details) from error

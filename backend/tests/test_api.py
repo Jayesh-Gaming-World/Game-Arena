@@ -656,7 +656,10 @@ def test_feedback_guest_isolation(client, reviewer, monkeypatch):
     assert client.post(path + "/close", headers=reviewer, json=resolution).status_code == 200
     mine = client.get("/api/feedback/mine")
     assert "no-store" in mine.headers["cache-control"]
-    assert mine.json() == [{**saved.json(), **patch, **resolution}]
+    # The reviewer token names no person, so the fixer stays empty; in_progress_at is stamped.
+    [mine_row] = mine.json()
+    assert mine_row["in_progress_at"] is not None
+    assert mine_row == {**saved.json(), **patch, **resolution, "in_progress_at": mine_row["in_progress_at"]}
     del client.headers["X-Feedback-Session"]
     for route in ["/api/feedback", "/api/feedback/mine"]:
         assert client.get(route, headers={"X-Guest-Id": "Sam"}).json() == []

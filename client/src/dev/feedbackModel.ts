@@ -34,19 +34,24 @@ export type DevFeedback = {
   game?: string | null;
   tags?: string[] | null;
   learning?: string | null;
+  /** Who is fixing the report. Older servers omit these. */
+  fixer?: string | null;
+  /** UTC time the report was last moved to in_progress, like created_at. */
+  in_progress_at?: string | null;
 };
 
 export const EDITABLE_FIELDS = [
   "status", "priority", "kind", "platform", "source", "player_name", "message", "pr_details", "implementation",
-  "scope", "game", "tags", "learning",
+  "scope", "game", "tags", "learning", "fixer",
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 export type FeedbackDraft = Record<EditableField, string>;
 /** Sent to PATCH /api/dev/feedback/{id}. Cleared learning metadata is sent as null. */
-export type FeedbackPatch = Partial<Omit<FeedbackDraft, "scope" | "game" | "learning">> & {
+export type FeedbackPatch = Partial<Omit<FeedbackDraft, "scope" | "game" | "learning" | "fixer">> & {
   scope?: string | null;
   game?: string | null;
   learning?: string | null;
+  fixer?: string | null;
 };
 
 /** Turn an editor diff into the API patch: normalize slugs and clear emptied metadata with null. */
@@ -56,10 +61,12 @@ export function toApiPatch(patch: FeedbackPatch): FeedbackPatch {
   if (typeof patch.game === "string") out.game = gameSlug(patch.game) || null;
   if (typeof patch.learning === "string") out.learning = patch.learning.trim() ? patch.learning : null;
   if (typeof patch.tags === "string") out.tags = parseTags(patch.tags).join(", ");
+  // An emptied fixer is cleared with null; otherwise the server records the developer automatically.
+  if (typeof patch.fixer === "string") out.fixer = patch.fixer.trim() ? patch.fixer.trim() : null;
   return out;
 }
 
-export const FIELD_LIMITS = { message: 1000, player_name: 35, pr_details: 500, implementation: 1000, learning: 500 } as const;
+export const FIELD_LIMITS = { message: 1000, player_name: 35, fixer: 35, pr_details: 500, implementation: 1000, learning: 500 } as const;
 export const GAME_LIMIT = 40;
 export const TAGS_LIMIT = 12;
 
@@ -113,11 +120,41 @@ export type FeedbackFilters = {
   tag: string;
   /** "" any, "yes" only reports with a learning, "no" only reports without one. */
   learning: string;
+  /** "" any fixer, "none" reports without a fixer, otherwise one stored fixer. */
+  fixer: string;
 };
 
 export const NO_FILTERS: FeedbackFilters = {
   q: "", status: "", priority: "", kind: "", platform: "", source: "", scope: "", game: "", tag: "", learning: "",
+  fixer: "",
 };
+
+/** The stored fixer, or "" when the report has none. */
+export function rowFixer(row: DevFeedback): string {
+  return typeof row.fixer === "string" ? row.fixer.trim() : "";
+}
+
+/** Distinct stored fixers, sorted, for the Fixer filter. */
+export function knownFixers(rows: DevFeedback[]): string[] {
+  return [...new Set(rows.map(rowFixer).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+/** How long ago a UTC server time was, compactly: "just now", "12m", "5h", "3d". */
+export function elapsedSince(value: string | null | undefined, now: number = Date.now()): string {
+  const date = value ? parseServerTime(value) : null;
+  if (!date) return "";
+  const minutes = Math.floor(Math.max(0, now - date.getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return minutes + "m";
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return hours + "h";
+  return Math.floor(hours / 24) + "d";
+}
+
+/** Compact "in progress for" label, only while the report is in progress. */
+export function inProgressFor(row: DevFeedback, now: number = Date.now()): string {
+  return row.status === "in_progress" ? elapsedSince(row.in_progress_at, now) : "";
+}
 
 export function hasActiveFilters(filters: FeedbackFilters): boolean {
   return Object.values(filters).some((value) => value.trim() !== "");
@@ -136,7 +173,7 @@ function matchesSearch(row: DevFeedback, query: string): boolean {
   if (!q) return true;
   // "#12" means that report, not every message that happens to contain "12".
   if (/^#\d+$/.test(q)) return String(row.id) === q.slice(1);
-  return [String(row.id), row.message, row.player_name, row.pr_details, row.implementation, row.learning,
+  return [String(row.id), row.message, row.player_name, row.fixer, row.pr_details, row.implementation, row.learning,
     row.game, row.scope, ...rowTags(row)]
     .some((text) => (text ?? "").toLowerCase().includes(q));
 }
@@ -154,6 +191,7 @@ export function filterFeedback(rows: DevFeedback[], filters: FeedbackFilters): D
     (!filters.game || row.game === filters.game) &&
     (!filters.tag || rowTags(row).includes(filters.tag)) &&
     (!filters.learning || hasLearning(row) === (filters.learning === "yes")) &&
+    (!filters.fixer || (filters.fixer === "none" ? !rowFixer(row) : rowFixer(row) === filters.fixer)) &&
     matchesSearch(row, filters.q));
 }
 
