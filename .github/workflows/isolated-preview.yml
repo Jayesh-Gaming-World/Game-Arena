@@ -1,0 +1,72 @@
+name: Isolated Game Arena preview
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPO_NO_TELEMETRY: '1'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: arena_ci
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: arena_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U arena_ci -d arena_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      # Other PR checks exercise the merge ref. Provide preview evidence for the actual branch tip.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.EXPECTED_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify checkout and prepare the app
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          node --test tools/github-preview.test.mjs
+          python -m pip install -r backend/requirements.txt
+          npm ci --ignore-scripts
+          npm ci --prefix client --ignore-scripts
+          npm run build
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+      - name: Verify the isolated server and exercise both viewports
+        env:
+          DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
+          NODE_PATH: ${{ runner.temp }}/browser/node_modules
+        run: |
+          python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8047 --no-access-log &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused --max-time 5 http://127.0.0.1:8047/api/ready
+          node tools/github-preview.mjs "$EXPECTED_SHA"
+          printf 'Verified desktop and phone preview for `%s` against disposable PostgreSQL.\n' "$EXPECTED_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-${{ env.EXPECTED_SHA }}-${{ github.run_attempt }}
+          path: preview-evidence/
+          retention-days: 5
+          if-no-files-found: error

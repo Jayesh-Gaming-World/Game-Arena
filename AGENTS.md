@@ -4,7 +4,12 @@ Follow these eight steps for each feature, fix or other repository change.
 For work already underway, resume at the last verified step. Questions and
 status checks alone do not start a new task.
 
-Use an agent-owned clone for development, testing and post-merge verification.
+For GitHub-first work, follow the [remote workflow](docs/ci.md#github-first-development).
+Use the fork branch and an isolated Actions runner in place of the local
+checkout, preview and rebuild below. Open a draft PR to start the checks.
+Keep the same feedback, review, merge and verification requirements.
+
+For local work, use an agent-owned clone for development, testing and post-merge verification.
 Leave the user's regular checkout (including local `main`) and host port
 `8000` untouched unless the user explicitly requests that specific resource.
 Handle routine syncs and rebuilds in the isolated clone without asking the
