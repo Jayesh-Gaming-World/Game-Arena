@@ -43,9 +43,9 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   const { low, quality } = useGraphicsQuality();
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [assetsReady, setAssetsReady] = useState(!!svg);
-  const [failed, setFailed] = useState(false);
+  const [assetsFailed, setAssetsFailed] = useState(false);
   const [slow, setSlow] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [codeFailed, setCodeFailed] = useState(false);
   // Native stages have no web canvas to report back, so only their assets are awaited.
   const [sceneExpected, setSceneExpected] = useState(Platform.OS === "web" && !sceneOnDemand);
   const [sceneReady, setSceneReady] = useState(false);
@@ -89,7 +89,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
       else playable.current.waiting.add(callback);
       return () => playable.current.waiting.delete(callback);
     },
-    reportFailure: () => setFailed(true),
+    reportFailure: () => setAssetsFailed(true),
     sceneReady() {
       if (svg && run.current) run.current.assets = performance.now() - run.current.start;
       setSceneReady(true);
@@ -100,7 +100,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
       setSceneExpected(expected);
       if (!expected) setSceneReady(false);
     },
-    dismiss: () => setDismissed(true),
+    reportCodeFailure: () => setCodeFailed(true),
   }), [game, svg]);
 
   // Start the parser and extra texture imports in the same commit as the
@@ -108,7 +108,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   useLayoutEffect(() => {
     if (assets.current.ready) return;
     let live = true;
-    setFailed(false);
+    setAssetsFailed(false);
     void (async () => {
       const { models, extras } = GAME_ASSETS[game];
       // Texture modules can start alongside the model loader.
@@ -135,20 +135,20 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
       for (const callback of assets.current.waiting) callback();
       assets.current.waiting.clear();
     })().catch(() => {
-      if (live) setFailed(true);
+      if (live) setAssetsFailed(true);
     });
     return () => {
       live = false;
     };
   }, [game, quality]);
 
-  // Cricket can accept setup input while the pitch and stadium load. Once the
-  // player starts a match, enforce the same asset and render checks as any game.
-  const setup = sceneOnDemand && Platform.OS === "web" && !sceneExpected;
-  const loading = !dismissed && !setup && (failed || !assetsReady || (sceneExpected && !sceneReady));
+  // Cricket setup can run without the pitch, but it still needs the game code.
+  const setup = sceneOnDemand && Platform.OS === "web" && !sceneExpected && !codeFailed;
+  const failed = codeFailed || assetsFailed;
+  const loading = !setup && (failed || !assetsReady || (sceneExpected && !sceneReady));
 
   useEffect(() => {
-    if (loading || dismissed || setup || !active) return;
+    if (loading || setup || !active) return;
     if (playable.current.ready && !sceneOnDemand) return;
     if (run.current && run.current.play === undefined) {
       monitor.current?.stopLoading();
@@ -159,7 +159,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
     playable.current.ready = true;
     for (const callback of playable.current.waiting) callback();
     playable.current.waiting.clear();
-  }, [loading, dismissed, setup, active, game, sceneOnDemand]);
+  }, [loading, setup, active, game, sceneOnDemand]);
 
   useEffect(() => {
     setSlow(false);
@@ -173,7 +173,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   }, [loading]);
 
   const covering = loading && active;
-  visible.current = active && !loading && !setup && !dismissed;
+  visible.current = active && !loading && !setup;
 
   useLayoutEffect(() => {
     if (!covering || Platform.OS !== "web" || typeof window === "undefined") return;

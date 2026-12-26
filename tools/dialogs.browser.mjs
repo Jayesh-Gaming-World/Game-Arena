@@ -89,6 +89,7 @@ async function exercise(browser, mobile) {
   const feedbackReplies = [];
   let step = "lobby startup";
   let navigations = 0;
+  let interruptCricket = !smoke;
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
@@ -101,6 +102,8 @@ async function exercise(browser, mobile) {
     if (url.origin !== site) return route.abort();
     const path = url.pathname;
     if (request.isNavigationRequest()) navigations++;
+    // Block the selected screen, including any speculative hover download.
+    if (interruptCricket && /\/CricketSmash-[^/]+\.js$/.test(path)) return route.abort();
     if (path.startsWith("/api/")) {
       if (path === "/api/version") return route.fulfill({ json: build });
       if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
@@ -238,6 +241,20 @@ async function exercise(browser, mobile) {
         await dismiss("Close feedback", method, method === "button");
         await visible(resume);
       }
+      step = "back to the lobby and retry a failed screen download without reloading";
+      const cricket = page.locator("#arena-tile-cricket-smash");
+      await press(cricket);
+      await visible(button("Retry"));
+      await press(button("Back to lobby"));
+      await visible(resume);
+      await press(cricket);
+      await visible(button("Retry"));
+      interruptCricket = false;
+      await press(button("Retry"));
+      await visible(button("4 overs"));
+      await press(button("Game Arena"));
+      await visible(resume);
+
       for (const [selector, label] of [["#arena-wallet", "Close arena currency"], ["#arena-signin", "Close sign in"]]) {
         for (const method of methods) {
           step = label + " / " + method;

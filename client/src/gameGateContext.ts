@@ -13,8 +13,8 @@ export type GateHandle = {
   reportFailure: () => void;
   /** Whether a 3D stage is on screen and must be drawn before play. */
   setSceneExpected: (expected: boolean) => void;
-  /** The game could not be downloaded: drop the loading screen so its error message shows. */
-  dismiss: () => void;
+  /** A failed screen import also prevents showing the pre-match setup. */
+  reportCodeFailure: () => void;
 };
 
 export const GameGateContext = createContext<GateHandle | null>(null);
