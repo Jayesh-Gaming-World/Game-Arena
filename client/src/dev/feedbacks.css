@@ -162,6 +162,10 @@
 .devfb-fixer-cell { min-width: 120px; max-width: 190px; }
 .devfb-fixer { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; vertical-align: middle; }
 .devfb-fixer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+/* Table Fixer text matches the Reporter cell: same inherited size, weight and line-height (#101). The detail drawer keeps its own weight. */
+.devfb td .devfb-fixer-name,
+.devfb td .devfb-fixer[data-unassigned="true"] .devfb-fixer-name,
+.devfb td.devfb-fixer-cell .devfb-none { font-size: inherit; font-weight: inherit; line-height: inherit; letter-spacing: inherit; }
 .devfb-fixer[data-unassigned="true"] .devfb-fixer-name { color: var(--muted); font-weight: 600; font-style: italic; }
 .devfb-age { flex: none; padding: 1px 7px; border: 1px solid rgba(240, 195, 106, 0.45); border-radius: 999px; background: rgba(255, 196, 112, 0.12); color: var(--gold); font-size: 11px; font-weight: 800; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .devfb-meta dd .devfb-fixer-name { font-weight: 700; }
