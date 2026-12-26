@@ -115,7 +115,7 @@ export function Marquee({roll,replay,time}:{roll:Roll|null; replay:boolean; time
       const lastContact=roll.contacts[roll.contacts.length-1]??roll.impact;
       if(time()>=Math.min(lastContact+.05,(roll.samples.length-2)/hz)){
         const count=roll.pins.length-roll.left.length;
-        label=roll.gutter?5:count===10?3:!roll.left.length?4:6+count;
+        label=roll.gutter?5:roll.mark==="X"?3:roll.mark==="/"?4:6+count;
         hold.current.until=now+2.4;
         hold.current.label=label;
       }

@@ -49,6 +49,7 @@ function player(game, seat, events=[]) {
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop }, "../useSpacebarStartReplay": { useSpacebarStartReplay: noop },
     "./bullseyeSound": { playDartThrow: noop, preloadDartThrow: noop },
     "./bullseyeHitSound": { unlockDartHitSound: noop, dartSticksInBoard: () => false },
+    "./StageNote": { StageNote: "note" },
     "./game": bowling, "./camera": { angles: [] }, "./Lane": { Lane: "lane" },
     "./sound": { effects: () => ({ roll:noop }) }, "../graphicsQuality": { useCanvasQuality: noop },
     "@react-native-async-storage/async-storage": { __esModule:true, default: { getItem: async () => null } },
@@ -76,7 +77,8 @@ function player(game, seat, events=[]) {
     const lane=nodes.find(n=>n.type==="lane").props;
     const roll=nodes.find(n=>n.props.nativeID==="bowling-roll").props.children[0].props;
     const aim=nodes.find(n=>n.props.label==="Aim increase").props;
-    return { fire:roll.action, flight:lane.roll, finish:lane.onFinish, aim:aim.action };
+    const note=nodes.find(n=>n.type==="note").props.text;
+    return { fire:roll.action, flight:lane.roll, finish:lane.onFinish, aim:aim.action, note };
   }
   render(true);
   assert.equal(ready,0);
@@ -140,6 +142,37 @@ for (const game of ["Bullseye","StrikeZone"]) {
     }
   });
 }
+
+test("Strike Zone calls a full rack cleared after a gutter a spare on both seats", () => {
+  const events = [{seat:0, data:[0,2.6,0,30,0]}, {seat:0, data:[0,.4,0,30,10]}];
+  for (const seat of [0,1]) {
+    const p = player("StrikeZone",seat,events);
+    p.render();
+    const view = p.render();
+    view.finish();
+    assert.equal(p.render().note,"Spare!");
+    assert.equal(view.flight.mark,"/"); // The lane marquee sees the same mark.
+  }
+});
+
+test("Strike Zone distinguishes new racks from spare attempts on tenth-frame bonuses", () => {
+  const rolls = { strike: {start:0,aim:.4,hook:0,speed:30}, gutter: {start:0,aim:2.6,hook:0,speed:30} };
+  for (const [shots, expected] of [
+    [["strike","gutter","strike"], ["X","–","/"]],
+    [["gutter","strike","strike"], ["–","/","X"]],
+    [["strike","strike","strike"], ["X","X","X"]],
+  ]) {
+    let match = bowling.newMatch(1);
+    for (let i=0;i<9;i++) match = bowling.advance(match,[]);
+    const marks = shots.map(shot => {
+      const roll = bowling.markRoll(match,bowling.simulate(rolls[shot],match.rack));
+      match = bowling.advance(match,roll.left);
+      return roll.mark;
+    });
+    assert.deepEqual(marks,expected);
+    assert.equal(marks.join(" "),bowling.symbols(match.cards[0][9]));
+  }
+});
 
 for (const name of ["TurboRush", "GalaxyBlitz"]) {
   test(name+" starts on the server signal, shares the schedule, and submits once on game over", () => {
