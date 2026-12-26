@@ -1524,9 +1524,11 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function openFeedback(source: FeedbackSource) {
+    setFeedbackOpen(true);
+    // Refreshing advances feedbackRequest and would discard the pending send's result.
+    if (sendingFeedback) return;
     setFeedbackSource(source);
     setFeedbackStatus("");
-    setFeedbackOpen(true);
     void refreshFeedback();
   }
 

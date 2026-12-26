@@ -107,7 +107,7 @@ async function exercise(browser, mobile) {
       if (path === "/api/feedback/mine" && request.method() === "GET") return route.fulfill({ json: reports });
       if (path === "/api/feedback/private" && request.method() === "POST" && feedbackReplies.length) {
         if (request.postDataJSON().message !== draft) errors.push("Wrong draft submitted");
-        return route.fulfill(feedbackReplies.shift());
+        return route.fulfill(await feedbackReplies.shift());
       }
       if (path.startsWith("/api/feedback")) errors.push("Unexpected feedback submission");
       if (path.endsWith("/leaderboard")) return route.fulfill({ json: rows });
@@ -210,11 +210,17 @@ async function exercise(browser, mobile) {
         assert.fail("Resume button changed visually after a failed send");
       }
 
-      step = "successful retry clears the feedback draft";
+      step = "successful retry clears the draft even after reopening during a send";
       await press(resume);
       assert.equal(await message.inputValue(), draft);
-      feedbackReplies.push({ json: { id: 99, kind: "bug" } });
+      const retry = Promise.withResolvers();
+      feedbackReplies.push(retry.promise);
       await press(button("Send"));
+      await visible(page.getByText("Sending…", { exact: true }));
+      await dismiss("Close feedback", "button");
+      await press(resume);
+      await visible(message);
+      retry.resolve({ json: { id: 99, kind: "bug" } });
       await visible(page.getByText(/Saved private report #99/));
       assert.equal(await message.inputValue(), "");
       await dismiss("Close feedback", "button");
