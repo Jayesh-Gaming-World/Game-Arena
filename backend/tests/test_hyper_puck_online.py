@@ -234,3 +234,19 @@ def test_accepted_rooms_do_not_mix_with_other_pairs(client):
     assert first["status"] == outsider["status"] == "queued"
     assert join(client, room+"two", "Two")["status"] == "matched"
     assert join(client, "legacy-next", "Guest")["status"] == "matched"
+
+
+def test_silent_opponent_shows_reconnecting_long_before_the_forfeit(client):
+    a, b, mid = _match(client)
+    advance(0.1)
+
+    def view():
+        return client.post(f"/api/hyper-puck/match/{mid}/state", json={"player_id": "player-aaaa", "token": a["token"]}).json()
+
+    assert view()["opponent_connected"] is True
+    hp.hub.players["player-bbbb"].seen_at -= hp.RECONNECT_NOTICE_SECONDS + 0.5
+    state = view()
+    assert state["opponent_connected"] is False
+    assert state["phase"] != "over", "the notice must not forfeit the match"
+    client.post(f"/api/hyper-puck/match/{mid}/state", json={"player_id": "player-bbbb", "token": b["token"]})
+    assert view()["opponent_connected"] is True

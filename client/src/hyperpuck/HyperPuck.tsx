@@ -608,12 +608,18 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
                 <Text style={styles.hudLabel}>{mode === "online" ? "LINK" : "STREAK"}</Text>
                 {mode === "online" ? (
                   <Text style={[styles.points, small && styles.pointsSmall, { fontSize: small ? 11 : 14, color: opponentGone ? "#ffb02e" : "#7dffb0" }]}>
-                    {opponentGone ? "Opponent reconnecting…" : transport === "http" ? "● Online" : "● Live"}
+                    {opponentGone ? "● Waiting" : transport === "http" ? "● Online" : "● Live"}
                   </Text>
                 ) : (
                   <Text style={[styles.points, small && styles.pointsSmall]}>{hud.streak > 1 ? "🔥 " : ""}{hud.streak}</Text>
                 )}
               </View>
+            </View>
+          ) : null}
+
+          {playing && mode === "online" && opponentGone ? (
+            <View pointerEvents="none" style={styles.goneDock} accessibilityLiveRegion="polite">
+              <Text style={styles.gone}>Opponent reconnecting…</Text>
             </View>
           ) : null}
 
@@ -793,6 +799,8 @@ const styles = StyleSheet.create({
   sideSmall: { minWidth: 52, paddingHorizontal: 6 },
   boardSmall: { gap: 6, paddingHorizontal: 8 },
   sideRight: { alignItems: "flex-end" },
+  goneDock: { zIndex: 4, position: "absolute", top: 62, left: 0, right: 0, alignItems: "center" },
+  gone: { color: "#ffb02e", fontSize: 13, fontWeight: "800", backgroundColor: "rgba(5, 8, 22, 0.86)", borderColor: "rgba(255, 176, 46, 0.7)", borderWidth: 1.5, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 14, overflow: "hidden" },
   hudLabel: { color: "#9fc4ff", fontSize: 10, fontWeight: "900", letterSpacing: 2 },
   points: { color: "#ffffff", fontSize: 24, fontWeight: "900", ...shadow },
   pointsSmall: { fontSize: 17 },
