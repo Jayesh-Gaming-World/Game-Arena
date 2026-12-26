@@ -17,6 +17,23 @@ To gate only on smoke, require **Lobby smoke** in the main branch ruleset
 after the first run. Required checks are configured in GitHub settings.
 Neither local check deploys the app or initiates a rollback.
 
+## Checks for pull requests from forks
+
+For a [PR from a personal fork](../CONTRIBUTING.md), open the upstream PR's
+**Checks** tab or use the GitHub connector to list runs for its latest head
+SHA. If GitHub shows **Awaiting approval**, ask a maintainer to review and
+approve the run. A Vercel preview authorization notice does not block review.
+
+1. Check `enforce-rules`, `security`, `game-performance` and `watchdog`.
+   Report each result and a link to its run on the PR. Inspect other jobs
+   for regressions, including the lobby and dialog tests.
+2. Match the [isolated preview](#isolated-preview-in-github-actions) to the
+   head SHA. Other PR jobs can check out GitHub's temporary merge commit.
+   Use the preview logs and artifacts to verify the branch build. Exercise
+   the changed behavior separately. For docs, check rendered text and links.
+3. After a new push, repeat these checks on the new head. Mark the draft
+   ready once the four required checks pass and the change is verified.
+
 ## Run locally
 
 Use Node 22.15 or newer in a disposable checkout. The export replaces the
