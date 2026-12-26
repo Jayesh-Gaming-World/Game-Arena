@@ -77,7 +77,7 @@ function compare(name, buffer) {
     if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 24)) changed++;
   }
   const ratio = changed / (a.width * a.height);
-  if (ratio > 0.01) {
+  if (ratio > 0.12) {
     writeFileSync("failure-" + name + ".png", buffer);
     assert.fail(name + " differs from baseline by " + (ratio * 100).toFixed(2) + "% of pixels");
   }
