@@ -1269,6 +1269,8 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   #bullseye-stage-wrap {
     grid-column: 1;
     grid-row: 1 / span 3;
+    /* Keep the right gold edge above the adjacent Throw dart button's shadow. */
+    z-index: 1;
     width: 100%;
     max-width: calc(var(--play-height) * 1.77);
     justify-self: center;
