@@ -556,6 +556,10 @@ function Arena({ signOut }: { signOut: () => void }) {
     setSettingsMode(open ? "settings" : null);
   }
   const [acInfoOpen, setAcInfoOpen] = useState(false);
+  const [acTermsOpen, setAcTermsOpen] = useState(false);
+  useEffect(() => {
+    if (!acInfoOpen) setAcTermsOpen(false);
+  }, [acInfoOpen]);
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
   const shotQueueRef = useRef<ShotEvent[]>([]);
@@ -2141,6 +2145,47 @@ function Arena({ signOut }: { signOut: () => void }) {
                   </Text>
                 </View>
               </View>
+              <View nativeID="arena-ac-terms" style={styles.acTerms}>
+                <Pressable
+                  nativeID="arena-ac-terms-toggle"
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: acTermsOpen }}
+                  aria-expanded={acTermsOpen}
+                  accessibilityLabel="Currency terms"
+                  accessibilityHint="Shows a short summary of the Arena Currency terms"
+                  onPress={() => setAcTermsOpen((open) => !open)}
+                  style={({ pressed }) => [styles.acTermsToggle, pressed && styles.acTermsTogglePressed]}
+                >
+                  <View style={styles.acTermsToggleText}>
+                    <Text style={styles.acTermsTitle}>Currency terms</Text>
+                    <Text style={styles.acTermsHint}>In-game only · No real-money value</Text>
+                  </View>
+                  <Text style={styles.acTermsChevron} accessibilityElementsHidden importantForAccessibility="no">
+                    {acTermsOpen ? "▴" : "▾"}
+                  </Text>
+                </Pressable>
+                {acTermsOpen ? (
+                  <View nativeID="arena-ac-terms-body" style={styles.acTermsBody}>
+                    <Text style={styles.acTermsItem}>
+                      <Text style={styles.acTermsLead}>Earn only by playing. </Text>
+                      AC is a virtual in-game reward earned solely through gameplay and challenges.
+                    </Text>
+                    <Text style={styles.acTermsItem}>
+                      <Text style={styles.acTermsLead}>No real-money value. </Text>
+                      AC cannot be bought, topped up, cashed out, or redeemed, and it has no monetary value.
+                    </Text>
+                    <Text style={styles.acTermsItem}>
+                      <Text style={styles.acTermsLead}>Guest and Account wallets. </Text>
+                      Guest AC moves into an account only once, when you create a new account for the first time. Signing back into an existing account does not transfer it.
+                    </Text>
+                    <Text style={styles.acTermsItem}>
+                      <Text style={styles.acTermsLead}>Not transferable. </Text>
+                      AC cannot be sent or traded between players. Balances may be adjusted or reset to fix errors or during maintenance, and Account AC is removed if you delete your account.
+                    </Text>
+                    <Text style={styles.acTermsNote}>Draft, subject to final legal review before wider commercial launch.</Text>
+                  </View>
+                ) : null}
+              </View>
               <Pressable
                 nativeID="arena-modal-close"
                 accessibilityRole="button"
@@ -2564,6 +2609,39 @@ const styles = StyleSheet.create({
   },
   acPointGlyph: { color: "#ffd98a", fontSize: 11, lineHeight: 14, fontWeight: "900" },
   acPointText: { flex: 1, color: "#e8dccb" },
+  acTerms: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(240, 195, 106, 0.42)",
+    backgroundColor: "rgba(30, 17, 9, 0.55)",
+    overflow: "hidden",
+  },
+  acTermsToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    minHeight: 48,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    cursor: "pointer",
+  },
+  acTermsTogglePressed: { backgroundColor: "rgba(255, 196, 100, 0.10)" },
+  acTermsToggleText: { flex: 1, gap: 2 },
+  acTermsTitle: { color: "#ffe2a8", fontSize: 14, lineHeight: 18, fontWeight: "800", letterSpacing: 0.2 },
+  acTermsHint: { color: "#cbb8a4", fontSize: 12, lineHeight: 16, fontWeight: "600" },
+  acTermsChevron: { color: "#ffd98a", fontSize: 16, lineHeight: 20, fontWeight: "900", width: 18, textAlign: "center" },
+  acTermsBody: {
+    gap: 8,
+    paddingTop: 10,
+    paddingBottom: 12,
+    paddingHorizontal: 14,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(240, 195, 106, 0.24)",
+  },
+  acTermsItem: { color: "#e8dccb", fontSize: 13, lineHeight: 18 },
+  acTermsLead: { color: "#ffd98a", fontWeight: "800" },
+  acTermsNote: { color: "#cbb8a4", fontSize: 11.5, lineHeight: 16, fontStyle: "italic", marginTop: 2 },
   walletExplainer: {
     borderColor: "rgba(240, 195, 106, 0.45)",
     borderWidth: 1,
