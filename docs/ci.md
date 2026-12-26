@@ -1,0 +1,39 @@
+# Lobby and dialog checks
+
+The Lobby startup workflow runs on pull requests and pushes to main. Its two
+local checks build the candidate web app and use isolated Chromium contexts
+with synthetic guest data. API requests are intercepted. The backend workflow
+separately tests real endpoints against disposable Postgres.
+
+- **Lobby smoke** checks all 12 tiles and opens and closes feedback on desktop.
+- **Dialog regressions** checks desktop (1280 × 800) and touch-enabled phone
+  (390 × 844) layouts. It checks close controls, outside clicks and taps,
+  Escape, scroll gestures, and visual stability of the close control. It reopens
+  feedback to check the draft and category, and checks the chosen match length
+  after dismissing in-game panels.
+
+The checks run independently. A failure in one leaves the other running.
+To gate only on smoke, require **Lobby smoke** in the main branch ruleset
+after the first run. Required checks are configured in GitHub settings.
+Neither local check deploys the app or initiates a rollback.
+
+## Run locally
+
+Use Node 22.15 or newer in a disposable checkout. The export replaces the
+generated web directory. From the repository root, run
+
+```sh
+npm ci --prefix client --ignore-scripts
+node --experimental-strip-types tools/build-web.ts
+npm run build:models
+browser_dir=$(mktemp -d)
+npm install --prefix "$browser_dir" --ignore-scripts playwright@1.56.1
+"$browser_dir/node_modules/.bin/playwright" install --only-shell chromium
+export NODE_PATH="$browser_dir/node_modules"
+node tools/dialogs.browser.mjs --smoke
+node tools/dialogs.browser.mjs
+```
+
+On failure, inspect the reported viewport and step and the matching
+`failure-*.png` files. GitHub Actions retains these images for five days.
+Reproduce on the affected revision and investigate before taking release action.
