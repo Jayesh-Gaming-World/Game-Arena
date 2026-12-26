@@ -249,6 +249,39 @@ def export_account_data(user_id: int) -> dict[str, Any]:
     }
 
 
+# Short-lived multiplayer rows that can be keyed by the signed-in account as "user:{id}".
+MULTIPLAYER_ACCOUNT_ROWS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("club_queue", ("owner",)),
+    ("hyper_puck_queue", ("player_id", "session_key")),
+    ("hyper_puck_matches", ("host_id", "guest_id")),
+    ("hyper_puck_reward_claims", ("player_key",)),
+)
+
+
+def _existing_columns(connection: Any, table: str) -> set[str]:
+    rows = connection.execute(
+        """
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema = ANY (current_schemas(FALSE)) AND table_name = %s
+        """,
+        (table,),
+    ).fetchall()
+    return {row["column_name"] for row in rows}
+
+
+def delete_account_multiplayer_rows(connection: Any, user_id: int) -> None:
+    """Remove queue/match rows keyed ``user:{id}``; skip tables or columns that do not exist."""
+    key = account_owner_key(user_id)
+    for table, columns in MULTIPLAYER_ACCOUNT_ROWS:
+        present = _existing_columns(connection, table)
+        usable = [column for column in columns if column in present]
+        if not usable:
+            continue
+        where = " OR ".join(f"{column} = %s" for column in usable)
+        connection.execute(f"DELETE FROM {table} WHERE {where}", tuple(key for _ in usable))
+
+
 def delete_account_data(user_id: int) -> None:
     """Remove the signed-in account and the records that belong only to it."""
     ensure_retention_schema()
@@ -260,6 +293,7 @@ def delete_account_data(user_id: int) -> None:
         if locked is None:
             raise HTTPException(status_code=401, detail="Sign in to restore your games.")
         apply_account_deletion_to_private_feedback(connection, user_id)
+        delete_account_multiplayer_rows(connection, user_id)
         # scores.user_id has no ON DELETE CASCADE, so remove account scores first.
         connection.execute("DELETE FROM scores WHERE user_id = %s", (user_id,))
         connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
