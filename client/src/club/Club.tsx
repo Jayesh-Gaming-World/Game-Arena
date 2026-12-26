@@ -20,6 +20,7 @@ import { hyperPuckSounds } from "../hyperpuck/sound";
 
 import { useClubPerformance } from "./useClubPerformance";
 import { Field } from "./Field";
+import { clubLayout } from "./layout";
 import { Match, dt, type Kind } from "./match";
 import { useQueues, join, leave, pending } from "./duel";
 
@@ -139,27 +140,12 @@ export function Club(p: Props) {
   const started = useRef(0),
     saved = useRef<Match | null>(null);
   const [full, setFull] = useState(false);
-  const wide = width >= 680 || (width > height && width >= 520);
-  const compact = height < 520;
-  const inset = queues.some(pending) ? 46 : 0;
-  const chrome = full
-    ? 12 + inset
-    : inset + (width <= 640 || compact ? 70 : width >= 981 ? 146 : 184);
-  const controls = wide
-    ? 0
-    : kind === "pool"
-      ? 208
-      : kind === "arrow"
-        ? 114
-        : 164;
-  const fieldWidth = Math.floor(
-    Math.min(
-      wide
-        ? Math.min(full ? width : width >= 981 ? width : 960, width) -
-            (compact ? 262 : 340)
-        : width - (full ? 10 : 26),
-      Math.max(152, (height - chrome - controls) * 0.72),
-    ),
+  const { wide, compact, fieldWidth, tight } = clubLayout(
+    width,
+    height,
+    full,
+    queues.some(pending),
+    kind,
   );
 
   const table = duel?.table,
@@ -596,6 +582,7 @@ export function Club(p: Props) {
             ]}
           >
             <View
+              nativeID="club-field"
               style={{ width: fieldWidth, height: (fieldWidth * 500) / 360 }}
             >
               <View
@@ -620,17 +607,17 @@ export function Club(p: Props) {
                   </View>
                 )}
               </View>
-              <MaximizeButton />
             </View>
             <View
+              nativeID="club-actions"
               style={[
                 s.body,
                 wide
                   ? {
                       flex: 1,
                       maxWidth: 410,
-                      padding: compact ? 6 : 18,
-                      gap: compact ? 5 : 15,
+                      padding: tight ? 2 : compact ? 6 : 18,
+                      gap: tight ? 2 : compact ? 5 : 15,
                     }
                   : { width: "100%", padding: 7, gap: 6 },
               ]}
@@ -644,14 +631,17 @@ export function Club(p: Props) {
                 <Text
                   style={[
                     s.head,
-                    { color: accent, fontSize: wide && !compact ? 29 : 18 },
+                    {
+                      color: accent,
+                      fontSize: wide && !compact ? 29 : tight ? 15 : 18,
+                    },
                   ]}
                 >
                   {frame
                     ? "You " + m.you + "  –  " + m.them + " Rival"
                     : (duel && ended ? duel.score : m.score) + " pts"}
                 </Text>
-                <Text style={s.text}>
+                <Text style={s.text} numberOfLines={2}>
                   {frame
                     ? ended
                       ? kind === "pool"
@@ -689,11 +679,12 @@ export function Club(p: Props) {
                   <View style={s.row}>
                     {!duel && button("Play again", start, true)}
                     {button("Match setup", reset, !!duel)}
+                    <MaximizeButton inline />
                   </View>
                 </>
               ) : (
                 <>
-                  <Text style={s.text}>
+                  <Text style={s.text} numberOfLines={2}>
                     {duel?.error ||
                       instruction ||
                       (m.cpu
@@ -778,6 +769,7 @@ export function Club(p: Props) {
                     {button(duel ? "Leave" : "Pause", () =>
                       show(duel ? "Leave duel?" : "Pause"),
                     )}
+                    <MaximizeButton inline />
                   </View>
                   {wide && !compact && (
                     <Text style={s.copy}>
@@ -875,6 +867,8 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", gap: 7 },
   btn: {
     flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 36,
     minHeight: 44,
     borderRadius: 12,
     paddingHorizontal: 8,
@@ -884,7 +878,12 @@ const s = StyleSheet.create({
     borderColor: "#425672",
     backgroundColor: "#192c42",
   },
-  btnText: { fontSize: 14, fontWeight: "800", color: "white" },
+  btnText: {
+    textAlign: "center",
+    fontSize: 14,
+    fontWeight: "800",
+    color: "white",
+  },
   divider: { height: 1, backgroundColor: "#33465b", marginVertical: 3 },
   shade: {
     flex: 1,

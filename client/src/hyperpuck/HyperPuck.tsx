@@ -602,9 +602,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
                     {opponentGone ? "Opponent reconnecting…" : transport === "http" ? "● Online" : "● Live"}
                   </Text>
                 ) : (
-                <Text style={[styles.points, small && styles.pointsSmall]}>{hud.streak > 1 ? "🔥 " : ""}{hud.streak}</Text>
+                  <Text style={[styles.points, small && styles.pointsSmall]}>{hud.streak > 1 ? "🔥 " : ""}{hud.streak}</Text>
                 )}
-                <Text style={[styles.points, small && styles.pointsSmall]}>{hud.streak > 1 ? "🔥 " : ""}{hud.streak}</Text>
               </View>
             </View>
           ) : null}
@@ -623,7 +622,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
                 <Text style={styles.copy}>{small ? "Drag your blue mallet. First to 7 wins." : "Steer your blue mallet with the mouse or WASD. First to 7 goals wins."}</Text>
 
                 <View style={styles.modes}>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Play vs AI" accessibilityState={{ selected: mode === "ai" }} style={[styles.mode, mode === "ai" && styles.modeOn]} onPress={() => { setMode("ai"); cancelQueue(); setMode("ai"); }}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Play vs AI" accessibilityState={{ selected: mode === "ai" }} style={[styles.mode, mode === "ai" && styles.modeOn]} onPress={() => { cancelQueue(); setMode("ai"); }}>
                     <Text style={[styles.modeLabel, mode === "ai" && styles.modeLabelOn]}>vs AI</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel="Play Online 1v1" accessibilityState={{ selected: mode === "online" }} style={[styles.mode, mode === "online" && styles.modeOn]} onPress={() => { setMode("online"); blur(); }}>
