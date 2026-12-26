@@ -9,3 +9,4 @@ export { StrikeZone } from "./bowling/StrikeZone";
 
 // Native builds already contain all games.
 export function warmGameCode(_key: string) {}
+export { Club } from "./club/Club";

@@ -7,7 +7,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const [url, revision] = process.argv.slice(2);
 assert.ok(url && /^[a-f0-9]{40}$/.test(revision), "Expected site URL and full commit SHA");
 const tiles = ["basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings",
-  "strike-zone", "cricket-smash", "hyper-puck"];
+  "strike-zone", "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"];
 
 // main is pushed before Vercel assigns the production alias. Never pass on the old build.
 const deadline = Date.now() + 12 * 60_000;
@@ -86,7 +86,7 @@ const browser = await chromium.launch();
 try {
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (await probe(browser)) {
-      console.log("Verified eight lobby tiles on", url, revision);
+      console.log("Verified twelve lobby tiles on", url, revision);
       break;
     }
     console.warn("Confirmed recovery screen on attempt", attempt);

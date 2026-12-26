@@ -1271,3 +1271,14 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   #game-max-cricket #cricket-ground { height: var(--play-height) !important; }
   #game-max-hyperpuck #hyperpuck-stage { min-height: 240px; }
 }
+
+#game-max-club { padding: 0; }
+#game-max-club > #game-body { width: 100%; }
+#game-frame-club, #game-max-club { user-select: none; }
+#game-screen:has(#club-queue-badge) [id^="game-max-"] {
+  top: 46px !important;
+  height: calc(100dvh - 46px) !important;
+}
+#game-screen:has(#club-queue-badge) #game-scroll:has(#game-frame-club) {
+  margin-top: 0 !important;
+}

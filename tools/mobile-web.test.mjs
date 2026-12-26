@@ -45,7 +45,7 @@ test("portrait and rotated lobby rows fit the viewport or scroll within the lobb
       const layout = winterArenaLayout(width,height);
       assert.equal(layout.columns,columns);
       assert.ok(layout.cardWidth * columns + layout.gridGap * (columns - 1) + layout.sidePad * 2 <= width);
-      assert.ok(layout.minimumContentHeight >= layout.cardHeight * 8 / columns + layout.bottomPad);
+      assert.ok(layout.minimumContentHeight >= layout.cardHeight * 12 / columns + layout.bottomPad);
       assert.equal(layout.footerHeight, width < 640 ? 88 : 48);
       if (columns === 2) assert.ok(layout.labelFont >= 13 && layout.cardHeight >= 84);
     }

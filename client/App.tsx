@@ -38,7 +38,7 @@ import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
 import { selectGame } from "./src/gamePerformance";
 
 import { GameGate } from "./src/GameGate";
-import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone } from "./src/gameScreens";
+import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone, Club } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
 import { GameTabs, MobileMenuContext } from "./src/GameTabs";
@@ -88,7 +88,7 @@ import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type
 import type { GalaxyReport } from "./src/GalaxyBlitz";
 import type { TurboReport } from "./src/TurboRush";
 import { QueueBadge } from "./src/club/QueueBadge";
-import { useQueues, pending, clearQueues } from "./src/club/duel";
+import { useQueues, pending, clearQueues, resumeTable } from "./src/club/duel";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill } from "./src/hyperpuck/QueueOverlay";
 import type { BowlingReport, BowlingResult } from "./src/bowling/StrikeZone";
 
@@ -189,7 +189,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "club" | "leaderboard";
 const EMPTY_FEEDBACK_MESSAGE = "Please enter a message.";
 
 type FeedbackSource = "arena" | "game";
@@ -231,6 +231,10 @@ const ARENA_CARDS = [
   { title: "Strike Zone", slug: "strike-zone", tag: "BOWLING", image: require("./assets/arena/strike-zone.webp"), thumb: require("./assets/arena/medium/strike-zone.webp") },
   { title: "Cricket Smash", slug: "cricket-smash", tag: "CRICKET", image: require("./assets/arena/cricket-smash.webp"), thumb: require("./assets/arena/medium/cricket-smash.webp") },
   { title: "Hyper Puck", slug: "hyper-puck", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck.webp"), thumb: require("./assets/arena/medium/hyper-puck.webp") },
+  { club: "pool" as const, title: "Pool Masters", slug: "pool-masters", tag: "8-BALL", image: require("./assets/arena/pool-masters.webp"), thumb: require("./assets/arena/medium/pool-masters.webp") },
+  { club: "spin" as const, title: "Spin Clash", slug: "spin-clash", tag: "TABLE TENNIS", image: require("./assets/arena/spin-clash.webp"), thumb: require("./assets/arena/medium/spin-clash.webp") },
+  { club: "arrow" as const, title: "Arrow Legends", slug: "arrow-legends", tag: "ARCHERY", image: require("./assets/arena/arrow-legends.webp"), thumb: require("./assets/arena/medium/arrow-legends.webp") },
+  { club: "golf" as const, title: "Mini Golf Paradise", slug: "mini-golf-paradise", tag: "MINI GOLF", image: require("./assets/arena/mini-golf-paradise.webp"), thumb: require("./assets/arena/medium/mini-golf-paradise.webp") },
 ];
 
 /** Gives the web stylesheet a stable hook (data-part) on a lobby element. */
@@ -527,11 +531,28 @@ function Arena({ signOut }: { signOut: () => void }) {
   // Reserve the greeting row before session restoration so the lobby never shifts.
   const clubQueues = useQueues();
   const hasQueue = clubQueues.some(pending);
+  const duel = clubQueues.find(q => !pending(q) && q.phase !== "end");
+  const duelIndex = ARENA_CARDS.findIndex(c => c.slug.replace(/-/g, "_") === duel?.game);
+  useEffect(() => {
+    if (duelIndex < 0 || !duel || duel.phase === "waiting") return;
+    setClubIndex(duelIndex);
+    setScreen("club");
+    setMenuOpen(false);
+    setSettingsOpen(false);
+    setFeedbackOpen(false);
+    setLoginOpen(false);
+    setHowToOpen(false);
+    setBadgesOpen(false);
+    setAcInfoOpen(false);
+    setCookieSettingsOpen(false);
+  }, [duelIndex, duel?.phase]);
+  const [clubIndex, setClubIndex] = useState(ARENA_CARDS.findIndex(card => card.slug === "pool-masters"));
+  const clubCard = ARENA_CARDS[clubIndex];
   const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
-  const titledScreen = screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "leaderboard" ? "game" : screen;
+  const titledScreen = screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "leaderboard" ? "game" : screen;
   const gameTitle = GAME_TITLES[titledScreen];
   const howTo = HOW_TO[titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
@@ -871,6 +892,9 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [syncNotice, setSyncNotice] = useState("");
   const progressQueue = useRef<ReturnType<typeof challengeQueue> | null>(null);
   useEffect(() => () => clearQueues(), [apiBase, sessionToken, guestId]);
+  useEffect(() => {
+    if (authReady && walletReady) return resumeTable(apiBase, walletHeaders(sessionToken, guestId));
+  }, [authReady, walletReady, apiBase, sessionToken, guestId]);
   const owner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
 
   useEffect(() => {
@@ -1064,6 +1088,8 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   // Cards with a game behind them get a play badge; the rest say SOON.
   function openCard(title: string): (() => void) | undefined {
+    const index = ARENA_CARDS.findIndex(card => card.title === title);
+    if (ARENA_CARDS[index]?.club) return () => { setClubIndex(index); setScreen("club"); };
     if (title === "Fast Hoops") return openMiniBasketball;
     if (title === "Bullseye") return () => setScreen("bullseye");
     if (title === "Galaxy Blitz") return () => setScreen("galaxy");
@@ -1102,7 +1128,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function openLeaderboard() {
-    if (screen === "arena" || screen === "leaderboard" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck") return;
+    if (screen === "arena" || screen === "leaderboard" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" || screen === "club") return;
     boardReturn.current = screen;
     setLeaderboard([]);
     setScreen("leaderboard");
@@ -1640,7 +1666,12 @@ function Arena({ signOut }: { signOut: () => void }) {
         style={[styles.arenaScroll, reserveBadgeSpace && !scrollDock ? { marginTop: 36 } : null]}
       >
         {scrollDock && !compactNav && playerDock}
-        {screen === "hyperpuck" ? (
+        {screen === "club" && clubCard.club ? (
+          <Club key={clubCard.club} kind={clubCard.club} card={clubCard} blocked={paused} apiBase={apiBase}
+            name={profile?.display_name || savedName || "Guest"} headers={currentWalletHeaders()}
+            refresh={refreshWallet} onExit={openArena} onSettings={() => setSettingsOpen(true)}
+            onFeedback={() => openFeedback("game")} />
+        ) : screen === "hyperpuck" ? (
           <GameGate key="hyperpuck" game="hyperpuck" onExit={openArena}>
             {(loading) => (
               <HyperPuck

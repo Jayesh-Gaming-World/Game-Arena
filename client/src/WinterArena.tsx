@@ -178,7 +178,7 @@ function ornamentSpots(width: number, beamBottom: number, maxBottom: number): Or
 
 export function winterArenaLayout(width: number, height = 800) {
   const columns = Platform.OS === "web" && width < 640 && height >= width ? 2 : 4;
-  const rows = 8 / columns;
+  const rows = 12 / columns;
   const compact = width < 640;
   const narrow = width < 480;
   const short = height < 520;

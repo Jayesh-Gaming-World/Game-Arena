@@ -62,3 +62,4 @@ export const CricketSmash = game(loaders.cricket);
 export const PenaltyKings = game(loaders.penalty);
 export const HyperPuck = game(loaders.hyperpuck);
 export const StrikeZone = game(loaders.bowling);
+export const Club = game(once(() => import("./club/Club").then(module => module.Club)));
