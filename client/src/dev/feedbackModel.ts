@@ -139,3 +139,110 @@ export function parseServerTime(value: string): Date | null {
   const date = new Date(/(Z|[+-]\d\d(:?\d\d)?)$/.test(iso) ? iso : iso + "Z");
   return Number.isNaN(date.getTime()) ? null : date;
 }
+
+// Clickable PR details. Stored text is free-form, so pull out GitHub PR numbers,
+// commit SHAs and http(s) links and leave everything around them as plain text.
+export const GAME_ARENA_REPO_URL = "https://github.com/Jayesh-Gaming-World/Game-Arena";
+const GAME_ARENA_REPO_PATH = "jayesh-gaming-world/game-arena";
+
+export type PrDetailSegment =
+  | { kind: "text"; text: string }
+  | { kind: "link"; text: string; href: string; target: "pr" | "commit" | "url" };
+
+// Order matters: URLs first so nothing inside them is matched again, then "PR #n" /
+// "PR n" / "pull/n", then a bare "#n", then a 7-40 char hex commit SHA.
+const PR_DETAIL_TOKEN = new RegExp(
+  "(?<url>https?:\\/\\/[^\\s<>\"']+)" +
+  "|(?<![\\w/#])(?:PR\\s*#?\\s*|pull\\/)(?<pr>\\d{1,6})(?![\\w])" +
+  "|(?<![\\w/#])#(?<bare>\\d{1,6})(?![\\w])" +
+  "|(?<![\\w/#-])(?<sha>[0-9a-f]{7,40})(?![\\w-])",
+  "gi",
+);
+
+function shortSha(sha: string): string {
+  return sha.length > 10 ? sha.slice(0, 7) : sha;
+}
+
+/** Describe an http(s) URL as a link, or null when it is not safe to open. */
+function linkForUrl(raw: string): Extract<PrDetailSegment, { kind: "link" }> | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const parts = url.pathname.split("/").filter(Boolean);
+  const inRepo = url.hostname.toLowerCase() === "github.com" &&
+    (parts[0] + "/" + parts[1]).toLowerCase() === GAME_ARENA_REPO_PATH;
+  if (inRepo && parts[2] === "pull" && /^\d+$/.test(parts[3] ?? "")) {
+    return { kind: "link", text: "PR #" + parts[3], href: GAME_ARENA_REPO_URL + "/pull/" + parts[3], target: "pr" };
+  }
+  if (inRepo && parts[2] === "commits" && /^[0-9a-f]{7,40}$/i.test(parts[3] ?? "")) {
+    return { kind: "link", text: "commit " + shortSha(parts[3].toLowerCase()), href: GAME_ARENA_REPO_URL + "/commit/" + parts[3], target: "commit" };
+  }
+  if (inRepo && parts[2] === "commit" && /^[0-9a-f]{7,40}$/i.test(parts[3] ?? "")) {
+    return { kind: "link", text: "commit " + shortSha(parts[3].toLowerCase()), href: GAME_ARENA_REPO_URL + "/commit/" + parts[3], target: "commit" };
+  }
+  const path = url.pathname.replace(/\/$/, "");
+  const label = inRepo && !path.replace(/^\/[^/]+\/[^/]+/, "") ? "Game-Arena on GitHub" : url.hostname.replace(/^www\./, "") + path;
+  return { kind: "link", text: label, href: url.href, target: "url" };
+}
+
+/** Split PR details into plain text and safe GitHub links, in reading order. */
+export function parsePrDetails(value: string | null | undefined): PrDetailSegment[] {
+  const source = value ?? "";
+  const segments: PrDetailSegment[] = [];
+  const pushText = (text: string) => {
+    if (!text) return;
+    const last = segments[segments.length - 1];
+    if (last?.kind === "text") last.text += text;
+    else segments.push({ kind: "text", text });
+  };
+  let cursor = 0;
+  for (const match of source.matchAll(PR_DETAIL_TOKEN)) {
+    const groups = match.groups ?? {};
+    const start = match.index ?? 0;
+    let token = match[0];
+    let link: Extract<PrDetailSegment, { kind: "link" }> | null = null;
+    if (groups.url) {
+      // Leave sentence punctuation and a closing bracket that belongs to the text.
+      let trimmed = token.replace(/[.,;:!?]+$/, "");
+      while (trimmed.endsWith(")") && (trimmed.match(/\(/g)?.length ?? 0) < (trimmed.match(/\)/g)?.length ?? 0)) trimmed = trimmed.slice(0, -1);
+      token = trimmed;
+      link = linkForUrl(trimmed);
+    } else if (groups.pr ?? groups.bare) {
+      const number = groups.pr ?? groups.bare;
+      link = { kind: "link", text: token, href: GAME_ARENA_REPO_URL + "/pull/" + number, target: "pr" };
+    } else if (groups.sha && /\d/.test(groups.sha)) {
+      // Commit SHAs contain digits; requiring one skips plain words made of a-f, such as "defaced".
+      link = { kind: "link", text: token, href: GAME_ARENA_REPO_URL + "/commit/" + groups.sha.toLowerCase(), target: "commit" };
+    }
+    pushText(source.slice(cursor, start));
+    if (link) {
+      const previous = segments[segments.length - 1];
+      const before = segments[segments.length - 2];
+      const beforeHref = before?.kind === "link" ? before.href : null;
+      // "PR #30 https://.../pull/30" names the same PR twice: keep the first mention as the link.
+      const duplicate = previous?.kind === "text" && /^\s*$/.test(previous.text) &&
+        beforeHref === link.href;
+      if (duplicate) segments.pop();
+      else segments.push(link);
+    } else {
+      pushText(token);
+    }
+    cursor = start + token.length;
+  }
+  pushText(source.slice(cursor));
+  return segments;
+}
+
+/** Just the distinct links in PR details, for previews such as the edit drawer. */
+export function prDetailLinks(value: string | null | undefined): Extract<PrDetailSegment, { kind: "link" }>[] {
+  const seen = new Set<string>();
+  return parsePrDetails(value).filter((segment): segment is Extract<PrDetailSegment, { kind: "link" }> => {
+    if (segment.kind !== "link" || seen.has(segment.href)) return false;
+    seen.add(segment.href);
+    return true;
+  });
+}

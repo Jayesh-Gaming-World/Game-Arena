@@ -5,8 +5,8 @@ import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDev
 import {
   changedFields, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SOURCES, DEV_STATUSES, draftProblem,
   FIELD_LIMITS, filterFeedback, hasActiveFilters, labelFor, NO_FILTERS, optionsWith, parseServerTime,
-  sortFeedback, summarize, toDraft,
-  type DevFeedback, type EditableField, type FeedbackDraft, type FeedbackFilters, type SortKey,
+  parsePrDetails, prDetailLinks, sortFeedback, summarize, toDraft,
+  type DevFeedback, type EditableField, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
 import type { FeedbacksPageProps } from "./FeedbacksPage";
 import "./feedbacks.css";
@@ -17,6 +17,56 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute:
 function created(value: string) {
   const date = parseServerTime(value);
   return date ? { day: dateFormat.format(date), time: timeFormat.format(date) } : { day: value, time: "" };
+}
+
+type PrLink = Extract<PrDetailSegment, { kind: "link" }>;
+
+const ExternalIcon = () => (
+  <svg className="devfb-ext" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <path d="M6.5 3.5H4.2A1.7 1.7 0 0 0 2.5 5.2v6.6a1.7 1.7 0 0 0 1.7 1.7h6.6a1.7 1.7 0 0 0 1.7-1.7V9.5" />
+    <path d="M9.5 2.5h4v4" />
+    <path d="m13.2 2.8-6 6" />
+  </svg>
+);
+
+function linkName(link: PrLink): string {
+  if (link.target === "pr") return "PR #" + link.href.split("/").pop();
+  if (link.target === "commit") return "commit " + link.text.replace(/^commit\s+/i, "");
+  return link.text;
+}
+
+/** A gold chip that opens the fix on GitHub without opening the row's edit drawer. */
+function PrDetailChip({ link, label = link.text }: { link: PrLink; label?: string }) {
+  return (
+    <a
+      className="devfb-prlink"
+      data-target={link.target}
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={link.href}
+      aria-label={"Open " + linkName(link) + " on GitHub (opens in a new tab)"}
+      onClick={(event) => event.stopPropagation()}
+      onAuxClick={(event) => event.stopPropagation()}
+    >
+      {link.target === "commit" ? <span className="devfb-prlink-mark" aria-hidden="true">⎇</span> : null}
+      <span>{label}</span>
+      <ExternalIcon />
+    </a>
+  );
+}
+
+/** PR details as written, with every PR number, commit and URL turned into a chip. */
+function PrDetailsCell({ value }: { value: string | null }) {
+  if (!value?.trim()) return <span className="devfb-none" aria-label="No PR details">—</span>;
+  const segments = parsePrDetails(value);
+  return (
+    <span className="devfb-prdetails">
+      {segments.map((segment, index) => segment.kind === "link"
+        ? <PrDetailChip key={index} link={segment} />
+        : <span key={index} className="devfb-prtext">{segment.text}</span>)}
+    </span>
+  );
 }
 
 const StatusPill = ({ value }: { value: string }) => <span className="devfb-status" data-status={value}>{labelFor(value)}</span>;
@@ -184,6 +234,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                 <th scope="col">Priority</th>
                 <th scope="col">Kind</th>
                 <th scope="col">Message</th>
+                <th scope="col">PR details</th>
                 <th scope="col">Player</th>
                 <th scope="col">Platform / Source</th>
                 <th scope="col">Created</th>
@@ -201,13 +252,11 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                     <td><span className="devfb-kind">{labelFor(row.kind)}</span></td>
                     <td className="devfb-message">
                       <p>{row.message}</p>
-                      {row.pr_details || row.implementation ? (
-                        <small>
-                          {row.pr_details ? <span title={row.pr_details}>⎇ PR linked</span> : null}
-                          {row.implementation ? <span title={row.implementation}>✓ Implementation notes</span> : null}
-                        </small>
+                      {row.implementation ? (
+                        <small><span title={row.implementation}>✓ Implementation notes</span></small>
                       ) : null}
                     </td>
+                    <td className="devfb-pr"><PrDetailsCell value={row.pr_details} /></td>
                     <td className="devfb-player">{row.player_name}</td>
                     <td><b>{labelFor(row.platform)}</b><small>{labelFor(row.source ?? "")}</small></td>
                     <td className="devfb-date"><b>{when.day}</b><small>{when.time}</small></td>
@@ -248,6 +297,21 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
         ) : null}
       </div>
     </Modal>
+  );
+}
+
+/** Clickable GitHub links for whatever the PR details field currently holds. */
+function PrDetailsPreview({ value }: { value: string }) {
+  const links = prDetailLinks(value);
+  if (!links.length) return null;
+  return (
+    <div className="devfb-prpreview devfb-wide" aria-live="polite">
+      <span className="devfb-prpreview-label">On GitHub</span>
+      {links.map((link) => (
+        <PrDetailChip key={link.href} link={link}
+          label={(links.length === 1 ? "Open " : "Open ") + linkName(link) + " in GitHub"} />
+      ))}
+    </div>
   );
 }
 
@@ -342,6 +406,7 @@ function EditDrawer({ row, save, onClose, registerClose }: {
               <textarea rows={2} maxLength={limit} value={draft.pr_details} placeholder="Pull request link or summary"
                 onChange={(e) => change("pr_details", e.target.value)} />
             ))}
+            <PrDetailsPreview value={draft.pr_details} />
             {text("implementation", "Implementation", (limit) => (
               <textarea rows={4} maxLength={limit} value={draft.implementation} placeholder="What changed and how it was verified"
                 onChange={(e) => change("implementation", e.target.value)} />
