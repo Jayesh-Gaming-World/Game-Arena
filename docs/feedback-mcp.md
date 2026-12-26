@@ -33,8 +33,30 @@ destination on the approval screen, and press Allow.
 
 Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`.
 `create_feedback` needs writer access. It files a new open report; only `message` is required, and
-`player_name` defaults to the signed-in GitHub username. Reports have no game field,
-so `list_feedback`'s `game` filter matches text in the message.
+`player_name` defaults to the signed-in GitHub username.
+
+## Reusable learnings
+
+Every report carries optional learning metadata, returned by `list_feedback`:
+
+| Field | Meaning |
+| --- | --- |
+| `scope` | `all_games`, `multiplayer`, `arena_shell` or `single_game` |
+| `game` | Structured game slug, e.g. `fast_hoops`, `hyper_puck`, `pool_masters` |
+| `tags` | Short lowercase tags such as `mobile`, `hud`, `layout` (default `[]`) |
+| `learning` | One reusable design or engineering rule for future games, up to 500 characters |
+
+`list_feedback` filters: `status`, `kind`, `priority`, `scope`, `tag`, `has_learning`, `game`, `limit`
+(1..200) and `offset` (>= 0). `game` matches the structured slug (`fast_hoops` or `fast hoops`) or,
+for older reports, text in the message. The result includes `total_matching` and `offset`.
+Before designing a new game, list `scope: "all_games"` and `scope: "multiplayer"`, or
+`has_learning: true`, and page with `offset`.
+
+`triage_feedback` and `close_feedback` accept `scope`, `game`, `tags` and `learning`. Sending `null`
+(or blank text, or `[]` for tags) clears a field. `triage_feedback` can update this metadata on
+fixed or closed reports without changing their status, so past reports can be backfilled.
+The reviewer REST endpoints (`POST /api/feedback/{id}/triage`, `POST /api/feedback/{id}/close` and
+`GET /api/feedback/private`) accept the same fields and filters.
 
 ## Access control
 

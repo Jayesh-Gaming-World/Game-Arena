@@ -82,3 +82,37 @@ test("the Developer button is gated on is_dev and sits directly before arena fee
   assert.match(app, /\{isDeveloper && <DeveloperButton [^\n]*\/>\}\s*<Pressable\s+nativeID="arena-feedback-send"/);
   assert.match(app, /\{isDeveloper && developerOpen && \(\s*<DeveloperTools /);
 });
+
+const learned = [
+  row(11, { scope: "all_games", tags: ["frame", "layout"], learning: "Use the same 3px gold frame on every play area." }),
+  row(12, { scope: "multiplayer", game: "turbo_rush", tags: ["hud", "score"], learning: "Settle the result on the HUD score snapshot." }),
+  row(13, { scope: "single_game", game: "cricket_smash", tags: ["copy"] }),
+  row(14, {}),
+];
+const learnedIds = filters => plain(model.filterFeedback(learned, { ...model.NO_FILTERS, ...filters }).map(r => r.id));
+
+test("developer feedback filters by scope, game, tag and learnings", () => {
+  assert.deepEqual(learnedIds({ scope: "multiplayer" }), [12]);
+  assert.deepEqual(learnedIds({ scope: "unset" }), [14]);
+  assert.deepEqual(learnedIds({ game: "turbo_rush" }), [12]);
+  assert.deepEqual(learnedIds({ tag: "hud" }), [12]);
+  assert.deepEqual(learnedIds({ learning: "yes" }), [11, 12]);
+  assert.deepEqual(learnedIds({ learning: "no" }), [13, 14]);
+  assert.deepEqual(learnedIds({ q: "gold frame" }), [11]);
+  assert.deepEqual(learnedIds({ q: "score" }), [12]);
+  assert.equal(model.hasActiveFilters({ ...model.NO_FILTERS, learning: "yes" }), true);
+});
+
+test("developer editor drafts and patches learning metadata", () => {
+  const draft = plain(model.toDraft(learned[1]));
+  assert.equal(draft.tags, "hud, score");
+  assert.equal(draft.scope, "multiplayer");
+  assert.equal(plain(model.toDraft(learned[3])).tags, "");
+  const patch = plain(model.toApiPatch({ scope: "", game: "Fast Hoops", tags: "Mobile, HUD, mobile", learning: "  " }));
+  assert.deepEqual(patch, { scope: null, game: "fast_hoops", tags: "mobile, hud", learning: null });
+  assert.equal(model.draftProblem({ game: "fast hoops" }), "");
+  assert.match(model.draftProblem({ game: "fast!" }), /slug/);
+  assert.match(model.draftProblem({ tags: "bad!" }), /Tags/);
+  assert.equal(model.scopeLabel("all_games"), "All games");
+  assert.equal(model.gameLabel("mini_golf_paradise"), "Mini Golf Paradise");
+});
