@@ -81,7 +81,11 @@ async function checkPanelGap(page, panel, slug) {
   await page.locator("#game-loading").waitFor({ state: "hidden" });
   const { width, height } = page.viewportSize();
   const expected = width > height && height <= 500 ? 6 : 10;
+  // Resizing swaps the desktop tabs and phone menu, replacing #arena-nav.
+  // Wait for the new controls before scrolling or measuring their container.
   const nav = page.locator("#arena-nav");
+  const action = width <= 640 || height <= 500 ? "Game menu" : "Leaderboard";
+  await button(nav, action).waitFor();
   await nav.scrollIntoViewIfNeeded();
   const context = slug + " at " + width + "×" + height;
   const { gap, blocked } = await panel.evaluate(async (el) => {
@@ -92,7 +96,8 @@ async function checkPanelGap(page, panel, slug) {
     const bottom = Math.max(...buttons.map((b) => b.getBoundingClientRect().bottom));
     const blocked = buttons.filter((button) => {
       const r = button.getBoundingClientRect();
-      if (!r.width || !r.height || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) return true;
+      if (!r.width || !r.height || r.left < 0 || r.right > innerWidth ||
+          r.top < 0 || r.bottom > innerHeight) return true;
       return [r.top + 3, r.top + r.height / 2, r.bottom - 3].some((y) =>
         !button.contains(document.elementFromPoint(r.left + r.width / 2, y)),
       );
