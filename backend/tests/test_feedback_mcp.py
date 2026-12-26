@@ -486,7 +486,7 @@ def test_reader_cannot_write(client, github):
     assert (row["status"], row["priority"]) == ("open", "P2")
 
 
-CREATED_FIELDS = {"id", "kind", "priority", "status", "message", "player_name", "platform", "source",
+CREATED_FIELDS = {"id", "kind", "priority", "status", "message", "reporter", "platform", "source",
                   "created_at"}
 
 
@@ -514,17 +514,17 @@ def test_writer_creates_feedback_with_defaults(client, github):
     assert created["id"] >= 1
     assert created["message"] == "Menu overlaps the score"
     assert (created["kind"], created["priority"], created["status"]) == ("bug", "P2", "open")
-    assert created["player_name"] == "JAYESHVENKAT (GitHub)"
+    assert created["reporter"] == "JAYESHVENKAT (GitHub)"
     assert (created["platform"], created["source"]) == ("web", "mcp")
     assert created["created_at"]
     assert json.loads(result["content"][0]["text"]) == created
 
     blank = call(client, token, "create_feedback", message="Blank name", player_name="   ")
-    assert blank["structuredContent"]["player_name"] == "JAYESHVENKAT (GitHub)"
+    assert blank["structuredContent"]["reporter"] == "JAYESHVENKAT (GitHub)"
 
     listed = call(client, token, "list_feedback", status="open")["structuredContent"]["feedback"]
     assert [row["id"] for row in listed][:2] == [blank["structuredContent"]["id"], created["id"]]
-    assert listed[1]["source"] == "mcp" and listed[1]["player_name"] == "JAYESHVENKAT (GitHub)"
+    assert listed[1]["source"] == "mcp" and listed[1]["reporter"] == "JAYESHVENKAT (GitHub)"
     # Created reports are private: they are not owned by any player session.
     with db.get_connection() as connection:
         rows = connection.execute("SELECT owner_key, client_key FROM private_feedback ORDER BY id").fetchall()
@@ -539,12 +539,35 @@ def test_writer_creates_feedback_with_explicit_fields(client, github):
                    priority="P1", player_name="Arena QA", platform="ios", source="arena")
     assert created["isError"] is False, created
     created = created["structuredContent"]
-    assert (created["kind"], created["priority"], created["player_name"]) == ("feature", "P1", "Arena QA (GitHub)")
+    assert (created["kind"], created["priority"], created["reporter"]) == ("feature", "P1", "Arena QA (GitHub)")
     assert (created["platform"], created["source"], created["status"]) == ("ios", "arena", "open")
     listed = call(client, token, "list_feedback", kind="feature")["structuredContent"]["feedback"]
     assert [row["id"] for row in listed] == [created["id"]]
     triaged = call(client, token, "triage_feedback", id=created["id"], status="in_progress")
     assert triaged["structuredContent"]["status"] == "in_progress"
+
+
+def test_create_feedback_takes_reporter_and_legacy_player_name(client, github):
+    """Feedback #96: reporter is canonical; player_name stays accepted for older bots."""
+    _, tokens = sign_in(client, github)
+    token = tokens["access_token"]
+    tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    properties = tools["create_feedback"]["inputSchema"]["properties"]
+    assert "reporter" in properties and "player_name" in properties
+
+    named = call(client, token, "create_feedback", message="Reporter argument", reporter="Relay Rita")
+    assert named["isError"] is False, named
+    assert named["structuredContent"]["reporter"] == "Relay Rita (GitHub)"
+    assert "player_name" not in named["structuredContent"]
+
+    legacy = call(client, token, "create_feedback", message="Legacy argument", player_name="Old Bot")
+    assert legacy["structuredContent"]["reporter"] == "Old Bot (GitHub)"
+
+    both = call(client, token, "create_feedback", message="Both arguments", reporter="Primary", player_name="Legacy")
+    assert both["structuredContent"]["reporter"] == "Primary (GitHub)"
+
+    listed = call(client, token, "list_feedback")["structuredContent"]["feedback"]
+    assert all("reporter" in row and "player_name" not in row for row in listed)
 
 
 def test_players_cannot_claim_the_mcp_source(client):
@@ -651,4 +674,4 @@ def test_mcp_report_names_carry_one_account_tag(client, github, sent, stored):
     _, tokens = sign_in(client, github)
     token = tokens["access_token"]
     result = call(client, token, "create_feedback", message="Tagged", player_name=sent)
-    assert result["structuredContent"]["player_name"] == stored
+    assert result["structuredContent"]["reporter"] == stored

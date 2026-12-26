@@ -212,17 +212,17 @@ def test_account_delete_removes_account_records_and_invalidates_session(
         remaining = {
             int(row["id"]): row
             for row in connection.execute(
-                "SELECT id, owner_key, player_name, message, retention_hold, status FROM private_feedback"
+                "SELECT id, owner_key, reporter, message, retention_hold, status FROM private_feedback"
             ).fetchall()
         }
         assert aged["id"] not in remaining
         assert remaining[held["id"]]["owner_key"] is None
-        assert remaining[held["id"]]["player_name"] == DELETED_ACCOUNT_PLAYER_NAME
+        assert remaining[held["id"]]["reporter"] == DELETED_ACCOUNT_PLAYER_NAME
         assert remaining[held["id"]]["retention_hold"] is True
         assert remaining[open_report["id"]]["owner_key"] is None
         assert remaining[recent["id"]]["owner_key"] is None
         assert remaining[other["id"]]["owner_key"] == f"user:{second_id}"
-        assert remaining[other["id"]]["player_name"] == "Bea (Google)"
+        assert remaining[other["id"]]["reporter"] == "Bea (Google)"
         assert connection.execute("SELECT id FROM users WHERE id = %s", (second_id,)).fetchone() is not None
         assert connection.execute("SELECT id FROM scores WHERE user_id = %s", (second_id,)).fetchone() is not None
         assert connection.execute("SELECT id FROM wallets WHERE user_id = %s", (second_id,)).fetchone() is not None

@@ -134,17 +134,20 @@ TOOLS = [
     ),
     _tool(
         "create_feedback", "Create feedback",
-        "File a new open feedback report. Only message is required. player_name defaults to your "
-        "GitHub username, and is tagged (GitHub) unless it already ends with an account tag.",
+        "File a new open feedback report. Only message is required. reporter (the name of who "
+        "filed it) defaults to your GitHub username, and is tagged (GitHub) unless it already ends "
+        "with an account tag. The legacy name player_name is still accepted for reporter.",
         _schema({
             "message": {"type": "string", "minLength": 1, "maxLength": 1000,
                         "description": "What to report. Whitespace is collapsed."},
             "kind": {"type": "string", "enum": KINDS, "default": "bug"},
             "priority": {"type": "string", "enum": PRIORITIES, "default": "P2"},
+            "reporter": {"type": "string", "maxLength": PLAYER_NAME_MAX, "description":
+                         "Who filed the report. Defaults to your GitHub username when omitted or blank. "
+                         "Up to 24 letters, numbers, spaces, _ and -, plus an optional (Google), "
+                         "(Facebook), (GitHub) or (Apple) tag; (GitHub) is added when there is none."},
             "player_name": {"type": "string", "maxLength": PLAYER_NAME_MAX, "description":
-                            "Defaults to your GitHub username when omitted or blank. Up to 24 letters, "
-                            "numbers, spaces, _ and -, plus an optional (Google), (Facebook), (GitHub) "
-                            "or (Apple) tag; (GitHub) is added when there is none."},
+                            "Legacy alias for reporter, kept for older clients. Use reporter instead."},
             "platform": {"type": "string", "enum": PLATFORMS, "default": "web"},
             "source": {"type": "string", "enum": SOURCES, "default": "mcp"},
         }, ("message",)), WRITE, read_only=False,
