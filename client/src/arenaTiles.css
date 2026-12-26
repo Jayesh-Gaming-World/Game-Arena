@@ -1315,3 +1315,14 @@ html[data-graphics-quality="low"] #arena-wallet-info {
 #game-screen:has(#club-queue-badge) #game-scroll:has(#game-frame-club) {
   margin-top: 0 !important;
 }
+
+/* "Continue as guest" stays a plain text link: the shared modal button fill would drop its
+   orange label under 5:1 contrast. The Pressable still provides a 36px tall hit target. */
+#arena-modal #arena-guest-continue,
+#arena-modal #arena-guest-continue:hover,
+#arena-modal #arena-guest-continue:active {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
