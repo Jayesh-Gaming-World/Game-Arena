@@ -86,6 +86,7 @@ import { LobbyMusic } from "./src/LobbyMusic";
 import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
 import { DeveloperButton } from "./src/dev/DeveloperButton";
 import { DeveloperTools } from "./src/dev/DeveloperTools";
+import * as presence from "./src/presence/presence";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
 import type { TurboReport } from "./src/TurboRush";
@@ -649,6 +650,24 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   // The inline Cookies prompt is not a modal. Keep the wallet usable while it is open.
   const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice;
+  // Live presence for Developer > Active Players Online (web only, best effort).
+  // Optional call: source-level test harnesses stub unknown modules with an empty object.
+  const usePresenceHeartbeat: typeof presence.usePresenceHeartbeat | undefined = presence.usePresenceHeartbeat;
+  usePresenceHeartbeat?.(
+    apiBase,
+    {
+      screen,
+      developerOpen,
+      settingsOpen,
+      feedbackOpen,
+      loginOpen,
+      hoopsFinished: resultOpen,
+      hoopsOnline: !!hoops,
+    },
+    { displayName: savedName || profile?.display_name || "", token: sessionToken },
+    authReady,
+    screen === "club" ? { slug: clubCard.slug.replace(/-/g, "_"), title: clubCard.title } : null,
+  );
   useEffect(() => {
     if (otherDialogOpen) setAcInfoOpen(false);
   }, [otherDialogOpen]);

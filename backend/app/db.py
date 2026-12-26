@@ -176,6 +176,9 @@ def init_db() -> None:
 
             init_game_challenges()
             init_tools()
+            from app.presence import init_presence
+
+            init_presence()
             return
         except Exception as error:  # noqa: BLE001 - startup retry until Postgres accepts connections
             last_error = error

@@ -19,6 +19,7 @@ from app.auth import session_cookie_token
 from app.dev_feedback import router as dev_feedback_router
 from app.feedback_mcp import router as feedback_mcp_router
 from app.mcp_oauth import router as mcp_oauth_router
+from app.presence import router as presence_router
 from app.db import check_database_ready, get_connection, init_db
 from app.schemas import (
     CricketLeaderboardEntry,
@@ -138,6 +139,7 @@ app.include_router(feedback_router)
 app.include_router(mcp_oauth_router)
 app.include_router(feedback_mcp_router)
 app.include_router(dev_feedback_router)
+app.include_router(presence_router)
 
 
 @app.middleware("http")
@@ -209,7 +211,7 @@ async def no_store_html_entry(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/account", "/api/wallet", "/api/feedback", "/api/dev/", "/api/version/upstream")):
+    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/account", "/api/wallet", "/api/feedback", "/api/dev/", "/api/presence/", "/api/version/upstream")):
         response.headers["Cache-Control"] = "private, no-store"
     if _is_html_entry(request, response):
         response.headers["Cache-Control"] = HTML_NO_STORE
