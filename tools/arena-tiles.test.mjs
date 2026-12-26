@@ -55,7 +55,7 @@ function width(node) {
 for (const lite of [false,true]) {
   test((lite ? "Lite" : "Normal") + " lobby shows the correct accessible multiplayer mode on all 12 playable tiles", () => {
     assert.deepEqual(Array.from(ARENA_CARDS, c => c.title).sort(), Object.values(modes).flat().sort());
-    for (const [w,h] of [[320,568], [568,320], [390,844], [844,390], [768,1024], [1280,800], [1920,1080]]) {
+    for (const [w,h] of [[320,568], [480,320], [568,320], [390,844], [844,390], [1024,420], [1440,460], [1920,480], [768,1024], [1280,800], [1920,1080]]) {
       const layout = winterArenaLayout(w,h);
       for (const card of ARENA_CARDS) {
         const mode = Object.keys(modes).find(key => modes[key].includes(card.title));
@@ -78,12 +78,12 @@ for (const lite of [false,true]) {
         assert.ok(style(caption).fontSize >= 9,context);
         const a = style(marker), b = style(play);
         const gap = layout.cardWidth - a.left - width(marker) - width(play) - b.right;
-        assert.ok(gap >= 0,context+" multiplayer and play overlap by "+(-gap)+"px");
+        assert.ok(gap >= 2,context+" multiplayer and play overlap by "+(-gap)+"px");
         const plate = part(tile,"plate"), name = part(plate,"name");
         assert.equal(name.props.children,card.title);
         const textHeight = children(plate).reduce((sum,n) => sum+style(n).lineHeight,0);
         const labelTop = layout.cardHeight - style(plate).paddingBottom - textHeight;
-        assert.ok(Math.max(a.top+a.height,b.top+b.height) <= labelTop,context+" badges crowd the title");
+        assert.ok(Math.max(a.top+a.height,b.top+b.height) + 3 <= labelTop,context+" badges crowd the title");
       }
     }
   });

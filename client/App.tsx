@@ -270,11 +270,15 @@ function renderArenaCard(
   const tint = mode === "Live 1v1" ? "#7effce" : mode === "2P Turns" ? "#ffda8f" : "#9eecff";
   const snow = ARENA_CARDS.findIndex((card) => card.title === title);
   // Wide cards spell out the genre and the play pill; phone-sized cards keep just the play disc.
-  const roomy = layout.cardWidth >= 170 && layout.cardHeight >= 120;
-  const badgeSize = Math.round(Math.min(Math.max(layout.cardWidth * 0.11, 18), 54));
-  const badgeFont = Math.round(Math.max(9, badgeSize * 0.34) * 10) / 10;
-  const inset = Math.round(Math.min(Math.max(layout.cardWidth * 0.035, 5), 16));
   const tagFont = Math.round(Math.max(9, layout.labelFont * 0.5) * 10) / 10;
+  const tagHeight = Math.round(tagFont * 1.4);
+  const labelHeight = Math.round(layout.labelFont * 1.3) + layout.labelPadV + 3;
+  const roomy = layout.cardWidth >= 170 && layout.cardHeight >= 120 && layout.cardHeight >= labelHeight + tagHeight + 48;
+  const tight = layout.cardWidth < 116;
+  const headroom = layout.cardHeight - labelHeight - (roomy ? tagHeight : 0);
+  const inset = Math.round(Math.min(Math.max(layout.cardWidth * 0.035, 5), 16, Math.max(4, headroom - 30)));
+  const badgeSize = Math.round(Math.min(Math.max(layout.cardWidth * 0.11, 18), 54, headroom - inset - 6));
+  const badgeFont = Math.round(Math.max(9, badgeSize * 0.34) * 10) / 10;
   return (
     <Pressable
       key={title}
@@ -307,7 +311,7 @@ function renderArenaCard(
       )}
       <View {...part("plate")} style={[styles.arenaCardPlate, { paddingBottom: layout.labelPadV + 3, paddingTop: layout.labelPadV * 3 }]}>
         {roomy ? (
-          <Text {...part("tag")} style={[styles.arenaTagText, { fontSize: tagFont, lineHeight: Math.round(tagFont * 1.4) }]} numberOfLines={1}>
+          <Text {...part("tag")} style={[styles.arenaTagText, { fontSize: tagFont, lineHeight: tagHeight }]} numberOfLines={1}>
             {tag}
           </Text>
         ) : null}
@@ -323,14 +327,15 @@ function renderArenaCard(
       </View>
       {mode && (
         <View {...part("multiplayer")} pointerEvents="none" style={{
-          position:"absolute", left:inset, top:inset+2, zIndex:5, flexDirection:"row", alignItems:"center", gap:4,
-          paddingHorizontal:roomy?8:6, height:roomy?24:19, borderRadius:14, backgroundColor:"rgba(5,16,34,0.92)",
-          borderWidth:1, borderColor:tint+"85",
+          position: "absolute", left: inset, top: inset + 2, zIndex: 5,
+          flexDirection: "row", alignItems: "center", gap: tight ? 2 : 4,
+          paddingHorizontal: roomy ? 8 : tight ? 3 : 6, height: roomy ? 24 : 19,
+          borderRadius: 14, backgroundColor: "rgba(5,16,34,0.92)", borderWidth: 1, borderColor: tint + "85",
         }}>
-          <Svg width={roomy?16:13} height={roomy?16:13} viewBox="0 0 24 24">
+          <Svg width={roomy ? 16 : tight ? 11 : 13} height={roomy ? 16 : tight ? 11 : 13} viewBox="0 0 24 24">
             <Path d="M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4a3.5 3.5 0 0 1 0 7 M18 15a4 4 0 0 1 4 4v2" fill="none" stroke={tint} strokeWidth={2.3} strokeLinecap="round" />
           </Svg>
-          <Text numberOfLines={1} style={{color:tint,fontSize:roomy?11:9,fontWeight:"900",letterSpacing:0.2}}>{mode}</Text>
+          <Text numberOfLines={1} style={{ color: tint, fontSize: roomy ? 11 : 9, fontWeight: "900", letterSpacing: 0.2 }}>{mode}</Text>
         </View>
       )}
       <View

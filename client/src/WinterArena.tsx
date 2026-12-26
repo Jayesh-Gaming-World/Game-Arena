@@ -243,7 +243,9 @@ export function winterArenaLayout(width: number, height = 800) {
   const rowSpace = Math.floor(available / rows);
   // Keep cards nicely proportioned: never much taller than wide, and never a thin strip.
   const maxRatio = narrow ? 2.2 : width < 820 && height > width ? 1.65 : 1.12;
-  const cardHeight = Math.max(columns === 2 ? 84 : 56, Math.min(rowSpace, Math.round(cardWidth * maxRatio)));
+  // Keep the top badges above the label even in a wide, shallow window.
+  const badgeAndTitle = 33 + Math.round(labelFont * 1.3) + labelPadV;
+  const cardHeight = Math.max(columns === 2 ? 84 : 56, badgeAndTitle, Math.min(rowSpace, Math.round(cardWidth * maxRatio)));
 
   return {
     minimumContentHeight: reserved - contentTop + rows * cardHeight,
