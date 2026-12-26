@@ -1026,23 +1026,24 @@ html[data-graphics-quality="low"] #arena-wallet-info {
 }
 
 /* Only widen active desktop games. A hidden game can stay mounted behind
-   its leaderboard, which has no game title. Fullscreen uses game-max-* instead. */
+   its leaderboard, which has no game title. Club setup and countdown share
+   #club-base with play but mount no frame. Keep fullscreen separate. */
 @media (min-width: 981px) and (min-height: 501px) {
-  #game-scroll:has(#arena-game-title):has([id^="game-frame-"]) {
+  #game-scroll:has(#arena-game-title):has([id^="game-frame-"], #club-base):not(:has(#game-max-club)) {
     /* The centered title fits between the corner badges. */
     margin-top: 0 !important;
   }
-  #game-scroll:has(#arena-game-title):has([id^="game-frame-"]) > :first-child {
+  #game-scroll:has(#arena-game-title):has([id^="game-frame-"], #club-base):not(:has(#game-max-club)) > :first-child {
     max-width: 100% !important;
     padding: 12px 20px !important;
     gap: 10px !important;
   }
-  #game-scroll:has([id^="game-frame-"]) #arena-game-title {
+  #game-scroll:has([id^="game-frame-"], #club-base):not(:has(#game-max-club)) #arena-game-title {
     text-align: center;
     padding-right: 0 !important;
     line-height: 40px;
   }
-  #game-scroll:has([id^="game-frame-"]) #arena-nav {
+  #game-scroll:has([id^="game-frame-"], #club-base):not(:has(#game-max-club)) #arena-nav {
     justify-content: center;
   }
 
