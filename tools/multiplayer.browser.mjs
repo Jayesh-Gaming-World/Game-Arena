@@ -2,6 +2,9 @@
 // Each page has an independent browser context so the guest identities cannot collide.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { writeFileSync } from "node:fs";
+
+const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
 
 const site = new URL(process.argv[2]);
 assert.ok(
@@ -96,13 +99,35 @@ async function checkPanelGap(page, panel, slug) {
     slug + " at " + width + "×" + height + ": expected " + expected + "px, got " + gap,
   );
 
-  // Hiding just the panel must leave every pixel of the buttons unchanged.
+  const covered = await nav.locator('[role="button"]').evaluateAll((buttons) =>
+    buttons.some((button) => {
+      const r = button.getBoundingClientRect();
+      return [r.top + r.height / 2, r.bottom - 3].some((y) =>
+        !button.contains(document.elementFromPoint(r.left + r.width / 2, y)),
+      );
+    }),
+  );
+  assert.equal(covered, false, slug + " has an obstructed navigation button");
+
+  // Compare rendered pixels, allowing small compositing differences in shadows.
   const visible = await nav.screenshot({ animations: "disabled" });
   const unobstructed = await nav.screenshot({
     animations: "disabled",
     style: "#arena-topbar + div { visibility: hidden !important }",
   });
-  assert.ok(visible.equals(unobstructed), slug + " panel covers the navigation");
+  const a = PNG.sync.read(visible);
+  const b = PNG.sync.read(unobstructed);
+  assert.equal(a.width, b.width);
+  assert.equal(a.height, b.height);
+  let changed = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 16)) changed++;
+  }
+  if (changed > a.width * a.height * 0.002) {
+    writeFileSync("failure-" + slug + "-nav.png", visible);
+    writeFileSync("failure-" + slug + "-reference.png", unobstructed);
+    assert.fail(slug + " panel changed " + changed + " navigation pixels at " + width + "×" + height);
+  }
 }
 
 async function checkClubLayout(slug) {
