@@ -38,7 +38,7 @@ def add_report(status: str, created_days_ago: int, closed_days_ago: int | None =
     with db.get_connection() as connection:
         row = connection.execute(
             f"""
-            INSERT INTO {table} (id, kind, message, player_name, platform, client_key, status, source, priority, created_at)
+            INSERT INTO {table} (id, kind, message, reporter, platform, client_key, status, source, priority, created_at)
             VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), 'bug', 'retention test', 'Player', 'web', 'test', %s, 'game', 'P2', NOW() - (%s * INTERVAL '1 day'))
             RETURNING id
             """,

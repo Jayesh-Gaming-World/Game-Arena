@@ -2,7 +2,7 @@
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, HTTPException, Path, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from app.auth import require_developer
 from app.db import get_connection
@@ -28,7 +28,7 @@ ALL_REPORTS = (
     f"(SELECT {FEEDBACK_COLUMNS} FROM private_feedback "
     f"UNION ALL SELECT {FEEDBACK_COLUMNS} FROM feedback) AS reports"
 )
-SEARCHED_COLUMNS = ("message", "player_name", "pr_details", "implementation", "learning", "game")
+SEARCHED_COLUMNS = ("message", "reporter", "pr_details", "implementation", "learning", "game")
 
 
 class DevFeedbackList(BaseModel):
@@ -49,7 +49,11 @@ class DevFeedbackPatch(LearningFields):
     priority: FeedbackPriority | None = None
     kind: FeedbackKind | None = None
     message: str | None = Field(default=None, max_length=1000)
-    player_name: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
+    # `reporter` is canonical; `player_name` stays accepted as a legacy alias.
+    reporter: str | None = Field(
+        default=None, max_length=PLAYER_NAME_MAX,
+        validation_alias=AliasChoices("reporter", "player_name"),
+    )
     platform: Platform | None = None
     source: FeedbackSource | None = None
     pr_details: str | None = Field(default=None, max_length=500)
@@ -64,7 +68,7 @@ class DevFeedbackPatch(LearningFields):
         return value
 
     # Field validators only run for values the request sent, so these reject an explicit null.
-    @field_validator("status", "priority", "kind", "platform", "source", "message", "player_name", mode="before")
+    @field_validator("status", "priority", "kind", "platform", "source", "message", "reporter", mode="before")
     @classmethod
     def not_null(cls, value: object) -> object:
         if value is None:
@@ -76,7 +80,7 @@ class DevFeedbackPatch(LearningFields):
     def clean_message(cls, value: str) -> str:
         return FeedbackCreate.clean_message(value)
 
-    @field_validator("player_name")
+    @field_validator("reporter")
     @classmethod
     def clean_name(cls, value: str) -> str:
         return FeedbackCreate.clean_name(value)

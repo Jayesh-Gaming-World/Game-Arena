@@ -47,14 +47,14 @@ def test_signed_in_report_is_tagged_once_from_the_session(client, monkeypatch, p
     headers = sign_in(client, monkeypatch, provider)
     result = send(client, sent.format(label=label, lower=label.lower()), headers)
     assert result.status_code == 201, result.text
-    assert result.json()["player_name"] == f"Ada ({label})"
+    assert result.json()["reporter"] == f"Ada ({label})"
     mine = client.get("/api/feedback/mine", headers=headers).json()
-    assert [row["player_name"] for row in mine] == [f"Ada ({label})"]
+    assert [row["reporter"] for row in mine] == [f"Ada ({label})"]
 
 
 def test_longest_name_keeps_the_whole_tag(client, monkeypatch):
     headers = sign_in(client, monkeypatch, "facebook")
-    assert send(client, "n" * 24, headers).json()["player_name"] == "n" * 24 + " (Facebook)"
+    assert send(client, "n" * 24, headers).json()["reporter"] == "n" * 24 + " (Facebook)"
     assert send(client, "n" * 25, headers).status_code == 422
 
 
@@ -65,7 +65,7 @@ def test_longest_name_keeps_the_whole_tag(client, monkeypatch):
     ("   ", "Player"),
 ])
 def test_guest_names_are_kept_as_sent(client, sent, stored):
-    assert send(client, sent, SESSION).json()["player_name"] == stored
+    assert send(client, sent, SESSION).json()["reporter"] == stored
 
 
 @pytest.mark.parametrize("bad", ["Ada (Admin)", "Ada (Google) (Google)", "Ada (Google) x", "<b> (Google)", "n" * 25])

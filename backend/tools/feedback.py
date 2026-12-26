@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from app.feedback_access import is_reader, is_reviewer
 from app.auth import user_from_authorization
@@ -127,7 +127,7 @@ def tag_provider(name: str, provider: str) -> str:
 
 CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 FEEDBACK_COLUMNS = (
-    "id, kind, priority, message, player_name, platform, "
+    "id, kind, priority, message, reporter, platform, "
     "COALESCE(NULLIF(source, ''), 'game') AS source, "
     "status, pr_details, implementation, client_build, server_build, "
     f"{CREATED_AT} AS created_at, "
@@ -136,11 +136,17 @@ FEEDBACK_COLUMNS = (
 
 
 class FeedbackCreate(BaseModel):
+    # `reporter` is canonical; `player_name` stays accepted as a legacy alias for older clients.
+    model_config = ConfigDict(populate_by_name=True)
+
     client_build: str | None = Field(default=None, max_length=160, pattern=r"^[A-Za-z0-9@.:_+-]+$")
     kind: FeedbackKind
     priority: FeedbackPriority = "P2"
     message: str = Field(min_length=1, max_length=1000)
-    player_name: str = Field(default="Player", max_length=PLAYER_NAME_MAX)
+    reporter: str = Field(
+        default="Player", max_length=PLAYER_NAME_MAX,
+        validation_alias=AliasChoices("reporter", "player_name"),
+    )
     platform: Platform
     source: PlayerFeedbackSource = "game"
 
@@ -152,7 +158,7 @@ class FeedbackCreate(BaseModel):
             raise ValueError("message is required")
         return cleaned
 
-    @field_validator("player_name")
+    @field_validator("reporter")
     @classmethod
     def clean_name(cls, value: str) -> str:
         cleaned = " ".join(value.split())
@@ -161,10 +167,10 @@ class FeedbackCreate(BaseModel):
         base, label = split_provider(cleaned)
         allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")
         if any(char not in allowed for char in base):
-            raise ValueError("player_name may only contain letters, numbers, spaces, _ and -, "
+            raise ValueError("reporter may only contain letters, numbers, spaces, _ and -, "
                              "plus an optional account tag such as (Google)")
         if len(base) > NAME_MAX:
-            raise ValueError(f"player_name may be at most {NAME_MAX} characters before the account tag")
+            raise ValueError(f"reporter may be at most {NAME_MAX} characters before the account tag")
         if not label:
             return base
         return f"{base or 'Player'} ({label})"
@@ -207,7 +213,7 @@ class FeedbackOut(BaseModel):
     kind: FeedbackKind
     priority: FeedbackPriority
     message: str
-    player_name: str
+    reporter: str
     platform: Platform
     source: FeedbackSource
     status: FeedbackStatus
@@ -224,10 +230,16 @@ class FeedbackOut(BaseModel):
 
 class FeedbackMcpCreate(BaseModel):
     """A report filed by a signed-in developer through the Feedback MCP."""
+    # `reporter` is canonical; `player_name` stays accepted as a legacy alias for older bots.
+    model_config = ConfigDict(populate_by_name=True)
+
     kind: FeedbackKind = "bug"
     priority: FeedbackPriority = "P2"
     message: str = Field(min_length=1, max_length=1000)
-    player_name: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
+    reporter: str | None = Field(
+        default=None, max_length=PLAYER_NAME_MAX,
+        validation_alias=AliasChoices("reporter", "player_name"),
+    )
     platform: Platform = "web"
     source: FeedbackSource = "mcp"
 
@@ -236,7 +248,7 @@ class FeedbackMcpCreate(BaseModel):
     def clean_message(cls, value: str) -> str:
         return FeedbackCreate.clean_message(value)
 
-    @field_validator("player_name")
+    @field_validator("reporter")
     @classmethod
     def clean_name(cls, value: str | None) -> str | None:
         if value is None or not " ".join(value.split()):
@@ -246,14 +258,14 @@ class FeedbackMcpCreate(BaseModel):
 
 def create_report(payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
     """Store a new open report from an MCP writer. Callers must authorize first."""
-    player_name = payload.player_name or FeedbackCreate.clean_name(author[:NAME_MAX])
+    reporter = payload.reporter or FeedbackCreate.clean_name(author[:NAME_MAX])
     # MCP writers sign in with GitHub. Keep an explicit tag, e.g. when relaying a Google player's report.
-    if not split_provider(player_name)[1]:
-        player_name = tag_provider(player_name, "github")
+    if not split_provider(reporter)[1]:
+        reporter = tag_provider(reporter, "github")
     with get_connection() as connection:
         row = connection.execute(
             f"""
-            INSERT INTO private_feedback (id, owner_key, kind, priority, message, player_name, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at)
+            INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at)
             VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), NULL, %s, %s, %s, %s, %s, %s, %s, NULL, %s, 'open', NULL, NULL, NOW())
             RETURNING {FEEDBACK_COLUMNS}
             """,
@@ -261,7 +273,7 @@ def create_report(payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
                 payload.kind,
                 payload.priority,
                 payload.message,
-                player_name,
+                reporter,
                 payload.platform,
                 payload.source,
                 "mcp:" + author.lower(),
@@ -280,7 +292,7 @@ def init_feedback() -> None:
                 id SERIAL PRIMARY KEY,
                 kind TEXT NOT NULL,
                 message TEXT NOT NULL,
-                player_name TEXT NOT NULL,
+                reporter TEXT NOT NULL,
                 platform TEXT NOT NULL,
                 client_key TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'open',
@@ -336,6 +348,25 @@ def init_feedback() -> None:
             connection.execute(
                 f"CREATE INDEX IF NOT EXISTS idx_{table}_tags ON {table} USING GIN (tags)"
             )
+        # Feedback #96: the stored reporter name was called player_name. Rename it in place on both
+        # tables so existing rows keep their value; running again is a no-op.
+        for table in ("feedback", "private_feedback"):
+            columns = {
+                row["column_name"] for row in connection.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = %s",
+                    (table,),
+                ).fetchall()
+            }
+            if "player_name" in columns and "reporter" not in columns:
+                connection.execute(f"ALTER TABLE {table} RENAME COLUMN player_name TO reporter")
+            elif "player_name" in columns and "reporter" in columns:
+                # Both exist only if something re-created the legacy column; keep every stored name.
+                connection.execute(
+                    f"UPDATE {table} SET reporter = player_name "
+                    "WHERE (reporter IS NULL OR reporter = '') AND player_name IS NOT NULL"
+                )
+                connection.execute(f"ALTER TABLE {table} DROP COLUMN player_name")
         connection.commit()
 
 
@@ -376,7 +407,7 @@ def _require_reviewer(request: Request, response: Response) -> None:
 def create_feedback(payload: FeedbackCreate, request: Request, response: Response) -> FeedbackOut:
     owner, provider = _identity(request, response)
     # The session, not the request body, decides a signed-in player's tag. Guests keep what they sent.
-    player_name = tag_provider(payload.player_name, provider) if provider else payload.player_name
+    reporter = tag_provider(payload.reporter, provider) if provider else payload.reporter
     client_key = _client_key(request)
     with get_connection() as connection:
         connection.execute("SELECT pg_advisory_xact_lock(2, hashtext(%s))", (client_key,))
@@ -397,7 +428,7 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
             raise HTTPException(status_code=429, detail="Too many feedback submissions. Try again shortly.")
         row = connection.execute(
             f"""
-            INSERT INTO private_feedback (id, owner_key, kind, priority, message, player_name, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at)
+            INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at)
             VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', NULL, NULL, NOW())
             RETURNING {FEEDBACK_COLUMNS}
             """,
@@ -406,7 +437,7 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
                 payload.kind,
                 payload.priority,
                 payload.message,
-                player_name,
+                reporter,
                 payload.platform,
                 payload.source,
                 client_key,
@@ -513,7 +544,7 @@ def filter_feedback(
 
 def _update(feedback_id: int, changes: dict) -> FeedbackOut:
     # Only explicitly selected model fields can become SQL identifiers.
-    editable = ("kind", "priority", "message", "player_name", "platform", "source", "status",
+    editable = ("kind", "priority", "message", "reporter", "platform", "source", "status",
                 "pr_details", "implementation", "scope", "game", "tags", "learning")
     columns = [key for key in editable if key in changes]
     if not columns:
