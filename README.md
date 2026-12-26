@@ -6,7 +6,7 @@ One Expo React Native TypeScript app runs the games on web, Android, and iOS. A 
 
 Repository: [https://github.com/Jayesh-Gaming-World/Game-Arena](https://github.com/Jayesh-Gaming-World/Game-Arena)
 
-Submitting a PR from your own fork? [Set up GitHub and Game Arena Feedback in Codex](CONTRIBUTING.md).
+Submitting a PR from your own fork? [Set up GitHub and Game Arena Feedback for your coding assistant](CONTRIBUTING.md).
 
 ## The games
 
@@ -263,7 +263,7 @@ The simulator API URL defaults to `http://127.0.0.1:8000`. On a physical device,
 
 ### Send a collaborator PR
 
-If your branch is on a personal fork, follow the [draft PR checklist](CONTRIBUTING.md#open-the-draft) for Codex. When using the CLI helper in an isolated checkout, pass `--main-dir <isolated-main> --no-rebuild` when opening or resuming a fork PR.
+If your branch is on a personal fork, follow the [draft PR checklist](CONTRIBUTING.md#open-the-draft). When using the CLI helper in an isolated checkout, pass `--main-dir <isolated-main> --no-rebuild` when opening or resuming a fork PR.
 
 Run `tools/send-collab-pr` from a committed feature branch with Python 3, Git, and an authenticated GitHub CLI (`gh auth login`). Use a GitHub HTTPS or SSH `origin` pointing to your fork or the main Game Arena repository. If you have an `upstream` remote, point it at Game Arena. Keep a local `main` branch.
 

@@ -20,7 +20,7 @@ Neither local check deploys the app or initiates a rollback.
 ## Checks for pull requests from forks
 
 For a [PR from a personal fork](../CONTRIBUTING.md), open the upstream PR's
-**Checks** tab or use the GitHub connector to list runs for its latest head
+**Checks** tab or ask your assistant to list runs for the latest PR head
 SHA. If GitHub shows **Awaiting approval**, ask a maintainer to review and
 approve the run. A Vercel preview authorization notice does not block review.
 
