@@ -186,7 +186,7 @@ Server tools live in `backend/tools/`. The first tool is feedback.
   "kind": "ui",
   "priority": "P1",
   "message": "The shot meter froze after the third free throw.",
-  "player_name": "Jayesh",
+  "reporter": "Jayesh",
   "platform": "web",
   "source": "game"
 }
@@ -194,7 +194,7 @@ Server tools live in `backend/tools/`. The first tool is feedback.
 
 All categories are private. Kinds are `bug`, `feature`, `ui`, `gameplay`, `accessibility`, `performance`, `security`, `privacy`, `compliance` and `operations`. Priority is P0 (critical), P1 (high), P2 (medium, default) or P3 (low).
 
-A signed-in player's report name is tagged with the session's account provider, such as `Ada (Google)`; reports filed through the Feedback MCP are tagged `(GitHub)`. Guest names are stored as sent, so a tag on a guest report is not verified. Signed-in users see their own reports. Guests use a random UUID v4 in X-Feedback-Session held in app memory. Refreshing or leaving the guest session clears access. Submissions without an account or session key remain reviewer-only. Names, IPs and wallet IDs do not grant access. Earlier reports have no verified owner and remain reviewer-only. New submissions use a separate table with the original ID sequence. Retire old deployments connected to the same database, since their old endpoints can still expose legacy rows.
+The report names who filed it in `reporter`. Older clients may still send the legacy `player_name`, which is accepted as an alias for `reporter`; responses use `reporter`. A signed-in player's report name is tagged with the session's account provider, such as `Ada (Google)`; reports filed through the Feedback MCP are tagged `(GitHub)`. Guest names are stored as sent, so a tag on a guest report is not verified. Signed-in users see their own reports. Guests use a random UUID v4 in X-Feedback-Session held in app memory. Refreshing or leaving the guest session clears access. Submissions without an account or session key remain reviewer-only. Names, IPs and wallet IDs do not grant access. Earlier reports have no verified owner and remain reviewer-only. New submissions use a separate table with the original ID sequence. Retire old deployments connected to the same database, since their old endpoints can still expose legacy rows.
 
 Set a separate random `FEEDBACK_REVIEW_TOKEN` on each API server. Without it, reviewer operations are disabled. Use the `X-Feedback-Review-Token` header over HTTPS for the complete backlog and all triage and resolution calls. Never put it in the web client or feedback text. The reporter sees PR and implementation details. Use `fixed` for a submitted PR and `closed` after verification. Deploy the backend before the client. For private audit submissions use POST `/api/feedback/private` and never fall back to the legacy URL.
 

@@ -16,7 +16,7 @@ It also describes the signed-in self-service path for data export and account de
 
 Eligible records are purged (deleted), not anonymized, except private reports that must
 survive account deletion. Those surviving reports are unlinked from the deleted account
-(`owner_key` cleared) and the stored `player_name` is replaced with `Deleted player`.
+(`owner_key` cleared) and the stored `reporter` name is replaced with `Deleted player`.
 
 ## Self-service export and deletion
 
