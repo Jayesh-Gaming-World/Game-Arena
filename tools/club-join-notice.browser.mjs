@@ -84,8 +84,12 @@ async function check(width, height, browse) {
       await page.waitForFunction(() => {
         const stage = document.getElementById("club-join-stage");
         const toast = document.getElementById("club-join-notice");
-        return (stage && /Opponent found/.test(stage.textContent)) ||
-          (toast && toast.getBoundingClientRect().width > 0);
+        // A bounding box exists from the first transparent frame of the
+        // entrance animation. Sample the painted toast or its replacement.
+        if (toast) return toast.getBoundingClientRect().width > 0 &&
+          Number(getComputedStyle(toast).opacity) === 1;
+        return stage && stage.getBoundingClientRect().width > 0 &&
+          /Opponent found/.test(stage.textContent) && /Joining match/.test(stage.textContent);
       }, null, { timeout: 3000 });
       const boxes = await visibleNotice(page);
       assert.ok(boxes.length >= 1, label + ": " + name + " sees no notice");
@@ -101,12 +105,13 @@ async function check(width, height, browse) {
         const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
         // The toast can unmount mid-capture once the countdown card replaces
         // the loading gate; that hand-off is fine, so only judge a stable toast.
-        const clip = await toast.boundingBox({ timeout: 1000 }).catch(() => null);
-        if (!clip) continue;
-        const image = PNG.sync.read(
-          await page.screenshot({ clip, animations: "disabled" }).catch(() => PNG.sync.write({ width: 1, height: 1, data: Buffer.alloc(4) })),
-        );
-        if (image.width < 20) continue;
+        const image = PNG.sync.read(await page.screenshot({ clip: box, animations: "disabled" }));
+        if (!(await toast.count())) {
+          const stage = page.locator("#club-join-stage");
+          assert.ok(await stage.isVisible(), label + ": notice vanished without a countdown");
+          assert.match(await stage.innerText(), /Opponent found[\s\S]*Joining match/, label);
+          continue;
+        }
         let mint = 0;
         for (let i = 0; i < image.data.length; i += 4) {
           const [r, g, b] = [image.data[i], image.data[i + 1], image.data[i + 2]];

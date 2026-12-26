@@ -21,7 +21,7 @@ assert.ok(["chromium", "firefox", "webkit"].includes(engine));
 const browser = await engines[engine].launch();
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const failures = [];
-async function lobby(width, height) {
+async function lobby(width, height, { lowGraphics = false } = {}) {
   const page = await browser.newPage({
     viewport: { width, height },
     hasTouch: true,
@@ -31,10 +31,11 @@ async function lobby(width, height) {
   page.on("response", (res) => {
     if (res.status() >= 500) failures.push(res.status());
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((low) => {
+    if (low) localStorage.setItem("arena_graphics_quality", "low");
     localStorage.setItem("mini-basketball-cookie-choice", "declined");
     localStorage.setItem("mini-basketball-name", "ArenaTester");
-  });
+  }, lowGraphics);
   await page.goto(site.href, { waitUntil: "domcontentloaded" });
   return page;
 }
@@ -155,7 +156,9 @@ async function checkGoldFrame(page, panel, slug) {
 }
 
 async function checkStageLayout(slug, selector) {
-  const page = await lobby(1280, 800);
+  // Keep real WebGL and the full viewport on software renderers. Use the
+  // game's low setting for these frame checks, leaving club play on Auto.
+  const page = await lobby(1280, 800, { lowGraphics: true });
   try {
     await page.locator("#arena-tile-" + slug).click();
     await page.mouse.move(0, 0);
@@ -165,13 +168,16 @@ async function checkStageLayout(slug, selector) {
       await button(page, "Start match").tap();
     }
     const stage = page.locator(selector);
-    await stage.waitFor();
-    // Let the first WebGL frame finish on software-rendered CI workers.
+    // The stage mounts hidden while software rendering prepares the first WebGL frame.
+    await stage.waitFor({ state: "attached" });
     await page.locator("#game-loading").waitFor({ state: "hidden", timeout: 45000 });
+    await stage.waitFor({ state: "visible" });
     for (const [width, height] of [[1280, 800], [390, 844], [844, 390]]) {
+      console.log("Checking", slug, "at", width, "×", height);
       await page.setViewportSize({ width, height });
       await button(page.locator("#arena-nav"), width === 1280 ? "Leaderboard" : "Game menu").waitFor();
-      await button(page, "Maximize").scrollIntoViewIfNeeded();
+      // Resizing the canvas can also take several frames on software renderers.
+      await button(page, "Maximize").scrollIntoViewIfNeeded({ timeout: 45000 });
       await inReach(page, "Maximize");
       await checkGoldFrame(page, stage, slug);
       if (slug === "bullseye" && height <= 500) {
