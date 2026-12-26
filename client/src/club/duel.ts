@@ -26,6 +26,7 @@ type State = {
   rivalFinished?: boolean;
   /** Shared tables after the match: idle, waiting, offered, declined, unavailable. */
   rematch?: Rematch;
+  rivalAccepted?: boolean;
 };
 export type Rematch = "" | "idle" | "waiting" | "offered" | "declined" | "unavailable";
 export type Queue = State & {
@@ -36,11 +37,21 @@ export type Queue = State & {
   table?: SharedTable;
   sendInput?: (fire?: boolean) => void;
   since: number;
+  // Set the moment this player accepts an invitation the opponent already
+  // accepted, so the match-starting notice shows before the reply arrives.
+  joining?: boolean;
   cancel: () => void;
   accept: () => void;
   requestRematch?: () => void;
   declineRematch?: () => void;
 };
+// The opponent accepted this player's invitation, or this player accepted
+// theirs, and the match is being set up. Cleared once the match is live.
+export function starting(q: Queue) {
+  if (q.phase === "live" || q.phase === "end" || q.left) return false;
+  if (q.joining) return true;
+  return !!q.room && q.phase === "countdown";
+}
 let queues: Queue[] = [];
 // A quick cancel and rejoin must release the previous same-tab ticket first,
 // including one still on its way back from a join request.
@@ -288,6 +299,10 @@ export function join(
     },
     accept() {
       if (q.phase !== "ready") return;
+      if (q.rivalAccepted) {
+        q.joining = true;
+        emit();
+      }
       requested = true;
       clearTimeout(timer);
       if (!busy) void poll();
@@ -358,6 +373,8 @@ export function join(
         if (move && online.events.length > move.index) move = undefined;
       }
       Object.assign(q, result, { error: "" });
+      // The invitation lapsed or the match ended before it began.
+      if (q.joining && (result.phase === "end" || pending(q))) q.joining = false;
       if (game === "hyper_puck" && result.room && result.phase !== "end") {
         // Only after mutual consent, hand both seats to the existing live engine.
         void startQueue(base, name, result.room);
@@ -478,6 +495,7 @@ export function join(
         q.phase = "end";
         q.left = true;
       }
+      if (stop) q.joining = false;
       q.error = stop
         ? "Queue unavailable. Cancel and try again."
         : "Reconnecting…";
@@ -496,7 +514,7 @@ export function join(
           : q.phase === "countdown"
           ? 220
           : q.phase === "accepted"
-            ? 450
+            ? 250
             : pending(q)
               ? 1800
               : q.online

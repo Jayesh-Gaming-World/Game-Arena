@@ -608,13 +608,21 @@ export function Club(p: Props) {
       {!m ? (
         setup
       ) : duel?.phase === "countdown" ? (
-        <View style={[s.frame, s.body]}>
+        <View nativeID="club-join-stage" style={[s.frame, s.body]}>
           <Text style={[s.kicker, { color: accent }]}>
             {meta.place.toUpperCase()} / ONLINE DUEL
           </Text>
-          <Text style={s.head}>
-            {"Match found!   " + Math.ceil(duel.seconds)}
-          </Text>
+          <View style={s.found}>
+            <View style={[s.foundMark, { backgroundColor: accent }]}>
+              <Text style={s.foundCheck}>✓</Text>
+            </View>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={s.head}>Opponent found</Text>
+              <Text style={s.copy}>
+                {"Joining match…   " + Math.max(0, Math.ceil(duel.seconds))}
+              </Text>
+            </View>
+          </View>
           <Text style={s.copy}>
             {duel?.error ||
               (shared
@@ -973,6 +981,15 @@ const s = StyleSheet.create({
     color: "white",
   },
   divider: { height: 1, backgroundColor: "#33465b", marginVertical: 3 },
+  found: { flexDirection: "row", alignItems: "center", gap: 12 },
+  foundMark: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  foundCheck: { color: "#06251a", fontSize: 21, fontWeight: "900" },
   shade: {
     flex: 1,
     backgroundColor: "#020817cc",
