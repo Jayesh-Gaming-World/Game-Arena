@@ -24,6 +24,43 @@ function load(name, modules, globals = {}) {
   return exports;
 }
 
+test("a fresh mount recovers a failed game import and reuses successful downloads", async t => {
+  const client = createRequire(new URL("../client/package.json", import.meta.url));
+  const react = client("react");
+  const { renderToReadableStream } = client("react-dom/server");
+  const children = props => props.children;
+  const modules = {
+    react, "react/jsx-runtime": client("react/jsx-runtime"),
+    "react-native": { View: children, Text: children, Pressable: children },
+    "./gameGateContext": { GameGateContext: react.createContext(null) },
+  };
+  const screens = load("gameScreens.web.tsx", modules);
+  for (const [key, path] of Object.entries({
+    basketball: "Court", bullseye: "Bullseye", galaxy: "GalaxyBlitz", turbo: "TurboRush",
+    cricket: "cricket/CricketSmash", penalty: "penalty/PenaltyKings", hyperpuck: "hyperpuck/HyperPuck",
+    bowling: "bowling/StrikeZone", pool: "club/Club",
+  })) {
+    const name = path.split("/").at(-1);
+    await t.test(name, async () => {
+      let attempts = 0;
+      Object.defineProperty(modules, "./" + path, { get() {
+        if (++attempts === 1) throw Error("offline");
+        return { [name]: () => "Playable" };
+      } });
+      const mount = async () => {
+        const stream = await renderToReadableStream(react.createElement(screens[name]));
+        await stream.allReady;
+        return new Response(stream).text();
+      };
+      assert.match(await mount(), /Game download failed/);
+      screens.warmGameCode(key);
+      assert.match(await mount(), /Playable/);
+      assert.match(await mount(), /Playable/);
+      assert.equal(attempts, 2);
+    });
+  }
+});
+
 test("tile previews warm code only and leave model downloads to GameGate", async () => {
   const events = {}, code = [];
   let timer;

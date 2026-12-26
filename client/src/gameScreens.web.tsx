@@ -9,7 +9,8 @@ function LoadingGame() {
 
 function Unavailable() {
   const gate = useContext(GameGateContext);
-  useEffect(() => gate?.dismiss(), [gate]);
+  useEffect(() => gate?.reportCodeFailure(), [gate]);
+  if (gate) return null;
   return (
     <View style={{ padding: 20, gap: 12 }}>
       <Text accessibilityRole="alert" style={{ color: "white" }}>Game download failed. Check your connection. Reloading ends access to guest reports.</Text>
@@ -21,9 +22,11 @@ function Unavailable() {
 }
 
 // Keep the lobby and its controls mounted while Metro downloads the selected game.
-function game<P extends object>(load: () => Promise<ComponentType<P>>, failure: ComponentType<P> = Unavailable) {
-  const Screen = lazy(async () => ({ default: await load().catch(() => failure) }));
+function game<P extends object>(load: () => Promise<ComponentType<P>>) {
   return function GameScreen(props: P) {
+    // React.lazy also caches the error screen. Keep it stable through rerenders
+    // but give each gate attempt a fresh wrapper. Successful imports stay shared.
+    const [Screen] = useState(() => lazy(async () => ({ default: await load().catch(() => Unavailable) })));
     return <Suspense fallback={<LoadingGame />}><Screen {...props} /></Suspense>;
   };
 }
@@ -64,16 +67,4 @@ export const CricketSmash = game(loaders.cricket);
 export const PenaltyKings = game(loaders.penalty);
 export const HyperPuck = game(loaders.hyperpuck);
 export const StrikeZone = game(loaders.bowling);
-
-function ClubUnavailable() {
-  const gate = useContext(GameGateContext);
-  useEffect(() => gate?.reportFailure(), [gate]);
-  return gate ? null : <Unavailable />;
-}
-
-export function Club(props: Parameters<Awaited<ReturnType<typeof club>>>[0]) {
-  // React.lazy caches the fallback too. Give each gate attempt its own wrapper
-  // so Retry can request a failed Club chunk again. Successful imports stay shared.
-  const [Screen] = useState(() => game(club, ClubUnavailable));
-  return <Screen {...props} />;
-}
+export const Club = game(club);
