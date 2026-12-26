@@ -13,7 +13,21 @@ user to run commands.
 1. **Track the work.** Find the matching Game Arena feedback report or create
    one with the requested behavior and acceptance criteria. Mark it
    `in_progress`, verify the status and record its ID before making changes.
-   Reuse the same report through revisions.
+   Reuse the same report through revisions. When filing a report, include the
+   account provider in parentheses in the reporter name, such as
+   `jayeshVenkat (GitHub)` or `<Name> (Google)`; `create_feedback` adds
+   `(GitHub)` automatically when no provider is given.
+   Before designing or implementing a new game or a cross-game feature, query
+   past learnings with `list_feedback(scope="all_games", has_learning=true)`
+   and `list_feedback(scope="multiplayer", has_learning=true)`, plus any
+   relevant `tag` or `game` filters, so past optimizations are applied from
+   the start. See [Feedback MCP](docs/feedback-mcp.md) for the learning fields
+   and filters.
+   Record structured learning metadata on every report with
+   `triage_feedback` (or `close_feedback`): `scope` (`all_games`,
+   `multiplayer`, `arena_shell` or `single_game`), an optional `game` slug
+   (e.g. `fast_hoops`, `hyper_puck`), short lowercase `tags`, and a concise
+   one-sentence reusable `learning` rule.
 2. **Start from current upstream main.** In the isolated clone, fetch the
    latest upstream `main` and create a dedicated branch from it. Preserve
    local edits and secrets. Commit locally and retain the branch through review.
@@ -51,7 +65,8 @@ user to run commands.
    repository's auto-merge workflow (see CI and auto-merge below). Wait
    for GitHub to confirm the PR merged into upstream `main`. Approval,
    passing CI and closing an unmerged PR do not qualify. Record the PR URL
-   and implementation on the report, set it to `fixed` and verify the status.
+   and implementation on the report, keep its learning metadata set, set it
+   to `fixed` and verify the status.
 7. **Sync in order.** Fetch the latest upstream `main` and verify it contains
    the merge. Fast-forward the fork's `main` if using a fork. In the isolated
    clone, switch to `main`, confirm the branch and run
@@ -59,7 +74,8 @@ user to run commands.
    isolated `main` match. Stop and report divergence or conflicts. Never
    force-push or discard local work.
 8. **Rebuild, visually verify and close.** For app changes, rebuild from
-   the synced isolated `main` using the setup in step 3. Check container
+   the synced isolated `main` using the setup in step 3; any free local port
+   is fine, leaving host port `8000` untouched. Check container
    health when using Docker. At the preview URL, check `/health` and
    `/api/ready` and confirm `/api/version` matches the synced revision.
    Visually check the affected screens and interactions there at the
