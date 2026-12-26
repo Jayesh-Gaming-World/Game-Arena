@@ -116,3 +116,17 @@ test("developer editor drafts and patches learning metadata", () => {
   assert.equal(model.scopeLabel("all_games"), "All games");
   assert.equal(model.gameLabel("mini_golf_paradise"), "Mini Golf Paradise");
 });
+
+test("developer feedback rows keep learnings collapsed behind an on-demand toggle (#91)", () => {
+  const page = source("src/dev/FeedbacksPage.web.tsx");
+  // List rows opt into the collapsible learning; the edit drawer keeps the full text.
+  assert.match(page, /<LearningMeta row=\{row\} collapsible expanded=\{expandedLearnings\.has\(row\.id\)\}/);
+  assert.match(page, /<section className="devfb-learnbox"[^>]*>\s*<LearningMeta row=\{row\} \/>/);
+  assert.match(page, /const open = !collapsible \|\| expanded;/);
+  assert.match(page, /\{learned && open \? \(/);
+  // The toggle is a real button with aria-expanded and does not open the edit drawer.
+  assert.match(page, /className="devfb-chip devfb-learntoggle"[\s\S]*?aria-expanded=\{expanded\}/);
+  assert.match(page, /onClick=\{\(event\) => \{ event\.stopPropagation\(\); onToggle\?\.\(\); \}\}/);
+  const css = source("src/dev/feedbacks.css");
+  assert.match(css, /\.devfb-learntoggle \{/);
+});

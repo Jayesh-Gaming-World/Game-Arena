@@ -69,22 +69,49 @@ function PrDetailsCell({ value }: { value: string | null }) {
   );
 }
 
-/** Scope, game and tag chips for a report's reusable-learning metadata. */
-function LearningMeta({ row, learning = true }: { row: DevFeedback; learning?: boolean }) {
+/** Scope, game and tag chips for a report's reusable-learning metadata.
+ *  In list rows the learning text stays collapsed behind a compact toggle so rows keep their height;
+ *  the edit drawer (collapsible = false) keeps showing the full learning text. */
+function LearningMeta({ row, learning = true, collapsible = false, expanded = false, onToggle }: {
+  row: DevFeedback;
+  learning?: boolean;
+  collapsible?: boolean;
+  expanded?: boolean;
+  onToggle?: () => void;
+}) {
   const tags = rowTags(row);
-  const show = row.scope || row.game || tags.length || (learning && hasLearning(row));
+  const learned = learning && hasLearning(row);
+  const show = row.scope || row.game || tags.length || learned;
   if (!show) return null;
+  const hasChips = Boolean(row.scope || row.game || tags.length);
+  const learningId = "devfb-learning-" + row.id;
+  const open = !collapsible || expanded;
   return (
     <div className="devfb-learn">
-      {row.scope || row.game || tags.length ? (
+      {hasChips || (collapsible && learned) ? (
         <div className="devfb-chips">
           {row.scope ? <span className="devfb-chip" data-chip="scope" title="Scope">{scopeLabel(row.scope)}</span> : null}
           {row.game ? <span className="devfb-chip" data-chip="game" title="Game">{gameLabel(row.game)}</span> : null}
           {tags.map((tag) => <span key={tag} className="devfb-chip" data-chip="tag">#{tag}</span>)}
+          {collapsible && learned ? (
+            <button
+              type="button"
+              className="devfb-chip devfb-learntoggle"
+              data-chip="learning"
+              aria-expanded={expanded}
+              aria-controls={learningId}
+              aria-label={(expanded ? "Hide learning for report " : "Show learning for report ") + row.id}
+              onClick={(event) => { event.stopPropagation(); onToggle?.(); }}
+              onKeyDown={(event) => event.stopPropagation()}
+            >
+              <span>{expanded ? "Hide learning" : "Learning"}</span>
+              <span className="devfb-learntoggle-caret" aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
-      {learning && hasLearning(row) ? (
-        <div className="devfb-learning"><span className="devfb-learning-label">Learning</span>{row.learning}</div>
+      {learned && open ? (
+        <div className="devfb-learning" id={learningId}><span className="devfb-learning-label">Learning</span>{row.learning}</div>
       ) : null}
     </div>
   );
@@ -127,6 +154,13 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const [sort, setSort] = useState<SortKey>("newest");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  // Rows whose learning text is expanded in place; collapsed by default to keep rows compact.
+  const [expandedLearnings, setExpandedLearnings] = useState<ReadonlySet<number>>(() => new Set());
+  const toggleLearning = (id: number) => setExpandedLearnings((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   // The drawer registers its own close so Escape respects unsaved changes.
   const closeDrawer = useRef<() => void>(() => {});
   const request = useRef(0);
@@ -288,7 +322,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                       {row.implementation ? (
                         <small><span title={row.implementation}>✓ Implementation notes</span></small>
                       ) : null}
-                      <LearningMeta row={row} />
+                      <LearningMeta row={row} collapsible expanded={expandedLearnings.has(row.id)} onToggle={() => toggleLearning(row.id)} />
                     </td>
                     <td className="devfb-pr"><PrDetailsCell value={row.pr_details} /></td>
                     <td className="devfb-player">{row.player_name}</td>
