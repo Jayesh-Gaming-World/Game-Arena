@@ -2206,8 +2206,10 @@ function Arena({ signOut }: { signOut: () => void }) {
               {loginBusy ? <Text style={styles.status}>Signing in…</Text> : null}
               <Pressable
                 accessibilityRole="button"
+                nativeID="arena-guest-continue"
                 disabled={loginBusy}
                 onPress={() => continueAsGuest(savedName)}
+                style={styles.guestContinue}
               >
                 <Text style={styles.link}>Continue as guest</Text>
               </Pressable>
@@ -2675,9 +2677,9 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(42, 27, 19, 0.9)",
   },
   cookieMiniText: { color: "#ffd7a1", fontSize: 13, fontWeight: "700" },
-  cookieMiniAccept: { backgroundColor: "#e8772e", borderRadius: 6, paddingVertical: 4, paddingHorizontal: 9 },
+  cookieMiniAccept: { backgroundColor: "#e8772e", borderRadius: 6, paddingVertical: 4, paddingHorizontal: 10, minHeight: 32, justifyContent: "center" },
   cookieMiniAcceptText: { color: "#1b120c", fontSize: 13, fontWeight: "700" },
-  cookieMiniDecline: { borderRadius: 6, borderWidth: 1, borderColor: "#5a3a28", paddingVertical: 3, paddingHorizontal: 8 },
+  cookieMiniDecline: { borderRadius: 6, borderWidth: 1, borderColor: "#5a3a28", paddingVertical: 3, paddingHorizontal: 9, minHeight: 32, justifyContent: "center" },
   cookieMiniDeclineText: { color: "#f6efe6", fontSize: 13, fontWeight: "700" },
   versionCookies: {
     flexDirection: "row", alignItems: "center", maxWidth: "100%", gap: 12,
@@ -2756,6 +2758,8 @@ const styles = StyleSheet.create({
   },
   feedbackButtonLabel: { color: "#1b0f06", fontSize: 13, fontWeight: "800" },
   link: { color: "#e8772e", fontWeight: "700", textDecorationLine: "underline" },
+  // "Continue as guest" keeps its text link look but gets a comfortable 36px tall hit target (WCAG 2.5.8).
+  guestContinue: { minHeight: 36, paddingVertical: 8, paddingHorizontal: 12, alignSelf: "center", alignItems: "center", justifyContent: "center" },
   status: { color: "#cbb8a4" },
   copy: { color: "#cbb8a4", lineHeight: 20 },
   hint: { color: "#cbb8a4", marginTop: 8 },

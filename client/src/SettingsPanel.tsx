@@ -572,10 +572,21 @@ export function SettingsPanel({
 
   return (
     <Modal visible={visible} transparent animationType="fade" accessibilityLabel="Settings" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close settings" nativeID="settings-backdrop">
+      <Pressable
+        style={styles.backdrop}
+        onPress={onClose}
+        // Pointer-only dismiss layer: not a tab stop and hidden from assistive tech, which use
+        // the labelled Close button or Escape instead (WCAG 4.1.2).
+        accessible={false}
+        // null omits tabindex entirely, so neither Tab nor the dialog's initial focus lands here.
+        tabIndex={null as unknown as undefined}
+        nativeID="settings-backdrop"
+      >
         <Pressable
           style={[styles.card, compact && styles.cardCompact, { maxHeight: Math.max(320, height - (compact ? 24 : 48)) }]}
           onPress={(event) => event.stopPropagation()}
+          // Only stops backdrop clicks; the card itself is not a control, so keep it out of the Tab order.
+          tabIndex={null as unknown as undefined}
           nativeID="settings-panel"
           accessibilityViewIsModal
         >
