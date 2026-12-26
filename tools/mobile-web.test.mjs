@@ -231,3 +231,30 @@ test("guest name editor validates, saves a normalized nickname, or cancels witho
   assert.deepEqual(saved, ["Arena Fan"]);
   assert.equal(closed, 2);
 });
+
+const frame = load("GameFrame.tsx", { react: { createContext: noop } });
+for (const [file, ...surfaces] of [
+  ["Court", "court"], ["Court.web", "court"],
+  ["BullseyeStage", "stage"], ["BullseyeStage.web", "stage"],
+  ["GalaxyBlitz", "stage"], ["TurboRush", "stage"],
+  ["penalty/PenaltyKings", "stage"], ["hyperpuck/HyperPuck", "stage"],
+  ["bowling/StrikeZone", "stage"], ["cricket/CricketSmash", "setupPanel", "field"],
+  ["club/Club", "frame"],
+]) {
+  test(file + " uses the arena gold frame on its play surface", () => {
+    const styles = {};
+    load(file + ".tsx", {
+      "./GameFrame": frame, "../GameFrame": frame,
+      "../hyperpuck/sound": { hyperPuckSounds: noop },
+      react: { memo: component => component },
+      "react-native": {
+        Platform: { OS: "web", select: obj => obj.web },
+        StyleSheet: { create: sheet => Object.assign(styles, sheet) },
+      },
+    });
+    for (const key of surfaces) {
+      const { borderWidth, borderColor, borderRadius, overflow } = styles[key];
+      assert.deepEqual([borderWidth, borderColor, borderRadius, overflow], [3, "#d9a441", 16, "hidden"], key);
+    }
+  });
+}
