@@ -33,10 +33,14 @@ function guest() {
   // Each tab has its own module state, timers and guest identity.
   const headers = { "X-Guest-Id": randomUUID() };
   const client = {};
+  let puckRoom;
   const mocks = {
     react: { useSyncExternalStore: (_, snapshot) => snapshot() },
     "../api": api,
-    "../hyperpuck/onlineStore": { getOnlineSession: () => ({ phase: "idle" }) },
+    "../hyperpuck/onlineStore": {
+      getOnlineSession: () => ({ phase: "idle" }),
+      startQueue: (_, __, room) => { puckRoom = room; },
+    },
   };
   runInNewContext(queue, {
     exports: client, require: name => mocks[name], AbortController, setTimeout, clearTimeout,
@@ -46,6 +50,7 @@ function guest() {
       client.join(origin, game, headers);
       return client.useQueues().find(q => q.game === game);
     },
+    get puckRoom() { return puckRoom; },
     clear: client.clearQueues,
   };
 }
@@ -67,6 +72,12 @@ async function play(game, moves = []) {
   a.accept();
   await until("first acceptance", () => a.phase === "accepted");
   b.accept();
+  if (game === "hyper_puck") {
+    await until("handoff", () => guests.every(tab => tab.puckRoom));
+    assert.equal(guests[0].puckRoom, guests[1].puckRoom);
+    await playPuck(guests[0].puckRoom);
+    return;
+  }
   await until("room", () => pair.every(q => q.online && q.waitingForLoad));
   assert.ok(a.online.room && a.online.room === b.online.room);
   assert.deepEqual(pair.map(q => q.online.seat), [0, 1]);
@@ -108,7 +119,47 @@ async function play(game, moves = []) {
   console.log(game + " passed");
 }
 
+// Follow the mutually accepted room into the original live engine. Check
+// both views after moving both mallets, independently of the WebGL renderer.
+async function playPuck(room) {
+  const post = (path, data) => api.apiRequest(origin, "/api/hyper-puck/" + path, {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(data),
+  });
+  const players = [];
+  for (const name of ["Blue", "Red"]) {
+    const player_id = "arena-" + room + "_" + randomUUID();
+    const {token} = await post("queue", {player_id, name});
+    players.push({player_id, token});
+  }
+  const [a,b] = await Promise.all(players.map(p => post("queue/status", p)));
+  assert.ok(a.match_id && a.match_id === b.match_id);
+  assert.deepEqual([a.seat,b.seat], [1,2]);
+  const match = (path, body) => post("match/" + a.match_id + "/" + path, body);
+  try {
+    const deadline = Date.now() + 10000;
+    while (true) {
+      const views = await Promise.all(players.map(p => match("state",p)));
+      if (views.every(v => v.phase === "play")) break;
+      assert.ok(Date.now() < deadline, "Hyper Puck countdown stalled");
+      await sleep(150);
+    }
+    await Promise.all(players.map((p,i) =>
+      match("input", {...p, target:{x:i ? 1 : -1, z:i ? -2 : 2}})));
+    await sleep(550);
+    for (const player of players) {
+      const {mallets} = await match("state", player);
+      assert.ok(Math.abs(mallets[0].x + 1) < .05 && Math.abs(mallets[1].x - 1) < .05);
+    }
+    console.log("hyper_puck passed");
+  } finally {
+    await match("leave", players[0]);
+  }
+}
+
 for (const [game, moves] of Object.entries({
+  hyper_puck: [],
   basketball: [],
   bullseye: [[0, [160, 200]], [1, [180, 215]]],
   strike_zone: [[0, [0, 1, 0, 30, 10]], [1, [0, 1, 0, 30, 8]]],

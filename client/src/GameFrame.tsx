@@ -49,7 +49,7 @@ export function GameFrame({ game, gap, children, onMaximize }: { onMaximize?: (v
   );
 }
 
-export function MaximizeButton() {
+export function MaximizeButton({ inline = false }: { inline?: boolean } = {}) {
   const frame = useContext(MaximizeContext);
   if (!frame || Platform.OS !== "web") return null;
   const label = frame.maximized ? "Minimize" : "Maximize";
@@ -58,7 +58,7 @@ export function MaximizeButton() {
       accessibilityRole="button"
       accessibilityLabel={label}
       nativeID="maximize-button"
-      style={styles.button}
+      style={[styles.button, inline && styles.inline]}
       onPress={frame.toggle}
       {...({ title: frame.maximized ? "Minimize (Esc)" : "Maximize" } as object)}
     >
@@ -77,6 +77,7 @@ export function MaximizeButton() {
 }
 
 const styles = StyleSheet.create({
+  inline: { position: "relative", top: 0, right: 0, width: 44, height: 44 },
   button: {
     position: "absolute",
     top: 10,

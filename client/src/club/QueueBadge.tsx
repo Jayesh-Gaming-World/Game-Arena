@@ -6,104 +6,125 @@ import {
   StyleSheet,
   Modal,
   ScrollView,
+  useWindowDimensions,
 } from "react-native";
 import { PanelHeader, PanelBackdrop } from "../PanelHeader";
 import { useOnlineSession } from "../hyperpuck/onlineStore";
 import { pending, useQueues } from "./duel";
 
-export function QueueBadge({ title }: { title: (game: string) => string }) {
-  const [open, setOpen] = useState(false);
+type Props = {
+  title: (game: string) => string;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+};
+
+export function QueueBadge({ title, open, setOpen }: Props) {
+  const { height } = useWindowDimensions();
+  const short = height < 440;
   const all = useQueues(),
     waiting = all.filter(pending);
   const ready = waiting.filter((q) => q.phase !== "waiting" && !q.error);
   const hp = useOnlineSession();
-  const playing =
-    all.some((q) => !pending(q) && q.phase !== "end") ||
-    !["idle", "over"].includes(hp.phase);
-  const [hidden, hide] = useState("");
-  const signature = ready.map((q) => q.game + q.phase).join();
-  // A new invitation must expand even if the last one was dismissed.
-  const [lastSignature, setLastSignature] = useState(signature);
-  if (signature !== lastSignature) {
-    setLastSignature(signature);
-    hide("");
+  const room =
+    all.find((q) => !pending(q) && q.phase !== "end")?.room ||
+    (!["idle", "over"].includes(hp.phase) ? hp.matchId || "hyper" : "");
+  const playing = !!room;
+  const invitations = ready.map((q) => q.game);
+  const [previous, remember] = useState({ room, invitations });
+  const [hidden, hide] = useState(false);
+  // Keep other queues available in the badge without covering the opening
+  // shot. A fresh invitation (including a returning opponent) expands it.
+  if (
+    room !== previous.room ||
+    invitations.join() !== previous.invitations.join()
+  ) {
+    remember({ room, invitations });
+    if (invitations.some((game) => !previous.invitations.includes(game)))
+      hide(false);
+    else if (room !== previous.room) hide(playing);
   }
   if (!waiting.length) return null;
+  // During a duel, stack fresh arrivals inside the existing header. Tapping
+  // it opens the full list without moving the field under a player's finger.
+  const inline = playing && !hidden && ready.length > 0;
+  const names = ready.slice(0, 2).map((q) => title(q.game));
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Queues, ${waiting.length - ready.length} waiting, ${ready.length} ready`}
+        accessibilityLabel={
+          `Queues, ${waiting.length - ready.length} waiting, ${ready.length} ready` +
+          (inline ? ", " + names.join(", ") : "")
+        }
         onPress={() => setOpen(true)}
-        style={s.bar}
+        style={[s.bar, ready.length > 0 && s.available]}
       >
-        <Text style={s.barText}>Queues</Text>
+        {!inline && <Text style={s.barText}>Queues</Text>}
         <Text style={[s.count, { color: "#ff787f" }]}>
           {waiting.length - ready.length}
         </Text>
-        <Text style={s.copy}>waiting</Text>
+        {!inline && <Text style={s.copy}>waiting</Text>}
         <Text style={[s.count, { color: "#6cf5ae" }]}>{ready.length}</Text>
-        <Text style={s.copy}>ready</Text>
+        {inline ? (
+          <View style={s.names}>
+            {names.map((name) => (
+              <Text key={name} numberOfLines={1} style={s.arrival}>
+                {name}
+              </Text>
+            ))}
+          </View>
+        ) : (
+          <Text style={s.copy}>ready</Text>
+        )}
+        {!!ready.length && <Text style={s.hint}>▾</Text>}
       </Pressable>
-      {!!ready.length && (
+      {!!ready.length && !hidden && !open && !playing && (
         <View style={s.stack}>
-          {hidden === signature ? (
-            <Pressable
-              accessibilityRole="button"
-              style={s.toggle}
-              onPress={() => hide("")}
-            >
-              <Text style={s.barText}>Show invitations ▾</Text>
-            </Pressable>
-          ) : (
-            <>
-              <ScrollView style={{ maxHeight: 200 }}>
-                {ready.map((q) => (
-                  <View key={q.game} style={s.invite}>
-                    <Text style={[s.barText, { flex: 1 }]}>
-                      {title(q.game)}
-                    </Text>
-                    {q.phase === "accepted" ? (
-                      <Text style={s.copy}>Confirming…</Text>
-                    ) : (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={"Join " + title(q.game)}
-                        style={s.btn}
-                        onPress={q.accept}
-                      >
-                        <Text style={s.label}>
-                          {playing ? "Switch & join" : "Join"}
-                        </Text>
-                      </Pressable>
-                    )}
-                  </View>
-                ))}
-              </ScrollView>
-              <Pressable
-                accessibilityRole="button"
-                style={s.toggle}
-                onPress={() => hide(signature)}
-              >
-                <Text style={s.barText}>Hide invitations ▴</Text>
-              </Pressable>
-            </>
-          )}
+          <ScrollView
+            style={{ maxHeight: Math.min(200, Math.max(58, height * 0.32)) }}
+          >
+            {ready.map((q) => (
+              <View key={q.game} style={s.invite}>
+                <Text numberOfLines={2} style={[s.barText, { flex: 1 }]}>
+                  {title(q.game)}
+                </Text>
+                {q.phase === "accepted" ? (
+                  <Text style={s.copy}>Confirming…</Text>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={"Join " + title(q.game)}
+                    style={s.btn}
+                    onPress={q.accept}
+                  >
+                    <Text style={s.label}>Join</Text>
+                  </Pressable>
+                )}
+              </View>
+            ))}
+          </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            style={s.toggle}
+            onPress={() => hide(true)}
+          >
+            <Text style={s.barText}>Hide invitations ▴</Text>
+          </Pressable>
         </View>
       )}
       <Modal transparent visible={open} onRequestClose={() => setOpen(false)}>
         <View style={s.shade}>
           <PanelBackdrop onClose={() => setOpen(false)} />
-          <View style={s.box}>
+          <View style={[s.box, short && s.shortBox]}>
             <PanelHeader label="Close queues" onClose={() => setOpen(false)}>
               <Text style={s.title}>Game queues</Text>
             </PanelHeader>
-            <Text style={s.copy}>
-              {playing
-                ? "Joining another match will leave your current game once the other player confirms."
-                : "Choose a game. Both players must join. If a spot fills, you stay in line."}
-            </Text>
-            <ScrollView>
+            <ScrollView style={{ flexShrink: 1 }}>
+              <Text style={s.copy}>
+                {playing
+                  ? "Joining another match will leave your current game once the other player confirms."
+                  : "Choose a game. Both players must join. If a spot fills, you stay in line."}
+              </Text>
               {waiting.map((q) => (
                 <View key={q.game} style={s.row}>
                   <View style={{ flex: 1 }}>
@@ -117,7 +138,7 @@ export function QueueBadge({ title }: { title: (game: string) => string }) {
                             : "Searching…")}
                     </Text>
                   </View>
-                  {q.phase === "ready" && (
+                  {q.phase === "ready" && !q.error && (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={"Join " + title(q.game)}
@@ -127,7 +148,9 @@ export function QueueBadge({ title }: { title: (game: string) => string }) {
                         setOpen(false);
                       }}
                     >
-                      <Text style={s.label}>Join</Text>
+                      <Text style={s.label}>
+                        {playing ? "Switch & join" : "Join"}
+                      </Text>
                     </Pressable>
                   )}
                   <Pressable
@@ -162,6 +185,15 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#65799b",
   },
+  names: { maxWidth: 145 },
+  arrival: {
+    color: "#adffd6",
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "800",
+  },
+  hint: { color: "#6cf5ae", fontSize: 14, fontWeight: "900" },
+  available: { borderColor: "#6cf5ae", backgroundColor: "#0a2b31" },
   count: { fontSize: 18, fontWeight: "900", fontVariant: ["tabular-nums"] },
   barText: { color: "white", fontSize: 14, fontWeight: "800" },
   stack: {
@@ -183,11 +215,13 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: "#27435b",
   },
-  toggle: { alignSelf: "center", padding: 9 },
+  toggle: { alignItems: "center", justifyContent: "center", minHeight: 40 },
   btn: {
     backgroundColor: "#96ffcc",
     paddingHorizontal: 13,
     paddingVertical: 10,
+    minHeight: 40,
+    justifyContent: "center",
     borderRadius: 20,
   },
   label: { fontWeight: "900", fontSize: 13, color: "#0a2234" },
@@ -209,6 +243,7 @@ const s = StyleSheet.create({
     gap: 10,
     backgroundColor: "#102236",
   },
+  shortBox: { padding: 10, gap: 5, maxHeight: "100%" },
   row: {
     flexDirection: "row",
     alignItems: "center",

@@ -1,4 +1,11 @@
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { RULES, type OriginalGame } from "./arenaDuel";
 import type { Queue } from "./duel";
 
@@ -65,7 +72,7 @@ export function DuelBar({ q, confirming, onConfirm, exit }: Props) {
           }}
         >
           <View style={s.shade}>
-            <View style={s.modal}>
+            <ScrollView style={s.modal} contentContainerStyle={s.content}>
               <Text style={s.kicker}>ONLINE · UNRANKED</Text>
               <Text style={s.title}>
                 {ended ? result : confirming ? "Leave this match?" : status}
@@ -101,7 +108,7 @@ export function DuelBar({ q, confirming, onConfirm, exit }: Props) {
                       : "Cancel"}
                 </Text>
               </Pressable>
-            </View>
+            </ScrollView>
           </View>
         </Modal>
       )}
@@ -117,6 +124,8 @@ const s = StyleSheet.create({
     justifyContent: "center",
     flexDirection: "row",
     maxWidth: "100%",
+    flexShrink: 1,
+    minWidth: 0,
     borderRadius: 18,
     paddingLeft: 13,
     gap: 12,
@@ -124,9 +133,9 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#325878",
   },
-  versus: { color: "#eeffff", fontSize: 14, fontWeight: "800" },
+  versus: { flexShrink: 1, color: "#eeffff", fontSize: 14, fontWeight: "800" },
   status: {
-    flexShrink: 1,
+    flexShrink: 2,
     color: "#72f6c9",
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
@@ -144,12 +153,13 @@ const s = StyleSheet.create({
     width: "100%",
     maxWidth: 350,
     borderRadius: 22,
-    padding: 24,
-    gap: 14,
+    maxHeight: "100%",
+    flexGrow: 0,
     backgroundColor: "#10223a",
     borderColor: "#365470",
     borderWidth: 1,
   },
+  content: { padding: 18, gap: 12 },
   kicker: {
     color: "#83edd8",
     fontWeight: "800",
