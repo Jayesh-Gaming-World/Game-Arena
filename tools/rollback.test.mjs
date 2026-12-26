@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { rollback } from "./rollback.mjs";
 
 function fixture() {
   const env = {
-    GITHUB_REPOSITORY: "vsundramurthy/Mini-Basketball", GITHUB_REF: "refs/heads/main",
+    GITHUB_REPOSITORY: "vsundramurthy/Game-Arena", GITHUB_REF: "refs/heads/main",
     GITHUB_EVENT_NAME: "push", GITHUB_SHA: "a".repeat(40), FAILED_BUILD: "bad",
     VERCEL_TEAM_ID: "team_example", VERCEL_PROJECT_ID: "prj_example", VERCEL_ROLLBACK_TOKEN: "fake",
   };
@@ -35,6 +36,15 @@ function fixture() {
   return {...state, deps, changeAlias() { state.alias = "dpl_new"; }};
 }
 
+test("the lobby browser job includes both production repositories on main", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  const gate = workflow.match(/\n  browser:\s+if: >-([\s\S]*?)\n    runs-on:/)?.[1];
+  assert.ok(gate, "Missing browser job condition");
+  assert.match(gate, /github\.ref == 'refs\/heads\/main'/);
+  const repos = [...gate.matchAll(/github\.repository == '([^']+)'/g)].map(match => match[1]);
+  assert.deepEqual(repos.sort(), ["Jayesh-Gaming-World/Game-Arena", "vsundramurthy/Game-Arena"]);
+});
+
 test("validates the previous build then verifies restored traffic", async () => {
   const f = fixture();
   await rollback(f.env, f.deps);
@@ -43,6 +53,7 @@ test("validates the previous build then verifies restored traffic", async () => 
 });
 
 for (const [reason, modify] of Object.entries({
+  "unlisted fork": f => f.env.GITHUB_REPOSITORY = "another-owner/Game-Arena",
   "PR run": f => f.env.GITHUB_EVENT_NAME = "pull_request",
   "wrong project": f => f.env.VERCEL_PROJECT_ID = "prj_wrong",
   "missing token": f => f.env.VERCEL_ROLLBACK_TOKEN = "",

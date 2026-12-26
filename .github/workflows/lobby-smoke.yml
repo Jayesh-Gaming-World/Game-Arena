@@ -39,7 +39,7 @@ jobs:
   browser:
     if: >-
       github.event_name == 'pull_request' || github.ref == 'refs/heads/main' &&
-      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Mini-Basketball')
+      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena')
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     concurrency:
