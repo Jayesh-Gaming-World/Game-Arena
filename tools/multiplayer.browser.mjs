@@ -165,9 +165,10 @@ async function checkStageLayout(slug, selector) {
       await button(page, "Start match").tap();
     }
     const stage = page.locator(selector);
-    await stage.waitFor();
-    // Let the first WebGL frame finish on software-rendered CI workers.
+    // The stage mounts hidden while software rendering prepares the first WebGL frame.
+    await stage.waitFor({ state: "attached" });
     await page.locator("#game-loading").waitFor({ state: "hidden", timeout: 45000 });
+    await stage.waitFor({ state: "visible" });
     for (const [width, height] of [[1280, 800], [390, 844], [844, 390]]) {
       await page.setViewportSize({ width, height });
       await button(page.locator("#arena-nav"), width === 1280 ? "Leaderboard" : "Game menu").waitFor();
