@@ -1,0 +1,374 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Modal } from "react-native";
+import { PanelBackdrop, PanelHeader } from "../PanelHeader";
+import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDevFeedback } from "./devFeedbackApi";
+import {
+  changedFields, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SOURCES, DEV_STATUSES, draftProblem,
+  FIELD_LIMITS, filterFeedback, hasActiveFilters, labelFor, NO_FILTERS, optionsWith, parseServerTime,
+  sortFeedback, summarize, toDraft,
+  type DevFeedback, type EditableField, type FeedbackDraft, type FeedbackFilters, type SortKey,
+} from "./feedbackModel";
+import type { FeedbacksPageProps } from "./FeedbacksPage";
+import "./feedbacks.css";
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+function created(value: string) {
+  const date = parseServerTime(value);
+  return date ? { day: dateFormat.format(date), time: timeFormat.format(date) } : { day: value, time: "" };
+}
+
+const StatusPill = ({ value }: { value: string }) => <span className="devfb-status" data-status={value}>{labelFor(value)}</span>;
+const PriorityPill = ({ value }: { value: string }) => <span className="devfb-priority" data-priority={value}>{value}</span>;
+
+function Select({ label, value, options, onChange, all, format = labelFor, className = "" }: {
+  label: string;
+  value: string;
+  options: readonly string[];
+  onChange: (value: string) => void;
+  all?: string;
+  format?: (value: string) => string;
+  className?: string;
+}) {
+  return (
+    <label className={"devfb-field " + className}>
+      <span>{label}</span>
+      <select value={value} data-active={Boolean(all !== undefined && value)} onChange={(event) => onChange(event.target.value)}>
+        {all !== undefined ? <option value="">{all}</option> : null}
+        {options.map((option) => <option key={option} value={option}>{format(option)}</option>)}
+      </select>
+    </label>
+  );
+}
+
+const SORT_LABELS: Record<SortKey, string> = {
+  newest: "Newest first", oldest: "Oldest first", priority: "Priority P0 → P3", status: "Status",
+};
+
+export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPageProps) {
+  const [rows, setRows] = useState<DevFeedback[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [filters, setFilters] = useState<FeedbackFilters>(NO_FILTERS);
+  const [sort, setSort] = useState<SortKey>("newest");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  // The drawer registers its own close so Escape respects unsaved changes.
+  const closeDrawer = useRef<() => void>(() => {});
+  const request = useRef(0);
+
+  const load = useCallback(async () => {
+    const id = ++request.current;
+    setLoading(true);
+    setError("");
+    try {
+      const data = await listDevFeedback(apiBase, token);
+      if (id !== request.current) return;
+      setRows(data.feedback);
+      setTotal(data.total);
+      setLoaded(true);
+    } catch (failure) {
+      if (id === request.current) setError(devFeedbackErrorMessage(failure, "load"));
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  }, [apiBase, token]);
+
+  useEffect(() => {
+    void load();
+    return () => { request.current += 1; };
+  }, [load]);
+
+  const set = (key: keyof FeedbackFilters, value: string) => setFilters((current) => ({ ...current, [key]: value }));
+  const visible = sortFeedback(filterFeedback(rows, filters), sort);
+  const counts = summarize(rows);
+  const editing = rows.find((row) => row.id === editingId) ?? null;
+  const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source].filter(Boolean).length;
+
+  const stats: { label: string; count: number; tone: string; key?: "status" | "priority"; value?: string }[] = [
+    { label: "Total", count: counts.total, tone: "total" },
+    ...DEV_STATUSES.map((status) => ({ label: labelFor(status), count: counts[status], tone: status, key: "status" as const, value: status })),
+    { label: "P0 / P1", count: counts.urgent, tone: "urgent", key: "priority", value: "P0P1" },
+  ];
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={() => (editing ? closeDrawer.current() : onBack())}>
+      <div className="devfb" id="dev-feedbacks">
+        <header className="devfb-bar">
+          <PanelHeader label="Close production feedbacks" onClose={onClose}>
+            <div className="devfb-heading">
+              <button type="button" className="devfb-btn devfb-back" onClick={onBack} aria-label="Back to Developer tools">
+                <span aria-hidden="true">←</span><em>Back</em>
+              </button>
+              <h1>Production Feedbacks</h1>
+              <span className="devfb-count" aria-live="polite">
+                {loaded ? (visible.length === rows.length ? rows.length : visible.length + " of " + rows.length) : "…"}
+              </span>
+              <button type="button" className="devfb-btn devfb-refresh" onClick={() => void load()} disabled={loading} aria-label="Refresh">
+                <span aria-hidden="true" className={loading ? "devfb-spin" : undefined}>↻</span><em>Refresh</em>
+              </button>
+            </div>
+          </PanelHeader>
+        </header>
+
+        <div className="devfb-stats" role="group" aria-label="Summary filters">
+          {stats.map(({ label, count, tone, key, value }) => {
+            const active = key ? filters[key] === value : !filters.status && !filters.priority;
+            return (
+              <button
+                type="button"
+                key={label}
+                className="devfb-stat"
+                data-tone={tone}
+                aria-pressed={active}
+                onClick={() => (key ? set(key, active ? "" : value!) : setFilters((current) => ({ ...current, status: "", priority: "" })))}
+              >
+                <strong>{loaded ? count : "–"}</strong>
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="devfb-toolbar" data-open={filtersOpen}>
+          <label className="devfb-field devfb-search">
+            <span>Search</span>
+            <input
+              type="search"
+              value={filters.q}
+              placeholder="#id, message, player, PR, implementation"
+              onChange={(event) => set("q", event.target.value)}
+            />
+          </label>
+          <button type="button" className="devfb-btn devfb-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
+            Filters{dropdowns ? " · " + dropdowns : ""}
+          </button>
+          <div className="devfb-selects">
+            <Select label="Status" all="All statuses" value={filters.status} onChange={(v) => set("status", v)}
+              options={optionsWith(DEV_STATUSES, rows.map((row) => row.status))} />
+            <Select label="Priority" all="All priorities" value={filters.priority} onChange={(v) => set("priority", v)}
+              options={["P0P1", ...DEV_PRIORITIES]} format={(v) => (v === "P0P1" ? "P0 / P1" : v)} />
+            <Select label="Kind" all="All kinds" value={filters.kind} onChange={(v) => set("kind", v)}
+              options={optionsWith(DEV_KINDS, rows.map((row) => row.kind))} />
+            <Select label="Platform" all="All platforms" value={filters.platform} onChange={(v) => set("platform", v)}
+              options={optionsWith(DEV_PLATFORMS, rows.map((row) => row.platform))} />
+            <Select label="Source" all="All sources" value={filters.source} onChange={(v) => set("source", v)}
+              options={optionsWith(DEV_SOURCES, rows.map((row) => row.source))} />
+            <Select label="Sort" value={sort} onChange={(v) => setSort(v as SortKey)}
+              options={Object.keys(SORT_LABELS)} format={(v) => SORT_LABELS[v as SortKey]} />
+          </div>
+          {hasActiveFilters(filters) ? (
+            <button type="button" className="devfb-btn devfb-clear" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>
+          ) : null}
+        </div>
+
+        {error ? (
+          <div className="devfb-banner" data-tone="error" role="alert">
+            <span>{error}</span>
+            <button type="button" className="devfb-btn" onClick={() => void load()}>Try again</button>
+          </div>
+        ) : null}
+        {total > rows.length && rows.length >= DEV_FEEDBACK_LIMIT ? (
+          <div className="devfb-banner">Showing the newest {rows.length} of {total} reports.</div>
+        ) : null}
+
+        <div className="devfb-table" aria-busy={loading}>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">#ID</th>
+                <th scope="col">Status</th>
+                <th scope="col">Priority</th>
+                <th scope="col">Kind</th>
+                <th scope="col">Message</th>
+                <th scope="col">Player</th>
+                <th scope="col">Platform / Source</th>
+                <th scope="col">Created</th>
+                <th scope="col"><span className="devfb-sr">Action</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => {
+                const when = created(row.created_at);
+                return (
+                  <tr key={row.id} data-selected={row.id === editingId} onClick={() => setEditingId(row.id)}>
+                    <td className="devfb-id">#{row.id}</td>
+                    <td><StatusPill value={row.status} /></td>
+                    <td><PriorityPill value={row.priority} /></td>
+                    <td><span className="devfb-kind">{labelFor(row.kind)}</span></td>
+                    <td className="devfb-message">
+                      <p>{row.message}</p>
+                      {row.pr_details || row.implementation ? (
+                        <small>
+                          {row.pr_details ? <span title={row.pr_details}>⎇ PR linked</span> : null}
+                          {row.implementation ? <span title={row.implementation}>✓ Implementation notes</span> : null}
+                        </small>
+                      ) : null}
+                    </td>
+                    <td className="devfb-player">{row.player_name}</td>
+                    <td><b>{labelFor(row.platform)}</b><small>{labelFor(row.source ?? "")}</small></td>
+                    <td className="devfb-date"><b>{when.day}</b><small>{when.time}</small></td>
+                    <td>
+                      <button type="button" className="devfb-btn devfb-edit" aria-label={"Edit report " + row.id}
+                        onClick={(event) => { event.stopPropagation(); setEditingId(row.id); }}>
+                        Edit
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!visible.length && !error ? (
+            <div className="devfb-empty" role="status">
+              {loading && !loaded ? "Loading feedback…" : rows.length ? "No reports match these filters." : "No feedback yet."}
+              {loaded && rows.length ? (
+                <button type="button" className="devfb-btn" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {editing ? (
+          <EditDrawer
+            key={editing.id}
+            row={editing}
+            registerClose={(close) => { closeDrawer.current = close; }}
+            onClose={() => setEditingId(null)}
+            save={async (patch) => {
+              const { feedback } = await updateDevFeedback(apiBase, token, editing.id, patch);
+              // Swap the one row in place: filters, sort and scroll position stay put.
+              setRows((current) => current.map((row) => (row.id === feedback.id ? feedback : row)));
+              return feedback;
+            }}
+          />
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+function EditDrawer({ row, save, onClose, registerClose }: {
+  row: DevFeedback;
+  save: (patch: Partial<FeedbackDraft>) => Promise<DevFeedback>;
+  onClose: () => void;
+  registerClose: (close: () => void) => void;
+}) {
+  const [draft, setDraft] = useState(() => toDraft(row));
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const patch = changedFields(row, draft);
+  const dirty = Object.keys(patch).length > 0;
+  const problem = draftProblem(patch);
+
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty && !confirmDiscard) setConfirmDiscard(true);
+    else if (dirty) setConfirmDiscard(false); // A second Escape keeps editing; only "Discard" loses work.
+    else onClose();
+  };
+  registerClose(requestClose);
+
+  const change = (field: EditableField, value: string) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+    setNotice(null);
+    setConfirmDiscard(false);
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!dirty || problem || saving) return;
+    setSaving(true);
+    setNotice(null);
+    setConfirmDiscard(false);
+    try {
+      const saved = await save(patch);
+      setDraft(toDraft(saved));
+      setNotice({ tone: "ok", text: "Saved. The table is up to date." });
+    } catch (failure) {
+      setNotice({ tone: "error", text: devFeedbackErrorMessage(failure, "save") });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const choice = (field: EditableField, label: string, known: readonly string[]) => (
+    <Select label={label} value={draft[field]} options={optionsWith(known, [row[field], draft[field]])}
+      format={field === "priority" ? (v) => v : labelFor} onChange={(v) => change(field, v)} />
+  );
+  const text = (field: keyof typeof FIELD_LIMITS, label: string, control: (limit: number) => ReactNode) => (
+    <label className="devfb-field devfb-wide">
+      <span>{label}<i>{draft[field].length} / {FIELD_LIMITS[field].toLocaleString("en-US")}</i></span>
+      {control(FIELD_LIMITS[field])}
+    </label>
+  );
+  const when = created(row.created_at);
+
+  return (
+    <div className="devfb-overlay">
+      <PanelBackdrop onClose={requestClose} />
+      <form className="devfb-drawer" role="dialog" aria-label={"Edit report " + row.id} onSubmit={submit}>
+        <div className="devfb-drawer-head">
+          <PanelHeader label="Close report editor" onClose={requestClose}>
+            <h2>Report #{row.id}</h2>
+            <div className="devfb-drawer-pills"><StatusPill value={row.status} /><PriorityPill value={row.priority} /></div>
+          </PanelHeader>
+        </div>
+        <fieldset className="devfb-drawer-body" disabled={saving}>
+          <dl className="devfb-meta">
+            <div><dt>#ID</dt><dd>{row.id}</dd></div>
+            <div><dt>Created</dt><dd>{when.day} {when.time}</dd></div>
+            <div><dt>Client build</dt><dd>{row.client_build || "—"}</dd></div>
+            <div><dt>Server build</dt><dd>{row.server_build || "—"}</dd></div>
+          </dl>
+          <div className="devfb-grid">
+            {choice("status", "Status", DEV_STATUSES)}
+            {choice("priority", "Priority", DEV_PRIORITIES)}
+            {choice("kind", "Kind", DEV_KINDS)}
+            {choice("platform", "Platform", DEV_PLATFORMS)}
+            {choice("source", "Source", DEV_SOURCES)}
+            <label className="devfb-field">
+              <span>Player name</span>
+              <input value={draft.player_name} maxLength={FIELD_LIMITS.player_name} onChange={(e) => change("player_name", e.target.value)} />
+            </label>
+            {text("message", "Message", (limit) => (
+              <textarea rows={6} maxLength={limit} value={draft.message} onChange={(e) => change("message", e.target.value)} />
+            ))}
+            {text("pr_details", "PR details", (limit) => (
+              <textarea rows={2} maxLength={limit} value={draft.pr_details} placeholder="Pull request link or summary"
+                onChange={(e) => change("pr_details", e.target.value)} />
+            ))}
+            {text("implementation", "Implementation", (limit) => (
+              <textarea rows={4} maxLength={limit} value={draft.implementation} placeholder="What changed and how it was verified"
+                onChange={(e) => change("implementation", e.target.value)} />
+            ))}
+          </div>
+        </fieldset>
+        <div className="devfb-drawer-foot">
+          {confirmDiscard ? (
+            <div className="devfb-banner" role="alert">
+              <span>Discard unsaved changes?</span>
+              <button type="button" className="devfb-btn" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
+              <button type="button" className="devfb-btn devfb-danger" onClick={onClose}>Discard</button>
+            </div>
+          ) : problem || notice ? (
+            <div className="devfb-banner" data-tone={problem ? "error" : notice!.tone} role={problem || notice!.tone === "error" ? "alert" : "status"}>
+              <span>{problem || notice!.text}</span>
+            </div>
+          ) : null}
+          <div className="devfb-actions">
+            <span>{dirty ? Object.keys(patch).length + " unsaved " + (Object.keys(patch).length === 1 ? "change" : "changes") : "No changes"}</span>
+            <button type="button" className="devfb-btn" onClick={requestClose} disabled={saving}>Cancel</button>
+            <button type="submit" className="devfb-btn devfb-primary" disabled={!dirty || Boolean(problem) || saving}>
+              {saving ? <><span className="devfb-spinner" aria-hidden="true" />Saving…</> : "Save Changes"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
