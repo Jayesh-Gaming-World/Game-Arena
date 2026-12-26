@@ -108,16 +108,93 @@ No tokens, report text, or player names are printed. Exit codes: `0` success,
 
 ### Schedule
 
-Run daily. Example cron entry on the host that can reach the database:
+Production runs on Vercel, which has no host cron. The daily cleanup is a **Vercel Cron
+Job** declared in `vercel.json`:
 
-```cron
-15 3 * * * cd /app/backend && python -m tools.cleanup_retention >> /var/log/arena-retention.log 2>&1
+```json
+"crons": [
+  { "path": "/api/internal/cleanup-retention", "schedule": "15 3 * * *" }
+]
 ```
 
-On platforms without cron (for example a serverless deployment), use the platform's
-scheduled job or an external scheduler that runs the same command once a day. The job is
-safe to run repeatedly and takes a Postgres advisory lock so overlapping runs do not race.
-Always run `--dry-run` first against a new environment.
+| Item | Value |
+| --- | --- |
+| Schedule | `15 3 * * *`, every day at **03:15 UTC** (Vercel Cron schedules are UTC). |
+| Request | Vercel sends `GET /api/internal/cleanup-retention` to the production deployment only. Preview deployments never run cron jobs. |
+| Handler | `backend/app/retention_cron.py` calls `run_retention_cleanup()`, the same helper used by `python -m tools.cleanup_retention`, so the policy, holds, and advisory lock are identical. |
+| Auth guard | `CRON_SECRET` on the Vercel project. When it is set, Vercel adds `Authorization: Bearer <CRON_SECRET>` to every cron request. |
+| Response | `200` with `{"status": "ok", ...}` plus the same count summary the CLI prints. Counts only: no tokens, report text, or player names. Every response is `Cache-Control: no-store`. |
+
+The endpoint fails closed:
+
+- `503` `{"detail": "Scheduled cleanup is not configured"}` when `CRON_SECRET` is unset or
+  blank, even if a bearer token is sent. Nothing is deleted.
+- `401` `{"detail": "Unauthorized"}` when the `Authorization` header is missing, is not a
+  `Bearer` token, or does not match `CRON_SECRET` (constant-time comparison). Nothing is
+  deleted.
+- `500` `{"detail": "Retention cleanup failed"}` when the retention window is invalid or the
+  database call fails. The response never includes database details.
+
+The job is safe to run repeatedly: a second run on the same day removes nothing new, and
+the Postgres advisory lock keeps overlapping runs from racing. A missed day is caught up by
+the next successful run, because eligibility depends only on the current time.
+
+Vercel Cron was chosen over a scheduled GitHub Actions workflow because it runs inside the
+production deployment and uses that deployment's own `DATABASE_URL`. It needs no copy of the
+production database credentials in GitHub secrets, so there is no second secret to keep in
+sync, and the cron definition is reviewed with the code in `vercel.json`.
+
+#### Enabling the schedule
+
+1. In the Vercel project settings, add an environment variable `CRON_SECRET` for
+   **Production**. Use a long random value (for example `openssl rand -hex 32`). Never commit
+   it or paste it into logs, issues, or pull requests.
+2. Redeploy production so the deployment picks up `CRON_SECRET` and the `crons` entry.
+3. Confirm the job appears under the project's **Cron Jobs** in Vercel.
+
+Until `CRON_SECRET` is set, the daily request is refused with `503` and nothing is deleted.
+Rotating `CRON_SECRET` only needs the new value saved and a redeploy; Vercel sends the
+current value automatically.
+
+#### Manual fallback
+
+If the schedule is disabled or a run failed, run the same cleanup by hand from `backend/`
+with `DATABASE_URL` pointing at the target database (see [Running the cleanup](#running-the-cleanup)):
+
+```bash
+python -m tools.cleanup_retention --dry-run   # preview counts
+python -m tools.cleanup_retention            # purge
+```
+
+An operator can also trigger the scheduled endpoint with the secret, without printing it:
+
+```bash
+curl -sS -H "Authorization: Bearer $CRON_SECRET" \
+  https://game-arena-live.vercel.app/api/internal/cleanup-retention
+```
+
+#### Verifying the schedule
+
+- **Automated:** `backend/tests/test_retention.py` checks that `vercel.json` schedules
+  `/api/internal/cleanup-retention` at `15 3 * * *`, that the endpoint returns `503` when
+  `CRON_SECRET` is unset or blank and `401` for a missing or wrong token without running the
+  cleanup, that an authorized call purges expired sessions and aged closed reports while
+  active sessions and held reports survive, that the response holds only the redacted count
+  summary and matches the CLI helper, that repeat calls are safe, and that failures return a
+  generic `500`.
+- **Guard in production (safe, deletes nothing):** without the secret the endpoint must
+  refuse the request.
+
+  ```bash
+  curl -sS -o /dev/null -w '%{http_code}\n' https://game-arena-live.vercel.app/api/internal/cleanup-retention
+  ```
+
+  Expect `401` once `CRON_SECRET` is configured, or `503` while it is not. A `200` here
+  would mean the guard is broken.
+- **Scheduled run:** after 03:15 UTC, check the cron job's invocations in the Vercel
+  dashboard (Cron Jobs and runtime logs). A successful run logs `GET
+  /api/internal/cleanup-retention` with status `200`; `401` or `503` means `CRON_SECRET` is
+  missing or out of sync and needs a redeploy after fixing it.
 
 ### Configuration
 
@@ -139,8 +216,8 @@ The cleanup adds, idempotently, to `private_feedback`:
 `backend/tests/test_retention.py` checks that expired sessions and aged closed private
 reports are removed, while active sessions, recently closed reports, open/in-progress/
 fixed/deployed reports, held reports, and legacy public feedback survive. It also covers
-the closure-based clock, reopening, custom and invalid windows, dry run, idempotence, and
-the CLI.
+the closure-based clock, reopening, custom and invalid windows, dry run, idempotence,
+the CLI, and the scheduled cleanup endpoint and its `CRON_SECRET` guard.
 
 `backend/tests/test_account.py` checks self-service export isolation, verified deletion,
 session invalidation, and the private-feedback retention and hold rules above.

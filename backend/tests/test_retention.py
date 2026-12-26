@@ -4,9 +4,12 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import db
+from app.main import app
 from app.retention import RetentionConfigError, ensure_retention_schema, run_retention_cleanup
+from app.retention_cron import CLEANUP_PATH
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -197,3 +200,166 @@ def test_cli_dry_run_and_purge(database):
         cwd=BACKEND, env=env, capture_output=True, text=True, check=False,
     )
     assert bad.returncode == 2
+
+
+# --- Scheduled production cleanup endpoint (Vercel Cron) ---
+
+
+CRON_SECRET = "test-cron-secret-value"
+SUMMARY_KEYS = {
+    "status",
+    "dry_run",
+    "closed_report_days",
+    "expired_sessions",
+    "closed_private_reports",
+    "held_closed_private_reports",
+}
+
+
+def _forbid_cleanup(monkeypatch):
+    """Fail the test if a rejected request runs the retention cleanup."""
+
+    def forbidden(**kwargs):
+        raise AssertionError("rejected cleanup request ran the retention cleanup")
+
+    monkeypatch.setattr("app.retention_cron.run_retention_cleanup", forbidden)
+
+
+def _seed_cleanup_candidates(database):
+    add_session(database, "expired", "NOW() - INTERVAL '1 day'")
+    add_session(database, "active", "NOW() + INTERVAL '1 day'")
+    aged = add_report("closed", created_days_ago=120, closed_days_ago=100)
+    held = add_report("closed", created_days_ago=300, closed_days_ago=250, hold=True)
+    return aged, held
+
+
+def test_cron_schedule_targets_the_cleanup_endpoint():
+    import json
+
+    config = json.loads((BACKEND.parent / "vercel.json").read_text())
+    crons = config.get("crons", [])
+    assert {"path": CLEANUP_PATH, "schedule": "15 3 * * *"} in crons
+    assert CLEANUP_PATH not in app.openapi()["paths"]  # internal endpoint stays out of the schema
+
+
+def test_scheduled_cleanup_fails_closed_when_secret_unset(database, monkeypatch):
+    _seed_cleanup_candidates(database)
+    monkeypatch.delenv("CRON_SECRET", raising=False)
+    _forbid_cleanup(monkeypatch)
+    with TestClient(app) as client:
+        for headers in ({}, {"Authorization": f"Bearer {CRON_SECRET}"}, {"Authorization": "Bearer "}):
+            response = client.get(CLEANUP_PATH, headers=headers)
+            assert response.status_code == 503
+            assert response.json() == {"detail": "Scheduled cleanup is not configured"}
+            assert response.headers["cache-control"] == "no-store"
+    monkeypatch.undo()
+    assert session_hashes() == {"expired", "active"}
+
+
+def test_scheduled_cleanup_fails_closed_when_secret_blank(database, monkeypatch):
+    _seed_cleanup_candidates(database)
+    monkeypatch.setenv("CRON_SECRET", "   ")
+    with TestClient(app) as client:
+        response = client.get(CLEANUP_PATH, headers={"Authorization": "Bearer    "})
+    assert response.status_code == 503
+    assert session_hashes() == {"expired", "active"}
+
+
+def test_scheduled_cleanup_rejects_missing_or_wrong_token(database, monkeypatch):
+    aged, _ = _seed_cleanup_candidates(database)
+    monkeypatch.setenv("CRON_SECRET", CRON_SECRET)
+    _forbid_cleanup(monkeypatch)
+    bad_headers = [
+        {},
+        {"Authorization": "Bearer wrong-secret"},
+        {"Authorization": f"Bearer {CRON_SECRET}x"},
+        {"Authorization": f"Bearer {CRON_SECRET[:-1]}"},
+        {"Authorization": CRON_SECRET},
+        {"Authorization": f"Basic {CRON_SECRET}"},
+        {"Authorization": "Bearer "},
+    ]
+    with TestClient(app) as client:
+        for headers in bad_headers:
+            response = client.get(CLEANUP_PATH, headers=headers)
+            assert response.status_code == 401, headers
+            assert response.json() == {"detail": "Unauthorized"}
+            assert response.headers["www-authenticate"] == "Bearer"
+            assert response.headers["cache-control"] == "no-store"
+            assert CRON_SECRET not in response.text
+    monkeypatch.undo()
+    assert session_hashes() == {"expired", "active"}
+    assert aged in report_ids()
+
+
+def test_scheduled_cleanup_purges_and_returns_redacted_counts(database, monkeypatch):
+    aged, held = _seed_cleanup_candidates(database)
+    monkeypatch.setenv("CRON_SECRET", CRON_SECRET)
+    with TestClient(app) as client:
+        response = client.get(CLEANUP_PATH, headers={"Authorization": f"Bearer {CRON_SECRET}"})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body) == SUMMARY_KEYS
+    assert body["status"] == "ok"
+    assert body["dry_run"] is False
+    assert body["expired_sessions"] == 1
+    assert body["closed_private_reports"] == 1
+    assert body["held_closed_private_reports"] == 1
+    assert response.headers["cache-control"] == "no-store"
+    for private in (CRON_SECRET, "retention test", "Player", "token_hash"):
+        assert private not in response.text
+    assert session_hashes() == {"active"}
+    assert aged not in report_ids()
+    assert held in report_ids()
+
+    # Running again is safe and reports zero removals.
+    with TestClient(app) as client:
+        again = client.get(CLEANUP_PATH, headers={"Authorization": f"bearer {CRON_SECRET}"})
+    assert again.status_code == 200
+    assert again.json()["expired_sessions"] == 0
+    assert again.json()["closed_private_reports"] == 0
+
+
+def test_scheduled_cleanup_matches_cli_summary(database, monkeypatch):
+    _seed_cleanup_candidates(database)
+    expected = run_retention_cleanup(dry_run=True).as_dict()
+    monkeypatch.setenv("CRON_SECRET", CRON_SECRET)
+    with TestClient(app) as client:
+        response = client.get(CLEANUP_PATH, headers={"Authorization": f"Bearer {CRON_SECRET}"})
+    body = response.json()
+    body.pop("status")
+    assert body == {**expected, "dry_run": False}
+
+
+def test_scheduled_cleanup_reports_generic_failure(database, monkeypatch):
+    _seed_cleanup_candidates(database)
+    monkeypatch.setenv("CRON_SECRET", CRON_SECRET)
+
+    def boom(**kwargs):
+        raise RuntimeError("postgres://user:secretpw@db.internal.example/arena")
+
+    monkeypatch.setattr("app.retention_cron.run_retention_cleanup", boom)
+    with TestClient(app) as client:
+        response = client.get(CLEANUP_PATH, headers={"Authorization": f"Bearer {CRON_SECRET}"})
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Retention cleanup failed"}
+    assert "secretpw" not in response.text
+    monkeypatch.undo()
+
+    monkeypatch.setenv("CRON_SECRET", CRON_SECRET)
+    monkeypatch.setenv("RETENTION_CLOSED_REPORT_DAYS", "0")
+    with TestClient(app) as client:
+        invalid = client.get(CLEANUP_PATH, headers={"Authorization": f"Bearer {CRON_SECRET}"})
+    assert invalid.status_code == 500
+    assert invalid.json() == {"detail": "Retention cleanup failed"}
+    monkeypatch.undo()
+    assert session_hashes() == {"expired", "active"}
+
+
+def test_scheduled_cleanup_ignores_other_methods(database, monkeypatch):
+    _seed_cleanup_candidates(database)
+    monkeypatch.setenv("CRON_SECRET", CRON_SECRET)
+    with TestClient(app) as client:
+        response = client.post(CLEANUP_PATH, headers={"Authorization": f"Bearer {CRON_SECRET}"})
+    assert response.status_code in (403, 405)
+    assert session_hashes() == {"expired", "active"}
