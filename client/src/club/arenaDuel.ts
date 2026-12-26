@@ -5,6 +5,7 @@ export const SCREENS = {
   bullseye: "bullseye",
   strike_zone: "bowling",
   penalty: "penalty",
+  cricket: "cricket",
 } as const;
 export type OriginalGame = keyof typeof SCREENS;
 export const RULES: Record<OriginalGame, string> = {
@@ -12,6 +13,7 @@ export const RULES: Record<OriginalGame, string> = {
   bullseye: "Alternate throws · 5 darts each",
   strike_zone: "Alternate frames · 10 frames each",
   penalty: "Take turns in goal · 5 kicks each",
+  cricket: "Bat and bowl · 1 over each",
 };
 export type Play = { seat: number; data: number[] };
 export type ArenaDuel = {
