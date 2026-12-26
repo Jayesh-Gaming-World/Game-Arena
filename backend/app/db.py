@@ -1,3 +1,4 @@
+import logging
 import os
 from time import sleep
 
@@ -18,6 +19,7 @@ def get_connection() -> psycopg.Connection:
 
 # Readiness probes must answer quickly even when Postgres is down or hung.
 READINESS_TIMEOUT_SECONDS = 2
+READINESS_QUERY = "SELECT 1"
 
 
 def check_database_ready(timeout_seconds: int = READINESS_TIMEOUT_SECONDS) -> bool:
@@ -25,17 +27,24 @@ def check_database_ready(timeout_seconds: int = READINESS_TIMEOUT_SECONDS) -> bo
 
     Never raises and never returns error details, so callers cannot leak
     connection strings, hostnames or SQL errors.
+
+    The statement timeout is set inside the transaction, not as a libpq startup
+    ``options`` parameter: connection poolers such as Neon's PgBouncer endpoint
+    reject that parameter and refuse the whole connection.
     """
     try:
         timeout = max(1, int(timeout_seconds))
         with psycopg.connect(
             database_url(),
             connect_timeout=timeout,
-            options=f"-c statement_timeout={timeout * 1000}",
         ) as connection:
-            row = connection.execute("SELECT 1").fetchone()
+            # Transaction-local, so it cannot leak into a pooled server session.
+            connection.execute(f"SET LOCAL statement_timeout = {timeout * 1000}")
+            row = connection.execute(READINESS_QUERY).fetchone()
         return row is not None and row[0] == 1
-    except Exception:  # noqa: BLE001 - any failure means "not ready"; details stay server-side
+    except Exception as error:  # noqa: BLE001 - any failure means "not ready"
+        # Log the class only: messages can carry hostnames or connection strings.
+        logging.getLogger("uvicorn.error").warning("Readiness check failed: %s", type(error).__name__)
         return False
 
 

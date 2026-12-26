@@ -6,6 +6,7 @@ import time
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app import db
 from app.main import app
@@ -120,6 +121,92 @@ def test_hung_database_is_bounded(client: TestClient, path: str, monkeypatch) ->
         server.close()
         for conn in held:
             conn.close()
+
+
+def _pooler_server(upstream_port: int):
+    """Relay to Postgres, but refuse the ``options`` startup parameter like Neon's PgBouncer."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(5)
+
+    def read_exactly(conn, size):
+        data = b""
+        while len(data) < size:
+            chunk = conn.recv(size - len(data))
+            if not chunk:
+                raise OSError("client closed")
+            data += chunk
+        return data
+
+    def pipe(source, target):
+        try:
+            while chunk := source.recv(65536):
+                target.sendall(chunk)
+        except OSError:
+            pass
+        finally:
+            target.close()
+
+    def handle(client_conn):
+        head = read_exactly(client_conn, 4)
+        body = read_exactly(client_conn, int.from_bytes(head, "big") - 4)
+        if b"options" in body[4:].split(b"\0")[::2]:
+            fields = b"SFATAL\0C08P01\0Munsupported startup parameter in options: statement_timeout\0\0"
+            client_conn.sendall(b"E" + (len(fields) + 4).to_bytes(4, "big") + fields)
+            client_conn.close()
+            return
+        upstream = socket.create_connection(("127.0.0.1", upstream_port))
+        upstream.sendall(head + body)
+        threading.Thread(target=pipe, args=(upstream, client_conn), daemon=True).start()
+        pipe(client_conn, upstream)
+
+    def serve():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server.getsockname()[1], server
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_ready_through_pooler_that_rejects_startup_options(client: TestClient, path: str, monkeypatch) -> None:
+    """Feedback #78: production returned 503 because the pooled endpoint refused the probe."""
+    assert client.get("/health").status_code == 200
+    direct = conninfo_to_dict(db.database_url())
+    port, server = _pooler_server(int(direct["port"]))
+    try:
+        pooled = make_conninfo(db.database_url(), port=port, sslmode="disable", gssencmode="disable")
+        monkeypatch.setenv("DATABASE_URL", pooled)
+        with pytest.raises(psycopg.OperationalError, match="unsupported startup parameter"):
+            psycopg.connect(pooled, options="-c statement_timeout=2000")
+        _assert_generic(client.get(path), 200, {"status": "ready"})
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_slow_query_is_cancelled_by_statement_timeout(client: TestClient, path: str, monkeypatch) -> None:
+    assert client.get("/health").status_code == 200
+    monkeypatch.setattr(db, "READINESS_QUERY", "SELECT 1 FROM pg_sleep(10)")
+    started = time.monotonic()
+    _assert_generic(client.get(path), 503, {"status": "unavailable"})
+    assert time.monotonic() - started < 6
+
+
+def test_failure_log_names_the_error_class_only(monkeypatch, caplog) -> None:
+    def boom(*args, **kwargs):
+        raise psycopg.OperationalError("postgres://arena:secretpw@db.internal.example:5432/arena")
+
+    monkeypatch.setattr(db.psycopg, "connect", boom)
+    with caplog.at_level("WARNING", logger="uvicorn.error"):
+        assert db.check_database_ready() is False
+    assert "Readiness check failed: OperationalError" in caplog.text
+    for marker in ("secretpw", "db.internal.example", "postgres://"):
+        assert marker not in caplog.text
 
 
 def test_readiness_not_blocked_by_startup_gate(disposable_database, monkeypatch) -> None:
