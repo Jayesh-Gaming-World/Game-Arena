@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { apiRequest } from "./api";
-import { compareBuilds, environmentLabel, shortBuild, type Build } from "./buildStatus";
+import { compareBuilds, environmentLabel, pendingUpdates, shortBuild, updateStatusLabel, type Build } from "./buildStatus";
 
 const raw = process.env.EXPO_PUBLIC_ARENA_BUILD;
 const client: Build = raw ? JSON.parse(raw) : {
-  id: null, version: null, revision: null, builtAt: null, dirty: false, environment: "development", protocol: 1,
+  id: null, version: null, revision: null, builtAt: null, dirty: false, environment: "development", protocol: 1, commitCount: null,
 };
 export const clientBuild = (client.revision || "unknown") + (client.dirty ? "-dirty" : "") + "@" + (client.id || "unknown");
 
@@ -13,6 +13,9 @@ export function useBuildInfo(base: string) {
   const [server, setServer] = useState<Build>();
   const [runtimeEnvironment, setRuntimeEnvironment] = useState<string>();
   const [status, setStatus] = useState("Checking…");
+  const [pending, setPending] = useState<number | null>(null);
+  // Distinct newer server builds this tab has seen, used when commit counts are unavailable.
+  const observed = useRef(new Set<string>());
   const active = useRef<AbortController | null>(null);
   const check = useCallback(async () => {
     active.current?.abort();
@@ -29,10 +32,18 @@ export function useBuildInfo(base: string) {
         setRuntimeEnvironment(next.environment);
       }
       setServer(result === "Cannot verify" ? undefined : next);
+      if (result === "Update available") {
+        const key = next.id || next.revision;
+        if (key) observed.current.add(key);
+      } else if (result === "Up to date") {
+        observed.current.clear();
+      }
+      setPending(result === "Update available" ? pendingUpdates(client, next, observed.current.size) : null);
       setStatus(result);
     } catch {
       if (active.current !== request) return;
       setServer(undefined);
+      setPending(null);
       setStatus(typeof navigator !== "undefined" && navigator.onLine === false ? "Offline" : "Cannot verify");
     } finally {
       clearTimeout(timeout);
@@ -59,16 +70,17 @@ export function useBuildInfo(base: string) {
   const environment = environmentLabel(client.environment, hostname, runtimeEnvironment);
   const short = shortBuild({ ...client, revision: client.revision ?? matching?.revision ?? null });
   const summary = [client.version && "v" + client.version, short, environment].filter(Boolean).join(" · ");
-  return { status, color, server, check, summary, short };
+  const label = updateStatusLabel(status, pending);
+  return { status, label, color, server, check, summary, short };
 }
 
 type Info = ReturnType<typeof useBuildInfo>;
 
 export function BuildBadge({ info, open, compact }: { info: Info; open: () => void; compact: boolean }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={info.summary + ", " + info.status + ", open build details"} onPress={open} style={styles.badge}>
+    <Pressable accessibilityRole="button" accessibilityLabel={info.summary + ", " + info.label + ", open build details"} onPress={open} style={styles.badge}>
       <Text numberOfLines={1} style={styles.small}>{compact ? info.short : info.summary}</Text>
-      <Text style={[styles.status, { color: info.color }]}>● {info.status}</Text>
+      <Text style={[styles.status, { color: info.color }]}>● {info.label}</Text>
     </Pressable>
   );
 }
@@ -77,7 +89,7 @@ export function BuildDetails({ info, guest }: { info: Info; guest: boolean }) {
   const reload = Platform.OS === "web" && ["Update available", "Version mismatch"].includes(info.status);
   return (
     <View style={styles.panel}>
-      <Text style={[styles.status, { color: info.color }]}>● {info.status}</Text>
+      <Text style={[styles.status, { color: info.color }]}>● {info.label}</Text>
       <Text selectable style={styles.details}>Current version · {info.summary}{"\n"}Latest version · {info.server ? shortBuild(info.server) : "—"}
         {client.builtAt ? "\nBuilt · " + new Date(client.builtAt).toLocaleString() : ""}
         {client.dirty ? "\n* Includes local changes" : ""}
