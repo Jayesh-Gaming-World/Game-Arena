@@ -12,7 +12,7 @@ Game Arena is a collection of casual browser, Android and iOS games from Jayesh 
 | --- | --- | --- |
 | Playing as a guest | A random guest ID created on your device (`X-Guest-Id`), your guest Arena Currency wallet, challenge progress, and a guest name you choose. | Save guest progress and show scores. Guest play does not ask for your name, email or contact details. |
 | Signing in with Google or Facebook | The sign-in provider, the provider's user ID for your account, your display name from the provider profile, and the email address and email-verified status the provider returns. The email is stored privately and is never shown in public responses. | Create and restore your account, keep your progress, and recognise approved developer accounts. |
-| Choosing a player name | The display name you choose (up to 24 characters). Signed-in players start with their provider profile name. | Identify you in the game and on leaderboards. |
+| Choosing a player name | The display name you choose (up to 24 characters). New signed-in players start with a neutral nickname (`Player-` followed by 4 random hex characters) instead of their provider profile name, and can change it in Settings. | Identify you in the game and on leaderboards. |
 | Saving scores | Game, score, platform (web, Android or iOS) and time. | Game leaderboards. |
 | Sending feedback | Your message, category, priority, player name, platform, screen, time, app and server versions, and network address. | Review and fix reports, and limit repeated submissions. |
 | Browser errors | Bounded error reports (error kind, phase, retry flag and build) sent to `/api/client-error`. | Detect broken deployments. |

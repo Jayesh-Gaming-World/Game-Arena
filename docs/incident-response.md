@@ -46,12 +46,12 @@ Response targets are proposals until the owner approves them.
 
 Follow [recovery.md](recovery.md): restore to a separate isolated target, run the read-only aggregate checks, verify with synthetic accounts, and rehearse the previous compatible app. Feedback #17 tracks the restore drill evidence.
 
-## Escalation contacts (placeholders)
+## Escalation contacts
 
 | Role | Name | Contact |
 | --- | --- | --- |
-| Owner / incident lead | Jayesh (to confirm) | To be added |
-| Backup operator | To be assigned | To be added |
+| Owner / incident lead | Jayesh Venkatesan | To be added |
+| Backup operator | Venkat Sundramurthy | To be added |
 | Database provider support | To be confirmed | To be added |
 | Privacy contact (data incidents) | To be named | To be added |
 
