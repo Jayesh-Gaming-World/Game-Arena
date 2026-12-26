@@ -151,6 +151,47 @@ async function checkClubLayout(slug) {
   }
 }
 
+// The auto-opened invitation never covers the game header's title or buttons.
+async function checkInviteClearsHeader(page) {
+  const home = page.viewportSize();
+  for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    const context = "invitation at " + width + "×" + height;
+    const phone = width <= 640 || height <= 500;
+    await button(page.locator("#arena-nav"), phone ? "Game menu" : "Leaderboard").waitFor();
+    await page.locator("#game-loading").waitFor({ state: "hidden" });
+    // Measure with the header fully in view.
+    await page.locator("#arena-nav").evaluate((nav) => {
+      for (let el = nav.parentElement; el; el = el.parentElement) el.scrollTop = 0;
+    });
+    const { popup, header, controls } = await button(page, "Hide invitations ▴").evaluate(async (hide) => {
+      for (let frame = 0; frame < 3; frame++)
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      const box = (el) => el.getBoundingClientRect().toJSON();
+      const topbar = document.querySelector("#arena-topbar");
+      return {
+        popup: box(hide.parentElement),
+        header: box(topbar),
+        controls: Array.from(topbar.querySelectorAll('[role="button"], [dir="auto"]'), (el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const target = el.getAttribute("role") === "button" ? el : range;
+          return { name: el.getAttribute("aria-label") || el.textContent, ...box(target) };
+        }),
+      };
+    });
+    const covered = controls
+      .filter((c) => c.right > popup.left - 8 && c.left < popup.right + 8 &&
+        c.bottom > popup.top - 8 && c.top < popup.bottom + 8)
+      .map((c) => c.name);
+    assert.deepEqual(covered, [], context + " covers or crowds the header");
+    assert.ok(popup.bottom <= height, context + " runs off the screen");
+    if (phone)
+      assert.ok(popup.top - header.bottom >= 8, context + " crowds the header");
+  }
+  await page.setViewportSize(home);
+}
+
 async function play(width, height, keepQueue) {
   const [a, b] = await Promise.all([
     player(width, height, keepQueue),
@@ -158,6 +199,7 @@ async function play(width, height, keepQueue) {
   ]);
   const accept = (p) => button(p, "Join Pool Masters");
   await Promise.all([accept(a).waitFor(), accept(b).waitFor()]);
+  for (const page of [a, b]) await checkInviteClearsHeader(page);
   await accept(a).click();
   await a.getByText("Confirming…", { exact: true }).first().waitFor();
   await accept(b).click();
