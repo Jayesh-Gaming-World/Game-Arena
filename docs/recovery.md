@@ -44,8 +44,8 @@ Record owner, UTC start and end, source and target revisions, snapshot time, las
 | Database provider | Neon Postgres (production project; connection string only in Vercel environment variables) |
 | Application hosting | Vercel Pro (`game-arena-live.vercel.app`, deployed from `Jayesh-Gaming-World/Game-Arena` `main`) |
 | Recovery owner | Jayesh Venkatesan |
-| Backup operator | To be assigned by the owner (record the name here before launch) |
-| Provider PITR / history window | To confirm in the Neon console (Project → Settings → History / restore window) and record here |
+| Backup operator | Venkat Sundramurthy |
+| Provider PITR / history window | To confirm in the Neon console (Project → Settings → History / restore window) and record here (tracked in feedback #114) |
 | Last verified provider backup | Not yet verified; record the date and the Neon console evidence reference here |
 
 ### Backup and PITR verification checklist
@@ -64,7 +64,7 @@ Record owner, UTC start and end, source and target revisions, snapshot time, las
 | RPO (acceptable data loss) | ≤ 24 hours, and never beyond the Neon PITR window | The effective RPO is the smaller of 24 hours and the confirmed Neon history window. |
 | RTO (acceptable downtime) | ≤ 2 hours | Measured from incident declaration to verified service on the recovered database or rolled-back deployment. |
 
-These are baseline targets pending owner approval. Update them if the owner approves different limits.
+These are baseline targets pending owner approval. Update them if the owner approves different limits. Confirming the Neon PITR window and researching and approving these baselines is tracked in feedback #114.
 
 ## Isolated restore drill commands
 
