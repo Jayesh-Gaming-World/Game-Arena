@@ -76,3 +76,11 @@ export function reconcileLocalMallet(
   if (gap > 1.2) return { x: server.x, z: server.z };
   return { x: predicted.x + (server.x - predicted.x) * 0.15, z: predicted.z + (server.z - predicted.z) * 0.15 };
 }
+
+/**
+ * Which end of the table a goal went into, in the game's own coordinates. Seat 1 and vs AI
+ * score into -z; online seat 2 (mirrored view) scores into +z.
+ */
+export function goalEndZ(mine: boolean, mirror: boolean | undefined, halfZ: number): number {
+  return mine !== Boolean(mirror) ? -halfZ : halfZ;
+}
