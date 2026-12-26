@@ -11,6 +11,7 @@ import {
 import { PanelHeader, PanelBackdrop } from "../PanelHeader";
 import { useOnlineSession } from "../hyperpuck/onlineStore";
 import { pending, useQueues } from "./duel";
+import { useBelowHeader } from "./belowHeader";
 
 type Props = {
   title: (game: string) => string;
@@ -43,6 +44,9 @@ export function QueueBadge({ title, open, setOpen }: Props) {
       hide(false);
     else if (room !== previous.room) hide(playing);
   }
+  const inviting = !!ready.length && !hidden && !open && !playing;
+  // Keep the game header's title and buttons clear of the invitation.
+  const [stack, top] = useBelowHeader(inviting);
   if (!waiting.length) return null;
   // During a duel, stack fresh arrivals inside the existing header. Tapping
   // it opens the full list without moving the field under a player's finger.
@@ -78,8 +82,8 @@ export function QueueBadge({ title, open, setOpen }: Props) {
         )}
         {!!ready.length && <Text style={s.hint}>▾</Text>}
       </Pressable>
-      {!!ready.length && !hidden && !open && !playing && (
-        <View style={s.stack}>
+      {inviting && (
+        <View ref={stack} style={[s.stack, { top }]}>
           <ScrollView
             style={{ maxHeight: Math.min(200, Math.max(58, height * 0.32)) }}
           >
@@ -198,7 +202,6 @@ const s = StyleSheet.create({
   barText: { color: "white", fontSize: 14, fontWeight: "800" },
   stack: {
     position: "absolute",
-    top: 40,
     width: 304,
     maxWidth: "97%",
     backgroundColor: "#0b1c33",

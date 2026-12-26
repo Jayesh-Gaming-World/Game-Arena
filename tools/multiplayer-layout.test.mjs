@@ -334,6 +334,7 @@ test("a chosen match collapses other invitations until the next arrival", () => 
       useWindowDimensions: () => size,
     },
     "./duel": { useQueues: () => queues, pending: (q) => !q.room },
+    "./belowHeader": { useBelowHeader: () => [null, 40] },
     "../hyperpuck/onlineStore": { useOnlineSession: () => ({ phase: "idle" }) },
   });
   function render(open = false) {
