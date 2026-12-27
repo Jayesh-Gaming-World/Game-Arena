@@ -466,6 +466,43 @@ async function exercise(browser, mobile) {
     await page.goto(site + "/?game=unknown-game", { waitUntil: "domcontentloaded" });
     await visible(unavailable.getByText("This game is unavailable.", { exact: true }));
     assert.equal(await page.locator("#game-screen").count(), 0);
+
+    if (mobile) {
+      step = "short phone scroll keeps the game grid clear of fixed controls";
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto(site, { waitUntil: "domcontentloaded" });
+      await visible(active);
+      await visible(page.getByText("20 AC", { exact: true }));
+      await page.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
+      const gear = button("Settings");
+      const box = await gear.boundingBox();
+      assert(box, "Missing lobby settings");
+      const header = () => page.screenshot({
+        animations: "disabled", clip: { x: 0, y: 0, width: 320, height: Math.ceil(box.y + box.height) },
+      });
+      const before = await header();
+      await page.mouse.move(120, 320);
+      await page.mouse.wheel(0, 800);
+      await page.waitForFunction(() => {
+        const last = document.querySelector("#arena-tile-mini-golf-paradise");
+        return last.getBoundingClientRect().bottom <= document.querySelector("#arena-footer").getBoundingClientRect().top;
+      });
+      const after = await header();
+      if (!before.equals(after)) {
+        writeFileSync("failure-short-header-before.png", before);
+        writeFileSync("failure-short-header-after.png", after);
+        assert.fail("Game cards scrolled behind the lobby controls");
+      }
+      assert(await archived.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), "Last game is covered");
+      await press(gear);
+      await press(button("Close settings"));
+      await press(archived);
+      await visible(solo);
+      await page.setViewportSize(viewport);
+    }
   }
 
   try {
