@@ -11,6 +11,8 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import club_pause
+
 Original = Literal[
     "basketball",
     "bullseye",
@@ -122,7 +124,7 @@ def legal(game, events, seat, data):
 def update(db, game, me, other, payload, left, gone, now):
     room = me["room"]
     row = db.execute(
-        "SELECT state FROM club_live WHERE room=%s AND game=%s FOR UPDATE", (room, game)
+        "SELECT state,updated_at FROM club_live WHERE room=%s AND game=%s FOR UPDATE", (room, game)
     ).fetchone()
     if not row:
         raise HTTPException(404, "Room expired")
@@ -138,11 +140,31 @@ def update(db, game, me, other, payload, left, gone, now):
     start = state["start"]
     waiting = start is None
     cancelled = waiting and now - state["created"] >= 60
-    seconds = 0 if waiting else start - now
+    match_now = club_pause.clock(state, now)
+    pause_changed, extension = club_pause.change(
+        state,
+        payload.action,
+        seat,
+        now,
+        not waiting
+        and start <= match_now < start + RULES[game][1]
+        and not (left or gone or me["finished"]),
+        payload.pause_cycle,
+    )
+    if extension:
+        start += extension
+        state["start"] = start
+    dirty = dirty or pause_changed or (state.get("pause") and now - row["updated_at"] > 60)
+    seconds = 0 if waiting else start - club_pause.clock(state, now)
     active = not waiting and seconds <= 0
     if active:
         seconds += RULES[game][1]
-    playing = active and seconds > 0 and not (left or gone or me["finished"])
+    playing = (
+        payload.action == "poll"
+        and active
+        and seconds > 0
+        and not (left or gone or me["finished"] or state.get("pause"))
+    )
     settling = (
         game in SCORE_ATTACK
         and active
@@ -206,6 +228,8 @@ def update(db, game, me, other, payload, left, gone, now):
         "rival": other["score"] if other else 0,
         "left": left,
         "gone": gone,
+        "opponentLeft": bool(other and other["left_game"]),
+        **club_pause.response(state, ended),
         "events": events,
         "cancelled": cancelled,
         "waitingForLoad": waiting,

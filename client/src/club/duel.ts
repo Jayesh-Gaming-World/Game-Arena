@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { apiRequest, isApiError } from "../api";
-import type { SharedTable } from "./table";
+import type { Frame, SharedTable } from "./table";
 import type { ArenaDuel, Play } from "./arenaDuel";
 import type { Match } from "./match";
 import {
@@ -9,7 +9,14 @@ import {
   leaveMatch,
 } from "../hyperpuck/onlineStore";
 
-type State = {
+export type SharedPause = { by: 0 | 1; ready: [boolean, boolean] };
+type PauseResponse = {
+  pauseState?: SharedPause | null;
+  pauseCycle?: number | null;
+  pauseRevision?: number;
+  opponentLeft?: boolean;
+};
+type State = PauseResponse & {
   phase: "waiting" | "ready" | "accepted" | "countdown" | "live" | "end";
   ticket: string;
   seconds: number;
@@ -36,6 +43,7 @@ export type Queue = State & {
   round?: Match;
   table?: SharedTable;
   sendInput?: (fire?: boolean) => void;
+  setPause?: (action: "pause" | "ready") => Promise<void>;
   since: number;
   // Set the moment this player accepts an invitation the opponent already
   // accepted, so the match-starting notice shows before the reply arrives.
@@ -139,6 +147,10 @@ export function join(
 ) {
   if (queues.some((q) => q.game === game)) return;
   const shared = game === "pool_masters" || game === "spin_clash";
+  const original = !round && game !== "hyper_puck";
+  let confirmedPause: SharedPause | null = null;
+  let provisionalPause: SharedPause | undefined;
+  let pauseRequest: Promise<void> | undefined;
   let ready = false,
     fastPoll = false,
     points = 0,
@@ -158,9 +170,10 @@ export function join(
       seat,
       room,
       live: false,
+      pauseState: null,
       events: [],
       play(data) {
-        if (!this.live || move || done || stopped) return;
+        if (!this.live || this.pauseState || move || done || stopped) return;
         move = { index: this.events.length, data };
         wake();
       },
@@ -205,12 +218,65 @@ export function join(
           score: shared ? 0 : (round?.score ?? points),
           done: !shared && (done || round?.phase === "end"),
           ...(q.online && action === "poll" ? { ready, move } : {}),
+          ...((action === "pause" || action === "resume") && q.pauseCycle
+            ? { pause_cycle: q.pauseCycle }
+            : {}),
         }),
       });
     } finally {
       clearTimeout(deadline);
     }
   };
+  function applyPause(state?: PauseResponse) {
+    const before = q.pauseState;
+    const opponentLeft = q.opponentLeft;
+    const revision = q.pauseRevision ?? 0;
+    if (state?.opponentLeft) q.opponentLeft = true;
+    if (state?.pauseRevision !== undefined && state.pauseRevision >= revision) {
+      confirmedPause = state.pauseState ?? null;
+      q.pauseRevision = state.pauseRevision;
+      q.pauseCycle = state.pauseCycle;
+    }
+    q.pauseState = q.phase === "end" || q.opponentLeft
+      ? null
+      : confirmedPause ?? provisionalPause ?? null;
+    if (q.online) q.online.pauseState = q.pauseState;
+    return revision !== (q.pauseRevision ?? 0) ||
+      (before === null || before === undefined) !== (q.pauseState === null) ||
+      opponentLeft !== q.opponentLeft;
+  }
+  async function setPause(action: "pause" | "ready") {
+    if (pauseRequest) await pauseRequest;
+    if (stopped || q.phase !== "live" || !q.room || q.seat === undefined)
+      throw new Error("Match is no longer in play");
+    const room = q.room;
+    if (action === "pause" && !q.pauseState) {
+      provisionalPause = { by: q.seat, ready: [false, false] };
+      if (applyPause()) emit();
+    }
+    const operation = (async () => {
+      try {
+        const result = await send(action === "ready" ? "resume" : "pause");
+        if (stopped || q.room !== room) return;
+        if (shared && q.table) q.table.receive(result as State & Frame, performance.now(), 0);
+        provisionalPause = undefined;
+        applyPause(result);
+        emit();
+        if (shared) transport?.send();
+        else wake();
+      } catch (error) {
+        provisionalPause = undefined;
+        if (!stopped && q.room === room && applyPause()) emit();
+        throw error;
+      }
+    })();
+    pauseRequest = operation;
+    try {
+      await operation;
+    } finally {
+      if (pauseRequest === operation) pauseRequest = undefined;
+    }
+  }
   // Closing or reloading while searching frees the seat at once. A match is
   // never left here, so that a reload can resume it.
   let suspended = false;
@@ -284,6 +350,7 @@ export function join(
     round,
     since: Date.now(),
     cancel,
+    ...(game !== "hyper_puck" ? { setPause } : {}),
     requestRematch() {
       if (!watching || q.phase !== "end") return;
       if (!["idle", "offered", undefined, ""].includes(q.rematch)) return;
@@ -367,14 +434,23 @@ export function join(
             q.waitingForLoad !== result.waitingForLoad ||
             Math.ceil(q.seconds) !== Math.ceil(result.seconds) ||
             q.online.events.length !== (result.events?.length ?? 0)));
-      if (result.room && result.seat !== undefined) {
+      if (original && result.room && result.seat !== undefined) {
         const online = (q.online ??= session(result.room, result.seat));
         online.live = result.phase === "live";
         if (result.events && result.events.length > online.events.length)
           online.events = result.events;
         if (move && online.events.length > move.index) move = undefined;
       }
-      Object.assign(q, result, { error: "" });
+      const previousRoom = q.room;
+      const { pauseState, pauseRevision, pauseCycle, opponentLeft, ...snapshot } = result;
+      Object.assign(q, snapshot, { error: "" });
+      if (previousRoom && q.room !== previousRoom) {
+        confirmedPause = null;
+        provisionalPause = undefined;
+        q.pauseRevision = undefined;
+        q.opponentLeft = false;
+      }
+      const pauseChanged = applyPause({ pauseState, pauseRevision, pauseCycle, opponentLeft });
       // The invitation lapsed or the match ended before it began.
       if (q.joining && (result.phase === "end" || pending(q))) q.joining = false;
       if (game === "hyper_puck" && result.room && result.phase !== "end") {
@@ -406,7 +482,7 @@ export function join(
         q.table = table;
         remember(game, q.ticket);
         q.sendInput = (fire = false) => {
-          if (q.error) return;
+          if (q.error || q.pauseState) return;
           table.input(fire);
           transport?.send();
         };
@@ -421,7 +497,9 @@ export function join(
               frame.phase !== q.phase ||
               q.error ||
               Math.ceil(frame.countdown) !== Math.ceil(q.seconds);
+            const pauseChanged = applyPause(frame);
             q.phase = frame.phase;
+            q.seat = frame.seat;
             q.seconds = frame.countdown;
             q.score = current.you;
             q.rival = current.them;
@@ -434,7 +512,7 @@ export function join(
                 if (q.rematch === "idle") timer = setTimeout(poll, 400);
               }
             }
-            if (update) emit();
+            if (update || pauseChanged) emit();
           },
           (fatal) => {
             q.error = fatal ? "Match unavailable" : "Reconnecting…";
@@ -451,7 +529,7 @@ export function join(
         emit();
         return;
       }
-      if (changed) emit();
+      if (changed || pauseChanged) emit();
       if (result.phase === "end" && !watching) return;
     } catch (e) {
       if (stopped || suspended) return;

@@ -109,6 +109,33 @@ def test_players_on_different_workers_pair_and_share_live_state(workers):
     assert err.value.status_code == 403
 
 
+def test_remote_pause_preserves_owner_frame_and_persists_ready_state(workers, monkeypatch):
+    follower, owner = workers(), workers()
+    a, b, mid = pair_across(follower, owner)
+    run([follower, owner], hp.COUNTDOWN_SECONDS + 0.2)
+    # A different process cannot directly query its peer's in-memory physics.
+    monkeypatch.setattr(follower, "_peer_owner", lambda _mid: None)
+    live = owner.matches[mid]
+    live.puck.vx = 3.5
+    owner.advance(hp.TICK)
+    current = live.snapshot(2)
+    requested = follower.pause(mid, A, a["token"], "pause")
+    assert requested["pause_state"]["by"] == 0
+    assert requested["pause_state"]["ready"] == [False, False]
+    cycle = requested["pause_state"]["id"]
+    owner._sync(time.time())
+    held = owner.state(mid, B, b["token"])
+    assert held["tick"] == current["tick"] and held["puck"] == current["puck"]
+    run([follower, owner], 0.1)
+    assert owner.state(mid, B, b["token"])["tick"] == held["tick"]
+    assert follower.pause(mid, A, a["token"], "ready", pause_id=cycle)["pause_state"]["ready"] == [True, False]
+    assert match_row(mid)["pause_state"]["ready"] == [True, False]
+    owner._sync(time.time())
+    assert owner.pause(mid, B, b["token"], "ready", pause_id=cycle)["pause_state"] is None
+    owner.advance(hp.TICK)
+    assert owner.state(mid, B, b["token"])["tick"] > held["tick"]
+
+
 def test_owner_worker_crash_mid_match_resumes_from_checkpoint_without_forfeit(workers):
     w1, w2 = workers(), workers()
     a, b, mid = pair_across(w1, w2)

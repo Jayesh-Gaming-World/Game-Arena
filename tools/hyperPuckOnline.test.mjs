@@ -36,6 +36,26 @@ test("interpolator blends snapshots and ignores stale ticks", () => {
   assert.ok(mid.puck.x > 0.4 && mid.puck.x < 0.6);
 });
 
+test("online interpolation freezes the authoritative paused pose and rejects an older resume frame", () => {
+  const interp = new Interpolator();
+  const body = x => ({ x, z: 0, vx: 5, vz: 0 });
+  const frame = (tick, x, version, pause) => ({
+    type: "state", match_id: "pause", phase: "play", tick,
+    puck: body(x), mallets: [body(-1), body(1)],
+    pause_version: version, pause_state: pause,
+  });
+  const pause = { id: 1, by: 1, ready: [false, false] };
+  interp.push(frame(10, 0, 0, null), 1000);
+  interp.push(frame(11, 1, 1, pause), 1050);
+  assert.deepEqual(interp.view(3000).puck, body(1));
+  interp.push(frame(11, 8, 0, null), 3100);
+  assert.equal(interp.latest().pause_state, pause);
+  assert.deepEqual(interp.view(4000).puck, body(1));
+  interp.push(frame(12, 1.2, 2, null), 4100);
+  assert.equal(interp.view(4100).state.pause_state, null);
+  assert.deepEqual(interp.view(4100).puck, body(1.2));
+});
+
 test("websocket url follows the api base", () => {
   assert.equal(wsUrl("https://game-arena-live.vercel.app"), "wss://game-arena-live.vercel.app/ws/hyper-puck");
   assert.equal(wsUrl("http://localhost:8001"), "ws://localhost:8001/ws/hyper-puck");

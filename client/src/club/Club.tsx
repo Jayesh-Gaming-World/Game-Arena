@@ -19,7 +19,7 @@ import { newShotEventId, type WalletState } from "../wallet";
 import { hyperPuckSounds } from "../hyperpuck/sound";
 
 import { useClubPerformance } from "./useClubPerformance";
-import { useGameSession, useGameSessionVisible } from "../gameSessionContext";
+import { useGameSession, useGameSessionOwnsOnline, useGameSessionVisible } from "../gameSessionContext";
 import { Field } from "./Field";
 import { clubLayout } from "./layout";
 import { Match, dt, type Kind } from "./match";
@@ -117,6 +117,7 @@ class ReplayTape {
 export function Club(p: Props) {
   const [audio] = useState(hyperPuckSounds);
   const visible = useGameSessionVisible();
+  const ownsOnline = useGameSessionOwnsOnline();
   const { width, height } = useWindowDimensions();
   const game = p.card.slug.replace(/-/g, "_"),
     kind = p.kind;
@@ -127,7 +128,7 @@ export function Club(p: Props) {
     [hard, setHard] = useState(false),
     [solo, setSolo] = useState<Match | null>(null);
   const queues = useQueues();
-  const queue = visible ? queues.find((q) => q.game === game) : undefined,
+  const queue = ownsOnline ? queues.find((q) => q.game === game) : undefined,
     duel = queue && !pending(queue) ? queue : null,
     m = duel ? duel.round : solo;
   const [panel, setPanel] = useState<Panel | null>(null),
@@ -157,7 +158,7 @@ export function Club(p: Props) {
     frame = table?.frame;
   const ended = duel ? duel.phase === "end" : m?.phase === "end",
     locked =
-      p.blocked || !!panel || !!replay || (!!duel && duel.phase !== "live");
+      p.blocked || !!panel || !!replay || (!!duel && (duel.phase !== "live" || !!duel.pauseState));
   useGameSession(duel ? (ended ? "idle" : "online") : m && !ended ? "solo" : "idle", {
     summarize: () => `${m?.score ?? 0} points`,
     quit: () => leave(game),

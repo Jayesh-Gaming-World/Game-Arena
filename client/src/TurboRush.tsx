@@ -54,8 +54,9 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const bestRef = useRef(0);
   const sounds = useRef<ReturnType<typeof createTurboSounds> | null>(null);
   const wasBoosting = useRef(false);
+  const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
-  blockedRef.current = blocked || (!!duel && !duel.live);
+  blockedRef.current = blocked || onlineHeld;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const { width } = useWindowDimensions();
@@ -212,8 +213,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   });
 
   useEffect(() => {
-    if (blocked && running()) release();
-  }, [blocked]);
+    if ((blocked || onlineHeld) && running()) release();
+  }, [blocked, onlineHeld]);
 
   useEffect(() => {
     if (Platform.OS !== "web") return;
@@ -298,7 +299,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
-            <TurboStage game={game} input={input} paused={duel ? !duel.live : paused || blocked} onEvents={onEvents} />
+            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />
 

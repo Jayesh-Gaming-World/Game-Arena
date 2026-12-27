@@ -27,7 +27,7 @@ import { hyperPuckSounds } from "./sound";
 import { HyperPuckStage } from "./Stage";
 import type { Pointer } from "./World";
 import { useSpacebarStartReplay } from "../useSpacebarStartReplay";
-import { useGameSession, useGameSessionVisible } from "../gameSessionContext";
+import { useGameSession, useGameSessionOwnsOnline, useGameSessionVisible } from "../gameSessionContext";
 
 const poster = require("../../assets/arena/hyper-puck.jpg") as number;
 const BEST_KEY = "hyper-puck-best";
@@ -82,11 +82,12 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   const [notice, setNotice] = useState("");
   const [mode, setMode] = useState<"ai" | "online">("ai");
   const visible = useGameSessionVisible();
+  const ownsOnline = useGameSessionOwnsOnline();
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const invitation = useQueues().find(q=>q.game==="hyper_puck");
   const session = useOnlineSession();
-  const onlinePhase = session.phase;
+  const onlinePhase = ownsOnline ? session.phase : "idle";
   const queueInfo = { position: session.position, waiting: session.waiting, since: session.since };
   const transport = session.transport;
   const onlineError = session.error;
@@ -102,7 +103,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   const identity = useRef<Promise<HyperPuckIdentity> | null>(null);
   const nameRef = useRef(name);
   nameRef.current = name;
-  const paused = blocked || help || boardOpen || challengesOpen;
+  const sharedPause = ownsOnline && mode === "online" && Boolean(session.pauseState);
+  const paused = blocked || help || boardOpen || challengesOpen || sharedPause;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const { width, height } = useWindowDimensions();
@@ -249,12 +251,16 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     const events: GameEvent[] = [];
     if (!view) return events;
     const state = view.state;
+    const holding = Boolean(state.pause_state);
+    // The pause request can be acknowledged before the simulation owner publishes the
+    // frozen frame. Keep the displayed pose until that authoritative frame arrives.
+    if (getOnlineSession().pauseState && !holding) return events;
     const serverMe = state.mallets[seat - 1];
     if (!predicted.current) predicted.current = { x: serverMe.x, z: serverMe.z };
     // The local mallet is driven by the player's own input. Delayed server snapshots never
     // snap it back during play (that snap-back was the online mallet vibration).
-    let mine = predictMallet(predicted.current, input.target, keys, seat, dt);
-    mine = reconcileLocalMallet(mine, serverMe, state.phase);
+    const mine = holding ? serverMe
+      : reconcileLocalMallet(predictMallet(predicted.current, input.target, keys, seat, dt), serverMe, state.phase);
     predicted.current = mine;
     const them = view.mallets[2 - seat];
     const put = (body: { x: number; z: number; vx: number; vz: number }, src: { x: number; z: number; vx?: number; vz?: number }) => {
@@ -265,11 +271,15 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     };
     put(seat === 1 ? game.player : game.ai, mine);
     put(seat === 1 ? game.ai : game.player, them);
-    put(game.puck, storePuckPredictor.update(view.puck, state, mine, seat, dt));
+    put(game.puck, holding ? view.puck : storePuckPredictor.update(view.puck, state, mine, seat, dt));
     game.phase = state.phase === "play" ? "play" : state.phase === "goal" ? "goal" : state.phase === "over" ? "over" : "faceoff";
     game.timer = state.timer;
     game.goals = state.goals[seat - 1];
     game.aiGoals = state.goals[2 - seat];
+    if (holding) {
+      seenEvents.current = Math.max(seenEvents.current, state.event_seq);
+      return events;
+    }
     // Keyboard steering: park the server target on our mallet so releasing the keys never
     // pulls the server mallet back to a stale pointer spot.
     const keyboard = steer.mode === "keys";
@@ -422,6 +432,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     const node = stageRef.current as unknown as HTMLElement | null;
     if (!node) return;
     const aim = (event: PointerEvent) => {
+      if (pausedRef.current) return;
       const box = node.getBoundingClientRect();
       if (!box.width || !box.height) return;
       // Last input wins: while the keyboard steers, ignore trackpad jitter under 4px.
@@ -496,8 +507,16 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", clear);
+      clear();
     };
-  }, []);
+  }, [sharedPause]);
+
+  useEffect(() => {
+    if (!sharedPause) return;
+    Object.assign(inputRef.current, newInput());
+    Object.assign(steerRef.current, newSteer());
+    pointerRef.current.moved = false;
+  }, [sharedPause]);
 
   function drag(event: GestureResponderEvent) {
     if (pausedRef.current) return;
@@ -574,8 +593,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
           style={[styles.stage, small && styles.stageTall, hideCursor && styles.stagePlaying]}
           onLayout={(event) => { size.current = event.nativeEvent.layout; }}
           {...(Platform.OS === "web" ? {} : {
-            onStartShouldSetResponder: () => playing,
-            onMoveShouldSetResponder: () => playing,
+            onStartShouldSetResponder: () => playing && !paused,
+            onMoveShouldSetResponder: () => playing && !paused,
             onResponderGrant: drag,
             onResponderMove: drag,
           })}
@@ -586,7 +605,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
             game={gameRef.current}
             input={inputRef.current}
             pointer={pointerRef.current}
-            paused={!onlineLive && paused}
+            paused={sharedPause || (!onlineLive && paused)}
             onEvents={onEvents}
             onFrame={refresh}
             onReady={() => setReady(true)}

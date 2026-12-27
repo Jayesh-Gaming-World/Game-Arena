@@ -808,7 +808,8 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
       }
       pointer.moved = false;
     }
-    const events = paused ? [] : drive ? drive(game, dt) : step(game, input, dt);
+    // The online driver still receives the authoritative frozen snapshot while local time is stopped.
+    const events = drive ? drive(game, dt) : paused ? [] : step(game, input, dt);
     for (const event of events) {
       if (event.type === "wall" && event.speed > 4) impacts.current?.hit(event.x, event.z, event.speed, "#ffb347");
       if (event.type === "hit" && (event.smash || event.speed > 5)) impacts.current?.hit(event.x, event.z, event.speed, event.smash ? "#ffe2a8" : "#8fdcff");

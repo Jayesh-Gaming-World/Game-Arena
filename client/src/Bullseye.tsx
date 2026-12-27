@@ -61,16 +61,17 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   const dartsRef = useRef<Dart[]>([]);
   const onDartRef = useRef(onDart);
   onDartRef.current = onDart;
-  const blockedRef = useRef(blocked);
-  blockedRef.current = blocked;
+  const held = blocked || !!duel?.pauseState;
+  const blockedRef = useRef(held);
+  blockedRef.current = held;
   useLayoutEffect(() => {
     flightFrame.current = performance.now();
-  }, [blocked]);
+  }, [held]);
   const done = darts.length >= (duel ? 2 : 1) * DARTS && !flight;
   const total = totalScore(darts, duel?.seat);
   const used = duel ? Math.floor((darts.length + 1 - duel.seat) / 2) : darts.length;
   const myTurn = !duel || darts.length % 2 === duel.seat;
-  const canThrow = !blocked && !done && !flight && myTurn && !pending.current &&
+  const canThrow = !held && !done && !flight && myTurn && !pending.current &&
     (!duel || (duel.live && duel.events.length === darts.length));
   const last = darts[darts.length - 1];
   const soloStarted = !done && (flight !== null || darts.length > 0);
@@ -94,7 +95,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
       lastNow = now;
       const current = duelRef.current;
       const count = dartsRef.current.length;
-      if (!blockedRef.current && !busy.current && !pending.current && (current ? current.live && count % 2 === current.seat && count < 2 * DARTS : count < DARTS)) {
+      if (!blockedRef.current && !busy.current && !pending.current && (current ? current.live && !current.pauseState && count % 2 === current.seat && count < 2 * DARTS : count < DARTS)) {
         timeRef.current += dt;
         const next = swayAt(timeRef.current, pointerRef.current);
         aimRef.current = next;
@@ -116,7 +117,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   function throwDart() {
     const current = duelRef.current;
     const count = dartsRef.current.length;
-    if (busy.current || blockedRef.current || pending.current || count >= (current ? 2 : 1) * DARTS) return;
+    if (busy.current || blockedRef.current || current?.pauseState || pending.current || count >= (current ? 2 : 1) * DARTS) return;
     if (current) {
       if (!current.live || current.seat !== count % 2 || current.events.length !== count) return;
       pending.current = true;
@@ -141,7 +142,9 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
     const animate = (now: number) => {
       // Use the same clock for scoring, sound and the rendered dart. Advance it
       // only during play, so even a dart in flight can be suspended.
-      if (!blockedRef.current || duelRef.current) flightTime.current += Math.max(0, now - flightFrame.current) / 1000;
+      if (duelRef.current ? !duelRef.current.pauseState : !blockedRef.current) {
+        flightTime.current += Math.max(0, now - flightFrame.current) / 1000;
+      }
       flightFrame.current = now;
       if (awaitingImpact && flightTime.current >= DART_LAND_S) {
         awaitingImpact = false;
@@ -164,7 +167,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   }
 
   useEffect(() => {
-    if (blocked || !duel?.live || busy.current || duel.events.length <= darts.length) return;
+    if (held || !duel?.live || busy.current || duel.events.length <= darts.length) return;
     pending.current = false;
     // Rebuild the board on reconnect without making players watch every previous flight.
     if (duel.events.length > darts.length + 1) {
@@ -173,7 +176,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
     }
     const [x, y] = duel.events[duel.events.length - 1].data;
     animateDart({ x, y });
-  }, [blocked, duel?.live, duel?.events.length, darts.length]);
+  }, [held, duel?.live, duel?.events.length, darts.length]);
 
   useEffect(() => {
     // Preload the impact sound before the first throw.

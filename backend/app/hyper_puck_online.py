@@ -14,7 +14,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any, Iterator, Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -22,7 +22,7 @@ from psycopg.types.json import Jsonb
 from app.hyper_puck_store import decode_json, store
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 TABLE_HALF_X = 2.0
 TABLE_HALF_Z = 3.6
@@ -115,6 +115,8 @@ class Match:
         self.puck = Body(0, 0.7)
         self.mallets = [Body(0, TABLE_HALF_Z - 0.8), Body(0, -TABLE_HALF_Z + 0.7)]
         self.controls = [Control(), Control()]
+        self.pause_state: dict[str, Any] | None = None
+        self.pause_version = 0
         self.goals = [0, 0]
         self.last_hitter: int | None = None
         self.banked = False
@@ -264,8 +266,18 @@ class Match:
         mallet.vz = (ez - start[1]) / dt
         return start, (ex, ez)
 
+    def set_pause(self, pause_state: dict[str, Any] | None, version: int, now: float) -> None:
+        if version <= self.pause_version:
+            return
+        if bool(self.pause_state) != bool(pause_state):
+            # Do not apply held steering or wall-clock catch-up from before the transition.
+            self.controls = [Control(), Control()]
+            self.sim_at = now
+        self.pause_state = pause_state
+        self.pause_version = version
+
     def step(self, dt: float) -> None:
-        if self.phase == "over" or dt <= 0:
+        if self.phase == "over" or self.pause_state or dt <= 0:
             return
         dt = min(dt, 1 / 20)
         self.time += dt
@@ -373,6 +385,8 @@ class Match:
             "tick": self.tick,
             "phase": self.phase,
             "timer": round(max(0.0, self.timer), 3),
+            "pause_state": self.pause_state if self.phase != "over" else None,
+            "pause_version": self.pause_version,
             "puck": self.puck.out(),
             "mallets": [self.mallets[0].out(), self.mallets[1].out()],
             "goals": list(self.goals),
@@ -532,7 +546,7 @@ class Hub:
         self.dirty_players: set[str] = set()
         # Newest mallet input per (match, seat) that still has to reach Postgres for a match
         # owned by another worker. Locally owned matches never queue database input writes.
-        self.pending_inputs: dict[tuple[str, int], dict[str, Any]] = {}
+        self.pending_inputs: dict[tuple[str, int], tuple[dict[str, Any], int]] = {}
         # Recent 403/404 answers, so a client hammering a dead match is rejected from memory
         # instead of taking the database advisory lock on every retry.
         self.reject_cache: dict[tuple[str, str, str], tuple[float, int, str]] = {}
@@ -655,6 +669,7 @@ class Hub:
             local_m.owner_worker = row["owner_worker"]
             local_m.owner_lease_until = float(row["owner_lease_until"] or 0)
             local_m.restart_grace_until = max(local_m.restart_grace_until, float(row["restart_grace_until"] or 0))
+            local_m.set_pause(decode_json(row.get("pause_state")), int(row.get("pause_version") or 0), now)
             self._apply_remote_inputs(local_m, row)
             for i, col in enumerate(("host", "guest")):
                 if bool(row[f"{col}_left"]):
@@ -717,13 +732,15 @@ class Hub:
         for i, col in enumerate(("host", "guest")):
             seq = int(row[f"{col}_input_seq"] or 0)
             if seq > match.input_seq[i]:
+                match.input_seq[i] = seq
+                if match.pause_state:
+                    continue
                 data = decode_json(row[f"{col}_input"]) or {}
                 control = match.controls[i]
                 target = data.get("target")
                 control.target = tuple(target) if isinstance(target, (list, tuple)) and len(target) == 2 else None
                 keys = data.get("keys") or [0.0, 0.0]
                 control.keys = (float(keys[0]), float(keys[1]))
-                match.input_seq[i] = seq
 
     def _apply_remote_seen(self, match: Match, row: dict[str, Any]) -> None:
         for i, col in enumerate(("host", "guest")):
@@ -742,10 +759,10 @@ class Hub:
     def _push(self, conn: psycopg.Connection, now: float) -> None:
         pending = self.pending_inputs
         self.pending_inputs = {}
-        for (mid, seat), control in pending.items():
+        for (mid, seat), (control, version) in pending.items():
             om = self.matches.get(mid)
-            if om is not None and om.owner_worker == self.worker_id:
-                # Hosted here: the owner already applied the newest input in memory.
+            if om is None or om.owner_worker == self.worker_id or om.pause_state or om.pause_version != version:
+                # Do not forward old steering after a pause or after taking over the match.
                 continue
             store.write_input(conn, mid, seat, control)
             if om is not None:
@@ -870,6 +887,7 @@ class Hub:
             tuple(m.goals),
             m.winner,
             m.reason,
+            m.pause_version,
             tuple(bool(p.left) for p in m.players),
             round(m.restart_grace_until, 3),
             _db_status(m, time.time()) if m.phase == "over" else "",
@@ -1231,7 +1249,10 @@ class Hub:
                 self.reject_cache = {k: v for k, v in self.reject_cache.items() if v[0] >= cutoff}
             self.reject_cache[key] = (time.time(), exc.status_code, str(exc.detail))
 
-    def input(self, match_id: str, player_id: str, token: str | None, target: Any, keys: Any) -> dict[str, Any]:
+    def input(
+        self, match_id: str, player_id: str, token: str | None, target: Any, keys: Any,
+        pause_version: int | None = None,
+    ) -> dict[str, Any]:
         self._ensure_started()
         with self.lock:
             now = time.time()
@@ -1242,6 +1263,8 @@ class Hub:
                     p = self._memory_player(owner, match, player_id, token)
                     seat = 1 if match.players[0].player_id == player_id else 2
                     p.seen_at = now
+                    if match.pause_state or (pause_version is not None and pause_version != match.pause_version):
+                        return match.snapshot(seat)
                     control = match.controls[seat - 1]
                     if isinstance(target, dict):
                         try:
@@ -1267,6 +1290,8 @@ class Hub:
             with self._op() as now:
                 match, p = self._match_player(match_id, player_id, token)
                 p.seen_at = now
+                if match.pause_state or (pause_version is not None and pause_version != match.pause_version):
+                    return match.snapshot(p.seat)
                 control = match.controls[p.seat - 1]
                 if isinstance(target, dict):
                     try:
@@ -1283,10 +1308,10 @@ class Hub:
                         pass
                 if not self._owns(match, now):
                     # Another worker simulates this match: forward only the newest input.
-                    self.pending_inputs[(match.id, p.seat)] = {
+                    self.pending_inputs[(match.id, p.seat)] = ({
                         "target": list(control.target) if control.target is not None else None,
                         "keys": list(control.keys),
-                    }
+                    }, match.pause_version)
                 else:
                     match.changed = True
                 return match.snapshot(p.seat)
@@ -1328,6 +1353,59 @@ class Hub:
         except HTTPException as exc:
             self._remember_rejection(key, exc)
             raise
+
+    def pause(
+        self, match_id: str, player_id: str, token: str | None, action: Literal["pause", "ready"],
+        version: int | None = None, pause_id: int | None = None,
+    ) -> dict[str, Any]:
+        self._ensure_started()
+        with store.tx() as conn, self.lock:
+            now = time.time()
+            self._pull(conn, now)
+            self._simulate(conn, now, None)
+            match, player = self._match_player(match_id, player_id, token)
+            owner = self if self._owns(match, now) else self._peer_owner(match_id)
+            if owner is None:
+                # The owning process will apply the command to the live simulation on its
+                # next sync. A follower never overwrites the owner with an older checkpoint.
+                return self._apply_pause(conn, match, player.seat, action, now, version, pause_id)
+            with owner.lock:
+                live = owner.matches[match_id]
+                live.players[player.seat - 1].seen_at = now
+                self._catch_up_if_frozen(owner, now)
+                previous_version = live.pause_version
+                outcome = self._apply_pause(conn, live, player.seat, action, now, version, pause_id)
+                if live.pause_version != previous_version:
+                    live.changed = True
+                    owner._push(conn, now)
+                    owner._remember_saved()
+                return outcome
+
+    @staticmethod
+    def _apply_pause(
+        conn: psycopg.Connection, match: Match, seat: int, action: Literal["pause", "ready"], now: float,
+        version: int | None, pause_id: int | None,
+    ) -> dict[str, Any]:
+        if match.phase == "over":
+            raise HTTPException(status_code=409, detail="This match has already ended")
+        previous = match.pause_state
+        # Readiness belongs to a pause cycle. A delayed retry from an older
+        # cycle may neither resume the new pause nor create another one.
+        cycle = previous.get("id") if previous else None
+        pause_state = previous
+        if action == "pause" and (version is None or version >= (cycle or match.pause_version)):
+            ready = list(previous["ready"]) if previous else [False, False]
+            ready[seat - 1] = False
+            pause_state = {"id": cycle or match.pause_version + 1, "by": previous["by"] if previous else seat - 1, "ready": ready}
+        elif action == "ready" and previous and pause_id == cycle:
+            ready = list(previous["ready"])
+            ready[seat - 1] = True
+            pause_state = None if all(ready) else {**previous, "ready": ready}
+        if pause_state != previous:
+            version = store.write_pause(conn, match.id, pause_state)
+            match.set_pause(pause_state, version, now)
+        return {"pause_state": match.pause_state, "pause_version": match.pause_version}
+
     def leave(self, match_id: str, player_id: str, token: str | None) -> dict[str, Any]:
         with self._op() as now:
             match, p = self._match_player(match_id, player_id, token)
@@ -1545,6 +1623,19 @@ class InputIn(PlayerAuth):
     target: dict[str, float] | None = None
     keys: dict[str, float] | None = None
     seq: int | None = None
+    pause_version: int | None = Field(default=None, ge=0)
+
+
+class PauseIn(PlayerAuth):
+    action: Literal["pause", "ready"]
+    pause_version: int | None = Field(default=None, ge=0)
+    pause_id: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def require_pause_id_for_ready(self) -> "PauseIn":
+        if self.action == "ready" and self.pause_id is None:
+            raise ValueError("Ready requires the current pause id")
+        return self
 
 
 @router.get("/api/hyper-puck/online")
@@ -1573,13 +1664,19 @@ def http_queue_cancel(payload: PlayerAuth) -> dict[str, Any]:
 @router.post("/api/hyper-puck/match/{match_id}/input")
 def http_input(match_id: str, payload: InputIn) -> dict[str, Any]:
     ensure_loop()
-    return hub.input(match_id, clean_id(payload.player_id), payload.token, payload.target, payload.keys)
+    return hub.input(match_id, clean_id(payload.player_id), payload.token, payload.target, payload.keys, payload.pause_version)
 
 
 @router.post("/api/hyper-puck/match/{match_id}/state")
 def http_state(match_id: str, payload: PlayerAuth) -> dict[str, Any]:
     ensure_loop()
     return hub.state(match_id, clean_id(payload.player_id), payload.token)
+
+
+@router.post("/api/hyper-puck/match/{match_id}/pause")
+def http_pause(match_id: str, payload: PauseIn) -> dict[str, Any]:
+    ensure_loop()
+    return hub.pause(match_id, clean_id(payload.player_id), payload.token, payload.action, payload.pause_version, payload.pause_id)
 
 
 @router.post("/api/hyper-puck/match/{match_id}/leave")
@@ -1647,7 +1744,9 @@ async def ws_hyper_puck(ws: WebSocket) -> None:
                         await ws.send_json(await asyncio.to_thread(hub.cancel, player_id, token))
                     elif kind == "input":
                         mid = str(message.get("match_id") or "")
-                        await asyncio.to_thread(hub.input, mid, player_id, token, message.get("target"), message.get("keys"))
+                        await asyncio.to_thread(
+                            hub.input, mid, player_id, token, message.get("target"), message.get("keys"), message.get("pause_version"),
+                        )
                     elif kind == "leave":
                         mid = str(message.get("match_id") or "")
                         snap = await asyncio.to_thread(hub.leave, mid, player_id, token)
@@ -1667,7 +1766,7 @@ async def ws_hyper_puck(ws: WebSocket) -> None:
                     continue
                 if status.get("status") in ("matched", "ended"):
                     status = status["state"]
-                key = repr(status) if status.get("type") != "state" else f"{status['tick']}|{status['phase']}|{status['event_seq']}|{status['opponent_connected']}"
+                key = repr(status) if status.get("type") != "state" else f"{status['tick']}|{status['phase']}|{status['event_seq']}|{status['opponent_connected']}|{status['pause_version']}"
                 if key != last_sent:
                     last_sent = key
                     await ws.send_json(status)

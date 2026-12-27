@@ -55,8 +55,8 @@ export function connectTable(
     clearTimeout(timeout);
     busy = false;
     const now = performance.now();
-    table.receive(frame, now, now - sent);
-    onFrame(frame);
+    const accepted = table.receive(frame, now, now - sent);
+    if (accepted !== false) onFrame(frame);
     if (frame.phase === "end") {
       stop();
       return;

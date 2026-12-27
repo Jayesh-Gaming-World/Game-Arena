@@ -5,9 +5,10 @@ import time
 from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from app import club_live, club_rounds
+from app import club_live, club_pause, club_rounds
 from app.db import get_connection
 from app.schemas import CLUB_LIMITS
 
@@ -23,7 +24,8 @@ QueueGame = Literal[Club, "hyper_puck", club_rounds.Original]
 
 
 class Update(BaseModel):
-    action: Literal["join", "poll", "leave", "accept", "rematch", "decline"]
+    action: Literal["join", "poll", "leave", "accept", "rematch", "decline", "pause", "resume"]
+    pause_cycle: int | None = Field(None, ge=1, le=2**53 - 1)
     ticket: str = Field(default="", max_length=64)
     score: int = Field(default=0, ge=0)
     done: bool = False
@@ -179,7 +181,7 @@ def queue(
     if payload.score > limit or (payload.move and not original):
         raise HTTPException(422, "Invalid score")
     with get_connection() as db:
-        if original and payload.action == "poll" and payload.ready:
+        if original and (payload.action in club_pause.ACTIONS or (payload.action == "poll" and payload.ready)):
             me = db.execute(
                 """SELECT * FROM club_queue WHERE owner=%s AND game=%s
                        AND ticket=%s AND rival IS NOT NULL FOR UPDATE""",
@@ -227,6 +229,8 @@ def queue(
                     db.execute("DELETE FROM club_queue WHERE ticket=%s", (ticket,))
                 return {"phase": "left"}
         if not me["rival"]:
+            if payload.action in club_pause.ACTIONS:
+                raise HTTPException(409, "Match is no longer in play")
             db.execute("UPDATE club_queue SET seen=%s WHERE ticket=%s", (now, ticket))
             # Availability is only an invitation. Two players must explicitly accept.
             # A player can hold many queue positions but only one live acceptance.
@@ -295,6 +299,15 @@ def queue(
                 # their Join is the one that starts the match.
                 "rivalAccepted": bool(available and available["ready_until"] > now),
             }
+        if live and payload.action in club_pause.ACTIONS:
+            return club_live.exchange(
+                db, owner, club_live.Command(
+                    ticket=me["ticket"], room=me["room"], action=payload.action,
+                    pause_cycle=payload.pause_cycle,
+                )
+            )
+        if game == "hyper_puck" and payload.action in club_pause.ACTIONS:
+            raise HTTPException(409, "Use the Hyper Puck match")
         if game == "hyper_puck" and not me["left_game"]:
             # Each seat consumes its own handoff independently. The first caller
             # can reach the live engine before the second polls.
@@ -341,21 +354,47 @@ def queue(
                 "gone": gone,
                 "left": left,
             }
-        active = payload.action == "poll" and _can_score(me, now)
+        # These two games simulate locally and share one authoritative clock.
+        row = db.execute(
+            "SELECT state,updated_at FROM club_live WHERE room=%s AND game=%s FOR UPDATE",
+            (me["room"], game),
+        ).fetchone()
+        state = row["state"] if row else {}
+        seat = int(me["ticket"] > me["rival"])
+        match_now = club_pause.clock(state, now)
+        pause_changed, extension = club_pause.change(
+            state, payload.action, seat, now,
+            start <= match_now < start + DURATION and not (left or gone or me["finished"]),
+            payload.pause_cycle,
+        )
+        if extension:
+            start += extension
+            db.execute("UPDATE club_queue SET start_at=%s WHERE room=%s", (start, me["room"]))
+        if pause_changed or (row and state.get("pause") and now - row["updated_at"] > 60):
+            db.execute(
+                """INSERT INTO club_live(room,game,state,updated_at) VALUES(%s,%s,%s,%s)
+                   ON CONFLICT(room) DO UPDATE SET state=EXCLUDED.state,updated_at=EXCLUDED.updated_at""",
+                (me["room"], game, Jsonb(state), now),
+            )
+        match_now = club_pause.clock(state, now)
+        active = payload.action == "poll" and not state.get("pause") and _can_score(me, now)
         score = max(me["score"], payload.score) if active else me["score"]
         done = me["finished"] or (active and payload.done)
         db.execute(
             "UPDATE club_queue SET seen=%s,score=%s,finished=%s,left_game=%s WHERE ticket=%s",
             (now, score, done, left, ticket),
         )
-        ended = left or gone or now >= start + DURATION or (done and other["finished"])
+        ended = left or gone or match_now >= start + DURATION or (done and other["finished"])
         if ended:
             db.execute("UPDATE club_queue SET finished=TRUE WHERE ticket=%s", (ticket,))
         return {
-            "phase": "end" if ended else "countdown" if now < start else "live",
+            "phase": "end" if ended else "countdown" if match_now < start else "live",
             "ticket": ticket,
             "room": me["room"],
-            "seconds": round(start - now + (0 if now < start else DURATION), 2),
+            "seconds": round(start - match_now + (0 if match_now < start else DURATION), 2),
+            "seat": seat,
+            "opponentLeft": bool(other and other["left_game"]),
+            **club_pause.response(state, ended),
             "rival": other["score"] if other else 0,
             "score": score,
             "left": left,

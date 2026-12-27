@@ -43,11 +43,12 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
   const bestRef = useRef(0);
+  const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
+  blockedRef.current = blocked || onlineHeld;
   const held = useRef(new Set<string>());
   useEffect(() => {
     reportRef.current = report;
-    blockedRef.current = blocked || (!!duel && !duel.live);
   });
   const { width, height } = useWindowDimensions();
 
@@ -144,11 +145,11 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
 
   // Opening Challenges, How to play or Feedback pauses the fight.
   useEffect(() => {
-    if (!blocked || game.phase !== "playing") return;
+    if ((!blocked && !onlineHeld) || game.phase !== "playing") return;
     held.current.clear();
     inputRef.current.firing = false;
     inputRef.current.moveX = inputRef.current.moveZ = 0;
-  }, [blocked, game]);
+  }, [blocked, onlineHeld, game]);
 
   useEffect(() => {
     if (Platform.OS !== "web") return;
@@ -222,7 +223,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
         <View nativeID="galaxy-stage" style={[styles.stage, small && styles.stageTall]} accessibilityLabel="3D space shooter">
           <View nativeID={playing && !paused ? "galaxy-flying" : "galaxy-idle"} style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/galaxy-blitz.jpg")} />
-            <GalaxyStage game={game} input={input} paused={duel ? !duel.live : paused || blocked} onEvents={onEvents} />
+            <GalaxyStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked} onEvents={onEvents} />
           </View>
 
           <View style={styles.cockpit} pointerEvents="none" />

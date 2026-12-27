@@ -431,7 +431,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
   const {width,height}=useWindowDimensions();
   const bowling=role==="Bowling", running=phase==="running"||phase==="playback", setup=phase==="setup";
   // Feedback, Settings and other app modals arrive as blocked; Cricket's own overlays hold play too.
-  const held=blocked||help||boardOpen||challengesOpen||showCard||editing;
+  const held=blocked||help||boardOpen||challengesOpen||showCard||editing||!!duel?.pauseState;
   useGameScene(!setup);
   useEffect(()=>{if(duel&&!blocked)duel.ready();},[duel,blocked]);
   const xi=duel?home.players:lineup(home,name,firstRole==="Bowling");
@@ -567,7 +567,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
     return ()=>cancelAnimationFrame(frame);
   },[sent,reply,running]);
   useEffect(()=>{
-    if(Platform.OS!=="web"||blocked||setup||editing||showCard||help||boardOpen||challengesOpen)return;
+    if(Platform.OS!=="web"||setup||held)return;
     function key(e:KeyboardEvent){
       if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
       if(e.code==="KeyD")act("Drive");

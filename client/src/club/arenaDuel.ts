@@ -1,5 +1,5 @@
-import { useQueues } from "./duel";
-import { useGameSessionVisible } from "../gameSessionContext";
+import { useQueues, type SharedPause } from "./duel";
+import { useGameSessionOwnsOnline } from "../gameSessionContext";
 
 export const SCREENS = {
   basketball: "game",
@@ -25,15 +25,16 @@ export type ArenaDuel = {
   seat: 0 | 1;
   room: string;
   live: boolean;
+  pauseState: SharedPause | null;
   events: Play[];
   play: (data: number[]) => void;
   progress: (score: number, done: boolean) => void;
   ready: () => void;
 };
 export function useDuel(game: OriginalGame) {
-  const visible = useGameSessionVisible();
+  const ownsOnline = useGameSessionOwnsOnline();
   const queues = useQueues();
-  return visible ? queues.find((q) => q.game === game)?.online ?? null : null;
+  return ownsOnline ? queues.find((q) => q.game === game)?.online ?? null : null;
 }
 export function originalGame(screen: string) {
   return (Object.keys(SCREENS) as OriginalGame[]).find(

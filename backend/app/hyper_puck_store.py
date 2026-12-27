@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS hyper_puck_matches (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     finished_at TIMESTAMPTZ
 );
+ALTER TABLE hyper_puck_matches ADD COLUMN IF NOT EXISTS pause_state JSONB;
+ALTER TABLE hyper_puck_matches ADD COLUMN IF NOT EXISTS pause_version BIGINT NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_hp_matches_status ON hyper_puck_matches (status);
 CREATE TABLE IF NOT EXISTS hyper_puck_reward_claims (
     match_id TEXT NOT NULL,
@@ -243,6 +245,23 @@ class Store:
             {**m, "state_json": Jsonb(m["state_json"])},
         ).fetchone()
         return int(row["rev"]) if row else 0
+
+    def write_pause(self, conn: psycopg.Connection, match_id: str, pause_state: dict[str, Any] | None) -> int:
+        # Keep this independent of the physics checkpoint revision. A caller on a follower
+        # may change readiness without writing its older copy of the puck position.
+        row = conn.execute(
+            """
+            UPDATE hyper_puck_matches
+            SET pause_state = %s, pause_version = pause_version + 1,
+                host_input = NULL, guest_input = NULL,
+                host_input_seq = host_input_seq + 1, guest_input_seq = guest_input_seq + 1
+            WHERE match_id = %s
+            RETURNING pause_version
+            """,
+            (Jsonb(pause_state) if pause_state else None, match_id),
+        ).fetchone()
+        assert row is not None
+        return int(row["pause_version"])
 
     def write_input(self, conn: psycopg.Connection, match_id: str, seat: int, control: dict[str, Any]) -> None:
         col = "host" if seat == 1 else "guest"
