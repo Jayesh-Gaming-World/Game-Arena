@@ -1,0 +1,87 @@
+.devgc-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 10px;
+}
+.devgc-toolbar .devfb-field { flex: 0 1 180px; }
+.devgc-toolbar .devfb-btn, .devgc .devfb-field select { min-height: 44px; }
+.devgc-updated { padding-block: 10px; color: var(--muted); font-size: 12px; }
+.devgc-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 2px 6px;
+}
+.devgc-note { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+.devgc-note strong { color: var(--gold); }
+.devgc-content > .devfb-banner { margin: 10px 0; }
+.devgc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  align-items: start;
+  gap: 12px;
+  padding: 0;
+  margin: 14px 0 0;
+  list-style: none;
+}
+.devgc-card {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #342211 0%, #23150c 100%);
+}
+.devgc-game-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.devgc-game-title h2 { font-size: 17px; }
+.devgc [data-game-status="active"] { --tone: #84e8af; }
+.devgc [data-game-status="archived"] { --tone: #ffd392; }
+.devgc [data-game-status="suspended"] { --tone: #ffabab; }
+.devgc-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 9px;
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+}
+.devgc-metrics dt { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.devgc-metrics dd {
+  margin: 1px 0 0;
+  color: var(--text);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.devgc-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.devgc-actions .devfb-field { flex: 1 1 100px; }
+.devgc-actions .devfb-btn { min-height: 44px; }
+.devgc-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 5px;
+  padding-inline: 6px;
+  color: var(--gold);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+.devgc-link:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.devgc-row-error, .devgc-saved { margin: 8px 0 0; font-size: 12px; font-weight: 700; }
+.devgc-row-error { color: #ffc9c2; }
+.devgc-saved { color: #a8f0c6; }
+@media (max-width: 390px) {
+  .devgc-toolbar .devfb-field { flex-basis: 148px; }
+  .devgc-updated { padding-block: 0; }
+  .devgc-card { padding: 10px; }
+}

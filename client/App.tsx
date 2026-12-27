@@ -41,6 +41,8 @@ import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
 import { selectGame } from "./src/gamePerformance";
 
 import { GameGate } from "./src/GameGate";
+import { initialGameLink, rememberGameLink, replaceGameLink, useGameAvailability } from "./src/gameAvailability";
+import { isPlayableGame } from "./src/gameAvailabilityModel";
 import { GameSessionSlot, type GameSessionStatus } from "./src/gameSessionContext";
 import { LeaveGameDialog, ResumeGames, RESUME_ROW_GAP, RESUME_ROW_HEIGHT, type PausedGame } from "./src/GameSessionControls";
 import { OnlinePauseDialog, ParkedMatchNotice, type OnlinePauseAction, type OnlinePauseState } from "./src/OnlinePauseControls";
@@ -261,6 +263,8 @@ const ARENA_CARDS = [
   { club: "arrow" as const, title: "Arrow Legends", slug: "arrow-legends", tag: "ARCHERY", image: require("./assets/arena/arrow-legends.webp"), thumb: require("./assets/arena/medium/arrow-legends.webp") },
   { club: "golf" as const, title: "Mini Golf Paradise", slug: "mini-golf-paradise", tag: "MINI GOLF", image: require("./assets/arena/mini-golf-paradise.webp"), thumb: require("./assets/arena/medium/mini-golf-paradise.webp") },
 ];
+
+const ARENA_GAME_SLUGS = ARENA_CARDS.map(card => card.slug);
 
 /** Gives the web stylesheet a stable hook (data-part) on a lobby element. */
 function part(name: string): object {
@@ -512,6 +516,9 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
   const [apiBase, setApiBase] = useState(defaultApiBase());
+  const { games: availableGames, error: availabilityError, refresh: refreshAvailability, onGameStatusChange } = useGameAvailability(apiBase, ARENA_GAME_SLUGS);
+  const [pendingGameLink, setPendingGameLink] = useState(initialGameLink);
+  const [unavailableGame, setUnavailableGame] = useState<string | null>(null);
   const build = useBuildInfo(apiBase);
   const [apiStatus, setApiStatus] = useState("Checking API…");
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
@@ -529,9 +536,26 @@ function Arena({ signOut }: { signOut: () => void }) {
   const requestedPause = useRef(false);
   const [parkedResult, setParkedResult] = useState<{ title: string; message: string } | null>(null);
   const gameStatuses = useRef(new Map<string, GameSessionStatus>());
+  const trackedSoloRuns = useRef(new Map<string, { id: string; key?: number }>());
+  const trackedOnlineRuns = useRef(new Map<string, { id: string; room: string }>());
+  const hoopsRun = useRef<string | null>(null);
   const reportGame = useCallback((id: string, status: GameSessionStatus | null) => {
-    if (status) gameStatuses.current.set(id, status);
-    else gameStatuses.current.delete(id);
+    if (!status) {
+      gameStatuses.current.delete(id);
+      // A session effect also cleans up immediately before publishing a changed state.
+      queueMicrotask(() => {
+        if (!gameStatuses.current.has(id)) trackedSoloRuns.current.delete(id);
+      });
+      return;
+    }
+    gameStatuses.current.set(id, status);
+    if (status.mode !== "solo") trackedSoloRuns.current.delete(id);
+    else if (Platform.OS === "web") {
+      const previous = trackedSoloRuns.current.get(id);
+      if (!previous || previous.key !== status.runKey) {
+        trackedSoloRuns.current.set(id, { id: newGuestUuid(), key: status.runKey });
+      }
+    }
   }, []);
   const [prefsReady, setPrefsReady] = useState(false);
   useEffect(() => {
@@ -634,12 +658,24 @@ function Arena({ signOut }: { signOut: () => void }) {
   // Reserve the greeting row before session restoration so the lobby never shifts.
   const clubQueues = useQueues();
   const hyperPuck = useOnlineSession();
-  const hasQueue = clubQueues.some(pending);
+  const [clubIndex, setClubIndex] = useState(ARENA_CARDS.findIndex(card => card.slug === "pool-masters"));
+  const clubCard = ARENA_CARDS[clubIndex];
+  const currentGame = GAME_ROUTES.find(game => game.screen === screen && (screen !== "club" || game.index === clubIndex));
+  const visibleCards = ARENA_CARDS.filter(card => availableGames?.[card.slug] === "active");
+  const visibleParked = parked.filter(saved => availableGames?.[saved.id] === "active");
+  function canShowQueue(id: string) {
+    const game = GAME_ROUTES.find(route => gameId(route.card.slug) === id);
+    if (!game) return false;
+    const status = availableGames?.[game.card.slug];
+    return status === "active" || (status === "archived" && game === currentGame);
+  }
+  const visibleQueues = clubQueues.filter(q => canShowQueue(q.game));
+  const hasQueue = visibleQueues.some(pending);
   const [queuePanel, setQueueOpen] = useState(false);
   const queueOpen = hasQueue && queuePanel;
-  const duel = clubQueues.find(q => !pending(q) && q.phase !== "end");
+  const duel = visibleQueues.find(q => !pending(q) && q.phase !== "end");
   const original = originalGame(screen);
-  const entry = original && clubQueues.find(q => q.game === original);
+  const entry = original && visibleQueues.find(q => q.game === original);
   const active = entry?.online ? entry : undefined;
   const hoops = screen === "game" ? active?.online : undefined;
   const boostWallet = {
@@ -688,14 +724,12 @@ function Arena({ signOut }: { signOut: () => void }) {
     setAcInfoOpen(false);
     setCookieSettingsOpen(false);
   }, [duelIndex, duel?.room]);
-  const [clubIndex, setClubIndex] = useState(ARENA_CARDS.findIndex(card => card.slug === "pool-masters"));
-  const clubCard = ARENA_CARDS[clubIndex];
-  const currentGame = GAME_ROUTES.find(game => game.screen === screen && (screen !== "club" || game.index === clubIndex));
   const visibleGames = GAME_ROUTES.filter(game =>
-    game === currentGame || parked.some(saved => saved.id === game.card.slug));
-  const currentMatch = currentGame ? onlineMatch(currentGame) : undefined;
+    isPlayableGame(availableGames?.[game.card.slug]) &&
+    (game === currentGame || parked.some(saved => saved.id === game.card.slug)));
+  const currentMatch = currentGame && isPlayableGame(availableGames?.[currentGame.card.slug]) ? onlineMatch(currentGame) : undefined;
   const activeSharedPause = currentMatch?.live ? currentMatch.pause : null;
-  const resumeGames = parked.map<PausedGame>(saved => {
+  const resumeGames = visibleParked.map<PausedGame>(saved => {
     if (!saved.onlineRoom) return saved;
     const route = GAME_ROUTES.find(game => game.card.slug === saved.id);
     const match = route && onlineMatch(route);
@@ -703,6 +737,52 @@ function Arena({ signOut }: { signOut: () => void }) {
     const opponentReady = match.pause.ready[1 - match.seat];
     return { ...saved, opponentStatus: opponentReady ? "ready" : "paused" };
   });
+  useEffect(() => {
+    if (!availableGames) return;
+    for (const queue of clubQueues) {
+      const game = GAME_ROUTES.find(route => gameId(route.card.slug) === queue.game);
+      if (!game) continue;
+      const availability = availableGames[game.card.slug];
+      if ((availability === "suspended" && queue.phase !== "end") ||
+          (availability === "archived" && game !== currentGame && pending(queue))) queue.cancel();
+    }
+    const puckAvailability = availableGames["hyper-puck"];
+    if ((puckAvailability === "suspended" && !["idle", "over"].includes(hyperPuck.phase)) ||
+        (puckAvailability === "archived" && currentGame?.screen !== "hyperpuck" && ["searching", "found"].includes(hyperPuck.phase))) {
+      leaveHyperPuck();
+    }
+    setParked(previous => previous.some(saved => availableGames[saved.id] === "suspended")
+      ? previous.filter(saved => availableGames[saved.id] !== "suspended") : previous);
+    if (currentGame && availableGames[currentGame.card.slug] === "suspended") {
+      setUnavailableGame(currentGame.card.title);
+      setLeaveRequest(null);
+      setLeaderboardOpen(false);
+      setResultOpen(false);
+      setScreen("arena");
+      replaceGameLink(null);
+    }
+  }, [availableGames, currentGame, clubQueues, hyperPuck.phase]);
+  useEffect(() => {
+    if (pendingGameLink === null || !availableGames) return;
+    const game = GAME_ROUTES.find(route => route.card.slug === pendingGameLink);
+    if (!game || !isPlayableGame(availableGames[game.card.slug])) {
+      setPendingGameLink(null);
+      rememberGameLink(null);
+      setUnavailableGame(game?.card.title ?? "This game");
+      return;
+    }
+    if (!authReady || !prefsReady || loginOpen || screen !== "arena") return;
+    setPendingGameLink(null);
+    rememberGameLink(null);
+    setUnavailableGame(null);
+    replaceGameLink(game.card.slug);
+    if (parked.some(saved => saved.id === game.card.slug)) resumeGame(game.card.slug);
+    else if (game.screen === "game") openFastHoops();
+    else showGame(game);
+  }, [pendingGameLink, availableGames, authReady, prefsReady, loginOpen, screen]);
+  useEffect(() => {
+    if (screen === "arena" && pendingGameLink === null && !unavailableGame) replaceGameLink(null);
+  }, [screen, pendingGameLink, unavailableGame]);
   useEffect(() => {
     if (leaveRequest?.online && currentMatch?.ended) {
       setLeaveRequest(null);
@@ -738,18 +818,18 @@ function Arena({ signOut }: { signOut: () => void }) {
     shownClubRoom.current = clubRoom;
     gameScroll.current?.scrollTo({ y: 0, animated: false });
   }, [clubRoom]);
-  const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
-  const titleSize = parked.length
+  const arenaLayout = winterArenaLayout(windowWidth, windowHeight, availableGames ? visibleCards.length : ARENA_CARDS.length);
+  const titleSize = resumeGames.length
     ? Math.min(arenaLayout.titleSize, Math.floor(windowWidth * 0.43 / TITLE_RATIO))
     : arenaLayout.titleSize;
-  const lobbyResumeRows = Math.min(parked.length, windowHeight < 480 ? 2 : 3);
+  const lobbyResumeRows = Math.min(resumeGames.length, windowHeight < 480 ? 2 : 3);
   const lobbyResumeHeight = lobbyResumeRows * RESUME_ROW_HEIGHT + Math.max(0, lobbyResumeRows - 1) * RESUME_ROW_GAP;
   const extraLobbyHeight = Math.max(0, lobbyResumeHeight - arenaLayout.titleSize);
   const gameResumeHeight = RESUME_ROW_HEIGHT;
   const resumeWidth = Math.min(230, Math.floor((windowWidth - arenaLayout.sidePad * 2 - 10) * 0.54));
   const bars = matchBars(windowWidth, hasQueue, !!active, screen === "arena" ? arenaLayout.contentTop : undefined);
   // Over a game the Hyper Puck queue pill gets its own row so it never covers the header.
-  const pillRow = useQueuePillActive() && screen !== "arena" && screen !== "hyperpuck" ? QUEUE_PILL_ROW : 0;
+  const pillRow = useQueuePillActive() && availableGames?.["hyper-puck"] === "active" && screen !== "arena" && screen !== "hyperpuck" ? QUEUE_PILL_ROW : 0;
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
@@ -765,6 +845,26 @@ function Arena({ signOut }: { signOut: () => void }) {
   const paused = queueOpen || leaving || !!leaveRequest || menuOpen || howToOpen || badgesOpen
     || feedbackOpen || loginOpen || settingsOpen || acInfoOpen || leaderboardOpen || developerOpen
     || accountDeletedNotice || !!activeSharedPause || !!parkedResult;
+
+  function observedPlaySession(): presence.ObservedPlaySession | null {
+    const game = currentGame?.card.slug;
+    if (!game || !isPlayableGame(availableGames?.[game])) return null;
+    if (currentMatch) {
+      if (!currentMatch.live || currentMatch.ended) return null;
+      let run = trackedOnlineRuns.current.get(game);
+      if (!run || run.room !== currentMatch.room) {
+        run = { id: newGuestUuid(), room: currentMatch.room };
+        trackedOnlineRuns.current.set(game, run);
+      }
+      return { id: run.id, active: !paused && !currentMatch.pause && !(game === "basketball" && courtLoading), mode: "1v1" };
+    }
+    if (game === "basketball") {
+      return hoopsRun.current && !hoopsReady && !resultOpen && practice.phase !== "done"
+        ? { id: hoopsRun.current, active: !paused && !courtLoading, mode: "solo" } : null;
+    }
+    const run = trackedSoloRuns.current.get(game);
+    return run ? { id: run.id, active: !paused, mode: "solo" } : null;
+  }
 
   // The inline Cookies prompt is not a modal. Keep the wallet usable while it is open.
   const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen
@@ -1340,6 +1440,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function savePausedGame(game: GameRoute, status: GameSessionStatus, online?: OnlineMatch) {
     const id = game.card.slug;
+    if (availableGames?.[id] !== "active") return;
     const summary = online ? "Online match paused" : status.summarize?.() ?? "";
     setParked(previous => [
       { id, title: game.card.title, image: game.card.thumb, summary, onlineRoom: online?.room },
@@ -1353,6 +1454,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   // A pairing can finish while the player is browsing or playing another game.
   function parkForIncoming(game: GameRoute, room: string | undefined) {
+    if (!isPlayableGame(availableGames?.[game.card.slug])) return "cancel";
     const saved = parked.find(session => session.id === game.card.slug);
     if (saved) return room && room === saved.onlineRoom ? "keep" : "cancel";
     if (currentGame && currentGame !== game) {
@@ -1410,7 +1512,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function parkSharedMatch() {
-    if (!currentGame || !currentMatch) return;
+    if (!currentGame || !currentMatch || availableGames?.[currentGame.card.slug] !== "active") return;
     const game = currentGame;
     const match = currentMatch;
     void changeOnlinePause(match, "pause", () => {
@@ -1427,13 +1529,14 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function showGame(game: GameRoute) {
+    if (!isPlayableGame(availableGames?.[game.card.slug])) return;
     if (game.screen === "club") setClubIndex(game.index);
     setScreen(game.screen);
   }
 
   function resumeGame(id: string) {
     const game = GAME_ROUTES.find(route => route.card.slug === id);
-    if (!game || currentGame === game) return;
+    if (!game || currentGame === game || !isPlayableGame(availableGames?.[id])) return;
     requestNavigation(() => {
       const saved = parked.find(session => session.id === id);
       const match = saved?.onlineRoom ? onlineMatch(game) : undefined;
@@ -1446,9 +1549,13 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function openCard(title: string): (() => void) | undefined {
     const game = GAME_ROUTES.find(route => route.card.title === title);
-    if (!game) return undefined;
-    if (parked.some(saved => saved.id === game.card.slug)) return () => resumeGame(game.card.slug);
-    return game.screen === "game" ? openFastHoops : () => showGame(game);
+    if (!game || availableGames?.[game.card.slug] !== "active") return undefined;
+    return () => {
+      setUnavailableGame(null);
+      if (parked.some(saved => saved.id === game.card.slug)) resumeGame(game.card.slug);
+      else if (game.screen === "game") openFastHoops();
+      else showGame(game);
+    };
   }
 
   function challengeResetLabel(challenge: DailyChallenge): string {
@@ -1619,6 +1726,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     setLoginError("");
     try {
       const config = providers?.[provider] ?? { enabled: false, client_id: "" };
+      rememberGameLink(pendingGameLink);
       const result = await signInWithProvider(apiBase, provider, config, guestIdRef.current);
       await saveSessionToken(result.token);
       const storedToken = Platform.OS === "web" ? COOKIE_SESSION : result.token;
@@ -1686,12 +1794,13 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function returnToHyperPuck() {
-    if (screen === "hyperpuck") return;
+    if (screen === "hyperpuck" || availableGames?.["hyper-puck"] !== "active") return;
     if (parked.some(saved => saved.id === "hyper-puck")) resumeGame("hyper-puck");
     else requestNavigation(() => setScreen("hyperpuck"));
   }
 
   function beginPractice(playerName = enteredUsername()) {
+    if (!isPlayableGame(availableGames?.basketball)) return;
     const problem = usernameProblem(playerName);
     if (problem) {
       setNameError(problem);
@@ -1705,6 +1814,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     submittedRef.current = false;
     handledShotRef.current = -1;
     startPractice(practiceRef.current);
+    if (Platform.OS === "web") hoopsRun.current = newGuestUuid();
     setFrame(value => value + 1);
     hoopsBoosts.newRun();
     void recordPlay(apiBase, sessionTokenRef.current, guestIdRef.current)
@@ -1726,6 +1836,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, [prefsReady, authReady, screen, otherDialogOpen, acInfoOpen]);
 
   function openFastHoops() {
+    if (!isPlayableGame(availableGames?.basketball)) return;
     if (parked.some(saved => saved.id === "basketball")) {
       resumeGame("basketball");
       return;
@@ -2174,7 +2285,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       styles.screen,
       screen === "arena" && styles.arenaScreen,
       Platform.OS === "web" && ({
-        "--match-bars": bars.height + pillRow + (screen !== "arena" && parked.length ? gameResumeHeight + (scrollDock ? 0 : 48) : 0) + "px",
+        "--match-bars": bars.height + pillRow + (screen !== "arena" && resumeGames.length ? gameResumeHeight + (scrollDock ? 0 : 48) : 0) + "px",
       } as object),
     ]}>
       <StatusBar style="light" />
@@ -2206,13 +2317,13 @@ function Arena({ signOut }: { signOut: () => void }) {
           />}
           {hasQueue && (
             <View pointerEvents="box-none" nativeID="club-queue-badge" style={[styles.queueBar, !bars.beside && { width: "100%" }]}>
-              <QueueBadge open={queueOpen} setOpen={setQueueOpen}
+              <QueueBadge open={queueOpen} setOpen={setQueueOpen} includesGame={canShowQueue}
                 title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
             </View>
           )}
         </View>
       )}
-      {screen === "arena" ? (
+      {screen === "arena" && availableGames?.["hyper-puck"] === "active" ? (
         <View
           pointerEvents="box-none"
           style={[
@@ -2231,7 +2342,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           <HyperPuckQueuePill inHyperPuck={false} onReturn={returnToHyperPuck} />
         </View>
       ) : null}
-      <JoinNotice title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
+      <JoinNotice includesGame={canShowQueue} title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
       {syncNotice && !badgeNotice && !compactNav ? (
         <View style={styles.badgeNoticeDock} pointerEvents="none">
           <Text accessibilityLiveRegion="polite" style={styles.badgeNotice}>{syncNotice}</Text>
@@ -2273,9 +2384,9 @@ function Arena({ signOut }: { signOut: () => void }) {
                 </Text>
               ) : null}
             </View>
-            <View style={[styles.arenaTitleRow, parked.length > 0 && [styles.arenaTitleWithResume, { minHeight: Math.max(titleSize, lobbyResumeHeight) }]]}>
-              <View nativeID="arena-title" style={!parked.length && styles.arenaTitleCenter}>
-                {liteLobby ? <LiteTitle size={titleSize} compact={parked.length > 0} /> : (
+            <View style={[styles.arenaTitleRow, resumeGames.length > 0 && [styles.arenaTitleWithResume, { minHeight: Math.max(titleSize, lobbyResumeHeight) }]]}>
+              <View nativeID="arena-title" style={!resumeGames.length && styles.arenaTitleCenter}>
+                {liteLobby ? <LiteTitle size={titleSize} compact={resumeGames.length > 0} /> : (
                   <Image
                     source={mediumLobby ? require("./assets/winter/medium/title.webp") : titleArt}
                     resizeMode="contain"
@@ -2285,18 +2396,36 @@ function Arena({ signOut }: { signOut: () => void }) {
                   />
                 )}
               </View>
-              {parked.length > 0 ? (
+              {resumeGames.length > 0 ? (
                 <View style={{ width: resumeWidth, height: lobbyResumeHeight }}>
                   <ResumeGames games={resumeGames} onResume={resumeGame} height={lobbyResumeHeight} />
                 </View>
               ) : null}
             </View>
+            {unavailableGame ? (
+              <View nativeID="arena-unavailable-game" style={styles.card}>
+                <Text accessibilityRole="alert" style={styles.cardTitle}>{unavailableGame} is unavailable.</Text>
+                <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => setUnavailableGame(null)}>
+                  <Text style={styles.secondaryLabel}>Dismiss</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {!availableGames || !visibleCards.length ? (
+              <View style={styles.card}>
+                <Text accessibilityLiveRegion="polite" style={styles.copy}>{availableGames ? "No games are currently listed." : availabilityError ? "Game availability could not be loaded." : "Loading games…"}</Text>
+                {!availableGames && availabilityError ? (
+                  <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => void refreshAvailability()}>
+                    <Text style={styles.secondaryLabel}>Retry</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
             <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
-              {Array.from({ length: Math.ceil(ARENA_CARDS.length / arenaLayout.columns) }, (_, row) => {
+              {Array.from({ length: Math.ceil(visibleCards.length / arenaLayout.columns) }, (_, row) => {
                 const start = row * arenaLayout.columns;
                 return (
                   <View key={start} style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                    {ARENA_CARDS.slice(start, start + arenaLayout.columns).map((game) =>
+                    {visibleCards.slice(start, start + arenaLayout.columns).map((game) =>
                       renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
                   </View>
                 );
@@ -2305,7 +2434,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       ) : null}
-      {screen !== "arena" && parked.length > 0 ? (
+      {screen !== "arena" && resumeGames.length > 0 ? (
         <View style={[styles.gameResumeDock, { width: resumeWidth, marginTop: scrollDock ? 0 : 48 }]}>
           <ResumeGames games={resumeGames} onResume={resumeGame} height={gameResumeHeight} />
         </View>
@@ -2745,14 +2874,15 @@ function Arena({ signOut }: { signOut: () => void }) {
             hoopsFinished: resultOpen,
             hoopsOnline: !!hoops,
           }}
-          identity={{ displayName: savedName || profile?.display_name || "", token: sessionToken }}
+          identity={{ displayName: savedName || profile?.display_name || "", token: sessionToken, guestId: guestVisit ? guestId : undefined }}
           enabled={authReady}
+          getPlaySession={observedPlaySession}
           club={screen === "club" ? { slug: clubCard.slug.replace(/-/g, "_"), title: clubCard.title } : null}
         />
       ) : null}
 
       {isDeveloper && developerOpen && (
-        <DeveloperTools apiBase={apiBase} token={sessionToken} onClose={() => setDeveloperOpen(false)} />
+        <DeveloperTools apiBase={apiBase} token={sessionToken} onGameStatusChange={onGameStatusChange} onClose={() => setDeveloperOpen(false)} />
       )}
 
       <Modal visible={feedbackOpen} transparent animationType="fade" accessibilityLabel="Send feedback" onRequestClose={() => setFeedbackOpen(false)}>
@@ -2859,7 +2989,8 @@ function Arena({ signOut }: { signOut: () => void }) {
       {leaveRequest ? (
         <LeaveGameDialog
           title={leaveRequest.game.card.title}
-          canPause={leaveRequest.status.mode === "solo" || !!(leaveRequest.online?.live && leaveRequest.online.setPause)}
+          canPause={availableGames?.[leaveRequest.game.card.slug] === "active" &&
+            (leaveRequest.status.mode === "solo" || !!(leaveRequest.online?.live && leaveRequest.online.setPause))}
           online={leaveRequest.status.mode === "online"}
           busy={pauseBusy}
           error={pauseError}
@@ -2875,12 +3006,12 @@ function Arena({ signOut }: { signOut: () => void }) {
           busy={pauseBusy}
           error={pauseError}
           onWait={() => void changeOnlinePause(currentMatch, "ready")}
-          onPark={parkSharedMatch}
+          onPark={currentGame && availableGames?.[currentGame.card.slug] === "active" ? parkSharedMatch : undefined}
           onExit={exitSharedMatch}
         />
       ) : null}
       {parkedResult ? <ParkedMatchNotice {...parkedResult} onClose={() => setParkedResult(null)} /> : null}
-      <HyperPuckQueueOverlay
+      {canShowQueue("hyper_puck") ? <HyperPuckQueueOverlay
         inHyperPuck={screen === "hyperpuck"}
         onReturn={() => {
           // A pairing that completes while browsing can preserve a different solo game.
@@ -2901,7 +3032,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           setLoginOpen(false);
           setCookieSettingsOpen(false);
         }}
-      />
+      /> : null}
     </View>
   );
 }

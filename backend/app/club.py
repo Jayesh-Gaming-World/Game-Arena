@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app import club_live, club_pause, club_rounds
 from app.db import get_connection
+from app.game_control import game_available, require_game_available
 from app.schemas import CLUB_LIMITS
 
 router = APIRouter()
@@ -181,6 +182,8 @@ def queue(
     if payload.score > limit or (payload.move and not original):
         raise HTTPException(422, "Invalid score")
     with get_connection() as db:
+        if payload.action != "leave":
+            require_game_available(db, game)
         if original and (payload.action in club_pause.ACTIONS or (payload.action == "poll" and payload.ready)):
             me = db.execute(
                 """SELECT * FROM club_queue WHERE owner=%s AND game=%s
@@ -215,7 +218,7 @@ def queue(
                     db.execute(
                         """UPDATE club_queue SET left_game=TRUE, score=GREATEST(score,%s)
                            WHERE ticket=%s AND NOT finished AND NOT left_game""",
-                        (payload.score if _can_score(me, now) else 0, ticket),
+                        (payload.score if payload.score and _can_score(me, now) and game_available(db, game) else 0, ticket),
                     )
                     if live:
                         # Leaving the end screen also withdraws from a rematch,

@@ -16,9 +16,9 @@ import { starting, useQueues } from "./duel";
  * invitation until the match goes live. It floats over the screen, so the
  * layout never shifts, and it sits below the game header like the invitation.
  */
-export function JoinNotice({ title }: { title: (game: string) => string }) {
+export function JoinNotice({ title, includesGame = () => true }: { title: (game: string) => string; includesGame?: (game: string) => boolean }) {
   const { width } = useWindowDimensions();
-  const queue = useQueues().find(starting);
+  const queue = useQueues().find(q => includesGame(q.game) && starting(q));
   // The Club countdown card already announces the opponent in place, so the
   // floating notice only appears while that card is not on screen (for
   // example while a player who browsed the Arena is brought back in).

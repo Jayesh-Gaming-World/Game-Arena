@@ -104,6 +104,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
   const held=blocked||reset;
   const soloStarted=started&&!match.done;
   useGameSession(duel?(duel.live?"online":"idle"):soloStarted?"solo":"idle",{
+    runKey:gameRef.current,
     summarize:()=>`${scores[0]} points · Frame ${card.length}`,
   });
   const pauseMotion=duel?onlineHeld:held;

@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from app.club import Club
 from app.schemas import CLUB_LIMITS
 from app.db import get_connection
+from app.game_control import require_game_available
 from app.wallet import (
     BADGES,
     CURRENCY_CODE,
@@ -316,6 +317,7 @@ def _game_payload(connection: Any, wallet_id: int, game: str) -> WalletOut:
 
 def load_game_wallet(game: str, user_id: int | None, guest_id: str | None) -> WalletOut:
     with get_connection() as connection:
+        require_game_available(connection, game)
         wallet = _ensure_wallet(connection, user_id, guest_id)
         payload = _game_payload(connection, int(wallet["id"]), game)
         connection.commit()
@@ -332,6 +334,7 @@ def record_game_progress(
 ) -> WalletOut:
     """Apply one report's counter changes once per (wallet, game, event_id)."""
     with get_connection() as connection:
+        require_game_available(connection, game)
         wallet = _ensure_wallet(connection, user_id, guest_id)
         wallet_id = int(wallet["id"])
         connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))

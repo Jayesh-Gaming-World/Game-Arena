@@ -17,6 +17,7 @@ from app import club_pause, club_pool, club_spin
 from app.api_security import permitted_write
 from app.auth import session_cookie_token
 from app.db import get_connection
+from app.game_control import require_game_available
 from app.wallet import require_wallet_owner
 
 router = APIRouter()
@@ -89,6 +90,7 @@ def exchange(db, owner: str, cmd: Command):
         me = seats.get(cmd.ticket)
         if not me or me["owner"] != owner or cmd.ticket not in state["tickets"]:
             raise HTTPException(403, "Not a player at this table")
+        require_game_available(db, row["game"])
         seat = state["tickets"].index(cmd.ticket)
         table = state["table"]
         engine = ENGINES[row["game"]]
