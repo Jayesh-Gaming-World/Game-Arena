@@ -112,16 +112,21 @@ async function play(browser, { name, viewport, touch }) {
     await page.goto(site);
     await press(page.locator("#arena-tile-basketball"));
     await page.locator("#game-loading").waitFor({ state: "hidden" });
-    // After closing the board, Space should start and then lock power without reopening it.
+    // Keyboard users must be able to activate the focused leaderboard instead of starting a run.
     if (name !== "landscape") {
       for (const boardFailed of [false, true]) {
         if (boardFailed) {
           await page.route("**/api/leaderboard?*", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
         }
         if (touch) await press(button("Game menu"));
-        await press(button("Leaderboard"));
+        if (touch) await press(button("Leaderboard"));
+        else {
+          await button("Leaderboard").focus();
+          await page.keyboard.press("Space");
+        }
         await page.getByText(boardFailed ? "Leaderboard unavailable." : "No scores yet. Be the first.", { exact: true }).waitFor();
         await page.getByText("API connected", { exact: true }).waitFor();
+        assert.equal(recordedPlays, 0, "Opening the leaderboard by Space started the game");
         assert.equal(healthRequests, boardFailed ? 1 : 0, "Only probe connectivity after a failed board request");
         await press(button("Close leaderboard"));
         await button("Close leaderboard").waitFor({ state: "hidden" });
@@ -140,7 +145,16 @@ async function play(browser, { name, viewport, touch }) {
     assert.equal(recordedPlays, 0, "Opening Fast Hoops recorded a play before Start");
 
     const record = page.waitForResponse(response => recordsPlay(response.request()));
-    await act("Start game");
+    if (touch) await act("Start game");
+    else {
+      // A focused Start button gets normal keyboard activation. Holding its key must not
+      // trigger the first shot or record extra plays.
+      await start.focus();
+      await page.keyboard.down("Space");
+      await page.keyboard.down("Space");
+      assert.equal(recordedPlays, 0, "A held Space activated the focused Start before keyup");
+      await page.keyboard.up("Space");
+    }
     assert((await record).ok(), "Starting Fast Hoops did not record a play");
     await button("Lock power").waitFor();
     await page.locator("#hoops-power-marker").waitFor();

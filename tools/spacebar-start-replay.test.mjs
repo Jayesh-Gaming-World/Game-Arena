@@ -104,6 +104,29 @@ test("ignores Space typed into inputs, textareas, selects and editable areas", (
   assert.equal(canUseSpacebarShortcut(key(), { doc: { activeElement: { tagName: "INPUT" }, querySelectorAll: () => [] } }), false);
 });
 
+test("focused native and ARIA controls keep their own Space activation", () => {
+  const role = (value) => ({ tagName: "DIV", getAttribute: name => name === "role" ? value : null });
+  const targets = [
+    { tagName: "BUTTON" }, { tagName: "A" }, { tagName: "SUMMARY" },
+    ...["button", "tab", "checkbox", "radio", "switch", "slider", "menuitem", "option", "treeitem"].map(role),
+    { tagName: "SPAN", parentElement: role("button") },
+    { tagName: "SPAN", parentElement: role("switch") },
+  ];
+  for (const target of targets) {
+    const { state, controller } = setup();
+    const down = key({ target });
+    assert.equal(controller.keyDown(down), false, "focused control must get its own keydown");
+    assert.equal(down.calls.prevented, 0);
+    assert.equal(down.calls.stopped, 0);
+    assert.equal(controller.keyDown(key({ target, repeat: true })), false);
+    assert.equal(controller.keyUp(key({ target })), false, "focused control must get its own keyup");
+    assert.equal(state.actions, 0, "a control key must not start the game");
+  }
+  // Some key events target a child or body while focus belongs to a control.
+  assert.equal(canUseSpacebarShortcut(key(), { doc: { ...noDialogs, activeElement: role("button") } }), false);
+  assert.equal(canUseSpacebarShortcut(key({ target: { tagName: "CANVAS" } }), { doc: noDialogs }), true);
+});
+
 test("ignores Space while a dialog or modal is open", () => {
   assert.ok(isDialogOpen(withDialog));
   assert.ok(!isDialogOpen(noDialogs));

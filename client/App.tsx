@@ -1123,13 +1123,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   useSpacebarStartReplay(
     screen === "game" && (hoopsReady || resultOpen),
-    () => {
-      // The leaderboard restores focus to its opener. The next Space is for the shot.
-      if (Platform.OS === "web" && document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-      beginPractice();
-    },
+    beginPractice,
     courtLoading || paused,
   );
 

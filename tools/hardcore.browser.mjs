@@ -183,7 +183,12 @@ async function playArcade(browser, view, game) {
     if (shot) await shot("ready");
 
     if (game.rig) await page.evaluate(game.rig);
-    await press(button(game.start));
+    if (view.touch) await press(button(game.start));
+    else {
+      // With no focused control, Space is still the game-wide Start shortcut.
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press("Space");
+    }
     await unclipped(page, badge, stage);
     assert.equal(await page.locator("#" + game.id + "-hull > *").count(), 1, "Hardcore shows one life");
     for (const other of ["#maximize-button", "#" + game.id + "-hull"]) await apart(page, badge, stage.replace("stage", "stage-wrap") + " " + other);
@@ -208,7 +213,14 @@ async function playArcade(browser, view, game) {
     await press(toggle);
     assert.equal(await checked(), "false");
     assert.equal(await page.locator("#" + game.id + "-result-badge").count(), 1, "The finished run stays marked");
-    await press(button("PLAY AGAIN"));
+    if (view.touch) await press(button("PLAY AGAIN"));
+    else {
+      await button("PLAY AGAIN").focus();
+      await page.keyboard.down("Space");
+      await page.keyboard.down("Space");
+      assert.ok(await over.isVisible(), "Holding a focused Play again activated it early");
+      await page.keyboard.up("Space");
+    }
     await page.locator("#" + game.id + "-hull > *").nth(2).waitFor();
     assert.equal(await page.locator(badge).count(), 0);
     const life = page.locator('#arena-boosts [data-boost="extra_life"]');
