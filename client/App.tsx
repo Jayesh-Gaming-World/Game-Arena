@@ -2372,16 +2372,16 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       ) : null}
+      {/* Keep the player and queue clearance outside the scrolling game list. */}
+      {screen === "arena" ? <WinterArenaTrim /> : null}
       {screen === "arena" ? (
-        <View nativeID="arena-lobby" style={styles.arenaFill}>
-          <WinterArenaTrim />
+        <View nativeID="arena-lobby" style={[styles.arenaFill, { marginTop: bars.lobbySpace }]}>
           <View
             style={[
               styles.arena,
               styles.arenaContentPad,
               Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight + extraLobbyHeight },
               {
-                marginTop: bars.lobbySpace,
                 paddingHorizontal: arenaLayout.sidePad,
                 paddingBottom: arenaLayout.bottomPad,
                 gap: arenaLayout.titleGap,
