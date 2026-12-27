@@ -9,9 +9,11 @@ import jwt
 from contextvars import ContextVar
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from jwt import PyJWKClient
 from pydantic import BaseModel, Field
 
+from app import gamer_id as gamer_ids
 from app.api_security import limit_login
 from app.db import get_connection
 from app.schemas import clean_player_name
@@ -58,6 +60,11 @@ class PlayerProfile(BaseModel):
     # Shows the Developer tools. Every /api/dev route checks this again on the server.
     is_dev: bool = False
     can_reload_ac: bool = False
+    # The chosen public name (also in display_name). None until the player picks one.
+    gamer_id: str | None = None
+    needs_gamer_id: bool = False
+    gamer_id_changes_remaining: int = gamer_ids.MAX_CHANGES
+    gamer_id_next_change_at: str | None = None
 
 
 class LoginResponse(BaseModel):
@@ -155,8 +162,8 @@ def _unused_neutral_display_name(connection: Any) -> str:
     candidate = _neutral_display_name()
     for _ in range(_NEUTRAL_NICKNAME_ATTEMPTS):
         taken = connection.execute(
-            "SELECT 1 FROM users WHERE display_name = %s LIMIT 1",
-            (candidate,),
+            "SELECT 1 FROM users WHERE display_name = %s OR LOWER(gamer_id) = LOWER(%s) LIMIT 1",
+            (candidate, candidate),
         ).fetchone()
         if not taken:
             return candidate
@@ -336,6 +343,10 @@ def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerPro
         """,
         (user_id,),
     ).fetchone()
+    chosen = connection.execute(
+        "SELECT gamer_id, gamer_id_set_at FROM users WHERE id = %s", (user_id,)
+    ).fetchone()
+    quota = gamer_ids.change_quota(connection, user_id)
     return PlayerProfile(
         progress_scope=progress_scope(user_id),
         display_name=user["display_name"],
@@ -345,6 +356,10 @@ def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerPro
         average_score=round(float(stats["average_score"]), 1),
         is_dev=is_dev_user(connection, user_id, provider),
         can_reload_ac=can_reload_ac(connection, user_id, provider),
+        gamer_id=chosen["gamer_id"],
+        needs_gamer_id=chosen["gamer_id_set_at"] is None,
+        gamer_id_changes_remaining=quota["changes_remaining"],
+        gamer_id_next_change_at=quota["next_available_at"],
     )
 
 
@@ -437,7 +452,14 @@ def _upsert_identity(
         ).fetchone()
         email = identity.get("email")
         email_verified = bool(email) and bool(identity.get("email_verified"))
+        # The provider profile name is private: it is only returned in the account export.
+        oauth_name = str(identity.get("display_name") or "").strip()[:100]
+        if oauth_name == "Player":  # The placeholder for a provider that sent no name.
+            oauth_name = ""
         if existing:
+            if oauth_name:
+                connection.execute("UPDATE users SET oauth_name = %s WHERE id = %s", (oauth_name, existing["id"]))
+                connection.commit()
             # Backfill or refresh the stored OAuth email. A later sign-in that omits the email
             # (for example Facebook permission declined) keeps the previously stored one.
             if email:
@@ -458,11 +480,11 @@ def _upsert_identity(
         # themselves later in Settings. Returning sign-ins never reach this path.
         created = connection.execute(
             """
-            INSERT INTO users (display_name)
-            VALUES (%s)
+            INSERT INTO users (display_name, oauth_name)
+            VALUES (%s, %s)
             RETURNING id, display_name
             """,
-            (_unused_neutral_display_name(connection),),
+            (_unused_neutral_display_name(connection), oauth_name or None),
         ).fetchone()
         connection.execute(
             """
@@ -551,19 +573,55 @@ def me(authorization: str | None = Header(default=None)) -> PlayerProfile:
         return _profile_for_user(connection, int(user["id"]), str(user["provider"]))
 
 
-@router.post("/api/me/name", response_model=PlayerProfile)
-def update_name(payload: NameUpdate, authorization: str | None = Header(default=None)) -> PlayerProfile:
-    user = require_user(authorization)
-    try:
-        display_name = clean_player_name(payload.display_name)
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+def choose_gamer_id(user_id: int, value: str) -> JSONResponse | None:
+    """Apply a Gamer ID choice. Returns the 429 reply once the monthly edits are used up."""
+    value = value.strip()
+    reason = gamer_ids.problem(value)
+    if reason:
+        raise HTTPException(status_code=422, detail=reason)
     with get_connection() as connection:
-        connection.execute(
-            "UPDATE users SET display_name = %s WHERE id = %s",
-            (display_name, user["id"]),
-        )
-        connection.commit()
+        try:
+            gamer_ids.set_gamer_id(connection, user_id, value)
+        except gamer_ids.GamerIdTaken as error:
+            raise HTTPException(status_code=409, detail=gamer_ids.TAKEN_MESSAGE) from error
+        except gamer_ids.ChangeLimitReached as error:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": "You have used all 5 Gamer ID changes for the last 30 days.",
+                    **error.quota,
+                },
+                headers={"Cache-Control": "private, no-store"},
+            )
+    return None
+
+
+@router.post("/api/me/name", response_model=PlayerProfile)
+def update_name(payload: NameUpdate, authorization: str | None = Header(default=None)):
+    """Older clients rename here. After a Gamer ID is chosen, its rules and monthly limit apply."""
+    user = require_user(authorization)
+    with get_connection() as connection:
+        chosen = connection.execute(
+            "SELECT gamer_id_set_at FROM users WHERE id = %s", (user["id"],)
+        ).fetchone()
+    if chosen["gamer_id_set_at"] is not None:
+        refused = choose_gamer_id(int(user["id"]), payload.display_name)
+        if refused:
+            return refused
+    else:
+        try:
+            display_name = clean_player_name(payload.display_name)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        with get_connection() as connection:
+            # A nickname may repeat or hold spaces, but never copy another player's Gamer ID.
+            if connection.execute(
+                "SELECT 1 FROM users WHERE id <> %s AND LOWER(gamer_id) = LOWER(%s)", (user["id"], display_name)
+            ).fetchone():
+                raise HTTPException(status_code=409, detail=gamer_ids.TAKEN_MESSAGE)
+            connection.execute("UPDATE users SET display_name = %s WHERE id = %s", (display_name, user["id"]))
+            connection.commit()
+    with get_connection() as connection:
         return _profile_for_user(connection, int(user["id"]), str(user["provider"]))
 
 

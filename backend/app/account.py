@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from app.auth import SESSION_COOKIE, require_user
+from app import gamer_id as gamer_ids
+from app.auth import SESSION_COOKIE, _profile_for_user, choose_gamer_id, require_user
 from app.db import get_connection
 from app.retention import (
     account_owner_key,
@@ -208,7 +209,8 @@ def export_account_data(user_id: int) -> dict[str, Any]:
     with get_connection() as connection:
         account = connection.execute(
             f"""
-            SELECT id, display_name, {_stamp("created_at")} AS created_at
+            SELECT id, display_name, oauth_name, gamer_id,
+                   {_stamp("gamer_id_set_at")} AS gamer_id_set_at, {_stamp("created_at")} AS created_at
             FROM users
             WHERE id = %s
             """,
@@ -263,6 +265,16 @@ def export_account_data(user_id: int) -> dict[str, Any]:
             """,
             (owner,),
         )
+        gamer_id_changes = _rows(
+            connection,
+            f"""
+            SELECT old_gamer_id, new_gamer_id, {_stamp("changed_at")} AS changed_at
+            FROM gamer_id_changes
+            WHERE user_id = %s
+            ORDER BY id
+            """,
+            (user_id,),
+        )
         wallet = _export_wallet(connection, user_id)
     return {
         "exported_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -270,8 +282,12 @@ def export_account_data(user_id: int) -> dict[str, Any]:
         "account": {
             "id": int(account["id"]),
             "display_name": account["display_name"],
+            "oauth_name": account["oauth_name"],
+            "gamer_id": account["gamer_id"],
+            "gamer_id_set_at": account["gamer_id_set_at"],
             "created_at": account["created_at"],
         },
+        "gamer_id_changes": gamer_id_changes,
         "identities": identities,
         "sessions": sessions,
         "wallet": wallet,
@@ -332,6 +348,62 @@ def delete_account_data(user_id: int) -> None:
         connection.execute("DELETE FROM scores WHERE user_id = %s", (user_id,))
         connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
         connection.commit()
+
+
+class GamerIdChoice(BaseModel):
+    gamer_id: str = Field(min_length=1, max_length=40)
+
+
+def _private(response: Response) -> None:
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+@router.get("/api/account/gamer-id/suggestions")
+def gamer_id_suggestions(
+    response: Response,
+    count: int = Query(default=4, ge=1, le=gamer_ids.MAX_SUGGESTIONS),
+    authorization: str | None = Header(default=None),
+) -> dict[str, list[str]]:
+    require_user(authorization)
+    _private(response)
+    with get_connection() as connection:
+        return {"suggestions": gamer_ids.suggest(connection, count)}
+
+
+@router.get("/api/account/gamer-id/check")
+def check_gamer_id(
+    response: Response,
+    gamer_id: str = Query(max_length=40),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user = require_user(authorization)
+    _private(response)
+    value = gamer_id.strip()
+    reason = gamer_ids.problem(value)
+    valid = not reason
+    if valid:
+        with get_connection() as connection:
+            if gamer_ids.is_taken(connection, value, int(user["id"])):
+                reason = gamer_ids.TAKEN_MESSAGE
+    return {"gamer_id": value, "valid": valid, "available": not reason, "reason": reason}
+
+
+@router.post("/api/account/gamer-id")
+def save_gamer_id(
+    payload: GamerIdChoice,
+    response: Response,
+    authorization: str | None = Header(default=None),
+):
+    user = require_user(authorization)
+    refused = choose_gamer_id(int(user["id"]), payload.gamer_id)
+    if refused:
+        return refused
+    _private(response)
+    with get_connection() as connection:
+        return {
+            "player": _profile_for_user(connection, int(user["id"]), str(user["provider"])),
+            **gamer_ids.change_quota(connection, int(user["id"])),
+        }
 
 
 @router.get("/api/account/data")
