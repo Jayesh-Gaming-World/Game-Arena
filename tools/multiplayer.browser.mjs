@@ -109,6 +109,15 @@ async function checkQueueRefresh(width, height) {
     assert.equal(await button(page, "Cancel Spin Clash").count(), 0, "Canceled queue came back");
     await press(button(page, "Cancel Pool Masters"));
     await page.locator("#club-queue-badge").waitFor({ state: "hidden" });
+    if (tap) {
+      await press(page.locator("#arena-tile-hyper-puck"));
+      await press(button(page, "Play Online 1v1"));
+      await Promise.all([joined("hyper_puck"), press(button(page, "Queue for Online 1v1"))]);
+      await Promise.all([joined("hyper_puck"), page.reload({ waitUntil: "domcontentloaded" })]);
+      await inReach(page, "Cancel queue");
+      await press(button(page, "Cancel queue"));
+      await page.locator("#club-queue-badge").waitFor({ state: "hidden" });
+    }
     console.log(`Passed queue refresh and cancel at ${width}×${height}`);
   } catch (error) {
     await page.screenshot({ path: `failure-queue-reload-${width}.png` }).catch(() => {});
