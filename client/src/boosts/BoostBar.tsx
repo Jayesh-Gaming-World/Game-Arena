@@ -29,9 +29,10 @@ export function BoostBar({ boosts, controls, blocked = false }: {
   boosts: Boosts; controls: Partial<Record<BoostId, BoostControl>>; blocked?: boolean;
 }) {
   const visible = useGameSessionVisible();
-  const { game, balance, prices, loadPrices } = boosts;
+  const { game, runId, balance, prices, loadPrices } = boosts;
   const shown = visible && balance !== null;
-  useEffect(() => { if (shown) void loadPrices(); }, [shown, loadPrices]);
+  // One fetch on reveal, including a restart that keeps the same bar mounted.
+  useEffect(() => { if (shown) void loadPrices(); }, [shown, runId, loadPrices]);
   if (!visible || balance === null) return null;
   return (
     <View nativeID="arena-boosts" role="group" aria-label="Arena Boosts" style={styles.bar}>
@@ -66,8 +67,8 @@ export function BoostBar({ boosts, controls, blocked = false }: {
           >
             <Icon boost={id} color={color} />
             <View style={styles.text}>
-              <Text numberOfLines={1} style={[styles.name, active && styles.dark]}>{name}</Text>
-              <Text numberOfLines={1} style={[styles.note, active && styles.dark]}>{status.note}</Text>
+              <Text style={[styles.name, active && styles.dark]}>{name}</Text>
+              <Text style={[styles.note, active && styles.dark]}>{status.note}</Text>
             </View>
             <Text style={[styles.cost, active && styles.dark]}>{prices[id]} AC</Text>
           </Pressable>

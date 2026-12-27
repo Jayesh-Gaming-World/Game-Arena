@@ -92,3 +92,16 @@ export function livePrices(game: BoostGame, catalog: unknown): Record<BoostId, n
   }
   return prices;
 }
+
+/** One per game session. Only the newest request in the current run may change the display. */
+export function createBoostPriceLoader() {
+  let latest = 0;
+  return {
+    invalidate() { latest++; },
+    async load(game: BoostGame, response: Promise<{ catalog?: unknown }>, show: (prices: Record<BoostId, number>) => void) {
+      const request = ++latest;
+      const { catalog } = await response;
+      if (request === latest) show(livePrices(game, catalog));
+    },
+  };
+}

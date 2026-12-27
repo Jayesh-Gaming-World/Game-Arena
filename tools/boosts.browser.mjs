@@ -30,11 +30,16 @@ function serve(wallet) {
     if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
     if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
     if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
+    if (path === "/api/wallet/boosts") {
+      wallet.priceReads++;
+      return route.fulfill({ json: { catalog: wallet.catalog } });
+    }
     if (path === "/api/wallet/boosts/spend") {
       const body = request.postDataJSON();
       wallet.spends.push(body);
-      wallet.balance -= prices[body.boost];
-      return route.fulfill({ json: { balance: wallet.balance, cost: prices[body.boost], uses: 1, cap: 2, replayed: false } });
+      const cost = wallet.catalog[body.game]?.find(b => b.boost === body.boost)?.cost ?? prices[body.boost];
+      wallet.balance -= cost;
+      return route.fulfill({ json: { balance: wallet.balance, cost, uses: 1, cap: 2, replayed: false } });
     }
     if (path.startsWith("/api/wallet")) return route.fulfill({
       json: { balance: wallet.balance, badges: [], newly_earned: [], newly_completed: [], challenges: [], history: [] },
@@ -132,7 +137,7 @@ const games = [
 async function play(browser, { name, viewport, touch }) {
   const failures = [];
   for (const game of games.filter(g => !only || only.includes(g.slug))) {
-    const wallet = { balance: 500, spends: [] };
+    const wallet = { balance: 500, spends: [], priceReads: 0, catalog: {} };
     const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch, serviceWorkers: "block" });
     const page = await context.newPage();
     page.setDefaultTimeout(45000);
@@ -150,12 +155,41 @@ async function play(browser, { name, viewport, touch }) {
       await open(page, game.slug);
       // Boosts belong to a run in progress, so the idle start screen offers none.
       if (game.start) assert.equal(await page.locator("#arena-boosts").count(), 0, "boosts before Start");
-      await game.start?.(page);
+      await Promise.all([page.waitForResponse(site + "/api/wallet/boosts"), game.start?.(page)]);
       await checkLayout(page, label);
       if (shots) await page.screenshot({ path: `${shots}/${name}-${game.slug}.png` });
+      if (game.slug === "penalty-kings") {
+        await page.evaluate(() => document.fonts.ready);
+        // The longest boost name must fit at rest and after returning from a narrow layout.
+        const power = chip(page, "power_boost");
+        const snapshot = () => power.screenshot({ animations: "disabled" });
+        const before = await snapshot();
+        if (name === "phone") {
+          await page.setViewportSize({ width: 320, height: 568 });
+          await checkLayout(page, label + " short");
+          await page.setViewportSize(viewport);
+          await checkLayout(page, label + " restored");
+        }
+        assert(before.equals(await snapshot()), label + ": unstable Sweet Strike control");
+      }
+      assert.equal(wallet.priceReads, 1, label + ": load live prices once per Solo start");
+      const priceChange = game.slug === "basketball" && name === "desktop";
       if (game.buy) {
+        const cost = prices[game.buy] + (priceChange ? 1 : 0);
+        if (priceChange) {
+          // A refused spend must still refresh the catalog before the player confirms again.
+          wallet.catalog.basketball = [{ boost: game.buy, cost }];
+          await page.route(site + "/api/wallet/boosts/spend", route => route.fulfill({
+            status: 409, json: { detail: "Price changed. Tap again to buy." },
+          }), { times: 1 });
+          await chip(page, game.buy).click();
+          await chip(page, game.buy).getByText(cost + " AC").waitFor();
+          assert.equal(wallet.balance, 500);
+          assert.equal(wallet.spends.length, 0);
+        }
         await chip(page, game.buy).click();
-        await page.locator("#arena-boosts-balance").getByText(500 - prices[game.buy] + " AC").waitFor();
+        await page.locator("#arena-boosts-balance").getByText(500 - cost + " AC").waitFor();
+        assert.equal(wallet.spends[0].shown_cost, cost);
         await chip(page, game.buy).and(page.locator('[aria-disabled="true"]')).waitFor();
         assert.equal(wallet.spends.length, 1);
         assert.equal(wallet.spends[0].boost, game.buy);
@@ -164,6 +198,7 @@ async function play(browser, { name, viewport, touch }) {
         await checkLayout(page, label + " active");
         if (shots) await page.screenshot({ path: `${shots}/${name}-${game.slug}-active.png` });
       }
+      assert.equal(wallet.priceReads, priceChange ? 2 : 1, label + ": unexpected price refresh");
       if (game.slug === "strike-zone") {
         // Pass-and-play has two people at one screen, so boosts disappear.
         await named(page, "2 players").click();

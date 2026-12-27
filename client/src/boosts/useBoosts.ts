@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { apiRequest, ApiError } from "../api";
-import { BOOST_PRICES_AC, livePrices, newBoostId, type BoostGame, type BoostId } from "./catalog";
+import { BOOST_PRICES_AC, createBoostPriceLoader, newBoostId, type BoostGame, type BoostId } from "./catalog";
 
 export type BoostWallet = {
   apiBase: string;
@@ -23,7 +23,9 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
   const wallet = own ?? shared;
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
-  const run = useRef(newBoostId());
+  const run = useRef("");
+  if (!run.current) run.current = newBoostId();
+  const [priceLoader] = useState(createBoostPriceLoader);
   // A purchase keeps its key until the server answers, so a lost reply cannot charge twice.
   const keys = useRef<Partial<Record<BoostId, string>>>({});
   const busy = useRef(false);
@@ -34,28 +36,28 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
   const pricesRef = useRef(prices);
   pricesRef.current = prices;
 
-  // Developers can change prices at any time, so each run loads them again.
+  // Ignore a delayed reply after a restart or a more recent price correction.
   const loadPrices = useCallback(async () => {
     const current = walletRef.current;
     if (!current) return;
     try {
-      const result = await apiRequest<{ catalog?: unknown }>(current.apiBase, "/api/wallet/boosts", {
+      const response = apiRequest<{ catalog?: unknown }>(current.apiBase, "/api/wallet/boosts", {
         headers: current.headers(), cache: "no-store",
       });
-      setPrices(livePrices(game, result.catalog));
+      await priceLoader.load(game, response, setPrices);
     } catch {
       // Keep the last known prices. The server refuses a purchase made at a stale one.
     }
-  }, [game]);
+  }, [game, priceLoader]);
 
   const newRun = useCallback(() => {
     run.current = newBoostId();
+    priceLoader.invalidate();
     keys.current = {};
     setUsed({});
     setMessage("");
     walletRef.current?.refresh();
-    void loadPrices();
-  }, [loadPrices]);
+  }, [priceLoader]);
 
   const buy = useCallback(async (boost: BoostId, apply: () => void) => {
     const current = walletRef.current;
@@ -92,5 +94,5 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
     }
   }, [game, loadPrices]);
 
-  return { game, prices, loadPrices, used, pending, message, balance: wallet?.balance ?? null, newRun, buy };
+  return { game, runId: run.current, prices, loadPrices, used, pending, message, balance: wallet?.balance ?? null, newRun, buy };
 }
