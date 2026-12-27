@@ -237,6 +237,7 @@ type FeedbackItem = {
   reporter: string;
   platform: string;
   source: FeedbackSource;
+  reported_game?: string | null;
   status: keyof typeof feedbackStates;
   pr_details: string | null;
   implementation: string | null;
@@ -588,7 +589,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const feedbackInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [feedbackMessage, setFeedbackMessage] = useState("");
   const [feedbackStatus, setFeedbackStatus] = useState("");
-  const [feedbackSource, setFeedbackSource] = useState<FeedbackSource>("game");
+  const [feedbackContext, setFeedbackContext] = useState<{ source: FeedbackSource; game: string | null }>({ source: "arena", game: null });
   const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>([]);
   const [feedbackListError, setFeedbackListError] = useState("");
   const [feedbackLoading, setFeedbackLoading] = useState(false);
@@ -1890,6 +1891,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     setFeedbackLoading(false);
     setFeedbackLoaded(false);
     setFeedbackMessage("");
+    setFeedbackContext({ source: "arena", game: null });
     setFeedbackStatus("");
     setFeedbackOpen(false);
   }, [sessionToken, apiBase, guestVisit, guestId]);
@@ -1925,7 +1927,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     setFeedbackOpen(true);
     // Refreshing advances feedbackRequest and would discard the pending send's result.
     if (sendingFeedback) return;
-    setFeedbackSource(source);
+    if (!feedbackMessage.trim()) {
+      setFeedbackContext({ source, game: source === "game" ? currentGame?.card.slug ?? null : null });
+    }
     setFeedbackStatus("");
     void refreshFeedback();
   }
@@ -1952,7 +1956,8 @@ function Arena({ signOut }: { signOut: () => void }) {
           message,
           reporter: enteredUsername() || "Player",
           platform: clientPlatform(),
-          source: feedbackSource,
+          source: feedbackContext.source,
+          reported_game: feedbackContext.game,
           client_build: clientBuild,
         }),
       });
@@ -1960,7 +1965,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       setFeedbackMessage("");
       setFeedbackStatus(`Saved private report #${saved.id} · ${saved.priority ?? priority} · ${feedbackTypes[saved.kind]}`);
       await refreshFeedback();
-      if (feedbackSource === "arena") {
+      if (feedbackContext.source === "arena") {
         await refreshWallet();
       }
     } catch (error) {
@@ -1985,6 +1990,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     cookieSafeScreen;
 
   const arenaFeedbackLabel = feedbackMessage.trim() ? "Resume feedback draft" : "Send arena feedback";
+  const feedbackGameTitle = ARENA_CARDS.find(card => card.slug === feedbackContext.game)?.title;
   const showCookieLink = Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen;
   const canEditGuest = guestVisit && Boolean(savedName) && !profile && !sessionToken && !loginOpen && authReady && prefsReady;
   const playerDock = (
@@ -2893,6 +2899,7 @@ function Arena({ signOut }: { signOut: () => void }) {
               <Text style={styles.cardTitle}>Send feedback</Text>
             </PanelHeader>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
+              {feedbackGameTitle ? <Text style={styles.label}>Game: {feedbackGameTitle}</Text> : null}
               <Text style={styles.label}>Type</Text>
               <View style={styles.kindRow}>
                 {(Object.keys(feedbackTypes) as FeedbackKind[]).map(kind => (
@@ -2977,6 +2984,9 @@ function Arena({ signOut }: { signOut: () => void }) {
                   <Text style={styles.feedbackItemMeta}>
                     #{item.id} · {item.priority ?? "P2"} · {feedbackTypes[item.kind] ?? item.kind} · {feedbackStates[item.status]}
                   </Text>
+                  {item.reported_game ? <Text style={styles.hint}>
+                    Game: {ARENA_CARDS.find(card => card.slug === item.reported_game)?.title ?? item.reported_game}
+                  </Text> : null}
                   <Text style={styles.copy}>{item.message}</Text>
                   {item.pr_details ? <Text selectable style={styles.hint}>{item.pr_details}</Text> : null}
                   {item.implementation ? <Text style={styles.hint}>{item.implementation}</Text> : null}

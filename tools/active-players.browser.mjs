@@ -160,6 +160,14 @@ async function run(browser, mobile) {
         if (mode === "empty") return route.fulfill({ json: { summary: { total_online: 0, playing: 0, hanging_out: 0, solo: 0, dual: 0, one_v_one: 0, desktop: 0, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
         return route.fulfill({ json: { summary, players, active_window_seconds: 90 } });
       }
+      if (path === "/api/dev/feedback") {
+        const item = { kind: "feature", priority: "P2", message: "Add a replay option", platform: "web", reporter: "Tester",
+          source: "game", status: "open", created_at: trackedSince };
+        return route.fulfill({ json: { total: 2, feedback: [
+          { ...item, id: 42, reported_game: "basketball", game: "pool_masters" },
+          { ...item, id: 41, source: "arena", message: "Legacy lobby report" },
+        ] } });
+      }
       if (path === "/api/games/status") {
         return route.fulfill({ json: { games: [...gameStatuses].map(([slug, status]) => ({ slug, status })) } });
       }
@@ -414,7 +422,21 @@ async function run(browser, mobile) {
 
   await gamesControl.getByRole("button", { name: "Back to Developer tools" }).click();
   await gamesTool.waitFor();
-  await page.getByRole("button", { name: "Close developer tools" }).click();
+
+  // Reported game stays visible separately from developer learning metadata.
+  await page.locator("#developer-tool-feedbacks").click();
+  const feedbackRow = page.getByRole("row").filter({ hasText: "Add a replay option" });
+  await feedbackRow.getByText("Reported from Fast Hoops", { exact: true }).waitFor();
+  await feedbackRow.getByText("Pool Masters", { exact: true }).waitFor();
+  await page.getByRole("searchbox", { name: "Search" }).fill("Fast Hoops");
+  await page.getByText("Legacy lobby report", { exact: true }).waitFor({ state: "hidden" });
+  await feedbackRow.getByRole("button", { name: "Edit report 42" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit report 42" });
+  await editor.getByText("Reported from", { exact: true }).waitFor();
+  await editor.getByText("Fast Hoops", { exact: true }).waitFor();
+  assert.equal(await editor.getByLabel("Game", { exact: true }).inputValue(), "pool_masters");
+  await editor.getByRole("button", { name: "Close report editor" }).click();
+  await page.locator("#dev-feedbacks").getByRole("button", { name: "Close production feedbacks" }).click();
 
   // Empty and error states.
   mode = "empty";

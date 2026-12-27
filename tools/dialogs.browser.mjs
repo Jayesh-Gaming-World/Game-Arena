@@ -88,8 +88,11 @@ async function exercise(browser, mobile) {
   const outside = () => mobile ? page.touchscreen.tap(5, viewport.height / 2) : page.mouse.click(5, viewport.height / 2);
   const methods = ["outside", "escape", "button"];
   const draft = "Keep this unsent draft";
+  const gameDraft = "Add a replay for the last ball";
   const message = page.getByLabel("Message", { exact: true });
   const feedbackReplies = [];
+  const feedbackHistory = [...reports];
+  const submittedFeedback = [];
   let step = "lobby startup";
   let navigations = 0;
   let interruptCricket = !smoke;
@@ -112,10 +115,13 @@ async function exercise(browser, mobile) {
       if (path === "/api/version") return route.fulfill({ json: build });
       if (path === "/api/games/status") return route.fulfill({ json: gameCatalog(gameStatuses) });
       if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
-      if (path === "/api/feedback/mine" && request.method() === "GET") return route.fulfill({ json: reports });
+      if (path === "/api/feedback/mine" && request.method() === "GET") return route.fulfill({ json: feedbackHistory });
       if (path === "/api/feedback/private" && request.method() === "POST" && feedbackReplies.length) {
-        if (request.postDataJSON().message !== draft) errors.push("Wrong draft submitted");
-        return route.fulfill(await feedbackReplies.shift());
+        const submission = request.postDataJSON();
+        submittedFeedback.push(submission);
+        const reply = await feedbackReplies.shift();
+        if (reply.json.reported_game) feedbackHistory.push(reply.json);
+        return route.fulfill(reply);
       }
       if (path.startsWith("/api/feedback")) errors.push("Unexpected feedback submission");
       if (path.endsWith("/leaderboard")) return route.fulfill({ json: rows });
@@ -515,6 +521,8 @@ async function exercise(browser, mobile) {
       retry.resolve({ json: { id: 99, kind: "bug" } });
       await visible(page.getByText(/Saved private report #99/));
       assert.equal(await message.inputValue(), "");
+      assert.deepEqual(submittedFeedback.map(({ message, source, reported_game }) => [message, source, reported_game ?? null]),
+        [[draft, "arena", null], [draft, "arena", null]], "Lobby feedback must not be associated with a game");
       await dismiss("Close feedback", "button");
       await visible(send);
 
@@ -589,8 +597,17 @@ async function exercise(browser, mobile) {
       step = "reopen after the last dismissal";
       await open("Feedback");
       await checkDraft();
+      assert.equal(await page.getByText("Game: Cricket Smash", { exact: true }).count(), 0,
+        "Reopening a lobby draft inside a game must preserve its original context");
+      await message.fill("");
       await dismiss("Close feedback", "button");
       await visible(selected);
+
+      step = "a fresh Cricket draft records its game and survives reopening from the lobby";
+      await open("Feedback");
+      await visible(page.getByText("Game: Cricket Smash", { exact: true }));
+      await message.fill(gameDraft);
+      await dismiss("Close feedback", "button");
 
       step = "resume the cookie prompt on return without changing the saved choice";
       await press(button("Game Arena"));
@@ -606,6 +623,19 @@ async function exercise(browser, mobile) {
       await press(button("Accept cookies"));
       await visible(button("Cookie settings"));
       assert.equal(await savedChoice(), "accepted");
+
+      step = "the feedback request and My reports use the game where the draft started";
+      await press(resume);
+      await visible(page.getByText("Game: Cricket Smash", { exact: true }));
+      assert.equal(await message.inputValue(), gameDraft);
+      feedbackReplies.push({ json: { id: 100, message: gameDraft, kind: "ui", source: "game", reported_game: "cricket-smash", status: "open" } });
+      await press(button("Send"));
+      await visible(page.getByText(/Saved private report #100/));
+      const { message: sentMessage, source, reported_game: reportedGame } = submittedFeedback.at(-1);
+      assert.deepEqual([sentMessage, source, reportedGame], [gameDraft, "game", "cricket-smash"]);
+      const report = page.getByText(gameDraft, { exact: true }).locator("..");
+      await visible(report.getByText("Game: Cricket Smash", { exact: true }));
+      await dismiss("Close feedback", "button");
     }
     if (!smoke) await checkGameSessions();
     assert.equal(navigations, 1, "Unexpected startup retry or reload");
