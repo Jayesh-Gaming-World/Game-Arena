@@ -1370,3 +1370,23 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   border-color: transparent !important;
   box-shadow: none !important;
 }
+
+/* Gamer ID picker: the same warm card as the Arena Currency dialog. */
+#arena-gamer-id-dialog {
+  background-image:
+    radial-gradient(120% 80% at 50% 0%, rgba(255, 190, 100, 0.14) 0%, rgba(255, 190, 100, 0) 60%),
+    linear-gradient(180deg, #2a1c14 0%, #1b120d 55%, #140d0a 100%) !important;
+}
+#arena-gamer-id-save:not([aria-disabled="true"]) {
+  background-image: linear-gradient(180deg, #ffb257 0%, #e8772e 55%, #c75a18 100%);
+}
+#arena-gamer-id-dialog [role="button"]:focus-visible,
+#arena-gamer-id-edit:focus-visible {
+  outline: 3px solid #ffe9b8;
+  outline-offset: 2px;
+}
+#arena-gamer-id-dialog:focus { outline: none; }
+#arena-player-name { overflow-wrap: anywhere; }
+@media (any-pointer: coarse) {
+  #arena-gamer-id-edit::after { content: ""; position: absolute; inset: -7px; }
+}

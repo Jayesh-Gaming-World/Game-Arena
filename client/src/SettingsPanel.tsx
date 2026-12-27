@@ -407,6 +407,7 @@ export function SettingsPanel({
   signedIn,
   buildDetails,
   onSaveName,
+  onEditGamerId,
   apiBase = "",
   sessionToken = "",
   onAccountDeleted,
@@ -419,6 +420,8 @@ export function SettingsPanel({
   signedIn: boolean;
   buildDetails: React.ReactNode;
   onSaveName: (name: string) => Promise<NameSaveResult>;
+  /** Signed-in players change their public name in the Gamer ID editor. */
+  onEditGamerId?: () => void;
   apiBase?: string;
   sessionToken?: string;
   onAccountDeleted?: () => void;
@@ -691,7 +694,7 @@ export function SettingsPanel({
                     <PersonIcon />
                   </View>
                   <View style={{ flexShrink: 1 }}>
-                    <Text style={styles.rowLabel}>Player name</Text>
+                    <Text style={styles.rowLabel}>{signedIn ? "Gamer ID" : "Player name"}</Text>
                     <Text style={styles.rowHint}>
                       {currentName ? `Playing as ${currentName}` : "No name yet"}
                       {signedIn ? " · saved to your account" : ""}
@@ -699,7 +702,16 @@ export function SettingsPanel({
                   </View>
                 </View>
               </View>
-              {nameForm}
+              {signedIn ? (
+                <Pressable
+                  accessibilityRole="button"
+                  nativeID="settings-gamer-id"
+                  onPress={onEditGamerId}
+                  style={({ pressed }) => [styles.saveButton, pressed && styles.triggerPressed]}
+                >
+                  <Text style={styles.saveLabel}>Change Gamer ID</Text>
+                </Pressable>
+              ) : nameForm}
               <AccountDataSection
                 visible={visible}
                 signedIn={signedIn}
