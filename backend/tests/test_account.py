@@ -84,7 +84,8 @@ def test_account_export_returns_only_the_signed_in_users_data(
     saved = client.post(
         "/api/feedback",
         headers=first,
-        json={"kind": "privacy", "message": "Please export my reports.", "platform": "web", "player_name": "Ada"},
+        json={"kind": "privacy", "message": "Please export my reports.", "platform": "web",
+              "player_name": "Ada", "reported_game": "cricket-smash"},
     )
     assert saved.status_code == 201
     client.post(
@@ -107,6 +108,7 @@ def test_account_export_returns_only_the_signed_in_users_data(
     assert body["wallet"]["balance"] >= 0
     assert body["wallet"]["daily_challenge_progress"]
     assert [report["message"] for report in body["private_feedback"]] == ["Please export my reports."]
+    assert [report["reported_game"] for report in body["private_feedback"]] == ["cricket-smash"]
     assert "exported_at" in body
     assert body["retention_policy"]["closed_report_days"] == 90
     dumped = exported.text

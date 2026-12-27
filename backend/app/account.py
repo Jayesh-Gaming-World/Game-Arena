@@ -244,7 +244,7 @@ def export_account_data(user_id: int) -> dict[str, Any]:
             connection,
             f"""
             SELECT id, kind, priority, message, reporter, platform,
-                   COALESCE(NULLIF(source, ''), 'game') AS source, status, pr_details,
+                   COALESCE(NULLIF(source, ''), 'game') AS source, reported_game, status, pr_details,
                    implementation, client_build, server_build, retention_hold,
                    {_stamp("created_at")} AS created_at, {_stamp("closed_at")} AS closed_at
             FROM private_feedback
