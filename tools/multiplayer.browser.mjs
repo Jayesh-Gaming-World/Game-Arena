@@ -124,6 +124,8 @@ async function checkQueueRefresh(width, height) {
       // ticket. A poll confirms the page can release that ticket on reload.
       await Promise.all([queueResponse("hyper_puck", "poll"), press(button(page, "Queue for Online 1v1"))]);
       await Promise.all([joined("hyper_puck"), page.reload({ waitUntil: "domcontentloaded" })]);
+      await inReach(page, queues(1));
+      await press(page.locator("#arena-tile-hyper-puck"));
       await inReach(page, "Cancel queue");
       await Promise.all([queueResponse("hyper_puck", "leave"), press(button(page, "Cancel queue"))]);
       await page.locator("#club-queue-badge").waitFor({ state: "hidden" });
