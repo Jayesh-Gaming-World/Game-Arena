@@ -13,6 +13,7 @@ import Svg, {
   Text as Label,
 } from "react-native-svg";
 import { Match, pockets, clamp } from "./match";
+import { objectBallTrajectory, poolCueGuide } from "./aimTrajectory";
 
 const series = (n: number) => Array.from({ length: n }, (_, i) => i);
 const palettes = {
@@ -179,26 +180,26 @@ function Guide({ m }: { m: Match }) {
     y = Math.sin(m.angle),
     pool = m.kind === "pool";
   let length = pool ? 480 : m.powerSpeed ** 2 / 302;
-  for (let l = 0; l < length; l += 2) {
-    const u = b.x + l * x,
-      v = b.y + l * y;
-    if (
-      u < (pool ? 58 : 45) ||
-      u > (pool ? 302 : 315) ||
-      v < (pool ? 32 : 38) ||
-      v > (pool ? 468 : 462) ||
-      (pool
-        ? m.balls.some(
-            (a) => a.n && !a.out && Math.hypot(a.x - u, a.y - v) < 20,
-          )
-        : m.green.blocks.some(
-            (a) =>
-              Math.abs(a.x - u) < a.w / 2 + 8 &&
-              Math.abs(a.y - v) < a.h / 2 + 8,
-          ))
-    ) {
-      length = l;
-      break;
+  if (pool) {
+    length = poolCueGuide(b, m.angle, m.balls).length;
+  } else {
+    for (let l = 0; l < length; l += 2) {
+      const u = b.x + l * x,
+        v = b.y + l * y;
+      if (
+        u < 45 ||
+        u > 315 ||
+        v < 38 ||
+        v > 462 ||
+        m.green.blocks.some(
+          (a) =>
+            Math.abs(a.x - u) < a.w / 2 + 8 &&
+            Math.abs(a.y - v) < a.h / 2 + 8,
+        )
+      ) {
+        length = l;
+        break;
+      }
     }
   }
   return (
@@ -235,6 +236,63 @@ function Guide({ m }: { m: Match }) {
           stroke="#ffe19c"
         />
       )}
+    </G>
+  );
+}
+function TargetTrajectory({ m }: { m: Match }) {
+  if (m.kind !== "pool") return null;
+  const target = objectBallTrajectory(m.cue, m.angle, m.balls);
+  if (!target) return null;
+  const back = 9;
+  const wing = 4.6;
+  const tipX = target.end.x;
+  const tipY = target.end.y;
+  const bx = tipX - target.dir.x * back;
+  const by = tipY - target.dir.y * back;
+  const px = -target.dir.y * wing;
+  const py = target.dir.x * wing;
+  const arrow = `M${tipX} ${tipY}L${bx + px} ${by + py}L${bx - px} ${by - py}Z`;
+  // Keep the dashed shaft from running through the arrowhead.
+  const shaft = Math.max(0, target.length - 8);
+  const shaftEnd = {
+    x: target.start.x + target.dir.x * shaft,
+    y: target.start.y + target.dir.y * shaft,
+  };
+  return (
+    <G pointerEvents="none">
+      <Line
+        x1={target.start.x}
+        y1={target.start.y}
+        x2={target.end.x}
+        y2={target.end.y}
+        stroke="#ffcf6a"
+        strokeWidth={7}
+        strokeLinecap="round"
+        opacity={0.32}
+      />
+      <Line
+        x1={target.start.x}
+        y1={target.start.y}
+        x2={shaftEnd.x}
+        y2={shaftEnd.y}
+        stroke="#1a1208"
+        strokeWidth={3.6}
+        strokeLinecap="round"
+        strokeDasharray="6 4"
+        opacity={0.55}
+      />
+      <Line
+        x1={target.start.x}
+        y1={target.start.y}
+        x2={shaftEnd.x}
+        y2={shaftEnd.y}
+        stroke="#ffe7a8"
+        strokeWidth={2.3}
+        strokeLinecap="round"
+        strokeDasharray="6 4"
+        opacity={0.98}
+      />
+      <Path d={arrow} fill="#ffe7a8" stroke="#3a2408" strokeWidth={0.8} />
     </G>
   );
 }
@@ -678,6 +736,7 @@ export function Field({ m }: { m: Match }) {
               .map((b) => (
                 <Orb key={b.n} {...b} r={m.kind === "pool" ? 10 : 8} />
               ))}
+            {!m.cpu && m.phase === "ready" && <TargetTrajectory m={m} />}
           </>
         )}
       </Svg>
