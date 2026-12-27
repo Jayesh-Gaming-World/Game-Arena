@@ -261,6 +261,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
             <span>Search</span>
             <input
               type="search"
+              aria-label="Search"
               value={filters.q}
               placeholder="#id, message, game, reporter, fixer, PR, learning, tag"
               onChange={(event) => set("q", event.target.value)}
