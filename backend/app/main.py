@@ -37,6 +37,7 @@ from app.schemas import (
 )
 from app.boost_prices import router as boost_prices_router
 from app.ac_economy import router as ac_economy_router
+from app.contributors import router as contributors_router
 from app.boosts import router as boosts_router
 from app.garage import router as garage_router
 from app.wallet import router as wallet_router
@@ -172,6 +173,7 @@ app.include_router(garage_router)
 app.include_router(boost_prices_router)
 app.include_router(dev_ac_reload_router)
 app.include_router(ac_economy_router)
+app.include_router(contributors_router)
 app.include_router(hyper_puck_online_router)
 app.include_router(club_router)
 

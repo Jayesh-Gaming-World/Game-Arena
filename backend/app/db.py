@@ -227,6 +227,9 @@ def init_db() -> None:
             from app.game_metrics import init_game_metrics
 
             init_game_metrics()
+            from app.contributors import init_contributors
+
+            init_contributors()
             return
         except Exception as error:  # noqa: BLE001 - startup retry until Postgres accepts connections
             last_error = error
