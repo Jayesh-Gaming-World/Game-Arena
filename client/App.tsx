@@ -2933,7 +2933,8 @@ function Arena({ signOut }: { signOut: () => void }) {
       ) : null}
 
       {isDeveloper && developerOpen && (
-        <DeveloperTools apiBase={apiBase} token={sessionToken} onGameStatusChange={onGameStatusChange} onClose={() => setDeveloperOpen(false)} />
+        <DeveloperTools apiBase={apiBase} token={sessionToken} canReloadAc={Boolean(profile?.can_reload_ac)}
+          onOwnBalanceChange={() => void refreshWallet()} onGameStatusChange={onGameStatusChange} onClose={() => setDeveloperOpen(false)} />
       )}
 
       <Modal visible={feedbackOpen} transparent animationType="fade" accessibilityLabel="Send feedback" onRequestClose={() => setFeedbackOpen(false)}>

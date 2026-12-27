@@ -16,6 +16,7 @@ from app.account import router as account_router
 from app.auth import router as auth_router
 from app.auth import user_from_authorization
 from app.auth import session_cookie_token
+from app.dev_ac_reload import router as dev_ac_reload_router
 from app.dev_feedback import router as dev_feedback_router
 from app.game_control import require_game_available, router as game_control_router
 from app.game_metrics import router as game_metrics_router
@@ -166,6 +167,7 @@ app.include_router(account_router)
 app.include_router(wallet_router)
 app.include_router(boosts_router)
 app.include_router(boost_prices_router)
+app.include_router(dev_ac_reload_router)
 app.include_router(hyper_puck_online_router)
 app.include_router(club_router)
 

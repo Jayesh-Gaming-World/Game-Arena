@@ -9,6 +9,7 @@ import { listActivePlayers } from "./activePlayersApi";
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
 const ArenaBoostPage = lazy(() => import("./ArenaBoostPage").then((module) => ({ default: module.ArenaBoostPage })));
 const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
+const ReloadAcPage = lazy(() => import("./ReloadAcPage").then((module) => ({ default: module.ReloadAcPage })));
 const GameManagementPage = lazy(() => import("./GameManagementPage").then((module) => ({ default: module.GameManagementPage })));
 
 function FeedbackIcon() {
@@ -27,19 +28,26 @@ function GamesIcon() {
   return <Text aria-hidden style={styles.glyph}>▦</Text>;
 }
 
+function ReloadIcon() {
+  return <Text aria-hidden style={styles.glyph}>＋</Text>;
+}
+
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Inspect, filter, and edit production feedback", Icon: FeedbackIcon },
   { id: "players", label: "Active Players", description: "See who is online, their device, activity and session time", Icon: PlayersIcon },
   { id: "games", label: "Games Control", description: "Manage Arena availability and view per-game activity", Icon: GamesIcon },
   { id: "boosts", label: "Arena Boost", description: "Tune the AC cost of every Solo boost", Icon: BoostIcon },
+  { id: "reload", label: "Reload AC", description: "Add AC to a player for production testing", Icon: ReloadIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
 
-export function DeveloperTools({ apiBase, token, onClose, onGameStatusChange }: {
+export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange, onClose, onGameStatusChange }: {
   apiBase: string;
   token: string;
+  canReloadAc: boolean;
+  onOwnBalanceChange?: () => void;
   onClose: () => void;
   onGameStatusChange?: (slug: string, status: GameStatus) => void;
 }) {
@@ -83,6 +91,15 @@ export function DeveloperTools({ apiBase, token, onClose, onGameStatusChange }: 
     );
   }
 
+  if (tool === "reload") {
+    return (
+      <Suspense fallback={null}>
+        <ReloadAcPage apiBase={apiBase} token={token} canReload={canReloadAc} onOwnBalanceChange={onOwnBalanceChange}
+          onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
   if (tool === "feedbacks") {
     return (
       <Suspense fallback={null}>
@@ -104,13 +121,18 @@ export function DeveloperTools({ apiBase, token, onClose, onGameStatusChange }: 
           </PanelHeader>
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={styles.toolList}>
-            {TOOLS.map(({ id, label, description, Icon }) => (
+            {TOOLS.map(({ id, label, description, Icon }) => {
+              // Every developer sees Reload AC, but only a whitelisted email can use it.
+              const locked = id === "reload" && !canReloadAc;
+              return (
               <Pressable
                 key={id}
                 nativeID={"developer-tool-" + id}
                 accessibilityRole="button"
                 accessibilityLabel={id === "players" && online !== null ? label + " (" + online + " online)" : label}
-                style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.tool, pressed && styles.pressed, locked && styles.locked]}
+                disabled={locked}
+                accessibilityState={{ disabled: locked }}
                 onPress={() => setTool(id)}
               >
                 <View style={styles.badge}><Icon /></View>
@@ -124,11 +146,12 @@ export function DeveloperTools({ apiBase, token, onClose, onGameStatusChange }: 
                       </View>
                     ) : null}
                   </View>
-                  <Text style={styles.toolHint}>{description}</Text>
+                  <Text style={styles.toolHint}>{locked ? "Whitelisted email only" : description}</Text>
                 </View>
                 <Text aria-hidden style={styles.chevron}>›</Text>
               </Pressable>
-            ))}
+              );
+            })}
           </ScrollView>
         </View>
       </View>
@@ -153,6 +176,7 @@ const styles = StyleSheet.create({
     borderColor: "rgba(240, 195, 106, 0.45)", backgroundColor: "#33200f",
   },
   pressed: { opacity: 0.75 },
+  locked: { opacity: 0.45, cursor: "auto" },
   badge: {
     width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 10,
     borderWidth: 1, borderColor: "#ffd9a0", backgroundColor: "#e8772e",

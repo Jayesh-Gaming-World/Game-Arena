@@ -57,6 +57,7 @@ class PlayerProfile(BaseModel):
     average_score: float
     # Shows the Developer tools. Every /api/dev route checks this again on the server.
     is_dev: bool = False
+    can_reload_ac: bool = False
 
 
 class LoginResponse(BaseModel):
@@ -270,6 +271,43 @@ def is_dev_user(connection: Any, user_id: int, provider: str) -> bool:
     return any((row["email"] or "").strip().lower() in allowed for row in rows)
 
 
+def ac_reload_emails() -> frozenset[str]:
+    """Developer emails allowed to grant AC, from the comma-separated DEV_AC_RELOAD_EMAILS."""
+    entries = (entry.strip().lower() for entry in _env("DEV_AC_RELOAD_EMAILS").split(","))
+    return frozenset(entry for entry in entries if entry)
+
+
+def ac_reload_email(connection: Any, user_id: int, provider: str) -> str | None:
+    """The verified Google email on both developer lists, or None when this session may not grant AC."""
+    allowed = developer_emails() & ac_reload_emails()
+    if not allowed or provider != "google":
+        return None
+    rows = connection.execute(
+        """
+        SELECT email
+        FROM user_identities
+        WHERE user_id = %s AND provider = 'google' AND email_verified IS TRUE
+        """,
+        (user_id,),
+    ).fetchall()
+    emails = ((row["email"] or "").strip().lower() for row in rows)
+    return next((email for email in emails if email in allowed), None)
+
+
+def can_reload_ac(connection: Any, user_id: int, provider: str) -> bool:
+    return ac_reload_email(connection, user_id, provider) is not None
+
+
+def require_ac_reload_developer(authorization: str | None) -> dict[str, Any]:
+    """The signed-in developer who may grant AC, with their email: 401 without a session, 403 otherwise."""
+    user = require_developer(authorization)
+    with get_connection() as connection:
+        email = ac_reload_email(connection, int(user["id"]), str(user["provider"]))
+    if email is None:
+        raise HTTPException(status_code=403, detail="AC reload access required.")
+    return {**user, "email": email}
+
+
 def require_developer(authorization: str | None) -> dict[str, Any]:
     """The signed-in developer: 401 without a session, 403 for anyone else."""
     user = user_from_authorization(authorization)
@@ -306,6 +344,7 @@ def _profile_for_user(connection: Any, user_id: int, provider: str) -> PlayerPro
         best_score=int(stats["best_score"]),
         average_score=round(float(stats["average_score"]), 1),
         is_dev=is_dev_user(connection, user_id, provider),
+        can_reload_ac=can_reload_ac(connection, user_id, provider),
     )
 
 

@@ -1,0 +1,47 @@
+/* Developer > Reload AC. Layout only; colours and buttons come from feedbacks.css. */
+.devac .devfb-btn { min-height: 44px; }
+.devac .devfb-back { min-width: 44px; }
+.devac :is(input) { min-height: 44px; font-size: 16px; }
+.devac-caption { flex: none; margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; }
+.devac-search { flex: none; display: flex; gap: 8px; }
+.devac-search input { flex: 1; min-width: 0; }
+.devac-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+.devac-panel { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255, 226, 170, 0.05); }
+.devac .devac-panel h2 { font-size: 16px; }
+.devac-panel > p { margin: 8px 0 0; color: var(--muted); }
+.devac ul { list-style: none; margin: 0; padding: 0; }
+.devac li { min-width: 0; padding: 10px 0; }
+.devac li + li { border-top: 1px solid var(--line); }
+.devac-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; }
+.devac-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.devac-name strong { color: #fff1d6; font-size: 15px; font-weight: 900; }
+.devac small { color: var(--muted); font-size: 12px; }
+.devac-you { margin-left: 8px; padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--gold); font-size: 11px; }
+.devac-balance { padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--field); color: var(--gold); font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.devac-add { min-width: 96px; }
+.devac-grant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; align-items: end; margin-top: 10px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(8, 5, 3, 0.45); }
+.devac-presets { grid-column: 1 / -1; display: flex; gap: 8px; }
+.devac-presets .devfb-btn { flex: 1 1 0; padding-inline: 8px; white-space: nowrap; }
+.devac .devfb-btn[aria-pressed="true"] { border-color: var(--gold-strong); background: linear-gradient(180deg, #8a5224 0%, #6a3c18 55%, #4e2a10 100%); }
+.devac-grant input[aria-invalid="true"] { border-color: #f0a8a0; }
+.devac-grant > .devfb-primary { grid-column: 1 / -1; }
+.devac-history li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.devac-entry-top { display: flex; justify-content: space-between; gap: 10px; }
+.devac-entry-top strong { min-width: 0; color: #fff1d6; font-weight: 900; }
+.devac-entry-top b { color: var(--gold); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.devac-history li p { margin: 4px 0 0; color: #e6d3bd; font-size: 13px; }
+@media (max-width: 720px), (max-height: 500px) {
+  /* One scrolling column: the players, then the audit log. */
+  .devac-columns { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
+  .devac-panel { flex: none; overflow: visible; padding: 10px; }
+}
+@media (max-width: 520px) {
+  .devac-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .devac-name { grid-column: 1 / -1; }
+  .devac-balance { justify-self: start; }
+  .devac-grant { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  .devac-presets { gap: 6px; }
+}
+@media (max-height: 500px) {
+  .devac-caption { display: none; }
+}

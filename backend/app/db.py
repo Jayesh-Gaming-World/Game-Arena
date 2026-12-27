@@ -179,6 +179,9 @@ def init_db() -> None:
             from tools import init_tools
 
             init_wallet()
+            from app.dev_ac_reload import init_dev_ac_reload
+
+            init_dev_ac_reload()
             from app.boosts import init_boosts
 
             init_boosts()

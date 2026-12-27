@@ -114,6 +114,7 @@ Google and Facebook sign-in need these environment variables on the API:
 | --- | --- |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID |
 | `DEV_MODE_EMAILS` | Comma-separated emails that get Developer mode. Works only with a Google sign-in whose email Google has verified; leave empty to turn it off |
+| `DEV_AC_RELOAD_EMAILS` | Comma-separated emails allowed to use Developer > Reload AC, which adds AC to any signed-in account for production testing. Each email must also be in `DEV_MODE_EMAILS`; leave empty to turn it off |
 | `FACEBOOK_APP_ID` | Facebook app ID |
 | `FACEBOOK_APP_SECRET` | Facebook app secret, kept on the server |
 

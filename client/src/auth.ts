@@ -29,6 +29,8 @@ export type PlayerProfile = {
   average_score: number;
   /** True for whitelisted developers. Unlocks the Developer tools. */
   is_dev?: boolean;
+  /** True for developers whose email may add AC (Developer > Reload AC). */
+  can_reload_ac?: boolean;
 };
 
 export type LoginResponse = {
