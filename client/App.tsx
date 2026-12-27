@@ -666,6 +666,14 @@ function Arena({ signOut }: { signOut: () => void }) {
     game === currentGame || parked.some(saved => saved.id === game.card.slug));
   const currentMatch = currentGame ? onlineMatch(currentGame) : undefined;
   const activeSharedPause = currentMatch?.live ? currentMatch.pause : null;
+  const resumeGames = parked.map(saved => {
+    if (!saved.onlineRoom) return saved;
+    const route = GAME_ROUTES.find(game => game.card.slug === saved.id);
+    const match = route && onlineMatch(route);
+    if (match?.room !== saved.onlineRoom || !match.pause || match.ended) return saved;
+    const opponentReady = match.pause.ready[1 - match.seat];
+    return { ...saved, summary: opponentReady ? "Opponent ready" : "Opponent paused" };
+  });
   useEffect(() => {
     if (leaveRequest?.online && currentMatch?.ended) {
       setLeaveRequest(null);
@@ -2229,7 +2237,7 @@ function Arena({ signOut }: { signOut: () => void }) {
               </View>
               {parked.length > 0 ? (
                 <View style={{ width: resumeWidth, height: lobbyResumeHeight }}>
-                  <ResumeGames games={parked} onResume={resumeGame} height={lobbyResumeHeight} />
+                  <ResumeGames games={resumeGames} onResume={resumeGame} height={lobbyResumeHeight} />
                 </View>
               ) : null}
             </View>
@@ -2249,7 +2257,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       ) : null}
       {screen !== "arena" && parked.length > 0 ? (
         <View style={[styles.gameResumeDock, { width: resumeWidth, marginTop: scrollDock ? 0 : 48 }]}>
-          <ResumeGames games={parked} onResume={resumeGame} height={gameResumeHeight} />
+          <ResumeGames games={resumeGames} onResume={resumeGame} height={gameResumeHeight} />
         </View>
       ) : null}
       {screen === "name" ? renderGameScroll() : null}

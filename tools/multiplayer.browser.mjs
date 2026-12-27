@@ -427,6 +427,22 @@ async function playSharedPause(slug, title, table) {
   const pauseNotice = b.locator("#online-pause-dialog");
   const resume = `Resume ${title}`;
   const tile = page => page.locator("#arena-tile-" + slug);
+  const checkResumeBadge = async (page, text) => {
+    const badge = button(page.locator("#arena-resume-stack"), resume);
+    const status = badge.getByText(text, { exact: true });
+    await status.waitFor();
+    assert.equal(await status.getAttribute("aria-live"), "polite");
+    await inReach(page, resume);
+    const labelFits = await status.evaluate((el) => {
+      const badge = el.closest('[role="button"]').getBoundingClientRect();
+      const label = el.getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+        label.left >= badge.left && label.right <= badge.right &&
+        label.top >= badge.top && label.bottom <= badge.bottom;
+    });
+    assert(labelFits, `${text} is clipped at ${JSON.stringify(page.viewportSize())}`);
+    return badge;
+  };
   const pauseFromGame = async () => {
     await press(a, "Game Arena");
     await a.locator("#leave-game-dialog").getByText(`Leave ${title}?`, { exact: true }).waitFor();
@@ -506,9 +522,12 @@ async function playSharedPause(slug, title, table) {
     }
 
     step = table ? "both players park; one Resume cannot restart play" : "Wait keeps the opponent in the same game without restarting it";
+    await checkResumeBadge(a, "Opponent paused");
+    let pausedBadgeShot;
     if (table) {
       await press(b, "Pause too");
-      await button(b, resume).waitFor();
+      const badge = await checkResumeBadge(b, "Opponent paused");
+      pausedBadgeShot = await badge.screenshot({ animations: "disabled" });
       await press(a, resume);
     } else {
       await press(b, "Wait");
@@ -522,6 +541,18 @@ async function playSharedPause(slug, title, table) {
     ]);
     const readySeat = table ? waitingA.state.pauseState.by : 1 - waitingA.state.pauseState.by;
     assert.equal(waitingA.state.pauseState.ready[readySeat], true, "The wrong seat became ready");
+    step = "the parked badge updates when the opponent is ready";
+    const readyBadge = await checkResumeBadge(table ? b : a, "Opponent ready");
+    if (table) {
+      const readyBadgeShot = await readyBadge.screenshot({ animations: "disabled" });
+      if (pausedBadgeShot.equals(readyBadgeShot)) {
+        writeFileSync("failure-shared-pause-" + slug + "-badge.png", readyBadgeShot);
+        assert.fail("The badge looked the same when the opponent became ready");
+      }
+      await b.setViewportSize({ width: 844, height: 390 });
+      await checkResumeBadge(b, "Opponent ready");
+      await b.setViewportSize({ width: 390, height: 844 });
+    }
     assert.deepEqual(snapshot(waitingA.state), snapshot(heldA.state), "One ready player advanced the match");
     await Promise.all([
       waitFrozen(watchA, waitingA, title + ": one ready player advanced the desktop state"),
@@ -553,7 +584,7 @@ async function playSharedPause(slug, title, table) {
       await button(a, resume).waitFor({ state: "hidden" });
     }
     assert.deepEqual(failures, []);
-    console.log("Passed shared pause, matching frozen state, readiness and exit for " + title + ".");
+    console.log("Passed shared pause, matching frozen state, live badge readiness and exit for " + title + ".");
   } catch (error) {
     await Promise.all([a, b].map((page, index) => page.screenshot({
       path: "failure-shared-pause-" + slug + "-" + (index ? "phone" : "desktop") + ".png",
