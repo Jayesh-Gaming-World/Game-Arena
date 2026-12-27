@@ -12,6 +12,7 @@ const AcEconomyPage = lazy(() => import("./AcEconomyPage").then((module) => ({ d
 const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
 const ReloadAcPage = lazy(() => import("./ReloadAcPage").then((module) => ({ default: module.ReloadAcPage })));
 const GameManagementPage = lazy(() => import("./GameManagementPage").then((module) => ({ default: module.GameManagementPage })));
+const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").then((module) => ({ default: module.PrivateContributorsPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
@@ -37,6 +38,10 @@ function ReloadIcon() {
   return <Text aria-hidden style={styles.glyph}>＋</Text>;
 }
 
+function ContributorsIcon() {
+  return <Text aria-hidden style={styles.glyph}>✦</Text>;
+}
+
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Inspect, filter, and edit production feedback", Icon: FeedbackIcon },
@@ -45,6 +50,7 @@ const TOOLS = [
   { id: "boosts", label: "Arena Boost", description: "Tune the AC cost of every Solo boost", Icon: BoostIcon },
   { id: "reload", label: "Reload AC", description: "Add AC to a player for production testing", Icon: ReloadIcon },
   { id: "economy", label: "AC Economy", description: "See how AC is earned and spent, to price boosts", Icon: EconomyIcon },
+  { id: "contributors", label: "Private Contributors", description: "Manage approved GitHub contributors and Feedback MCP access", Icon: ContributorsIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
@@ -122,6 +128,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     return (
       <Suspense fallback={null}>
         <FeedbacksPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
+  if (tool === "contributors") {
+    return (
+      <Suspense fallback={null}>
+        <PrivateContributorsPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
       </Suspense>
     );
   }
