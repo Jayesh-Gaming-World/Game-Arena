@@ -395,3 +395,66 @@ test("WarmShaders reports intentionally suspended demand-menu frames as non-movi
   paint();
   assert.deepEqual(samples, [false, true]);
 });
+
+test("Turbo Rush only demand-renders its fully drawn Medium/Low solo ready card", () => {
+  let high = false, online = null, sessionVisible = true, slot = 0, playable;
+  const state = [false, false], moving = [];
+  const gate = {
+    whenPlayable(fn) { playable = fn; return () => {}; },
+    frame(value) { moving.push(value); },
+  };
+  const jsx = (type, props) => ({ type, ...props });
+  const { TurboStage } = load("TurboStage.web.tsx", {
+    "./ArenaCanvas": { Canvas: "canvas" },
+    "./gameSessionContext": { useGameSessionVisible: () => sessionVisible },
+    "./graphicsQuality": { useCanvasQuality: () => ({}), useGraphicsQuality: () => ({ high }) },
+    "./club/arenaDuel": { useDuel: name => { assert.equal(name, "turbo_rush"); return online; } },
+    react: {
+      useContext: () => gate,
+      useEffect: fn => { fn(); },
+      useState: () => {
+        const index = slot++;
+        return [state[index], next => { state[index] = next; }];
+      },
+    },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { StyleSheet: { create: styles => styles } },
+    three: { ACESFilmicToneMapping: 1 },
+    "./turboEffects": { TurboEffects: "effects" },
+    "./warmShaders": { WarmShaders: "warm" },
+    "./gameGateContext": { GameGateContext: {} },
+    "./TurboWorld": { TurboWorld: "world" },
+  });
+  function render(phase = "ready", rival, paused = false) {
+    slot = 0;
+    return TurboStage({ game: { phase }, input: {}, rival, paused, onEvents: () => {} });
+  }
+  let stage = render();
+  assert.equal(stage.frameloop, "always", "initial warmup");
+  stage.children[0].onReady();
+  assert.equal(render().frameloop, "always", "loaded World alone is insufficient");
+  playable();
+  state[1] = false;
+  assert.equal(render().frameloop, "always", "GameGate ready alone is insufficient");
+  state[1] = true;
+  stage = render();
+  assert.equal(stage.frameloop, "demand");
+  assert.equal(stage.children[1].moving, false);
+  assert.equal(moving.at(-1), false, "idle breaks frame-measurement continuity");
+  for (const phase of ["countdown", "playing", "wrecking", "over"]) {
+    stage = render(phase);
+    assert.equal(stage.frameloop, "always", phase);
+    assert.equal(stage.children[1].moving, true, phase);
+  }
+  assert.equal(render("playing", undefined, true).frameloop, "always", "paused race still renders");
+  assert.equal(render("ready", {}).frameloop, "always", "rival rendering is authoritative");
+  online = { live: false }; // A duel without a race/rival yet must never demand-render.
+  assert.equal(render().frameloop, "always", "matched online stage must continue");
+  online = null;
+  high = true;
+  assert.equal(render().frameloop, "always", "High attract preserved");
+  high = false;
+  sessionVisible = false;
+  stage = render();
+  assert.equal(stage.children[0].webSessionActive, false, "parked status forwarded to World");
+});
