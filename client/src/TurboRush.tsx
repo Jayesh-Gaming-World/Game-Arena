@@ -6,6 +6,8 @@ import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View
 import { extraLife, launch, MAX_HULL, newGame, OVERDRIVE_SECONDS, streakMultiplier, type Game, type GameEvent, type Input } from "./turbo";
 import { BoostBar } from "./boosts/BoostBar";
 import { useBoosts } from "./boosts/useBoosts";
+import { GaragePanel } from "./garage/GaragePanel";
+import { useGarage } from "./garage/useGarage";
 import { rivalGap } from "./turboRival";
 import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
@@ -35,6 +37,7 @@ function snapshot(game: Game) {
     streakEnding: game.streakTime < 3,
     hull: game.hull,
     hardcore: game.hardcore,
+    carBonus: game.carBonus,
     nitro: Math.round(game.nitro * 100),
     boosting: game.boosting,
     overdrive: Math.ceil(game.overdrive),
@@ -70,6 +73,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
   const boosts = useBoosts("turbo_rush");
+  const garage = useGarage();
+  const [garageOpen, setGarageOpen] = useState(false);
   blockedRef.current = blocked || onlineHeld || !!boosts.pending;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
@@ -137,8 +142,9 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         boost: game.boosting,
         wrecked: game.phase === "wrecking" || game.phase === "over",
       });
-    } else launch(game, undefined, hardcoreRun(armed, false));
+    } else launch(game, undefined, hardcoreRun(armed, false), garage.car.multiplier);
     boosts.newRun();
+    setGarageOpen(false);
     setNewBest(false);
     setPaused(false);
     setBanner(null);
@@ -293,12 +299,36 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   }, []);
 
   // Space starts the race from the ready card and plays again after Wrecked (without boosting).
-  useSpacebarStartReplay(!duel && (hud.phase === "ready" || hud.phase === "over"), start, blocked);
+  useSpacebarStartReplay(!duel && (hud.phase === "ready" || hud.phase === "over"), start, blocked || garageOpen || !!garage.busy);
 
   const playing = hud.phase === "playing";
   const onRoad = hud.phase !== "ready" && hud.phase !== "over";
   const touch = Platform.OS === "web" && typeof window !== "undefined" && window.matchMedia?.("(any-pointer: coarse)").matches;
   const small = width < 600 || !!touch;
+
+  const garageButton = (
+    <Pressable
+      nativeID="turbo-garage-open"
+      accessibilityRole="button"
+      accessibilityLabel={`Garage. Driving ${garage.car.name}, score times ${garage.car.multiplier}`}
+      style={({ pressed }) => [styles.garage, pressed && styles.garagePressed]}
+      onPress={() => {
+        garage.load();
+        setGarageOpen(true);
+      }}
+    >
+      <View style={[styles.garageSwatch, { backgroundColor: garage.car.swatch }]} />
+      <Text style={styles.garageLabel} numberOfLines={1}>GARAGE · {garage.car.name} x{garage.car.multiplier}</Text>
+    </Pressable>
+  );
+
+  // Side by side on a short, wide phone, where the stage is not tall enough for both.
+  const setup = (
+    <View style={[styles.setup, small && width >= 600 && styles.setupRow]}>
+      <HardcoreToggle value={armed} onChange={setArmed} />
+      {garageButton}
+    </View>
+  );
 
   const pad = (control: Control, label: string, name: string, wide = false) => (
     <Pressable
@@ -333,7 +363,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
-            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} rival={duel?.race?.rival} onEvents={onEvents} />
+            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} rival={duel?.race?.rival} paint={garage.car.paint} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />
 
@@ -349,6 +379,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                     </Text>
                   ) : null}
                 </View>
+                {hud.carBonus > 1 ? <Text nativeID="turbo-car-bonus" accessibilityLabel={`Car bonus, score times ${hud.carBonus}`} style={styles.carBonus}>CAR x{hud.carBonus}</Text> : null}
                 {hud.hardcore ? <HardcoreBadge id="turbo-hardcore-badge" /> : null}
               </View>
               <View style={[styles.panel, styles.center]}>
@@ -415,7 +446,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
           {!duel && hud.phase === "ready" ? (
             <View style={styles.startDock} pointerEvents="box-none">
-              <View style={[styles.card, small && styles.cardSmall]}>
+              <View style={[styles.card, small && styles.cardSmall, small && width >= 600 && styles.cardShort]}>
                 <View style={styles.stripe} pointerEvents="none">
                   <View style={styles.stripeA} />
                   <View style={styles.stripeB} />
@@ -423,14 +454,13 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                 <Text style={styles.eyebrow}>COASTAL SUNSET CIRCUIT</Text>
                 <Text style={[styles.title, small && styles.titleSmall]}>TURBO RUSH</Text>
                 <Text style={styles.copy}>Race the coast at sunset. Dodge the traffic, skim past cars for nitro, and boost.</Text>
-                <Text style={styles.copy}>
-                  {small ? "Use the arrows or drag to steer. Hold Boost for speed." : "Arrows or A and D steer. Space or Up boosts. Down brakes."}
-                </Text>
+                {/* A phone has no room for this, and the hint under the stage says the same. */}
+                {small ? null : <Text style={styles.copy}>Arrows or A and D steer. Space or Up boosts. Down brakes.</Text>}
                 <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
                   <View style={styles.buttonShine} pointerEvents="none" />
                   <Text style={styles.buttonLabel}>START RACE</Text>
                 </Pressable>
-                <HardcoreToggle value={armed} onChange={setArmed} />
+                {setup}
                 {best > 0 ? <Text style={styles.best}>Best score {best}</Text> : null}
               </View>
             </View>
@@ -448,8 +478,14 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                 <View style={styles.buttonShine} pointerEvents="none" />
                 <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
               </Pressable>
-              <HardcoreToggle value={armed} onChange={setArmed} />
+              {setup}
             </View>
+          ) : null}
+          {!duel && garageOpen && !onRoad ? (
+            <GaragePanel garage={garage} wide={width >= 600} blocked={blocked} onClose={() => {
+              setGarageOpen(false);
+              blur();
+            }} />
           ) : null}
           {onRoad && paused ? (
             <View style={styles.overlay}>
@@ -467,7 +503,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
             </View>
           ) : null}
         </View>
-        <MaximizeButton />
+        {garageOpen ? null : <MaximizeButton />}
       </View>
       {!duel && (hud.phase === "playing" || hud.phase === "wrecking") ? (
         <BoostBar boosts={boosts} blocked={blocked} controls={{
@@ -577,9 +613,17 @@ const styles = StyleSheet.create({
   // The start card sits to one side so the car stays in view.
   startDock: { ...StyleSheet.absoluteFill, alignItems: "flex-start", justifyContent: "flex-start", padding: 14 },
   scoreColumn: { gap: 5, alignItems: "flex-start" },
+  carBonus: { color: "#ffe45c", fontSize: 11, fontWeight: "900", letterSpacing: 1, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: "hidden", backgroundColor: "rgba(22, 6, 26, 0.64)" },
+  garage: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, maxWidth: "100%", paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: "rgba(255, 200, 140, 0.8)", backgroundColor: "rgba(60, 20, 56, 0.85)" },
+  garagePressed: { opacity: 0.75 },
+  garageSwatch: { width: 16, height: 16, borderRadius: 5, borderWidth: 1.5, borderColor: "rgba(255, 255, 255, 0.8)" },
+  garageLabel: { color: "#fff6ea", fontSize: 13, fontWeight: "900", letterSpacing: 1, flexShrink: 1 },
   badgeRow: { flexDirection: "row", justifyContent: "center" },
   overlaySmall: { gap: 6, padding: 10 },
   card: { maxWidth: 360, gap: 8, padding: 18, paddingTop: 20, borderRadius: 18, alignItems: "center", overflow: "hidden", backgroundColor: "rgba(28, 8, 32, 0.78)", borderWidth: 1, borderColor: "rgba(255, 180, 120, 0.6)", boxShadow: "inset 0 1px 0 rgba(255, 220, 190, 0.22), 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(255, 110, 70, 0.25)" },
+  cardShort: { maxWidth: 540 },
+  setup: { alignItems: "center", gap: 8, maxWidth: "100%" },
+  setupRow: { flexDirection: "row" },
   cardSmall: { alignSelf: "center", padding: 12, gap: 6 },
   overlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 10, padding: 20, backgroundColor: "rgba(24, 6, 22, 0.66)" },
   title: { color: "#ffffff", fontSize: 40, fontWeight: "900", fontStyle: "italic", letterSpacing: 3, textAlign: "center", ...shadow },

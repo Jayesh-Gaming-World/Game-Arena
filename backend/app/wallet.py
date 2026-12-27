@@ -450,6 +450,10 @@ def transfer_guest_ac_to_new_account(connection: Any, user_id: int, guest_id: st
     ).fetchone()
     if guest is None:
         return 0
+    # Cars move even when the guest spent every AC on them.
+    from app.garage import transfer_guest_garage
+
+    transfer_guest_garage(connection, user_id, int(guest["id"]))
     amount = int(guest["balance"])
     if amount <= 0 and connection.execute(
         "SELECT 1 FROM game_play_segments WHERE wallet_id = %s LIMIT 1", (guest["id"],),

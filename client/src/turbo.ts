@@ -120,6 +120,8 @@ export type Game = {
   phase: Phase;
   /** Solo Hardcore Mode: the first crash ends the run and every point counts twice. */
   hardcore: boolean;
+  /** What the player's car multiplies every point by. Always 1 in an online race. */
+  carBonus: number;
   time: number;
   timer: number;
   distance: number;
@@ -159,6 +161,7 @@ export function newGame(): Game {
     owed: 0,
     pace: { time: 0, distance: 0 },
     hardcore: false,
+    carBonus: 1,
     time: 0,
     timer: 0,
     distance: 0,
@@ -210,9 +213,9 @@ export function extraLife(game: Game): boolean {
   return true;
 }
 
-export function launch(game: Game, course?: Course, hardcore = false): void {
+export function launch(game: Game, course?: Course, hardcore = false, carBonus = 1): void {
   // Online races use the room countdown. Both seats start on the same course.
-  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: course ? 0 : 2.4, nextId: game.nextId, course, hardcore, hull: maxLives(MAX_HULL, hardcore) });
+  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: course ? 0 : 2.4, nextId: game.nextId, course, hardcore, carBonus: course ? 1 : carBonus, hull: maxLives(MAX_HULL, hardcore) });
   fill(game);
 }
 
@@ -230,6 +233,11 @@ export const STREAK_BONUSES = [
 
 export function streakMultiplier(streak: number): number {
   return STREAK_BONUSES.find((bonus) => streak >= bonus.streak)?.multiplier ?? 1;
+}
+
+/** Points as the player sees them, after the car and Hardcore bonuses. */
+function awarded(game: Game, points: number): number {
+  return scorePoints(Math.round(points * game.carBonus), game.hardcore);
 }
 
 export function cruiseSpeed(distance: number): number {
@@ -506,7 +514,7 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
         const points = Math.round(100 * Math.min(5, game.combo) * multiplier);
         game.bonus += points;
         game.nitro = Math.min(1, game.nitro + 0.13);
-        game.events.push({ type: "near", points: scorePoints(points, game.hardcore), combo: game.combo, x: car.x, streak: game.streak, multiplier, raised: multiplier > earlier });
+        game.events.push({ type: "near", points: awarded(game, points), combo: game.combo, x: car.x, streak: game.streak, multiplier, raised: multiplier > earlier });
       }
     }
   }
@@ -530,9 +538,9 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
     game.checkpoints = km;
     const points = Math.round(500 * multiplier);
     game.bonus += points;
-    game.events.push({ type: "checkpoint", km, points: scorePoints(points, game.hardcore) });
+    game.events.push({ type: "checkpoint", km, points: awarded(game, points) });
   }
-  // Distance and bonus stay raw; the Hardcore multiplier applies to the whole total.
-  game.score = scorePoints(Math.floor(game.distance + game.bonus), game.hardcore);
+  // Distance and bonus stay raw; the car and Hardcore multipliers apply to the whole total.
+  game.score = scorePoints(Math.floor((game.distance + game.bonus) * game.carBonus), game.hardcore);
   fill(game);
 }
