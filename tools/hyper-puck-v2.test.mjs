@@ -6,6 +6,7 @@ import {
   clampMallet, collideMallet, collideWalls, newGame, newInput, predictV, saveGoal, start, step, victoryBonus,
 } from "../client/src/hyperpuck2/engine.ts";
 import { fitView, toRink, toScreen } from "../client/src/hyperpuck2/render.ts";
+import { sideRail } from "../client/src/hyperpuck2/sideRail.ts";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
 import { readLobbyCatalog } from "./lobby-catalog.mjs";
 
@@ -179,6 +180,39 @@ test("the table is always vertical and pointer mapping round-trips", () => {
   const source = read("client/src/hyperpuck2/HyperPuckV2.web.tsx");
   assert.match(source, /const vertical = true;/);
   assert.doesNotMatch(source, /innerWidth < window\.innerHeight/);
+});
+
+test("the side HUD column stays on screen on narrow wide windows and clear of the cards", () => {
+  // [window width, window height, table width] as laid out in the browser.
+  const cases = [
+    [667, 375, 193], [740, 360, 183], [800, 360, 183], [820, 800, 397], [568, 320, 158],
+    [600, 320, 158], [640, 360, 183], [700, 680, 294], [844, 390, 202], [932, 430, 227],
+    [1024, 768, 403], [1280, 800, 423],
+  ];
+  for (const [w, h, table] of cases) {
+    const rail = sideRail(w, h, table);
+    assert.ok(rail.beside, w + "x" + h + " uses the side column");
+    const center = w / 2;
+    const left = center - (rail.sideGap - rail.railShift) - rail.railWidth;
+    const right = left + rail.railWidth;
+    const cardHalf = Math.min(340, w - 20) / 2;
+    const label = w + "x" + h + " " + JSON.stringify(rail);
+    assert.ok(left >= 8 - 0.01, "column left edge on screen " + label + " left " + left);
+    assert.ok(right <= center - cardHalf + rail.railShift - 12, "column clears the cards " + label);
+    assert.ok(right <= center - table / 2 + rail.railShift - 8, "column clears the table " + label);
+    assert.ok(center + cardHalf + rail.railShift <= w - 8 + 0.01, "card stays on screen " + label);
+    assert.ok(center + table / 2 + rail.railShift <= w - 8 + 0.01, "table stays on screen " + label);
+    assert.ok(rail.railWidth >= 150, "column stays readable " + label);
+  }
+  // Wide windows that already fit keep the column and the centered table exactly where they were.
+  for (const [w, h, table] of [[844, 390, 202], [1280, 800, 423], [1024, 768, 403]]) {
+    assert.equal(sideRail(w, h, table).railShift, 0, w + "x" + h + " unchanged");
+  }
+  assert.equal(sideRail(667, 375, 193).railWidth, 196);
+  assert.equal(sideRail(820, 800, 397).railWidth, 228);
+  const source = read("client/src/hyperpuck2/HyperPuckV2.web.tsx");
+  assert.match(source, /sideRail\(window_\.width, window_\.height, size\.width \|\| 0\)/);
+  assert.match(source, /marginRight: sideGap - railShift, width: railWidth/);
 });
 
 test("V2 ships archived, registered beside V1, and needs no 3D code", async () => {
