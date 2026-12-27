@@ -160,11 +160,11 @@ test("Power Ball knocks down at least as many pins across a spread of shots", ()
 test("every game offers boosts only outside online and shared-screen play", () => {
   const guards = {
     "client/App.tsx": /!hoops && !resultOpen/,
-    "client/src/Bullseye.tsx": /!duel && !done \? \(\s*<BoostBar/,
+    "client/src/Bullseye.tsx": /!duel && !done && !waitingToStart \? \(\s*<BoostBar/,
     "client/src/GalaxyBlitz.tsx": /!duel && playing \? \(\s*<BoostBar/,
     "client/src/TurboRush.tsx": /!duel && \(hud\.phase === "playing" \|\| hud\.phase === "wrecking"\) \? \(\s*<BoostBar/,
     "client/src/penalty/PenaltyKings.tsx": /!duel && playing[^\n]*\(\s*<BoostBar/,
-    "client/src/bowling/StrikeZone.tsx": /!duel&&match\.cards\.length===1[^\n]*<BoostBar/,
+    "client/src/bowling/StrikeZone.tsx": /!duel&&!choosingMatch&&match\.cards\.length===1[^\n]*<BoostBar/,
     "client/src/cricket/CricketSmash.tsx": /!duel&&!setup&&!game\.done&&<BoostBar/,
     "client/src/hyperpuck/HyperPuck.tsx": /mode === "ai" && playing \? \(\s*<BoostBar/,
     "client/src/club/Club.tsx": /!duel && !replay && m\.phase !== "end" && \(\s*<BoostBar/,

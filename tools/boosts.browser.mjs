@@ -113,12 +113,12 @@ const named = (page, name) => page.getByRole("button", { name, exact: true });
 
 // How each game starts a Solo run, and the boost this test buys there.
 const games = [
-  { slug: "basketball", buy: "power_boost" },
-  { slug: "bullseye", buy: "aim_zoom" },
+  { slug: "basketball", buy: "power_boost", start: page => named(page, "Start game").click() },
+  { slug: "bullseye", buy: "aim_zoom", start: page => named(page, "Start game").click() },
   { slug: "turbo-rush", buy: "power_boost", start: page => named(page, "START RACE").click() },
   { slug: "galaxy-blitz", buy: "power_boost", start: page => named(page, "LAUNCH").click() },
   { slug: "penalty-kings", buy: "power_boost", start: page => named(page, "Start shootout").click() },
-  { slug: "strike-zone", buy: "power_boost" },
+  { slug: "strike-zone", buy: "power_boost", start: page => named(page, "Start game").click() },
   { slug: "cricket-smash", buy: "power_boost", start: page => named(page, "Start match").click() },
   { slug: "hyper-puck", start: page => page.keyboard.press("Enter") },
   { slug: "pool-masters", start: page => named(page, "Play solo").click() },
@@ -146,6 +146,8 @@ async function play(browser, { name, viewport, touch }) {
     const label = name + " " + game.slug;
     try {
       await open(page, game.slug);
+      // Boosts belong to a run in progress, so the idle start screen offers none.
+      if (game.start) assert.equal(await page.locator("#arena-boosts").count(), 0, "boosts before Start");
       await game.start?.(page);
       await checkLayout(page, label);
       if (shots) await page.screenshot({ path: `${shots}/${name}-${game.slug}.png` });
