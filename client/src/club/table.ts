@@ -1,6 +1,7 @@
 // The server owns outcomes. These coordinates are only used to paint the shared
 // table and give immediate feedback while the next authoritative frame arrives.
 import type { Match } from "./match";
+import type { SharedPause } from "./duel";
 
 type Table = {
   phase: "ready" | "flight" | "end";
@@ -24,11 +25,15 @@ type Spin = Table &
     | "best"
   > & { paddles: [number, number]; x: number };
 export type Frame = {
-  seat: number;
+  seat: 0 | 1;
   epoch: number;
   ack: number;
   phase: "countdown" | "live" | "end";
   paused: boolean;
+  pauseState?: SharedPause | null;
+  pauseCycle?: number | null;
+  pauseRevision?: number;
+  opponentLeft?: boolean;
   reason: string;
   countdown: number;
   table: Pool | Spin;
@@ -128,7 +133,13 @@ export class SharedTable {
     const old = this.frame,
       t = f.table,
       m = this.match;
-    if (old && (f.epoch < old.epoch || f.ack < old.ack)) return;
+    if (old && ((f.pauseRevision ?? 0) < (old.pauseRevision ?? 0) ||
+        f.epoch < old.epoch || f.ack < old.ack)) return false;
+    if (f.pauseState || (old && f.pauseRevision !== old.pauseRevision)) {
+      // A pointer sample or predicted strike from before the pause is stale.
+      this.pending = undefined;
+      this.deferredMove = false;
+    }
     const pending = this.pending;
     this.cadence = Math.min(
       160,
@@ -221,6 +232,7 @@ export class SharedTable {
       m.best = t.best;
       if (this.deferredMove && !this.pending && this.canAim) this.input();
     }
+    return true;
   }
   paint(now: number) {
     const f = this.frame;

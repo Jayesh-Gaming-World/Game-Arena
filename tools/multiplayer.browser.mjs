@@ -21,7 +21,7 @@ assert.ok(["chromium", "firefox", "webkit"].includes(engine));
 const browser = await engines[engine].launch();
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const failures = [];
-async function lobby(width, height, { lowGraphics = false } = {}) {
+async function lobby(width, height, { lowGraphics = false, tableHttpFallback = false } = {}) {
   const page = await browser.newPage({
     viewport: { width, height },
     hasTouch: true,
@@ -36,6 +36,8 @@ async function lobby(width, height, { lowGraphics = false } = {}) {
     localStorage.setItem("mini-basketball-cookie-choice", "declined");
     localStorage.setItem("mini-basketball-name", "ArenaTester");
   }, lowGraphics);
+  // Install the interception before the document captures the native WebSocket constructor.
+  if (tableHttpFallback) await page.routeWebSocket("**/ws/club", socket => socket.close());
   await page.goto(site.href, { waitUntil: "domcontentloaded" });
   return page;
 }
@@ -358,25 +360,233 @@ async function play(width, height, keepQueue) {
   await Promise.all([a.context().close(), b.context().close()]);
   assert.deepEqual(failures, []);
 }
-try {
-  for (const slug of ["pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"]) {
-    await checkClubLayout(slug);
+
+// Observe only the browser's real game traffic. Never send commands or replace server state.
+function watchPauseMatch(page, slug) {
+  const queuePath = "/api/club/" + slug.replaceAll("-", "_") + "/queue";
+  const latest = {};
+  const record = (kind, state, via, room = state.room) => {
+    const old = latest[kind]?.state;
+    if (old?.pauseRevision > state.pauseRevision) return;
+    latest[kind] = { state, room: room ?? latest[kind]?.room, via, at: performance.now() };
+  };
+  page.on("response", async response => {
+    const path = new URL(response.url()).pathname;
+    if (!response.ok() || (path !== queuePath && path !== "/api/club/live")) return;
+    const body = await response.json().catch(() => null);
+    if (!body?.phase) return;
+    if (body.table) {
+      const room = path === "/api/club/live" ? response.request().postDataJSON()?.room : undefined;
+      record("table", body, "http", room);
+    } else {
+      record("queue", body, "http");
+    }
+  });
+  page.on("websocket", socket => {
+    if (new URL(socket.url()).pathname !== "/ws/club") return;
+    let room;
+    socket.on("framesent", ({ payload }) => {
+      if (typeof payload === "string") room = JSON.parse(payload).room ?? room;
+    });
+    socket.on("framereceived", ({ payload }) => {
+      if (typeof payload !== "string") return;
+      const frame = JSON.parse(payload);
+      if (frame.table) record("table", frame, "websocket", room);
+    });
+  });
+  return async function waitFor(kind, predicate, message) {
+    const deadline = performance.now() + 15000;
+    do {
+      const sample = latest[kind];
+      if (sample && predicate(sample.state, sample.at, sample.via)) return sample;
+      await page.waitForTimeout(40);
+    } while (performance.now() < deadline);
+    const sample = latest[kind];
+    const detail = sample
+      ? `last ${kind} update: ${sample.via}, ${sample.state.phase}${sample.state.paused ? ", paused" : ""}`
+      : `no ${kind} updates`;
+    assert.fail(`${message} (${detail})`);
+  };
+}
+
+async function playSharedPause(slug, title, table) {
+  // Keep the desktop on WebSocket and make the phone use the real HTTP fallback for Pool.
+  const [a, b] = await Promise.all([
+    lobby(1280, 800),
+    lobby(390, 844, { tableHttpFallback: table }),
+  ]);
+  const watchA = watchPauseMatch(a, slug);
+  const watchB = watchPauseMatch(b, slug);
+  const press = (page, label) => page === a ? button(page, label).click() : button(page, label).tap();
+  const live = state => state.phase === "live" && !state.pauseState;
+  const held = state => state.phase === "live" && !!state.pauseState;
+  const channel = table ? "table" : "queue";
+  const snapshot = state => table
+    ? { balls: state.table.balls, seconds: state.table.seconds, turn: state.table.turn, score: state.table.score, shots: state.table.shots }
+    : { seconds: state.seconds, score: state.score, rival: state.rival };
+  const pauseNotice = b.locator("#online-pause-dialog");
+  const resume = `Resume ${title}`;
+  const tile = page => page.locator("#arena-tile-" + slug);
+  const pauseFromGame = async () => {
+    await press(a, "Game Arena");
+    await a.locator("#leave-game-dialog").getByText(`Leave ${title}?`, { exact: true }).waitFor();
+    await press(a, "Pause game");
+    await button(a, resume).waitFor();
+    await pauseNotice.getByText("Opponent paused the match", { exact: true }).waitFor();
+    for (const action of ["Wait", "Pause too", "Exit match"]) {
+      await inReach(b, action);
+    }
+  };
+  const waitFrozen = async (watch, initial, message) => {
+    const sample = await watch(channel, (state, at) => held(state) && at >= initial.at + 650, message);
+    assert.deepEqual(snapshot(sample.state), snapshot(initial.state), message);
+    return sample.state;
+  };
+  let step = "pair and enter the match";
+  try {
+    await Promise.all([tile(a).click(), tile(b).tap()]);
+    await press(a, "Find opponent");
+    await watchA("queue", state => state.phase === "waiting", title + ": first player did not queue");
+    await press(b, "Find opponent");
+    const join = `Join ${title}`;
+    await Promise.all([button(a, join).waitFor(), button(b, join).waitFor()]);
+    await press(a, join);
+    await watchA("queue", state => state.phase === "accepted", title + ": first player did not accept");
+    await press(b, join);
+    // Pool hands off from the matchmaker to its own table transport during the countdown.
+    const entered = state => !!state.room && (table ? state.phase === "countdown" : live(state));
+    const [enterA, enterB] = await Promise.all([
+      watchA("queue", entered, title + ": desktop match never started"),
+      watchB("queue", entered, title + ": phone match never started"),
+    ]);
+    assert(enterA.state.room && enterA.state.room === enterB.state.room, "Players did not join the same room");
+    if (table) {
+      step = "start a real moving break";
+      await Promise.all([
+        watchA("table", (state, _at, via) => live(state) && !state.paused && via === "websocket",
+          "Desktop did not reach the live table over WebSocket"),
+        watchB("table", (state, _at, via) => live(state) && !state.paused && via === "http",
+          "Phone did not reach the live table over HTTP"),
+      ]);
+      for (let i = 0; i < 7; i++) await press(a, "+");
+      await press(a, "Shoot");
+      await watchA("table", state => state.table.phase === "flight" &&
+        state.table.balls.some(ball => Math.hypot(ball.vx, ball.vy) > 1), "Pool break never moved");
+    } else {
+      step = "score a real Arrow Legends shot";
+      await press(a, "Release");
+      await a.getByText(/^2 \/ 6\s/).waitFor();
+      await watchA("queue", state => state.score > 0, "Arrow Legends did not report the first score");
+    }
+
+    step = "one Pause notifies the opponent and freezes both sessions";
+    await pauseFromGame();
+    const [heldA, heldB] = await Promise.all([
+      watchA(channel, held, title + ": initiator never received a paused update"),
+      watchB(channel, held, title + ": opponent never received a paused update"),
+    ]);
+    if (table) {
+      assert.equal(heldA.state.table.phase, "flight", "Pool pause missed the moving break");
+      assert.deepEqual(snapshot(heldA.state), snapshot(heldB.state), "Players received different frozen table states");
+    } else {
+      assert(heldA.state.score > 0, "Pausing lost the score");
+      assert.equal(heldA.state.seconds, heldB.state.seconds, "Players did not freeze the same clock");
+    }
+    await Promise.all([
+      waitFrozen(watchA, heldA, title + ": initiator state advanced while parked"),
+      waitFrozen(watchB, heldB, title + ": opponent state advanced while deciding"),
+    ]);
+    const noticeShot = () => pauseNotice.screenshot({ animations: "disabled" });
+    const noticeBefore = await noticeShot();
+    const noticeAfter = await noticeShot();
+    if (!noticeBefore.equals(noticeAfter)) {
+      writeFileSync("failure-shared-pause-" + slug + "-notice-before.png", noticeBefore);
+      writeFileSync("failure-shared-pause-" + slug + "-notice-after.png", noticeAfter);
+      assert.fail("The pause notice changed visually while waiting for the opponent");
+    }
+
+    step = table ? "both players park; one Resume cannot restart play" : "Wait keeps the opponent in the same game without restarting it";
+    if (table) {
+      await press(b, "Pause too");
+      await button(b, resume).waitFor();
+      await press(a, resume);
+    } else {
+      await press(b, "Wait");
+      await tile(b).waitFor({ state: "hidden" });
+      assert.equal(await button(b, resume).count(), 0, "Wait moved the player to the Arena");
+    }
+    const readyOnce = state => held(state) && state.pauseState.ready.filter(Boolean).length === 1;
+    const [waitingA, waitingB] = await Promise.all([
+      watchA(channel, readyOnce, title + ": desktop did not see the first ready player"),
+      watchB(channel, readyOnce, title + ": phone did not see the first ready player"),
+    ]);
+    const readySeat = table ? waitingA.state.pauseState.by : 1 - waitingA.state.pauseState.by;
+    assert.equal(waitingA.state.pauseState.ready[readySeat], true, "The wrong seat became ready");
+    assert.deepEqual(snapshot(waitingA.state), snapshot(heldA.state), "One ready player advanced the match");
+    await Promise.all([
+      waitFrozen(watchA, waitingA, title + ": one ready player advanced the desktop state"),
+      waitFrozen(watchB, waitingB, title + ": one ready player advanced the phone state"),
+    ]);
+
+    step = "the second ready player resumes the same match";
+    if (table) await press(b, resume);
+    else await press(a, resume);
+    const resumed = await watchA(channel, state => live(state) && state.pauseRevision > waitingA.state.pauseRevision,
+      title + ": play did not resume after both players became ready");
+    await watchB(channel, state => live(state) && state.pauseRevision === resumed.state.pauseRevision,
+      title + ": opponent did not resume the same pause cycle");
+    assert.equal(resumed.room, enterA.state.room, "Resuming allocated a different match");
+    if (table) {
+      await watchA(channel, state => live(state) && JSON.stringify(state.table.balls) !== JSON.stringify(heldA.state.table.balls),
+        "Pool break did not resume moving");
+      await press(a, "Game Arena");
+      await press(a, "Quit match");
+      await watchB(channel, state => state.phase === "end" && state.opponentLeft, "Pool quit did not notify the opponent");
+    } else {
+      assert.equal(resumed.state.score, heldA.state.score, "Resuming Arrow Legends changed the score");
+      await a.getByText(/^2 \/ 6\s/).waitFor();
+      await watchA(channel, state => live(state) && state.seconds < heldA.state.seconds, "Arrow Legends countdown never resumed");
+      step = "Exit match keeps the existing opponent-left result, even in the Arena";
+      await pauseFromGame();
+      await press(b, "Exit match");
+      await a.locator("#parked-match-result").getByText("Opponent left", { exact: true }).waitFor();
+      await button(a, resume).waitFor({ state: "hidden" });
+    }
+    assert.deepEqual(failures, []);
+    console.log("Passed shared pause, matching frozen state, readiness and exit for " + title + ".");
+  } catch (error) {
+    await Promise.all([a, b].map((page, index) => page.screenshot({
+      path: "failure-shared-pause-" + slug + "-" + (index ? "phone" : "desktop") + ".png",
+    }).catch(() => {})));
+    throw new Error(title + " / " + step, { cause: error });
+  } finally {
+    await Promise.all([a.context().close(), b.context().close()]);
   }
-  for (const [slug, selector] of Object.entries({
-    basketball: "#game-frame-basketball #game-body > :first-child",
-    bullseye: "#bullseye-stage",
-    "galaxy-blitz": "#galaxy-stage",
-    "turbo-rush": "#turbo-stage",
-    "penalty-kings": "#penalty-stage",
-    "strike-zone": "#bowling-stage",
-    "cricket-smash": "#cricket-ground",
-    "hyper-puck": "#hyperpuck-stage",
-  })) await checkStageLayout(slug, selector);
-  await play(844, 390, false);
-  await play(568, 320, true);
-  console.log(
-    "Passed 12 game frames, two-window Pool Masters, turn exchange, fullscreen, controls and leave.",
-  );
+}
+
+try {
+  await playSharedPause("pool-masters", "Pool Masters", true);
+  await playSharedPause("arrow-legends", "Arrow Legends", false);
+  if (!process.argv.includes("--shared-pause")) {
+    for (const slug of ["pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"]) {
+      await checkClubLayout(slug);
+    }
+    for (const [slug, selector] of Object.entries({
+      basketball: "#game-frame-basketball #game-body > :first-child",
+      bullseye: "#bullseye-stage",
+      "galaxy-blitz": "#galaxy-stage",
+      "turbo-rush": "#turbo-stage",
+      "penalty-kings": "#penalty-stage",
+      "strike-zone": "#bowling-stage",
+      "cricket-smash": "#cricket-ground",
+      "hyper-puck": "#hyperpuck-stage",
+    })) await checkStageLayout(slug, selector);
+    await play(844, 390, false);
+    await play(568, 320, true);
+    console.log(
+      "Passed 12 game frames, two-window Pool Masters, turn exchange, fullscreen, controls and leave.",
+    );
+  }
 } finally {
   await browser.close();
 }

@@ -3,6 +3,9 @@
 // apart from browser globals, so node --test can exercise the helpers.
 
 export type Seat = 1 | 2;
+export type OnlinePauseState = { id: number; by: 0 | 1; ready: [boolean, boolean] };
+export type OnlinePauseAction = "pause" | "ready";
+export type OnlinePauseUpdate = { pause_state: OnlinePauseState | null; pause_version: number };
 export type BodySnap = { x: number; z: number; vx: number; vz: number };
 export type OnlineEvent = { id: number; type: "hit" | "wall" | "count" | "faceoff" | "goal" | "end"; by?: Seat; speed?: number; smash?: boolean; bank?: boolean; n?: number; winner?: Seat | null; reason?: string };
 export type MatchState = {
@@ -12,6 +15,8 @@ export type MatchState = {
   tick: number;
   phase: "countdown" | "faceoff" | "play" | "goal" | "over";
   timer: number;
+  pause_state?: OnlinePauseState | null;
+  pause_version?: number;
   puck: BodySnap;
   mallets: [BodySnap, BodySnap];
   goals: [number, number];
@@ -119,8 +124,10 @@ export class Interpolator {
 
   push(state: MatchState, at = performance.now()): void {
     const last = this.samples[this.samples.length - 1];
-    if (last && state.match_id === last.state.match_id && state.tick < last.state.tick) return;
-    if (last && state.match_id !== last.state.match_id) this.reset();
+    if (last && state.match_id === last.state.match_id &&
+      (state.tick < last.state.tick || (state.pause_version ?? 0) < (last.state.pause_version ?? 0))) return;
+    if (last && (state.match_id !== last.state.match_id ||
+      Boolean(state.pause_state) !== Boolean(last.state.pause_state))) this.reset();
     const server = state.tick * TICK_MS;
     const current = this.samples[this.samples.length - 1];
     if (current && state.tick === current.state.tick) {
@@ -157,8 +164,9 @@ export class Interpolator {
 
   view(now = performance.now()): { puck: BodySnap; mallets: [BodySnap, BodySnap]; state: MatchState } | null {
     if (!this.samples.length) return null;
-    this.adaptDelay(now);
     const newest = this.samples[this.samples.length - 1];
+    if (newest.state.pause_state) return { puck: newest.state.puck, mallets: newest.state.mallets, state: newest.state };
+    this.adaptDelay(now);
     const offset = this.offset ?? (newest.at - newest.server);
     const target = now - offset - this.delay;
     let a = this.samples[0];
@@ -499,6 +507,9 @@ export class OnlineLink {
   private queued = false;
   private inputInFlight = false;
   private inputSeq = 0;
+  private pauseVersion = 0;
+  private pauseId: number | undefined;
+  private paused = false;
   onTransport?: (transport: "websocket" | "http") => void;
   onGone?: (reason: string) => void;
 
@@ -531,17 +542,50 @@ export class OnlineLink {
       return;
     }
     if (message.token) this.token = message.token;
-    if (message.match_id) this.matchId = message.match_id;
+    if (message.match_id && this.matchId !== message.match_id) {
+      this.matchId = message.match_id;
+      this.pauseVersion = 0;
+      this.pauseId = undefined;
+      this.paused = false;
+    }
     if (message.type === "pong") return;
     if (message.status === "queued") this.queued = true;
     if (message.status === "matched" || message.type === "state") this.queued = false;
-    const state = message.type === "state" ? message : message.state;
+    const state: MatchState | undefined = message.type === "state" ? message : message.state;
+    if (state && (state.pause_version ?? 0) < this.pauseVersion && state.phase !== "over") return;
+    if (state) this.applyPause(state.pause_state ?? null, state.pause_version ?? 0);
     if (state && state.phase === "over") {
       this.matchOver = true;
       // The result is delivered once; nothing more needs polling.
       this.stopPolling();
     }
     this.listener(message);
+  }
+
+  private applyPause(state: OnlinePauseState | null, version: number): void {
+    if (version < this.pauseVersion) return;
+    if (Boolean(state) !== this.paused) {
+      this.pendingInput = { target: null, keys: { x: 0, z: 0 } };
+      this.lastSentInput = null;
+    }
+    this.paused = Boolean(state);
+    this.pauseId = state?.id;
+    this.pauseVersion = version;
+  }
+
+  async setPause(action: OnlinePauseAction): Promise<OnlinePauseUpdate> {
+    if (this.closed || this.stopped || this.matchOver || !this.matchId || !this.token) {
+      throw new Error("This online match is no longer active");
+    }
+    const state: OnlinePauseUpdate = await this.post("/api/hyper-puck/match/" + this.matchId + "/pause", {
+      player_id: this.playerId,
+      token: this.token,
+      action,
+      pause_version: this.pauseVersion,
+      pause_id: this.pauseId,
+    });
+    this.applyPause(state.pause_state, state.pause_version);
+    return state;
   }
 
   private stopPolling(): void {
@@ -752,7 +796,7 @@ export class OnlineLink {
   }
 
   private flushInput(): void {
-    if (this.closed || this.stopped || this.matchOver || !this.matchId || !this.token || this.transport !== "http") return;
+    if (this.closed || this.stopped || this.matchOver || this.paused || !this.matchId || !this.token || this.transport !== "http") return;
     const now = Date.now();
     if (!inputChanged(this.lastSentInput, this.pendingInput) && now - this.lastSentAt < INPUT_KEEPALIVE_MS) return;
     // One input request at a time: concurrent POSTs can finish out of order, and an older
@@ -768,21 +812,22 @@ export class OnlineLink {
       target: this.pendingInput.target,
       keys: this.pendingInput.keys,
       seq: this.inputSeq,
+      pause_version: this.pauseVersion,
     }).then((state) => this.handle(state)).catch((err) => {
       if (err instanceof HttpStatusError && isGoneStatus(err.status)) this.stopForever("gone");
     }).finally(() => { this.inputInFlight = false; });
   }
 
   sendInput(target: { x: number; z: number } | null, keys: { x: number; z: number }): void {
+    if (this.closed || this.stopped || this.matchOver || this.paused) return;
     this.pendingInput = { target, keys };
-    if (this.closed || this.stopped || this.matchOver) return;
     if (this.transport === "websocket" && this.ws && this.ws.readyState === 1 && this.matchId) {
       const now = Date.now();
       // Only send when the mallet target or keys meaningfully changed, plus a light keepalive.
       if (!inputChanged(this.lastSentInput, this.pendingInput) && now - this.lastSentAt < INPUT_KEEPALIVE_MS) return;
       this.lastSentInput = { target, keys: { ...keys } };
       this.lastSentAt = now;
-      this.ws.send(JSON.stringify({ type: "input", match_id: this.matchId, target, keys }));
+      this.ws.send(JSON.stringify({ type: "input", match_id: this.matchId, target, keys, pause_version: this.pauseVersion }));
     }
   }
 

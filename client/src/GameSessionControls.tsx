@@ -9,6 +9,7 @@ export type PausedGame = {
   title: string;
   image: ImageSourcePropType;
   summary: string;
+  onlineRoom?: string;
 };
 
 export function ResumeGames({ games, onResume, height }: {
@@ -43,8 +44,8 @@ export function ResumeGames({ games, onResume, height }: {
   );
 }
 
-export function LeaveGameDialog({ title, canPause, onStay, onPause, onQuit }: {
-  title: string; canPause: boolean; onStay: () => void; onPause: () => void; onQuit: () => void;
+export function LeaveGameDialog({ title, canPause, online, busy, error, onStay, onPause, onQuit }: {
+  title: string; canPause: boolean; online?: boolean; busy?: boolean; error?: string; onStay: () => void; onPause: () => void; onQuit: () => void;
 }) {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onStay}>
@@ -55,19 +56,22 @@ export function LeaveGameDialog({ title, canPause, onStay, onPause, onQuit }: {
             <Text accessibilityRole="header" style={styles.title}>Leave {title}?</Text>
           </PanelHeader>
           <Text style={styles.copy}>
-            {canPause ? "Pause to pick up here later. Quit to end this run." : "Quitting ends your match. The match clock keeps running while you decide."}
+            {online
+              ? canPause ? "Pause freezes the match for both players. Quitting gives your opponent the win." : "Quitting gives your opponent the win."
+              : "Pause to pick up here later. Quit to end this run."}
           </Text>
+          {error ? <Text accessibilityRole="alert" style={styles.quitText}>{error}</Text> : null}
           <View style={styles.actions}>
             {canPause ? (
-              <Pressable accessibilityRole="button" style={[styles.action, styles.gold]} onPress={onPause}>
+              <Pressable accessibilityRole="button" disabled={busy} style={[styles.action, styles.gold, busy && styles.pressed]} onPress={onPause}>
                 <Text style={styles.resumeLabel}>Pause game</Text>
               </Pressable>
             ) : null}
-            <Pressable accessibilityRole="button" style={[styles.action, styles.quit]} onPress={onQuit}>
-              <Text style={styles.quitText}>{canPause ? "Quit game" : "Quit match"}</Text>
+            <Pressable accessibilityRole="button" disabled={busy} style={[styles.action, styles.quit, busy && styles.pressed]} onPress={onQuit}>
+              <Text style={styles.quitText}>{online ? "Quit match" : "Quit game"}</Text>
             </Pressable>
           </View>
-          <Pressable accessibilityRole="button" style={[styles.action, styles.stay]} onPress={onStay}>
+          <Pressable accessibilityRole="button" disabled={busy} style={[styles.action, styles.stay, busy && styles.pressed]} onPress={onStay}>
             <Text style={styles.copy}>Keep playing</Text>
           </Pressable>
         </View>

@@ -6,7 +6,7 @@ type GameSessionDetails = { summarize?: () => string; quit?: () => void };
 export type GameSessionStatus = { mode: GameSessionMode } & GameSessionDetails;
 type Report = (id: string, status: GameSessionStatus | null) => void;
 
-const GameSessionContext = createContext<{ active: boolean; publish: (status: GameSessionStatus | null) => void } | null>(null);
+const GameSessionContext = createContext<{ active: boolean; ownsOnline: boolean; publish: (status: GameSessionStatus | null) => void } | null>(null);
 
 export function useGameSession(mode: GameSessionMode, details?: GameSessionDetails) {
   const publish = useContext(GameSessionContext)?.publish;
@@ -27,11 +27,17 @@ export function useGameSessionVisible() {
   return useContext(GameSessionContext)?.active ?? true;
 }
 
-export function GameSessionSlot({ id, active, report, children }: {
-  id: string; active: boolean; report: Report; children: ReactNode;
+// A parked online match still owns its network session. A parked solo game
+// ignores any new online room for the same title.
+export function useGameSessionOwnsOnline() {
+  return useContext(GameSessionContext)?.ownsOnline ?? true;
+}
+
+export function GameSessionSlot({ id, active, online, report, children }: {
+  id: string; active: boolean; online?: boolean; report: Report; children: ReactNode;
 }) {
   const publish = useMemo(() => (status: GameSessionStatus | null) => report(id, status), [id, report]);
-  const value = useMemo(() => ({ active, publish }), [active, publish]);
+  const value = useMemo(() => ({ active, ownsOnline: active || !!online, publish }), [active, online, publish]);
   return (
     <GameSessionContext.Provider value={value}>
       <View style={active ? { flex: 1, minHeight: 0 } : { display: "none" }}>{children}</View>

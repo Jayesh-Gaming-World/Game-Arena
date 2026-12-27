@@ -13,7 +13,7 @@ from fastapi import APIRouter, Header, HTTPException, WebSocket, WebSocketDiscon
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app import club_pool, club_spin
+from app import club_pause, club_pool, club_spin
 from app.api_security import permitted_write
 from app.auth import session_cookie_token
 from app.db import get_connection
@@ -29,7 +29,8 @@ class Command(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     ticket: str = Field(pattern="^[a-f0-9]{32}$")
     room: str = Field(pattern="^[a-f0-9]{24}$")
-    action: Literal["sync", "move", "aim", "shoot", "serve", "smash"] = "sync"
+    action: Literal["sync", "move", "aim", "shoot", "serve", "smash", "pause", "resume"] = "sync"
+    pause_cycle: int | None = Field(None, ge=1, le=2**53 - 1)
     seq: int = Field(0, ge=0, le=2**53 - 1)
     epoch: int = Field(0, ge=0, le=2**53 - 1)
     angle: float = Field(0, ge=-7, le=7)
@@ -103,6 +104,10 @@ def exchange(db, owner: str, cmd: Command):
         connected = all(state["connected"])
         previous = _period(table)
         was_over = table["winner"] is not None
+        user_paused = bool(state.get("pause"))
+        pause_action = cmd.action in club_pause.ACTIONS
+        if pause_action and (was_over or lost or gone or now < start or not connected):
+            raise HTTPException(409, "Match is no longer in play")
         if not was_over:
             if lost or gone:
                 # Both heartbeats may be stale after an outage. Resolve against
@@ -124,7 +129,7 @@ def exchange(db, owner: str, cmd: Command):
                 paused = stalled or now - me["seen"] > STALE
                 if paused:
                     elapsed = max(me["seen"], other["seen"]) - row["updated_at"]
-                if elapsed > 0 and not changed:
+                if elapsed > 0 and not changed and not user_paused:
                     engine.advance(table, min(elapsed, STALE))
                 if paused:
                     changed = True
@@ -132,7 +137,10 @@ def exchange(db, owner: str, cmd: Command):
                     state["epoch"] += 1
                 if (
                     not stalled
+                    and not user_paused
+                    and not pause_action
                     and cmd.action != "sync"
+                    and cmd.epoch >= state.get("pause_epoch", 0)
                     and cmd.seq > state["seq"][seat]
                 ):
                     state["seq"][seat] = cmd.seq
@@ -146,6 +154,15 @@ def exchange(db, owner: str, cmd: Command):
                         engine.control(table, seat, "move", cmd.model_dump())
                     if before != _period(table):
                         state["epoch"] += 1
+                if pause_action:
+                    updated, _ = club_pause.change(
+                        state, cmd.action, seat, now, table["winner"] is None, cmd.pause_cycle
+                    )
+                    if updated:
+                        # Do not replay input captured on the other side of a pause.
+                        state["epoch"] += 1
+                        state["pause_epoch"] = state["epoch"]
+                        changed = True
             checkpoint = changed or age >= 0.2 or _period(table) != previous or stalled
             # During motion the heartbeat doubles as the last visible frame time.
             # A full checkpoint already includes that frame.
@@ -177,7 +194,9 @@ def exchange(db, owner: str, cmd: Command):
             "epoch": state["epoch"],
             "ack": state["seq"][seat],
             "countdown": max(0, start - now),
-            "paused": not connected or stalled,
+            "paused": not connected or stalled or bool(state.get("pause")),
+            "opponentLeft": bool(other and other["left_game"]),
+            **club_pause.response(state, phase == "end"),
             "reason": state["reason"],
             "table": engine.snapshot(table),
         }

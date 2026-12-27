@@ -281,3 +281,33 @@ test("Spin moves between 160ms packets and stops at the baseline until contact i
   assert.equal(t.match.rally, 0);
   assert.equal(t.match.cue.x, 220);
 });
+
+test("a shared pause holds the authority frame and ignores an in-flight pre-pause packet", () => {
+  const table = new SharedTable(new Match("spin"));
+  table.receive(frame(spin), 0, 0);
+  table.input(true);
+  assert.equal(table.pending.action, "serve");
+
+  const rally = { ...spin, phase: "flight", pace: 1, depth: .3, x: 100 };
+  const paused = frame(rally, {
+    paused: true,
+    epoch: 5,
+    pauseRevision: 1,
+    pauseState: { by: 1, ready: [false, false] },
+  });
+  table.receive(paused, 50, 0);
+  assert.equal(table.pending, undefined);
+  assert.equal(table.canAim, false);
+  table.paint(5000);
+  assert.equal(table.match.depth, .3);
+  assert.equal(table.receive(frame(rally), 5001, 0), false);
+  assert.equal(table.frame.phase, "live");
+  assert.equal(table.frame.paused, true);
+
+  const live = frame(rally, { epoch: 7, pauseRevision: 3, pauseState: null });
+  table.receive(live, 5002, 0);
+  table.paint(5052);
+  assert.equal(table.match.depth, .35);
+  assert.equal(table.receive(paused, 5102, 0), false);
+  assert.equal(table.frame.paused, false);
+});

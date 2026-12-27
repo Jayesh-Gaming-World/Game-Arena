@@ -109,7 +109,7 @@ export function PenaltyKings({
   const [boardLoading, setBoardLoading] = useState(false);
   const [boardError, setBoardError] = useState(false);
   const [challengesOpen, setChallengesOpen] = useState(false);
-  const held = blocked || boardOpen || challengesOpen;
+  const held = blocked || boardOpen || challengesOpen || !!duel?.pauseState;
   const [challenges, setChallenges] = useState<DailyChallenge[]>([]);
   const [challengesLoading, setChallengesLoading] = useState(false);
   const [challengesError, setChallengesError] = useState(false);

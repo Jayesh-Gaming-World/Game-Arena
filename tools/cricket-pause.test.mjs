@@ -57,7 +57,7 @@ test("feedback #3: Cricket Smash holds the World simulation while blocked or an 
   assert.match(world,/if\(running&&!paused&&finished\.current!==play\)/);
   assert.match(world,/play\.time=advanceDelivery\(play\.time,dt,paused\)/);
   const smash=read("../client/src/cricket/CricketSmash.tsx");
-  assert.match(smash,/const held=blocked\|\|help\|\|boardOpen\|\|challengesOpen\|\|showCard\|\|editing;/);
+  assert.match(smash,/const held=blocked\|\|help\|\|boardOpen\|\|challengesOpen\|\|showCard\|\|editing\|\|!!duel\?\.pauseState;/);
   assert.match(smash,/paused=\{held\}/);
   assert.match(smash,/if\(held\|\|!running\|\|action\.current\|\|play\.result\)return;/);
 });
