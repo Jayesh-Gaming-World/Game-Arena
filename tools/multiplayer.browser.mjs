@@ -21,7 +21,7 @@ assert.ok(["chromium", "firefox", "webkit"].includes(engine));
 const browser = await engines[engine].launch();
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const failures = [];
-async function lobby(width, height, { lowGraphics = false } = {}) {
+async function lobby(width, height, { lowGraphics = false, tableHttpFallback = false } = {}) {
   const page = await browser.newPage({
     viewport: { width, height },
     hasTouch: true,
@@ -36,6 +36,8 @@ async function lobby(width, height, { lowGraphics = false } = {}) {
     localStorage.setItem("mini-basketball-cookie-choice", "declined");
     localStorage.setItem("mini-basketball-name", "ArenaTester");
   }, lowGraphics);
+  // Install the interception before the document captures the native WebSocket constructor.
+  if (tableHttpFallback) await page.routeWebSocket("**/ws/club", socket => socket.close());
   await page.goto(site.href, { waitUntil: "domcontentloaded" });
   return page;
 }
@@ -399,12 +401,20 @@ function watchPauseMatch(page, slug) {
       if (sample && predicate(sample.state, sample.at, sample.via)) return sample;
       await page.waitForTimeout(40);
     } while (performance.now() < deadline);
-    assert.fail(message);
+    const sample = latest[kind];
+    const detail = sample
+      ? `last ${kind} update: ${sample.via}, ${sample.state.phase}${sample.state.paused ? ", paused" : ""}`
+      : `no ${kind} updates`;
+    assert.fail(`${message} (${detail})`);
   };
 }
 
 async function playSharedPause(slug, title, table) {
-  const [a, b] = await Promise.all([lobby(1280, 800), lobby(390, 844)]);
+  // Keep the desktop on WebSocket and make the phone use the real HTTP fallback for Pool.
+  const [a, b] = await Promise.all([
+    lobby(1280, 800),
+    lobby(390, 844, { tableHttpFallback: table }),
+  ]);
   const watchA = watchPauseMatch(a, slug);
   const watchB = watchPauseMatch(b, slug);
   const press = (page, label) => page === a ? button(page, label).click() : button(page, label).tap();
@@ -434,8 +444,6 @@ async function playSharedPause(slug, title, table) {
   };
   let step = "pair and enter the match";
   try {
-    // Keep the desktop on WebSocket and make the phone use the real HTTP fallback.
-    if (table) await b.routeWebSocket("**/ws/club", socket => socket.close());
     await Promise.all([tile(a).click(), tile(b).tap()]);
     await press(a, "Find opponent");
     await watchA("queue", state => state.phase === "waiting", title + ": first player did not queue");
