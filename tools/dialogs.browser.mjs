@@ -189,7 +189,31 @@ async function exercise(browser, mobile) {
     await page.locator('[aria-modal="true"]').first().waitFor({ state: "detached" });
   }
 
+  // Bounding boxes of the lobby header, which paused games must never move or shrink.
+  const arenaHeader = () => page.evaluate(() => {
+    const title = document.querySelector("#arena-title");
+    const heading = title.querySelector('[role="heading"],h1,h2,[aria-label="Game Arena"]');
+    const box = el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
+    return { title: box(title), heading: box(heading), fontSize: getComputedStyle(heading).fontSize,
+      tile: box(document.querySelector("#arena-tile-basketball")) };
+  });
+  const headerSizes = mobile ? [viewport, { width: 320, height: 568 }, { width: 844, height: 390 }] : [viewport];
+  async function atSize(size) {
+    await page.setViewportSize(size);
+    await page.waitForFunction(({ width, height }) => innerWidth === width && innerHeight === height, size);
+    // Layout follows the viewport asynchronously.
+    await page.waitForTimeout(400);
+  }
+
   async function checkGameSessions() {
+    await visible(page.locator("#arena-tile-basketball"));
+    await visible(page.getByText("20 AC", { exact: true }));
+    const emptyHeaders = [];
+    for (const size of headerSizes) {
+      await atSize(size);
+      emptyHeaders.push(await arenaHeader());
+    }
+    await atSize(viewport);
     const poolTile = page.locator("#arena-tile-pool-masters");
     const golfTile = page.locator("#arena-tile-mini-golf-paradise");
     const arena = button("Game Arena");
@@ -290,10 +314,8 @@ async function exercise(browser, mobile) {
     await visible(resumeGolf);
     await currentField.waitFor({ state: "hidden" });
 
-    step = "paused games stack beside the Arena badge";
+    step = "paused games float over the lobby without touching the Game Arena header";
     const stack = page.locator("#arena-resume-stack");
-    const badge = page.locator("#arena-title").getByRole("heading", { name: /game arena/i });
-    await visible(badge);
     await visible(stack.getByRole("button", { name: "Resume Pool Masters" }));
     await visible(stack.getByRole("button", { name: "Resume Mini Golf Paradise" }));
     const soloBadges = [
@@ -305,39 +327,29 @@ async function exercise(browser, mobile) {
       assert.equal(await control.locator(`#arena-solo-score-${id}`).textContent(), score);
       await visible(control.locator(`#arena-solo-action-${id}`));
     }
-    async function checkStackGeometry() {
+    async function checkStackGeometry(empty) {
       const size = page.viewportSize();
-      // React Native delivers viewport changes to the title layout asynchronously.
-      // Check the resulting geometry before sampling it, including after rotation.
-      await page.waitForFunction(({ width, height }) => {
-        const title = document.querySelector("#arena-title");
-        const stack = document.querySelector("#arena-resume-stack");
-        const firstTile = document.querySelector("#arena-tile-basketball");
-        const thirdTile = document.querySelector("#arena-tile-galaxy-blitz");
-        const buttons = [...(stack?.querySelectorAll('button,[role="button"]') ?? [])];
-        if (!title || !firstTile || !thirdTile || buttons.length !== 2) return false;
-        const [first, second] = buttons.map(el => el.getBoundingClientRect()).sort((a, b) => a.top - b.top);
-        const badge = title.getBoundingClientRect();
-        const gridTop = firstTile.getBoundingClientRect().top;
-        const thirdTop = thirdTile.getBoundingClientRect().top;
-        const fourColumns = width >= 640 || width > height;
-        return first.x >= badge.right - 2 && Math.abs(first.y - badge.y) <= 4
-          && gridTop >= second.bottom && (fourColumns ? Math.abs(gridTop - thirdTop) <= 3 : thirdTop > gridTop);
-      }, size);
-      const boxes = await Promise.all(soloBadges.map(({ control }) => control.boundingBox()));
-      assert(boxes.every(Boolean), "Expected two visible resume buttons");
-      const [first, second] = [...boxes].sort((a, b) => a.y - b.y);
-      const title = await badge.boundingBox();
-      assert(title && first.x >= title.x + title.width - 2 && Math.abs(first.y - title.y) <= 4,
-        "The resume stack must start to the right of the badge on the same line");
-      assert(second.y >= first.y + first.height && Math.abs(second.x + second.width - first.x - first.width) <= 2,
-        "Resume buttons must stack without overlap and align at their right edge");
-      const firstTile = await page.locator("#arena-tile-basketball").boundingBox();
-      assert(firstTile && firstTile.y >= second.y + second.height, "The game grid overlaps the resume stack");
+      await atSize(size);
+      assert.deepEqual(await arenaHeader(), empty, "Paused games moved or resized the lobby at " + size.width);
+      assert.equal(await page.locator("#arena-paused-tray").evaluate(el => getComputedStyle(el).position), "absolute");
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Horizontal overflow");
+      const tray = await page.locator("#arena-paused-tray").boundingBox();
+      assert(tray && tray.x >= 0 && tray.x + tray.width <= size.width && tray.y + tray.height <= size.height, "Tray clipped");
+      for (const selector of ["#arena-title", "#arena-player-dock [role=button]", "#arena-footer [role=button]"]) {
+        for (const other of await page.locator(selector).all()) {
+          const box = await other.boundingBox();
+          if (!box) continue;
+          assert(box.x >= tray.x + tray.width || box.x + box.width <= tray.x
+            || box.y >= tray.y + tray.height || box.y + box.height <= tray.y, "Tray overlaps " + selector);
+        }
+      }
+      // A second card may wait off to the side on a small phone; bring each one into view.
+      const boxes = [];
       for (const [index, { control, id }] of soloBadges.entries()) {
-        const box = boxes[index];
-        assert(box.x >= 0 && box.x + box.width <= size.width && box.y >= 0
-          && box.y + box.height <= size.height, "Resume button is clipped");
+        await control.evaluate(el => el.scrollIntoView({ inline: "nearest", block: "nearest" }));
+        const box = await control.boundingBox();
+        assert(box && box.x >= tray.x && box.x + box.width <= tray.x + tray.width + 1, "Resume button is clipped");
+        boxes[index] = box;
         assert(await control.evaluate(el => {
           const r = el.getBoundingClientRect();
           return [r.y + 5, r.y + r.height / 2, r.bottom - 5].every(y =>
@@ -358,9 +370,16 @@ async function exercise(browser, mobile) {
           && action.y + action.height <= score.y + 1 && action.x + action.width <= box.x + box.width,
         `${id} paused status, saved score, and Resume action must fit without clipping or overlap`);
       }
-      return first;
+      // Every tile can be scrolled clear of the floating tray.
+      const last = page.locator('[id^="arena-tile-"]').last();
+      await page.locator("#arena-lobby").evaluate(el => { el.scrollTop = el.scrollHeight; });
+      const lastBox = await last.boundingBox();
+      assert(lastBox && lastBox.y + lastBox.height <= tray.y + 1, "The tray hides the last row of tiles");
+      await page.locator("#arena-lobby").evaluate(el => { el.scrollTop = 0; });
+      await stack.evaluate(el => { el.scrollLeft = 0; });
+      return resumePool.boundingBox();
     }
-    const first = await checkStackGeometry();
+    const first = await checkStackGeometry(emptyHeaders[0]);
     // Compare the opaque part of the top control, excluding the animated lobby behind its corners.
     const clip = { x: Math.ceil(first.x + 8), y: Math.ceil(first.y + 5),
       width: Math.floor(first.width - 16), height: Math.floor(first.height - 10) };
@@ -373,14 +392,12 @@ async function exercise(browser, mobile) {
       writeFileSync("failure-" + name + "-resume-after.png", afterStack);
       assert.fail("Resume button changed visually while both games were paused");
     }
-    if (mobile) {
-      step = "paused games stack beside the Arena badge in landscape";
-      await page.setViewportSize({ width: 844, height: 390 });
-      await page.waitForFunction(() => window.innerWidth === 844);
-      await checkStackGeometry();
-      await page.setViewportSize(viewport);
-      await page.waitForFunction(() => window.innerWidth === 390);
+    for (let i = 1; i < headerSizes.length; i++) {
+      step = "floating paused games at " + headerSizes[i].width + "x" + headerSizes[i].height;
+      await atSize(headerSizes[i]);
+      await checkStackGeometry(emptyHeaders[i]);
     }
+    await atSize(viewport);
     assert.deepEqual(await fieldState(pool), heldPool, "Pool Masters advanced while Mini Golf was active");
     assert.deepEqual(await fieldState(golf), heldGolf, "Mini Golf advanced in the lobby");
 
