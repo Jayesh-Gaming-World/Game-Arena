@@ -8,6 +8,7 @@ import {
   frameSteps,
   launch,
   newGame,
+  playFrame,
   step,
   wheelGroundSpeed,
 } from "../client/src/turbo.ts";
@@ -168,4 +169,51 @@ test("TurboWorld feeds the real-time clock to step and keeps the PR #67 intro wh
   assert.match(world, /const wheelDt = game\.phase === "ready" \? Math\.min\(delta, 1 \/ 30\) : dt;/);
   assert.match(world, /wheelGroundSpeed\(game\.phase, game\.speed\)/);
   assert.equal(wheelGroundSpeed("ready", 0), INTRO_ROAD_SPEED);
+});
+
+test("continuously visible Solo countdown follows wall time even below 4 FPS", () => {
+  for (const fps of [3, 2, 1]) {
+    const game = newGame();
+    launch(game);
+    let wall = 0;
+    while (game.phase === "countdown" && wall < 20) {
+      playFrame(game, idle, 1 / fps, true);
+      wall += 1 / fps;
+    }
+    assert.equal(game.phase, "playing");
+    assert.ok(wall >= 2.4 - 1e-9 && wall <= 2.4 + 1 / fps + 1e-9, `${fps} FPS visible countdown took ${wall}s`);
+    assert.equal(game.events.filter((e) => e.type === "go").length, 1);
+  }
+});
+
+test("continuously visible Solo wreck timer follows wall time while physics stays clamped", () => {
+  const game = newGame();
+  launch(game);
+  game.phase = "wrecking";
+  game.timer = 1.8;
+  game.speed = 30;
+  const capped = structuredClone(game);
+  playFrame(game, idle, 1, true);
+  playFrame(capped, idle, 1);
+  near(game.timer, 0.8);
+  near(game.distance, capped.distance);
+  near(game.speed, capped.speed);
+  playFrame(game, idle, 1, true);
+  assert.equal(game.phase, "over");
+  assert.equal(game.events.filter((e) => e.type === "over").length, 1);
+});
+
+test("an unobserved or interrupted interval uses the existing cap; visible playing physics is unchanged", () => {
+  const game = newGame();
+  launch(game);
+  playFrame(game, idle, 12, false);
+  near(game.timer, 2.4 - CLOCK_STEP_CAP);
+  const driving = newGame();
+  launch(driving);
+  driving.phase = "playing";
+  driving.speed = 30;
+  const ref = structuredClone(driving);
+  playFrame(driving, idle, 1, true);
+  playFrame(ref, idle, 1);
+  assert.deepEqual(driving, ref);
 });
