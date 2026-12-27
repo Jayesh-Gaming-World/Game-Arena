@@ -3,6 +3,8 @@ import { StagePoster } from "./StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { BoostBar } from "./boosts/BoostBar";
+import { useBoosts } from "./boosts/useBoosts";
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input, type PowerKind } from "./galaxy";
 import { GalaxyStage } from "./GalaxyStage";
 import { POWER_COLORS } from "./GalaxyWorld";
@@ -11,6 +13,7 @@ import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 import { useGameSession } from "./gameSessionContext";
 
 const BEST_KEY = "galaxy-blitz-best";
+const OVERCHARGE_SECONDS = 12;
 const POWER_NAMES: Record<Exclude<PowerKind, "repair">, string> = { spread: "Wide shot", rapid: "Rapid fire", shield: "Shield" };
 
 export type GalaxyReport = { kills: number; bosses: number; gameFinished: boolean; score: number };
@@ -45,7 +48,8 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   const bestRef = useRef(0);
   const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
-  blockedRef.current = blocked || onlineHeld;
+  const boosts = useBoosts("galaxy_blitz");
+  blockedRef.current = blocked || onlineHeld || !!boosts.pending;
   const held = useRef(new Set<string>());
   useEffect(() => {
     reportRef.current = report;
@@ -68,6 +72,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
     report(false);
     reported.current = { kills: 0, bosses: 0 };
     launch(game);
+    boosts.newRun();
     input.target = null;
     input.firing = false;
     setNewBest(false);
@@ -223,7 +228,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
         <View nativeID="galaxy-stage" style={[styles.stage, small && styles.stageTall]} accessibilityLabel="3D space shooter">
           <View nativeID={playing && !paused ? "galaxy-flying" : "galaxy-idle"} style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/galaxy-blitz.jpg")} />
-            <GalaxyStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked} onEvents={onEvents} />
+            <GalaxyStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} onEvents={onEvents} />
           </View>
 
           <View style={styles.cockpit} pointerEvents="none" />
@@ -320,6 +325,19 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
         </View>
         <MaximizeButton />
       </View>
+      {!duel && playing ? (
+        <BoostBar boosts={boosts} blocked={blocked} controls={{
+          extra_life: { ready: hud.hull < MAX_HULL, apply: () => {
+            game.hull = Math.min(MAX_HULL, game.hull + 1);
+            setHud(snapshot(game));
+          } },
+          power_boost: { ready: hud.spread === 0 || hud.rapid === 0, active: Math.min(hud.spread, hud.rapid), apply: () => {
+            game.power.spread = OVERCHARGE_SECONDS;
+            game.power.rapid = OVERCHARGE_SECONDS;
+            setHud(snapshot(game));
+          } },
+        }} />
+      ) : null}
       <Text style={styles.hint}>Drag to fly and fire. Mouse or arrow keys (WASD) to fly. Hold the mouse button or Space to fire.{duel ? "" : " P pauses."}</Text>
     </GameFrame>
   );

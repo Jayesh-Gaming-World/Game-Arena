@@ -1326,6 +1326,31 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   #game-max-cricket #cricket-ground { height: var(--play-height) !important; }
   #game-max-hyperpuck #hyperpuck-stage { min-height: 0; }
   #game-max-cricket #cricket-base { --play-height: max(140px, calc(var(--game-height) - 88px)); }
+  :is(#game-frame-basketball, #game-frame-turbo, #game-frame-galaxy, #game-frame-penalty, #game-frame-hyperpuck):has(#arena-boosts) {
+    --play-height: max(150px, calc(var(--game-height) - 122px - env(safe-area-inset-bottom)));
+  }
+  :is(#game-max-turbo, #game-max-galaxy, #game-max-penalty):has(#arena-boosts) {
+    --play-height: calc(var(--game-height) - 74px - env(safe-area-inset-bottom));
+  }
+  #arena-boosts { padding: 2px !important; }
+  #arena-boosts [role="button"] { min-height: 38px !important; padding-top: 2px !important; padding-bottom: 2px !important; }
+  /* Beside the lane, pitch or board the two chips stack in the narrow control column. */
+  :is(#bowling-controls, #cricket-actions) #arena-boosts [role="button"] { max-width: none; }
+  /* Strike Zone: the camera grid scrolls below, so both boosts stay in view under Roll ball. */
+  #bowling-controls:has(#arena-boosts) #bowling-cameras { order: 1; }
+}
+
+/* Arena Boosts add one row under the play view, so the single-column games give up that height. */
+@media (min-width: 981px) and (min-height: 501px) {
+  #game-screen #game-scroll :is(#game-frame-basketball, #game-frame-turbo, #game-frame-galaxy):has(#arena-boosts) {
+    --stage-space: calc(var(--game-height) - 196px);
+  }
+  #game-screen #game-scroll :is(#game-frame-penalty, #game-frame-hyperpuck):has(#arena-boosts) {
+    --stage-space: calc(var(--game-height) - 196px);
+  }
+  #game-screen #game-frame-cricket:has(#arena-boosts) #cricket-ground {
+    height: calc(var(--game-height) * .47 - 64px) !important;
+  }
 }
 
 #game-max-club { padding: 0; }

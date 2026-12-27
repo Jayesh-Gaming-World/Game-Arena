@@ -8,12 +8,16 @@ import { playDartThrow, preloadDartThrow } from "./bullseyeSound";
 import { DART_LAND_S, dartSticksInBoard, playDartHit, unlockDartHitSound } from "./bullseyeHitSound";
 import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 import { useGameSession } from "./gameSessionContext";
+import { BoostBar } from "./boosts/BoostBar";
+import { useBoosts } from "./boosts/useBoosts";
 
 const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const DARTS = 5;
 const CX = 300;
 const CY = 280;
 const R = 220;
+const ZOOM_DARTS = 2;
+const ZOOM_SWAY = 0.35;
 
 type Dart = { x: number; y: number; score: number; label: string };
 
@@ -36,10 +40,10 @@ function scoreAt(x: number, y: number): { score: number; label: string } {
 }
 
 // A small hand sway around the point the player is aiming at.
-function swayAt(t: number, base: { x: number; y: number }) {
+function swayAt(t: number, base: { x: number; y: number }, scale = 1) {
   return {
-    x: base.x + Math.sin(t * 1.6) * 9 + Math.sin(t * 2.7 + 1.1) * 4,
-    y: base.y + Math.sin(t * 1.25 + 0.6) * 8 + Math.cos(t * 2.1) * 3,
+    x: base.x + (Math.sin(t * 1.6) * 9 + Math.sin(t * 2.7 + 1.1) * 4) * scale,
+    y: base.y + (Math.sin(t * 1.25 + 0.6) * 8 + Math.cos(t * 2.1) * 3) * scale,
   };
 }
 
@@ -62,8 +66,12 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   const dartsRef = useRef<Dart[]>([]);
   const onDartRef = useRef(onDart);
   onDartRef.current = onDart;
+  const boosts = useBoosts("bullseye");
+  const [zoomDarts, setZoomDarts] = useState(0);
+  const sway = useRef(1);
+  sway.current = zoomDarts ? ZOOM_SWAY : 1;
   const waitingToStart = !duel && !started;
-  const held = blocked || waitingToStart || !!duel?.pauseState;
+  const held = blocked || waitingToStart || !!duel?.pauseState || !!boosts.pending;
   const blockedRef = useRef(held);
   blockedRef.current = held;
   useLayoutEffect(() => {
@@ -100,7 +108,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
       const count = dartsRef.current.length;
       if (!blockedRef.current && !busy.current && !pending.current && (current ? current.live && !current.pauseState && count % 2 === current.seat && count < 2 * DARTS : count < DARTS)) {
         timeRef.current += dt;
-        const next = swayAt(timeRef.current, pointerRef.current);
+        const next = swayAt(timeRef.current, pointerRef.current, sway.current);
         aimRef.current = next;
         setAim(next);
       }
@@ -114,7 +122,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
     if (blockedRef.current) return;
     pointerRef.current = { x, y };
     // A tap aims and throws in the same event, before the next animation frame.
-    aimRef.current = swayAt(timeRef.current, pointerRef.current);
+    aimRef.current = swayAt(timeRef.current, pointerRef.current, sway.current);
   }
 
   function throwDart() {
@@ -164,6 +172,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
       dartsRef.current = next;
       setDarts(next);
       setFlight(null);
+      setZoomDarts(left => Math.max(0, left - 1));
       busy.current = false;
     };
     animation.current = requestAnimationFrame(animate);
@@ -199,6 +208,14 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
     setDarts([]);
     setFlight(null);
     busy.current = false;
+    setZoomDarts(0);
+    boosts.newRun();
+  }
+
+  function retryDart() {
+    if (busy.current) return;
+    dartsRef.current = dartsRef.current.slice(0, -1);
+    setDarts(dartsRef.current);
   }
 
   useEffect(() => {
@@ -221,7 +238,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
 
   return (
     <GameFrame game="bullseye" gap={10}>
-      <BullseyeStage aim={aim} stuck={darts} flight={flight} flightTime={flightTime} done={waitingToStart || done || (!myTurn && !flight)} onAim={pointAt} onThrow={throwDart} />
+      <BullseyeStage aim={aim} stuck={darts} flight={flight} flightTime={flightTime} done={waitingToStart || done || (!myTurn && !flight)} onAim={pointAt} onThrow={throwDart} zoom={zoomDarts > 0} />
       {!waitingToStart ? (
         <View nativeID="bullseye-hud" style={styles.hud}>
           <View style={styles.plaque}>
@@ -241,6 +258,13 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
             </Text>
           </View>
         </View>
+      ) : null}
+      {!duel && !done && !waitingToStart ? (
+        <BoostBar boosts={boosts} blocked={blocked} controls={{
+          // A bullseye already counted toward challenges, so it stays.
+          retry_shot: { ready: !flight && !!last && last.label !== "Bullseye", apply: retryDart },
+          aim_zoom: { ready: !flight, active: zoomDarts, apply: () => setZoomDarts(ZOOM_DARTS) },
+        }} />
       ) : null}
       {(waitingToStart || done) && !duel ? (
         <Pressable

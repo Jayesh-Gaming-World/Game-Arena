@@ -86,6 +86,10 @@ export interface PracticeState {
   flightTime: number;
   resultTimer: number;
   lastShot: ShotResult | null;
+  /** The shot just missed, until the next one is started. Arena Boosts can take it again. */
+  missed: { shotIndex: number; hoopX: number; hoopZ: number; streak: number } | null;
+  /** Shots left with the Hot Hand boost. */
+  hotShots: number;
 }
 
 export function createPractice(): PracticeState {
@@ -105,6 +109,8 @@ export function createPractice(): PracticeState {
     flightTime: 0,
     resultTimer: 0,
     lastShot: null,
+    missed: null,
+    hotShots: 0,
   };
 }
 
@@ -209,7 +215,11 @@ export function isMake(reading: MeterReading, hoopX: number, hoopZ = START_HOOP_
 
 export function releaseShot(state: PracticeState): void {
   if (state.phase === "power") {
-    state.lockedPower = readPower(state.powerTime);
+    const power = readPower(state.powerTime);
+    // Hot Hand closes most of the gap between the tap and the ideal power.
+    state.lockedPower = state.hotShots > 0 ? power + (IDEAL_POWER - power) * HOT_HAND_PULL : power;
+    if (state.hotShots > 0) state.hotShots -= 1;
+    state.missed = null;
     state.phase = "accuracy";
     state.accuracyTime = 0;
     return;
@@ -388,6 +398,10 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
     // timing all stay locked to flightTime.
     state.flightTime += dt * shotTimeScale(state);
     if (state.flightTime >= (state.lastShot?.flightSeconds ?? FLIGHT_SECONDS)) {
+      // The last shot ends the session and posts the score, so it cannot be taken again.
+      state.missed = state.lastShot && !state.lastShot.made && state.shotIndex < SHOTS_PER_SESSION - 1
+        ? { shotIndex: state.shotIndex, hoopX: state.hoopX, hoopZ: state.hoopZ, streak: state.streak }
+        : null;
       if (state.lastShot?.made) {
         state.makes += 1;
         state.streak += 1;
@@ -420,6 +434,25 @@ export function updatePractice(state: PracticeState, dt: number, input?: MeterIn
       }
     }
   }
+}
+
+export const HOT_HAND_SHOTS = 3;
+export const HOT_HAND_PULL = 0.65;
+
+export function canRetryMiss(state: PracticeState): boolean {
+  return Boolean(state.missed) && (state.phase === "result" || state.phase === "power");
+}
+
+/** Puts the last missed shot back: same shot number, hoop position and streak. */
+export function retryMiss(state: PracticeState): boolean {
+  const missed = state.missed;
+  if (!missed || !canRetryMiss(state)) return false;
+  Object.assign(state, {
+    phase: "power", shotIndex: missed.shotIndex, hoopX: missed.hoopX, hoopZ: missed.hoopZ, streak: missed.streak,
+    powerTime: 0, accuracyTime: 0, direction: START_DIRECTION, lockedPower: null, lockedAccuracy: null,
+    lastShot: null, flightTime: 0, resultTimer: 0, missed: null,
+  });
+  return true;
 }
 
 export function isMakeCelebration(state: PracticeState): boolean {
