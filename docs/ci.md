@@ -43,6 +43,33 @@ approve the run. A Vercel preview authorization notice does not block review.
    is satisfied. See
    [Roles & Responsibilities](../CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators).
 
+## Unattended cloud PR lifecycle
+
+Run the capability check at the start of each pass. Read upstream
+[AGENTS.md](../AGENTS.md) and this guide through the GitHub connector.
+Confirm GitHub can read the PR, exact branch tips and Actions jobs, and that
+the feedback connector can read the linked report. For builds and browser
+checks, use GitHub Actions and disposable cloud resources. The worker
+operates independently of Venkat’s Mac, local checkout, port 8000 and
+personal browser session.
+
+Resume only work assigned to the recorded lifecycle owner. Reconcile the PR
+and feedback with the private checkpoint before writing, and defer writes
+if another worker is active. Record the repository, PR, feedback ID, owner,
+exact head and base SHAs, merge SHA when available, results and links, and
+the next action. Checkpoint before yielding while checks run or verification
+is blocked.
+
+Re-read the PR, branch tip and feedback before each applicable write. Use
+the expected tip for a non-force branch update. After an uncertain write,
+read back before retrying. Retry transient errors with bounded backoff.
+If the revision moves, reconcile against the new revision before proceeding.
+Keep a draft until the required jobs and applicable verification pass, and
+leave merging to the maintainer. After a confirmed merge, follow the
+[sync and verification steps](../AGENTS.md#game-arena-development-workflow)
+before closing feedback. See the [bot hooks guide](bot-hooks.md) for
+missed-event reconciliation.
+
 ## Run locally
 
 Use Node 22.15 or newer in a disposable checkout. The export replaces the
