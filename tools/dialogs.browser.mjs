@@ -524,6 +524,23 @@ async function exercise(browser, mobile) {
     const resume = button("Resume feedback draft");
     await visible(send);
     if (smoke) {
+      step = "swinging ornaments stay inside the lobby";
+      const drops = page.locator('[data-part="ornament"]');
+      await visible(drops.first());
+      const widths = await drops.evaluateAll(nodes => {
+        const animations = nodes.flatMap(node => node.getAnimations()).filter(a => a.animationName === "arena-sway");
+        if (animations.length !== nodes.length) throw new Error("Missing ornament animation");
+        const widths = [0, 0.5, 1].map(progress => {
+          for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = animation.effect.getTiming().duration * progress;
+          }
+          return document.documentElement.scrollWidth;
+        });
+        for (const animation of animations) animation.play();
+        return widths;
+      });
+      assert(widths.every(width => width === viewport.width), "The animated trim widened the page: " + widths);
       step = "open and close lobby feedback";
       await press(feedback);
       await dismiss("Close feedback", "button");

@@ -332,14 +332,19 @@ export function WinterArenaTrim() {
         <View
           key={`${spot.tint}-${index}`}
           {...({ dataSet: { part: "ornament" } } as object)}
-          style={[StyleSheet.absoluteFill, { transformOrigin: `${spot.left + spot.size / 2}px 0px` }]}
+          // Rotate only this drop. Rotating a full-width layer widens the document.
+          style={{
+            position: "absolute", top: 0, left: spot.left,
+            width: spot.size, height: spot.top + spot.size * 1.25,
+            transformOrigin: `${spot.size / 2}px 0px`,
+          }}
         >
-          <View style={[styles.cord, { left: spot.left + spot.size / 2 - 1, height: spot.top + spot.size * 0.1 }]} />
+          <View style={[styles.cord, { left: spot.size / 2 - 1, height: spot.top + spot.size * 0.1 }]} />
           <Image
             source={ORNAMENT_ART[spot.tint]}
             resizeMode="contain"
             accessibilityIgnoresInvertColors
-            style={[styles.ornament, { left: spot.left, top: spot.top, width: spot.size, height: spot.size * 1.25 }]}
+            style={[styles.ornament, { left: 0, top: spot.top, width: spot.size, height: spot.size * 1.25 }]}
           />
         </View>
       ))}
