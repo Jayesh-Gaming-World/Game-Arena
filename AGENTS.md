@@ -135,6 +135,55 @@ If any step is blocked, report the blocker and the last verified step.
 Keep merged feedback `fixed` while visual verification is pending or fails.
 Resume from there when the blocker is resolved.
 
+## Private Contributors and pull request ownership
+
+This contract is the same for every contributor, whether a person or an AI
+coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
+
+- **Private Contributors allowlist.** Only approved Private Contributors may
+  open pull requests against this repository and use the Feedback MCP. The
+  maintainer manages the list in the Developer UI under **Private
+  Contributors**; it is stored in the Game Arena database and served
+  read-only by
+  [`GET /api/contributors/approved`](https://game-arena-live.vercel.app/api/contributors/approved).
+  There is no allowlist file in the repository. Being an approved Private
+  Contributor does not grant Developer UI access.
+- **Automatic pull request gate.** The
+  [approved contributor gate](.github/workflows/approved-contributor-gate.yml)
+  runs on `pull_request_target` when a pull request is opened, reopened,
+  edited or synchronized. It never checks out or runs pull request code. A
+  pull request from an unapproved or revoked author is closed with a short
+  notice when it is opened or reopened, and the check fails so it cannot be
+  merged. If the allowlist cannot be read after retries, the pull request is
+  left open and the check fails, so auto-merge stays blocked until the check
+  is re-run. Revoked contributors also receive `403` from the Feedback MCP.
+- **Required pull request headers.** Every pull request body includes both:
+  - `Feedback: #<id>`
+  - `Lifecycle-Owner: <github_login> (<actor>)`, for example
+    `Lifecycle-Owner: jayeshVenkat (grok-bot)`,
+    `Lifecycle-Owner: vsundramurthy (chatgpt)` or
+    `Lifecycle-Owner: y3shw8nth (human)`. `<actor>` is `human`,
+    `grok-bot`, `chatgpt`, `claude`, `gemini` or another assistant name.
+    The header may also be written `Lifecycle owner:`. `enforce-rules`
+    fails when this line is missing or malformed.
+- **`actor:*` labels.** For an approved author, the gate turns `<actor>`
+  into a kebab-case slug and keeps exactly one `actor:<slug>` label on the
+  pull request. Each person or assistant finds only its own open pull
+  requests with
+  `is:pr is:open author:<login> label:actor:<actor>`. To hand a pull
+  request to another owner, edit the `Lifecycle-Owner` line (and record the
+  handoff in the conversation).
+- **Handoff lifecycle.**
+  1. **Draft:** the lifecycle owner fixes failed checks, resolves merge
+     conflicts and addresses review comments on the same branch, then marks
+     the pull request ready for review only after `enforce-rules`,
+     `security`, `game-performance` and `watchdog` pass.
+  2. **Ready for review:** the maintainer or merge bot reviews it, requests
+     changes (which returns it to the owner) or merges it and marks the
+     feedback item `fixed`.
+  3. **Merged and `fixed`:** the lifecycle owner verifies merged `main` on
+     desktop web and mobile web, then closes the feedback item.
+
 ## Testing requirements
 
 Every behavior change must include automated tests in the same pull request.
