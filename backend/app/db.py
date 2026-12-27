@@ -178,6 +178,9 @@ def init_db() -> None:
             from app.boosts import init_boosts
 
             init_boosts()
+            from app.boost_prices import init_boost_prices
+
+            init_boost_prices()
             from app.game_challenges import init_game_challenges
 
             init_game_challenges()

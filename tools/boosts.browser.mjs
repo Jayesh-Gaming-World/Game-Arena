@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { gameCatalog } from "./game-catalog-fixture.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -26,6 +27,7 @@ function serve(wallet) {
     if (url.origin !== site) return route.abort();
     const path = url.pathname;
     if (path === "/api/version") return route.fulfill({ json: build });
+    if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
     if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
     if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
     if (path === "/api/wallet/boosts/spend") {
@@ -157,7 +159,7 @@ async function play(browser, { name, viewport, touch }) {
         await chip(page, game.buy).and(page.locator('[aria-disabled="true"]')).waitFor();
         assert.equal(wallet.spends.length, 1);
         assert.equal(wallet.spends[0].boost, game.buy);
-        assert.deepEqual(Object.keys(wallet.spends[0]).sort(), ["boost", "game", "key", "run_id"], "never send a price");
+        assert.deepEqual(Object.keys(wallet.spends[0]).sort(), ["boost", "game", "key", "run_id", "shown_cost"], "shown_cost only confirms the price");
         assert.match(await chip(page, game.buy).getAttribute("aria-label"), /Active|Used up|left/);
         await checkLayout(page, label + " active");
         if (shots) await page.screenshot({ path: `${shots}/${name}-${game.slug}-active.png` });

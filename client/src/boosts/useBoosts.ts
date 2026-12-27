@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { apiRequest, ApiError } from "../api";
-import { newBoostId, type BoostGame, type BoostId } from "./catalog";
+import { BOOST_PRICES_AC, livePrices, newBoostId, type BoostGame, type BoostId } from "./catalog";
 
 export type BoostWallet = {
   apiBase: string;
@@ -30,6 +30,23 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
   const [used, setUsed] = useState<Partial<Record<BoostId, number>>>({});
   const [pending, setPending] = useState<BoostId | null>(null);
   const [message, setMessage] = useState("");
+  const [prices, setPrices] = useState(BOOST_PRICES_AC);
+  const pricesRef = useRef(prices);
+  pricesRef.current = prices;
+
+  // Developers can change prices at any time, so each run loads them again.
+  const loadPrices = useCallback(async () => {
+    const current = walletRef.current;
+    if (!current) return;
+    try {
+      const result = await apiRequest<{ catalog?: unknown }>(current.apiBase, "/api/wallet/boosts", {
+        headers: current.headers(), cache: "no-store",
+      });
+      setPrices(livePrices(game, result.catalog));
+    } catch {
+      // Keep the last known prices. The server refuses a purchase made at a stale one.
+    }
+  }, [game]);
 
   const newRun = useCallback(() => {
     run.current = newBoostId();
@@ -37,7 +54,8 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
     setUsed({});
     setMessage("");
     walletRef.current?.refresh();
-  }, []);
+    void loadPrices();
+  }, [loadPrices]);
 
   const buy = useCallback(async (boost: BoostId, apply: () => void) => {
     const current = walletRef.current;
@@ -51,7 +69,7 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
       const result = await apiRequest<{ balance: number; uses: number }>(current.apiBase, "/api/wallet/boosts/spend", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...current.headers() },
-        body: JSON.stringify({ game, boost, run_id: runId, key }),
+        body: JSON.stringify({ game, boost, run_id: runId, key, shown_cost: pricesRef.current[boost] }),
       });
       current.setBalance(result.balance);
       if (run.current !== runId) return;
@@ -63,6 +81,7 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
       if (refused) {
         delete keys.current[boost];
         current.refresh();
+        void loadPrices();
         setMessage(error.detail);
       } else {
         setMessage("Couldn't reach the wallet. Tap again; you won't be charged twice.");
@@ -71,7 +90,7 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
       busy.current = false;
       setPending(null);
     }
-  }, [game]);
+  }, [game, loadPrices]);
 
-  return { game, used, pending, message, balance: wallet?.balance ?? null, newRun, buy };
+  return { game, prices, loadPrices, used, pending, message, balance: wallet?.balance ?? null, newRun, buy };
 }

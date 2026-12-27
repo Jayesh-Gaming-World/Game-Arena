@@ -7,11 +7,16 @@ import { listActivePlayers } from "./activePlayersApi";
 
 // Loaded on demand, so players never download the developer workspace.
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
+const ArenaBoostPage = lazy(() => import("./ArenaBoostPage").then((module) => ({ default: module.ArenaBoostPage })));
 const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
 const GameManagementPage = lazy(() => import("./GameManagementPage").then((module) => ({ default: module.GameManagementPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
+}
+
+function BoostIcon() {
+  return <Text aria-hidden style={styles.glyph}>ϟ</Text>;
 }
 
 function PlayersIcon() {
@@ -27,6 +32,7 @@ const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Inspect, filter, and edit production feedback", Icon: FeedbackIcon },
   { id: "players", label: "Active Players", description: "See who is online, their device, activity and session time", Icon: PlayersIcon },
   { id: "games", label: "Games Control", description: "Manage Arena availability and view per-game activity", Icon: GamesIcon },
+  { id: "boosts", label: "Arena Boost", description: "Tune the AC cost of every Solo boost", Icon: BoostIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
@@ -65,6 +71,14 @@ export function DeveloperTools({ apiBase, token, onClose, onGameStatusChange }: 
       <Suspense fallback={null}>
         <GameManagementPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose}
           onGameStatusChange={onGameStatusChange} />
+      </Suspense>
+    );
+  }
+
+  if (tool === "boosts") {
+    return (
+      <Suspense fallback={null}>
+        <ArenaBoostPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
       </Suspense>
     );
   }
