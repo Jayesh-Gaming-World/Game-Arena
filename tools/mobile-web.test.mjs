@@ -94,6 +94,41 @@ test("Bullseye scores the tapped position before another animation frame", () =>
   assert.ok(result.x < 30 && result.y < 30);
 });
 
+test("Penalty Kings compacts the score panels and keeps ten kick markers on a narrow stage", () => {
+  const render = width => {
+    const { PenaltyKings } = load("penalty/PenaltyKings.tsx", {
+      "../club/arenaDuel": { useDuel: () => null },
+      "./sound": { effects: noop },
+      react: { useRef: current => ({ current }), useEffect: noop, useState: initial => {
+        const value = typeof initial === "function" ? initial() : initial;
+        return [value?.width === 1 && value.height === 1 ? { width, height: 380 } : value, noop];
+      } },
+      "./game": {
+        KICKS: 10, newGame: () => ({ phase: "aim", score: 3600, streak: 9, results: Array(9).fill("goal"), draw: { mode: "off", stroke: [] } }),
+        newInput: () => ({}), canRetryKick: () => false,
+      },
+      "../useSpacebarStartReplay": { useSpacebarStartReplay: noop },
+    });
+    function find(node, text) {
+      if (!node?.props) return;
+      const kids = [node.props.children].flat();
+      if (kids.some(child => [child?.props?.children].flat().join("") === text)) return node;
+      for (const child of kids) {
+        const match = find(child, text);
+        if (match) return match;
+      }
+    }
+    const tree = PenaltyKings({ blocked: false, name: "Guest" });
+    const score = find(tree, "SCORE");
+    const streak = find(tree, "STREAK");
+    assert.equal(find(tree, "KICK 10 OF 10").props.children[1].props.children.length, 10);
+    assert.equal(score.props.children[1].props.children, 3600);
+    assert.equal(streak.props.children[1].props.children, "×9");
+    return Object.assign({}, ...[score.props.style].flat()).paddingHorizontal;
+  };
+  assert(render(304) < render(374));
+});
+
 test("Penalty Kings ignores unrelated fingers and discards cancelled strokes", () => {
   const win = new EventTarget();
   const pitch = new EventTarget();
