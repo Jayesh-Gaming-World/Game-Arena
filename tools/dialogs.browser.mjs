@@ -753,8 +753,102 @@ async function exercise(browser, mobile) {
   }
 }
 
+// A funded wallet must never displace account or Settings controls outside a phone.
+async function checkWalletDock(browser, viewport, signedIn, balance) {
+  const mobile = viewport.width < 800;
+  const page = await browser.newPage({
+    viewport, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block",
+    reducedMotion: "reduce",
+  });
+  const name = `wallet-${signedIn ? "account" : "guest"}-${balance}-${viewport.width}x${viewport.height}`;
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  const press = target => mobile ? target.tap() : target.click();
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("arena-continue-as-guest", "1");
+    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+  });
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== site) return route.abort();
+    const path = url.pathname;
+    if (path === "/api/version") return route.fulfill({ json: build });
+    if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
+    if (path === "/api/me") return signedIn
+      ? route.fulfill({ json: { display_name: "ArenaTester", provider: "google", progress_scope: "wallet-test",
+          games_played: 0, best_score: 0, average_score: 0 } })
+      : route.fulfill({ status: 401, json: {} });
+    if (path.startsWith("/api/wallet")) return route.fulfill({
+      json: { balance, badges: [], newly_earned: [], newly_completed: [], challenges: [] },
+    });
+    if (path.startsWith("/api/") || path === "/health") return route.fulfill({ json: {} });
+    const file = resolve(web, path === "/" ? "index.html" : "." + decodeURIComponent(path));
+    if (!file.startsWith(web + sep)) return route.abort();
+    await route.fulfill({ path: file }).catch(() => route.abort().catch(() => {}));
+  });
+  try {
+    await page.goto(site, { waitUntil: "domcontentloaded" });
+    const wallet = page.locator("#arena-wallet");
+    const gear = page.locator("#settings-button");
+    const auth = page.locator("#arena-signin");
+    const owner = signedIn ? "Account wallet" : "Guest wallet";
+    await page.getByLabel(`${owner}, ${balance} AC. About Arena Currency`, { exact: true }).waitFor();
+    await page.getByRole("button", { name: signedIn ? "Sign out" : "Sign in", exact: true }).waitFor();
+    for (const control of [auth, wallet, gear]) {
+      const box = await control.boundingBox();
+      assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width + 0.5
+        && box.y + box.height <= viewport.height, name + " clipped " + await control.getAttribute("id")
+        + ": " + JSON.stringify(box));
+      assert(await control.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), name + " covered " + await control.getAttribute("id"));
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width,
+      name + " introduced horizontal document scrolling");
+    assert.equal(await wallet.locator("#arena-wallet-owner").textContent(), owner, name + " wallet type changed");
+    assert((await wallet.innerText()).includes(`${balance} AC`), name + " full balance not displayed");
+    await press(wallet);
+    const walletClose = page.getByRole("button", { name: "Close arena currency", exact: true });
+    await walletClose.waitFor();
+    await press(walletClose);
+    await walletClose.waitFor({ state: "hidden" });
+    await press(gear);
+    const settingsClose = page.getByRole("button", { name: "Close settings", exact: true });
+    await settingsClose.waitFor();
+    await press(settingsClose);
+    await settingsClose.waitFor({ state: "hidden" });
+    await gear.focus();
+    await page.keyboard.press("Enter");
+    await settingsClose.waitFor();
+    await page.locator('[aria-modal="true"][role="dialog"]:not([aria-modal="true"] *)').filter({ has: settingsClose }).waitFor();
+    await page.keyboard.press("Escape");
+    await settingsClose.waitFor({ state: "hidden" });
+    assert.deepEqual(errors, []);
+    console.log(name + " dock passed");
+  } catch (error) {
+    await page.screenshot({ path: "failure-" + name + ".png" }).catch(() => {});
+    throw new Error(name, { cause: error });
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkWalletDocks(browser) {
+  // Use the very narrow phone with ordinary and funded balances for both wallet types.
+  // Also check the desktop and common phone sizes so the existing layouts stay usable.
+  for (const [width, height, balances] of [[320, 568, [20, 1000, 10000, 2147483647]], [390, 844, [1000]], [568, 320, [1000]], [1280, 800, [1000]]]) {
+    for (const signedIn of [false, true]) {
+      for (const balance of balances) await checkWalletDock(browser, { width, height }, signedIn, balance);
+    }
+  }
+}
+
 const browser = await chromium.launch();
 try {
+  if (!smoke && !gameSession && !catalogOnly) await checkWalletDocks(browser);
   const layouts = smoke ? [false] : [false, true];
   const results = await Promise.allSettled(layouts.map(mobile => exercise(browser, mobile)));
   const failures = results.filter(result => result.status === "rejected");
