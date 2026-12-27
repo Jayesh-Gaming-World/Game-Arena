@@ -49,3 +49,12 @@ test("post-processing and mirrors run in High only", () => {
     ["src/GalaxyWorld.tsx", "if (!high) return;"],
   ]) assert.ok(read(file).includes(gate), file);
 });
+
+// MSAA is a context creation cost. Keep Fast Hoops Medium's geometry,
+// render resolution and shadows, but reserve multisampling for High.
+// hoops-idle.browser.mjs separately checks the real context attribute and input.
+test("Fast Hoops requests MSAA only for High web court contexts", () => {
+  const court = read("src/Court.web.tsx");
+  assert.match(court, /const\s*\{\s*high\s*\}\s*=\s*useGraphicsQuality\(\)/);
+  assert.match(court, /gl=\{\{\s*antialias:\s*high\s*,/);
+});

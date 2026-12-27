@@ -120,6 +120,18 @@ async function test(view) {
     await start.waitFor();
     await canvas.waitFor();
     await visibleScene();
+    // Feedback #181: MSAA is a context creation option, not a per-frame
+    // switch. Inspect the already-created real court's attributes; do not
+    // assert machine-specific FPS or force a new context.
+    const attributes = await canvas.evaluate(el => {
+      const gl = el.getContext("webgl2") ?? el.getContext("webgl");
+      return gl?.getContextAttributes() ?? null;
+    });
+    assert.ok(attributes, name + ": expected actual court WebGL context");
+    console.log("QE_HOOPS_CONTEXT", JSON.stringify({ name, revision: build.revision, antialias: attributes.antialias }));
+    if (expected !== "high") {
+      assert.equal(attributes.antialias, false, name + ": non-High court should not request multisampled rendering");
+    }
     const readyMs = Date.now() - at;
     await checkStart();
     await page.waitForTimeout(7500);
