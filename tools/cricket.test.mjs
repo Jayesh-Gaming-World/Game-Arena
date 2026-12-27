@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {teams,lineup,opponent} from "../client/src/cricket/teams.ts";
-import {playerFigures,formatOvers,coverGap,chooseReturn,runnerMotion,fieldPoint,shotAngle,currentRole,bowl,contact,computer,delivery,position,release,resolve,score,sweetSpot,rope} from "../client/src/cricket/match.ts";
+import {advanceDelivery,decisionDelay,fieldTime,maxDeliveryStep,playerFigures,formatOvers,coverGap,chooseReturn,runnerMotion,fieldPoint,shotAngle,currentRole,bowl,contact,computer,delivery,position,release,resolve,score,sweetSpot,rope} from "../client/src/cricket/match.ts";
 
 test("all teams have distinct XIs, a guest slot and no self-matches",()=>{
   assert.equal(teams.length,21);
@@ -291,4 +291,44 @@ test("batting card lists eleven, including a non-striker run-out and unused play
   assert.deepEqual(card[2],{runs:2,balls:2,status:"Caught"});
   assert.deepEqual(card[3],{runs:0,balls:1,status:"Bowled"});
   assert.equal(card[4].status,"Did not bat");
+});
+
+// Feedback #173: maintain the shot/release clock, but avoid one-minute locked
+// solo bowling deliveries on a 1.2Hz renderer.
+test("a released solo bowling delivery resolves within 45 seconds at 1.2Hz",()=>{
+  const at=.05, dt=1/1.2, d=bowl("Pace",0,at);
+  const swing=computer(d,at,0,()=>.5);
+  let time=at, elapsed=0, result;
+  while(elapsed<120){
+    time=advanceDelivery(time,dt,false,true);
+    elapsed+=dt;
+    if(time>=contact(d)&&!result)result=resolve(d,swing);
+    if(result&&time>=contact(d)+result.duration)break;
+  }
+  assert(elapsed<=45,"Locked delivery exceeded 45 seconds: "+elapsed);
+  assert.deepEqual(result,resolve(d,swing),"Catch-up must not change the ball outcome");
+});
+
+test("released solo bowling catch-up is bounded and leaves input, normal cadence and pause unchanged",()=>{
+  const time=.05, slow=1/1.2;
+  assert.equal(advanceDelivery(time,slow,false),time+maxDeliveryStep);
+  assert.equal(advanceDelivery(time,slow,false,false),time+maxDeliveryStep);
+  assert.equal(advanceDelivery(time,.016,false,true),time+.016);
+  assert.equal(advanceDelivery(time,slow,true,true),time);
+  const releasedStep=advanceDelivery(time,slow,false,true)-time;
+  assert(releasedStep>maxDeliveryStep&&releasedStep<=.25+1e-9,"Released solo catch-up must stay capped at 250ms");
+  assert(releasedStep*1.65<decisionDelay,"Catch-up must not skip the whole appeal window");
+  const d=delivery(0), swing={stroke:"Loft",at:sweetSpot(d)+.08,aim:0};
+  const result=resolve(d,swing,[[12,-40],[0,-40]]);
+  assert(result.caught);
+  let appeal=false,decision=false;
+  const play={delivery:d,result,swing,time:contact(d)};
+  while(play.time<contact(d)+result.duration){
+    play.time=advanceDelivery(play.time,slow,false,true);
+    const t=fieldTime(play);
+    if(t>=result.caught.at&&t<result.caught.at+decisionDelay)appeal=true;
+    if(t>=result.caught.at+decisionDelay&&play.time<contact(d)+result.duration)decision=true;
+  }
+  assert(appeal&&decision,"Low-FPS catch-up must sample both appeal and decision");
+  assert.equal(score([result],2,"Bowling").lost,1);
 });
