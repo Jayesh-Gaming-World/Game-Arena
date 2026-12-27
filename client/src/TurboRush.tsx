@@ -3,7 +3,9 @@ import { StagePoster } from "./StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input } from "./turbo";
+import { extraLife, launch, MAX_HULL, newGame, OVERDRIVE_SECONDS, type Game, type GameEvent, type Input } from "./turbo";
+import { BoostBar } from "./boosts/BoostBar";
+import { useBoosts } from "./boosts/useBoosts";
 import { rivalGap } from "./turboRival";
 import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
@@ -29,6 +31,7 @@ function snapshot(game: Game) {
     hull: game.hull,
     nitro: Math.round(game.nitro * 100),
     boosting: game.boosting,
+    overdrive: Math.ceil(game.overdrive),
   };
 }
 
@@ -58,7 +61,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const wasBoosting = useRef(false);
   const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
-  blockedRef.current = blocked || onlineHeld;
+  const boosts = useBoosts("turbo_rush");
+  blockedRef.current = blocked || onlineHeld || !!boosts.pending;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const { width } = useWindowDimensions();
@@ -126,6 +130,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         wrecked: game.phase === "wrecking" || game.phase === "over",
       });
     } else launch(game);
+    boosts.newRun();
     setNewBest(false);
     setPaused(false);
     setBanner(null);
@@ -316,7 +321,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
-            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked} rival={duel?.race?.rival} onEvents={onEvents} />
+            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} rival={duel?.race?.rival} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />
 
@@ -441,6 +446,18 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         </View>
         <MaximizeButton />
       </View>
+      {!duel && (hud.phase === "playing" || hud.phase === "wrecking") ? (
+        <BoostBar boosts={boosts} blocked={blocked} controls={{
+          extra_life: { ready: hud.phase === "wrecking" || hud.hull < MAX_HULL, apply: () => {
+            if (extraLife(game)) setHud(snapshot(game));
+          } },
+          power_boost: { ready: hud.phase === "playing", active: hud.overdrive, apply: () => {
+            game.overdrive = OVERDRIVE_SECONDS;
+            game.nitro = 1;
+            setHud(snapshot(game));
+          } },
+        }} />
+      ) : null}
       <Text style={styles.hint}>{small ? "Drag or hold the arrows to steer. Hold Boost or Brake to change speed." : "Arrows or A/D to steer, or drag on the road. Space or Up to boost, Down to brake."}{!duel && !small ? " P pauses." : ""}</Text>
     </GameFrame>
   );

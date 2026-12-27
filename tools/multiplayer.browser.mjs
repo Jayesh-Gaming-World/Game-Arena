@@ -414,6 +414,7 @@ async function play(width, height, keepQueue) {
   }
   for (const page of [a, b]) {
     assert.equal(await page.locator("#club-field #maximize-button").count(), 0);
+    assert.equal(await page.locator("#arena-boosts").count(), 0, "Arena Boosts offered in an online match");
     await inReach(page, "Maximize");
     await inReach(page, "Leave");
     await button(page, "Maximize").click();

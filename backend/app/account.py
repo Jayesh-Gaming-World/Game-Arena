@@ -53,6 +53,16 @@ def _export_wallet(connection: Any, user_id: int) -> dict[str, Any] | None:
         "balance": int(wallet["balance"]),
         "player_name": wallet["player_name"],
         "created_at": wallet["created_at"],
+        "boost_spends": _rows(
+            connection,
+            f"""
+            SELECT game, boost, reason, cost_ac, {_stamp("created_at")} AS created_at
+            FROM boost_spends
+            WHERE wallet_id = %s
+            ORDER BY id
+            """,
+            (wallet_id,),
+        ),
         "badges": _rows(
             connection,
             f"""

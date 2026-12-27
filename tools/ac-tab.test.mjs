@@ -19,7 +19,7 @@ test("the AC wallet pill is an interactive button like the Sign in tab", () => {
   assert.match(pill, /nativeID="arena-wallet-info"/, "small info cue shows the pill can be clicked");
 });
 
-test("the AC dialog explains that AC is in progress and will not be wiped", () => {
+test("the AC dialog explains Arena Boosts and that balances were not wiped", () => {
   const start = app.indexOf('nativeID="arena-ac-backdrop"');
   assert.ok(start > 0, "AC dialog exists");
   const dialog = app.slice(start, app.indexOf("</Modal>", start));
@@ -28,9 +28,9 @@ test("the AC dialog explains that AC is in progress and will not be wiped", () =
   assert.match(dialog, /Arena Currency \(AC\)/);
   assert.match(dialog, /Your balance/);
   assert.match(dialog, /amount=\{acBalance\}/);
-  assert.match(dialog, /isn&apos;t a usable currency yet\. It&apos;s still in progress\./);
-  assert.match(dialog, /still deciding what the best uses for AC should be/);
-  assert.match(dialog, /your entire AC balance will carry over and stay the same\. No wipe will occur\./);
+  assert.match(dialog, /Spend AC on Arena Boosts in Solo play/);
+  assert.match(dialog, /Online 1v1 and shared-screen games never offer Arena Boosts/);
+  assert.match(dialog, /carried over unchanged\. No wipe will occur\./);
   assert.match(dialog, /onRequestClose=\{\(\) => setAcInfoOpen\(false\)\}|setAcInfoOpen\(false\)/);
   assert.match(dialog, /nativeID="arena-ac-backdrop"[\s\S]*onPress=\{\(\) => setAcInfoOpen\(false\)\}/, "outside click closes");
   assert.match(dialog, /nativeID="arena-modal-close"[\s\S]*setAcInfoOpen\(false\)[\s\S]*Close/);

@@ -1,5 +1,8 @@
 import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
 import { HoopsControls } from "./src/HoopsControls";
+import { BoostBar } from "./src/boosts/BoostBar";
+import { describeSpend, type BoostSpend } from "./src/boosts/catalog";
+import { BoostWalletContext, useBoosts } from "./src/boosts/useBoosts";
 import { StatusBar } from "expo-status-bar";
 import { lazy, Suspense, type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -48,6 +51,9 @@ import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
 import { GameTabs, MobileMenuContext } from "./src/GameTabs";
 import {
   createPractice,
+  canRetryMiss,
+  retryMiss,
+  HOT_HAND_SHOTS,
   nudgeMeter,
   releaseShot,
   SHOTS_PER_SESSION,
@@ -597,6 +603,17 @@ function Arena({ signOut }: { signOut: () => void }) {
   useEffect(() => {
     if (!acInfoOpen) setAcTermsOpen(false);
   }, [acInfoOpen]);
+  const [boostHistory, setBoostHistory] = useState<BoostSpend[]>([]);
+  useEffect(() => {
+    setBoostHistory([]);
+    const headers = walletHeaders(sessionTokenRef.current, guestIdRef.current);
+    if (!acInfoOpen || !Object.keys(headers).length) return;
+    let current = true;
+    void apiRequest<{ history?: BoostSpend[] }>(apiBase, "/api/wallet/boosts", { headers })
+      .then(next => { if (current) setBoostHistory(next.history ?? []); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [acInfoOpen, apiBase, sessionToken, guestId]);
   const guestIdRef = useRef("");
   const sessionTokenRef = useRef("");
   const shotQueueRef = useRef<ShotEvent[]>([]);
@@ -626,7 +643,18 @@ function Arena({ signOut }: { signOut: () => void }) {
   const entry = original && clubQueues.find(q => q.game === original);
   const active = entry?.online ? entry : undefined;
   const hoops = screen === "game" ? active?.online : undefined;
-  const hoopsHeld = !!hoops && (!hoops.live || !!hoops.pauseState || !!active?.finished);
+  const boostWallet = {
+    apiBase,
+    headers: currentWalletHeaders,
+    balance: wallet ? wallet.balance : null,
+    setBalance: (balance: number) => setWallet(current => (current ? { ...current, balance } : current)),
+    refresh: () => { void refreshWallet(); },
+  };
+  const boostWalletRef = useRef(boostWallet);
+  boostWalletRef.current = boostWallet;
+  // Fast Hoops lives in this component, above the provider, so it reads the wallet from a ref.
+  const hoopsBoosts = useBoosts("basketball", boostWalletRef.current);
+  const hoopsHeld = (!!hoops && (!hoops.live || !!hoops.pauseState || !!active?.finished)) || !!hoopsBoosts.pending;
   const [leaving, setLeaving] = useState(false);
   const duelIndex = ARENA_CARDS.findIndex(c => gameId(c.slug) === duel?.game);
   useEffect(() => {
@@ -1679,6 +1707,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     handledShotRef.current = -1;
     startPractice(practiceRef.current);
     setFrame(value => value + 1);
+    hoopsBoosts.newRun();
     void recordPlay(apiBase, sessionTokenRef.current, guestIdRef.current)
       .then(applyWallet)
       .catch(() => undefined);
@@ -1938,6 +1967,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         label: entry ? "Cancel queue" : "Find opponent",
         onPress: entry ? entry.cancel : () => join(apiBase, original, currentWalletHeaders()),
       }}>
+      <BoostWalletContext.Provider value={boostWallet}>
       <MobileMenuContext.Provider value={visible && compactNav ? { open: menuOpen, setOpen: setMenuOpen, dock: playerDock, syncNotice } : null}>
       <ScrollView
         ref={visible ? gameScroll : undefined}
@@ -2119,12 +2149,23 @@ function Arena({ signOut }: { signOut: () => void }) {
                     </Pressable>
                   </HoopsControls>
                 )}
+                {!hoops && !resultOpen && practice.phase !== "ready" && practice.phase !== "done" ? (
+                  <BoostBar boosts={hoopsBoosts} blocked={blocked} controls={{
+                    retry_shot: { ready: canRetryMiss(practice), apply: () => {
+                      if (retryMiss(practiceRef.current)) { handledShotRef.current = -1; setFrame(value => value + 1); }
+                    } },
+                    power_boost: { ready: true, active: practice.hotShots, apply: () => {
+                      practiceRef.current.hotShots = HOT_HAND_SHOTS; setFrame(value => value + 1);
+                    } },
+                  }} />
+                ) : null}
               </GameFrame>
             )}
           </GameGate>
         ) : null}
       </ScrollView>
       </MobileMenuContext.Provider>
+      </BoostWalletContext.Provider>
       </OpponentAction.Provider>
     );
   }
@@ -2422,22 +2463,30 @@ function Arena({ signOut }: { signOut: () => void }) {
                 <View style={styles.acPoint}>
                   <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>1</Text></View>
                   <Text style={[styles.copy, styles.acPointText]}>
-                    Arena Currency (AC) isn&apos;t a usable currency yet. It&apos;s still in progress.
+                    Spend AC on Arena Boosts in Solo play: retries, extra lives, aim zoom and power, 25–40 AC each.
                   </Text>
                 </View>
                 <View style={styles.acPoint}>
                   <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>2</Text></View>
                   <Text style={[styles.copy, styles.acPointText]}>
-                    We&apos;re still deciding what the best uses for AC should be. Have an idea? Share it with us through Feedback.
+                    Online 1v1 and shared-screen games never offer Arena Boosts, so those matches stay fair.
                   </Text>
                 </View>
                 <View style={styles.acPoint}>
                   <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>3</Text></View>
                   <Text style={[styles.copy, styles.acPointText]}>
-                    When AC gets a use, your entire AC balance will carry over and stay the same. No wipe will occur.
+                    The AC you had before Arena Boosts carried over unchanged. No wipe will occur.
                   </Text>
                 </View>
               </View>
+              {boostHistory.length ? (
+                <View nativeID="arena-ac-history" style={styles.acPoints}>
+                  <Text style={styles.acTermsTitle}>Recent Arena Boosts</Text>
+                  {boostHistory.slice(0, 5).map((spend, index) => (
+                    <Text key={index} style={styles.acTermsItem}>{describeSpend(spend)}</Text>
+                  ))}
+                </View>
+              ) : null}
               <View nativeID="arena-ac-terms" style={styles.acTerms}>
                 <Pressable
                   nativeID="arena-ac-terms-toggle"

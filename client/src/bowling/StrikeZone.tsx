@@ -14,6 +14,8 @@ import {useCanvasQuality} from "../graphicsQuality";
 import { StageNote } from "./StageNote";
 import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
 import {useGameSession} from "../gameSessionContext";
+import {BoostBar} from "../boosts/BoostBar";
+import {useBoosts} from "../boosts/useBoosts";
 
 const BEST="strike-zone-device-best";
 const initial:Shot={start:0,aim:0,hook:0,speed:30};
@@ -83,6 +85,10 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
   const [color,setColor]=useState(0);
   const [reset,setReset]=useState(false);
   const [audio]=useState(effects);
+  const boosts=useBoosts("strike_zone");
+  const [powerRolls,setPowerRolls]=useState(0);
+  // The frame before the last open ball, so the Retry boost can put it back.
+  const [undo,setUndo]=useState<{match:ReturnType<typeof newMatch>;last:Turn|null;result:string}|null>(null);
   const busy=useRef(false);
   const {width,height}=useWindowDimensions();
   const card=match.cards[match.player];
@@ -92,7 +98,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
   const onlineHeld=!!duel?.pauseState;
   const waitingToStart=!duel&&!started;
   const choosingMatch=!duel&&(waitingToStart||reset||match.done);
-  const locked=waitingToStart||!!turn||match.done||reset||blocked||onlineHeld||submitted===applied||!mine||
+  const locked=waitingToStart||!!turn||match.done||reset||blocked||!!boosts.pending||onlineHeld||submitted===applied||!mine||
     (!!duel&&(!duel.live||applied!==duel.events.length));
   const scores=match.cards.map(c=>totals(c).reduce<number>((v,n)=>n??v,0));
   const held=blocked||reset;
@@ -143,7 +149,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       return;
     }
     busy.current=true;
-    const next=replay&&last?{...last,replay:true}:{roll:markRoll(match,simulate(shot,match.rack)),replay:false,color:colors[color]};
+    const next=replay&&last?{...last,replay:true}:{roll:markRoll(match,simulate(shot,match.rack,powerRolls>0)),replay:false,color:colors[color]};
     setTurn(next);
     if(sound) audio.roll(next.roll.impact);
   }
@@ -157,6 +163,9 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     const next=advance(match,left);
     setResult(gutter?"Gutter ball":mark==="X"?"Strike!":mark==="/"?"Spare!":count===0?"Miss":count+" pin"+(count===1?"":"s")+" down");
     setMatch(next);
+    // A strike or spare already counted toward challenges, and the final ball posts the score.
+    setUndo(!duel&&!next.done&&mark!=="X"&&mark!=="/"?{match,last,result}:null);
+    setPowerRolls(left=>Math.max(0,left-1));
     setLast(turn);
     setShot(initial);
     if(duel){
@@ -186,6 +195,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     if(blocked) return;
     setMatch(newMatch(players));setShot(initial);setLast(null);setReset(false);
     setStarted(true);
+    setUndo(null);setPowerRolls(0);boosts.newRun();
     setResult("Aim just off center for a strike");
     gameRef.current+=1;setSaveStatus("");
   }
@@ -262,6 +272,10 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
         <Text style={[styles.cameraLabel,angle===option&&{color:"#19132a"}]}>{option}</Text>
       </Pressable>)}
     </View>
+    {!duel&&!choosingMatch&&match.cards.length===1?<BoostBar boosts={boosts} blocked={blocked} controls={{
+      retry_shot:{ready:!!undo&&!turn,apply:()=>{if(!undo)return;setMatch(undo.match);setLast(undo.last);setResult(undo.result);setShot(initial);setUndo(null);}},
+      power_boost:{ready:!turn,active:powerRolls,apply:()=>setPowerRolls(2)},
+    }}/>:null}
     {!choosingMatch&&<>
       <View nativeID="bowling-settings" style={styles.row}>
         {controls.map(([key,label,step,max])=><View key={key} style={{flex:1,gap:4}}>

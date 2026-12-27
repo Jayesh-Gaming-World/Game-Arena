@@ -34,7 +34,7 @@ Browser writes still require a trusted Origin, matching the rest of the API.
 - Account profile and display name
 - Linked Google, Facebook, or Apple identity rows
 - Every session for the account
-- Account Arena Currency wallet, badges, and challenge progress
+- Account Arena Currency wallet, badges, challenge progress, and Arena Boosts spend records
 - Scores saved to the account (`scores.user_id`)
 
 Guest play has no server account. Guest scores, guest wallets, and data stored on the

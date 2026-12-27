@@ -2,7 +2,7 @@ export const rope = 58;
 export const windup = 0.85;
 export const swingTime = 0.12;
 export type Stroke = "Drive" | "Loft";
-export type Swing = { stroke: Stroke; at: number; aim?: number };
+export type Swing = { stroke: Stroke; at: number; aim?: number; power?: boolean };
 export type Delivery = { speed: number; line: number; bounce: number; turn: number };
 export type Result = {
   fielder?: number;
@@ -142,7 +142,8 @@ export function resolve(d: Delivery, swing?: Swing, field?:Field): Result {
       timing, direction: 0, pace: 0, lift: 0, duration: 0.92 };
   }
   const direction = swing?.aim ?? Math.max(-1.2, Math.min(1.2, error * 5 + d.line * 2.3));
-  const pace = 9 + 17 * accuracy;
+  // The Power Bat boost sends a timed shot off the bat harder.
+  const pace = (9 + 17 * accuracy) * (swing?.power ? 1.2 : 1);
   const lift = loft ? 6 + 13 * accuracy : 1.4 + accuracy;
   const height = incoming(d, contact(d)).y;
   const airborne = (lift + Math.sqrt(lift * lift + 19.62 * height)) / 9.81;

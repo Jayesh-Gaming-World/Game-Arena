@@ -32,6 +32,7 @@ from app.schemas import (
     StatsOut,
     normalize_game,
 )
+from app.boosts import router as boosts_router
 from app.wallet import router as wallet_router
 from app import game_challenges  # noqa: F401 - registers per-game challenge routes
 from app.version import router as version_router
@@ -158,6 +159,7 @@ async def read_session_cookie(request: Request, call_next):
 app.include_router(auth_router)
 app.include_router(account_router)
 app.include_router(wallet_router)
+app.include_router(boosts_router)
 app.include_router(hyper_puck_online_router)
 app.include_router(club_router)
 

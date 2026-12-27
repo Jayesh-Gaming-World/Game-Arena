@@ -115,6 +115,8 @@ export type Game = {
   bonus: number;
   hull: number;
   nitro: number;
+  /** Seconds left on the Nitro boost. */
+  overdrive: number;
   boosting: boolean;
   safe: number;
   combo: number;
@@ -148,6 +150,7 @@ export function newGame(): Game {
     bonus: 0,
     hull: MAX_HULL,
     nitro: 0.6,
+    overdrive: 0,
     boosting: false,
     safe: 0,
     combo: 0,
@@ -163,6 +166,23 @@ export function newGame(): Game {
     nextId: 1,
     events: [],
   };
+}
+
+export const OVERDRIVE_SECONDS = 8;
+
+/** The Extra Life boost: repairs one crash, or puts a wrecked car back on the road. */
+export function extraLife(game: Game): boolean {
+  if (game.phase === "wrecking") {
+    game.phase = "playing";
+    game.timer = 0;
+    game.hull = 1;
+  } else if (game.phase === "playing" && game.hull < MAX_HULL) {
+    game.hull += 1;
+  } else {
+    return false;
+  }
+  game.safe = 2.5;
+  return true;
 }
 
 export function launch(game: Game, course?: Course): void {
@@ -369,6 +389,10 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
   }
 
   // Speed. The car accelerates by itself; boost and brake push it either way.
+  if (game.overdrive > 0) {
+    game.overdrive = Math.max(0, game.overdrive - dt);
+    game.nitro = 1;
+  }
   game.boosting = input.boost && game.nitro > 0 && !input.brake;
   if (game.boosting) game.nitro = Math.max(0, game.nitro - 0.26 * dt);
   const cruise = cruiseSpeed(game.distance);
