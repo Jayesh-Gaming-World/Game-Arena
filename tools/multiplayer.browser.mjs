@@ -80,6 +80,50 @@ async function inReach(page, name) {
   );
 }
 
+async function checkReadyPauseActions(page) {
+  const dialog = page.locator("#online-pause-dialog");
+  await dialog.getByText("Waiting for your opponent to resume.", { exact: true }).waitFor();
+  for (const name of ["Pause game", "Exit match"]) await inReach(page, name);
+
+  const controls = {};
+  for (const name of ["Ready", "Pause game", "Exit match"]) {
+    const action = button(dialog, name);
+    assert.equal(await action.isDisabled(), name === "Ready", `${name} disabled state`);
+    controls[name] = await action.getByText(name, { exact: true }).evaluate((label) => {
+      const button = label.closest('[role="button"]');
+      const panel = label.closest("#online-pause-dialog");
+      const style = getComputedStyle(button);
+      const rgb = color => color.match(/\d+/g).slice(0, 3).map(Number);
+      const panelColor = rgb(getComputedStyle(panel).backgroundColor);
+      const opacity = Number(style.opacity);
+      const luminance = (color, alpha = 1) => {
+        const [r, g, b] = color.map((value, index) => {
+          value = alpha * value + (1 - alpha) * panelColor[index];
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const background = luminance(rgb(style.backgroundColor), opacity);
+      const surrounding = luminance(panelColor);
+      const bounds = button.getBoundingClientRect();
+      return {
+        background,
+        textContrast: ratio(luminance(rgb(getComputedStyle(label).color), opacity), background),
+        controlContrast: Math.max(ratio(background, surrounding), ratio(luminance(rgb(style.borderTopColor), opacity), surrounding)),
+        visible: bounds.height >= 44 && bounds.left >= 0 && bounds.top >= 0 &&
+          bounds.right <= innerWidth + 1 && bounds.bottom <= innerHeight + 1,
+      };
+    });
+    const { visible, textContrast, controlContrast } = controls[name];
+    assert(visible && textContrast >= 4.5, `${name} is hard to read at ${JSON.stringify(page.viewportSize())}`);
+    if (name !== "Ready") assert(controlContrast >= 3, `${name} blends into the pause dialog`);
+  }
+  assert(controls["Pause game"].background > controls.Ready.background,
+    "The enabled Pause game action should be more prominent than the disabled Ready status");
+}
+
 async function checkPanelGap(page, panel, slug) {
   await panel.waitFor();
   await page.locator("#game-loading").waitFor({ state: "hidden" });
@@ -541,6 +585,8 @@ async function playSharedPause(slug, title, table) {
     ]);
     const readySeat = table ? waitingA.state.pauseState.by : 1 - waitingA.state.pauseState.by;
     assert.equal(waitingA.state.pauseState.ready[readySeat], true, "The wrong seat became ready");
+    step = "the ready player can see Pause game and Exit match";
+    await checkReadyPauseActions(table ? a : b);
     step = "the parked badge updates when the opponent is ready";
     const readyBadge = await checkResumeBadge(table ? b : a, "Opponent ready");
     if (table) {

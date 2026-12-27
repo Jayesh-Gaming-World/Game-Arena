@@ -24,11 +24,23 @@ export function OnlinePauseDialog({ mine, ready, busy, error, onWait, onPark, on
           </Text>
           {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" disabled={busy || ready} style={[styles.button, styles.primary, (busy || ready) && styles.disabled]} onPress={onWait}>
-              <Text style={styles.dark}>{ready ? "Ready" : mine ? "Resume match" : "Wait"}</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy || ready}
+              style={[styles.button, ready ? styles.ready : styles.primary, busy && !ready && styles.disabled]}
+              onPress={onWait}
+            >
+              <Text style={ready ? styles.readyText : styles.dark}>
+                {ready ? "Ready" : mine ? "Resume match" : "Wait"}
+              </Text>
             </Pressable>
-            <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={onPark}>
-              <Text style={styles.copy}>{mine ? "Pause game" : "Pause too"}</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              style={[styles.button, ready ? styles.primary : styles.pause, busy && styles.disabled]}
+              onPress={onPark}
+            >
+              <Text style={ready ? styles.dark : styles.pauseText}>{ready || mine ? "Pause game" : "Pause too"}</Text>
             </Pressable>
           </View>
           <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, styles.exit, busy && styles.disabled]} onPress={onExit}>
@@ -66,7 +78,11 @@ const styles = StyleSheet.create({
   button: { flexGrow: 1, minHeight: 44, justifyContent: "center", alignItems: "center", paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: "#786545", backgroundColor: "#302b21" },
   primary: { backgroundColor: "#f6cf82", borderColor: "#f4d495" },
   dark: { color: "#292014", fontSize: 14, fontWeight: "800" },
-  exit: { backgroundColor: "#482829", borderColor: "#b9756b" },
+  ready: { backgroundColor: "#36322d", borderColor: "#777069" },
+  readyText: { color: "#c8c0b5", fontSize: 14, fontWeight: "700" },
+  pause: { backgroundColor: "#473820", borderColor: "#d7ac61" },
+  pauseText: { color: "#fff1d7", fontSize: 14, fontWeight: "800" },
+  exit: { backgroundColor: "#6a332f", borderColor: "#ed9a89" },
   exitText: { color: "#ffe1da", fontSize: 14, fontWeight: "800" },
   disabled: { opacity: 0.6 },
 });
