@@ -85,6 +85,20 @@ def clean_learning(value: str | None) -> str | None:
     return cleaned
 
 
+def clean_reported_game(value: object) -> object:
+    """Keep a known Arena catalog slug (e.g. turbo-rush); blank or null clears the game of origin."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("reported_game must be an Arena game slug")
+    slug = value.strip()
+    if not slug:
+        return None
+    if slug not in SLUG_GAMES:
+        raise ValueError("reported_game must be an Arena game slug")
+    return slug
+
+
 class LearningFields(BaseModel):
     """Optional reusable-learning metadata shared by triage, close and developer edits.
 
@@ -227,6 +241,13 @@ class FeedbackUpdate(LearningFields, FixerField):
     # Optional reporter correction, e.g. to add an account tag such as (GitHub) or (Google).
     # Omitted leaves the stored reporter unchanged; unlike fixer, it cannot be cleared.
     reporter: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
+    # The game the report was filed from. Omitted keeps it; null or blank clears it.
+    reported_game: str | None = Field(default=None, max_length=80)
+
+    @field_validator("reported_game", mode="before")
+    @classmethod
+    def known_reported_game(cls, value: object) -> object:
+        return clean_reported_game(value)
 
     @field_validator("reporter", mode="before")
     @classmethod
@@ -648,7 +669,8 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None) -> Feedba
     """
     # Only explicitly selected model fields can become SQL identifiers.
     editable = ("kind", "priority", "message", "reporter", "platform", "source", "status",
-                "pr_details", "implementation", "scope", "game", "tags", "learning", "fixer")
+                "pr_details", "implementation", "scope", "game", "tags", "learning", "fixer",
+                "reported_game")
     columns = [key for key in editable if key in changes]
     if not columns:
         raise HTTPException(status_code=422, detail="Specify priority, status or learning metadata.")

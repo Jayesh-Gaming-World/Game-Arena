@@ -3,7 +3,7 @@ import { Modal } from "react-native";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDevFeedback } from "./devFeedbackApi";
 import {
-  changedFields, DEV_GAMES, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
+  changedFields, DEV_GAMES, DEV_KINDS, DEV_REPORTED_GAMES, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
   FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFeedbackGames, knownFixers, labelFor, NO_FILTERS, optionsWith, parseServerTime,
   parsePrDetails, prDetailLinks, reporterOf, rowFixer, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
@@ -480,7 +480,6 @@ function EditDrawer({ row, save, onClose, registerClose }: {
           <dl className="devfb-meta">
             <div><dt>#ID</dt><dd>{row.id}</dd></div>
             <div><dt>Created</dt><dd>{when.day} {when.time}</dd></div>
-            {row.reported_game ? <div><dt>Reported from</dt><dd>{gameLabel(row.reported_game)}</dd></div> : null}
             <div><dt>Client build</dt><dd>{row.client_build || "—"}</dd></div>
             <div><dt>Server build</dt><dd>{row.server_build || "—"}</dd></div>
             <div><dt>Fixer</dt><dd><FixerCell row={row} /></dd></div>
@@ -497,6 +496,9 @@ function EditDrawer({ row, save, onClose, registerClose }: {
             {choice("kind", "Kind", DEV_KINDS)}
             {choice("platform", "Platform", DEV_PLATFORMS)}
             {choice("source", "Source", DEV_SOURCES)}
+            <Select label="Reported from" all="Not set" value={draft.reported_game}
+              onChange={(v) => change("reported_game", v)} format={gameLabel}
+              options={optionsWith(DEV_REPORTED_GAMES, [row.reported_game ?? null, draft.reported_game || null])} />
             <label className="devfb-field">
               <span>Reporter</span>
               <input value={draft.reporter} maxLength={FIELD_LIMITS.reporter} onChange={(e) => change("reporter", e.target.value)} />

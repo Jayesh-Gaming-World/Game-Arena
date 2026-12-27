@@ -112,7 +112,8 @@ test("captured game and learning game are searchable without changing the learni
   assert.deepEqual(matching({ game: "pool_masters" }), [15]);
   assert.deepEqual(plain(model.knownFeedbackGames(contextRows)), ["cricket_smash", "fast_hoops", "pool_masters"]);
   assert.equal(model.toDraft(contextRows[0]).game, "pool_masters");
-  assert.equal(Object.hasOwn(model.toDraft(contextRows[0]), "reported_game"), false);
+  // #148: Reported from is editable in the triage drawer, separately from the learning game.
+  assert.equal(model.toDraft(contextRows[0]).reported_game, "basketball");
 });
 
 test("developer editor drafts and patches learning metadata", () => {
@@ -236,4 +237,52 @@ test("Developer Feedback table has a dedicated Reported from column and leaves t
   const css = source("src/dev/feedbacks.css");
   assert.match(css, /\.devfb-reported-from \{/);
   assert.match(css, /\.devfb-reported-game \{/);
+});
+
+test("triage drawer edits Reported from separately from the learning Game (#148)", () => {
+  assert.deepEqual(plain(model.DEV_REPORTED_GAMES), [
+    "basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings", "strike-zone",
+    "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise",
+  ]);
+  assert.deepEqual(plain(model.DEV_REPORTED_GAMES.map(model.gameLabel)), [
+    "Fast Hoops", "Bullseye", "Galaxy Blitz", "Turbo Rush", "Penalty Kings", "Strike Zone",
+    "Cricket Smash", "Hyper Puck", "Pool Masters", "Spin Clash", "Arrow Legends", "Mini Golf Paradise",
+  ]);
+  assert.ok(model.EDITABLE_FIELDS.includes("reported_game"));
+
+  // An older report with no game of origin starts on "Not set".
+  const legacy = row(31, { game: "pool_masters" });
+  const draft = model.toDraft(legacy);
+  assert.equal(draft.reported_game, "");
+  assert.deepEqual(plain(model.changedFields(legacy, draft)), {});
+
+  // Choosing a game marks only reported_game as changed and sends the catalog slug.
+  const picked = plain(model.changedFields(legacy, { ...draft, reported_game: "turbo-rush" }));
+  assert.deepEqual(picked, { reported_game: "turbo-rush" });
+  assert.deepEqual(plain(model.toApiPatch(picked)), { reported_game: "turbo-rush" });
+  assert.equal(model.draftProblem(picked), "");
+
+  // Changing or clearing a stored game; clearing sends null. The learning game is untouched.
+  const filed = row(32, { reported_game: "basketball", game: "pool_masters" });
+  const filedDraft = model.toDraft(filed);
+  assert.deepEqual(plain(model.changedFields(filed, { ...filedDraft, reported_game: "cricket-smash" })),
+    { reported_game: "cricket-smash" });
+  const cleared = plain(model.changedFields(filed, { ...filedDraft, reported_game: "" }));
+  assert.deepEqual(cleared, { reported_game: "" });
+  assert.deepEqual(plain(model.toApiPatch(cleared)), { reported_game: null });
+  assert.deepEqual(plain(model.toApiPatch({ reported_game: "  " })), { reported_game: null });
+  assert.equal(model.toDraft(filed).game, "pool_masters");
+  assert.deepEqual(plain(model.changedFields(filed, { ...filedDraft, game: "turbo_rush" })), { game: "turbo_rush" });
+
+  // Only catalog slugs are accepted; the underscore learning slug is not a catalog slug.
+  assert.match(model.draftProblem({ reported_game: "turbo_rush" }), /Reported from/);
+  assert.match(model.draftProblem({ reported_game: "unknown-game" }), /Reported from/);
+
+  const page = source("src/dev/FeedbacksPage.web.tsx");
+  assert.match(page, /<Select label="Reported from" all="Not set" value=\{draft\.reported_game\}/);
+  assert.match(page, /options=\{optionsWith\(DEV_REPORTED_GAMES,/);
+  // The read-only Reported from metadata line is replaced by the dropdown.
+  assert.doesNotMatch(page, /<dt>Reported from<\/dt>/);
+  // Reusable learning -> Game stays the existing text input with suggestions.
+  assert.match(page, /<input value=\{draft\.game\} maxLength=\{60\} list="devfb-games"/);
 });

@@ -159,6 +159,7 @@ TOOLS = [
         "Pass fixer to set it explicitly, or null to clear it. "
         "Pass reporter to correct who filed the report, e.g. to add its account tag; it can be "
         "updated on reports in any status without reopening them, and omitting it keeps the stored reporter. "
+        "Pass reported_game to set or backfill the game the report was filed from, or null to clear it. "
         "Use close_feedback to mark it fixed or closed.",
         _schema({
             "id": FEEDBACK_ID,
@@ -169,6 +170,10 @@ TOOLS = [
                          "Who filed the report, e.g. 'jayeshVenkat (GitHub)' or 'Venkat Sundramurthy (Google)'. "
                          "Up to 24 letters, numbers, spaces, _ and -, plus an optional (Google), (Facebook), "
                          "(GitHub) or (Apple) tag. Omit to keep the stored reporter; blank or null is rejected."},
+            "reported_game": {"type": ["string", "null"], "maxLength": 80, "description":
+                              "The Arena game the report was filed from, as a catalog slug such as basketball "
+                              "(Fast Hoops), turbo-rush or pool-masters. Use it to backfill older reports. "
+                              "Null or blank clears it. Separate from the learning metadata game."},
             **LEARNING_PROPERTIES,
         }, ("id",)), WRITE, read_only=False,
     ),
