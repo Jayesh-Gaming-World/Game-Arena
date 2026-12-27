@@ -588,7 +588,7 @@ export function SettingsPanel({
         nativeID="settings-backdrop"
       >
         <Pressable
-          style={[styles.card, compact && styles.cardCompact, { maxHeight: Math.max(320, height - (compact ? 24 : 48)) }]}
+          style={[styles.card, compact && styles.cardCompact, { maxHeight: Math.max(0, height - (compact ? 24 : 48)) }]}
           onPress={(event) => event.stopPropagation()}
           // Only stops backdrop clicks; the card itself is not a control, so keep it out of the Tab order.
           tabIndex={null as unknown as undefined}
