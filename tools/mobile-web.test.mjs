@@ -57,13 +57,34 @@ test("portrait and rotated lobby rows fit the viewport or scroll within the lobb
 test("Bullseye scores the tapped position before another animation frame", () => {
   let frame;
   let result;
+  let hookIndex = 0;
+  const hooks = [];
   const { Bullseye } = load("Bullseye.tsx", {
+    react: {
+      useEffect: noop,
+      useLayoutEffect: noop,
+      useRef: current => hooks[hookIndex++] ??= { current },
+      useState: initial => {
+        const index = hookIndex++;
+        const state = hooks[index] ??= { current: typeof initial === "function" ? initial() : initial };
+        return [state.current, value => { state.current = value; }];
+      },
+    },
     "./club/arenaDuel": { useDuel: () => null },
     "./bullseyeSound": { playDartThrow: noop },
     "./bullseyeHitSound": { unlockDartHitSound: noop, dartSticksInBoard: () => false },
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
   }, { performance: { now: () => 0 }, requestAnimationFrame: fn => { frame = fn; } });
-  const stage = Bullseye({ onDart: dart => { result = dart; } }).props.children[0].props;
+  const render = () => {
+    hookIndex = 0;
+    return Bullseye({ onDart: dart => { result = dart; } }).props.children;
+  };
+  const ready = render();
+  ready[0].props.onAim(12, 12);
+  ready[0].props.onThrow();
+  assert.equal(frame, undefined);
+  ready.find(node => node?.props.nativeID === "bullseye-start").props.onPress();
+  const stage = render()[0].props;
   stage.onAim(12,12);
   stage.onThrow();
   frame(10000);
@@ -176,10 +197,12 @@ test("Fast Hoops uses mirrored vertical meters and preserves the accuracy window
     document: { querySelector: key => ({ setAttribute: (_, value) => { markers[key] = value; } }) },
   });
   const practice = game.createPractice();
+  assert.equal(CourtHud({ practice }), null);
+  assert.equal(tick, undefined);
   practice.phase = "accuracy";
   practice.lockedPower = game.IDEAL_POWER;
   const hud = CourtHud({ practice });
-  const meters = hud.props.children[0].props.children.filter(child => child?.props?.name);
+  const meters = hud.props.children.filter(child => child?.props?.name);
   const [right, left] = meters.map(child => child.type(child.props));
   assert.equal(right.props.transform, undefined);
   assert.equal(left.props.transform, "translate(-820 0)");

@@ -605,6 +605,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [courtLoading, setCourtLoading] = useState(true);
 
   const practice = practiceRef.current;
+  const hoopsReady = practice.phase === "ready";
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const pickingGuestName = screen === "name" && guestVisit && !savedName;
   const greetingName = guestVisit ? savedName : welcomeBackName;
@@ -852,7 +853,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (screen !== "game" || courtLoading || hoopsHeld || paused || resultOpen) {
+    if (screen !== "game" || hoopsReady || courtLoading || hoopsHeld || paused || resultOpen) {
       return;
     }
     let frame = 0;
@@ -890,7 +891,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, paused, resultOpen, courtLoading, hoops, hoopsHeld]);
+  }, [apiBase, name, sessionToken, guestId, guestVisit, screen, paused, resultOpen, courtLoading, hoops, hoopsHeld, hoopsReady]);
 
   useEffect(() => {
     if (!badgeNotice) {
@@ -947,7 +948,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     const typingTarget = (target: EventTarget | null) =>
       target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
     const onKeyDown = (event: KeyboardEvent) => {
-      if (courtLoading || hoopsHeld || paused || screen !== "game" || resultOpen || typingTarget(event.target)) {
+      if (hoopsReady || courtLoading || hoopsHeld || paused || screen !== "game" || resultOpen || typingTarget(event.target)) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -987,11 +988,10 @@ function Arena({ signOut }: { signOut: () => void }) {
       window.removeEventListener("blur", clearMeterInput);
       clearMeterInput();
     };
-  }, [paused, screen, resultOpen, courtLoading, hoopsHeld]);
+  }, [paused, screen, resultOpen, courtLoading, hoopsHeld, hoopsReady]);
 
-  // Space on the Game over card plays again, like the Play again button.
   useSpacebarStartReplay(
-    screen === "game" && resultOpen,
+    screen === "game" && (hoopsReady || resultOpen),
     () => beginPractice(),
     courtLoading || paused,
   );
@@ -1304,7 +1304,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
     if (game.screen !== "game") return gameStatuses.current.get(game.card.slug);
     const state = practiceRef.current;
-    if (state.phase === "done" || resultOpen) return undefined;
+    if (state.phase === "ready" || state.phase === "done" || resultOpen) return undefined;
     return {
       mode: "solo",
       summarize: () => `${state.makes} made · Shot ${state.shotIndex + 1} of ${SHOTS_PER_SESSION}`,
@@ -1678,9 +1678,11 @@ function Arena({ signOut }: { signOut: () => void }) {
     submittedRef.current = false;
     handledShotRef.current = -1;
     startPractice(practiceRef.current);
+    setFrame(value => value + 1);
     void recordPlay(apiBase, sessionTokenRef.current, guestIdRef.current)
       .then(applyWallet)
       .catch(() => undefined);
+    if (screen !== "game") setCourtLoading(true);
     setScreen("game");
     setResultOpen(false);
     setSubmitStatus("");
@@ -1706,7 +1708,10 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
     setName(savedName);
     if (savedName) {
-      beginPractice(savedName);
+      practiceRef.current = createPractice();
+      setCourtLoading(true);
+      setResultOpen(false);
+      setScreen("game");
       return;
     }
     setNameError("");
@@ -2094,7 +2099,11 @@ function Arena({ signOut }: { signOut: () => void }) {
             {() => (
               <GameFrame game="basketball" gap={14}>
                 <Court practice={practice} />
-                {resultOpen ? (
+                {hoopsReady ? (
+                  <Pressable nativeID="hoops-start" accessibilityRole="button" style={styles.shootButton} disabled={courtLoading || blocked} onPress={() => beginPractice()}>
+                    <Text style={styles.shootLabel}>Start game</Text>
+                  </Pressable>
+                ) : resultOpen ? (
                   <View nativeID="arena-panel" style={styles.card}>
                     <Text style={styles.cardTitle}>Game over</Text>
                     <Text style={styles.copy}>{finalScore}</Text>

@@ -70,6 +70,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
   const pending=useRef(false);
   const [submitted,setSubmitted]=useState<number|null>(null);
   const [match,setMatch]=useState(()=>newMatch(duel?2:1));
+  const [started,setStarted]=useState(false);
   const [shot,setShot]=useState(initial);
   const [turn,setTurn]=useState<Turn|null>(null);
   const [last,setLast]=useState<Turn|null>(null);
@@ -89,11 +90,13 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
   const applied=match.cards.reduce((n,c)=>n+c.flat().length,0);
   const mine=!duel||duel.seat===match.player;
   const onlineHeld=!!duel?.pauseState;
-  const locked=!!turn||match.done||reset||blocked||onlineHeld||submitted===applied||!mine||
+  const waitingToStart=!duel&&!started;
+  const choosingMatch=!duel&&(waitingToStart||reset||match.done);
+  const locked=waitingToStart||!!turn||match.done||reset||blocked||onlineHeld||submitted===applied||!mine||
     (!!duel&&(!duel.live||applied!==duel.events.length));
   const scores=match.cards.map(c=>totals(c).reduce<number>((v,n)=>n??v,0));
   const held=blocked||reset;
-  const soloStarted=!match.done&&(applied>0||!!turn);
+  const soloStarted=started&&!match.done;
   useGameSession(duel?(duel.live?"online":"idle"):soloStarted?"solo":"idle",{
     summarize:()=>`${scores[0]} points · Frame ${card.length}`,
   });
@@ -130,7 +133,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     setShot(s=>({...s,[key]:Math.max(key==="speed"?22:-max,Math.min(max,Math.round((s[key]+delta)*100)/100))}));
   }
   function launch(replay=false){
-    if(busy.current||reset||blocked||(!replay&&match.done)||(replay&&!last)) return;
+    if(waitingToStart||busy.current||reset||blocked||(!replay&&match.done)||(replay&&!last)) return;
     if(duel){
       if(locked||pending.current||replay) return;
       pending.current=true;
@@ -180,7 +183,9 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     }
   }
   function start(players:number){
+    if(blocked) return;
     setMatch(newMatch(players));setShot(initial);setLast(null);setReset(false);
+    setStarted(true);
     setResult("Aim just off center for a strike");
     gameRef.current+=1;setSaveStatus("");
   }
@@ -198,13 +203,16 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     return ()=>window.removeEventListener("keydown",key);
   });
 
-  // Space on the Game over screen starts a new game with the same number of players.
-  useSpacebarStartReplay(!duel&&match.done&&!turn&&!reset,()=>start(match.cards.length),blocked);
+  // First Space starts solo. On the Game over screen it keeps the same number of players.
+  useSpacebarStartReplay(!duel&&(waitingToStart||match.done)&&!turn&&!reset,()=>start(match.cards.length),blocked);
 
   const name=(p:number)=>duel?(p===duel.seat?"You":"Rival"):"Player "+(p+1);
   const outcome=scores.length===1? scores[0]+" / 300":scores[0]===scores[1]?"Tie game":name(scores[0]>scores[1]?0:1)+" wins";
+  const playerLabel=duel?name(match.player):`P${match.player+1}`;
+  const stageLabel=waitingToStart?"Ready to bowl":turn?.replay?"REPLAY":match.done?"FINAL":
+    `${playerLabel}   ·   Frame ${card.length}   ·   Ball ${frame.length+1}`;
   return <GameFrame game="bowling" gap={14}>
-    <View nativeID="bowling-board" style={styles.section}>
+    {!waitingToStart&&<View nativeID="bowling-board" style={styles.section}>
     {match.cards.map((c,p)=>{
       const values=totals(c);
       return <View key={p} style={styles.board}>
@@ -222,7 +230,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
         </View>
       </View>;
     })}
-    </View>
+    </View>}
     <View nativeID="bowling-stage" style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
       <StagePoster source={require("../../assets/arena/strike-zone.jpg")} /><Canvas {...quality} camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#0b0a1c",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#0b0a1c",1)}}>
         <Lane shot={shot} rack={match.rack} roll={turn?.roll??null} replay={!!turn?.replay}
@@ -230,8 +238,8 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
           onHit={()=>{if(sound&&turn)audio.hit(turn.roll.contacts.length);}}/>
       <WarmShaders /></Canvas>
       <View pointerEvents="none" style={styles.overlay}>
-        <Text style={styles.chip}>{turn?.replay?"REPLAY":match.done?"FINAL":(duel?name(match.player):"P"+(match.player+1))+"   ·   Frame "+card.length+"   ·   Ball "+(frame.length+1)}</Text>
-        <StageNote text={turn||duel&&match.done?"":match.done?outcome:result} style={styles.chip}/>
+        <Text style={styles.chip}>{stageLabel}</Text>
+        <StageNote text={waitingToStart||turn||duel&&match.done?"":match.done?outcome:result} style={styles.chip}/>
       </View>
       <View pointerEvents="none" style={styles.stageRim}/>
       <MaximizeButton />
@@ -242,6 +250,11 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       <Text style={styles.copy}>{match.cards.length===1?scores[0]+" of 300 points":outcome+" · "+scores.join(" – ")}</Text>
       <Text style={styles.gold}>{saveStatus}</Text>
     </View>:null}
+    {choosingMatch&&<View nativeID="bowling-newgame" style={styles.row}>
+      <Button title={waitingToStart?"Start game":"Solo"} disabled={blocked||!!turn} action={()=>start(1)} primary/>
+      <Button title="2 players" disabled={blocked||!!turn} action={()=>start(2)} primary/>
+      {reset&&<Button title="Cancel" action={()=>setReset(false)}/>}
+    </View>}
     <View nativeID="bowling-cameras" style={[styles.cameras,width<440&&{flexWrap:"wrap"}]}>
       {angles.map(option=><Pressable key={option} accessibilityRole="button"
         accessibilityLabel={option+" camera"} accessibilityState={{selected:angle===option}}
@@ -249,11 +262,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
         <Text style={[styles.cameraLabel,angle===option&&{color:"#19132a"}]}>{option}</Text>
       </Pressable>)}
     </View>
-    {!duel&&(reset||match.done)?<View nativeID="bowling-newgame" style={styles.row}>
-      <Button title="Solo" disabled={!!turn} action={()=>start(1)} primary/>
-      <Button title="2 players" disabled={!!turn} action={()=>start(2)} primary/>
-      {reset&&<Button title="Cancel" action={()=>setReset(false)}/>}
-    </View>:<>
+    {!choosingMatch&&<>
       <View nativeID="bowling-settings" style={styles.row}>
         {controls.map(([key,label,step,max])=><View key={key} style={{flex:1,gap:4}}>
           <Text style={styles.small}>{label}</Text>
@@ -270,7 +279,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
         <Button title="Reset aim" action={()=>setShot(initial)} disabled={locked}/>
       </View>
     </>}
-    {!duel&&<View nativeID="bowling-replay" style={styles.row}>
+    {!duel&&!waitingToStart&&<View nativeID="bowling-replay" style={styles.row}>
       <Button title="Replay" action={()=>launch(true)} disabled={!last||!!turn||reset}/>
       <Button title={last?"New game":match.cards.length===1?"2 players":"Solo"} disabled={!!turn||reset}
         action={()=>last?setReset(true):start(match.cards.length===1?2:1)}/>

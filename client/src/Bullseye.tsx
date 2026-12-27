@@ -49,6 +49,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   duelRef.current = duel;
   const pending = useRef(false);
   const animation = useRef(0);
+  const [started, setStarted] = useState(false);
   const [darts, setDarts] = useState<Dart[]>([]);
   const [aim, setAim] = useState({ x: CX, y: CY });
   const [flight, setFlight] = useState<Dart | null>(null);
@@ -61,7 +62,8 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   const dartsRef = useRef<Dart[]>([]);
   const onDartRef = useRef(onDart);
   onDartRef.current = onDart;
-  const held = blocked || !!duel?.pauseState;
+  const waitingToStart = !duel && !started;
+  const held = blocked || waitingToStart || !!duel?.pauseState;
   const blockedRef = useRef(held);
   blockedRef.current = held;
   useLayoutEffect(() => {
@@ -74,7 +76,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   const canThrow = !held && !done && !flight && myTurn && !pending.current &&
     (!duel || (duel.live && duel.events.length === darts.length));
   const last = darts[darts.length - 1];
-  const soloStarted = !done && (flight !== null || darts.length > 0);
+  const soloStarted = started && !done;
   useGameSession(duel ? (duel.live ? "online" : "idle") : soloStarted ? "solo" : "idle", {
     summarize: () => `${totalScore(dartsRef.current)} points · Dart ${Math.min(DARTS, dartsRef.current.length + 1)} of ${DARTS}`,
   });
@@ -88,6 +90,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
   }, []);
 
   useEffect(() => {
+    if (waitingToStart) return;
     let frame = 0;
     let lastNow = performance.now();
     const tick = (now: number) => {
@@ -105,7 +108,7 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [waitingToStart]);
 
   function pointAt(x: number, y: number) {
     if (blockedRef.current) return;
@@ -187,6 +190,10 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
     };
   }, []);
 
+  function start() {
+    setStarted(true);
+  }
+
   function reset() {
     dartsRef.current = [];
     setDarts([]);
@@ -209,42 +216,54 @@ export function Bullseye({ blocked = false, onDart }: { blocked?: boolean; onDar
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Space on the Game over screen plays again, like the Play again button.
-  useSpacebarStartReplay(done && !duel, reset, blocked);
+  const startOrReplay = waitingToStart ? start : reset;
+  useSpacebarStartReplay(!duel && (waitingToStart || done), startOrReplay, blocked);
 
   return (
     <GameFrame game="bullseye" gap={10}>
-      <BullseyeStage aim={aim} stuck={darts} flight={flight} flightTime={flightTime} done={done || (!myTurn && !flight)} onAim={pointAt} onThrow={throwDart} />
-      <View nativeID="bullseye-hud" style={styles.hud}>
-        <View style={styles.plaque}>
-          <Text style={styles.plaqueLabel}>SCORE</Text>
-          <Text style={styles.score}>{total}</Text>
+      <BullseyeStage aim={aim} stuck={darts} flight={flight} flightTime={flightTime} done={waitingToStart || done || (!myTurn && !flight)} onAim={pointAt} onThrow={throwDart} />
+      {!waitingToStart ? (
+        <View nativeID="bullseye-hud" style={styles.hud}>
+          <View style={styles.plaque}>
+            <Text style={styles.plaqueLabel}>SCORE</Text>
+            <Text style={styles.score}>{total}</Text>
+          </View>
+          <View style={styles.darts}>
+            {Array.from({ length: DARTS }, (_, index) => (
+              <View key={index} style={[styles.dartPip, index < used && styles.dartPipUsed, index === used && !done && myTurn && styles.dartPipNext]} />
+            ))}
+          </View>
+          <View style={[styles.plaque, styles.plaqueRight]}>
+            <Text style={styles.plaqueLabel}>{done ? "RESULT" : !duel ? "DART" : myTurn ? "YOUR DART" : "RIVAL"}</Text>
+            <Text style={styles.status}>
+              {done ? "Game over" : `${Math.min(DARTS, (duel ? Math.floor(darts.length / 2) : darts.length) + 1)} / ${DARTS}`}
+              {last ? `  ·  ${last.label} +${last.score}` : ""}
+            </Text>
+          </View>
         </View>
-        <View style={styles.darts}>
-          {Array.from({ length: DARTS }, (_, index) => (
-            <View key={index} style={[styles.dartPip, index < used && styles.dartPipUsed, index === used && !done && myTurn && styles.dartPipNext]} />
-          ))}
-        </View>
-        <View style={[styles.plaque, styles.plaqueRight]}>
-          <Text style={styles.plaqueLabel}>{done ? "RESULT" : !duel ? "DART" : myTurn ? "YOUR DART" : "RIVAL"}</Text>
-          <Text style={styles.status}>
-            {done ? "Game over" : `${Math.min(DARTS, (duel ? Math.floor(darts.length / 2) : darts.length) + 1)} / ${DARTS}`}
-            {last ? `  ·  ${last.label} +${last.score}` : ""}
-          </Text>
-        </View>
-      </View>
-      {done && duel ? null : done ? (
-        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={reset}>
+      ) : null}
+      {(waitingToStart || done) && !duel ? (
+        <Pressable
+          nativeID={waitingToStart ? "bullseye-start" : undefined}
+          accessibilityRole="button"
+          disabled={blocked}
+          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
+          onPress={startOrReplay}
+        >
           <View style={styles.buttonShine} pointerEvents="none" />
-          <Text style={styles.buttonLabel}>Play again</Text>
+          <Text style={styles.buttonLabel}>{waitingToStart ? "Start game" : "Play again"}</Text>
         </Pressable>
-      ) : (
+      ) : done ? null : (
         <Pressable accessibilityRole="button" disabled={!canThrow} style={({ pressed }) => [styles.button, pressed && styles.buttonPressed, !canThrow && { opacity: 0.65 }]} onPress={throwDart}>
           <View style={styles.buttonShine} pointerEvents="none" />
           <Text style={styles.buttonLabel}>{duel && !myTurn ? "Rival’s turn" : "Throw dart"}</Text>
         </Pressable>
       )}
-      <Text style={styles.hint}>{duel ? "Take turns throwing five darts each. Tap to throw or aim and press Space. Bullseye scores 50." : "Tap the board to throw, or move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Throw 5 darts and get the highest score you can. Bullseye is 50."}</Text>
+      <Text style={styles.hint}>
+        {waitingToStart ? "Throw five darts for the highest score. A bullseye is worth 50 points."
+          : duel ? "Take turns throwing five darts each. Tap to throw or aim and press Space. Bullseye scores 50."
+          : "Tap the board to throw, or move the mouse to aim. Your hand sways a little. Click the board or press Throw dart. Throw 5 darts and get the highest score you can. Bullseye is 50."}
+      </Text>
     </GameFrame>
   );
 }
