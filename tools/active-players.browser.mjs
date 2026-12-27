@@ -456,6 +456,52 @@ async function run(browser, mobile) {
     assert.equal(clipped, false, tag + " Reported from cell is not clipped");
   }
   await capture(page, tag + "-feedback-reported-from");
+
+  // #149: a Reported from filter narrows the list by the captured game of origin.
+  const feedbackPanel = page.locator("#dev-feedbacks");
+  const filtersToggle = feedbackPanel.locator(".devfb-toggle");
+  const openFilters = async () => {
+    if (await filtersToggle.isVisible() && (await filtersToggle.getAttribute("aria-expanded")) !== "true") await filtersToggle.click();
+  };
+  await openFilters();
+  const reportedFromFilter = feedbackPanel.locator(".devfb-toolbar").getByRole("combobox", { name: "Reported from", exact: true });
+  await reportedFromFilter.waitFor();
+  assert.equal(await reportedFromFilter.inputValue(), "", tag + " Reported from filter starts on All games");
+  const filterOptions = (await reportedFromFilter.locator("option").allInnerTexts()).map((text) => text.trim());
+  assert.equal(filterOptions[0], "All games", tag + " Reported from filter defaults to All games");
+  assert.equal(filterOptions.at(-1), "Not set", tag + " Reported from filter offers Not set");
+  assert.equal(filterOptions.length, 14, tag + " Reported from filter lists every Arena game plus All games and Not set");
+  for (const name of ["Fast Hoops", "Turbo Rush", "Pool Masters", "Cricket Smash", "Mini Golf Paradise"]) {
+    assert.ok(filterOptions.includes(name), tag + " Reported from filter lists " + name);
+  }
+  await reportedFromFilter.scrollIntoViewIfNeeded();
+  await noClipOrOverlap(page, "#dev-feedbacks .devfb-toolbar .devfb-field", tag + " feedback filters");
+  await capture(page, tag + "-feedback-reported-from-filter");
+  const feedbackRowsShown = () => feedbackPanel.locator("tbody tr").count();
+  await reportedFromFilter.selectOption("basketball");
+  await legacyRow.waitFor({ state: "hidden" });
+  assert.equal(await feedbackRowsShown(), 1, tag + " Fast Hoops shows only reports filed from Fast Hoops");
+  assert.equal(await feedbackRow.count(), 1, tag + " Fast Hoops keeps the report filed from Fast Hoops");
+  // The learning Game filter still matches the learning game; Reported from does not.
+  await reportedFromFilter.selectOption("pool-masters");
+  await feedbackRow.waitFor({ state: "hidden" });
+  assert.equal(await feedbackRowsShown(), 0, tag + " Reported from ignores the learning game");
+  await reportedFromFilter.selectOption("none");
+  await legacyRow.waitFor();
+  assert.equal(await feedbackRowsShown(), 1, tag + " Not set shows only reports without a game of origin");
+  // Combines with search.
+  const feedbackSearch = feedbackPanel.getByRole("searchbox", { name: "Search" });
+  await feedbackSearch.fill("replay");
+  await legacyRow.waitFor({ state: "hidden" });
+  assert.equal(await feedbackRowsShown(), 0, tag + " Not set combines with search");
+  await feedbackSearch.fill("");
+  await legacyRow.waitFor();
+  if (mobile) assert.match(await filtersToggle.innerText(), /Filters · 1/, tag + " mobile Filters badge counts Reported from");
+  await feedbackPanel.getByRole("button", { name: "Clear filters" }).click();
+  await feedbackRow.waitFor();
+  assert.equal(await reportedFromFilter.inputValue(), "", tag + " Clear filters resets Reported from");
+  assert.equal(await feedbackRowsShown(), 2, tag + " Clear filters shows every report again");
+
   await page.getByRole("searchbox", { name: "Search" }).fill("Fast Hoops");
   await page.getByText("Legacy lobby report", { exact: true }).waitFor({ state: "hidden" });
   await feedbackRow.getByRole("button", { name: "Edit report 42" }).click();

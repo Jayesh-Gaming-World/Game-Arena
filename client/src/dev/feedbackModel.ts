@@ -129,6 +129,17 @@ function feedbackGameKey(value: string): string {
   return slug === "basketball" ? "fast_hoops" : slug;
 }
 
+/** The stored game of origin, or "" when the report has none. */
+export function rowReportedGame(row: DevFeedback): string {
+  return typeof row.reported_game === "string" ? row.reported_game.trim() : "";
+}
+
+/** Every Arena catalog game, by display name, plus any unexpected stored reported_game, for the Reported from filter. */
+export function reportedFromOptions(rows: DevFeedback[]): string[] {
+  return optionsWith(DEV_REPORTED_GAMES, rows.map(rowReportedGame))
+    .sort((a, b) => gameLabel(a).localeCompare(gameLabel(b)));
+}
+
 function feedbackGames(row: DevFeedback): string[] {
   return [row.reported_game, row.game].flatMap(value => value ? [feedbackGameKey(value)] : []);
 }
@@ -154,11 +165,13 @@ export type FeedbackFilters = {
   learning: string;
   /** "" any fixer, "none" reports without a fixer, otherwise one stored fixer. */
   fixer: string;
+  /** "" any report, "none" reports with no game of origin, otherwise one reported_game catalog slug. */
+  reportedFrom: string;
 };
 
 export const NO_FILTERS: FeedbackFilters = {
   q: "", status: "", priority: "", kind: "", platform: "", source: "", scope: "", game: "", tag: "", learning: "",
-  fixer: "",
+  fixer: "", reportedFrom: "",
 };
 
 /** The stored fixer, or "" when the report has none. */
@@ -224,6 +237,9 @@ export function filterFeedback(rows: DevFeedback[], filters: FeedbackFilters): D
     (!filters.tag || rowTags(row).includes(filters.tag)) &&
     (!filters.learning || hasLearning(row) === (filters.learning === "yes")) &&
     (!filters.fixer || (filters.fixer === "none" ? !rowFixer(row) : rowFixer(row) === filters.fixer)) &&
+    (!filters.reportedFrom || (filters.reportedFrom === "none"
+      ? !rowReportedGame(row)
+      : rowReportedGame(row) === filters.reportedFrom)) &&
     matchesSearch(row, filters.q));
 }
 
