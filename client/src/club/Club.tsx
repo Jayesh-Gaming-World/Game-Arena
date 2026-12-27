@@ -85,6 +85,7 @@ type Props = {
   headers: Record<string, string>;
   apiBase: string;
   blocked: boolean;
+  canStartSolo: boolean;
   onExit: () => void;
   onSettings: () => void;
   onFeedback: () => void;
@@ -179,6 +180,7 @@ export function Club(p: Props) {
   );
   const path = "/api/wallet/club/" + game;
   function start() {
+    if (!p.canStartSolo) return;
     setReplay(null);
     tape.clear();
     setNotice("");
@@ -450,7 +452,7 @@ export function Club(p: Props) {
           </View>
         )}
         <Text style={s.copy}>{meta.hint}</Text>
-        {button("Play solo", start, true)}
+        {button("Play solo", start, true, !p.canStartSolo)}
         <View style={s.divider} />
         <Text style={[s.kicker, { color: accent }]}>
           {shared ? "LIVE 1V1   /   HEAD TO HEAD" : "ONLINE / 1 V 1 · 2 MIN"}
@@ -752,7 +754,7 @@ export function Club(p: Props) {
                     </View>
                   ) : null}
                   <View style={s.row}>
-                    {!duel && button("Play again", start, true)}
+                    {!duel && button("Play again", start, true, !p.canStartSolo)}
                     {table && duel && (rematch === "idle" || rematch === "waiting")
                       ? rematchButton(
                           rematch === "waiting" ? "Rematch requested" : "Rematch",
