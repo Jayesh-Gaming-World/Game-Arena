@@ -32,6 +32,7 @@ CATALOG: dict[str, tuple[str, ...]] = {
     "strike_zone": ("retry_shot", "power_boost"),
     "cricket_smash": ("retry_shot", "power_boost"),
     "hyper_puck": ("extra_life",),
+    "hyper_puck_v2": ("extra_life",),
     "pool_masters": ("retry_shot",),
     "spin_clash": ("extra_life",),
     "arrow_legends": ("retry_shot",),
