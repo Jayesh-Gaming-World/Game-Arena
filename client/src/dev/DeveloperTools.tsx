@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import type { GameStatus } from "../gameAvailability";
 import { TerminalIcon } from "./DeveloperButton";
@@ -44,13 +44,13 @@ function ContributorsIcon() {
 
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
-  { id: "feedbacks", label: "Feedbacks", description: "Inspect, filter, and edit production feedback", Icon: FeedbackIcon },
-  { id: "players", label: "Active Players", description: "See who is online, their device, activity and session time", Icon: PlayersIcon },
-  { id: "games", label: "Games Control", description: "Manage Arena availability and view per-game activity", Icon: GamesIcon },
-  { id: "boosts", label: "Arena Boost", description: "Tune the AC cost of every Solo boost", Icon: BoostIcon },
-  { id: "reload", label: "Reload AC", description: "Add AC to a player for production testing", Icon: ReloadIcon },
-  { id: "economy", label: "AC Economy", description: "See how AC is earned and spent, to price boosts", Icon: EconomyIcon },
-  { id: "contributors", label: "Private Contributors", description: "Manage approved GitHub contributors and Feedback MCP access", Icon: ContributorsIcon },
+  { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
+  { id: "players", label: "Active Players", description: "Online players and activity", Icon: PlayersIcon },
+  { id: "games", label: "Games Control", description: "Availability and game activity", Icon: GamesIcon },
+  { id: "boosts", label: "Arena Boost", description: "Tune Solo boost prices", Icon: BoostIcon },
+  { id: "reload", label: "Reload AC", description: "Add AC for testing", Icon: ReloadIcon },
+  { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
+  { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
@@ -63,6 +63,8 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
   onClose: () => void;
   onGameStatusChange?: (slug: string, status: GameStatus) => void;
 }) {
+  const { width } = useWindowDimensions();
+  const wide = width >= 640;
   const [tool, setTool] = useState<ToolId | null>(null);
   const [online, setOnline] = useState<number | null>(null);
   // Arena Boost opened from AC Economy goes back there, filtered to the game being priced.
@@ -152,7 +154,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
             </View>
           </PanelHeader>
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
-          <ScrollView style={styles.toolScroll} contentContainerStyle={styles.toolList}>
+          <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
@@ -162,7 +164,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
                 nativeID={"developer-tool-" + id}
                 accessibilityRole="button"
                 accessibilityLabel={id === "players" && online !== null ? label + " (" + online + " online)" : label}
-                style={({ pressed }) => [styles.tool, pressed && styles.pressed, locked && styles.locked]}
+                style={({ pressed }) => [styles.tool, wide && styles.toolHalf, pressed && styles.pressed, locked && styles.locked]}
                 disabled={locked}
                 accessibilityState={{ disabled: locked }}
                 onPress={() => setTool(id)}
@@ -195,34 +197,36 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(10, 5, 3, 0.76)", justifyContent: "center", alignItems: "center", padding: 20 },
   card: {
-    width: "100%", maxWidth: 440, maxHeight: "90%", gap: 10, padding: 20, borderRadius: 20, borderWidth: 1.5,
+    width: "100%", maxWidth: 720, maxHeight: "90%", gap: 8, padding: 16, borderRadius: 20, borderWidth: 1.5,
     borderColor: "rgba(240, 195, 106, 0.75)", backgroundColor: "#1f130c",
   },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   title: { color: "#ffe2a8", fontSize: 23, fontWeight: "900", letterSpacing: 0.3 },
   copy: { color: "#cbb8a4", lineHeight: 20 },
   toolScroll: { flexGrow: 0, flexShrink: 1 },
-  toolList: { gap: 10 },
+  toolList: { gap: 8 },
+  toolGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  toolHalf: { width: "48.5%" },
   tool: {
-    flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 12, borderWidth: 1.5,
+    flexDirection: "row", alignItems: "center", minHeight: 60, gap: 9, padding: 9, borderRadius: 12, borderWidth: 1.5,
     borderColor: "rgba(240, 195, 106, 0.45)", backgroundColor: "#33200f",
   },
   pressed: { opacity: 0.75 },
   locked: { opacity: 0.45, cursor: "auto" },
   badge: {
-    width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 10,
+    width: 36, height: 36, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 10,
     borderWidth: 1, borderColor: "#ffd9a0", backgroundColor: "#e8772e",
   },
-  glyph: { color: "#1b0f06", fontSize: 22, fontWeight: "900" },
+  glyph: { color: "#1b0f06", fontSize: 20, fontWeight: "900" },
   toolText: { flex: 1, minWidth: 0, gap: 2 },
-  toolLabelRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  toolLabelRow: { flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" },
   onlinePill: {
     flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999,
     borderWidth: 1, borderColor: "rgba(111, 227, 161, 0.65)", backgroundColor: "rgba(30, 130, 80, 0.22)",
   },
   onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#4ade80" },
   onlineText: { color: "#a8f0c6", fontSize: 12, fontWeight: "900" },
-  toolLabel: { color: "#fff1d6", fontSize: 16, fontWeight: "900", letterSpacing: 0.2 },
-  toolHint: { color: "#cbb8a4", fontSize: 13, lineHeight: 18 },
-  chevron: { color: "#ffd98a", fontSize: 28, lineHeight: 30 },
+  toolLabel: { color: "#fff1d6", fontSize: 15, fontWeight: "900", letterSpacing: 0.2, flexShrink: 1 },
+  toolHint: { color: "#cbb8a4", fontSize: 12, lineHeight: 16 },
+  chevron: { color: "#ffd98a", fontSize: 24, lineHeight: 26, flexShrink: 0 },
 });
