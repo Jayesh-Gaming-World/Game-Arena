@@ -17,6 +17,8 @@ from app.auth import router as auth_router
 from app.auth import user_from_authorization
 from app.auth import session_cookie_token
 from app.dev_feedback import router as dev_feedback_router
+from app.game_control import require_game_available, router as game_control_router
+from app.game_metrics import router as game_metrics_router
 from app.feedback_mcp import router as feedback_mcp_router
 from app.mcp_oauth import router as mcp_oauth_router
 from app.presence import router as presence_router
@@ -139,6 +141,8 @@ app.include_router(feedback_router)
 app.include_router(mcp_oauth_router)
 app.include_router(feedback_mcp_router)
 app.include_router(dev_feedback_router)
+app.include_router(game_control_router)
+app.include_router(game_metrics_router)
 app.include_router(presence_router)
 
 
@@ -298,6 +302,7 @@ def _insert_score(
     result: str | None = None,
 ) -> dict:
     with get_connection() as connection:
+        require_game_available(connection, game)
         row = connection.execute(
             f"""
             INSERT INTO scores (player_name, score, platform, shots_made, shots_taken, user_id, game, overs, result)

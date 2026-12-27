@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { gameCatalog } from "./game-catalog-fixture.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
@@ -21,6 +22,7 @@ async function serve(route) {
   if (url.origin !== site) return route.abort();
   const path = url.pathname;
   if (path === "/api/version") return route.fulfill({ json: build });
+  if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
   if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
   if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
   if (path.startsWith("/api/wallet")) return route.fulfill({

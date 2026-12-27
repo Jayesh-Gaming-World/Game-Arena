@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import progress_scope, user_from_authorization
 from app.db import get_connection
+from app.game_control import require_game_available
 
 CURRENCY_CODE = "AC"
 CURRENCY_NAME = "Arena Currency"
@@ -450,9 +451,16 @@ def transfer_guest_ac_to_new_account(connection: Any, user_id: int, guest_id: st
     if guest is None:
         return 0
     amount = int(guest["balance"])
-    if amount <= 0:
+    if amount <= 0 and connection.execute(
+        "SELECT 1 FROM game_play_segments WHERE wallet_id = %s LIMIT 1", (guest["id"],),
+    ).fetchone() is None:
         return 0
     account = _ensure_wallet(connection, user_id, None)
+    from app.game_metrics import transfer_guest_play
+
+    transfer_guest_play(connection, int(guest["id"]), int(account["id"]))
+    if amount <= 0:
+        return 0
     connection.execute(
         "UPDATE wallets SET balance = balance + %s WHERE id = %s",
         (amount, account["id"]),
@@ -740,6 +748,7 @@ def record_shot(
     session_finished: bool,
 ) -> WalletOut:
     with get_connection() as connection:
+        require_game_available(connection, "basketball")
         wallet = _ensure_wallet(connection, user_id, guest_id)
         wallet_id = int(wallet["id"])
         connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
@@ -781,8 +790,12 @@ def load_wallet(
     user_id: int | None,
     guest_id: str | None,
     player_name: str | None = None,
+    *,
+    game: str | None = None,
 ) -> WalletOut:
     with get_connection() as connection:
+        if game is not None:
+            require_game_available(connection, game)
         wallet = _ensure_wallet(connection, user_id, guest_id, player_name)
         payload = _wallet_payload(connection, wallet)
         connection.commit()
@@ -900,7 +913,7 @@ def record_play(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
-    return load_wallet(user_id, guest_id)
+    return load_wallet(user_id, guest_id, game="basketball")
 
 
 @router.post("/api/wallet/streak", response_model=WalletOut)
@@ -910,7 +923,7 @@ def record_streak(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
-    return load_wallet(user_id, guest_id)
+    return load_wallet(user_id, guest_id, game="basketball")
 
 
 @router.post("/api/wallet/shot", response_model=WalletOut)
@@ -1044,6 +1057,7 @@ def _bullseye_payload(connection: Any, wallet_id: int) -> WalletOut:
 
 def load_bullseye_wallet(user_id: int | None, guest_id: str | None) -> WalletOut:
     with get_connection() as connection:
+        require_game_available(connection, "bullseye")
         wallet = _ensure_wallet(connection, user_id, guest_id)
         payload = _bullseye_payload(connection, int(wallet["id"]))
         connection.commit()
@@ -1060,6 +1074,7 @@ def record_bullseye_dart(
     game_score: int | None = None,
 ) -> WalletOut:
     with get_connection() as connection:
+        require_game_available(connection, "bullseye")
         wallet = _ensure_wallet(connection, user_id, guest_id)
         wallet_id = int(wallet["id"])
         connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
@@ -1246,6 +1261,7 @@ def _galaxy_payload(connection: Any, wallet_id: int) -> WalletOut:
 
 def load_galaxy_wallet(user_id: int | None, guest_id: str | None) -> WalletOut:
     with get_connection() as connection:
+        require_game_available(connection, "galaxy_blitz")
         wallet = _ensure_wallet(connection, user_id, guest_id)
         payload = _galaxy_payload(connection, int(wallet["id"]))
         connection.commit()
@@ -1254,6 +1270,7 @@ def load_galaxy_wallet(user_id: int | None, guest_id: str | None) -> WalletOut:
 
 def record_galaxy_progress(user_id: int | None, guest_id: str | None, report: GalaxyReport) -> WalletOut:
     with get_connection() as connection:
+        require_game_available(connection, "galaxy_blitz")
         wallet = _ensure_wallet(connection, user_id, guest_id)
         wallet_id = int(wallet["id"])
         connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))
@@ -1425,6 +1442,7 @@ def _turbo_payload(connection: Any, wallet_id: int) -> WalletOut:
 
 def load_turbo_wallet(user_id: int | None, guest_id: str | None) -> WalletOut:
     with get_connection() as connection:
+        require_game_available(connection, "turbo_rush")
         wallet = _ensure_wallet(connection, user_id, guest_id)
         payload = _turbo_payload(connection, int(wallet["id"]))
         connection.commit()
@@ -1433,6 +1451,7 @@ def load_turbo_wallet(user_id: int | None, guest_id: str | None) -> WalletOut:
 
 def record_turbo_progress(user_id: int | None, guest_id: str | None, report: TurboReport) -> WalletOut:
     with get_connection() as connection:
+        require_game_available(connection, "turbo_rush")
         wallet = _ensure_wallet(connection, user_id, guest_id)
         wallet_id = int(wallet["id"])
         connection.execute("SELECT id FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,))

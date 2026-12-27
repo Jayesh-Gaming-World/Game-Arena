@@ -2,7 +2,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, type React
 import { View } from "react-native";
 
 export type GameSessionMode = "idle" | "solo" | "online";
-type GameSessionDetails = { summarize?: () => string; quit?: () => void };
+type GameSessionDetails = { summarize?: () => string; quit?: () => void; runKey?: number };
 export type GameSessionStatus = { mode: GameSessionMode } & GameSessionDetails;
 type Report = (id: string, status: GameSessionStatus | null) => void;
 
@@ -11,16 +11,18 @@ const GameSessionContext = createContext<{ active: boolean; ownsOnline: boolean;
 export function useGameSession(mode: GameSessionMode, details?: GameSessionDetails) {
   const publish = useContext(GameSessionContext)?.publish;
   const latest = useRef(details);
+  const runKey = details?.runKey;
   latest.current = details;
   useLayoutEffect(() => {
     if (!publish) return;
     publish({
       mode,
+      runKey,
       summarize: () => latest.current?.summarize?.() ?? "",
       quit: () => latest.current?.quit?.(),
     });
     return () => publish(null);
-  }, [mode, publish]);
+  }, [mode, runKey, publish]);
 }
 
 export function useGameSessionVisible() {

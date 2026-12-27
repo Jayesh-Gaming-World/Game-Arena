@@ -17,18 +17,19 @@ type Props = {
   title: (game: string) => string;
   open: boolean;
   setOpen: (open: boolean) => void;
+  includesGame?: (game: string) => boolean;
 };
 
-export function QueueBadge({ title, open, setOpen }: Props) {
+export function QueueBadge({ title, open, setOpen, includesGame = () => true }: Props) {
   const { height } = useWindowDimensions();
   const short = height < 440;
-  const all = useQueues(),
+  const all = useQueues().filter(q => includesGame(q.game)),
     waiting = all.filter(pending);
   const ready = waiting.filter((q) => q.phase !== "waiting" && !q.error);
   const hp = useOnlineSession();
   const room =
     all.find((q) => !pending(q) && q.phase !== "end")?.room ||
-    (!["idle", "over"].includes(hp.phase) ? hp.matchId || "hyper" : "");
+    (includesGame("hyper_puck") && !["idle", "over"].includes(hp.phase) ? hp.matchId || "hyper" : "");
   const playing = !!room;
   const invitations = ready.map((q) => q.game);
   const [previous, remember] = useState({ room, invitations });

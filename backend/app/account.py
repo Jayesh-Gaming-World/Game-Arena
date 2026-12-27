@@ -168,6 +168,17 @@ def _export_wallet(connection: Any, user_id: int) -> dict[str, Any] | None:
             """,
             (wallet_id,),
         ),
+        "game_play_segments": _rows(
+            connection,
+            f"""
+            SELECT game, {_stamp("started_at")} AS started_at,
+                   {_stamp("observed_until")} AS observed_until
+            FROM game_play_segments
+            WHERE wallet_id = %s
+            ORDER BY started_at, id
+            """,
+            (wallet_id,),
+        ),
     }
 
 
