@@ -135,13 +135,17 @@ def legal(game, events, seat, data):
     return False
 
 
-def update(db, game, me, other, payload, left, gone, now):
-    room = me["room"]
+def lock_room(db, room, game):
     row = db.execute(
         "SELECT state,updated_at FROM club_live WHERE room=%s AND game=%s FOR UPDATE", (room, game)
     ).fetchone()
     if not row:
         raise HTTPException(404, "Room expired")
+    return row
+
+
+def update(db, game, me, other, payload, left, gone, now, row):
+    room = me["room"]
     state = row["state"]
     seat = state["tickets"].index(me["ticket"])
     dirty = False
