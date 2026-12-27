@@ -56,6 +56,29 @@ test("portrait and rotated lobby rows fit the viewport or scroll within the lobb
   assert.equal(winterArenaLayout(1280,800).columns,4);
 });
 
+test("each swaying ornament uses only its own strip of the lobby", () => {
+  for (const width of [640, 1280, 1920, 3840]) {
+    const height = Math.max(800, width * 9 / 16);
+    const { winterArenaLayout, WinterArenaTrim } = load("WinterArena.tsx", {
+      "react-native": { Platform: { OS: "web" }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width, height }) },
+      "./graphicsQuality": { useGraphicsQuality: () => ({ low: false, medium: false }) },
+    });
+    const { ornaments } = winterArenaLayout(width, height);
+    const drops = WinterArenaTrim().props.children[0];
+    assert(ornaments.length > 0);
+    assert.equal(drops.length, ornaments.length);
+    drops.forEach(({ props }, i) => {
+      const style = Object.assign({}, ...[props.style].flat());
+      const { left, size, top } = ornaments[i];
+      assert.equal(style.left, left);
+      assert.equal(style.width, size);
+      // At either end of the 1.8 degree swing, even the lower corner stays on screen.
+      const sway = Math.sin(1.8 * Math.PI / 180) * (top + size * 1.25);
+      assert(left - sway >= 0 && left + size + sway <= width);
+    });
+  }
+});
+
 test("Bullseye scores the tapped position before another animation frame", () => {
   let frame;
   let result;
