@@ -11,6 +11,8 @@ import { POWER_COLORS } from "./GalaxyWorld";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 import { useGameSession } from "./gameSessionContext";
+import { gainLife, HARDCORE_BADGE, HARDCORE_LOCK, hardcoreRun, maxLives, points } from "./hardcore";
+import { HardcoreBadge, HardcoreToggle } from "./HardcoreControls";
 
 const BEST_KEY = "galaxy-blitz-best";
 const OVERCHARGE_SECONDS = 12;
@@ -24,6 +26,7 @@ function snapshot(game: Game) {
     score: game.score,
     wave: game.wave,
     hull: game.hull,
+    hardcore: game.hardcore,
     bossShare: game.boss ? Math.max(0, game.boss.hp / game.boss.maxHp) : null,
     spread: Math.ceil(game.power.spread),
     rapid: Math.ceil(game.power.rapid),
@@ -45,6 +48,8 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   const [banner, setBanner] = useState("");
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
+  // Armed for the next Solo run; the run in progress keeps game.hardcore.
+  const [armed, setArmed] = useState(false);
   const bestRef = useRef(0);
   const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
@@ -71,7 +76,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
     const input = inputRef.current;
     report(false);
     reported.current = { kills: 0, bosses: 0 };
-    launch(game);
+    launch(game, undefined, hardcoreRun(armed, !!duel));
     boosts.newRun();
     input.target = null;
     input.firing = false;
@@ -86,7 +91,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
     for (const event of events) {
       if (event.type === "wave") setBanner(event.boss ? `Wave ${event.wave} · Mothership incoming` : `Wave ${event.wave}`);
       if (event.type === "clear") {
-        setBanner(`Wave ${event.wave} cleared  +${event.wave * 100}`);
+        setBanner(`Wave ${event.wave} cleared  +${points(event.wave * 100, game.hardcore)}`);
         report(false);
       }
       if (event.type === "over") {
@@ -218,9 +223,10 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
 
   const playing = hud.phase === "playing";
   useGameSession(duel ? (duel.live ? "online" : "idle") : playing ? "solo" : "idle", {
-    summarize: () => `${game.score} points · Wave ${game.wave}`,
+    summarize: () => `${game.hardcore ? HARDCORE_BADGE + " · " : ""}${game.score} points · Wave ${game.wave}`,
   });
-  const small = width < 600 || (Platform.OS === "web" && height <= 500);
+  const short = Platform.OS === "web" && height <= 500;
+  const small = width < 600 || short;
 
   return (
     <GameFrame game="galaxy" gap={10}>
@@ -236,11 +242,15 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
           <View style={[styles.bracket, styles.bracketBL]} pointerEvents="none" />
           <View style={[styles.bracket, styles.bracketBR]} pointerEvents="none" />
 
-          {hud.phase !== "ready" ? (
+          {/* Short screens need the whole stage for the result card. */}
+          {hud.phase !== "ready" && !(short && hud.phase === "over") ? (
             <View style={styles.hud} pointerEvents="none">
-              <View style={styles.hudChip}>
-                <Text style={styles.hudLabel}>SCORE</Text>
-                <Text style={[styles.score, small && styles.scoreSmall]}>{hud.score}</Text>
+              <View style={styles.scoreColumn}>
+                <View style={styles.hudChip}>
+                  <Text style={styles.hudLabel}>SCORE</Text>
+                  <Text style={[styles.score, small && styles.scoreSmall]}>{hud.score}</Text>
+                </View>
+                {hud.hardcore ? <HardcoreBadge id="galaxy-hardcore-badge" /> : null}
               </View>
               <View style={[styles.hudMiddle, styles.hudChip]}>
                 <Text style={styles.wave}>WAVE {hud.wave}</Text>
@@ -252,8 +262,8 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
               </View>
               <View style={[styles.hullBox, styles.hudChip]}>
                 <Text style={styles.hudLabel}>HULL</Text>
-                <View style={styles.hull}>
-                  {Array.from({ length: MAX_HULL }, (_, index) => (
+                <View nativeID="galaxy-hull" style={styles.hull}>
+                  {Array.from({ length: maxLives(MAX_HULL, hud.hardcore) }, (_, index) => (
                     <View key={index} style={[styles.pip, index < hud.hull && styles.pipFull]} />
                   ))}
                 </View>
@@ -281,23 +291,25 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
 
           {!duel && hud.phase === "ready" ? (
             <View style={styles.overlay}>
-              <View style={[styles.startCard, small && styles.startCardSmall]}>
-              <Text style={styles.eyebrow}>STARFIGHTER COMMAND</Text>
+              <View style={[styles.startCard, small && styles.startCardSmall, short && styles.startCardShort]}>
+              {short ? null : <Text style={styles.eyebrow}>STARFIGHTER COMMAND</Text>}
               <Text style={[styles.title, small && styles.titleSmall]}>GALAXY BLITZ</Text>
-              <View style={styles.titleRule} />
+              {short ? null : <View style={styles.titleRule} />}
               <Text style={styles.copy}>Blast asteroids and alien fighters. A mothership arrives every third wave.</Text>
               <Text style={styles.copy}>Touch and drag to fly and fire. With a keyboard, steer with arrows and hold Space.</Text>
               <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
                 <View style={styles.buttonShine} pointerEvents="none" />
                 <Text style={styles.buttonLabel}>LAUNCH</Text>
               </Pressable>
+              <HardcoreToggle value={armed} onChange={setArmed} />
               {best > 0 ? <Text style={styles.best}>Best score {best}</Text> : null}
               </View>
             </View>
           ) : null}
           {!duel && hud.phase === "over" ? (
-            <View style={styles.overlay}>
+            <View nativeID="galaxy-gameover" style={[styles.overlay, small && styles.overlaySmall]}>
               <Text style={[styles.title, small && styles.titleSmall]}>GAME OVER</Text>
+              {hud.hardcore ? <View style={styles.badgeRow}><HardcoreBadge id="galaxy-result-badge" /></View> : null}
               <Text style={styles.finalScore}>{hud.score}</Text>
               <Text style={styles.copy}>You reached wave {hud.wave}.</Text>
               <Text style={styles.best}>{newBest ? "New best score!" : `Best score ${best}`}</Text>
@@ -305,6 +317,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
                 <View style={styles.buttonShine} pointerEvents="none" />
                 <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
               </Pressable>
+              <HardcoreToggle value={armed} onChange={setArmed} />
             </View>
           ) : null}
           {playing && paused ? (
@@ -327,8 +340,8 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
       </View>
       {!duel && playing ? (
         <BoostBar boosts={boosts} blocked={blocked} controls={{
-          extra_life: { ready: hud.hull < MAX_HULL, apply: () => {
-            game.hull = Math.min(MAX_HULL, game.hull + 1);
+          extra_life: { locked: hud.hardcore ? HARDCORE_LOCK : undefined, ready: hud.hull < MAX_HULL, apply: () => {
+            game.hull = gainLife(game.hull, MAX_HULL, game.hardcore);
             setHud(snapshot(game));
           } },
           power_boost: { ready: hud.spread === 0 || hud.rapid === 0, active: Math.min(hud.spread, hud.rapid), apply: () => {
@@ -358,6 +371,9 @@ const GALAXY_MAXIMIZE_CSS = [
 ].join("\n");
 
 const styles = StyleSheet.create({
+  scoreColumn: { gap: 5, alignItems: "flex-start" },
+  badgeRow: { flexDirection: "row", justifyContent: "center" },
+  overlaySmall: { gap: 6, padding: 10 },
   cockpit: {
     ...StyleSheet.absoluteFill,
     boxShadow: "inset 0 0 120px rgba(2, 4, 16, 0.75), inset 0 40px 80px rgba(40, 90, 200, 0.10), inset 0 -50px 90px rgba(90, 40, 180, 0.14)",
@@ -387,6 +403,7 @@ const styles = StyleSheet.create({
     boxShadow: "inset 0 1px 0 rgba(200, 230, 255, 0.25), 0 20px 60px rgba(0, 0, 0, 0.55), 0 0 50px rgba(70, 120, 255, 0.28)",
   },
   startCardSmall: { paddingHorizontal: 18, paddingVertical: 18, borderRadius: 18 },
+  startCardShort: { paddingVertical: 8, gap: 5 },
   eyebrow: { color: "#7fd8ff", fontSize: 11, fontWeight: "900", letterSpacing: 5 },
   titleRule: { width: 180, height: 2, borderRadius: 1, backgroundColor: "rgba(120, 200, 255, 0.7)", boxShadow: "0 0 12px rgba(90, 180, 255, 0.9)", marginBottom: 2 },
   stage: {

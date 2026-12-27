@@ -6,6 +6,8 @@ export const HARDCORE_MULTIPLIER = 2;
 export const HARDCORE_LIVES = 1;
 export const HARDCORE_LABEL = "Hardcore (1 Life · 2×)";
 export const HARDCORE_BADGE = "HARDCORE 2×";
+/** What a life-giving boost says during a Hardcore run. */
+export const HARDCORE_LOCK = "Off in Hardcore";
 
 /** Hardcore only applies to a Solo run that armed it before starting. */
 export function hardcoreRun(armed: boolean, online: boolean): boolean {
