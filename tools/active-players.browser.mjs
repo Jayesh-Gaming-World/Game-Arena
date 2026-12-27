@@ -145,7 +145,7 @@ async function run(browser, mobile) {
   const feedbackItem = { kind: "feature", priority: "P2", message: "Add a replay option", platform: "web", reporter: "Tester",
     source: "game", status: "open", created_at: trackedSince };
   const feedbackRows = [
-    { ...feedbackItem, id: 42, reported_game: "basketball", game: "pool_masters" },
+    { ...feedbackItem, id: 42, reported_game: "basketball", game: "pool_masters", implementation: "Added the replay button and verified it" },
     { ...feedbackItem, id: 41, source: "arena", message: "Legacy lobby report" },
   ];
   const feedbackPatches = [];
@@ -437,7 +437,7 @@ async function run(browser, mobile) {
   // Reported game stays visible separately from developer learning metadata.
   await page.locator("#developer-tool-feedbacks").click();
   const feedbackRow = page.getByRole("row").filter({ hasText: "Add a replay option" });
-  await feedbackRow.getByText("Reported from Fast Hoops", { exact: true }).waitFor();
+  await feedbackRow.waitFor();
   await feedbackRow.getByText("Pool Masters", { exact: true }).waitFor();
   // #147: a dedicated Reported from column shows the captured game, or a dash when there is none.
   const feedbackHeaders = await page.locator("#dev-feedbacks thead th").allInnerTexts();
@@ -449,8 +449,11 @@ async function run(browser, mobile) {
   const legacyRow = page.getByRole("row").filter({ hasText: "Legacy lobby report" });
   assert.equal((await legacyRow.locator("td").nth(reportedFromIndex).innerText()).trim(), "—",
     tag + " missing reported_game shows a dash");
-  assert.equal(await feedbackRow.locator("td.devfb-message").getByText("Reported from Fast Hoops", { exact: true }).count(), 1,
-    tag + " Message column keeps its Reported from subtitle");
+  // #150: the Message column no longer repeats the game as a "Reported from" subtitle.
+  assert.equal(await feedbackRow.locator("td.devfb-message").getByText(/Reported from/).count(), 0,
+    tag + " Message column does not repeat Reported from");
+  assert.equal(await page.locator("#dev-feedbacks td.devfb-message").getByText(/Implementation notes/).count(), 0,
+    tag + " Message column does not show Implementation notes");
   for (const cell of [reportedCell, legacyRow.locator("td").nth(reportedFromIndex)]) {
     const clipped = await cell.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     assert.equal(clipped, false, tag + " Reported from cell is not clipped");
@@ -465,6 +468,9 @@ async function run(browser, mobile) {
   assert.equal(await editor.getByRole("combobox", { name: "Reported from", exact: true }).locator("option:checked").innerText(), "Fast Hoops",
     tag + " triage drawer shows the stored Reported from game");
   assert.equal(await editor.getByLabel("Game", { exact: true }).inputValue(), "pool_masters");
+  // #150: Implementation stays editable in the triage drawer even though the table no longer shows it.
+  assert.equal(await editor.getByPlaceholder("What changed and how it was verified").inputValue(), "Added the replay button and verified it",
+    tag + " triage drawer still shows the stored Implementation");
 
   // #148: the triage drawer has an editable Reported from dropdown that saves reported_game.
   const reportedFrom = editor.getByRole("combobox", { name: "Reported from", exact: true });
@@ -497,8 +503,8 @@ async function run(browser, mobile) {
   await page.getByRole("searchbox", { name: "Search" }).fill("");
   await legacyRow.waitFor();
   assert.equal((await reportedCell.innerText()).trim(), "Turbo Rush", tag + " table column shows the saved game");
-  assert.equal(await feedbackRow.locator("td.devfb-message").getByText("Reported from Turbo Rush", { exact: true }).count(), 1,
-    tag + " Message subtitle follows the saved game");
+  assert.equal(await feedbackRow.locator("td.devfb-message").getByText(/Reported from/).count(), 0,
+    tag + " Message column still does not repeat Reported from after saving");
 
   // The saved value survives a reload.
   await page.reload({ waitUntil: "networkidle" });

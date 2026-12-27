@@ -338,10 +338,6 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                     <td><span className="devfb-kind">{labelFor(row.kind)}</span></td>
                     <td className="devfb-message">
                       <p>{row.message}</p>
-                      {row.reported_game ? <small>Reported from {gameLabel(row.reported_game)}</small> : null}
-                      {row.implementation ? (
-                        <small><span title={row.implementation}>✓ Implementation notes</span></small>
-                      ) : null}
                       <LearningMeta row={row} collapsible expanded={expandedLearnings.has(row.id)} onToggle={() => toggleLearning(row.id)} />
                     </td>
                     <td className="devfb-reported-from">

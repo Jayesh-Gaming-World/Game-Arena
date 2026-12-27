@@ -219,15 +219,20 @@ test("table Fixer names wrap like the Reporter column and the Fixer column stays
   assert.match(css, /\.devfb-age \{[^}]*white-space:\s*nowrap/);
 });
 
-test("Developer Feedback table has a dedicated Reported from column and leaves the Message column untouched (#147)", () => {
+test("Developer Feedback table has a dedicated Reported from column (#147) and the Message column no longer repeats it or shows Implementation notes (#150)", () => {
   const page = source("src/dev/FeedbacksPage.web.tsx");
   const headers = [...page.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map(m => m[1]);
   assert.equal(headers[headers.indexOf("Message") + 1], "Reported from");
-  // The Message cell keeps its text, the "Reported from" subtitle, implementation notes and learnings.
+  // The Message cell keeps its text and learnings, without the redundant "Reported from" subtitle or Implementation notes line (#150).
   const message = page.match(/<td className="devfb-message">([\s\S]*?)<\/td>/);
   assert.ok(message, "message cell exists");
   assert.match(message[1], /<p>\{row\.message\}<\/p>/);
-  assert.match(message[1], /\{row\.reported_game \? <small>Reported from \{gameLabel\(row\.reported_game\)\}<\/small> : null\}/);
+  assert.doesNotMatch(message[1], /Reported from/);
+  assert.doesNotMatch(message[1], /reported_game/);
+  assert.doesNotMatch(message[1], /Implementation notes/);
+  assert.doesNotMatch(message[1], /row\.implementation/);
+  // Implementation stays editable in the triage drawer.
+  assert.match(page, /\{text\("implementation", "Implementation", \(limit\) => \(/);
   assert.match(message[1], /<LearningMeta row=\{row\} collapsible/);
   // The new column shows the captured game name, or a dash when the report has none.
   const cell = page.match(/<td className="devfb-reported-from">([\s\S]*?)<\/td>/);
