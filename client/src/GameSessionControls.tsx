@@ -93,7 +93,7 @@ export function LeaveGameDialog({ title, canPause, online, busy, error, onStay, 
           <Text style={styles.copy}>
             {online
               ? canPause ? "Pause freezes the match for both players. Quitting gives your opponent the win." : "Quitting gives your opponent the win."
-              : "Pause to pick up here later. Quit to end this run."}
+              : canPause ? "Pause to pick up here later. Quit to end this run." : "Quit to end this run."}
           </Text>
           {error ? <Text accessibilityRole="alert" style={styles.quitText}>{error}</Text> : null}
           <View style={styles.actions}>

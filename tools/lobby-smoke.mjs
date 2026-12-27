@@ -3,11 +3,10 @@ import { appendFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
+import { readLobbyCatalog } from "./lobby-catalog.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const [url, revision] = process.argv.slice(2);
 assert.ok(url && /^[a-f0-9]{40}$/.test(revision), "Expected site URL and full commit SHA");
-const tiles = ["basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings",
-  "strike-zone", "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"];
 
 // main is pushed before Vercel assigns the production alias. Never pass on the old build.
 const deadline = Date.now() + 12 * 60_000;
@@ -24,6 +23,13 @@ for (;;) {
   if (Date.now() >= deadline) throw Error("Deployment did not reach " + revision + " on " + url);
   await delay(10000);
 }
+
+const catalog = await readLobbyCatalog(await fetch(new URL("/api/games/status", url), {
+  cache: "no-store",
+  signal: AbortSignal.timeout(10000),
+}));
+const expectedTiles = catalog.activeSlugs.map(slug => "arena-tile-" + slug).sort();
+const tileSelector = '[id^="arena-tile-"]:visible';
 
 async function probe(browser) {
   const page = await browser.newPage();
@@ -48,7 +54,12 @@ async function probe(browser) {
     const response = await page.goto(url, {waitUntil: "commit", timeout: 20000});
     assert.ok(response?.ok(), "Expected a successful HTML response");
     try {
-      await Promise.all(tiles.map(id => page.locator("#arena-tile-" + id).waitFor({state: "visible", timeout: 22000})));
+      const ready = {state: "visible", timeout: 22000};
+      if (expectedTiles.length) {
+        await Promise.all(expectedTiles.map(id => page.locator("#" + id).waitFor(ready)));
+      } else {
+        await page.getByText("No games are currently listed.", {exact: true}).waitFor(ready);
+      }
     } catch (error) {
       if (error.name !== "TimeoutError") throw error;
       // Only a visible final failure on the expected build qualifies for rollback.
@@ -59,12 +70,14 @@ async function probe(browser) {
     assert.equal(await page.locator('meta[name="arena-build"]').getAttribute("content", {timeout: 5000}), encodeURIComponent(buildId));
     if (failures.has("startup_timeout") && await page.locator("#arena-recovery").isVisible()) return false;
     assert.equal(await page.locator("#arena-recovery").count(), 0);
-    const badges = page.locator('[id^="arena-tile-"] [data-part="multiplayer"]');
-    assert.equal(await badges.count(), tiles.length, "Expected a multiplayer marker on every playable tile");
+    const tileIds = await page.locator(tileSelector).evaluateAll(tiles => tiles.map(tile => tile.id).sort());
+    assert.deepEqual(tileIds, expectedTiles, "Visible tiles must match the deployed game catalog");
+    const badges = page.locator(tileSelector + ' [data-part="multiplayer"]');
+    assert.equal(await badges.count(), expectedTiles.length, "Expected a multiplayer marker on every visible tile");
     assert.ok((await badges.allTextContents()).every(text => /^(Live 1v1|2P Turns|2P Duel)$/.test(text.trim())));
     const readyMs = await page.evaluate(() => Math.round(performance.now()));
-    await page.waitForFunction(() => document.images.length > 0 &&
-      Array.from(document.images).every(image => image.complete), null, {timeout: 15000});
+    await page.waitForFunction(requireImages => (!requireImages || document.images.length > 0) &&
+      Array.from(document.images).every(image => image.complete), expectedTiles.length > 0, {timeout: 15000});
     const metrics = await page.evaluate(() => {
       const images = Array.from(document.images);
       const resources = performance.getEntriesByType("resource");
@@ -89,7 +102,7 @@ const browser = await chromium.launch();
 try {
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (await probe(browser)) {
-      console.log("Verified twelve lobby tiles on", url, revision);
+      console.log("Verified deployed lobby", {url, revision, buildId, catalog: catalog.source, visibleTileIds: expectedTiles});
       break;
     }
     console.warn("Confirmed recovery screen on attempt", attempt);

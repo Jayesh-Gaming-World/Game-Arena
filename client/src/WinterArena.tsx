@@ -176,9 +176,9 @@ function ornamentSpots(width: number, beamBottom: number, maxBottom: number): Or
   return spots;
 }
 
-export function winterArenaLayout(width: number, height = 800) {
+export function winterArenaLayout(width: number, height = 800, gameCount = 12) {
   const columns = Platform.OS === "web" && width < 640 && height >= width ? 2 : 4;
-  const rows = 12 / columns;
+  const rows = Math.max(1, Math.ceil(gameCount / columns));
   const compact = width < 640;
   const narrow = width < 480;
   const short = height < 520;

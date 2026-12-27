@@ -49,10 +49,13 @@ def check_database_ready(timeout_seconds: int = READINESS_TIMEOUT_SECONDS) -> bo
 
 
 def init_db() -> None:
+    from app.game_control import init_game_control
+
     last_error: Exception | None = None
     for attempt in range(1, 21):
         try:
             with get_connection() as connection:
+                init_game_control(connection)
                 connection.execute("""
                     CREATE TABLE IF NOT EXISTS club_queue (
                         id BIGSERIAL PRIMARY KEY, owner TEXT NOT NULL,
@@ -186,6 +189,9 @@ def init_db() -> None:
             from app.presence import init_presence
 
             init_presence()
+            from app.game_metrics import init_game_metrics
+
+            init_game_metrics()
             return
         except Exception as error:  # noqa: BLE001 - startup retry until Postgres accepts connections
             last_error = error
