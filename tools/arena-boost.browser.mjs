@@ -31,7 +31,7 @@ async function run(browser, { tag, viewport, mobile }) {
   const saves = [];
   let failSave = false;
   const listing = () => ({
-    min: 5, max: 200, step: 5,
+    min: 1, max: 200, step: 1,
     boosts: defaults.map(item => ({ ...item, cost: overrides[item.game + "/" + item.boost] ?? item.default_cost })),
   });
   await page.addInitScript(() => {
@@ -122,10 +122,17 @@ async function run(browser, { tag, viewport, mobile }) {
     const slider = root.getByRole("slider", { name: "Fast Hoops Hot Hand AC cost" });
     const saveButton = root.getByRole("button", { name: "Save changes" });
     assert(await saveButton.isDisabled());
+    // Every boost starts at the 1 AC minimum.
+    for (const item of await root.getByRole("slider").all()) {
+      assert.deepEqual([await item.getAttribute("min"), await item.getAttribute("step"), await item.inputValue()], ["1", "1", "1"], tag);
+    }
+    assert((await root.locator(".devboost-cost").allInnerTexts()).every(text => text === "1 AC"), tag + ": every price reads 1 AC");
     // Keyboard: one step per arrow, End for the maximum.
     await slider.focus();
     await page.keyboard.press("ArrowRight");
-    assert.equal(await slider.getAttribute("aria-valuetext"), "35 AC");
+    assert.equal(await slider.getAttribute("aria-valuetext"), "2 AC");
+    await page.keyboard.press("Home");
+    assert.equal(await row.locator("output").innerText(), "1 AC");
     await page.keyboard.press("End");
     assert.equal(await row.locator("output").innerText(), "200 AC");
     // Pointer: a press in the middle of the track.
@@ -133,7 +140,7 @@ async function run(browser, { tag, viewport, mobile }) {
     if (mobile) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     const middle = Number(await slider.inputValue());
-    assert(middle > 80 && middle < 130 && middle % 5 === 0, tag + ": pointer set " + middle);
+    assert(middle > 80 && middle < 130, tag + ": pointer set " + middle);
     await slider.fill("75");
     await root.getByText("1 unsaved change", { exact: true }).waitFor();
     await shot("arena-boost-edited");
@@ -151,7 +158,7 @@ async function run(browser, { tag, viewport, mobile }) {
     await saveButton.click();
     await root.getByText("Saved 1 price. It is live now.").waitFor();
     assert.deepEqual(saves.at(-1), [{ game: "basketball", boost: "power_boost", cost: 75 }]);
-    assert((await row.innerText()).includes("Default 30 AC · Live 75 AC"));
+    assert((await row.innerText()).includes("Default 1 AC · Live 75 AC"));
     await shot("arena-boost-saved");
 
     // The saved price survives a reload and is what the Boosts bar shows in the game.
@@ -178,10 +185,12 @@ async function run(browser, { tag, viewport, mobile }) {
     await tool.click();
     await slider.waitFor();
     await root.getByRole("button", { name: "Reset all" }).click();
-    assert.equal(await slider.inputValue(), "30");
+    assert.equal(await slider.inputValue(), "1");
+    assert((await root.locator(".devboost-cost").allInnerTexts()).every(text => text === "1 AC"), tag + ": Reset all shows 1 AC");
     await saveButton.click();
     await root.getByText("Saved 1 price. It is live now.").waitFor();
     assert.deepEqual(saves.at(-1), [{ game: "basketball", boost: "power_boost", cost: null }]);
+    await shot("arena-boost-reset");
     assert.deepEqual(errors, []);
     console.log(tag + ": passed");
   } catch (error) {

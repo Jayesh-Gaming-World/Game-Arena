@@ -13,10 +13,12 @@ from app.db import get_connection
 
 router = APIRouter()
 
-MIN_PRICE_AC = 5
+MIN_PRICE_AC = 1
 MAX_PRICE_AC = 200
-PRICE_STEP_AC = 5
+PRICE_STEP_AC = 1
 SAVES_PER_MINUTE = 30
+# One-time data changes, recorded in boost_price_migrations so each runs once per database.
+RESET_TO_ONE_AC = "reset-all-to-1-ac"
 
 
 class PriceChange(BaseModel):
@@ -25,7 +27,7 @@ class PriceChange(BaseModel):
     game: str = Field(max_length=32)
     boost: str = Field(max_length=32)
     # Null restores the default price.
-    cost: StrictInt | None = Field(ge=MIN_PRICE_AC, le=MAX_PRICE_AC, multiple_of=PRICE_STEP_AC)
+    cost: StrictInt | None = Field(ge=MIN_PRICE_AC, le=MAX_PRICE_AC)
 
 
 class PriceChanges(BaseModel):
@@ -36,14 +38,14 @@ class PriceChanges(BaseModel):
 
 def init_boost_prices() -> None:
     with get_connection() as connection:
+        # Servers can start together. Take turns, so tables are created and data changes run once.
+        connection.execute("SELECT pg_advisory_xact_lock(4, 1)")
         connection.execute(
             f"""
             CREATE TABLE IF NOT EXISTS boost_price_overrides (
                 game TEXT NOT NULL,
                 boost TEXT NOT NULL,
-                cost_ac INTEGER NOT NULL CHECK (
-                    cost_ac BETWEEN {MIN_PRICE_AC} AND {MAX_PRICE_AC} AND cost_ac % {PRICE_STEP_AC} = 0
-                ),
+                cost_ac INTEGER NOT NULL CHECK (cost_ac BETWEEN {MIN_PRICE_AC} AND {MAX_PRICE_AC}),
                 updated_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (game, boost)
@@ -58,7 +60,40 @@ def init_boost_prices() -> None:
             )
             """
         )
+        _reset_to_one_ac(connection)
         connection.commit()
+
+
+def _reset_to_one_ac(connection: Any) -> None:
+    """Put every boost back to the 1 AC default, once. Prices developers save later are kept.
+
+    Older databases also carry the former 5 AC minimum and 5 AC step in the table's
+    check, so the check is replaced in the same transaction.
+    """
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS boost_price_migrations (
+            name TEXT PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """
+    )
+    first = connection.execute(
+        "INSERT INTO boost_price_migrations (name) VALUES (%s) ON CONFLICT DO NOTHING RETURNING name",
+        (RESET_TO_ONE_AC,),
+    ).fetchone()
+    if not first:
+        return
+    connection.execute("DELETE FROM boost_price_overrides")
+    connection.execute(
+        "ALTER TABLE boost_price_overrides DROP CONSTRAINT IF EXISTS boost_price_overrides_cost_ac_check"
+    )
+    connection.execute(
+        f"""
+        ALTER TABLE boost_price_overrides ADD CONSTRAINT boost_price_overrides_cost_ac_check
+        CHECK (cost_ac BETWEEN {MIN_PRICE_AC} AND {MAX_PRICE_AC})
+        """
+    )
 
 
 def effective_prices(connection: Any, defaults: dict[tuple[str, str], int]) -> dict[tuple[str, str], int]:

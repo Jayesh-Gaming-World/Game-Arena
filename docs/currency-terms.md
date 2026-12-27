@@ -43,15 +43,15 @@ You can spend AC on **Arena Boosts**, optional help during a Solo run. They appe
 
 | Arena Boost | Price | Uses per run | Where |
 | --- | --- | --- | --- |
-| Aim Zoom | 25 AC | 1 | Bullseye |
-| Power boost (Hot Hand, Power Ball, Power Bat, Sweet Strike, Nitro, Overcharge) | 30 AC | 1 | Fast Hoops, Strike Zone, Cricket Smash, Penalty Kings, Turbo Rush, Galaxy Blitz |
-| Retry | 35 AC | 2 | Fast Hoops, Bullseye, Strike Zone, Cricket Smash, Penalty Kings, Pool Masters, Arrow Legends, Mini Golf Paradise |
-| Extra Life, Goal Save, Point Save | 40 AC | 1 | Turbo Rush, Galaxy Blitz, Hyper Puck, Spin Clash |
+| Aim Zoom | 1 AC | 1 | Bullseye |
+| Power boost (Hot Hand, Power Ball, Power Bat, Sweet Strike, Nitro, Overcharge) | 1 AC | 1 | Fast Hoops, Strike Zone, Cricket Smash, Penalty Kings, Turbo Rush, Galaxy Blitz |
+| Retry | 1 AC | 2 | Fast Hoops, Bullseye, Strike Zone, Cricket Smash, Penalty Kings, Pool Masters, Arrow Legends, Mini Golf Paradise |
+| Extra Life, Goal Save, Point Save | 1 AC | 1 | Turbo Rush, Galaxy Blitz, Hyper Puck, Spin Clash |
 
-- Prices are set against challenge rewards. One game's daily challenges pay 45 to 60 AC and a single challenge pays 5 to 25 AC, so a boost costs about half to four fifths of a day's set for one game.
+- Every boost costs 1 AC by default while automated token economy tuning is built. Prices may change as that work develops.
 - Arena Boosts are Solo only. They are not offered in online 1v1 matches or shared-screen two-player games.
 - Scores from a boosted Solo run count like any other Solo score.
-- The prices above are the defaults. Developers can change the price of a boost in a game, from 5 to 200 AC. The Boosts bar shows the current price, and a purchase shown at an old price is refused instead of charged.
+- The prices above are the defaults. Developers can change the price of a boost in a game, from 1 to 200 AC. The Boosts bar shows the current price, and a purchase shown at an old price is refused instead of charged.
 - The server sets the price, charges once for each purchase and records it. A charge is final once the boost is applied. Recent purchases are listed in the Arena Currency dialog and are included in an account data export.
 
 ## 7. Changes to these terms
