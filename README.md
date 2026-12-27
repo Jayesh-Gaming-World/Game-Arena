@@ -31,7 +31,7 @@ The lobby has 12 playable games. Each tile shows its multiplayer mode. **Live 1v
 
 ### Fast Hoops
 
-- Shoot free throws in 3D from a first-person view, holding the ball in your own arms. A game is 10 free throws.
+- Shoot free throws in 3D from a first-person view, holding the ball in your own hands. A curved arrow from the ball shows your aim. A game is 10 free throws.
 - Lock the power meter in the green (Lock power, Space, or Enter), then lock the accuracy meter in the green (Shoot, Space, or Enter) to release the ball along a 3D arc.
 - Aim left or right with the arrow keys or A/D. The hoop moves to a new spot in the lane before each shot.
 - Power matters: too little falls short, far too much bounces off the backboard. The camera follows the ball to the hoop.

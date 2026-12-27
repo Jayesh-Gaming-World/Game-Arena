@@ -22,6 +22,8 @@ jobs:
             args: ""
           - check: Active Players UI
             args: --active-players
+          - check: Fast Hoops UI
+            args: --fast-hoops
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -46,6 +48,8 @@ jobs:
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
           if [ "${{ matrix.args }}" = "--active-players" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
+          elif [ "${{ matrix.args }}" = "--fast-hoops" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/fast-hoops.browser.mjs
           else
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/dialogs.browser.mjs ${{ matrix.args }}
           fi
