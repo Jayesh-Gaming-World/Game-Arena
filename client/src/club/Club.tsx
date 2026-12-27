@@ -17,7 +17,8 @@ import { useBoosts } from "../boosts/useBoosts";
 import { GameTabs } from "../GameTabs";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { apiRequest, clientPlatform } from "../api";
-import { newShotEventId, type WalletState } from "../wallet";
+import type { WalletState } from "../wallet";
+import type { ClubGame } from "../challengeQueue";
 import { hyperPuckSounds } from "../hyperpuck/sound";
 
 import { useClubPerformance } from "./useClubPerformance";
@@ -87,7 +88,8 @@ type Props = {
   onExit: () => void;
   onSettings: () => void;
   onFeedback: () => void;
-  refresh: () => void;
+  reportResult: (game: ClubGame, score: number) => boolean;
+  progressNotice: string;
 };
 type Board = { player_name: string; score: number; rank: number };
 type Panel =
@@ -121,8 +123,9 @@ export function Club(p: Props) {
   const visible = useGameSessionVisible();
   const ownsOnline = useGameSessionOwnsOnline();
   const { width, height } = useWindowDimensions();
-  const game = p.card.slug.replace(/-/g, "_"),
-    kind = p.kind;
+  const kind = p.kind;
+  const game: ClubGame = kind === "pool" ? "pool_masters" : kind === "spin" ? "spin_clash" :
+    kind === "arrow" ? "arrow_legends" : "mini_golf_paradise";
   const shared = kind === "pool" || kind === "spin";
   const meta = info[kind],
     accent = meta.accent;
@@ -144,7 +147,7 @@ export function Club(p: Props) {
     draw = () => render((i) => i + 1);
   const [tape] = useState(() => new ReplayTape()),
     [replay, setReplay] = useState<Match | null>(null);
-  const boosts = useBoosts((p.kind === "pool" ? "pool_masters" : p.kind === "spin" ? "spin_clash" : p.kind === "arrow" ? "arrow_legends" : "mini_golf_paradise"));
+  const boosts = useBoosts(game);
   const started = useRef(0),
     saved = useRef<Match | null>(null);
   const simulation = useRef<{ match: Match; remainder: number } | null>(null);
@@ -266,48 +269,25 @@ export function Club(p: Props) {
     }
     if (duel || saved.current === m) return;
     saved.current = m;
-    const post = (body: object) => ({
+    // The wallet update is idempotent by event ID and survives offline/reload
+    // through the Arena's owner-scoped challenge queue. The leaderboard POST
+    // is separate and must not be repeated by reward retries.
+    const accepted = p.reportResult(game, m.score);
+    const suffix = accepted ? "" : "  ·  Challenge progress unavailable";
+    void apiRequest(p.apiBase, "/api/scores", {
       method: "POST",
       headers: { ...p.headers, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    void Promise.allSettled([
-      apiRequest(
-        p.apiBase,
-        "/api/scores",
-        post({
-          game,
-          player_name: p.name,
-          platform: clientPlatform(),
-          score: m.score,
-        }),
-      ),
-      apiRequest<WalletState>(
-        p.apiBase,
-        path,
-        post({ event_id: newShotEventId(), score: m.score }),
-      ),
-    ]).then(([a, b]) => {
-      if (saved.current !== m) return;
-      const ac =
-        b.status === "fulfilled"
-          ? b.value.newly_completed?.reduce((n, c) => n + c.reward_ac, 0)
-          : 0;
-      if (b.status === "fulfilled") p.refresh();
-      setNotice(
-        [
-          a.status === "fulfilled" ? "Score saved" : "Score offline",
-          b.status === "rejected"
-            ? "Challenges offline"
-            : ac
-              ? "+" + ac + " AC"
-              : "",
-        ]
-          .filter(Boolean)
-          .join("  ·  "),
-      );
-    });
-  }, [m, ended, duel, game, path, p]);
+      body: JSON.stringify({
+        game,
+        player_name: p.name,
+        platform: clientPlatform(),
+        score: m.score,
+      }),
+    }).then(
+      () => { if (saved.current === m) setNotice("Score saved" + suffix); },
+      () => { if (saved.current === m) setNotice("Score offline" + suffix); },
+    );
+  }, [m, ended, duel, game, p]);
   useEffect(() => {
     if (!panel) return;
     let alive = true;
@@ -740,7 +720,7 @@ export function Club(p: Props) {
                       {m.card.join("  ·  ")}
                     </Text>
                   )}
-                  <Text style={s.copy}>
+                  <Text style={s.copy} accessibilityLiveRegion="polite">
                     {duel
                       ? duel.error ||
                         (frame?.reason === "forfeit"
@@ -748,7 +728,7 @@ export function Club(p: Props) {
                             ? "Opponent left the match"
                             : "Connection lost"
                           : (frame && tableMessage) || "Unranked duel")
-                      : notice || "Saving round…"}
+                      : [notice || "Saving round…", p.progressNotice].filter(Boolean).join("  ·  ")}
                   </Text>
                   {table && duel && rematchNote ? (
                     <View
