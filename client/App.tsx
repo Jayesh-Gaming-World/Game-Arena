@@ -108,7 +108,7 @@ import { OpponentAction } from "./src/GameTabs";
 import { QueueBadge } from "./src/club/QueueBadge";
 import { JoinNotice } from "./src/club/JoinNotice";
 import { matchBars } from "./src/club/layout";
-import { join, useQueues, pending, clearQueues, resumeTable } from "./src/club/duel";
+import { join, useQueues, pending, clearQueues, resumeTable, resumeQueues } from "./src/club/duel";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill, QUEUE_PILL_ROW, useQueuePillActive } from "./src/hyperpuck/QueueOverlay";
 import type { BowlingReport, BowlingResult } from "./src/bowling/StrikeZone";
 
@@ -1200,11 +1200,16 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   const [syncNotice, setSyncNotice] = useState("");
   const progressQueue = useRef<ReturnType<typeof challengeQueue> | null>(null);
-  useEffect(() => () => clearQueues(), [apiBase, sessionToken, guestId]);
+  const owner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
+  useEffect(() => () => clearQueues(), [apiBase, sessionToken, guestId, owner]);
   useEffect(() => {
     if (authReady && walletReady) return resumeTable(apiBase, walletHeaders(sessionToken, guestId));
   }, [authReady, walletReady, apiBase, sessionToken, guestId]);
-  const owner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
+  useEffect(() => {
+    if (Platform.OS !== "web" || !authReady || !owner || !availableGames) return;
+    const available = ARENA_CARDS.filter(card => availableGames[card.slug] === "active").map(card => gameId(card.slug));
+    return resumeQueues(apiBase, walletHeaders(sessionToken, guestId), owner, available, name);
+  }, [authReady, owner, availableGames, apiBase, sessionToken, guestId, name]);
 
   useEffect(() => {
     setSyncNotice("");
