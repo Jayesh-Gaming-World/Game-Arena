@@ -39,7 +39,7 @@ import { selectGame } from "./src/gamePerformance";
 
 import { GameGate } from "./src/GameGate";
 import { GameSessionSlot, type GameSessionStatus } from "./src/gameSessionContext";
-import { LeaveGameDialog, ResumeGames, type PausedGame } from "./src/GameSessionControls";
+import { LeaveGameDialog, ResumeGames, RESUME_ROW_GAP, RESUME_ROW_HEIGHT, type PausedGame } from "./src/GameSessionControls";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone, Club } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
@@ -663,8 +663,10 @@ function Arena({ signOut }: { signOut: () => void }) {
   const titleSize = parked.length
     ? Math.min(arenaLayout.titleSize, Math.floor(windowWidth * 0.43 / TITLE_RATIO))
     : arenaLayout.titleSize;
-  const resumeHeight = Math.min(160, Math.max(52, Math.floor(windowHeight * 0.2)));
-  const gameResumeHeight = Math.min(100, resumeHeight, parked.length * 52 + Math.max(0, parked.length - 1) * 6);
+  const lobbyResumeRows = Math.min(parked.length, windowHeight < 480 ? 2 : 3);
+  const lobbyResumeHeight = lobbyResumeRows * RESUME_ROW_HEIGHT + Math.max(0, lobbyResumeRows - 1) * RESUME_ROW_GAP;
+  const extraLobbyHeight = Math.max(0, lobbyResumeHeight - arenaLayout.titleSize);
+  const gameResumeHeight = RESUME_ROW_HEIGHT;
   const resumeWidth = Math.min(230, Math.floor((windowWidth - arenaLayout.sidePad * 2 - 10) * 0.54));
   const bars = matchBars(windowWidth, hasQueue, !!active, screen === "arena" ? arenaLayout.contentTop : undefined);
   // Over a game the Hyper Puck queue pill gets its own row so it never covers the header.
@@ -2061,7 +2063,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             style={[
               styles.arena,
               styles.arenaContentPad,
-              Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight },
+              Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight + extraLobbyHeight },
               {
                 marginTop: bars.lobbySpace,
                 paddingHorizontal: arenaLayout.sidePad,
@@ -2081,7 +2083,7 @@ function Arena({ signOut }: { signOut: () => void }) {
                 </Text>
               ) : null}
             </View>
-            <View style={[styles.arenaTitleRow, parked.length > 0 && styles.arenaTitleWithResume]}>
+            <View style={[styles.arenaTitleRow, parked.length > 0 && [styles.arenaTitleWithResume, { minHeight: Math.max(titleSize, lobbyResumeHeight) }]]}>
               <View nativeID="arena-title" style={!parked.length && styles.arenaTitleCenter}>
                 {liteLobby ? <LiteTitle size={titleSize} compact={parked.length > 0} /> : (
                   <Image
@@ -2094,8 +2096,8 @@ function Arena({ signOut }: { signOut: () => void }) {
                 )}
               </View>
               {parked.length > 0 ? (
-                <View style={{ width: resumeWidth }}>
-                  <ResumeGames games={parked} onResume={resumeGame} maxHeight={resumeHeight} />
+                <View style={{ width: resumeWidth, height: lobbyResumeHeight }}>
+                  <ResumeGames games={parked} onResume={resumeGame} height={lobbyResumeHeight} />
                 </View>
               ) : null}
             </View>
@@ -2115,7 +2117,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       ) : null}
       {screen !== "arena" && parked.length > 0 ? (
         <View style={[styles.gameResumeDock, { width: resumeWidth, marginTop: scrollDock ? 0 : 48 }]}>
-          <ResumeGames games={parked} onResume={resumeGame} maxHeight={gameResumeHeight} />
+          <ResumeGames games={parked} onResume={resumeGame} height={gameResumeHeight} />
         </View>
       ) : null}
       {screen === "name" ? renderGameScroll() : null}

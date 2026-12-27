@@ -186,7 +186,7 @@ async function exercise(browser, mobile) {
     }, { field, cueSelector, position });
     const fieldState = field => field.evaluate((el, selector) => ({
       cue: el.querySelector(selector)?.getAttribute("transform"),
-      hud: el.parentElement.querySelector("#club-actions")?.textContent,
+      hud: el.nextElementSibling?.textContent,
     }), cueSelector);
     const assertFrozen = async field => {
       const before = await fieldState(field);
@@ -271,24 +271,32 @@ async function exercise(browser, mobile) {
     await visible(badge);
     await visible(stack.getByRole("button", { name: "Resume Pool Masters" }));
     await visible(stack.getByRole("button", { name: "Resume Mini Golf Paradise" }));
-    const resumeButtons = [resumePool, resumeGolf];
-    const boxes = await Promise.all(resumeButtons.map(control => control.boundingBox()));
-    assert(boxes.every(Boolean), "Expected two visible resume buttons");
-    const [first, second] = [...boxes].sort((a, b) => a.y - b.y);
-    const title = await badge.boundingBox();
-    assert(title && first.x >= title.x + title.width - 2 && Math.abs(first.y - title.y) <= 4,
-      "The resume stack must start to the right of the badge on the same line");
-    assert(second.y >= first.y + first.height && Math.abs(second.x + second.width - first.x - first.width) <= 2,
-      "Resume buttons must stack without overlap and align at their right edge");
-    for (const [index, control] of resumeButtons.entries()) {
-      const box = boxes[index];
-      assert(box.x >= 0 && box.x + box.width <= viewport.width && box.y >= 0
-        && box.y + box.height <= viewport.height, "Resume button is clipped");
-      assert(await control.evaluate(el => {
-        const r = el.getBoundingClientRect();
-        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-      }), "Resume button is covered");
+    async function checkStackGeometry() {
+      const size = page.viewportSize();
+      const resumeButtons = [resumePool, resumeGolf];
+      const boxes = await Promise.all(resumeButtons.map(control => control.boundingBox()));
+      assert(boxes.every(Boolean), "Expected two visible resume buttons");
+      const [first, second] = [...boxes].sort((a, b) => a.y - b.y);
+      const title = await badge.boundingBox();
+      assert(title && first.x >= title.x + title.width - 2 && Math.abs(first.y - title.y) <= 4,
+        "The resume stack must start to the right of the badge on the same line");
+      assert(second.y >= first.y + first.height && Math.abs(second.x + second.width - first.x - first.width) <= 2,
+        "Resume buttons must stack without overlap and align at their right edge");
+      const firstTile = await page.locator("#arena-tile-basketball").boundingBox();
+      assert(firstTile && firstTile.y >= second.y + second.height, "The game grid overlaps the resume stack");
+      for (const [index, control] of resumeButtons.entries()) {
+        const box = boxes[index];
+        assert(box.x >= 0 && box.x + box.width <= size.width && box.y >= 0
+          && box.y + box.height <= size.height, "Resume button is clipped");
+        assert(await control.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return [r.y + 5, r.y + r.height / 2, r.bottom - 5].every(y =>
+            el.contains(document.elementFromPoint(r.x + r.width / 2, y)));
+        }), "Resume button is covered");
+      }
+      return first;
     }
+    const first = await checkStackGeometry();
     // Compare the opaque part of the top control, excluding the animated lobby behind its corners.
     const clip = { x: Math.ceil(first.x + 8), y: Math.ceil(first.y + 5),
       width: Math.floor(first.width - 16), height: Math.floor(first.height - 10) };
@@ -300,6 +308,13 @@ async function exercise(browser, mobile) {
       writeFileSync("failure-" + name + "-resume-before.png", beforeStack);
       writeFileSync("failure-" + name + "-resume-after.png", afterStack);
       assert.fail("Resume button changed visually while both games were paused");
+    }
+    if (mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(() => window.innerWidth === 844);
+      await checkStackGeometry();
+      await page.setViewportSize(viewport);
+      await page.waitForFunction(() => window.innerWidth === 390);
     }
     assert.deepEqual(await fieldState(pool), heldPool, "Pool Masters advanced while Mini Golf was active");
     assert.deepEqual(await fieldState(golf), heldGolf, "Mini Golf advanced in the lobby");

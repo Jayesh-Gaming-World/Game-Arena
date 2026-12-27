@@ -236,6 +236,7 @@ test("opening queues blocks play and accepting a new match closes them across al
       "./src/BuildInfo": { useBuildInfo: noop },
       "./src/GameGate": { GameGate: "gate" },
       "./src/gameSessionContext": { GameSessionSlot: "game-slot" },
+      "./src/GameSessionControls": { RESUME_ROW_HEIGHT: 58, RESUME_ROW_GAP: 6 },
       "./src/GameTabs": { OpponentAction: {}, MobileMenuContext: {} },
       "./src/useSpacebarStartReplay": { useSpacebarStartReplay: noop },
       "./src/club/duel": {

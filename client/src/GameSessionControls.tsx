@@ -1,6 +1,9 @@
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { PanelBackdrop, PanelHeader } from "./PanelHeader";
 
+export const RESUME_ROW_HEIGHT = 58;
+export const RESUME_ROW_GAP = 6;
+
 export type PausedGame = {
   id: string;
   title: string;
@@ -8,15 +11,15 @@ export type PausedGame = {
   summary: string;
 };
 
-export function ResumeGames({ games, onResume, maxHeight }: {
-  games: PausedGame[]; onResume: (id: string) => void; maxHeight: number;
+export function ResumeGames({ games, onResume, height }: {
+  games: PausedGame[]; onResume: (id: string) => void; height: number;
 }) {
   return (
     <ScrollView
       nativeID="arena-resume-stack"
       accessibilityLabel="Paused games"
       keyboardShouldPersistTaps="handled"
-      style={{ maxHeight }}
+      style={{ height, flexGrow: 0, flexShrink: 0 }}
       contentContainerStyle={styles.stack}
     >
       {games.map(game => (
@@ -74,15 +77,15 @@ export function LeaveGameDialog({ title, canPause, onStay, onPause, onQuit }: {
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: 6 },
+  stack: { gap: RESUME_ROW_GAP },
   resume: {
-    flexDirection: "row", alignItems: "center", gap: 6, minHeight: 52, padding: 5,
+    flexDirection: "row", alignItems: "center", gap: 6, height: RESUME_ROW_HEIGHT, padding: 5,
     borderRadius: 9, borderWidth: 1, borderColor: "#ffe0a0", backgroundColor: "#f6cf82",
   },
   thumbnail: { width: 27, height: 31, borderRadius: 4 },
   resumeText: { flex: 1, minWidth: 0 },
-  resumeLabel: { color: "#292014", fontSize: 13, fontWeight: "800" },
-  summary: { color: "#4e361f", fontSize: 11 },
+  resumeLabel: { color: "#292014", fontSize: 13, lineHeight: 15, fontWeight: "800" },
+  summary: { color: "#4e361f", fontSize: 11, lineHeight: 13 },
   play: { color: "#292014", fontSize: 12, marginRight: 2 },
   pressed: { opacity: 0.76 },
   backdrop: { flex: 1, justifyContent: "center", alignItems: "center", padding: 12, backgroundColor: "rgba(7, 11, 18, 0.72)" },
