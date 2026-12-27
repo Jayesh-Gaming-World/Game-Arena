@@ -697,6 +697,17 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
         </View>}
       </View>
       <View nativeID="cricket-actions" style={{gap:10}}>
+      {/* Delivery timing and the action that begins a delivery belong immediately beside the pitch.
+          Score details and boosts are secondary; they must never push a timed target below the fold. */}
+      {running&&<>
+        <TimingBar meter={meter} locked={locked} bowling={bowling} status={locked?(feedback||(bowling?"Released":"Shot played")):(bowling?"Release in the green":"Stop it in the green")}/>
+        <View style={s.row}><Key accent text={bowling?"Release":"Drive"} disabled={locked||!!(duel&&!duel.live)} go={()=>act("Drive")}/>
+          {!bowling&&<Key text="Loft" disabled={locked||!!(duel&&!duel.live)} go={()=>act("Loft")}/>}</View>
+      </>}
+      {!running&&!game.done&&<>
+        {duel&&!bowling?<Text style={s.copy}>You bat · Aim now. The delivery starts when your opponent releases.</Text>:
+          <View style={s.row}><Key accent disabled={!!duel&&!duel.live} text={results.length>0&&results.length%6===0?"Start over "+over.number:bowling?"Start run-up":results.length?"Next ball":"Face first ball"} go={next}/></View>}
+      </>}
       <View nativeID="cricket-panel" style={[s.panel,{borderLeftColor:batting.color,borderRightColor:fielding.color,borderLeftWidth:6,borderRightWidth:6}]}>
         <View style={s.row}>
           <View style={{flex:1}}><Text style={s.kicker}>{batting.code}   BAT</Text><Text style={s.label}>{batters[striker]?.[0]} <Text style={s.figures}>{bat.runs} ({bat.balls})</Text></Text></View>
@@ -725,11 +736,6 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
         retry_shot:{ready:!running&&phase==="result"&&results.length>0,apply:retryBall},
         ...(bowling?{}:{power_boost:{ready:!running,active:powerBalls,apply:()=>setPowerBalls(3)}}),
       }}/>}
-      {running&&<>
-        <TimingBar meter={meter} locked={locked} bowling={bowling} status={locked?(feedback||(bowling?"Released":"Shot played")):(bowling?"Release in the green":"Stop it in the green")}/>
-        <View style={s.row}><Key accent text={bowling?"Release":"Drive"} disabled={locked||!!(duel&&!duel.live)} go={()=>act("Drive")}/>
-          {!bowling&&<Key text="Loft" disabled={locked||!!(duel&&!duel.live)} go={()=>act("Loft")}/>}</View>
-      </>}
       {!running&&!game.done&&<>
         {bowling&&<>
           {visible&&editing&&<FieldEditor initial={field} behind={behind} close={updated=>{
@@ -743,8 +749,6 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
           <View style={s.row}>{variations.map(v=><Key key={v} text={v} on={v===variation} go={()=>setVariation(v)}/>)}</View>
           <View style={s.row}>{["Left","Middle","Right"].map((v,i)=><Key key={v} text={v} on={line===i-1} go={()=>setLine(i-1)}/>)}</View>
         </>}
-        {duel&&!bowling?<Text style={s.copy}>You bat · Aim now. The delivery starts when your opponent releases.</Text>:
-          <View style={s.row}><Key accent disabled={!!duel&&!duel.live} text={results.length>0&&results.length%6===0?"Start over "+over.number:bowling?"Start run-up":results.length?"Next ball":"Face first ball"} go={next}/></View>}
       </>}
       {hardcore&&game.complete&&<View style={s.hardcoreResult}><HardcoreBadge id="cricket-result-badge" detail={myPoints+" PTS"}/></View>}
       {game.complete&&saveStatus?<Text accessibilityLiveRegion="polite" style={s.copy}>{saveStatus}</Text>:null}
