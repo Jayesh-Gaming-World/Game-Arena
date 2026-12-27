@@ -12,7 +12,7 @@ const CLI = fileURLToPath(new URL("./check_pr_rules.mjs", import.meta.url));
 const base = (over = {}) => ({
   author: "jayeshVenkat",
   title: "Add collaborator rule enforcement (#93)",
-  body: "Feedback: #93\n\nAdds the enforce-rules check.",
+  body: "Feedback: #93\nLifecycle-Owner: jayeshVenkat (grok-bot)\n\nAdds the enforce-rules check.",
   files: ["tools/check_pr_rules.mjs", "tools/check-pr-rules.test.mjs"],
   ...over,
 });
@@ -110,7 +110,7 @@ test("recognizes trailing (#N) in the title only", () => {
 });
 
 test("same feedback ID repeated counts once", () => {
-  const r = evaluatePrRules(base({ title: "Expandable learnings (#91)", body: "Feedback: #91\nAlso feedback item #91." }));
+  const r = evaluatePrRules(base({ title: "Expandable learnings (#91)", body: "Feedback: #91\nLifecycle-Owner: jayeshVenkat (human)\nAlso feedback item #91." }));
   assert.equal(r.ok, true, r.errors.join("\n"));
   assert.deepEqual(r.feedbackIds, [91]);
 });
@@ -125,7 +125,7 @@ test("PR number mentions are not feedback references", () => {
 test("feedback reference plus PR mentions still resolves to one feedback item", () => {
   const r = evaluatePrRules(base({
     title: "Turbo Rush score sync (#88)",
-    body: "Feedback: #88\n\nFollows PR #128 and pull request #129 (https://github.com/Jayesh-Gaming-World/Game-Arena/pull/127).",
+    body: "Feedback: #88\nLifecycle-Owner: jayeshVenkat (grok-bot)\n\nFollows PR #128 and pull request #129 (https://github.com/Jayesh-Gaming-World/Game-Arena/pull/127).",
   }));
   assert.equal(r.ok, true, r.errors.join("\n"));
   assert.deepEqual(r.feedbackIds, [88]);
@@ -193,7 +193,7 @@ test("code change with top-level tests/ change passes", () => {
 });
 
 test("code change with non-empty No-tests-reason passes", () => {
-  const r = evaluatePrRules(base({ files: ["backend/app/main.py"], body: "Feedback: #93\nNo-tests-reason: comment-only change" }));
+  const r = evaluatePrRules(base({ files: ["backend/app/main.py"], body: "Feedback: #93\nLifecycle-Owner: jayeshVenkat (grok-bot)\nNo-tests-reason: comment-only change" }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
@@ -225,7 +225,7 @@ test("isTestFile classification", () => {
 test("multiple violations are all reported", () => {
   const r = evaluatePrRules({ author: "someone", title: "No ref", body: "", files: ["AGENTS.md", "backend/app/x.py"] });
   assert.equal(r.ok, false);
-  assert.equal(r.errors.length, 3);
+  assert.equal(r.errors.length, 4);
 });
 
 // ---------- CLI ----------
