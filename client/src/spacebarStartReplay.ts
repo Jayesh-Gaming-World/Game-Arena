@@ -88,6 +88,8 @@ export function canUseSpacebarShortcut(event: SpacebarEventLike, options: Spaceb
   if (isTypingTarget(event.target)) return false;
   const doc = options.doc === undefined ? (typeof document === "undefined" ? null : (document as unknown as DocumentLike)) : options.doc;
   if (doc && isTypingTarget(doc.activeElement)) return false;
+  // A focused switch (the Classic / Hardcore lever) takes Space itself.
+  if (asElement(event.target)?.getAttribute?.("role") === "switch") return false;
   if (isDialogOpen(doc)) return false;
   return true;
 }

@@ -5,7 +5,8 @@ import { GAME_BOOSTS, boostIds, boostStatus, type BoostId } from "./catalog";
 import type { Boosts } from "./useBoosts";
 import { useGameSessionVisible } from "../gameSessionContext";
 
-export type BoostControl = { ready: boolean; active?: number; apply: () => void };
+/** `locked` says why this run can never use the boost; it cannot be bought then. */
+export type BoostControl = { ready: boolean; active?: number; locked?: string; apply: () => void };
 
 const ICONS: Record<BoostId, string> = {
   retry_shot: "M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4",
@@ -42,7 +43,7 @@ export function BoostBar({ boosts, controls, blocked = false }: {
         const control = controls[id];
         if (!control) return null;
         const { name, hint } = GAME_BOOSTS[game][id]!;
-        const status = boostStatus({
+        const status = control.locked ? { disabled: true, note: control.locked } : boostStatus({
           boost: id, balance, used: boosts.used[id] ?? 0, ready: control.ready,
           active: control.active, pending: boosts.pending === id, blocked: blocked || !!boosts.pending, price: prices[id],
         });

@@ -1,3 +1,5 @@
+import { maxLives } from "../hardcore.ts";
+
 export const rope = 58;
 export const windup = 0.85;
 export const swingTime = 0.12;
@@ -241,12 +243,13 @@ export function currentRole(first:Role, opening:Innings|null):Role {
   return first==="Batting" ? "Bowling" : "Batting";
 }
 
-export function score(results: Result[], overs: Overs | 1, role: Role, opening:Innings|null=null) {
+export function score(results: Result[], overs: Overs | 1, role: Role, opening:Innings|null=null, hardcore=false) {
   const runs = results.reduce((n, r) => n + r.runs, 0);
   const lost = results.filter(r => r.out).length;
   const target = opening ? opening.runs + 1 : null;
   const remaining = overs * 6 - results.length;
-  const wickets = 10;
+  // Hardcore gives your side a single wicket; the computer keeps all ten.
+  const wickets = maxLives(10, hardcore && role === "Batting");
   const chased = target !== null && runs >= target;
   const done = lost >= wickets || remaining <= 0;
   const complete = done && opening !== null;
