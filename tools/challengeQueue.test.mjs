@@ -65,3 +65,30 @@ test("a previous day's event cannot count toward today's challenges", async () =
   assert.match(notices[0], /expired/);
   assert.deepEqual(await storage.getAllKeys(), []);
 });
+
+
+// Feedback #175: each Club result is durable and replays only for its original wallet.
+for (const club of ["pool_masters", "spin_clash", "arrow_legends", "mini_golf_paradise"]) {
+  test(club + " reward survives reload without changing wallet or event ID", async () => {
+    const storage = memory();
+    const owner = "guest:club-player";
+    const report = { game: "club/" + club, data: { event_id: "club-" + club.replaceAll("_", "-"), score: 30 } };
+    const attempts = [];
+    const first = challengeQueue(storage, "arena", owner, async event => {
+      attempts.push({ game: event.game, data: event.data });
+      throw Error("wallet temporarily unavailable");
+    }, noop);
+    await first.enqueue(report);
+    first.stop();
+    const replay = (base, scope) => challengeQueue(storage, base, scope, async event => {
+      attempts.push({ game: event.game, data: event.data });
+    }, noop).flush();
+    await replay("arena", "guest:another-player");
+    await replay("other-api", owner);
+    assert.deepEqual(attempts, [report]);
+    await replay("arena", owner);
+    await replay("arena", owner);
+    assert.deepEqual(attempts, [report, report]);
+    assert.deepEqual(await storage.getAllKeys(), []);
+  });
+}
