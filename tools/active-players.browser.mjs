@@ -228,10 +228,68 @@ async function run(browser, mobile) {
   await inside(page, "#developer-tool-players", tag + " Active Players button");
   await page.waitForTimeout(700);
   await capture(page, tag + "-developer-menu");
-  const menuBoxes = await noClipOrOverlap(page,
-    "#developer-tool-feedbacks, #developer-tool-players, #developer-tool-games", tag + " Developer menu");
-  assert.equal(menuBoxes.length, 3, tag + " Developer menu shows Feedbacks, Active Players and Games Control");
-  await textFits(page, "#developer-tool-players", tag + " Active Players button");
+  // #188: keep every developer action visible and reachable in the responsive menu.
+  async function checkDeveloperMenu(label, columns, mustFit) {
+    const selector = '[id^="developer-tool-"]';
+    const ids = ["feedbacks", "players", "games", "boosts", "reload", "economy", "contributors"];
+    const menu = page.locator(selector);
+    assert.deepEqual(await menu.evaluateAll(nodes => nodes.map(node => node.id)),
+      ids.map(id => "developer-tool-" + id), label + " all seven actions remain in order");
+    const menuBoxes = await noClipOrOverlap(page, selector, label);
+    assert.equal(menuBoxes.length, ids.length, label + " all seven actions are laid out");
+    const modal = await page.locator("#arena-modal").boundingBox();
+    assert.ok(modal, label + " developer panel is visible");
+    for (let i = 0; i < menuBoxes.length; i++) {
+      const tile = menuBoxes[i];
+      assert.ok(tile.x >= modal.x && tile.x + tile.width <= modal.x + modal.width + 1,
+        label + " action stays inside panel horizontally: " + ids[i]);
+      assert.ok(tile.height >= 44, label + " action retains a usable target: " + ids[i]);
+      if (i % columns !== 0) {
+        const previous = menuBoxes[i - 1];
+        assert.ok(Math.abs(tile.y - previous.y) <= 1 && tile.x > previous.x,
+          label + " actions share a two-column row");
+      } else if (i > 0) {
+        const lastRow = menuBoxes.slice(i - columns, i);
+        assert.ok(Math.abs(tile.x - menuBoxes[0].x) <= 1 &&
+          tile.y >= Math.max(...lastRow.map(box => box.y + box.height)) - 1,
+          label + " next row aligns without overlap");
+      }
+    }
+    const scroll = await menu.first().evaluate(node => {
+      let el = node.parentElement;
+      while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+      if (!el) throw Error("Developer action scroll container not found");
+      return { height: el.clientHeight, content: el.scrollHeight };
+    });
+    if (mustFit) {
+      assert.ok(scroll.content <= scroll.height + 1, label + " all actions fit without vertical scrolling: " + JSON.stringify(scroll));
+      for (const tile of menuBoxes) {
+        assert.ok(tile.y >= modal.y && tile.y + tile.height <= modal.y + modal.height + 1,
+          label + " all actions are visible inside the panel");
+      }
+    } else {
+      for (const action of await menu.all()) {
+        await action.scrollIntoViewIfNeeded();
+        const viewport = page.viewportSize();
+        const tile = await action.boundingBox();
+        assert.ok(tile && tile.y >= -1 && tile.y + tile.height <= viewport.height + 1,
+          label + " every action is reachable even when the panel scrolls");
+      }
+      await menu.first().scrollIntoViewIfNeeded();
+    }
+    await textFits(page, selector + ", " + selector + " [dir=auto]", label + " action text");
+    assert.equal(await page.locator("#developer-tool-reload").getAttribute("aria-disabled"), "true",
+      label + " permission-restricted Reload AC stays disabled");
+  }
+  await checkDeveloperMenu(tag + " Developer menu", mobile ? 1 : 2, !mobile);
+  if (mobile) {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(350);
+    await capture(page, "landscape-developer-menu");
+    await checkDeveloperMenu("landscape Developer menu", 2, false);
+    await page.setViewportSize(viewport);
+    await page.waitForTimeout(350);
+  }
 
   await tool.click();
   await page.locator("#dev-active-players").waitFor();
