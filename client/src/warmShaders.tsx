@@ -15,11 +15,11 @@ function meshCount(scene: THREE.Object3D): number {
 // Fiber already renders continuously behind the loading screen, including the real
 // postprocessing passes. A separate compileAsync loop also compiled off-camera
 // materials and could repeat the entire traversal while those frames were drawing.
-export function WarmShaders() {
+export function WarmShaders({ moving = true }: { moving?: boolean } = {}) {
   const gl = useThree(state => state.gl);
   const scene = useThree(state => state.scene);
   const gate = useContext(GameGateContext);
-  useFrame(() => gate?.frame());
+  useFrame(() => gate?.frame(moving));
 
   useEffect(() => {
     const canvas = gl.domElement;
