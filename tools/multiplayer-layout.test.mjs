@@ -24,7 +24,9 @@ function load(fileName, dependencies = {}, globals = {}) {
       jsx: ts.JsxEmit.ReactJSX,
     },
   });
+  const boosts = { useBoosts: () => ({ used: {}, pending: null, message: "", balance: null, newRun() {}, buy() {} }), BoostWalletContext: { Provider: "boost-wallet" } };
   const modules = {
+    "./boosts/useBoosts": boosts, "../boosts/useBoosts": boosts, "./src/boosts/useBoosts": boosts,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
       Platform: { OS: "web", select: (obj) => obj.web },

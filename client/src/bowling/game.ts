@@ -57,7 +57,7 @@ export function path(s: Shot, t: number) {
   return s.start + (s.aim-s.start)*t + s.hook*t*t*t*t;
 }
 export const hz = 120;
-export function simulate(s: Shot, rack: number[]) {
+export function simulate(s: Shot, rack: number[], power = false) {
   const pins = rack.map(id => ({...deck[id], id, vx:0, vz:0, fall:-1, angle:0}));
   const ball = {x:s.start,z:distance,vx:0,vz:-s.speed};
   let gutter = 0, hit = false;
@@ -96,7 +96,8 @@ export function simulate(s: Shot, rack: number[]) {
       if (a===ball) hit=true;
     }
     if (ball.z<1 || hit) pins.forEach((p,i) => {
-      if (!gutter) collide(ball,p,0.675,4.5);
+      // The Power Ball boost is heavier and a little wider.
+      if (!gutter) collide(ball,p,power?0.78:0.675,power?7.5:4.5);
       for (let j=0;j<i;j++) {
         collide(p,pins[j],p.fall>=0 || pins[j].fall>=0 ? 0.69 : 0.49,1);
         topple(p);

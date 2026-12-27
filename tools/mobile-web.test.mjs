@@ -13,7 +13,9 @@ function load(file, dependencies = {}, globals = {}) {
     fileName: file,
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
+  const boosts = { useBoosts: () => ({ used: {}, pending: null, message: "", balance: null, newRun() {}, buy() {} }), BoostWalletContext: { Provider: "boost-wallet" } };
   const modules = {
+    "./boosts/useBoosts": boosts, "../boosts/useBoosts": boosts, "./src/boosts/useBoosts": boosts,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Platform: { OS: "web", select: obj => obj.web }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
     react: { useRef: current => ({ current }), useEffect: noop, useLayoutEffect: noop, useState: v => [typeof v === "function" ? v() : v, noop] },
@@ -102,7 +104,7 @@ test("Penalty Kings ignores unrelated fingers and discards cancelled strokes", (
   const { PenaltyKings } = load("penalty/PenaltyKings.tsx", {
     "../club/arenaDuel": {useDuel:()=>null},
     react: { useRef: current => ({current}), useEffect: fn => effects.push(fn), useState: v => [typeof v === "function" ? v() : v,noop] },
-    "./game": { newGame: () => ({ phase:"aim", results:[], draw:{ mode:"drawing", stroke:[] } }), newInput: () => input },
+    "./game": { newGame: () => ({ phase:"aim", results:[], draw:{ mode:"drawing", stroke:[] } }), newInput: () => input, canRetryKick: () => false, retryKick: () => false },
     "./sound": { effects: noop },
     "../useSpacebarStartReplay": { useSpacebarStartReplay: noop },
   }, { window:win, document:{getElementById: () => pitch} });

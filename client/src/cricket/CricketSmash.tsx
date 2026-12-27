@@ -19,6 +19,8 @@ import {releaseEvent,strokeEvent,onlineBall,resolve,contact,variations,playerFig
 import { WarmShaders } from "../warmShaders";
 import {useGameScene} from "../gameGateContext";
 import {useGameSession,useGameSessionVisible} from "../gameSessionContext";
+import {BoostBar} from "../boosts/BoostBar";
+import {useBoosts} from "../boosts/useBoosts";
 import {useCanvasQuality} from "../graphicsQuality";
 import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
 
@@ -431,7 +433,12 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
   const {width,height}=useWindowDimensions();
   const bowling=role==="Bowling", running=phase==="running"||phase==="playback", setup=phase==="setup";
   // Feedback, Settings and other app modals arrive as blocked; Cricket's own overlays hold play too.
-  const held=blocked||help||boardOpen||challengesOpen||showCard||editing||!!duel?.pauseState;
+  const boosts=useBoosts("cricket_smash");
+  const [powerBalls,setPowerBalls]=useState(0);
+  const held=blocked||help||boardOpen||challengesOpen||showCard||editing||!!duel?.pauseState||!!boosts.pending;
+  function retryBall(){
+    setResults(results.slice(0,-1));setPlay(fresh());setFeedback("");setLocked(false);setMeter(0);setPhase("ready");
+  }
   useGameScene(!setup);
   useEffect(()=>{if(duel&&!blocked)duel.ready();},[duel,blocked]);
   const xi=duel?home.players:lineup(home,name,firstRole==="Bowling");
@@ -467,7 +474,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
     }else{setAway(t);setRandom(false);}
     setPicker(null);
   }
-  function begin(){openingResults.current=[];reported.current=false;setSaveStatus("");startInnings(null);}
+  function begin(){boosts.newRun();setPowerBalls(0);openingResults.current=[];reported.current=false;setSaveStatus("");startInnings(null);}
   function startInnings(first:BattingCard|null){
     setField(fielders);setAim(undefined);setOpening(first);setLine(0);setVariation("Pace");action.current=false;
     setBehind(currentRole(firstRole,first)==="Batting");setResults([]);setPrevious("");setStreak(0);setPlay(fresh());setMeter(0);
@@ -504,7 +511,10 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
       play.swing=computer(play.delivery,at,repetition);
       setPrevious(variation+line);setStreak(repetition);
       setFeedback(at>=windup?"Auto release":Math.abs(at-release)<.06?"Perfect release":at<release?"Early release":"Late release");
-    }else play.swing={stroke,at,aim};
+    }else{
+      play.swing={stroke,at,aim,power:powerBalls>0};
+      setPowerBalls(left=>Math.max(0,left-1));
+    }
   }
   function tick(t:number){
     const caught=play.result?.caught;
@@ -698,6 +708,10 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
           ))}
         </View>
       </View>
+      {!duel&&!setup&&!game.done&&<BoostBar boosts={boosts} blocked={blocked} controls={{
+        retry_shot:{ready:!running&&phase==="result"&&results.length>0,apply:retryBall},
+        ...(bowling?{}:{power_boost:{ready:!running,active:powerBalls,apply:()=>setPowerBalls(3)}}),
+      }}/>}
       {running&&<>
         <TimingBar meter={meter} locked={locked} bowling={bowling} status={locked?(feedback||(bowling?"Released":"Shot played")):(bowling?"Release in the green":"Stop it in the green")}/>
         <View style={s.row}><Key accent text={bowling?"Release":"Drive"} disabled={locked||!!(duel&&!duel.live)} go={()=>act("Drive")}/>

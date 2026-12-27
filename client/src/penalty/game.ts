@@ -87,6 +87,8 @@ export function pathLocked(game: Game): boolean {
   return game.draw.mode === "locked" && Boolean(game.draw.path?.ready);
 }
 
+type KickUndo = { kicks: number; score: number; goals: number; crowns: number; streak: number; bestStreak: number; crown: Point };
+
 export type Game = {
   duelRoom?: string;
   draw: DrawState;
@@ -103,6 +105,10 @@ export type Game = {
   bestStreak: number;
   results: Outcome[];
   shot: Shot | null;
+  /** How things stood before the latest kick, so the Retry boost can put them back. */
+  undo: KickUndo | null;
+  /** Kicks left with the Sweet Strike boost. */
+  sweetKicks: number;
   crown: Point;
   ball: { x: number; y: number; z: number };
   velocity: { x: number; y: number; z: number };
@@ -146,6 +152,8 @@ export function newGame(random: () => number = Math.random): Game {
     bestStreak: 0,
     results: [],
     shot: null,
+    undo: null,
+    sweetKicks: 0,
     crown: placeCrown(random),
     ball: { x: 0, y: BALL_RADIUS, z: SPOT_Z },
     velocity: { x: 0, y: 0, z: 0 },
@@ -176,12 +184,34 @@ export function lockPower(game: Game, random: () => number = Math.random): boole
   if (game.phase !== "charging" || !pathLocked(game)) return false;
   const drawn = game.draw.path!;
   game.aim = { ...drawn.target };
+  game.undo = { kicks: game.results.length, score: game.score, goals: game.goals, crowns: game.crowns, streak: game.streak, bestStreak: game.bestStreak, crown: { ...game.crown } };
+  if (game.sweetKicks > 0) {
+    game.sweetKicks -= 1;
+    game.power = clamp(game.power, SWEET_LOW + 0.02, SWEET_HIGH - 0.02);
+  }
   game.shot = planShot(game, drawn.target, Math.max(0.08, game.power), random, drawn.curve);
   game.phase = "runup";
   game.timer = 0;
   return true;
 }
 
+
+export function canRetryKick(game: Game): boolean {
+  const { undo, results } = game;
+  // The final kick ends the shootout and posts the score, so it cannot be taken again.
+  return Boolean(undo) && !game.duelRoom && results.length === undo!.kicks + 1 && results.length < KICKS &&
+    results[results.length - 1] !== "goal" && (game.phase === "result" || game.phase === "aim" || game.phase === "charging");
+}
+
+/** Puts the last missed kick back on the spot. */
+export function retryKick(game: Game): boolean {
+  if (!canRetryKick(game)) return false;
+  const { kicks, crown, ...totals } = game.undo!;
+  game.results.length = kicks;
+  nextKick(game);
+  Object.assign(game, totals, { crown, undo: null, last: null });
+  return true;
+}
 
 // Room and kick determine all variation, independent of frame rate and player input timing.
 function kickRandom(room: string, kick: number) {
