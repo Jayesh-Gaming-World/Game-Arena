@@ -35,7 +35,11 @@ export function ResumeGames({ games, onResume, height }: {
           <Image source={game.image} accessible={false} style={styles.thumbnail} />
           <View style={styles.resumeText}>
             <Text style={styles.resumeLabel} numberOfLines={2}>Resume {game.title}</Text>
-            {game.summary ? <Text style={styles.summary} numberOfLines={1}>{game.summary}</Text> : null}
+            {game.summary ? (
+              <Text accessibilityLiveRegion={game.onlineRoom ? "polite" : undefined} style={styles.summary} numberOfLines={1}>
+                {game.summary}
+              </Text>
+            ) : null}
           </View>
           <Text accessible={false} style={styles.play}>▶</Text>
         </Pressable>

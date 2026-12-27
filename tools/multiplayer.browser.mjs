@@ -80,6 +80,50 @@ async function inReach(page, name) {
   );
 }
 
+async function checkReadyPauseActions(page) {
+  const dialog = page.locator("#online-pause-dialog");
+  await dialog.getByText("Waiting for your opponent to resume.", { exact: true }).waitFor();
+  for (const name of ["Pause game", "Exit match"]) await inReach(page, name);
+
+  const controls = {};
+  for (const name of ["Ready", "Pause game", "Exit match"]) {
+    const action = button(dialog, name);
+    assert.equal(await action.isDisabled(), name === "Ready", `${name} disabled state`);
+    controls[name] = await action.getByText(name, { exact: true }).evaluate((label) => {
+      const button = label.closest('[role="button"]');
+      const panel = label.closest("#online-pause-dialog");
+      const style = getComputedStyle(button);
+      const rgb = color => color.match(/\d+/g).slice(0, 3).map(Number);
+      const panelColor = rgb(getComputedStyle(panel).backgroundColor);
+      const opacity = Number(style.opacity);
+      const luminance = (color, alpha = 1) => {
+        const [r, g, b] = color.map((value, index) => {
+          value = alpha * value + (1 - alpha) * panelColor[index];
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const background = luminance(rgb(style.backgroundColor), opacity);
+      const surrounding = luminance(panelColor);
+      const bounds = button.getBoundingClientRect();
+      return {
+        background,
+        textContrast: ratio(luminance(rgb(getComputedStyle(label).color), opacity), background),
+        controlContrast: Math.max(ratio(background, surrounding), ratio(luminance(rgb(style.borderTopColor), opacity), surrounding)),
+        visible: bounds.height >= 44 && bounds.left >= 0 && bounds.top >= 0 &&
+          bounds.right <= innerWidth + 1 && bounds.bottom <= innerHeight + 1,
+      };
+    });
+    const { visible, textContrast, controlContrast } = controls[name];
+    assert(visible && textContrast >= 4.5, `${name} is hard to read at ${JSON.stringify(page.viewportSize())}`);
+    if (name !== "Ready") assert(controlContrast >= 3, `${name} blends into the pause dialog`);
+  }
+  assert(controls["Pause game"].background > controls.Ready.background,
+    "The enabled Pause game action should be more prominent than the disabled Ready status");
+}
+
 async function checkPanelGap(page, panel, slug) {
   await panel.waitFor();
   await page.locator("#game-loading").waitFor({ state: "hidden" });
@@ -427,6 +471,22 @@ async function playSharedPause(slug, title, table) {
   const pauseNotice = b.locator("#online-pause-dialog");
   const resume = `Resume ${title}`;
   const tile = page => page.locator("#arena-tile-" + slug);
+  const checkResumeBadge = async (page, text) => {
+    const badge = button(page.locator("#arena-resume-stack"), resume);
+    const status = badge.getByText(text, { exact: true });
+    await status.waitFor();
+    assert.equal(await status.getAttribute("aria-live"), "polite");
+    await inReach(page, resume);
+    const labelFits = await status.evaluate((el) => {
+      const badge = el.closest('[role="button"]').getBoundingClientRect();
+      const label = el.getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+        label.left >= badge.left && label.right <= badge.right &&
+        label.top >= badge.top && label.bottom <= badge.bottom;
+    });
+    assert(labelFits, `${text} is clipped at ${JSON.stringify(page.viewportSize())}`);
+    return badge;
+  };
   const pauseFromGame = async () => {
     await press(a, "Game Arena");
     await a.locator("#leave-game-dialog").getByText(`Leave ${title}?`, { exact: true }).waitFor();
@@ -506,9 +566,12 @@ async function playSharedPause(slug, title, table) {
     }
 
     step = table ? "both players park; one Resume cannot restart play" : "Wait keeps the opponent in the same game without restarting it";
+    await checkResumeBadge(a, "Opponent paused");
+    let pausedBadgeShot;
     if (table) {
       await press(b, "Pause too");
-      await button(b, resume).waitFor();
+      const badge = await checkResumeBadge(b, "Opponent paused");
+      pausedBadgeShot = await badge.screenshot({ animations: "disabled" });
       await press(a, resume);
     } else {
       await press(b, "Wait");
@@ -522,6 +585,20 @@ async function playSharedPause(slug, title, table) {
     ]);
     const readySeat = table ? waitingA.state.pauseState.by : 1 - waitingA.state.pauseState.by;
     assert.equal(waitingA.state.pauseState.ready[readySeat], true, "The wrong seat became ready");
+    step = "the ready player can see Pause game and Exit match";
+    await checkReadyPauseActions(table ? a : b);
+    step = "the parked badge updates when the opponent is ready";
+    const readyBadge = await checkResumeBadge(table ? b : a, "Opponent ready");
+    if (table) {
+      const readyBadgeShot = await readyBadge.screenshot({ animations: "disabled" });
+      if (pausedBadgeShot.equals(readyBadgeShot)) {
+        writeFileSync("failure-shared-pause-" + slug + "-badge.png", readyBadgeShot);
+        assert.fail("The badge looked the same when the opponent became ready");
+      }
+      await b.setViewportSize({ width: 844, height: 390 });
+      await checkResumeBadge(b, "Opponent ready");
+      await b.setViewportSize({ width: 390, height: 844 });
+    }
     assert.deepEqual(snapshot(waitingA.state), snapshot(heldA.state), "One ready player advanced the match");
     await Promise.all([
       waitFrozen(watchA, waitingA, title + ": one ready player advanced the desktop state"),
@@ -553,7 +630,7 @@ async function playSharedPause(slug, title, table) {
       await button(a, resume).waitFor({ state: "hidden" });
     }
     assert.deepEqual(failures, []);
-    console.log("Passed shared pause, matching frozen state, readiness and exit for " + title + ".");
+    console.log("Passed shared pause, matching frozen state, live badge readiness and exit for " + title + ".");
   } catch (error) {
     await Promise.all([a, b].map((page, index) => page.screenshot({
       path: "failure-shared-pause-" + slug + "-" + (index ? "phone" : "desktop") + ".png",
