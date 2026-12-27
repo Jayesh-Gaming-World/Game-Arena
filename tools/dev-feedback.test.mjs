@@ -291,3 +291,17 @@ test("triage drawer edits Reported from separately from the learning Game (#148)
   // Reusable learning -> Game stays the existing text input with suggestions.
   assert.match(page, /<input value=\{draft\.game\} maxLength=\{60\} list="devfb-games"/);
 });
+
+test("Message column keeps triage tags collapsed behind a Tags (N) toggle (#150)", () => {
+  const page = source("src/dev/FeedbacksPage.web.tsx");
+  // List rows get a tags toggle; the edit drawer keeps showing every chip.
+  assert.match(page, /tagsExpanded=\{expandedTags\.has\(row\.id\)\} onToggleTags=\{\(\) => toggleTags\(row\.id\)\}/);
+  assert.match(page, /<section className="devfb-learnbox"[^>]*>\s*<LearningMeta row=\{row\} \/>/);
+  assert.match(page, /const tagsOpen = !collapsible \|\| tagsExpanded;/);
+  assert.match(page, /\{collapsible && hasChips \? \(/);
+  assert.match(page, /\{"Tags \(" \+ chipCount \+ "\)"\}/);
+  assert.match(page, /className="devfb-chip devfb-learntoggle devfb-tagstoggle"[\s\S]*?aria-expanded=\{tagsExpanded\}/);
+  assert.match(page, /\{hasChips && tagsOpen \? \(/);
+  const css = source("src/dev/feedbacks.css");
+  assert.match(css, /\.devfb-tagchips \{ display: contents; \}/);
+});

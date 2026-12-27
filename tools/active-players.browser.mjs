@@ -145,7 +145,8 @@ async function run(browser, mobile) {
   const feedbackItem = { kind: "feature", priority: "P2", message: "Add a replay option", platform: "web", reporter: "Tester",
     source: "game", status: "open", created_at: trackedSince };
   const feedbackRows = [
-    { ...feedbackItem, id: 42, reported_game: "basketball", game: "pool_masters", implementation: "Added the replay button and verified it" },
+    { ...feedbackItem, id: 42, reported_game: "basketball", game: "pool_masters", implementation: "Added the replay button and verified it",
+      scope: "single_game", tags: ["replay", "hud"] },
     { ...feedbackItem, id: 41, source: "arena", message: "Legacy lobby report" },
   ];
   const feedbackPatches = [];
@@ -438,7 +439,16 @@ async function run(browser, mobile) {
   await page.locator("#developer-tool-feedbacks").click();
   const feedbackRow = page.getByRole("row").filter({ hasText: "Add a replay option" });
   await feedbackRow.waitFor();
-  await feedbackRow.getByText("Pool Masters", { exact: true }).waitFor();
+  // #150: triage tags (scope, game, tags) start collapsed behind a "Tags (N)" toggle in the Message column.
+  const tagsToggle = feedbackRow.locator("td.devfb-message button.devfb-tagstoggle");
+  await tagsToggle.waitFor();
+  assert.equal(await tagsToggle.getAttribute("aria-label"), "Show tags for report 42", tag + " tags toggle is labeled");
+  assert.equal((await tagsToggle.innerText()).replace(/\s+/g, " ").trim().startsWith("Tags (4)"), true,
+    tag + " tags toggle counts the scope, game and tag chips");
+  assert.equal(await tagsToggle.getAttribute("aria-expanded"), "false", tag + " triage tags start collapsed");
+  const triageChips = feedbackRow.locator('td.devfb-message .devfb-chip:is([data-chip="scope"], [data-chip="game"], [data-chip="tag"])');
+  assert.equal(await triageChips.count(), 0, tag + " triage chips are hidden while collapsed");
+  await capture(page, tag + "-feedback-message-collapsed");
   // #147: a dedicated Reported from column shows the captured game, or a dash when there is none.
   const feedbackHeaders = await page.locator("#dev-feedbacks thead th").allInnerTexts();
   const reportedFromIndex = feedbackHeaders.findIndex((text) => text.trim().toLowerCase() === "reported from");
@@ -454,6 +464,22 @@ async function run(browser, mobile) {
     tag + " Message column does not repeat Reported from");
   assert.equal(await page.locator("#dev-feedbacks td.devfb-message").getByText(/Implementation notes/).count(), 0,
     tag + " Message column does not show Implementation notes");
+  // #150: expanding the toggle reveals every triage chip without clipping, and collapsing hides them again.
+  if (mobile) await tagsToggle.tap(); else await tagsToggle.click();
+  assert.equal(await tagsToggle.getAttribute("aria-expanded"), "true", tag + " tags toggle expands");
+  assert.deepEqual((await triageChips.allInnerTexts()).map((text) => text.trim()), ["Single game", "Pool Masters", "#replay", "#hud"],
+    tag + " expanded toggle shows all triage tags");
+  assert.equal(await page.getByRole("dialog", { name: "Edit report 42" }).count(), 0, tag + " tags toggle does not open the editor");
+  // On phones the table scrolls horizontally, so bring the Message cell into view before checking.
+  await feedbackRow.locator("td.devfb-message").scrollIntoViewIfNeeded();
+  await noClipOrOverlap(page, "td.devfb-message .devfb-chip", tag + " expanded triage tags");
+  for (const chip of await triageChips.all()) {
+    assert.equal(await chip.evaluate((el) => el.scrollWidth > el.clientWidth + 1), false, tag + " triage chip is not clipped");
+  }
+  await capture(page, tag + "-feedback-message-tags-expanded");
+  if (mobile) await tagsToggle.tap(); else await tagsToggle.click();
+  assert.equal(await tagsToggle.getAttribute("aria-expanded"), "false", tag + " tags toggle collapses again");
+  assert.equal(await triageChips.count(), 0, tag + " triage chips hide again when collapsed");
   for (const cell of [reportedCell, legacyRow.locator("td").nth(reportedFromIndex)]) {
     const clipped = await cell.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     assert.equal(clipped, false, tag + " Reported from cell is not clipped");
