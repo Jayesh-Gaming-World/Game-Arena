@@ -4,7 +4,7 @@ import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDevFeedback } from "./devFeedbackApi";
 import {
   changedFields, DEV_GAMES, DEV_KINDS, DEV_REPORTED_GAMES, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
-  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFeedbackGames, knownFixers, labelFor, NO_FILTERS, optionsWith, parseServerTime,
+  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFeedbackGames, knownFixers, reportedFromOptions, labelFor, NO_FILTERS, optionsWith, parseServerTime,
   parsePrDetails, prDetailLinks, reporterOf, rowFixer, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
@@ -205,11 +205,12 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const counts = summarize(rows);
   const editing = rows.find((row) => row.id === editingId) ?? null;
   const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source,
-    filters.scope, filters.game, filters.tag, filters.learning, filters.fixer].filter(Boolean).length;
+    filters.scope, filters.game, filters.tag, filters.learning, filters.fixer, filters.reportedFrom].filter(Boolean).length;
   const games = knownFeedbackGames(rows);
   const tags = [...new Set(rows.flatMap(rowTags))].sort();
   const learningCount = rows.filter(hasLearning).length;
   const fixers = knownFixers(rows);
+  const reportedFromGames = reportedFromOptions(rows);
 
   const stats: { label: string; count: number; tone: string; key?: "status" | "priority"; value?: string }[] = [
     { label: "Total", count: counts.total, tone: "total" },
@@ -287,6 +288,8 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
               options={["yes", "no"]} format={(v) => (v === "yes" ? "With learning" + (loaded ? " (" + learningCount + ")" : "") : "Without learning")} />
             <Select label="Game" all="All games" value={filters.game} onChange={(v) => set("game", v)}
               options={games} format={gameLabel} />
+            <Select label="Reported from" all="All games" value={filters.reportedFrom} onChange={(v) => set("reportedFrom", v)}
+              options={[...reportedFromGames, "none"]} format={(v) => (v === "none" ? "Not set" : gameLabel(v))} />
             <Select label="Tag" all="All tags" value={filters.tag} onChange={(v) => set("tag", v)}
               options={tags} format={(v) => "#" + v} />
             <Select label="Fixer" all="All fixers" value={filters.fixer} onChange={(v) => set("fixer", v)}
