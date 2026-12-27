@@ -8,6 +8,7 @@ import { GalaxyStage } from "./GalaxyStage";
 import { POWER_COLORS } from "./GalaxyWorld";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
+import { useGameSession } from "./gameSessionContext";
 
 const BEST_KEY = "galaxy-blitz-best";
 const POWER_NAMES: Record<Exclude<PowerKind, "repair">, string> = { spread: "Wide shot", rapid: "Rapid fire", shield: "Shield" };
@@ -43,6 +44,7 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   const [newBest, setNewBest] = useState(false);
   const bestRef = useRef(0);
   const blockedRef = useRef(blocked);
+  const held = useRef(new Set<string>());
   useEffect(() => {
     reportRef.current = report;
     blockedRef.current = blocked || (!!duel && !duel.live);
@@ -143,22 +145,23 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   // Opening Challenges, How to play or Feedback pauses the fight.
   useEffect(() => {
     if (!blocked || game.phase !== "playing") return;
+    held.current.clear();
     inputRef.current.firing = false;
+    inputRef.current.moveX = inputRef.current.moveZ = 0;
   }, [blocked, game]);
-  if (blocked && !duel && !paused && hud.phase === "playing") setPaused(true);
 
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const input = inputRef.current;
-    const held = new Set<string>();
+    const keys = held.current;
     const steer = () => {
-      const has = (...codes: string[]) => (codes.some((code) => held.has(code)) ? 1 : 0);
+      const has = (...codes: string[]) => (codes.some((code) => keys.has(code)) ? 1 : 0);
       input.moveX = has("ArrowRight", "KeyD") - has("ArrowLeft", "KeyA");
       input.moveZ = has("ArrowDown", "KeyS") - has("ArrowUp", "KeyW");
       if (input.moveX || input.moveZ) input.target = null;
     };
     const release = () => {
-      held.clear();
+      keys.clear();
       steer();
       input.firing = false;
     };
@@ -173,13 +176,13 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
       if (game.phase !== "playing") return;
       event.preventDefault();
       if (event.code === "Space") input.firing = true;
-      else held.add(event.code);
+      else keys.add(event.code);
       steer();
     };
     const keyUp = (event: KeyboardEvent) => {
       if (event.code === "Space") input.firing = false;
-      held.delete(event.code);
-      steer();
+      keys.delete(event.code);
+      if (!blockedRef.current) steer();
     };
     const away = () => {
       release();
@@ -208,6 +211,9 @@ export function GalaxyBlitz({ blocked, onProgress }: { blocked: boolean; onProgr
   useSpacebarStartReplay(!duel && (hud.phase === "ready" || hud.phase === "over"), start, blocked);
 
   const playing = hud.phase === "playing";
+  useGameSession(duel ? (duel.live ? "online" : "idle") : playing ? "solo" : "idle", {
+    summarize: () => `${game.score} points · Wave ${game.wave}`,
+  });
   const small = width < 600 || (Platform.OS === "web" && height <= 500);
 
   return (

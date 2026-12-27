@@ -19,6 +19,7 @@ import { newShotEventId, type WalletState } from "../wallet";
 import { hyperPuckSounds } from "../hyperpuck/sound";
 
 import { useClubPerformance } from "./useClubPerformance";
+import { useGameSession, useGameSessionVisible } from "../gameSessionContext";
 import { Field } from "./Field";
 import { clubLayout } from "./layout";
 import { Match, dt, type Kind } from "./match";
@@ -89,7 +90,6 @@ type Props = {
 type Board = { player_name: string; score: number; rank: number };
 type Panel =
   "How to play" | "Challenges" | "Leaderboard" | "Leave duel?" | "Pause";
-const audio = hyperPuckSounds();
 function snapshot(m: Match) {
   return Object.assign(Object.create(Match.prototype) as Match, m, {
     balls: m.balls.map((b) => ({ ...b })),
@@ -115,6 +115,8 @@ class ReplayTape {
   }
 }
 export function Club(p: Props) {
+  const [audio] = useState(hyperPuckSounds);
+  const visible = useGameSessionVisible();
   const { width, height } = useWindowDimensions();
   const game = p.card.slug.replace(/-/g, "_"),
     kind = p.kind;
@@ -125,7 +127,7 @@ export function Club(p: Props) {
     [hard, setHard] = useState(false),
     [solo, setSolo] = useState<Match | null>(null);
   const queues = useQueues();
-  const queue = queues.find((q) => q.game === game),
+  const queue = visible ? queues.find((q) => q.game === game) : undefined,
     duel = queue && !pending(queue) ? queue : null,
     m = duel ? duel.round : solo;
   const [panel, setPanel] = useState<Panel | null>(null),
@@ -141,6 +143,7 @@ export function Club(p: Props) {
     [replay, setReplay] = useState<Match | null>(null);
   const started = useRef(0),
     saved = useRef<Match | null>(null);
+  const simulation = useRef<{ match: Match; remainder: number } | null>(null);
   const [full, setFull] = useState(false);
   const { wide, compact, fieldWidth, tight } = clubLayout(
     width,
@@ -155,6 +158,10 @@ export function Club(p: Props) {
   const ended = duel ? duel.phase === "end" : m?.phase === "end",
     locked =
       p.blocked || !!panel || !!replay || (!!duel && duel.phase !== "live");
+  useGameSession(duel ? (ended ? "idle" : "online") : m && !ended ? "solo" : "idle", {
+    summarize: () => `${m?.score ?? 0} points`,
+    quit: () => leave(game),
+  });
   useClubPerformance(
     !!m &&
       !locked &&
@@ -205,14 +212,15 @@ export function Club(p: Props) {
     duel?.sendInput?.();
     draw();
   }
-  useEffect(() => () => audio.close(), []);
+  useEffect(() => () => audio.close(), [audio]);
   useEffect(() => {
     if (!m || locked || m.phase === "end") return;
-    let frame = 0,
-      then = performance.now(),
-      acc = 0;
+    let frame = 0;
+    let then = performance.now();
+    if (simulation.current?.match !== m) simulation.current = { match: m, remainder: 0 };
+    const clock = simulation.current;
     const loop = (now: number) => {
-      acc += Math.min(0.08, Math.max(0, (now - then) / 1000));
+      if (!table) clock.remainder += Math.min(0.08, Math.max(0, (now - then) / 1000));
       then = now;
       const active = table
         ? table.paint(now)
@@ -220,9 +228,9 @@ export function Club(p: Props) {
           m.cpu ||
           kind === "arrow" ||
           (kind === "golf" && m.hole > 0);
-      while (!table && acc >= dt) {
+      while (!table && clock.remainder >= dt) {
         m.tick();
-        acc -= dt;
+        clock.remainder -= dt;
       }
       if (m.sound) {
         if (m.sound === 3 && kind === "spin" && m.phase === "flight")
@@ -240,12 +248,12 @@ export function Club(p: Props) {
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [m, locked, kind, table, tape, duel]);
+  }, [m, locked, kind, table, tape, duel, audio]);
   useEffect(() => {
-    if (!replay) return;
+    if (!replay || p.blocked || panel) return;
     const id = setTimeout(() => setReplay(tape.next(replay)), 48);
     return () => clearTimeout(id);
-  }, [replay, tape]);
+  }, [replay, tape, p.blocked, panel]);
   useEffect(() => {
     if (!m || !ended) {
       saved.current = null;
@@ -412,8 +420,7 @@ export function Club(p: Props) {
     <GameTabs
       title={p.card.title}
       onArena={() => {
-        if (duel && !ended) return show("Leave duel?");
-        if (duel) leave(game);
+        if (duel && ended) leave(game);
         p.onExit();
       }}
       onHowToPlay={() => show("How to play")}
@@ -604,12 +611,12 @@ export function Club(p: Props) {
             ? "Smash now!"
             : m.message || "Slide to return. Watch for the glow.");
   return (
-    <View nativeID="club-base" style={s.wrap}>
+    <View nativeID={visible ? "club-base" : undefined} style={s.wrap}>
       {tabs}
       {!m ? (
         setup
       ) : duel?.phase === "countdown" ? (
-        <View nativeID="club-join-stage" style={[s.frame, s.body]}>
+        <View nativeID={visible ? "club-join-stage" : undefined} style={[s.frame, s.body]}>
           <Text style={[s.kicker, { color: accent }]}>
             {meta.place.toUpperCase()} / ONLINE DUEL
           </Text>
@@ -648,7 +655,7 @@ export function Club(p: Props) {
             ]}
           >
             <View
-              nativeID="club-field"
+              nativeID={visible ? "club-field" : undefined}
               style={{ width: fieldWidth, height: (fieldWidth * 500) / 360 }}
             >
               <View
@@ -675,7 +682,7 @@ export function Club(p: Props) {
               </View>
             </View>
             <View
-              nativeID="club-actions"
+              nativeID={visible ? "club-actions" : undefined}
               style={[
                 s.body,
                 wide
@@ -740,7 +747,7 @@ export function Club(p: Props) {
                   </Text>
                   {table && duel && rematchNote ? (
                     <View
-                      nativeID="club-rematch-note"
+                      nativeID={visible ? "club-rematch-note" : undefined}
                       accessibilityLiveRegion="polite"
                       style={[
                         rs.note,
@@ -880,7 +887,7 @@ export function Club(p: Props) {
         </GameFrame>
       )}
       <Modal
-        visible={!!panel}
+        visible={visible && !!panel}
         transparent
         animationType="fade"
         onRequestClose={() => show(null)}

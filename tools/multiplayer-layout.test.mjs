@@ -99,6 +99,7 @@ test("all four club panels leave the standard gap below the navigation buttons",
       useRef: (current) => ({ current }),
       useEffect: noop,
     },
+    "../gameSessionContext": { useGameSessionVisible: () => true, useGameSession: noop },
     "../GameTabs": { GameTabs: "tabs" },
     "../hyperpuck/sound": { hyperPuckSounds: noop },
     "./useClubPerformance": { useClubPerformance: noop },
@@ -189,7 +190,7 @@ test("club playfields, instructions and touch rows fit normal and maximized scre
 
 function find(node, key) {
   if (node?.type === key || node?.props?.nativeID === key) return node.props;
-  for (const child of [node?.props?.children].flat()) {
+  for (const child of [node?.props?.children].flat(Infinity)) {
     if (child?.props) {
       const result = find(child, key);
       if (result) return result;
@@ -210,7 +211,7 @@ test("opening queues blocks play and accepting a new match closes them across al
     return [
       state[i],
       (v) => {
-        state[i] = v;
+        state[i] = typeof v === "function" ? v(state[i]) : v;
       },
     ];
   }
@@ -221,6 +222,7 @@ test("opening queues blocks play and accepting a new match closes them across al
         useState,
         useRef: (current) => useState({ current })[0],
         useEffect: (fn) => effects.push(fn),
+        useCallback: (fn) => fn,
         lazy: noop,
       },
       "./src/graphicsQuality": { useGraphicsQuality: () => ({}) },
@@ -233,6 +235,7 @@ test("opening queues blocks play and accepting a new match closes them across al
       "./src/wallet": { walletHeaders: noop },
       "./src/BuildInfo": { useBuildInfo: noop },
       "./src/GameGate": { GameGate: "gate" },
+      "./src/gameSessionContext": { GameSessionSlot: "game-slot" },
       "./src/GameTabs": { OpponentAction: {}, MobileMenuContext: {} },
       "./src/useSpacebarStartReplay": { useSpacebarStartReplay: noop },
       "./src/club/duel": {
@@ -267,6 +270,7 @@ test("opening queues blocks play and accepting a new match closes them across al
     "mini_golf_paradise",
     "hyper_puck",
   ]) {
+    state.length = 0;
     queues.length = 1;
     queues[0].game = game === "cricket" ? "basketball" : "cricket";
     find(render(), "queue").setOpen(true);

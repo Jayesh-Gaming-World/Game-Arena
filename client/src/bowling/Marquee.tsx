@@ -93,7 +93,7 @@ const fragmentShader = `
   }
 `;
 
-export function Marquee({roll,replay,time}:{roll:Roll|null; replay:boolean; time:()=>number}) {
+export function Marquee({roll,replay,time,sceneTime}:{roll:Roll|null; replay:boolean; time:()=>number; sceneTime:()=>number}) {
   const atlas=useMemo(lettering,[]);
   useEffect(()=>()=>atlas.dispose(),[atlas]);
   const uniforms=useMemo(()=>({
@@ -104,8 +104,8 @@ export function Marquee({roll,replay,time}:{roll:Roll|null; replay:boolean; time
   const display=useRef<T.ShaderMaterial>(null);
   const floor=useRef<T.ShaderMaterial>(null);
   const hold=useRef({until:0,label:0});
-  useFrame(({clock})=>{
-    const now=clock.elapsedTime;
+  useFrame(()=>{
+    const now=sceneTime();
     if(!display.current || !floor.current) return;
     const live=display.current.uniforms;
     live.seconds.value=floor.current.uniforms.seconds.value=now;

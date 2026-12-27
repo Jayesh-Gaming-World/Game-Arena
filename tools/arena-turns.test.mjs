@@ -22,9 +22,9 @@ runInNewContext(compile("club/arenaDuel.ts"), { exports: arena, require: () => (
 // Run each seat's actual handlers and effects. The 3D renderer is replaced by explicit animation ticks.
 function player(game, seat, events=[]) {
   const outputText = compile(game === "StrikeZone" ? "bowling/StrikeZone.tsx" : game+".tsx");
-  const sent = [], scores = [], slots = [];
-  let index, effects, frame, ready = 0;
-  const duel = { seat, room: "test", live: false, events, ready: () => ready++,
+  const sent = [], scores = [], slots = [], darts = [];
+  let index, effects, frame, mode, ready = 0, now = 0, impacts = 0;
+  const duel = seat === null ? null : { seat, room: "test", live: false, events, ready: () => ready++,
     play: data => sent.push({ seat, data: [...data] }), progress: (...s) => scores.push(s) };
   const modules = {
     react: {
@@ -39,6 +39,11 @@ function player(game, seat, events=[]) {
         slots[index++] = deps;
         if (!prior || !deps || deps.some((v,i) => v !== prior[i])) effects.push(fn);
       },
+      useLayoutEffect: (fn, deps) => {
+        const prior = slots[index];
+        slots[index++] = deps;
+        if (!prior || !deps || deps.some((v,i) => v !== prior[i])) effects.push(fn);
+      },
     },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Platform: { OS: "ios" }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({width:390,height:844}) },
@@ -48,22 +53,32 @@ function player(game, seat, events=[]) {
     "./club/arenaDuel": { useDuel: () => duel, roomRandom: arena.roomRandom }, "../club/arenaDuel": { useDuel: () => duel },
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop }, "../useSpacebarStartReplay": { useSpacebarStartReplay: noop },
     "./bullseyeSound": { playDartThrow: noop, preloadDartThrow: noop },
-    "./bullseyeHitSound": { unlockDartHitSound: noop, dartSticksInBoard: () => false },
+    "./BullseyeWorld": { BULL_THROW_MS: 8000 },
+    "./bullseyeHitSound": { DART_LAND_S: .72, unlockDartHitSound: noop, playDartHit: () => impacts++, dartSticksInBoard: () => true },
+    "./gameSessionContext": { useGameSession: value => { mode = value; } },
+    "../gameSessionContext": { useGameSession: value => { mode = value; } },
     "./StageNote": { StageNote: "note" },
     "./game": bowling, "./camera": { angles: [] }, "./Lane": { Lane: "lane" },
-    "./sound": { effects: () => ({ roll:noop }) }, "../graphicsQuality": { useCanvasQuality: noop },
+    "./sound": { effects: () => ({ roll:noop, pause:noop }) }, "../graphicsQuality": { useCanvasQuality: noop },
     "@react-native-async-storage/async-storage": { __esModule:true, default: { getItem: async () => null } },
   };
   const exports = {};
-  runInNewContext(outputText, { exports, require: id => modules[id] ?? {}, setTimeout: noop, setInterval: noop, performance: {now: () => 0}, requestAnimationFrame: f => {frame=f;} });
+  runInNewContext(outputText, { exports, require: id => modules[id] ?? {}, setTimeout: noop, setInterval: noop, performance: {now: () => now}, requestAnimationFrame: f => {frame=f;} });
   function render(blocked=false) {
     index=0;
     effects=[];
-    const tree = exports[game]({ blocked, onProgress: assert.fail, onDart: assert.fail, onRoll: assert.fail, onGameOver: assert.fail });
+    const tree = exports[game]({ blocked, onProgress: assert.fail, onDart: duel ? assert.fail : (...dart) => darts.push(dart), onRoll: assert.fail, onGameOver: assert.fail });
     effects.forEach(f => f());
     if (game === "Bullseye") {
       const stage = tree.props.children[0].props;
-      return { fire: () => { stage.onAim(seat ? 0 : 300,seat ? 0 : 280); stage.onThrow(); }, flight:stage.flight, finish:()=>frame(10000) };
+      return {
+        fire: () => { stage.onAim(seat ? 0 : 300,seat ? 0 : 280); stage.onThrow(); },
+        flight: stage.flight,
+        elapsed: stage.flightTime,
+        tick: ms => { now += ms; frame(now); },
+        finish: () => { now += 10000; frame(now); },
+        mode, impacts,
+      };
     }
     const nodes=[];
     function visit(node) {
@@ -80,6 +95,7 @@ function player(game, seat, events=[]) {
     const note=nodes.find(n=>n.type==="note").props.text;
     return { fire:roll.action, flight:lane.roll, finish:lane.onFinish, aim:aim.action, note };
   }
+  if (!duel) return { render, darts };
   render(true);
   assert.equal(ready,0);
   const waiting=render();
@@ -93,6 +109,31 @@ function player(game, seat, events=[]) {
   duel.live=true;
   return { render, sent, scores };
 }
+
+test("Bullseye freezes a solo dart mid-flight and scores it once after resume", () => {
+  const solo = player("Bullseye", null);
+  const ready = solo.render();
+  assert.equal(ready.mode, "idle");
+  ready.fire();
+  const flying = solo.render();
+  assert.equal(flying.mode, "solo");
+  assert.equal(flying.flight.label, "Bullseye");
+  flying.tick(500);
+  const paused = solo.render(true);
+  paused.tick(10000);
+  assert.equal(paused.elapsed.current, .5);
+  assert.equal(solo.darts.length, 0);
+  assert.equal(solo.render(true).impacts, 0);
+
+  const resumed = solo.render();
+  assert.equal(resumed.flight, flying.flight);
+  resumed.tick(250);
+  assert.equal(solo.render().impacts, 1);
+  resumed.finish();
+  assert.equal(solo.darts.length, 1);
+  assert.equal(solo.darts[0][2], 50);
+  assert.equal(solo.render().flight, null);
+});
 
 for (const game of ["Bullseye","StrikeZone"]) {
   test(game+" gates input, replays each accepted shot for both seats, and reports only personal scores",()=>{

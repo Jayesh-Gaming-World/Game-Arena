@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
+import { useGameSessionVisible } from "./gameSessionContext";
 
 // Frame only the play surface. The outer GameFrame also contains controls and navigation.
 export const gameStageFrame = {
@@ -15,7 +16,9 @@ const MaximizeContext = createContext<{ maximized: boolean; toggle: () => void }
 // Wraps a game and its controls so the whole block can fill the screen. It only restyles the
 // same views (see arenaTiles.css), so the 3D scene and the game in progress are never remounted.
 export function GameFrame({ game, gap, children, onMaximize }: { onMaximize?: (value: boolean) => void; game: "basketball" | "bullseye" | "galaxy" | "turbo" | "cricket" | "bowling" | "penalty" | "hyperpuck" | "club"; gap: number; children: ReactNode }) {
-  const [maximized, setMaximized] = useState(false);
+  const visible = useGameSessionVisible();
+  const [maximizeRequested, setMaximized] = useState(false);
+  const maximized = visible && maximizeRequested;
   useEffect(() => onMaximize?.(maximized), [maximized, onMaximize]);
 
   useEffect(() => {
@@ -48,8 +51,8 @@ export function GameFrame({ game, gap, children, onMaximize }: { onMaximize?: (v
 
   return (
     <MaximizeContext.Provider value={{ maximized, toggle }}>
-      <View nativeID={maximized ? `game-max-${game}` : `game-frame-${game}`}>
-        <View nativeID="game-body" style={{ gap }}>
+      <View nativeID={visible ? (maximized ? `game-max-${game}` : `game-frame-${game}`) : undefined}>
+        <View nativeID={visible ? "game-body" : undefined} style={{ gap }}>
           {children}
         </View>
       </View>
@@ -59,7 +62,8 @@ export function GameFrame({ game, gap, children, onMaximize }: { onMaximize?: (v
 
 export function MaximizeButton({ inline = false }: { inline?: boolean } = {}) {
   const frame = useContext(MaximizeContext);
-  if (!frame || Platform.OS !== "web") return null;
+  const visible = useGameSessionVisible();
+  if (!frame || !visible || Platform.OS !== "web") return null;
   const label = frame.maximized ? "Minimize" : "Maximize";
   return (
     <Pressable

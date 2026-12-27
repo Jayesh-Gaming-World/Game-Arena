@@ -18,6 +18,7 @@ import {teams,opponent,lineup,type Team} from "./teams";
 import {releaseEvent,strokeEvent,onlineBall,resolve,contact,variations,playerFigures,formatOvers,coverGap,decisionDelay,fieldTime,fieldPoint,type Field,shotAngle,currentRole,type Innings,bowl,computer,delivery,currentOver,release,score,sweetSpot,windup,type Overs,type Role,type Play,type Result,type Stroke,type Variation, ballsLeft} from "./match";
 import { WarmShaders } from "../warmShaders";
 import {useGameScene} from "../gameGateContext";
+import {useGameSession,useGameSessionVisible} from "../gameSessionContext";
 import {useCanvasQuality} from "../graphicsQuality";
 import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
 
@@ -150,8 +151,10 @@ function FieldEditor({initial,behind,close}:{initial:Field;behind:boolean;close:
   </Modal>;
 }
 
-function Radar({behind,fielders}:{behind:boolean;fielders:Field}){
+function Radar({behind,fielders,paused}:{behind:boolean;fielders:Field;paused:boolean}){
   const previous=useRef(fielders);
+  const pausedRef=useRef(paused);
+  pausedRef.current=paused;
   const [from,setFrom]=useState(fielders);
   const [progress,setProgress]=useState(1);
   useEffect(()=>{
@@ -159,11 +162,12 @@ function Radar({behind,fielders}:{behind:boolean;fielders:Field}){
     setFrom(previous.current);
     previous.current=fielders;
     setProgress(0);
-    let frame:number, start:number|undefined;
+    let frame:number, elapsed=0, previousFrame=performance.now();
     function animate(now:number){
-      start??=now;
-      const t=Math.min(1,(now-start)/1250);
-      setProgress(t*t*(3-2*t));
+      if(!pausedRef.current)elapsed+=Math.max(0,now-previousFrame);
+      previousFrame=now;
+      const t=Math.min(1,elapsed/1250);
+      if(!pausedRef.current)setProgress(t*t*(3-2*t));
       if(t<1)frame=requestAnimationFrame(animate);
     }
     frame=requestAnimationFrame(animate);
@@ -326,6 +330,7 @@ export function CricketSmash(props:Props){
 }
 
 function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {duel:ReturnType<typeof useDuel>}){
+  const visible=useGameSessionVisible();
   const quality=useCanvasQuality("percentage");
   const [firstRole,setRole]=useState<Role>(duel?.seat===1?"Bowling":"Batting");
   const [opening,setOpening]=useState<BattingCard|null>(null);
@@ -434,6 +439,9 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
   const batters=bowling?away.players:xi, bowlers=bowling?xi:away.players;
   const matchOvers=duel?1:overs;
   const game=score(results,matchOvers,role,opening);
+  useGameSession(duel?(duel.live?"online":"idle"):!setup&&!game.complete?"solo":"idle",{
+    summarize:()=>`${game.runs}/${game.lost} · ${formatOvers(results.length)} overs`,
+  });
   const eventIndex=((opening?6:0)+results.length)*2;
   const events=duel?.events;
   const waitAt=duel&&phase==="running"?(bowling?windup:contact(play.delivery)):undefined;
@@ -588,14 +596,14 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
       onHowToPlay={()=>setHelp(true)}
       extra={duel||setup?null:{label:"Match setup",onPress:()=>{setOpening(null);setPhase("setup");setPlay(fresh());setResults([]);}}}
     />
-    <CricketChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={()=>setChallengesOpen(false)}/>
-    {boardOpen?<Modal visible transparent animationType="fade" onRequestClose={()=>setBoardOpen(false)}>
+    <CricketChallenges open={visible&&challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={()=>setChallengesOpen(false)}/>
+    {visible&&boardOpen?<Modal visible transparent animationType="fade" onRequestClose={()=>setBoardOpen(false)}>
       <View style={s.backdrop}>
         <PanelBackdrop onClose={()=>setBoardOpen(false)} />
         <CricketLeaderboard entries={board} loading={boardLoading} error={boardError} onBack={()=>setBoardOpen(false)}/>
       </View>
     </Modal>:null}
-    {help?<Modal visible transparent animationType="fade" onRequestClose={()=>setHelp(false)}>
+    {visible&&help?<Modal visible transparent animationType="fade" onRequestClose={()=>setHelp(false)}>
       <View style={s.backdrop}>
         <PanelBackdrop onClose={()=>setHelp(false)} />
         <View style={[s.panel,{width:"100%",maxWidth:620,maxHeight:"90%",borderWidth:1,borderColor:"rgba(255, 207, 107, 0.45)"}]}>
@@ -654,7 +662,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
         <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas {...quality} camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false,toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:1.02}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#14213f",1)}}>
           <World fielders={field} play={play} behind={behind} running={running&&(!duel||duel.live)} paused={held} waitAt={waitAt} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
         <WarmShaders /></Canvas>
-        <Radar key={role} fielders={field} behind={behind}/>
+        <Radar key={role} fielders={field} behind={behind} paused={held}/>
         <MaximizeButton/>
         {!bowling&&!game.done&&<ShotStick behind={behind} aim={aim} onAim={setAim} disabled={(running&&locked)||!!(duel&&!duel.live)}/>}
         <Text style={[s.speed,phase!=="ready"&&s.speedLive]}>{phase==="ready"?role.toUpperCase():play.delivery.speed+" km/h"}</Text>
@@ -697,7 +705,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
       </>}
       {!running&&!game.done&&<>
         {bowling&&<>
-          {editing&&<FieldEditor initial={field} behind={behind} close={updated=>{
+          {visible&&editing&&<FieldEditor initial={field} behind={behind} close={updated=>{
             if(updated)setField(updated);
             setEditing(false);
           }}/>}
@@ -712,7 +720,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
           <View style={s.row}><Key accent disabled={!!duel&&!duel.live} text={results.length>0&&results.length%6===0?"Start over "+over.number:bowling?"Start run-up":results.length?"Next ball":"Face first ball"} go={next}/></View>}
       </>}
       {game.complete&&saveStatus?<Text accessibilityLiveRegion="polite" style={s.copy}>{saveStatus}</Text>:null}
-      {showCard&&<Scoreboard current={battingCard(results,game)} first={opening} close={()=>setShowCard(false)}/>}
+      {visible&&showCard&&<Scoreboard current={battingCard(results,game)} first={opening} close={()=>setShowCard(false)}/>}
       <View style={s.row}>
         {!running&&<Key text="Scoreboard" go={()=>setShowCard(true)}/>}
         {!duel&&game.complete&&<Key accent text="Rematch" go={begin}/>}

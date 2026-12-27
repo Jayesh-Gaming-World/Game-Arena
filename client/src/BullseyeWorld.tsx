@@ -490,7 +490,7 @@ export function BullseyeWorld({
   aim,
   stuck,
   flight,
-  flightStart,
+  flightTime,
   done,
   onAim,
   onThrow,
@@ -498,7 +498,7 @@ export function BullseyeWorld({
   aim: BoardDart;
   stuck: BoardDart[];
   flight: BoardDart | null;
-  flightStart: number;
+  flightTime: { current: number };
   done: boolean;
   onAim: (x: number, y: number) => void;
   onThrow: () => void;
@@ -584,8 +584,7 @@ export function BullseyeWorld({
   useFrame(() => {
     const arm = armGroup.current;
     if (!arm) return;
-    const now = performance.now();
-    const t = flight ? (now - flightStart) / 1000 : -1;
+    const t = flight ? flightTime.current : -1;
     const pos = ARM_READY.clone();
     let roll = ARM_ROLL;
     let holding = !done;

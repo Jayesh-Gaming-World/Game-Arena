@@ -1,4 +1,5 @@
 import { useQueues } from "./duel";
+import { useGameSessionVisible } from "../gameSessionContext";
 
 export const SCREENS = {
   basketball: "game",
@@ -30,7 +31,9 @@ export type ArenaDuel = {
   ready: () => void;
 };
 export function useDuel(game: OriginalGame) {
-  return useQueues().find((q) => q.game === game)?.online ?? null;
+  const visible = useGameSessionVisible();
+  const queues = useQueues();
+  return visible ? queues.find((q) => q.game === game)?.online ?? null : null;
 }
 export function originalGame(screen: string) {
   return (Object.keys(SCREENS) as OriginalGame[]).find(

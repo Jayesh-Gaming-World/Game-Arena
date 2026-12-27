@@ -32,13 +32,13 @@ export function LiteTileArt({ slug, size }: { slug: string; size: number }) {
 }
 
 /** Text title with a small marker, in place of the lettering artwork. */
-export function LiteTitle({ size }: { size: number }) {
+export function LiteTitle({ size, compact = false }: { size: number; compact?: boolean }) {
   return (
     <View style={[styles.title, { height: size }]}>
       <Text accessibilityRole="header" style={[styles.titleText, { fontSize: Math.round(size * 0.72), lineHeight: size }]} numberOfLines={1}>
         GAME ARENA
       </Text>
-      <Text nativeID="arena-low-chip" style={styles.chip}>Low Quality</Text>
+      {!compact ? <Text nativeID="arena-low-chip" style={styles.chip}>Low Quality</Text> : null}
     </View>
   );
 }

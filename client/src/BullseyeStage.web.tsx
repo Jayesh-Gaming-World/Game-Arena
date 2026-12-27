@@ -13,7 +13,7 @@ export function BullseyeStage(props: {
   aim: BoardDart;
   stuck: BoardDart[];
   flight: BoardDart | null;
-  flightStart: number;
+  flightTime: { current: number };
   done: boolean;
   onAim: (x: number, y: number) => void;
   onThrow: () => void;

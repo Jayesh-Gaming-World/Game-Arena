@@ -93,6 +93,7 @@ test("tile previews warm code only and leave model downloads to GameGate", async
 test("Data Saver caps resolution and shadows, then restores game settings", () => {
   let low = false;
   const { Canvas } = load("ArenaCanvas.tsx", {
+    "./gameSessionContext": { useGameSessionVisible: () => true },
     "react/jsx-runtime": { jsx: (_, props) => props },
     "@react-three/fiber": { Canvas: "canvas" },
     "./graphicsQuality": { useGraphicsQuality: () => ({ low }) },

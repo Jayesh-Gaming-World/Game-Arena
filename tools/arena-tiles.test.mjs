@@ -27,7 +27,7 @@ const { winterArenaLayout } = load(read("src/WinterArena.tsx"));
 // Execute the real card, catalog and card styles without starting Expo or the lobby.
 const app = read("App.tsx");
 const { ARENA_CARDS, renderArenaCard } = load([
-  app.slice(app.indexOf("function gameId("), app.indexOf("function GoogleMark(")),
+  app.slice(app.indexOf("function gameId("), app.indexOf("const GAME_ROUTES =")),
   "const styles = {", app.slice(app.indexOf("  arenaCard: {"), app.indexOf("  arenaFeedbackWidget: {")), "};",
   "export { ARENA_CARDS, renderArenaCard };",
 ].join("\n"));

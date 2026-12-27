@@ -1,4 +1,4 @@
-import React, { memo } from "react";
+import React, { createContext, memo, useContext, useId } from "react";
 import Svg, {
   Circle,
   Defs,
@@ -26,7 +26,13 @@ const palettes = {
   red: ["#ff7655", "#b60033"],
   gold: ["#fff181", "#e58119"],
 };
-const paint = (k: string) => "url(#club" + k + ")";
+// Paused club games keep their SVGs in the document. Each visible field must
+// resolve its fills to its own definitions, independent of mount order.
+const GradientScope = createContext("");
+function usePaint() {
+  const scope = useContext(GradientScope);
+  return (key: string) => `url(#${scope}${key})`;
+}
 const colors = [
   "#fefcee",
   "#ffbe0b",
@@ -39,11 +45,12 @@ const colors = [
   "#181729",
 ];
 const Lighting = memo(function Lighting() {
+  const scope = useContext(GradientScope);
   return (
     <Defs>
       {Object.entries(palettes).map(([id, c]) => (
         <LinearGradient
-          id={"club" + id}
+          id={scope + id}
           key={id}
           x1="0%"
           x2="20%"
@@ -54,7 +61,7 @@ const Lighting = memo(function Lighting() {
           <Stop offset="1" stopColor={c[1]} />
         </LinearGradient>
       ))}
-      <RadialGradient id="clubshine" cx="32%" cy="25%" r="78%">
+      <RadialGradient id={scope + "shine"} cx="32%" cy="25%" r="78%">
         <Stop offset="0" stopColor="white" stopOpacity={0.68} />
         <Stop offset=".33" stopColor="white" stopOpacity={0} />
         <Stop offset=".75" stopColor="#00152a" stopOpacity={0.12} />
@@ -74,6 +81,7 @@ function Orb({
   n?: number;
   r?: number;
 }) {
+  const paint = usePaint();
   return (
     <G transform={"translate(" + x + " " + y + ")"}>
       <Circle cy={3} r={r + 1} fill="#000" opacity={0.38} />
@@ -100,6 +108,7 @@ function Orb({
   );
 }
 const Table = memo(function Table() {
+  const paint = usePaint();
   return (
     <>
       <Rect width={360} height={500} fill="#0a191d" />
@@ -164,6 +173,7 @@ const Table = memo(function Table() {
   );
 });
 function Guide({ m }: { m: Match }) {
+  const paint = usePaint();
   const b = m.cue,
     x = Math.cos(m.angle),
     y = Math.sin(m.angle),
@@ -229,6 +239,7 @@ function Guide({ m }: { m: Match }) {
   );
 }
 const Island = memo(function Island() {
+  const paint = usePaint();
   return (
     <>
       <Rect width={360} height={500} fill={paint("sea")} />
@@ -301,6 +312,7 @@ const Island = memo(function Island() {
   );
 });
 function Golf({ m }: { m: Match }) {
+  const paint = usePaint();
   const { cup, blocks, sand, portal } = m.green;
   return (
     <>
@@ -373,6 +385,7 @@ function Golf({ m }: { m: Match }) {
   );
 }
 const Valley = memo(function Valley() {
+  const paint = usePaint();
   return (
     <>
       <Rect width={360} height={500} fill={paint("sky")} />
@@ -505,6 +518,7 @@ function Archery({ m }: { m: Match }) {
   );
 }
 const Stadium = memo(function Stadium() {
+  const paint = usePaint();
   return (
     <>
       <Rect width={360} height={500} fill={paint("night")} />
@@ -555,6 +569,7 @@ const Stadium = memo(function Stadium() {
   );
 });
 function Paddle({ x, y, s }: { x: number; y: number; s: number }) {
+  const paint = usePaint();
   return (
     <G
       transform={"translate(" + x + " " + y + ") scale(" + s + ") rotate(-28)"}
@@ -645,24 +660,27 @@ function Ping({ m }: { m: Match }) {
   );
 }
 export function Field({ m }: { m: Match }) {
+  const prefix = `club-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}-`;
   return (
-    <Svg width="100%" height="100%" viewBox="0 0 360 500" pointerEvents="none">
-      <Lighting />
-      {m.kind === "arrow" ? (
-        <Archery m={m} />
-      ) : m.kind === "spin" ? (
-        <Ping m={m} />
-      ) : (
-        <>
-          {m.kind === "pool" ? <Table /> : <Golf m={m} />}
-          {!m.cpu && m.phase === "ready" && <Guide m={m} />}
-          {m.balls
-            .filter((b) => !b.out)
-            .map((b) => (
-              <Orb key={b.n} {...b} r={m.kind === "pool" ? 10 : 8} />
-            ))}
-        </>
-      )}
-    </Svg>
+    <GradientScope.Provider value={prefix}>
+      <Svg width="100%" height="100%" viewBox="0 0 360 500" pointerEvents="none">
+        <Lighting />
+        {m.kind === "arrow" ? (
+          <Archery m={m} />
+        ) : m.kind === "spin" ? (
+          <Ping m={m} />
+        ) : (
+          <>
+            {m.kind === "pool" ? <Table /> : <Golf m={m} />}
+            {!m.cpu && m.phase === "ready" && <Guide m={m} />}
+            {m.balls
+              .filter((b) => !b.out)
+              .map((b) => (
+                <Orb key={b.n} {...b} r={m.kind === "pool" ? 10 : 8} />
+              ))}
+          </>
+        )}
+      </Svg>
+    </GradientScope.Provider>
   );
 }

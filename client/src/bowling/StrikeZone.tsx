@@ -13,6 +13,7 @@ import { WarmShaders } from "../warmShaders";
 import {useCanvasQuality} from "../graphicsQuality";
 import { StageNote } from "./StageNote";
 import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
+import {useGameSession} from "../gameSessionContext";
 
 const BEST="strike-zone-device-best";
 const initial:Shot={start:0,aim:0,hook:0,speed:30};
@@ -90,6 +91,12 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
   const locked=!!turn||match.done||reset||blocked||submitted===applied||!mine||
     (!!duel&&(!duel.live||applied!==duel.events.length));
   const scores=match.cards.map(c=>totals(c).reduce<number>((v,n)=>n??v,0));
+  const held=blocked||reset;
+  const soloStarted=!match.done&&(applied>0||!!turn);
+  useGameSession(duel?(duel.live?"online":"idle"):soloStarted?"solo":"idle",{
+    summarize:()=>`${scores[0]} points · Frame ${card.length}`,
+  });
+  useEffect(()=>{if(!duel)audio.pause(held);},[audio,duel,held]);
   useEffect(()=>{
     void AsyncStorage.getItem(BEST).then(v=>setBest(n=>Math.max(n,Number(v)||0))).catch(()=>{});
     return ()=>audio.close();
@@ -217,7 +224,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     <View nativeID="bowling-stage" style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
       <StagePoster source={require("../../assets/arena/strike-zone.jpg")} /><Canvas {...quality} camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#0b0a1c",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#0b0a1c",1)}}>
         <Lane shot={shot} rack={match.rack} roll={turn?.roll??null} replay={!!turn?.replay}
-          color={turn?.color??colors[color]} angle={angle} onFinish={finish}
+          color={turn?.color??colors[color]} angle={angle} paused={!duel&&held} onFinish={finish}
           onHit={()=>{if(sound&&turn)audio.hit(turn.roll.contacts.length);}}/>
       <WarmShaders /></Canvas>
       <View pointerEvents="none" style={styles.overlay}>
