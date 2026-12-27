@@ -18,6 +18,8 @@ const views = [
   { name: "phone", viewport: { width: 390, height: 844 }, touch: true },
   { name: "small-phone", viewport: { width: 320, height: 568 }, touch: true },
   { name: "landscape", viewport: { width: 844, height: 390 }, touch: true },
+  { name: "narrow-landscape", viewport: { width: 667, height: 375 }, touch: true },
+  { name: "square-desktop", viewport: { width: 820, height: 800 }, touch: false },
 ];
 
 function serve(state) {
@@ -72,25 +74,23 @@ const mallet = page => rink(page, () => ({ ...document.getElementById("hyperpuck
 const phase = page => page.locator("#hyperpuck2-play").getAttribute("data-phase");
 
 // The whole table and its controls are on screen, with no sideways scroll and no overlap.
-const where0 = report => JSON.stringify(report.canvas);
-
 async function checkLayout(page, label) {
   const report = await page.evaluate(() => {
     const box = id => document.getElementById(id)?.getBoundingClientRect().toJSON();
     const buttons = [...document.querySelectorAll('#hyperpuck2-play [role="button"], #hyperpuck2-play [role="radio"]')]
       .filter(node => node.getBoundingClientRect().width)
-      .map(node => ({ name: node.getAttribute("aria-label") || node.textContent, ...node.getBoundingClientRect().toJSON() }));
+      .map(node => ({ name: node.getAttribute("aria-label") || node.textContent, inCard: !!node.closest("#hyperpuck2-start, #hyperpuck2-pause, #hyperpuck2-over"), ...node.getBoundingClientRect().toJSON() }));
     return {
       canvas: box("hyperpuck2-canvas"), score: box("hyperpuck2-score"), boosts: box("arena-boosts"), buttons,
+      card: box("hyperpuck2-start") || box("hyperpuck2-pause") || box("hyperpuck2-over"),
       width: innerWidth, height: innerHeight, overflow: document.documentElement.scrollWidth - innerWidth,
     };
   });
-  const { canvas, score, boosts, width, height } = report;
+  const { canvas, score, boosts, card, width, height } = report;
   // The table is vertical on every screen: taller than it is wide, CPU goal at the top.
-  assert.ok(canvas.height > canvas.width, "table is vertical " + where0(report));
+  assert.ok(canvas.height > canvas.width, "table is vertical " + JSON.stringify(canvas));
   const ends = await page.evaluate(() => {
     const c = document.getElementById("hyperpuck2-canvas");
-    const g = c.rink.game;
     return { mine: c.rink.screen(0, 300).y, theirs: c.rink.screen(1000, 300).y, vertical: document.getElementById("hyperpuck2-play").dataset.vertical };
   });
   assert.equal(ends.vertical, "true", "data-vertical " + label);
@@ -103,6 +103,10 @@ async function checkLayout(page, label) {
   const overlaps = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
   assert.ok(!overlaps(canvas, score), "score covers the table " + where);
   if (boosts) assert.ok(!overlaps(canvas, boosts) && !overlaps(score, boosts), "boosts overlap " + where);
+  // Start, pause and result cards never cover the score, the controls or the boosts.
+  if (card) for (const item of [score, boosts, ...report.buttons.filter(b => !b.inCard)].filter(Boolean)) {
+    assert.ok(!overlaps(card, item), "card covers the HUD " + where);
+  }
   return report;
 }
 

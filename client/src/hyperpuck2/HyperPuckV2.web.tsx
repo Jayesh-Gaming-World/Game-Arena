@@ -394,6 +394,18 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
   // left to stay clear of them.
   const cardHalf = Math.min(340, window_.width - 20) / 2;
   const sideGap = Math.max((size.width || 0) / 2 + (short ? 12 : 18), Math.ceil(cardHalf + 36));
+  // On narrower wide screens the column's left edge (window/2 - sideGap - columnWidth) would run
+  // off-screen. Slide the column, the table and the cards right together by just enough to keep
+  // the column at least 8px inside the window, so the gaps between them never change.
+  const columnWidth = short ? 196 : 228;
+  const columnLeft = window_.width / 2 - sideGap - columnWidth;
+  const wantedShift = beside && size.width ? Math.max(0, Math.ceil(8 - columnLeft)) : 0;
+  // Never slide so far that the centered start, pause or result card (or the table) runs past the
+  // right edge; whatever the column still lacks on the left comes from narrowing the column.
+  const roomRight = Math.floor(window_.width / 2 - Math.max(cardHalf, (size.width || 0) / 2) - 8);
+  const railShift = Math.min(wantedShift, Math.max(0, roomRight));
+  const railWidth = columnWidth - Math.max(0, wantedShift - railShift);
+  const railSlide = railShift ? ({ transform: [{ translateX: railShift }] } as const) : null;
   const scoreboard = (
     <View nativeID="hyperpuck2-score" style={[styles.score, beside && styles.scoreShort]}
       accessibilityLabel={"You " + hud.goals + ", CPU " + hud.aiGoals}>
@@ -471,7 +483,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
       <View ref={playRef} nativeID="hyperpuck2-play" style={styles.play}
         {...({ dataSet: { phase: hud.phase, goals: String(hud.goals), aiGoals: String(hud.aiGoals), paused: String(paused), steering: String(steering), vertical: String(vertical) } } as object)}>
         {beside ? (
-          <View style={[styles.side, short && styles.sideShort, styles.sideFloat, { marginRight: sideGap }]}>
+          <View style={[styles.side, short && styles.sideShort, styles.sideFloat, { marginRight: sideGap - railShift, width: railWidth }]}>
             {scoreboard}
             {controls}
             <View ref={belowRef} style={styles.sideBoosts}>{boostBar}</View>
@@ -483,7 +495,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
           </View>
         )}
         <View ref={slotRef} style={styles.slot}>
-          <View style={{ width: size.width || "100%", height: size.height || 300 }}>
+          <View style={[{ width: size.width || "100%", height: size.height || 300 }, railSlide]}>
             {createElement("canvas", {
               ref: canvasRef,
               id: "hyperpuck2-canvas",
@@ -503,7 +515,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
         </View>
         {!beside && boostBar ? <View ref={belowRef} style={[styles.below, { maxWidth: Math.max(size.width, 340) }]}>{boostBar}</View> : null}
         {card ? (
-          <View style={styles.overlay} pointerEvents="box-none">
+          <View style={[styles.overlay, railSlide]} pointerEvents="box-none">
             <ScrollView style={styles.cardScroll} contentContainerStyle={styles.cardScrollBody}>{card}</ScrollView>
           </View>
         ) : null}
