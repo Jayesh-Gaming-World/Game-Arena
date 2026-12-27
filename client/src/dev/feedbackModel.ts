@@ -15,6 +15,12 @@ export const DEV_GAMES = [
   "penalty_kings", "strike_zone", "pool_masters", "spin_clash", "mini_golf_paradise", "arrow_legends",
 ] as const;
 
+/** Public Arena catalog slugs, as stored in reported_game (hyphenated, Fast Hoops is "basketball"). */
+export const DEV_REPORTED_GAMES = [
+  "basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings", "strike-zone",
+  "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise",
+] as const;
+
 export type DevFeedback = {
   id: number;
   kind: string;
@@ -46,14 +52,16 @@ export type DevFeedback = {
 
 export const EDITABLE_FIELDS = [
   "status", "priority", "kind", "platform", "source", "reporter", "message", "pr_details", "implementation",
-  "scope", "game", "tags", "learning", "fixer",
+  "scope", "game", "tags", "learning", "fixer", "reported_game",
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 export type FeedbackDraft = Record<EditableField, string>;
 /** Sent to PATCH /api/dev/feedback/{id}. Cleared learning metadata is sent as null. */
-export type FeedbackPatch = Partial<Omit<FeedbackDraft, "scope" | "game" | "learning" | "fixer">> & {
+export type FeedbackPatch = Partial<Omit<FeedbackDraft, "scope" | "game" | "learning" | "fixer" | "reported_game">> & {
   scope?: string | null;
   game?: string | null;
+  /** The game the report was filed from. Null clears it. */
+  reported_game?: string | null;
   learning?: string | null;
   fixer?: string | null;
 };
@@ -63,6 +71,8 @@ export function toApiPatch(patch: FeedbackPatch): FeedbackPatch {
   const out: FeedbackPatch = { ...patch };
   if (typeof patch.scope === "string") out.scope = patch.scope || null;
   if (typeof patch.game === "string") out.game = gameSlug(patch.game) || null;
+  // Reported from keeps the catalog slug as stored (e.g. "turbo-rush"); "Not set" clears it with null.
+  if (typeof patch.reported_game === "string") out.reported_game = patch.reported_game.trim() || null;
   if (typeof patch.learning === "string") out.learning = patch.learning.trim() ? patch.learning : null;
   if (typeof patch.tags === "string") out.tags = parseTags(patch.tags).join(", ");
   // An emptied fixer is cleared with null; otherwise the server records the developer automatically.
@@ -276,6 +286,9 @@ export function draftProblem(patch: FeedbackPatch): string {
     return "Game must be a slug such as fast_hoops.";
   }
   if (patch.game && gameSlug(patch.game).length > GAME_LIMIT) return "Game slug is too long.";
+  if (patch.reported_game && !(DEV_REPORTED_GAMES as readonly string[]).includes(patch.reported_game)) {
+    return "Choose a listed game for Reported from.";
+  }
   const tags = patch.tags !== undefined ? parseTags(patch.tags) : [];
   if (tags.length > TAGS_LIMIT) return "Use at most " + TAGS_LIMIT + " tags.";
   if (tags.some((tag) => tag.length > 32 || !/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(tag))) {
