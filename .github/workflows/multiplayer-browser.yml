@@ -8,6 +8,7 @@ on:
       - 'client/src/GameFrame.tsx'
       - 'client/src/arenaTiles.css'
       - 'client/src/club/**'
+      - 'client/src/hyperpuck/**'
       - 'client/src/TurboRush.tsx'
       - 'client/src/TurboWorld.tsx'
       - 'client/src/TurboStage*.tsx'
