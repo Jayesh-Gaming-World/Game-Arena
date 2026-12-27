@@ -12,6 +12,8 @@ import "./feedbacks.css";
 import "./gameManagement.css";
 
 const REFRESH_MS = 10_000;
+const STATUS_FILTER_KEY = "arena-games-control-status-filter";
+type StatusFilter = GameStatus | "all";
 const statusLabels: Record<GameStatus, string> = { active: "Active", archived: "Archived", suspended: "Suspended" };
 const periodLabels: Record<GameStatsPeriod, string> = {
   "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", all: "All time",
@@ -31,12 +33,27 @@ const statsFields: { key: Exclude<keyof GameStats, "slug">; label: string; forma
   { key: "ac_spent", label: "AC spent", format: coins },
 ];
 
-function GameCard({ game, stats, onSave }: {
+function gameName(slug: string) {
+  return GAME_LABELS[slug.replaceAll("-", "_")] ?? slug;
+}
+
+function readStatusFilter(): StatusFilter {
+  try {
+    const saved = localStorage.getItem(STATUS_FILTER_KEY);
+    if (saved === "active" || saved === "archived" || saved === "suspended") return saved;
+  } catch {
+    // Games Control still works when browser storage is unavailable.
+  }
+  return "all";
+}
+
+function GameRow({ game, stats, visible, onSave }: {
   game: GameStatusEntry;
   stats?: GameStats;
+  visible: boolean;
   onSave: (slug: string, status: GameStatus) => Promise<void>;
 }) {
-  const name = GAME_LABELS[game.slug.replaceAll("-", "_")] ?? game.slug;
+  const name = gameName(game.slug);
   const [draft, setDraft] = useState<GameStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -60,7 +77,7 @@ function GameCard({ game, stats, onSave }: {
   }
 
   return (
-    <li className="devgc-card" data-game={game.slug}>
+    <li className="devgc-row" data-game={game.slug} hidden={!visible}>
       <div className="devgc-game-title">
         <h2>{name}</h2>
         <span className="devfb-status" data-game-status={game.status}>{statusLabels[game.status]}</span>
@@ -115,6 +132,8 @@ function GameCard({ game, stats, onSave }: {
 
 export function GameManagementPage({ apiBase, token, onBack, onClose, onGameStatusChange }: GameManagementPageProps) {
   const [games, setGames] = useState<GameStatusEntry[] | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState(readStatusFilter);
   const [period, setPeriod] = useState<GameStatsPeriod>("24h");
   const [report, setReport] = useState<GameStatsResponse | null>(null);
   const [catalogError, setCatalogError] = useState("");
@@ -164,6 +183,15 @@ export function GameManagementPage({ apiBase, token, onBack, onClose, onGameStat
     return () => { statsRequest.current++; };
   }, [refreshStats]);
 
+  function changeStatusFilter(value: StatusFilter) {
+    setStatusFilter(value);
+    try {
+      localStorage.setItem(STATUS_FILTER_KEY, value);
+    } catch {
+      // Filtering remains available for the current page.
+    }
+  }
+
   function refresh() {
     void refreshCatalog();
     void refreshStats();
@@ -187,6 +215,11 @@ export function GameManagementPage({ apiBase, token, onBack, onClose, onGameStat
     void refreshCatalog();
   }
 
+  const query = search.trim().toLocaleLowerCase();
+  const matchingSlugs = new Set(games?.filter(game =>
+    (statusFilter === "all" || game.status === statusFilter)
+      && gameName(game.slug).toLocaleLowerCase().includes(query),
+  ).map(game => game.slug));
   const currentReport = report?.period === period ? report : null;
   const byGame = new Map(currentReport?.games.map(stats => [stats.slug, stats]));
   const trackedSince = currentReport?.tracked_since ? new Date(currentReport.tracked_since) : null;
@@ -207,6 +240,17 @@ export function GameManagementPage({ apiBase, token, onBack, onClose, onGameStat
           </PanelHeader>
         </header>
         <div className="devgc-toolbar">
+          <label className="devfb-field devgc-search">
+            <span>Search games</span>
+            <input type="search" value={search} onChange={event => setSearch(event.currentTarget.value)} />
+          </label>
+          <label className="devfb-field">
+            <span>Filter by status</span>
+            <select value={statusFilter} data-active={statusFilter !== "all"} onChange={event => changeStatusFilter(event.currentTarget.value as StatusFilter)}>
+              <option value="all">All statuses</option>
+              {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
           <label className="devfb-field">
             <span>Stats period</span>
             <select value={period} onChange={event => setPeriod(event.currentTarget.value as GameStatsPeriod)}>
@@ -227,11 +271,24 @@ export function GameManagementPage({ apiBase, token, onBack, onClose, onGameStat
           </p>
           {catalogError ? <p className="devfb-banner" data-tone="error" role="alert">{catalogError}</p> : null}
           {statsError ? <p className="devfb-banner" data-tone="error" role="alert">{statsError}</p> : null}
-          {games ? (
-            games.length ? <ul className="devgc-grid">
-              {games.map(game => <GameCard key={game.slug} game={game} stats={byGame.get(game.slug)} onSave={save} />)}
-            </ul> : <p>No games available.</p>
-          ) : !catalogError ? <p role="status">Loading games…</p> : null}
+          {games?.length ? (
+            <>
+              <ul className="devgc-list" aria-label="Games" hidden={matchingSlugs.size === 0}>
+                {games.map(game => (
+                  <GameRow key={game.slug} game={game} stats={byGame.get(game.slug)} visible={matchingSlugs.has(game.slug)} onSave={save} />
+                ))}
+              </ul>
+              {matchingSlugs.size === 0 ? (
+                <div className="devgc-empty">
+                  <p role="status">No games match these filters.</p>
+                  <button type="button" className="devfb-btn" onClick={() => { setSearch(""); changeStatusFilter("all"); }}>
+                    Clear filters
+                  </button>
+                </div>
+              ) : null}
+            </>
+          ) : games ? <p>No games available.</p>
+            : !catalogError ? <p role="status">Loading games…</p> : null}
         </div>
       </main>
     </Modal>
