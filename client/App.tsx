@@ -2011,6 +2011,9 @@ function Arena({ signOut }: { signOut: () => void }) {
   const feedbackGameTitle = ARENA_CARDS.find(card => card.slug === feedbackContext.game)?.title;
   const showCookieLink = Platform.OS === "web" && screen === "arena" && cookieChoiceLoaded && cookieChoice !== null && !cookieSettingsOpen;
   const canEditGuest = guestVisit && Boolean(savedName) && !profile && !sessionToken && !loginOpen && authReady && prefsReady;
+  // The narrow web lobby already has two rows. Share the Settings row with
+  // sign-in/out so a funded wallet can use the whole first row.
+  const narrowLobbyDock = Platform.OS === "web" && screen === "arena" && arenaLayout.stackWallet;
   const playerDock = (
       <View nativeID="arena-player-dock" style={[styles.playerDock, scrollDock && styles.inlineDock]} pointerEvents="box-none">
         {playerLabel && !(Platform.OS === "web" && screen === "arena" && windowWidth < 460) ? (
@@ -2046,7 +2049,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           <Pressable
             accessibilityRole="button"
             nativeID="arena-signin"
-            style={styles.arenaActionButton}
+            style={[styles.arenaActionButton, narrowLobbyDock && styles.stackedWalletAuth]}
             disabled={!authReady}
             onPress={() => (profile ? void signOut() : setLoginOpen(true))}
           >
@@ -2064,6 +2067,7 @@ function Arena({ signOut }: { signOut: () => void }) {
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 styles.currencyChip,
                 styles.walletButton,
+                narrowLobbyDock && styles.stackedWalletChip,
                 compactNav && { minHeight: 44, paddingHorizontal: 8 },
                 hovered && styles.walletButtonHover,
                 pressed && styles.walletButtonPressed,
@@ -3086,6 +3090,8 @@ const styles = StyleSheet.create({
   inlineDock: { position: "relative", top: 0, left: 0, right: 0, alignItems: "center" },
   currencyDock: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 12 },
   stackedWallet: { flexDirection: "column", alignItems: "flex-end", gap: 10 },
+  stackedWalletAuth: { position: "absolute", left: 0, bottom: 0 },
+  stackedWalletChip: { paddingHorizontal: 8 },
   playerLabel: { color: "#ffe2a8", fontSize: 13, lineHeight: 17, fontWeight: "700" },
   walletOwnerLabel: { color: "#ffe2a8", fontSize: 11, lineHeight: 14, fontWeight: "700", letterSpacing: 0.3, marginRight: 8 },
   walletButton: { cursor: "pointer" },
