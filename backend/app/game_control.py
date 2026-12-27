@@ -18,6 +18,8 @@ GAME_SLUGS = {
     for game in get_args(Game)
 }
 SLUG_GAMES = {slug: game for game, slug in GAME_SLUGS.items()}
+# New titles stay out of the lobby until a developer activates them in Games Control.
+ARCHIVED_AT_LAUNCH = ("hyper_puck_v2",)
 
 
 class GameUpdate(BaseModel):
@@ -39,10 +41,11 @@ def init_game_control(connection: Connection) -> None:
         )
     """)
     connection.execute("""
-        INSERT INTO game_control(game)
-        SELECT unnest(%s::text[])
+        INSERT INTO game_control(game, status)
+        SELECT game, CASE WHEN game = ANY(%s::text[]) THEN 'archived' ELSE 'active' END
+        FROM unnest(%s::text[]) AS game
         ON CONFLICT (game) DO NOTHING
-    """, (list(GAME_SLUGS),))
+    """, (list(ARCHIVED_AT_LAUNCH), list(GAME_SLUGS)))
 
 
 def game_available(connection: Connection, game: str) -> bool:

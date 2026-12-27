@@ -27,7 +27,7 @@ export const GAME_LABELS: Record<string, string> = {
   penalty_kings: "Penalty Kings",
   strike_zone: "Strike Zone",
   cricket_smash: "Cricket Smash",
-  hyper_puck: "Hyper Puck",
+  hyper_puck: "Hyper Puck", hyper_puck_v2: "Hyper Puck V2",
   pool_masters: "Pool Masters",
   spin_clash: "Spin Clash",
   arrow_legends: "Arrow Legends",

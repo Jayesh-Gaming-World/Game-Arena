@@ -15,6 +15,7 @@ const TILES: Record<string, { accent: string; back: string; icon: string; dots?:
   "arrow-legends": { accent: "#ffcc61", back: "#122038", icon: "M8 6Q50 24 8 42L18 24ZM10 24h33l-6-6M43 24l-6 6" },
   "mini-golf-paradise": { accent: "#9eed59", back: "#122038", icon: "M20 35V6l19 8-19 6M15 31a15 6 0 1 0 11 0" },
   "hyper-puck": { accent: "#3fe6ff", back: "#0d2c36", icon: "M7 30c0-5 7-8 15-8s15 3 15 8-7 8-15 8-15-3-15-8zM16 23v-9c0-4 12-4 12 0v9", dots: [[39, 12, 5]] },
+  "hyper-puck-v2": { accent: "#8dbcf2", back: "#1a2638", icon: "M5 13h38v22H5zM24 13v22M12 24a4 4 0 1 0 0.01 0M36 24a4 4 0 1 0 0.01 0", dots: [[29, 20, 3]] },
 };
 
 const FALLBACK = TILES.basketball;

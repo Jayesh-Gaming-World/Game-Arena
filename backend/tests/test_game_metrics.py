@@ -317,4 +317,4 @@ def test_earned_ac_sums_attributable_claims_in_selected_periods(client, monkeypa
     assert day["penalty-kings"]["ac_earned"] == 15
     assert day["basketball"]["ac_earned"] == 25
     assert day["bullseye"]["ac_earned"] == 5
-    assert len([game for game in day.values() if game["ac_spent"] is None]) == 12
+    assert len([game for game in day.values() if game["ac_spent"] is None]) == len(GAME_SLUGS)

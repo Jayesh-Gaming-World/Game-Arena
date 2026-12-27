@@ -32,7 +32,7 @@ test("dashboard renders all twelve game titles with a first and repeat column", 
     },
   });
   const html = renderToStaticMarkup(PerformancePanel());
-  assert.ok(html.includes("2 / 12"));
+  assert.ok(html.includes("2 / 13"));
   for (const title of ["Pool Masters", "Spin Clash", "Arrow Legends", "Mini Golf Paradise"]) assert.ok(html.includes(title));
   for (const { title } of Object.values(GAME_ASSETS)) assert.ok(html.includes(title));
   for (const text of ["180 ms", "920 ms", "84 ms", "320 ms", "28 ms", "Export JSON", "Clear visits"]) assert.ok(html.includes(text));
@@ -114,7 +114,8 @@ test("club visits capture the lazy load and count only visible, moving board pai
   };
   const { GAME_ASSETS } = load("gameAssets.ts", { require: path => path });
   for (const [kind, { title, svg }] of Object.entries(GAME_ASSETS)) {
-    if (!svg) continue;
+    // Hyper Puck V2 needs no downloads either, but draws its own canvas rather than a club board.
+    if (!svg || kind === "hyperpuckv2") continue;
     let mounted = false, index, close;
     const refs = [];
     stats.selectGame(title);

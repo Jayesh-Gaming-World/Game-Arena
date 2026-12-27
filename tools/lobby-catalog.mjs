@@ -5,6 +5,9 @@ export const gameSlugs = [
   "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise",
 ];
 
+// Titles that ship archived: older releases do not list them, so checks accept either catalog.
+export const unreleasedSlugs = ["hyper-puck-v2"];
+
 const statuses = new Set(["active", "archived", "suspended"]);
 
 export async function readLobbyCatalog(response) {
@@ -14,14 +17,15 @@ export async function readLobbyCatalog(response) {
   }
   assert.ok(response.ok, `Game catalog returned HTTP ${response.status}`);
   const data = await response.json();
-  assert.ok(Array.isArray(data?.games) && data.games.length === gameSlugs.length, "Expected a complete game catalog");
+  assert.ok(Array.isArray(data?.games), "Expected a complete game catalog");
 
   const bySlug = new Map();
   for (const game of data.games) {
-    assert.ok(gameSlugs.includes(game?.slug), "Unexpected game in the catalog");
+    assert.ok(gameSlugs.includes(game?.slug) || unreleasedSlugs.includes(game?.slug), "Unexpected game in the catalog");
     assert.ok(statuses.has(game.status), `Invalid status for ${game.slug}`);
     assert.ok(!bySlug.has(game.slug), `Duplicate game ${game.slug}`);
     bySlug.set(game.slug, game.status);
   }
-  return { source: "catalog API", activeSlugs: gameSlugs.filter(slug => bySlug.get(slug) === "active") };
+  assert.ok(gameSlugs.every(slug => bySlug.has(slug)), "Expected a complete game catalog");
+  return { source: "catalog API", activeSlugs: [...gameSlugs, ...unreleasedSlugs].filter(slug => bySlug.get(slug) === "active") };
 }

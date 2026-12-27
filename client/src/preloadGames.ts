@@ -15,6 +15,7 @@ const TILE_GAMES: Record<string, PreloadGame> = {
   "arena-tile-strike-zone": "bowling",
   "arena-tile-cricket-smash": "cricket",
   "arena-tile-hyper-puck": "hyperpuck",
+  "arena-tile-hyper-puck-v2": "hyperpuckv2",
   "arena-tile-pool-masters": "pool",
   "arena-tile-spin-clash": "spin",
   "arena-tile-arrow-legends": "arrow",

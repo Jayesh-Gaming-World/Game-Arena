@@ -142,6 +142,16 @@ GAME_CHALLENGES: dict[str, list[dict[str, Any]]] = {
             "reward_ac": 15,
         },
     ],
+    "hyper_puck_v2": [
+        {"id": "hyper_puck_v2_finish_1", "name": "Warm Up", "description": "Finish a Hyper Puck V2 match today.",
+         "metric": "matches_finished", "target": 1, "reward_ac": 5},
+        {"id": "hyper_puck_v2_goals_5", "name": "Find the Slot", "description": "Score 5 goals in Hyper Puck V2 today.",
+         "metric": "goals", "target": 5, "reward_ac": 10},
+        {"id": "hyper_puck_v2_win_1", "name": "Win a Match", "description": "Win 1 Hyper Puck V2 match today.",
+         "metric": "matches_won", "target": 1, "reward_ac": 15},
+        {"id": "hyper_puck_v2_goals_15", "name": "On a Roll", "description": "Score 15 goals in Hyper Puck V2 today.",
+         "metric": "goals", "target": 15, "reward_ac": 20},
+    ],
     "hyper_puck": [
         {
             "id": "hyper_puck_goals_5",
@@ -533,6 +543,46 @@ def record_hyper_puck(
         maximum={"best_score": payload.game_score},
     )
 
+
+
+class HyperPuckV2Report(BaseModel):
+    """Sent after each goal you score in Hyper Puck V2, and once when a match ends."""
+
+    event_id: str = EVENT_ID
+    goals: int = Field(default=0, ge=0, le=7)
+    matches_finished: int = Field(default=0, ge=0, le=1)
+    matches_won: int = Field(default=0, ge=0, le=1)
+    game_score: int = Field(default=0, ge=0, le=2700)
+
+
+@router.get("/api/wallet/hyper_puck_v2", response_model=WalletOut)
+def get_hyper_puck_v2_wallet(
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return load_game_wallet("hyper_puck_v2", user_id, guest_id)
+
+
+@router.post("/api/wallet/hyper_puck_v2", response_model=WalletOut)
+def record_hyper_puck_v2(
+    payload: HyperPuckV2Report,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> WalletOut:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    return record_game_progress(
+        "hyper_puck_v2",
+        user_id,
+        guest_id,
+        payload.event_id,
+        add={
+            "goals": payload.goals,
+            "matches_finished": payload.matches_finished,
+            "matches_won": payload.matches_won,
+        },
+        maximum={"best_score": payload.game_score},
+    )
 
 
 for key, goal in [("pool_masters", 300), ("spin_clash", 200), ("arrow_legends", 40), ("mini_golf_paradise", 250)]:

@@ -51,6 +51,7 @@ const loaders = {
   cricket: once(() => import("./cricket/CricketSmash").then(module => module.CricketSmash)),
   penalty: once(() => import("./penalty/PenaltyKings").then(module => module.PenaltyKings)),
   hyperpuck: once(() => import("./hyperpuck/HyperPuck").then(module => module.HyperPuck)),
+  hyperpuckv2: once(() => import("./hyperpuck2/HyperPuckV2").then(module => module.HyperPuckV2)),
   bowling: once(() => import("./bowling/StrikeZone").then(module => module.StrikeZone)),
 };
 
@@ -66,5 +67,6 @@ export const TurboRush = game(loaders.turbo);
 export const CricketSmash = game(loaders.cricket);
 export const PenaltyKings = game(loaders.penalty);
 export const HyperPuck = game(loaders.hyperpuck);
+export const HyperPuckV2 = game(loaders.hyperpuckv2);
 export const StrikeZone = game(loaders.bowling);
 export const Club = game(club);

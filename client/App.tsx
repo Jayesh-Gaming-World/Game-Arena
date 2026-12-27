@@ -47,7 +47,7 @@ import { GameSessionSlot, type GameSessionStatus } from "./src/gameSessionContex
 import { LeaveGameDialog, ResumeGames, RESUME_ROW_GAP, RESUME_ROW_HEIGHT, type PausedGame } from "./src/GameSessionControls";
 import { OnlinePauseDialog, ParkedMatchNotice, type OnlinePauseAction, type OnlinePauseState } from "./src/OnlinePauseControls";
 import { useOnlineSession, getOnlineSession, setOnlinePause, leaveMatch as leaveHyperPuck } from "./src/hyperpuck/onlineStore";
-import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone, Club } from "./src/gameScreens";
+import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, HyperPuckV2, StrikeZone, Club } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
 import { GameTabs, MobileMenuContext } from "./src/GameTabs";
@@ -213,7 +213,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "club";
+type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "hyperpuckv2" | "club";
 type GameScreen = Exclude<Screen, "arena" | "name">;
 const EMPTY_FEEDBACK_MESSAGE = "Please enter a message.";
 
@@ -263,6 +263,7 @@ const ARENA_CARDS = [
   { title: "Strike Zone", slug: "strike-zone", tag: "BOWLING", image: require("./assets/arena/strike-zone.webp"), thumb: require("./assets/arena/medium/strike-zone.webp") },
   { title: "Cricket Smash", slug: "cricket-smash", tag: "CRICKET", image: require("./assets/arena/cricket-smash.webp"), thumb: require("./assets/arena/medium/cricket-smash.webp") },
   { title: "Hyper Puck", slug: "hyper-puck", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck.webp"), thumb: require("./assets/arena/medium/hyper-puck.webp") },
+  { title: "Hyper Puck V2", slug: "hyper-puck-v2", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck-v2.webp"), thumb: require("./assets/arena/medium/hyper-puck-v2.webp") },
   { club: "pool" as const, title: "Pool Masters", slug: "pool-masters", tag: "8-BALL", image: require("./assets/arena/pool-masters.webp"), thumb: require("./assets/arena/medium/pool-masters.webp") },
   { club: "spin" as const, title: "Spin Clash", slug: "spin-clash", tag: "TABLE TENNIS", image: require("./assets/arena/spin-clash.webp"), thumb: require("./assets/arena/medium/spin-clash.webp") },
   { club: "arrow" as const, title: "Arrow Legends", slug: "arrow-legends", tag: "ARCHERY", image: require("./assets/arena/arrow-legends.webp"), thumb: require("./assets/arena/medium/arrow-legends.webp") },
@@ -429,7 +430,7 @@ function renderArenaCard(
 const GAME_ROUTES = ARENA_CARDS.map((card, index) => ({
   card,
   index,
-  screen: (card.club ? "club" : card.slug === "hyper-puck" ? "hyperpuck" : SCREENS[gameId(card.slug) as OriginalGame]) as GameScreen,
+  screen: (card.club ? "club" : card.slug === "hyper-puck" ? "hyperpuck" : card.slug === "hyper-puck-v2" ? "hyperpuckv2" : SCREENS[gameId(card.slug) as OriginalGame]) as GameScreen,
 }));
 type GameRoute = typeof GAME_ROUTES[number];
 type OnlineMatch = {
@@ -867,7 +868,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
-  const titledScreen = screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" ? "game" : screen;
+  const titledScreen = screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "hyperpuckv2" ? "game" : screen;
   const gameTitle = GAME_TITLES[titledScreen];
   const howTo = HOW_TO[titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
@@ -1623,7 +1624,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function openLeaderboard() {
-    if (screen === "arena" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" || screen === "club") return;
+    if (screen === "arena" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" || screen === "hyperpuckv2" || screen === "club") return;
     boardReturn.current = screen;
     setLeaderboard([]);
     setMenuOpen(false);
@@ -2158,6 +2159,18 @@ function Arena({ signOut }: { signOut: () => void }) {
                 onSettings={() => setSettingsOpen(true)}
                 onFeedback={() => openFeedback("game")}
                 onBrowseGames={openArena}
+              />
+            )}
+          </GameGate>
+        ) : game?.screen === "hyperpuckv2" ? (
+          <GameGate key="hyperpuckv2" game="hyperpuckv2" active={visible} onExit={openArena}>
+            {(loading) => (
+              <HyperPuckV2
+                name={profile?.display_name || savedName || "Guest"}
+                blocked={loading || blocked}
+                onExit={openArena}
+                onSettings={() => setSettingsOpen(true)}
+                onFeedback={() => openFeedback("game")}
               />
             )}
           </GameGate>

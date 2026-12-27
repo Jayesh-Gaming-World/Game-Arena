@@ -18,7 +18,7 @@ DEV_EMAIL = "game-control@example.test"
 
 def _clear_game_status():
     with get_connection() as db:
-        db.execute("UPDATE game_control SET status='active'")
+        db.execute("UPDATE game_control SET status=CASE WHEN game='hyper_puck_v2' THEN 'archived' ELSE 'active' END")
         db.execute("TRUNCATE club_queue, club_live, login_limits, score_posts RESTART IDENTITY")
         db.execute("DELETE FROM scores WHERE player_name='GameControlTest'")
     hub.reset_for_tests()
@@ -68,7 +68,7 @@ def _guest():
 def test_default_catalog_and_developer_permissions(client, monkeypatch):
     catalog = client.get("/api/games/status")
     assert catalog.headers["Cache-Control"] == "no-store"
-    assert {g["slug"]: g["status"] for g in catalog.json()["games"]} == dict.fromkeys(GAME_SLUGS.values(), "active")
+    assert {g["slug"]: g["status"] for g in catalog.json()["games"]} == {**dict.fromkeys(GAME_SLUGS.values(), "active"), "hyper-puck-v2": "archived"}
     path = "/api/dev/games/cricket-smash"
     assert client.patch(path, json={"status": "archived"}).status_code == 401
     player = _login(client, monkeypatch, email="regular-player@example.test")
