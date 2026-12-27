@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from app import mcp_oauth
+from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from tools.feedback import (
     FeedbackClose,
@@ -402,6 +403,15 @@ async def mcp_post(request: Request) -> Response:
         return JSONResponse(
             {"error": "invalid_token" if token else "unauthorized"}, status_code=401,
             headers={**NO_STORE, "WWW-Authenticate": _challenge(origin, "invalid_token" if token else "")},
+        )
+    if not await run_in_threadpool(is_approved_contributor, identity.login):
+        return JSONResponse(
+            {
+                "error": "contributor_revoked",
+                "detail": "Feedback MCP access is disabled for this contributor.",
+            },
+            status_code=403,
+            headers=NO_STORE,
         )
     body = bytearray()
     async for chunk in request.stream():

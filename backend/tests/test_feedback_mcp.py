@@ -57,6 +57,13 @@ def client(disposable_database, monkeypatch, github):
             "TRUNCATE login_limits, feedback, private_feedback, mcp_oauth_clients, mcp_oauth_states, "
             "mcp_oauth_codes, mcp_oauth_refresh_tokens RESTART IDENTITY CASCADE"
         )
+        for test_login in ("second-writer", "ReaderDev"):
+            connection.execute(
+                "INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by) "
+                "VALUES (%s, %s, 'contributor', 'active', 'test') "
+                "ON CONFLICT (github_login_lower) DO UPDATE SET status = 'active', revoked_at = NULL",
+                (test_login, test_login.lower()),
+            )
     with TestClient(app, base_url=ORIGIN) as test_client:
         yield test_client
 
