@@ -112,3 +112,74 @@ def test_switch_requires_new_seat_and_both_puck_players_get_same_room(client):
     request(third, puck, "leave", y)
     assert request(first, puck, "poll", x)["room"] == response["room"]
     assert request(second, pool, "poll", b)["gone"]
+
+
+@pytest.mark.parametrize("game", CLUB_LIMITS)
+def test_club_reward_retry_stays_with_original_guest(client, game):
+    original, other = guest(), guest()
+    path = "/api/wallet/club/" + game
+    body = {
+        "event_id": str(uuid.uuid4()),
+        "score": 30,
+        "expected_scope": "guest:" + original["X-Guest-Id"],
+    }
+
+    def state(headers):
+        reply = client.get(path, headers=headers)
+        assert reply.status_code == 200
+        wallet = reply.json()
+        return wallet["balance"], [c["progress"] for c in wallet["challenges"]]
+
+    before = state(other)
+    assert client.post(path, json=body, headers=other).status_code == 409
+    assert state(other) == before
+
+    accepted = client.post(path, json=body, headers=original)
+    assert accepted.status_code == 200
+    assert len(accepted.json()["newly_completed"]) == 1
+    after = state(original)
+    retry = client.post(path, json=body, headers=original)
+    assert retry.status_code == 200
+    assert retry.json()["newly_completed"] == []
+    assert state(original) == after
+    assert state(other) == before
+
+
+def test_club_reward_retry_rejects_changed_cookie_account(client, monkeypatch):
+    from app import auth
+
+    monkeypatch.setattr(auth, "verify_google", lambda token: {
+        "provider_user_id": token, "display_name": "Club QE",
+    })
+    origin = {"Origin": "https://testserver"}
+    original_id, other_id = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def login(identity):
+        client.cookies.clear()
+        reply = client.post("/api/auth/login", headers=origin, json={
+            "provider": "google", "id_token": identity,
+        })
+        assert reply.status_code == 200
+        assert reply.json()["token"] == "cookie-session"
+        return reply.json()["player"]["progress_scope"]
+
+    original = login(original_id)
+    other = login(other_id)
+    assert original != other
+    reports = {}
+    # The web sender bears an opaque cookie session which another tab can change.
+    for game in CLUB_LIMITS:
+        path = "/api/wallet/club/" + game
+        body = {
+            "event_id": str(uuid.uuid4()), "score": 30, "expected_scope": original,
+        }
+        reports[path] = body
+        before = client.get(path).json()
+        assert client.post(path, json=body, headers=origin).status_code == 409
+        after = client.get(path).json()
+        assert after["balance"] == before["balance"]
+        assert after["challenges"] == before["challenges"]
+
+    assert login(original_id) == original
+    for path, body in reports.items():
+        assert client.post(path, json=body, headers=origin).status_code == 200
