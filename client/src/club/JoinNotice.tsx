@@ -30,7 +30,7 @@ export function JoinNotice({ title }: { title: (game: string) => string }) {
     }
     let frame = 0;
     const check = () => {
-      const stage = document.getElementById("club-join-stage");
+      const stage = document.querySelector("#game-scroll #club-join-stage");
       const box = stage?.getBoundingClientRect();
       setCovered(!!box && box.width > 0 && box.height > 0);
       frame = requestAnimationFrame(check);

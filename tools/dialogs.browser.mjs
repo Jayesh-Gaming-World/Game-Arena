@@ -9,6 +9,7 @@ const web = resolve(import.meta.dirname, "../web");
 const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
 const site = "https://arena.test";
 const smoke = process.argv.includes("--smoke");
+const gameSession = process.argv.includes("--game-session");
 const rows = Array.from({ length: 48 }, (_, i) => ({
   rank: i + 1, player_name: "Player " + (i + 1), score: 100 - i, platform: "web",
   created_at: "2026-01-01T00:00:00Z",
@@ -166,6 +167,214 @@ async function exercise(browser, mobile) {
     await page.locator('[aria-modal="true"]').first().waitFor({ state: "detached" });
   }
 
+  async function checkGameSessions() {
+    const poolTile = page.locator("#arena-tile-pool-masters");
+    const golfTile = page.locator("#arena-tile-mini-golf-paradise");
+    const arena = button("Game Arena");
+    const leave = page.locator("#leave-game-dialog");
+    const keep = button("Keep playing");
+    const pause = button("Pause game");
+    const quit = button("Quit game");
+    const resumePool = button("Resume Pool Masters");
+    const resumeGolf = button("Resume Mini Golf Paradise");
+    const currentField = page.locator("#club-field:visible");
+    const cueSelector = 'g:has(> circle[fill="#fefcee"])';
+    const cue = field => field.$eval(cueSelector, el => el.getAttribute("transform"));
+    const waitForMotion = (field, position) => page.waitForFunction(({ field, cueSelector, position }) => {
+      const current = field.querySelector(cueSelector)?.getAttribute("transform");
+      return Boolean(current && current !== position);
+    }, { field, cueSelector, position });
+    const fieldState = field => field.evaluate((el, selector) => ({
+      cue: el.querySelector(selector)?.getAttribute("transform"),
+      hud: el.nextElementSibling?.textContent,
+    }), cueSelector);
+    const assertFrozen = async field => {
+      const before = await fieldState(field);
+      assert(before.cue && before.hud, "Missing live ball or game controls");
+      // An unpaused shot moves through several frames in this interval.
+      await page.waitForTimeout(260);
+      assert.deepEqual(await fieldState(field), before, "Solo ball or HUD advanced while paused");
+      return before;
+    };
+    const firstVisibleCue = field => field.evaluateHandle((el, selector) => {
+      const result = { position: null };
+      const observer = new MutationObserver(() => {
+        if (el.getClientRects().length === 0) return;
+        result.position = el.querySelector(selector)?.getAttribute("transform");
+        observer.disconnect();
+      });
+      // Capture the visibility commit before the next simulation frame can advance the cue.
+      observer.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["style"] });
+      return result;
+    }, cueSelector);
+
+    step = "start a solo Pool Masters game";
+    await press(poolTile);
+    await press(button("Play solo"));
+    await visible(currentField);
+    const pool = await currentField.elementHandle();
+    assert(pool, "Missing original Pool Masters stage");
+
+    step = "leaving an active game offers Keep playing, Pause game, and Quit game";
+    await press(arena);
+    await visible(leave.getByText("Leave Pool Masters?", { exact: true }));
+    await visible(pause);
+    await visible(quit);
+    await press(keep);
+    await leave.waitFor({ state: "hidden" });
+    await visible(currentField);
+
+    step = "Settings freezes a live break and dismissal resumes the same shot";
+    for (let i = 0; i < 7; i++) await press(button("+"));
+    const beforeShot = await cue(pool);
+    await press(button("Shoot"));
+    await waitForMotion(pool, beforeShot);
+    if (mobile) {
+      await press(button("Game menu"));
+      await visible(page.locator("#arena-game-menu"));
+      await assertFrozen(pool);
+    }
+    await press(button("Settings"));
+    await visible(button("Close settings"));
+    const settingsState = await assertFrozen(pool);
+    await dismiss("Close settings", mobile ? "outside" : "escape");
+    await waitForMotion(pool, settingsState.cue);
+
+    step = "Pause game returns to the lobby and retains the live break";
+    await press(arena);
+    await visible(leave);
+    const heldPool = await assertFrozen(pool);
+    await press(pause);
+    await visible(resumePool);
+    await currentField.waitFor({ state: "hidden" });
+    assert.deepEqual(await fieldState(pool), heldPool, "Parking changed the ball or turn");
+
+    step = "score on the first Mini Golf hole, then pause that game as well";
+    await press(golfTile);
+    await press(button("Play solo"));
+    await visible(resumePool);
+    await press(button("Putt"));
+    await visible(page.getByText("150 pts", { exact: true }));
+    await visible(page.getByText(/2 \/ 3\s+Twin Reefs/));
+    const golf = await currentField.elementHandle();
+    assert(golf, "Missing original Mini Golf stage");
+    await press(arena);
+    await visible(leave.getByText("Leave Mini Golf Paradise?", { exact: true }));
+    const heldGolf = await fieldState(golf);
+    await press(pause);
+    await visible(resumeGolf);
+    await currentField.waitFor({ state: "hidden" });
+
+    step = "paused games stack beside the Arena badge";
+    const stack = page.locator("#arena-resume-stack");
+    const badge = page.locator("#arena-title").getByRole("heading", { name: /game arena/i });
+    await visible(badge);
+    await visible(stack.getByRole("button", { name: "Resume Pool Masters" }));
+    await visible(stack.getByRole("button", { name: "Resume Mini Golf Paradise" }));
+    async function checkStackGeometry() {
+      const size = page.viewportSize();
+      const resumeButtons = [resumePool, resumeGolf];
+      // React Native delivers viewport changes to the title layout asynchronously.
+      // Check the resulting geometry before sampling it, including after rotation.
+      await page.waitForFunction(({ width, height }) => {
+        const title = document.querySelector("#arena-title");
+        const stack = document.querySelector("#arena-resume-stack");
+        const firstTile = document.querySelector("#arena-tile-basketball");
+        const thirdTile = document.querySelector("#arena-tile-galaxy-blitz");
+        const buttons = [...(stack?.querySelectorAll('button,[role="button"]') ?? [])];
+        if (!title || !firstTile || !thirdTile || buttons.length !== 2) return false;
+        const [first, second] = buttons.map(el => el.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+        const badge = title.getBoundingClientRect();
+        const gridTop = firstTile.getBoundingClientRect().top;
+        const thirdTop = thirdTile.getBoundingClientRect().top;
+        const fourColumns = width >= 640 || width > height;
+        return first.x >= badge.right - 2 && Math.abs(first.y - badge.y) <= 4
+          && gridTop >= second.bottom && (fourColumns ? Math.abs(gridTop - thirdTop) <= 3 : thirdTop > gridTop);
+      }, size);
+      const boxes = await Promise.all(resumeButtons.map(control => control.boundingBox()));
+      assert(boxes.every(Boolean), "Expected two visible resume buttons");
+      const [first, second] = [...boxes].sort((a, b) => a.y - b.y);
+      const title = await badge.boundingBox();
+      assert(title && first.x >= title.x + title.width - 2 && Math.abs(first.y - title.y) <= 4,
+        "The resume stack must start to the right of the badge on the same line");
+      assert(second.y >= first.y + first.height && Math.abs(second.x + second.width - first.x - first.width) <= 2,
+        "Resume buttons must stack without overlap and align at their right edge");
+      const firstTile = await page.locator("#arena-tile-basketball").boundingBox();
+      assert(firstTile && firstTile.y >= second.y + second.height, "The game grid overlaps the resume stack");
+      for (const [index, control] of resumeButtons.entries()) {
+        const box = boxes[index];
+        assert(box.x >= 0 && box.x + box.width <= size.width && box.y >= 0
+          && box.y + box.height <= size.height, "Resume button is clipped");
+        assert(await control.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return [r.y + 5, r.y + r.height / 2, r.bottom - 5].every(y =>
+            el.contains(document.elementFromPoint(r.x + r.width / 2, y)));
+        }), "Resume button is covered");
+      }
+      return first;
+    }
+    const first = await checkStackGeometry();
+    // Compare the opaque part of the top control, excluding the animated lobby behind its corners.
+    const clip = { x: Math.ceil(first.x + 8), y: Math.ceil(first.y + 5),
+      width: Math.floor(first.width - 16), height: Math.floor(first.height - 10) };
+    const stackImage = () => page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    const beforeStack = await stackImage();
+    await page.waitForTimeout(260);
+    const afterStack = await stackImage();
+    if (!beforeStack.equals(afterStack)) {
+      writeFileSync("failure-" + name + "-resume-before.png", beforeStack);
+      writeFileSync("failure-" + name + "-resume-after.png", afterStack);
+      assert.fail("Resume button changed visually while both games were paused");
+    }
+    if (mobile) {
+      step = "paused games stack beside the Arena badge in landscape";
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(() => window.innerWidth === 844);
+      await checkStackGeometry();
+      await page.setViewportSize(viewport);
+      await page.waitForFunction(() => window.innerWidth === 390);
+    }
+    assert.deepEqual(await fieldState(pool), heldPool, "Pool Masters advanced while Mini Golf was active");
+    assert.deepEqual(await fieldState(golf), heldGolf, "Mini Golf advanced in the lobby");
+
+    step = "resume Mini Golf on the same hole with the same score and ball position";
+    await press(resumeGolf);
+    await visible(currentField);
+    assert(await golf.evaluate(el => el.getClientRects().length > 0), "Mini Golf was remounted");
+    assert.deepEqual(await fieldState(golf), heldGolf, "Mini Golf lost its hole, score, or ball position");
+
+    step = "resuming the older game prompts first, and quitting affects only the current game";
+    const restoredPool = await firstVisibleCue(pool);
+    await press(resumePool);
+    await visible(leave.getByText("Leave Mini Golf Paradise?", { exact: true }));
+    await press(quit);
+    await visible(currentField);
+    assert(await pool.evaluate(el => el.getClientRects().length > 0), "Pool Masters was remounted");
+    assert.equal(await restoredPool.evaluate(state => state.position), heldPool.cue,
+      "Pool Masters did not resume at the exact ball position");
+    await restoredPool.dispose();
+    await waitForMotion(pool, heldPool.cue);
+    assert(!(await golf.evaluate(el => el.isConnected)), "Quit did not remove the Mini Golf game");
+    await resumeGolf.waitFor({ state: "hidden" });
+    await golf.dispose();
+
+    step = "quit Pool Masters and start a new rack";
+    await press(arena);
+    await visible(leave);
+    await press(quit);
+    await visible(poolTile);
+    assert(!(await pool.evaluate(el => el.isConnected)), "Quit did not remove the Pool Masters game");
+    await pool.dispose();
+    await resumePool.waitFor({ state: "hidden" });
+    await press(poolTile);
+    await visible(button("Play solo"));
+    await press(button("Play solo"));
+    const nextPool = await currentField.elementHandle();
+    assert(nextPool, "Missing new Pool Masters stage");
+    assert.equal(await cue(nextPool), beforeShot, "A new rack reused the old ball position");
+    await nextPool.dispose();
+  }
+
   try {
     await page.goto(site, { waitUntil: "domcontentloaded" });
     await visible(page.locator("#arena-signin"));
@@ -184,7 +393,7 @@ async function exercise(browser, mobile) {
       await press(feedback);
       await dismiss("Close feedback", "button");
       await visible(feedback);
-    } else {
+    } else if (!gameSession) {
       step = "whitespace is not a feedback draft";
       await press(send);
       await message.fill("   ");
@@ -318,6 +527,7 @@ async function exercise(browser, mobile) {
       await visible(button("Cookie settings"));
       assert.equal(await savedChoice(), "accepted");
     }
+    if (!smoke) await checkGameSessions();
     assert.equal(navigations, 1, "Unexpected startup retry or reload");
     assert.deepEqual(errors, []);
     console.log(name, smoke ? "lobby smoke passed" : "dialog regressions passed");

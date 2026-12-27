@@ -401,6 +401,7 @@ export type NameSaveResult = { ok: boolean; message: string };
 export function SettingsPanel({
   visible,
   nameOnly = false,
+  gamePaused = false,
   onClose,
   currentName,
   signedIn,
@@ -412,6 +413,7 @@ export function SettingsPanel({
 }: {
   visible: boolean;
   nameOnly?: boolean;
+  gamePaused?: boolean;
   onClose: () => void;
   currentName: string;
   signedIn: boolean;
@@ -616,6 +618,7 @@ export function SettingsPanel({
           </View>
           <View style={styles.goldLine} />
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            {gamePaused ? <Text style={styles.gamePaused}>Ⅱ Game paused</Text> : null}
             <View style={styles.section}>
               <Text style={styles.sectionLabel}>BUILD INFORMATION</Text>
               {buildDetails}
@@ -725,6 +728,7 @@ export function SettingsPanel({
 }
 
 const styles = StyleSheet.create({
+  gamePaused: { alignSelf: "flex-start", color: "#bdf1db", backgroundColor: "#193c31", borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3, fontSize: 12, fontWeight: "800" },
   trigger: {
     flexDirection: "row",
     alignItems: "center",

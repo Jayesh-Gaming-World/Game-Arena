@@ -8,6 +8,7 @@ import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { createTurboSounds } from "./turboSound";
 import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
+import { useGameSession } from "./gameSessionContext";
 
 const BEST_KEY = "turbo-rush-best";
 
@@ -204,14 +205,14 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     return () => clearTimeout(timer);
   }, [banner]);
 
-  const running = () => ["countdown", "playing"].includes(gameRef.current.phase);
+  const running = () => gameRef.current.phase === "countdown" || gameRef.current.phase === "playing";
+  const soloStarted = hud.phase !== "ready" && hud.phase !== "over";
+  useGameSession(duel ? (duel.live ? "online" : "idle") : soloStarted ? "solo" : "idle", {
+    summarize: () => `${game.score} points · ${(game.distance / 1000).toFixed(1)} km`,
+  });
 
-  // Opening Challenges, How to play or Feedback pauses the race.
   useEffect(() => {
-    if (blocked && running()) {
-      release();
-      if (!duel) setPaused(true);
-    }
+    if (blocked && running()) release();
   }, [blocked]);
 
   useEffect(() => {

@@ -73,7 +73,7 @@ test("app closes covering panels and Hyper Puck closes its own panels on match e
   const app = readFileSync(new URL("../client/App.tsx", import.meta.url), "utf8");
   const start = app.indexOf("<HyperPuckQueueOverlay");
   const overlay = app.slice(start, start + 900);
-  for (const setter of ['setScreen("hyperpuck")', "setSettingsOpen(false)", "setFeedbackOpen(false)", "setHowToOpen(false)", "setBadgesOpen(false)", "setLoginOpen(false)"]) {
+  for (const setter of ['showGame(game)', "setSettingsOpen(false)", "setFeedbackOpen(false)", "setHowToOpen(false)", "setBadgesOpen(false)", "setLoginOpen(false)"]) {
     assert.ok(overlay.includes(setter), setter);
   }
   const hp = readFileSync(new URL("../client/src/hyperpuck/HyperPuck.tsx", import.meta.url), "utf8");
@@ -113,6 +113,6 @@ test("only one Match Found banner: the app one away from Hyper Puck, the game on
 test("the queue pill takes its own row over a game and never covers the header or phone corners", () => {
   const app = readFileSync(new URL("../client/App.tsx", import.meta.url), "utf8");
   assert.match(app, /useQueuePillActive\(\) && screen !== "arena" && screen !== "hyperpuck" \? QUEUE_PILL_ROW : 0/);
-  assert.match(app, /"--match-bars": bars\.height \+ pillRow \+ "px"/);
+  assert.match(app, /"--match-bars": bars\.height \+ pillRow \+ \(screen !== "arena" && parked\.length \? gameResumeHeight/);
   assert.match(app, /windowWidth <= 640\s*\? \{ top: 58, left: 52, right: 52 \}/);
 });

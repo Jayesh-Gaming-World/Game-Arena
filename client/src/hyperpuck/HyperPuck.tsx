@@ -27,6 +27,7 @@ import { hyperPuckSounds } from "./sound";
 import { HyperPuckStage } from "./Stage";
 import type { Pointer } from "./World";
 import { useSpacebarStartReplay } from "../useSpacebarStartReplay";
+import { useGameSession, useGameSessionVisible } from "../gameSessionContext";
 
 const poster = require("../../assets/arena/hyper-puck.jpg") as number;
 const BEST_KEY = "hyper-puck-best";
@@ -80,6 +81,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   const [challengesError, setChallengesError] = useState(false);
   const [notice, setNotice] = useState("");
   const [mode, setMode] = useState<"ai" | "online">("ai");
+  const visible = useGameSessionVisible();
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const invitation = useQueues().find(q=>q.game==="hyper_puck");
@@ -163,7 +165,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   // Start below any seq so returning from another game right as a match is found still shows the banner.
   const foundSeen = useRef(0);
   useEffect(() => {
-    if (session.foundSeq !== foundSeen.current) {
+    if (visible && session.foundSeq !== foundSeen.current) {
       foundSeen.current = session.foundSeq;
       setMode("online");
       // Close Hyper Puck's own panels so the live table is visible right away.
@@ -173,11 +175,11 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
       soundRef.current.unlock();
       if (!announcedByOverlay(session.matchId)) flash("MATCH FOUND!", "#7dffb0", "vs " + session.opponent, 2600);
     }
-  }, [session.foundSeq]);
+  }, [session.foundSeq, visible]);
 
   const overSeen = useRef(false);
   useEffect(() => {
-    if (onlinePhase === "over" && result && !overSeen.current) {
+    if (visible && onlinePhase === "over" && result && !overSeen.current) {
       overSeen.current = true;
       clearTimeout(bannerTimer.current);
       setBanner(null);
@@ -185,7 +187,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
       else soundRef.current.defeat();
     }
     if (onlinePhase !== "over") overSeen.current = false;
-  }, [onlinePhase, result]);
+  }, [onlinePhase, result, visible]);
 
   // Find New Match, the queue badge and Cancel all leave the last online match on the table.
   useEffect(() => {
@@ -202,8 +204,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   }, []);
 
   useEffect(() => {
-    if (onlinePhase !== "idle" && mode !== "online") setMode("online");
-  }, [onlinePhase, mode]);
+    if (visible && onlinePhase !== "idle" && mode !== "online") setMode("online");
+  }, [onlinePhase, mode, visible]);
 
   async function findMatch() {
     soundRef.current.unlock();
@@ -498,6 +500,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   }, []);
 
   function drag(event: GestureResponderEvent) {
+    if (pausedRef.current) return;
     const { locationX, locationY } = event.nativeEvent;
     if (!steerPointer(steerRef.current, locationX, locationY)) return;
     inputRef.current.keys = { x: 0, z: 0 };
@@ -521,6 +524,10 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
 
   const onlineLive = mode === "online" && (onlinePhase === "found" || onlinePhase === "playing");
   const playing = mode === "online" ? onlineLive : hud.phase !== "ready" && hud.phase !== "over";
+  useGameSession(onlineLive ? "online" : playing ? "solo" : "idle", {
+    summarize: () => `Goals ${gameRef.current.goals}–${gameRef.current.aiGoals}`,
+    quit: storeLeave,
+  });
   const shownYou = mode === "online" ? onlineScore.you : hud.goals;
   const shownThem = mode === "online" ? onlineScore.them : hud.aiGoals;
   const themLabel = mode === "online" ? opponentName.toUpperCase() : "CPU";
@@ -579,7 +586,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
             game={gameRef.current}
             input={inputRef.current}
             pointer={pointerRef.current}
-            paused={paused}
+            paused={!onlineLive && paused}
             onEvents={onEvents}
             onFrame={refresh}
             onReady={() => setReady(true)}
@@ -741,8 +748,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
           <MaximizeButton />
         </View>
 
-        <HyperPuckChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={() => setChallengesOpen(false)} />
-        {boardOpen ? (
+        <HyperPuckChallenges open={visible && challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={() => setChallengesOpen(false)} />
+        {visible && boardOpen ? (
           <Modal visible transparent animationType="fade" onRequestClose={() => setBoardOpen(false)}>
             <View style={styles.backdrop}>
               <PanelBackdrop onClose={() => setBoardOpen(false)} />
@@ -750,7 +757,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
             </View>
           </Modal>
         ) : null}
-        {help ? (
+        {visible && help ? (
           <Modal visible transparent animationType="fade" onRequestClose={() => setHelp(false)}>
             <View style={styles.backdrop}>
               <PanelBackdrop onClose={() => setHelp(false)} />

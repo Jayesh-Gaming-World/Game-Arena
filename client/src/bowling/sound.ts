@@ -34,6 +34,11 @@ export function effects() {
         noise(390+Math.random()*270,.32,.5,i*.043);
       }
     },
+    pause(held:boolean) {
+      if (!ctx) return;
+      // AudioContext's clock stops with the roll, including scheduled pin sounds.
+      void (held ? ctx.suspend() : ctx.resume()).catch(()=>{});
+    },
     close(){void ctx?.close();ctx=undefined;}
   };
 }

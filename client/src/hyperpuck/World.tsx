@@ -798,7 +798,7 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
   const color = useMemo(() => new THREE.Color(), []);
 
   useFrame(({ clock }, delta) => {
-    const dt = Math.min(delta, 1 / 30);
+    const dt = paused ? 0 : Math.min(delta, 1 / 30);
     if (pointer.moved && !paused) {
       ray.ndc.set(pointer.x, pointer.y);
       ray.caster.setFromCamera(ray.ndc, camera);

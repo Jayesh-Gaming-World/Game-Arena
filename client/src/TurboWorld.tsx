@@ -403,11 +403,14 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
   }
 
   useFrame((state, delta) => {
+    // Keep the frozen camera and effects as well as the race simulation. The
+    // idle car can still animate while the pre-race stage is loading.
+    if (paused && game.phase !== "ready") return;
     // Physics keeps the 1/30 s clamp; the countdown and wreck timers use real elapsed time.
     const { dt, clockDt } = frameSteps(delta, paused);
     clock.current += dt;
     idle.current += Math.min(delta, 1 / 30);
-    step(game, input, dt, clockDt);
+    if (!paused) step(game, input, dt, clockDt);
     if (game.events.length) {
       const events = game.events.splice(0);
       react(events);

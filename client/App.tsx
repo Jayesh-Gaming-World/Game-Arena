@@ -1,7 +1,7 @@
 import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
 import { HoopsControls } from "./src/HoopsControls";
 import { StatusBar } from "expo-status-bar";
-import { lazy, Suspense, type ComponentRef, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -38,6 +38,8 @@ import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
 import { selectGame } from "./src/gamePerformance";
 
 import { GameGate } from "./src/GameGate";
+import { GameSessionSlot, type GameSessionStatus } from "./src/gameSessionContext";
+import { LeaveGameDialog, ResumeGames, RESUME_ROW_GAP, RESUME_ROW_HEIGHT, type PausedGame } from "./src/GameSessionControls";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone, Club } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
@@ -197,7 +199,8 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "club" | "leaderboard";
+type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "club";
+type GameScreen = Exclude<Screen, "arena" | "name">;
 const EMPTY_FEEDBACK_MESSAGE = "Please enter a message.";
 
 type FeedbackSource = "arena" | "game";
@@ -377,6 +380,14 @@ function renderArenaCard(
 }
 
 
+const GAME_ROUTES = ARENA_CARDS.map((card, index) => ({
+  card,
+  index,
+  screen: (card.club ? "club" : card.slug === "hyper-puck" ? "hyperpuck" : SCREENS[gameId(card.slug) as OriginalGame]) as GameScreen,
+}));
+type GameRoute = typeof GAME_ROUTES[number];
+type LeaveRequest = { game: GameRoute; status: GameSessionStatus; navigate: () => void };
+
 function GoogleMark() {
   return (
     <Svg width={20} height={20} viewBox="0 0 48 48">
@@ -492,6 +503,14 @@ function Arena({ signOut }: { signOut: () => void }) {
   // Monotonic id of the newest leaderboard request; older responses are dropped.
   const leaderboardRequestRef = useRef(0);
   const [screen, setScreen] = useState<Screen>("arena");
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [parked, setParked] = useState<PausedGame[]>([]);
+  const [leaveRequest, setLeaveRequest] = useState<LeaveRequest | null>(null);
+  const gameStatuses = useRef(new Map<string, GameSessionStatus>());
+  const reportGame = useCallback((id: string, status: GameSessionStatus | null) => {
+    if (status) gameStatuses.current.set(id, status);
+    else gameStatuses.current.delete(id);
+  }, []);
   const [prefsReady, setPrefsReady] = useState(false);
   useEffect(() => {
     if (!prefsReady || Platform.OS !== "web") return;
@@ -584,7 +603,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [queuePanel, setQueueOpen] = useState(false);
   const queueOpen = hasQueue && queuePanel;
   const duel = clubQueues.find(q => !pending(q) && q.phase !== "end");
-  const original = originalGame(screen === "leaderboard" ? boardReturn.current : screen);
+  const original = originalGame(screen);
   const entry = original && clubQueues.find(q => q.game === original);
   const active = entry?.online ? entry : undefined;
   const hoops = screen === "game" ? active?.online : undefined;
@@ -595,6 +614,10 @@ function Arena({ signOut }: { signOut: () => void }) {
     setQueueOpen(false);
     if (duelIndex < 0 || !duel || duel.phase === "waiting") return;
     const next = SCREENS[duel.game as OriginalGame];
+    if (!parkForIncoming(GAME_ROUTES[duelIndex])) {
+      duel.cancel();
+      return;
+    }
     if (next) {
       if (next === "game") {
         submittedRef.current = false;
@@ -608,7 +631,9 @@ function Arena({ signOut }: { signOut: () => void }) {
       setScreen("club");
     }
     setLeaving(false);
-    setResultOpen(false);
+    setLeaveRequest(null);
+    setLeaderboardOpen(false);
+    if (next === "game") setResultOpen(false);
     setMenuOpen(false);
     setSettingsOpen(false);
     setFeedbackOpen(false);
@@ -620,6 +645,10 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, [duelIndex, duel?.room]);
   const [clubIndex, setClubIndex] = useState(ARENA_CARDS.findIndex(card => card.slug === "pool-masters"));
   const clubCard = ARENA_CARDS[clubIndex];
+  const currentGame = GAME_ROUTES.find(game => game.screen === screen && (screen !== "club" || game.index === clubIndex));
+  const visibleGames = GAME_ROUTES.filter(game =>
+    game === currentGame || parked.some(saved => saved.id === game.card.slug));
+
   const clubRoom = screen === "club" ? clubQueues.find(q => !pending(q) && q.game === gameId(clubCard.slug))?.room : undefined;
   // A Club match used to remount the whole game screen (and flash its loading
   // gate) when the room arrived. Keep it mounted and only reset the scroll.
@@ -631,25 +660,34 @@ function Arena({ signOut }: { signOut: () => void }) {
     gameScroll.current?.scrollTo({ y: 0, animated: false });
   }, [clubRoom]);
   const arenaLayout = winterArenaLayout(windowWidth, windowHeight);
+  const titleSize = parked.length
+    ? Math.min(arenaLayout.titleSize, Math.floor(windowWidth * 0.43 / TITLE_RATIO))
+    : arenaLayout.titleSize;
+  const lobbyResumeRows = Math.min(parked.length, windowHeight < 480 ? 2 : 3);
+  const lobbyResumeHeight = lobbyResumeRows * RESUME_ROW_HEIGHT + Math.max(0, lobbyResumeRows - 1) * RESUME_ROW_GAP;
+  const extraLobbyHeight = Math.max(0, lobbyResumeHeight - arenaLayout.titleSize);
+  const gameResumeHeight = RESUME_ROW_HEIGHT;
+  const resumeWidth = Math.min(230, Math.floor((windowWidth - arenaLayout.sidePad * 2 - 10) * 0.54));
   const bars = matchBars(windowWidth, hasQueue, !!active, screen === "arena" ? arenaLayout.contentTop : undefined);
   // Over a game the Hyper Puck queue pill gets its own row so it never covers the header.
   const pillRow = useQueuePillActive() && screen !== "arena" && screen !== "hyperpuck" ? QUEUE_PILL_ROW : 0;
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
-  const titledScreen = screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "leaderboard" ? "game" : screen;
+  const titledScreen = screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" ? "game" : screen;
   const gameTitle = GAME_TITLES[titledScreen];
   const howTo = HOW_TO[titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
   const crowded = bars.height > 0 && windowWidth < (bars.beside ? 1120 : 800);
   const scrollDock = Platform.OS === "web" && screen !== "arena" && (windowWidth <= 640 || windowHeight <= 500 || crowded);
-  const compactNav = scrollDock && screen !== "leaderboard" && !pickingGuestName;
+  const compactNav = scrollDock && !pickingGuestName;
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [screen, compactNav]);
-  const paused = queueOpen || leaving || menuOpen || howToOpen || badgesOpen || feedbackOpen || loginOpen || settingsOpen || acInfoOpen;
+  const paused = queueOpen || leaving || !!leaveRequest || menuOpen || howToOpen || badgesOpen
+    || feedbackOpen || loginOpen || settingsOpen || acInfoOpen || leaderboardOpen || developerOpen || accountDeletedNotice;
 
   // The inline Cookies prompt is not a modal. Keep the wallet usable while it is open.
-  const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice;
+  const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen || accountDeletedNotice || leaderboardOpen || !!leaveRequest;
   useEffect(() => {
     if (otherDialogOpen) setAcInfoOpen(false);
   }, [otherDialogOpen]);
@@ -1177,18 +1215,83 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   // Cards with a game behind them get a play badge; the rest say SOON.
+  function gameStatus(game: GameRoute): GameSessionStatus | undefined {
+    const queue = clubQueues.find(q => q.game === gameId(game.card.slug));
+    if ((queue?.online || queue?.table) && queue.phase !== "end" && !pending(queue)) {
+      return { mode: "online", quit: queue.cancel };
+    }
+    if (game.screen !== "game") return gameStatuses.current.get(game.card.slug);
+    const state = practiceRef.current;
+    if (state.phase === "done" || resultOpen) return undefined;
+    return {
+      mode: "solo",
+      summarize: () => `${state.makes} made · Shot ${state.shotIndex + 1} of ${SHOTS_PER_SESSION}`,
+    };
+  }
+
+  function savePausedGame(game: GameRoute, status: GameSessionStatus) {
+    const id = game.card.slug;
+    const summary = status.summarize?.() ?? "";
+    setParked(previous => [
+      { id, title: game.card.title, image: game.card.thumb, summary },
+      ...previous.filter(saved => saved.id !== id),
+    ]);
+    const queue = clubQueues.find(q => q.game === gameId(id) && pending(q));
+    queue?.cancel();
+  }
+
+  // A pairing can finish while the player is browsing or playing another game.
+  function parkForIncoming(game: GameRoute) {
+    if (parked.some(saved => saved.id === game.card.slug)) return false;
+    if (currentGame && currentGame !== game) {
+      const status = gameStatus(currentGame);
+      if (status?.mode === "solo") savePausedGame(currentGame, status);
+    }
+    return true;
+  }
+
+  function requestNavigation(navigate: () => void) {
+    if (leaveRequest) return;
+    setMenuOpen(false);
+    const status = currentGame && gameStatus(currentGame);
+    if (currentGame && status && status.mode !== "idle") {
+      setLeaveRequest({ game: currentGame, status, navigate });
+    } else {
+      navigate();
+    }
+  }
+
+  function finishLeave(keep: boolean) {
+    if (!leaveRequest) return;
+    const { game, status, navigate } = leaveRequest;
+    if (keep) savePausedGame(game, status);
+    else {
+      status.quit?.();
+      setParked(previous => previous.filter(saved => saved.id !== game.card.slug));
+    }
+    setLeaveRequest(null);
+    navigate();
+  }
+
+  function showGame(game: GameRoute) {
+    if (game.screen === "club") setClubIndex(game.index);
+    setScreen(game.screen);
+  }
+
+  function resumeGame(id: string) {
+    const game = GAME_ROUTES.find(route => route.card.slug === id);
+    if (!game || currentGame === game) return;
+    requestNavigation(() => {
+      setParked(previous => previous.filter(saved => saved.id !== id));
+      showGame(game);
+    });
+  }
+
   function openCard(title: string): (() => void) | undefined {
-    const index = ARENA_CARDS.findIndex(card => card.title === title);
-    if (ARENA_CARDS[index]?.club) return () => { setClubIndex(index); setScreen("club"); };
-    if (title === "Fast Hoops") return openFastHoops;
-    if (title === "Bullseye") return () => setScreen("bullseye");
-    if (title === "Galaxy Blitz") return () => setScreen("galaxy");
-    if (title === "Turbo Rush") return () => setScreen("turbo");
-    if (title === "Strike Zone") return () => setScreen("bowling");
-    if (title === "Cricket Smash") return () => setScreen("cricket");
-    if (title === "Penalty Kings") return () => setScreen("penalty");
-    if (title === "Hyper Puck") return () => setScreen("hyperpuck");
-    return undefined;
+    const game = GAME_ROUTES.find(route => route.card.title === title);
+    if (!game) return undefined;
+    if (parked.some(saved => saved.id === game.card.slug)) return () => resumeGame(game.card.slug);
+    return game.screen === "game" ? openFastHoops : () => showGame(game);
   }
 
   function challengeResetLabel(challenge: DailyChallenge): string {
@@ -1214,14 +1317,15 @@ function Arena({ signOut }: { signOut: () => void }) {
 
 
   function closeLeaderboard() {
-    setScreen(boardReturn.current);
+    setLeaderboardOpen(false);
   }
 
   function openLeaderboard() {
-    if (screen === "arena" || screen === "leaderboard" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" || screen === "club") return;
+    if (screen === "arena" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" || screen === "club") return;
     boardReturn.current = screen;
     setLeaderboard([]);
-    setScreen("leaderboard");
+    setMenuOpen(false);
+    setLeaderboardOpen(true);
     void refreshLeaderboard();
   }
 
@@ -1409,14 +1513,25 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function openArena() {
-    if (active) {
-      if (active.phase === "end") exitDuel();
-      else setLeaving(true);
+    if (active?.phase === "end") {
+      exitDuel();
       return;
     }
-    setNameError("");
-    setResultOpen(false);
-    setScreen("arena");
+    if (active) {
+      setLeaving(true);
+      return;
+    }
+    requestNavigation(() => {
+      setNameError("");
+      setResultOpen(false);
+      setScreen("arena");
+    });
+  }
+
+  function returnToHyperPuck() {
+    if (screen === "hyperpuck") return;
+    if (parked.some(saved => saved.id === "hyper-puck")) resumeGame("hyper-puck");
+    else requestNavigation(() => setScreen("hyperpuck"));
   }
 
   function beginPractice(playerName = enteredUsername()) {
@@ -1451,6 +1566,10 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, [prefsReady, authReady, screen, otherDialogOpen, acInfoOpen]);
 
   function openFastHoops() {
+    if (parked.some(saved => saved.id === "basketball")) {
+      resumeGame("basketball");
+      return;
+    }
     if (!prefsReady || !authReady) {
       pendingHoops.current = true;
       return;
@@ -1672,154 +1791,40 @@ function Arena({ signOut }: { signOut: () => void }) {
       </View>
   );
 
-  return (
-    <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[
-      styles.screen,
-      screen === "arena" && styles.arenaScreen,
-      Platform.OS === "web" && ({ "--match-bars": bars.height + pillRow + "px" } as object),
-    ]}>
-      <StatusBar style="light" />
-      {screen === "arena" ? <WinterArenaBackdrop /> : null}
-      {screen !== "name" && screen !== "leaderboard" ? (
-        <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
-      ) : null}
-      {!scrollDock && playerDock}
-      {(active || hasQueue) && (
-        <View
-          pointerEvents="box-none"
-          nativeID="match-bars"
-          style={[
-            styles.matchBars,
-            { height: bars.height },
-            bars.beside && { flexDirection: "row", gap: 8 },
-            screen === "arena" && { position: "absolute", top: bars.top, left: 0, right: 0 },
-          ]}
-          onKeyDown={event => event.stopPropagation()}
-        >
-          {active && <DuelBar q={active} confirming={leaving} onConfirm={setLeaving} exit={exitDuel} />}
-          {hasQueue && (
-            <View pointerEvents="box-none" nativeID="club-queue-badge" style={[styles.queueBar, !bars.beside && { width: "100%" }]}>
-              <QueueBadge open={queueOpen} setOpen={setQueueOpen}
-                title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
-            </View>
-          )}
-        </View>
-      )}
-      {screen === "arena" ? (
-        <View
-          pointerEvents="box-none"
-          style={[
-            styles.queueDock,
-            // Centered above the "Game Arena" title. Phones have no room between the corner
-            // controls, so the pill drops just below them, clear of the settings button.
-            windowWidth <= 640
-              ? { top: 58, left: 52, right: 52 }
-              : { top: Math.round(Math.max(16, 20 * arenaLayout.dockScale)), left: 0, right: 0 },
-          ]}
-        >
-          <HyperPuckQueuePill inHyperPuck={false} onReturn={() => setScreen("hyperpuck")} />
-        </View>
-      ) : pillRow ? (
-        <View pointerEvents="box-none" style={[styles.queueRow, { height: pillRow }]}>
-          <HyperPuckQueuePill inHyperPuck={false} onReturn={() => setScreen("hyperpuck")} />
-        </View>
-      ) : null}
-      <JoinNotice title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
-      {syncNotice && !badgeNotice && !compactNav ? (
-        <View style={styles.badgeNoticeDock} pointerEvents="none">
-          <Text accessibilityLiveRegion="polite" style={styles.badgeNotice}>{syncNotice}</Text>
-        </View>
-      ) : null}
-      {badgeNotice ? (
-        <View nativeID="badge-notice" style={styles.badgeNoticeDock} pointerEvents="none">
-          <View style={styles.badgeNoticeRow}>
-            <Text style={styles.badgeNotice}>{badgeNotice}</Text>
-            <ArenaCoin size={16} />
-            <Text style={styles.badgeNotice}>{CURRENCY_CODE}</Text>
-          </View>
-        </View>
-      ) : null}
-      {screen === "arena" ? (
-        <View nativeID="arena-lobby" style={styles.arenaFill}>
-          <WinterArenaTrim />
-          <View
-            style={[
-              styles.arena,
-              styles.arenaContentPad,
-              Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight },
-              {
-                marginTop: bars.lobbySpace,
-                paddingHorizontal: arenaLayout.sidePad,
-                paddingBottom: arenaLayout.bottomPad,
-                gap: arenaLayout.titleGap,
-                flex: 1,
-              },
-            ]}
-          >
-            <View style={{ height: arenaLayout.welcomeLine, flexShrink: 0 }}>
-              {greetingName ? (
-                <Text
-                  style={[styles.welcomeBack, { fontSize: arenaLayout.welcomeSize, lineHeight: arenaLayout.welcomeLine - 2 }]}
-                  numberOfLines={1}
-                >
-                  {guestVisit ? "Welcome, Guest " : "Welcome back, "}{greetingName}
-                </Text>
-              ) : null}
-            </View>
-            <View nativeID="arena-title" style={styles.arenaTitleRow}>
-              {liteLobby ? <LiteTitle size={arenaLayout.titleSize} /> : (
-                <Image
-                  source={mediumLobby ? require("./assets/winter/medium/title.webp") : titleArt}
-                  resizeMode="contain"
-                  accessibilityRole="header"
-                  accessibilityLabel="Game Arena"
-                  style={{ height: arenaLayout.titleSize, width: arenaLayout.titleSize * TITLE_RATIO }}
-                />
-              )}
-            </View>
-            <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
-              {Array.from({ length: Math.ceil(ARENA_CARDS.length / arenaLayout.columns) }, (_, row) => {
-                const start = row * arenaLayout.columns;
-                return (
-                  <View key={start} style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
-                    {ARENA_CARDS.slice(start, start + arenaLayout.columns).map((game) =>
-                      renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        </View>
-      ) : (
-      <OpponentAction.Provider value={!original || active ? null : {
+  function renderGameScroll(game?: GameRoute) {
+    const visible = game ? game === currentGame : screen === "name";
+    const blocked = !visible || paused;
+    const clubCard = game?.card ?? ARENA_CARDS[clubIndex];
+    return (
+      <OpponentAction.Provider value={!visible || !original || active ? null : {
         label: entry ? "Cancel queue" : "Find opponent",
-        onPress: entry ? entry.cancel : () => join(apiBase,original,currentWalletHeaders()),
+        onPress: entry ? entry.cancel : () => join(apiBase, original, currentWalletHeaders()),
       }}>
-      <MobileMenuContext.Provider value={compactNav ? { open: menuOpen, setOpen: setMenuOpen, dock: playerDock, syncNotice } : null}>
+      <MobileMenuContext.Provider value={visible && compactNav ? { open: menuOpen, setOpen: setMenuOpen, dock: playerDock, syncNotice } : null}>
       <ScrollView
-        ref={gameScroll}
-        key={active?.room ?? "solo"}
-        nativeID="game-scroll"
+        ref={visible ? gameScroll : undefined}
+        key={visible ? active?.room ?? "solo" : "solo"}
+        nativeID={visible ? "game-scroll" : undefined}
         contentContainerStyle={[styles.shell, scrollDock && { paddingHorizontal: 8, paddingTop: 4, gap: 8 }]}
         keyboardShouldPersistTaps="handled"
         style={[styles.arenaScroll, reserveBadgeSpace && !scrollDock ? { marginTop: 36 } : null]}
       >
-        {scrollDock && !compactNav && playerDock}
-        {screen === "club" && clubCard.club ? (
-          <GameGate key={clubCard.club} game={clubCard.club} onExit={() => { duel?.cancel(); openArena(); }}>
+        {visible && scrollDock && !compactNav && playerDock}
+        {game?.screen === "club" && clubCard.club ? (
+          <GameGate key={clubCard.club} game={clubCard.club} active={visible} onExit={openArena}>
             {(loading) => (
-              <Club kind={clubCard.club!} card={clubCard} blocked={loading || paused} apiBase={apiBase}
+              <Club kind={clubCard.club!} card={clubCard} blocked={loading || blocked} apiBase={apiBase}
                 name={profile?.display_name || savedName || "Guest"} headers={currentWalletHeaders()}
                 refresh={refreshWallet} onExit={openArena} onSettings={() => setSettingsOpen(true)}
                 onFeedback={() => openFeedback("game")} />
             )}
           </GameGate>
-        ) : screen === "hyperpuck" ? (
-          <GameGate key="hyperpuck" game="hyperpuck" onExit={active ? exitDuel : openArena}>
+        ) : game?.screen === "hyperpuck" ? (
+          <GameGate key="hyperpuck" game="hyperpuck" active={visible} onExit={openArena}>
             {(loading) => (
               <HyperPuck
                 name={profile?.display_name || savedName || "Guest"}
-                blocked={loading || paused}
+                blocked={loading || blocked}
                 onExit={openArena}
                 onSettings={() => setSettingsOpen(true)}
                 onFeedback={() => openFeedback("game")}
@@ -1827,12 +1832,12 @@ function Arena({ signOut }: { signOut: () => void }) {
               />
             )}
           </GameGate>
-        ) : screen === "penalty" ? (
-          <GameGate key="penalty" game="penalty" onExit={active ? exitDuel : openArena}>
+        ) : game?.screen === "penalty" ? (
+          <GameGate key="penalty" game="penalty" active={visible} onExit={openArena}>
             {(loading) => (
               <PenaltyKings
                 name={profile?.display_name || savedName || "Guest"}
-                blocked={loading || paused}
+                blocked={loading || blocked}
                 onExit={openArena}
                 onFeedback={() => openFeedback("game")}
                 onSettings={() => setSettingsOpen(true)}
@@ -1840,13 +1845,13 @@ function Arena({ signOut }: { signOut: () => void }) {
               />
             )}
           </GameGate>
-        ) : screen === "cricket" ? (
-          <GameGate key="cricket" game="cricket" onExit={active ? exitDuel : openArena}>
+        ) : game?.screen === "cricket" ? (
+          <GameGate key="cricket" game="cricket" active={visible} onExit={openArena}>
             {(loading) => (
-              <CricketSmash name={profile?.display_name || savedName || "Guest"} blocked={loading || paused} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
+              <CricketSmash name={profile?.display_name || savedName || "Guest"} blocked={loading || blocked} onExit={openArena} onSettings={() => setSettingsOpen(true)} onFeedback={() => openFeedback("game")} />
             )}
           </GameGate>
-        ) : screen !== "leaderboard" && !pickingGuestName ? (
+        ) : visible && !pickingGuestName ? (
           <GameTabs
             title={gameTitle}
             onArena={openArena}
@@ -1858,7 +1863,7 @@ function Arena({ signOut }: { signOut: () => void }) {
           />
         ) : null}
 
-        {screen === "name" ? (
+        {!game ? (
           <View nativeID="arena-panel" style={styles.card}>
             <Text style={styles.cardTitle}>
               {pickingAccountName
@@ -1915,54 +1920,44 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         ) : null}
 
-        {/* Each stays mounted behind its leaderboard so Back returns to the game in progress. */}
-        {screen === "bullseye" || (screen === "leaderboard" && boardReturn.current === "bullseye") ? (
-          <View style={screen === "bullseye" ? null : { display: "none" }}>
-            <GameGate key="bullseye" game="bullseye" active={screen === "bullseye"} onExit={active ? exitDuel : openArena}>
+        {game?.screen === "bullseye" ? (
+            <GameGate key="bullseye" game="bullseye" active={visible} onExit={openArena}>
               {(loading) => (
-                <Bullseye blocked={loading || screen !== "bullseye" || paused} onDart={reportBullseyeDart} />
+                <Bullseye blocked={loading || blocked} onDart={reportBullseyeDart} />
               )}
             </GameGate>
-          </View>
         ) : null}
 
-        {screen === "turbo" || (screen === "leaderboard" && boardReturn.current === "turbo") ? (
-          <View style={screen === "turbo" ? null : { display: "none" }}>
-            <GameGate key="turbo" game="turbo" active={screen === "turbo"} onExit={active ? exitDuel : openArena}>
+        {game?.screen === "turbo" ? (
+            <GameGate key="turbo" game="turbo" active={visible} onExit={openArena}>
               {(loading) => (
-                <TurboRush blocked={loading || screen !== "turbo" || paused} onProgress={reportTurboProgress} />
+                <TurboRush blocked={loading || blocked} onProgress={reportTurboProgress} />
               )}
             </GameGate>
-          </View>
         ) : null}
 
-        {/* Stays mounted behind its leaderboard so Back returns to the game in progress. */}
-        {screen === "bowling" || (screen === "leaderboard" && boardReturn.current === "bowling") ? (
-          <View style={screen === "bowling" ? null : { display: "none" }}>
-            <GameGate key="bowling" game="bowling" active={screen === "bowling"} onExit={active ? exitDuel : openArena}>
+        {game?.screen === "bowling" ? (
+            <GameGate key="bowling" game="bowling" active={visible} onExit={openArena}>
               {(loading) => (
                 <StrikeZone
-                  blocked={loading || screen !== "bowling" || paused}
+                  blocked={loading || blocked}
                   onRoll={reportBowlingRoll}
                   onGameOver={submitBowlingScore}
                 />
               )}
             </GameGate>
-          </View>
         ) : null}
 
-        {screen === "galaxy" || (screen === "leaderboard" && boardReturn.current === "galaxy") ? (
-          <View style={screen === "galaxy" ? null : { display: "none" }}>
-            <GameGate key="galaxy" game="galaxy" active={screen === "galaxy"} onExit={active ? exitDuel : openArena}>
+        {game?.screen === "galaxy" ? (
+            <GameGate key="galaxy" game="galaxy" active={visible} onExit={openArena}>
               {(loading) => (
-                <GalaxyBlitz blocked={loading || screen !== "galaxy" || paused} onProgress={reportGalaxyProgress} />
+                <GalaxyBlitz blocked={loading || blocked} onProgress={reportGalaxyProgress} />
               )}
             </GameGate>
-          </View>
         ) : null}
 
-        {screen === "game" ? (
-          <GameGate key="basketball" game="basketball" onExit={active ? exitDuel : openArena} onLoadingChange={loading => { setCourtLoading(loading); if (!loading) hoops?.ready(); }}>
+        {game?.screen === "game" ? (
+          <GameGate key="basketball" game="basketball" active={visible} onExit={openArena} onLoadingChange={loading => { setCourtLoading(loading); if (!loading) hoops?.ready(); }}>
             {() => (
               <GameFrame game="basketball" gap={14}>
                 <Court practice={practice} />
@@ -1977,7 +1972,7 @@ function Arena({ signOut }: { signOut: () => void }) {
                   </View>
                 ) : (
                   <HoopsControls practice={practice} input={meterInputRef}>
-                    <Pressable accessibilityRole="button" style={styles.shootButton} disabled={hoopsHeld} onPress={() => releaseShot(practiceRef.current)}>
+                    <Pressable accessibilityRole="button" style={styles.shootButton} disabled={hoopsHeld || blocked} onPress={() => releaseShot(practiceRef.current)}>
                       <Text style={styles.shootLabel}>{practice.phase === "power" ? "Lock power" : "Shoot"}</Text>
                     </Pressable>
                   </HoopsControls>
@@ -1989,9 +1984,150 @@ function Arena({ signOut }: { signOut: () => void }) {
       </ScrollView>
       </MobileMenuContext.Provider>
       </OpponentAction.Provider>
-      )}
+    );
+  }
 
-      {screen === "leaderboard" && (
+  return (
+    <View nativeID={screen === "arena" ? "arena-screen" : "game-screen"} style={[
+      styles.screen,
+      screen === "arena" && styles.arenaScreen,
+      Platform.OS === "web" && ({
+        "--match-bars": bars.height + pillRow + (screen !== "arena" && parked.length ? gameResumeHeight + (scrollDock ? 0 : 48) : 0) + "px",
+      } as object),
+    ]}>
+      <StatusBar style="light" />
+      {screen === "arena" ? <WinterArenaBackdrop /> : null}
+      {screen !== "name" && !leaderboardOpen ? (
+        <LobbyMusic volume={screen === "arena" ? 0.35 : 0.16} />
+      ) : null}
+      {!scrollDock && playerDock}
+      {(active || hasQueue) && (
+        <View
+          pointerEvents="box-none"
+          nativeID="match-bars"
+          style={[
+            styles.matchBars,
+            { height: bars.height },
+            bars.beside && { flexDirection: "row", gap: 8 },
+            screen === "arena" && { position: "absolute", top: bars.top, left: 0, right: 0 },
+          ]}
+          onKeyDown={event => event.stopPropagation()}
+        >
+          {active && <DuelBar q={active} confirming={leaving} onConfirm={setLeaving} exit={exitDuel} />}
+          {hasQueue && (
+            <View pointerEvents="box-none" nativeID="club-queue-badge" style={[styles.queueBar, !bars.beside && { width: "100%" }]}>
+              <QueueBadge open={queueOpen} setOpen={setQueueOpen}
+                title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
+            </View>
+          )}
+        </View>
+      )}
+      {screen === "arena" ? (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.queueDock,
+            // Centered above the "Game Arena" title. Phones have no room between the corner
+            // controls, so the pill drops just below them, clear of the settings button.
+            windowWidth <= 640
+              ? { top: 58, left: 52, right: 52 }
+              : { top: Math.round(Math.max(16, 20 * arenaLayout.dockScale)), left: 0, right: 0 },
+          ]}
+        >
+          <HyperPuckQueuePill inHyperPuck={false} onReturn={returnToHyperPuck} />
+        </View>
+      ) : pillRow ? (
+        <View pointerEvents="box-none" style={[styles.queueRow, { height: pillRow }]}>
+          <HyperPuckQueuePill inHyperPuck={false} onReturn={returnToHyperPuck} />
+        </View>
+      ) : null}
+      <JoinNotice title={game => ARENA_CARDS.find(c => gameId(c.slug) === game)?.title ?? game} />
+      {syncNotice && !badgeNotice && !compactNav ? (
+        <View style={styles.badgeNoticeDock} pointerEvents="none">
+          <Text accessibilityLiveRegion="polite" style={styles.badgeNotice}>{syncNotice}</Text>
+        </View>
+      ) : null}
+      {badgeNotice ? (
+        <View nativeID="badge-notice" style={styles.badgeNoticeDock} pointerEvents="none">
+          <View style={styles.badgeNoticeRow}>
+            <Text style={styles.badgeNotice}>{badgeNotice}</Text>
+            <ArenaCoin size={16} />
+            <Text style={styles.badgeNotice}>{CURRENCY_CODE}</Text>
+          </View>
+        </View>
+      ) : null}
+      {screen === "arena" ? (
+        <View nativeID="arena-lobby" style={styles.arenaFill}>
+          <WinterArenaTrim />
+          <View
+            style={[
+              styles.arena,
+              styles.arenaContentPad,
+              Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight + extraLobbyHeight },
+              {
+                marginTop: bars.lobbySpace,
+                paddingHorizontal: arenaLayout.sidePad,
+                paddingBottom: arenaLayout.bottomPad,
+                gap: arenaLayout.titleGap,
+                flex: 1,
+              },
+            ]}
+          >
+            <View style={{ height: arenaLayout.welcomeLine, flexShrink: 0 }}>
+              {greetingName ? (
+                <Text
+                  style={[styles.welcomeBack, { fontSize: arenaLayout.welcomeSize, lineHeight: arenaLayout.welcomeLine - 2 }]}
+                  numberOfLines={1}
+                >
+                  {guestVisit ? "Welcome, Guest " : "Welcome back, "}{greetingName}
+                </Text>
+              ) : null}
+            </View>
+            <View style={[styles.arenaTitleRow, parked.length > 0 && [styles.arenaTitleWithResume, { minHeight: Math.max(titleSize, lobbyResumeHeight) }]]}>
+              <View nativeID="arena-title" style={!parked.length && styles.arenaTitleCenter}>
+                {liteLobby ? <LiteTitle size={titleSize} compact={parked.length > 0} /> : (
+                  <Image
+                    source={mediumLobby ? require("./assets/winter/medium/title.webp") : titleArt}
+                    resizeMode="contain"
+                    accessibilityRole="header"
+                    accessibilityLabel="Game Arena"
+                    style={{ height: titleSize, width: titleSize * TITLE_RATIO }}
+                  />
+                )}
+              </View>
+              {parked.length > 0 ? (
+                <View style={{ width: resumeWidth, height: lobbyResumeHeight }}>
+                  <ResumeGames games={parked} onResume={resumeGame} height={lobbyResumeHeight} />
+                </View>
+              ) : null}
+            </View>
+            <View style={[styles.arenaGrid, { gap: arenaLayout.gridGap, flex: 1 }]}>
+              {Array.from({ length: Math.ceil(ARENA_CARDS.length / arenaLayout.columns) }, (_, row) => {
+                const start = row * arenaLayout.columns;
+                return (
+                  <View key={start} style={[styles.arenaRow, { gap: arenaLayout.gridGap }]}>
+                    {ARENA_CARDS.slice(start, start + arenaLayout.columns).map((game) =>
+                      renderArenaCard(game, arenaLayout, openCard(game.title), liteLobby, mediumLobby))}
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      ) : null}
+      {screen !== "arena" && parked.length > 0 ? (
+        <View style={[styles.gameResumeDock, { width: resumeWidth, marginTop: scrollDock ? 0 : 48 }]}>
+          <ResumeGames games={parked} onResume={resumeGame} height={gameResumeHeight} />
+        </View>
+      ) : null}
+      {screen === "name" ? renderGameScroll() : null}
+      {visibleGames.map(game => (
+        <GameSessionSlot key={game.card.slug} id={game.card.slug} active={game === currentGame} report={reportGame}>
+          {renderGameScroll(game)}
+        </GameSessionSlot>
+      ))}
+
+      {leaderboardOpen && (
         <Modal visible transparent animationType="fade" onRequestClose={closeLeaderboard}>
           <View style={styles.modalBackdrop}>
             <PanelBackdrop onClose={closeLeaderboard} />
@@ -2358,6 +2494,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       <SettingsPanel
         visible={settingsOpen}
         nameOnly={settingsMode === "guestName"}
+        gamePaused={settingsOpen && !!currentGame && gameStatus(currentGame)?.mode === "solo"}
         onClose={() => setSettingsOpen(false)}
         currentName={savedName}
         signedIn={Boolean(sessionToken && profile)}
@@ -2396,7 +2533,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         <presence.PresenceHeartbeat
           apiBase={apiBase}
           shell={{
-            screen,
+            screen: leaderboardOpen ? "leaderboard" : screen,
             developerOpen,
             settingsOpen,
             feedbackOpen,
@@ -2515,12 +2652,24 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       </Modal>
+      {leaveRequest ? (
+        <LeaveGameDialog
+          title={leaveRequest.game.card.title}
+          canPause={leaveRequest.status.mode === "solo"}
+          onStay={() => setLeaveRequest(null)}
+          onPause={() => finishLeave(true)}
+          onQuit={() => finishLeave(false)}
+        />
+      ) : null}
       <HyperPuckQueueOverlay
         inHyperPuck={screen === "hyperpuck"}
         onReturn={() => {
-          // Force both matched players into the live match: switch to Hyper Puck and close any
-          // panel that would otherwise cover the table.
-          setScreen("hyperpuck");
+          // A pairing that completes while browsing can preserve a different solo game.
+          const game = GAME_ROUTES.find(route => route.screen === "hyperpuck");
+          if (!game || !parkForIncoming(game)) return;
+          showGame(game);
+          setLeaveRequest(null);
+          setLeaderboardOpen(false);
           setQueueOpen(false);
           setMenuOpen(false);
           setSettingsOpen(false);
@@ -2794,6 +2943,9 @@ const styles = StyleSheet.create({
     gap: 10,
     flexWrap: "wrap",
   },
+  arenaTitleWithResume: { justifyContent: "space-between", alignItems: "flex-start", flexWrap: "nowrap", flexShrink: 0 },
+  arenaTitleCenter: { width: "100%", alignItems: "center" },
+  gameResumeDock: { alignSelf: "flex-end", marginRight: 12 },
   arenaActionButton: {
     backgroundColor: "#3a2418",
     borderColor: "#f0c36a",

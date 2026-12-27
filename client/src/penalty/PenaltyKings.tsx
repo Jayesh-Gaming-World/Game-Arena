@@ -23,6 +23,7 @@ import {
 } from "./penaltyApi";
 import type { DailyChallenge, WalletState } from "../wallet";
 import { useSpacebarStartReplay } from "../useSpacebarStartReplay";
+import { useGameSession, useGameSessionVisible } from "../gameSessionContext";
 
 const ZONES = ["Low left", "Low middle", "Low right", "High left", "High middle", "High right"];
 function shootingTurn(match: ArenaDuel | null, kick: number, sending: boolean) {
@@ -85,6 +86,7 @@ export function PenaltyKings({
   onHowToPlay: () => void;
 }) {
   const duel = useDuel("penalty");
+  const visible = useGameSessionVisible();
   // Web pointer and keyboard listeners outlive individual turns.
   const duelRef = useRef(duel);
   const pending = useRef<number | null>(null);
@@ -107,6 +109,7 @@ export function PenaltyKings({
   const [boardLoading, setBoardLoading] = useState(false);
   const [boardError, setBoardError] = useState(false);
   const [challengesOpen, setChallengesOpen] = useState(false);
+  const held = blocked || boardOpen || challengesOpen;
   const [challenges, setChallenges] = useState<DailyChallenge[]>([]);
   const [challengesLoading, setChallengesLoading] = useState(false);
   const [challengesError, setChallengesError] = useState(false);
@@ -181,10 +184,10 @@ export function PenaltyKings({
     }
   }
   useEffect(() => {
-    blockedRef.current = blocked || boardOpen || challengesOpen;
+    blockedRef.current = held;
     nameRef.current = name;
     duelRef.current = duel;
-  }, [blocked, boardOpen, challengesOpen, name, duel]);
+  }, [held, name, duel]);
   const { width, height } = useWindowDimensions();
   const small = width < 640 || (Platform.OS === "web" && height <= 500);
 
@@ -379,14 +382,14 @@ export function PenaltyKings({
     const onUp = (event: KeyboardEvent) => {
       const direction = keys[event.code];
       if (direction) inputRef.current[direction] = false;
-      if (event.code === "Space" && !typing(event)) event.preventDefault();
+      if (event.code === "Space" && !blockedRef.current && !typing(event)) event.preventDefault();
     };
 
     // Draw-only: drag on the pitch to draw the shot, then tap Space or SHOOT to lock the sweeping power in the green.
     const stage = document.getElementById("penalty-stage");
     const onCanvas = (event: PointerEvent) => (event.target as HTMLElement).tagName === "CANVAS";
     const move = (event: PointerEvent) => {
-      if (sketching === event.pointerId) {
+      if (!blockedRef.current && sketching === event.pointerId) {
         const p = local(event);
         const last = drawStroke.current[drawStroke.current.length - 1];
         if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 2) {
@@ -497,6 +500,9 @@ export function PenaltyKings({
   useSpacebarStartReplay(!duel && (hud.phase === "ready" || hud.phase === "over"), begin, blocked || boardOpen || challengesOpen);
 
   const playing = hud.phase !== "ready" && hud.phase !== "over";
+  useGameSession(duel ? (duel.live ? "online" : "idle") : playing ? "solo" : "idle", {
+    summarize: () => `${game.score} points · Kick ${Math.min(KICKS, game.results.length + 1)} of ${KICKS}`,
+  });
   const aiming = hud.phase === "aim" || hud.phase === "charging";
   const canShoot = aiming && shootingTurn(duel, results.length, sending);
   const striker = duel?.seat === results.length % 2;
@@ -516,8 +522,8 @@ export function PenaltyKings({
         onSettings={onSettings}
         onHowToPlay={onHowToPlay}
       />
-      <PenaltyChallenges open={challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={() => setChallengesOpen(false)} />
-      {boardOpen ? (
+      <PenaltyChallenges open={visible && challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={() => setChallengesOpen(false)} />
+      {visible && boardOpen ? (
         <Modal visible transparent animationType="fade" onRequestClose={() => setBoardOpen(false)}>
           <View style={styles.backdrop}>
             <PanelBackdrop onClose={() => setBoardOpen(false)} />
@@ -538,7 +544,7 @@ export function PenaltyKings({
           >
             <View style={StyleSheet.absoluteFill}>
               <StagePoster source={require("../../assets/arena/penalty-kings.jpg")} />
-              <PenaltyStage game={game} input={input} paused={blocked} onEvents={onEvents} onFrame={onFrame} />
+              <PenaltyStage game={game} input={input} paused={held} onEvents={onEvents} onFrame={onFrame} />
             </View>
             {Platform.OS !== "web" ? (
               <View

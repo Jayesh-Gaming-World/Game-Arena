@@ -1161,7 +1161,7 @@ function DrawnPath({ game }: { game: Game }) {
   );
 }
 
-function Ball({ game }: { game: Game }) {
+function Ball({ game, paused }: { game: Game; paused: boolean }) {
   const ball = useRef<THREE.Mesh>(null);
   const model = useModel(ballModel);
   const sculpted = useMemo(() => {
@@ -1182,7 +1182,7 @@ function Ball({ game }: { game: Game }) {
   const temp = useMemo(() => new THREE.Object3D(), []);
   useFrame((_, dt) => {
     const b = ball.current;
-    if (!b) return;
+    if (paused || !b) return;
     b.position.set(game.ball.x, game.ball.y, game.ball.z);
     if (game.phase === "flight" || game.loose) {
       const speed = game.phase === "flight" ? 20 : Math.min(14, Math.hypot(game.velocity.x, game.velocity.z) * 3);
@@ -1222,7 +1222,7 @@ function Ball({ game }: { game: Game }) {
         <sphereGeometry args={[1, 10, 8]} />
         <meshBasicMaterial color="#ffe08a" transparent opacity={0.32} depthWrite={false} toneMapped={false} />
       </instancedMesh>
-      <CurlTrail game={game} />
+      <CurlTrail game={game} paused={paused} />
       {sculpted ? (
         <primitive ref={ball} object={sculpted} />
       ) : (
@@ -1238,7 +1238,7 @@ function Ball({ game }: { game: Game }) {
 const CURL_TRAIL = 40;
 
 /** A continuous luminous ribbon behind a curved shot, sampled along its flight so it stays smooth at any frame rate. */
-function CurlTrail({ game }: { game: Game }) {
+function CurlTrail({ game, paused }: { game: Game; paused: boolean }) {
   const glow = useRef<THREE.Mesh>(null);
   const core = useRef<THREE.Mesh>(null);
   const fade = useRef(0);
@@ -1255,6 +1255,7 @@ function CurlTrail({ game }: { game: Game }) {
   };
   const geometry = useMemo(() => ({ glow: make(), core: make() }), []);
   useFrame((_, dt) => {
+    if (paused) return;
     const shot = game.shot;
     const curved = Boolean(shot && Math.abs(shot.curve) > 0.05);
     const flying = game.phase === "flight" && curved;
@@ -1358,6 +1359,7 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
 
   // Runs before the other animations so everything draws the same moment.
   useFrame((_, delta) => {
+    if (paused) return;
     const dt = Math.min(delta, 0.1);
     if (input.pointer) {
       aimRay.ndc.set(input.pointer.x, input.pointer.y);
@@ -1399,10 +1401,8 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
         game.aim = { ...drawn.target };
       }
     }
-    if (!paused) {
-      const events = step(game, input, dt);
-      if (events.length > 0) onEvents(events);
-    }
+    const events = step(game, input, dt);
+    if (events.length > 0) onEvents(events);
     onFrame();
 
     // Frame the goal whatever the stage shape, then lean in while the ball flies.
@@ -1420,7 +1420,7 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
   }, -1);
 
   useFrame(() => {
-    if (!keeper.current || !striker.current) return;
+    if (paused || !keeper.current || !striker.current) return;
     animateKeeper(keeper.current, game);
     animateStriker(striker.current, game);
     const ghost = game.phase === "flight" || game.phase === "result" ? 0.28 : 1;
@@ -1457,7 +1457,7 @@ export function PenaltyWorld({ game, input, paused, onEvents, onFrame }: Props) 
       <CrownTarget game={game} />
       <Reticle game={game} />
       <DrawnPath game={game} />
-      <Ball game={game} />
+      <Ball game={game} paused={paused} />
       {low ? null : <Confetti game={game} />}
     </>
   );

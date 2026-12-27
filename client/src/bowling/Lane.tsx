@@ -112,16 +112,17 @@ const Room = memo(function Room({alley,pin}:{alley:T.Group|null;pin:T.Group|null
 
 export type SceneProps = {
   shot:Shot; rack:number[]; roll:Roll|null; replay:boolean; angle:Angle;
-  color:string; onFinish:()=>void; onHit:()=>void;
+  color:string; paused?:boolean; onFinish:()=>void; onHit:()=>void;
 };
 
-export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:SceneProps){
+export function Lane({shot,rack,roll,replay,angle,color,paused,onFinish,onHit}:SceneProps){
   const transition=useRef<{angle:Angle; from:View; current:View; elapsed:number}|null>(null);
   const {high}=useGraphicsQuality();
   const ball=useRef<T.Group>(null);
   const shade=useRef<T.Group>(null);
   const pins=useRef<(T.Group|null)[]>([]);
   const clock=useRef({roll,time:0,hit:false,done:false});
+  const sceneTime=useRef(0);
   const guide=useMemo(()=>Array.from({length:36},(_,i)=>(i+1)/36),[]);
   const pin=useModel(pinModel);
   const ballModelGroup=useModel(ballModel);
@@ -175,7 +176,9 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
     });
   },[sculptedBall,color]);
   useFrame(({camera,size},dt)=>{
-    if(!ball.current || !shade.current) return;
+    if(paused || !ball.current || !shade.current) return;
+    const frameTime=Math.min(.1,Math.max(0,dt));
+    sceneTime.current+=frameTime;
     if(clock.current.roll!==roll) clock.current={roll,time:0,hit:false,done:false};
     const state=clock.current;
     let x=shot.start,z=distance,y=.435,travel=0;
@@ -185,7 +188,7 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
         for(const obj of pins.current) if(obj) obj.visible=false;
       }
       const slow=smooth((state.time-roll.impact+.28)/.25)*(1-smooth((state.time-roll.impact-.34)/.4));
-      state.time+=Math.min(dt,.055)*(1-slow*(replay?.76:.48));
+      state.time+=Math.min(frameTime,.055)*(1-slow*(replay?.76:.48));
       const at=Math.min(state.time*hz,roll.samples.length-1);
       const i=Math.floor(at), a=roll.samples[i], b=roll.samples[Math.min(i+1,roll.samples.length-1)];
       x=mix(a.x,b.x,at-i); z=mix(a.z,b.z,at-i);
@@ -229,7 +232,7 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
       transition.current={angle,from:prior,current:prior,elapsed:0};
     }
     const move=transition.current;
-    move.elapsed+=dt;
+    move.elapsed+=frameTime;
     const view=move.current=move.elapsed<.32
       ? blend(move.from,desired,smooth(move.elapsed/.32)) : desired;
     const lens=camera as T.PerspectiveCamera;
@@ -245,7 +248,7 @@ export function Lane({shot,rack,roll,replay,angle,color,onFinish,onHit}:ScenePro
     <KeyLight follow={ball}/>
     <Impact roll={roll} time={()=>clock.current.time}/>
     {Platform.OS==="web" && high && <Studio moving={!!roll}/>}
-    <Marquee roll={roll} replay={replay} time={()=>clock.current.time}/>
+    <Marquee roll={roll} replay={replay} time={()=>clock.current.time} sceneTime={()=>sceneTime.current}/>
     {deck.map((p,i)=><group key={i} ref={obj=>{pins.current[i]=obj;}} position={[p.x,0,p.z]}>
       <group><Pin model={pin}/></group><Shadow radius={.27} texture={blob}/>
     </group>)}
