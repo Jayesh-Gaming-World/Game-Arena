@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { gameCatalog } from "./game-catalog-fixture.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -28,6 +29,7 @@ async function serve(route, saved) {
   const path = url.pathname;
   if (request.method() === "POST" && path.endsWith("scores")) saved.push(request.postDataJSON());
   if (path === "/api/version") return route.fulfill({ json: build });
+  if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
   if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
   if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
   if (path.startsWith("/api/wallet")) return route.fulfill({
