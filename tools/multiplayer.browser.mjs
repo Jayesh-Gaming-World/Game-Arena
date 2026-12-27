@@ -205,6 +205,12 @@ async function checkStageLayout(slug, selector) {
   // Keep real WebGL and the full viewport on software renderers. Use the
   // game's low setting for these frame checks, leaving club play on Auto.
   const page = await lobby(1280, 800, { lowGraphics: true });
+  const setupActions = {
+    "galaxy-blitz": "LAUNCH",
+    "turbo-rush": "START RACE",
+    "penalty-kings": "Start shootout",
+    "hyper-puck": "Drop the puck",
+  };
   try {
     await page.locator("#arena-tile-" + slug).click();
     await page.mouse.move(0, 0);
@@ -214,10 +220,12 @@ async function checkStageLayout(slug, selector) {
       await button(page, "Start match").tap();
     }
     const stage = page.locator(selector);
+    const start = button(page, "Start game");
     // The stage mounts hidden while software rendering prepares the first WebGL frame.
     await stage.waitFor({ state: "attached" });
     await page.locator("#game-loading").waitFor({ state: "hidden", timeout: 45000 });
     await stage.waitFor({ state: "visible" });
+    if (setupActions[slug]) await button(page, setupActions[slug]).waitFor();
     for (const [width, height] of [[1280, 800], [390, 844], [844, 390]]) {
       console.log("Checking", slug, "at", width, "×", height);
       await page.setViewportSize({ width, height });
@@ -226,8 +234,27 @@ async function checkStageLayout(slug, selector) {
       await button(page, "Maximize").scrollIntoViewIfNeeded({ timeout: 45000 });
       await inReach(page, "Maximize");
       await checkGoldFrame(page, stage, slug);
+      if (slug === "bullseye" || slug === "strike-zone") {
+        await start.scrollIntoViewIfNeeded();
+        await inReach(page, "Start game");
+        if (slug === "bullseye") {
+          assert.equal(await page.locator("#bullseye-hud").isVisible(), false, "The dart HUD appeared before Start");
+          assert.equal(await button(page, "Throw dart").isVisible(), false, "Darts were available before Start");
+        } else {
+          await inReach(page, "2 players");
+          assert.equal(await page.locator("#bowling-settings, #bowling-roll").count(), 0,
+            "Bowling controls appeared before Start");
+        }
+      }
       if (slug === "bullseye" && height <= 500) {
+        await stage.tap();
+        await start.waitFor();
+        await page.keyboard.press("Space");
+        const hud = page.locator("#bullseye-hud");
+        await hud.getByText("1 / 5", { exact: true }).waitFor();
+        assert(await button(page, "Throw dart").isEnabled(), "Starting also threw a dart");
         // The Throw dart button casts a shadow beside the frame in landscape.
+        await button(page, "Throw dart").scrollIntoViewIfNeeded();
         await inReach(page, "Throw dart");
         await button(page, "Maximize").click();
         await inReach(page, "Minimize");
@@ -236,11 +263,18 @@ async function checkStageLayout(slug, selector) {
         await button(page, "Minimize").click();
         await inReach(page, "Maximize");
         await checkGoldFrame(page, stage, "bullseye restored");
+        await button(page, "Throw dart").tap();
+        await hud.getByText(/^2 \/ 5/).waitFor();
       }
     }
     if (slug === "strike-zone") {
       await page.setViewportSize({ width: 1280, height: 800 });
       await button(page.locator("#arena-nav"), "Leaderboard").waitFor();
+      await page.keyboard.press("Space");
+      const roll = button(page, "Roll ball");
+      await roll.waitFor();
+      assert(await roll.isEnabled(), "Starting also rolled the first ball");
+      await stage.getByText(/Frame 1\s*·\s*Ball 1/).waitFor();
       // Gutter on the first ball, then clear all ten pins with the second.
       for (let i = 0; i < 26; i++) await page.keyboard.press("ArrowRight");
       await button(page, "Roll ball").click();
@@ -286,8 +320,10 @@ async function checkClubLayout(slug) {
   try {
     await page.locator("#arena-tile-" + slug).click();
     await page.mouse.move(0, 0);
+    const start = button(page, "Play solo");
+    await start.waitFor();
     for (const playing of [false, true]) {
-      if (playing) await button(page, "Play solo").tap();
+      if (playing) await start.tap();
       const panel = page.locator(playing
         ? "#game-frame-club > #game-body > :first-child"
         : "#arena-topbar + div");

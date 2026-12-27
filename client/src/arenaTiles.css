@@ -32,24 +32,26 @@
   flex: 0 0 auto;
 }
 
-/* The court sets the row height. The shot controls share its bottom edge. */
+/* The court sets the row height. Start and the shot controls share its bottom edge. */
 :is(#game-frame-basketball, #game-max-basketball) > #game-body {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr);
   container-type: inline-size;
 }
 :is(#game-frame-basketball, #game-max-basketball) > #game-body > :first-child,
-#hoops-controls {
+:is(#hoops-controls, #hoops-start) {
   grid-area: 1 / 1;
 }
-#hoops-controls {
+:is(#hoops-controls, #hoops-start) {
   z-index: 3;
   place-self: end center;
   width: min(74%, 400px);
   margin-bottom: clamp(6px, 1.4cqw, 18px);
+}
+#hoops-controls {
   pointer-events: none;
 }
-#hoops-controls [role="button"] {
+#hoops-start, #hoops-controls [role="button"] {
   pointer-events: auto;
   min-height: clamp(44px, 7cqw, 56px) !important;
   box-shadow: 0 3px 10px #0008;

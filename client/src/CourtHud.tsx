@@ -28,13 +28,10 @@ function moveMarker(name: "power" | "accuracy", y: number) {
 }
 
 export function CourtHud({ practice }: { practice: PracticeState }) {
-  const reading = readMeter(practice);
-  const shot = practice.lastShot;
-  const shotNumber = Math.min(practice.shotIndex + 1, SHOTS_PER_SESSION);
-  const powerY = meterAt(reading.power);
-  const accuracyY = accuracyAt(reading.accuracy);
+  const waitingToStart = practice.phase === "ready";
 
   useEffect(() => {
+    if (waitingToStart) return;
     let frame = 0;
     const tick = () => {
       const current = readMeter(practice);
@@ -44,25 +41,29 @@ export function CourtHud({ practice }: { practice: PracticeState }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [practice]);
+  }, [practice, waitingToStart]);
+
+  if (waitingToStart) return null;
+
+  const reading = readMeter(practice);
+  const shot = practice.lastShot;
+  const shotNumber = Math.min(practice.shotIndex + 1, SHOTS_PER_SESSION);
+  const powerY = meterAt(reading.power);
+  const accuracyY = accuracyAt(reading.accuracy);
 
   return (
     <Svg style={styles.hud} width="100%" height="100%" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} pointerEvents="none">
-      {practice.phase === "ready" ? null : (
-        <>
-          <SideMeter name="power" markerY={powerY} live={practice.phase === "power"} />
-          <Rect x="24" y="102" width="500" height="28" rx="14" fill="rgba(8, 12, 24, 0.7)" />
-          <SvgText x="40" y="121" fill="#e8eeff" fontSize="14" fontFamily={FONT}>
-            {practice.phase === "power"
-              ? "Lock power in the green on the right. Left/right aim."
-              : practice.phase === "accuracy"
-                ? "Shoot in the green on the left. Left/right aim."
-                : "Shot released"}
-          </SvgText>
-          {practice.phase === "power" ? null : (
-            <SideMeter name="accuracy" markerY={accuracyY} live={practice.phase === "accuracy"} />
-          )}
-        </>
+      <SideMeter name="power" markerY={powerY} live={practice.phase === "power"} />
+      <Rect x="24" y="102" width="500" height="28" rx="14" fill="rgba(8, 12, 24, 0.7)" />
+      <SvgText x="40" y="121" fill="#e8eeff" fontSize="14" fontFamily={FONT}>
+        {practice.phase === "power"
+          ? "Lock power in the green on the right. Left/right aim."
+          : practice.phase === "accuracy"
+            ? "Shoot in the green on the left. Left/right aim."
+            : "Shot released"}
+      </SvgText>
+      {practice.phase === "power" ? null : (
+        <SideMeter name="accuracy" markerY={accuracyY} live={practice.phase === "accuracy"} />
       )}
       <Rect x="24" y="18" width="236" height="76" rx="14" fill="rgba(8, 12, 24, 0.82)" stroke="rgba(255, 207, 107, 0.55)" />
       <Rect x="24" y="34" width="6" height="44" fill="#e8772e" />
