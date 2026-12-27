@@ -191,13 +191,12 @@ def _is_hashed_asset(path: str) -> bool:
 async def cache_hashed_assets(request: Request, call_next):
     """Let browsers reuse hashed static files without revalidating them on every refresh."""
     response = await call_next(request)
-    if (
-        request.method in ("GET", "HEAD")
-        and _is_hashed_asset(request.url.path)
-        and response.status_code in (200, 304)
-        and "cache-control" not in response.headers
-    ):
-        response.headers["Cache-Control"] = IMMUTABLE_ASSET
+    if request.method in ("GET", "HEAD") and _is_hashed_asset(request.url.path):
+        # A release-window miss can become a valid immutable asset moments later.
+        if response.status_code >= 400:
+            response.headers["Cache-Control"] = "no-store"
+        elif response.status_code in (200, 304) and "cache-control" not in response.headers:
+            response.headers["Cache-Control"] = IMMUTABLE_ASSET
     return response
 
 

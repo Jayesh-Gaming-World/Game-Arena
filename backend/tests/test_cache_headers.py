@@ -95,3 +95,14 @@ def test_index_html_paints_dark_before_the_bundle_runs(client: TestClient) -> No
     assert 'id="arena-instant-backdrop"' in html
     assert 'name="theme-color" content="#080b16"' in html
     assert "#080b16" in html.split("<body", 1)[1].split(">", 1)[0]
+
+@needs_web
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize("path", [
+    "/_expo/static/js/web/index-release-window-missing.js",
+    "/assets/assets/release-window-missing.webp",
+])
+def test_missing_static_assets_are_not_cacheable(client: TestClient, method: str, path: str) -> None:
+    response = client.request(method, path)
+    assert response.status_code == 404
+    assert response.headers.get("cache-control") == "no-store"
