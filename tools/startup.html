@@ -68,22 +68,33 @@
     }
     return true;
   }
-  const timer = setTimeout(() => {
-    if (finish()) return;
-    report("timeout");
-    console.error("Game Arena startup timeout", retry ? "retry" : "initial");
+  // Metro can request multiple entries in parallel. The first failure owns
+  // recovery, even if another error arrives before navigation commits.
+  let recovering = false;
+  function recover(timedOut) {
+    if (recovering || mounted || finish()) return;
+    recovering = true;
+    clearTimeout(timer);
+    if (timedOut) {
+      report("timeout");
+      console.error("Game Arena startup timeout", retry ? "retry" : "initial");
+    }
     if (!retry) return fresh();
-    document.getElementById("arena-startup-id").textContent = "Startup timeout · " + new Date().toISOString();
+    const reason = timedOut ? "Startup timeout" : "Script download failed";
+    document.getElementById("arena-startup-id").textContent = reason + " · " + new Date().toISOString();
     panel.querySelector("button").onclick = fresh;
     panel.hidden = false;
     // A slow script may still finish. Keep observing so the panel can disappear.
-  }, 8000);
+  }
+  const timer = setTimeout(() => recover(true), 8000);
   observer.observe(root, {childList: true, subtree: true});
 
   // Fetch in parallel but execute in Metro order. A document reload alone
   // would reuse the same immutable script URLs from the browser cache.
   for (const entry of document.getElementById("arena-entry").content.querySelectorAll("script")) {
     const script = document.createElement("script");
+    // Only a required entry can trigger a reload. Other errors are telemetry only.
+    script.onerror = () => recover(false);
     script.async = false;
     script.fetchPriority = "high";
     const src = new URL(entry.getAttribute("src"), location.href);

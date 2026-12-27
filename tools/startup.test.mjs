@@ -91,3 +91,36 @@ test("telemetry deduplicates events and excludes private details", () => {
     assert.equal(options.referrerPolicy, "no-referrer");
   }
 });
+
+test("a failed entry retries immediately, once, without reporting a timeout", () => {
+  const page = run();
+  for (const script of page.scripts) {
+    page.events.error({target: {tagName: "SCRIPT"}});
+    script.onerror?.();
+  }
+  assert.equal(page.navigations.length, 1);
+  page.expire();
+  assert.equal(page.navigations.length, 1);
+  assert.deepEqual(page.reports.map(r => JSON.parse(r.options.body).kind), ["script_load"]);
+  const retry = run(page.navigations[0]);
+  retry.scripts[0].onerror?.();
+  assert.equal(retry.navigations.length, 0);
+  assert.equal(retry.panel.hidden, false);
+  retry.expire();
+  assert.equal(retry.reports.length, 0);
+  assert.equal(retry.mount(), "https://example.org/?lang=en#play");
+  assert.ok(retry.panel.removed);
+});
+
+test("unrelated scripts, late errors and concurrent timeouts cannot restart the app", () => {
+  const page = run();
+  page.events.error({target: {tagName: "SCRIPT"}});
+  assert.equal(page.navigations.length, 0);
+  page.mount();
+  page.scripts[1].onerror?.();
+  assert.equal(page.navigations.length, 0);
+  const stalled = run();
+  stalled.expire();
+  stalled.scripts[0].onerror?.();
+  assert.equal(stalled.navigations.length, 1);
+});

@@ -97,6 +97,9 @@ async function exercise(browser, mobile) {
   let navigations = 0;
   let interruptCricket = !smoke;
   let gameStatuses = {};
+  let healthRequests = 0;
+  let catalogRequests = 0;
+  let stallCatalog = false;
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
@@ -109,11 +112,19 @@ async function exercise(browser, mobile) {
     if (url.origin !== site) return route.abort();
     const path = url.pathname;
     if (request.isNavigationRequest()) navigations++;
+    if (path === "/health") {
+      healthRequests++;
+      return route.fulfill({ json: { status: "ok" } });
+    }
     // Block the selected screen, including any speculative hover download.
     if (interruptCricket && /\/CricketSmash-[^/]+\.js$/.test(path)) return route.abort();
     if (path.startsWith("/api/")) {
       if (path === "/api/version") return route.fulfill({ json: build });
-      if (path === "/api/games/status") return route.fulfill({ json: gameCatalog(gameStatuses) });
+      if (path === "/api/games/status") {
+        catalogRequests++;
+        if (stallCatalog) return; // Leave the request pending until the app aborts it.
+        return route.fulfill({ headers: { "Cache-Control": "no-store" }, json: gameCatalog(gameStatuses) });
+      }
       if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
       if (path === "/api/feedback/mine" && request.method() === "GET") return route.fulfill({ json: feedbackHistory });
       if (path === "/api/feedback/private" && request.method() === "POST" && feedbackReplies.length) {
@@ -470,6 +481,7 @@ async function exercise(browser, mobile) {
     assert.equal(await page.evaluate(() => navigator.maxTouchPoints > 0), mobile);
     for (const slug of gameSlugs) await visible(page.locator("#arena-tile-" + slug));
 
+    assert.equal(healthRequests, 0, "Leaderboard health check ran during lobby startup");
     const feedback = page.locator("#arena-feedback-send");
     const send = button("Send arena feedback");
     const resume = button("Resume feedback draft");
@@ -639,6 +651,42 @@ async function exercise(browser, mobile) {
     }
     if (!smoke) await checkGameSessions();
     assert.equal(navigations, 1, "Unexpected startup retry or reload");
+    if (smoke) {
+      step = "the catalog starts with the document and is reused by the lobby";
+      assert.equal(catalogRequests, 1);
+      assert.equal(await page.evaluate(() =>
+        performance.getEntriesByName(location.origin + "/api/games/status")[0]?.initiatorType), "link");
+
+      step = "a stalled catalog offers Retry and recovers without a page reload";
+      await page.clock.install();
+      stallCatalog = true;
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByText("Game availability could not be loaded.", { exact: true }).waitFor({ timeout: 14_000 });
+      assert.equal(await page.locator('[id^="arena-tile-"]').count(), 0);
+      stallCatalog = false;
+      await press(button("Retry"));
+      await visible(page.locator("#arena-tile-basketball"));
+      assert.equal(await page.locator('[id^="arena-tile-"]').count(), gameSlugs.length);
+      assert.equal(navigations, 2);
+
+      step = "hidden tabs skip catalog polls and refresh on return";
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { value: true, configurable: true });
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const beforeHidden = catalogRequests;
+      await page.clock.fastForward(15_000);
+      gameStatuses = { "strike-zone": "suspended" };
+      await page.evaluate(() => {
+        delete document.hidden;
+        delete document.visibilityState;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await page.locator("#arena-tile-strike-zone").waitFor({ state: "detached" });
+      assert.equal(catalogRequests, beforeHidden + 1);
+      assert.equal(await page.locator('[id^="arena-tile-"]').count(), gameSlugs.length - 1);
+    }
     if (!smoke && !gameSession) await checkGameCatalog();
     assert.deepEqual(errors, []);
     console.log(name, smoke ? "lobby smoke passed" : "dialog regressions passed");
