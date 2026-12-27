@@ -80,6 +80,66 @@ async function inReach(page, name) {
   );
 }
 
+async function checkQueueRefresh(width, height) {
+  const page = await lobby(width, height);
+  const tap = width < 640;
+  const press = locator => tap ? locator.tap() : locator.click();
+  const queues = (count) => `Queues, ${count} waiting, 0 ready`;
+  const traffic = [];
+  page.on("response", response => {
+    const path = new URL(response.url()).pathname;
+    if (path.startsWith("/api/club/") && path.endsWith("/queue")) {
+      traffic.push([path, response.request().postDataJSON()?.action, response.status()]);
+    }
+  });
+  const queueResponse = (game, action) => page.waitForResponse(response =>
+    response.ok() &&
+    new URL(response.url()).pathname === `/api/club/${game}/queue` &&
+    response.request().postDataJSON()?.action === action);
+  const joined = game => queueResponse(game, "join");
+  try {
+    for (const slug of ["pool-masters", "spin-clash"]) {
+      await press(page.locator("#arena-tile-" + slug));
+      await Promise.all([joined(slug.replaceAll("-", "_")), press(button(page, "Find opponent"))]);
+      await press(button(page, "Browse Arena"));
+    }
+    await Promise.all([
+      joined("pool_masters"), joined("spin_clash"),
+      page.reload({ waitUntil: "domcontentloaded" }),
+    ]);
+    await inReach(page, queues(2));
+    await press(button(page, queues(2)));
+    await Promise.all([queueResponse("spin_clash", "leave"), press(button(page, "Cancel Spin Clash"))]);
+    await press(button(page, "Close queues"));
+    await Promise.all([joined("pool_masters"), page.reload({ waitUntil: "domcontentloaded" })]);
+    await inReach(page, queues(1));
+    await press(button(page, queues(1)));
+    assert.equal(await button(page, "Cancel Spin Clash").count(), 0, "Canceled queue came back");
+    await Promise.all([queueResponse("pool_masters", "leave"), press(button(page, "Cancel Pool Masters"))]);
+    await page.locator("#club-queue-badge").waitFor({ state: "hidden" });
+    if (tap) {
+      await press(page.locator("#arena-tile-hyper-puck"));
+      await press(button(page, "Play Online 1v1"));
+      // The response to join can reach Playwright before the app stores the
+      // ticket. A poll confirms the page can release that ticket on reload.
+      await Promise.all([queueResponse("hyper_puck", "poll"), press(button(page, "Queue for Online 1v1"))]);
+      await Promise.all([joined("hyper_puck"), page.reload({ waitUntil: "domcontentloaded" })]);
+      await inReach(page, queues(1));
+      await press(page.locator("#arena-tile-hyper-puck"));
+      await inReach(page, "Cancel queue");
+      await Promise.all([queueResponse("hyper_puck", "leave"), press(button(page, "Cancel queue"))]);
+      await page.locator("#club-queue-badge").waitFor({ state: "hidden" });
+    }
+    console.log(`Passed queue refresh and cancel at ${width}×${height}`);
+  } catch (error) {
+    console.error("Queue requests before failure", traffic.slice(-16));
+    await page.screenshot({ path: `failure-queue-reload-${width}.png` }).catch(() => {});
+    throw error;
+  } finally {
+    await page.context().close();
+  }
+}
+
 async function checkReadyPauseActions(page) {
   const dialog = page.locator("#online-pause-dialog");
   await dialog.getByText("Waiting for your opponent to resume.", { exact: true }).waitFor();
@@ -595,7 +655,14 @@ async function playSharedPause(slug, title, table) {
   try {
     await Promise.all([tile(a).click(), tile(b).tap()]);
     await press(a, "Find opponent");
-    await watchA("queue", state => state.phase === "waiting", title + ": first player did not queue");
+    const first = await watchA("queue", state => state.phase === "waiting", title + ": first player did not queue");
+    if (table) {
+      step = "restore the desktop search from a refresh";
+      await a.reload({ waitUntil: "domcontentloaded" });
+      await watchA("queue", state => state.phase === "waiting" && state.ticket !== first.state.ticket,
+        title + ": the refreshed player did not rejoin the queue");
+    }
+    step = "pair and enter the match";
     await press(b, "Find opponent");
     const join = `Join ${title}`;
     await Promise.all([button(a, join).waitFor(), button(b, join).waitFor()]);
@@ -741,10 +808,18 @@ async function playSharedPause(slug, title, table) {
   }
 }
 
+const sharedPauseOnly = process.argv.includes("--shared-pause");
+const queueReloadOnly = process.argv.includes("--queue-reload");
 try {
-  await playSharedPause("pool-masters", "Pool Masters", true);
-  await playSharedPause("arrow-legends", "Arrow Legends", false);
-  if (!process.argv.includes("--shared-pause")) {
+  if (!sharedPauseOnly) {
+    await checkQueueRefresh(1280, 800);
+    await checkQueueRefresh(390, 844);
+  }
+  if (!queueReloadOnly) {
+    await playSharedPause("pool-masters", "Pool Masters", true);
+    await playSharedPause("arrow-legends", "Arrow Legends", false);
+  }
+  if (!sharedPauseOnly && !queueReloadOnly) {
     for (const slug of ["pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"]) {
       await checkClubLayout(slug);
     }
