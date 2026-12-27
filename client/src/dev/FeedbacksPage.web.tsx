@@ -318,6 +318,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                 <th scope="col">Priority</th>
                 <th scope="col">Kind</th>
                 <th scope="col">Message</th>
+                <th scope="col">Reported from</th>
                 <th scope="col">PR details</th>
                 <th scope="col">Reporter</th>
                 <th scope="col">Fixer</th>
@@ -342,6 +343,11 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                         <small><span title={row.implementation}>✓ Implementation notes</span></small>
                       ) : null}
                       <LearningMeta row={row} collapsible expanded={expandedLearnings.has(row.id)} onToggle={() => toggleLearning(row.id)} />
+                    </td>
+                    <td className="devfb-reported-from">
+                      {row.reported_game
+                        ? <span className="devfb-reported-game">{gameLabel(row.reported_game)}</span>
+                        : <span className="devfb-none" aria-label="Not reported from a game">—</span>}
                     </td>
                     <td className="devfb-pr"><PrDetailsCell value={row.pr_details} /></td>
                     <td className="devfb-reporter">{reporterOf(row)}</td>
