@@ -70,6 +70,11 @@ async function play(browser, { name, viewport, touch }) {
     localStorage.setItem("arena_graphics_quality", "low");
   });
   await page.route("**/*", serve);
+  let healthRequests = 0;
+  await page.route(site + "/health", route => {
+    healthRequests++;
+    return route.fulfill({ json: { status: "ok" } });
+  });
   const button = label => page.getByRole("button", { name: label, exact: true });
   const press = target => touch ? target.tap() : target.click();
   const act = label => touch ? button(label).tap() : page.keyboard.press("Space");
@@ -107,6 +112,21 @@ async function play(browser, { name, viewport, touch }) {
     await page.goto(site);
     await press(page.locator("#arena-tile-basketball"));
     await page.locator("#game-loading").waitFor({ state: "hidden" });
+    // After closing the board, Space should start and then lock power without reopening it.
+    if (name !== "landscape") {
+      for (const boardFailed of [false, true]) {
+        if (boardFailed) {
+          await page.route("**/api/leaderboard?*", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+        }
+        if (touch) await press(button("Game menu"));
+        await press(button("Leaderboard"));
+        await page.getByText(boardFailed ? "Leaderboard unavailable." : "No scores yet. Be the first.", { exact: true }).waitFor();
+        await page.getByText("API connected", { exact: true }).waitFor();
+        assert.equal(healthRequests, boardFailed ? 1 : 0, "Only probe connectivity after a failed board request");
+        await press(button("Close leaderboard"));
+        await button("Close leaderboard").waitFor({ state: "hidden" });
+      }
+    }
     const start = page.locator("#game-frame-basketball").getByRole("button", { name: "Start game", exact: true });
     await start.scrollIntoViewIfNeeded();
     const box = await start.boundingBox();

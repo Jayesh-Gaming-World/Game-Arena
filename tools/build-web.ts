@@ -62,6 +62,8 @@ function addInstantBackdrop(html: string): string {
   const preloads = artPreloadScript(art, mediumArt);
   const head = [
     `<meta name="arena-build" content="${build.id ? encodeURIComponent(build.id) : ""}" />`,
+    // Match apiRequest's credentials so the lobby consumes this single fetch.
+    `<link rel="preload" as="fetch" href="/api/games/status" crossorigin="use-credentials" />`,
     `<meta name="theme-color" content="#080b16" />`,
     `<meta name="color-scheme" content="dark" />`,
     `<style id="arena-instant-backdrop">

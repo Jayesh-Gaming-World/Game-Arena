@@ -5,6 +5,8 @@ import { gameLinkFromUrl, parseGameAvailability, type GameAvailability, type Gam
 export type { GameStatus } from "./gameAvailabilityModel";
 
 const REFRESH_MS = 15_000;
+// Allow the server’s 10s cold-start window, then offer Retry before the next poll.
+const REQUEST_TIMEOUT_MS = 11_000;
 const RETURN_GAME_KEY = "arena-sign-in-return-game";
 
 export function initialGameLink(): string | null {
@@ -42,6 +44,7 @@ export function useGameAvailability(apiBase: string, slugs: readonly string[]) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    const deadline = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
       const data = await apiRequest<unknown>(apiBase, "/api/games/status", { signal: controller.signal });
       const games = parseGameAvailability(data, slugs);
@@ -51,13 +54,18 @@ export function useGameAvailability(apiBase: string, slugs: readonly string[]) {
       setError(false);
     } catch {
       if (request.current === controller) setError(true);
+    } finally {
+      clearTimeout(deadline);
+      if (request.current === controller) request.current = null;
     }
   }, [apiBase, slugs]);
 
   useEffect(() => {
     const update = () => { void refresh(); };
     update();
-    const timer = setInterval(update, REFRESH_MS);
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) update();
+    }, REFRESH_MS);
     const onVisibility = () => { if (document.visibilityState === "visible") update(); };
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
     return () => {

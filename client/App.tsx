@@ -1056,7 +1056,6 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, [walletReady, apiBase]);
 
   useEffect(() => {
-    void checkApi();
     void loadProviders(apiBase)
       .then(setProviders)
       .catch(() => setProviders(null));
@@ -1124,7 +1123,13 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   useSpacebarStartReplay(
     screen === "game" && (hoopsReady || resultOpen),
-    () => beginPractice(),
+    () => {
+      // The leaderboard restores focus to its opener. The next Space is for the shot.
+      if (Platform.OS === "web" && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      beginPractice();
+    },
     courtLoading || paused,
   );
 
@@ -1142,12 +1147,12 @@ function Arena({ signOut }: { signOut: () => void }) {
     return "";
   }
 
-  async function checkApi() {
+  async function checkApi(isCurrent: () => boolean) {
     try {
       await apiRequest(apiBase, "/health");
-      setApiStatus("API connected");
+      if (isCurrent()) setApiStatus("API connected");
     } catch {
-      setApiStatus("API offline — local play only");
+      if (isCurrent()) setApiStatus("API offline — local play only");
     }
   }
 
@@ -1638,15 +1643,19 @@ function Arena({ signOut }: { signOut: () => void }) {
     const isCurrent = () => isCurrentLeaderboardRequest(request, leaderboardRequestRef.current, boardReturn.current);
     const query = "?game=" + LEADERBOARDS[targetGame].key;
     setBoardLoading(true);
+    setApiStatus("Checking API…");
     try {
       const entries = await apiRequest<LeaderboardEntry[]>(apiBase, "/api/leaderboard" + query);
       // A late response for an older request or another game must not overwrite the current board.
       if (!isCurrent()) return;
+      setApiStatus("API connected");
       setLeaderboard(entries);
       setBoardError(false);
     } catch {
       if (!isCurrent()) return;
       setBoardError(true);
+      // A failed board may still have a healthy API. Only probe on this path.
+      void checkApi(isCurrent);
     } finally {
       // Only the newest request for the game on screen may clear the loading state.
       if (isCurrent()) setBoardLoading(false);
