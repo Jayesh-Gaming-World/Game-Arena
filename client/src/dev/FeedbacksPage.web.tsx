@@ -72,12 +72,15 @@ function PrDetailsCell({ value }: { value: string | null }) {
 /** Scope, game and tag chips for a report's reusable-learning metadata.
  *  In list rows the learning text stays collapsed behind a compact toggle so rows keep their height;
  *  the edit drawer (collapsible = false) keeps showing the full learning text. */
-function LearningMeta({ row, learning = true, collapsible = false, expanded = false, onToggle }: {
+function LearningMeta({ row, learning = true, collapsible = false, expanded = false, onToggle,
+  tagsExpanded = false, onToggleTags }: {
   row: DevFeedback;
   learning?: boolean;
   collapsible?: boolean;
   expanded?: boolean;
   onToggle?: () => void;
+  tagsExpanded?: boolean;
+  onToggleTags?: () => void;
 }) {
   const tags = rowTags(row);
   const learned = learning && hasLearning(row);
@@ -86,13 +89,36 @@ function LearningMeta({ row, learning = true, collapsible = false, expanded = fa
   const hasChips = Boolean(row.scope || row.game || tags.length);
   const learningId = "devfb-learning-" + row.id;
   const open = !collapsible || expanded;
+  // #150: in list rows the triage chips (scope, game, tags) stay collapsed behind a "Tags (N)" toggle.
+  const chipCount = (row.scope ? 1 : 0) + (row.game ? 1 : 0) + tags.length;
+  const tagsOpen = !collapsible || tagsExpanded;
+  const tagsId = "devfb-tags-" + row.id;
   return (
     <div className="devfb-learn">
       {hasChips || (collapsible && learned) ? (
         <div className="devfb-chips">
+          {collapsible && hasChips ? (
+            <button
+              type="button"
+              className="devfb-chip devfb-learntoggle devfb-tagstoggle"
+              data-chip="tags-toggle"
+              aria-expanded={tagsExpanded}
+              aria-controls={tagsId}
+              aria-label={(tagsExpanded ? "Hide tags for report " : "Show tags for report ") + row.id}
+              onClick={(event) => { event.stopPropagation(); onToggleTags?.(); }}
+              onKeyDown={(event) => event.stopPropagation()}
+            >
+              <span>{"Tags (" + chipCount + ")"}</span>
+              <span className="devfb-learntoggle-caret" aria-hidden="true">{tagsExpanded ? "▾" : "▸"}</span>
+            </button>
+          ) : null}
+          {hasChips && tagsOpen ? (
+          <span className="devfb-tagchips" id={collapsible ? tagsId : undefined}>
           {row.scope ? <span className="devfb-chip" data-chip="scope" title="Scope">{scopeLabel(row.scope)}</span> : null}
           {row.game ? <span className="devfb-chip" data-chip="game" title="Game">{gameLabel(row.game)}</span> : null}
           {tags.map((tag) => <span key={tag} className="devfb-chip" data-chip="tag">#{tag}</span>)}
+          </span>
+          ) : null}
           {collapsible && learned ? (
             <button
               type="button"
@@ -169,6 +195,13 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const [editingId, setEditingId] = useState<number | null>(null);
   // Rows whose learning text is expanded in place; collapsed by default to keep rows compact.
   const [expandedLearnings, setExpandedLearnings] = useState<ReadonlySet<number>>(() => new Set());
+  // Rows whose triage tags are expanded in place; collapsed by default (#150).
+  const [expandedTags, setExpandedTags] = useState<ReadonlySet<number>>(() => new Set());
+  const toggleTags = (id: number) => setExpandedTags((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   const toggleLearning = (id: number) => setExpandedLearnings((prev) => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -341,11 +374,8 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                     <td><span className="devfb-kind">{labelFor(row.kind)}</span></td>
                     <td className="devfb-message">
                       <p>{row.message}</p>
-                      {row.reported_game ? <small>Reported from {gameLabel(row.reported_game)}</small> : null}
-                      {row.implementation ? (
-                        <small><span title={row.implementation}>✓ Implementation notes</span></small>
-                      ) : null}
-                      <LearningMeta row={row} collapsible expanded={expandedLearnings.has(row.id)} onToggle={() => toggleLearning(row.id)} />
+                      <LearningMeta row={row} collapsible expanded={expandedLearnings.has(row.id)} onToggle={() => toggleLearning(row.id)}
+                        tagsExpanded={expandedTags.has(row.id)} onToggleTags={() => toggleTags(row.id)} />
                     </td>
                     <td className="devfb-reported-from">
                       {row.reported_game

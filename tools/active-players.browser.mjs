@@ -145,7 +145,8 @@ async function run(browser, mobile) {
   const feedbackItem = { kind: "feature", priority: "P2", message: "Add a replay option", platform: "web", reporter: "Tester",
     source: "game", status: "open", created_at: trackedSince };
   const feedbackRows = [
-    { ...feedbackItem, id: 42, reported_game: "basketball", game: "pool_masters" },
+    { ...feedbackItem, id: 42, reported_game: "basketball", game: "pool_masters", implementation: "Added the replay button and verified it",
+      scope: "single_game", tags: ["replay", "hud"] },
     { ...feedbackItem, id: 41, source: "arena", message: "Legacy lobby report" },
   ];
   const feedbackPatches = [];
@@ -437,8 +438,17 @@ async function run(browser, mobile) {
   // Reported game stays visible separately from developer learning metadata.
   await page.locator("#developer-tool-feedbacks").click();
   const feedbackRow = page.getByRole("row").filter({ hasText: "Add a replay option" });
-  await feedbackRow.getByText("Reported from Fast Hoops", { exact: true }).waitFor();
-  await feedbackRow.getByText("Pool Masters", { exact: true }).waitFor();
+  await feedbackRow.waitFor();
+  // #150: triage tags (scope, game, tags) start collapsed behind a "Tags (N)" toggle in the Message column.
+  const tagsToggle = feedbackRow.locator("td.devfb-message button.devfb-tagstoggle");
+  await tagsToggle.waitFor();
+  assert.equal(await tagsToggle.getAttribute("aria-label"), "Show tags for report 42", tag + " tags toggle is labeled");
+  assert.equal((await tagsToggle.innerText()).replace(/\s+/g, " ").trim().startsWith("Tags (4)"), true,
+    tag + " tags toggle counts the scope, game and tag chips");
+  assert.equal(await tagsToggle.getAttribute("aria-expanded"), "false", tag + " triage tags start collapsed");
+  const triageChips = feedbackRow.locator('td.devfb-message .devfb-chip:is([data-chip="scope"], [data-chip="game"], [data-chip="tag"])');
+  assert.equal(await triageChips.count(), 0, tag + " triage chips are hidden while collapsed");
+  await capture(page, tag + "-feedback-message-collapsed");
   // #147: a dedicated Reported from column shows the captured game, or a dash when there is none.
   const feedbackHeaders = await page.locator("#dev-feedbacks thead th").allInnerTexts();
   const reportedFromIndex = feedbackHeaders.findIndex((text) => text.trim().toLowerCase() === "reported from");
@@ -449,8 +459,27 @@ async function run(browser, mobile) {
   const legacyRow = page.getByRole("row").filter({ hasText: "Legacy lobby report" });
   assert.equal((await legacyRow.locator("td").nth(reportedFromIndex).innerText()).trim(), "—",
     tag + " missing reported_game shows a dash");
-  assert.equal(await feedbackRow.locator("td.devfb-message").getByText("Reported from Fast Hoops", { exact: true }).count(), 1,
-    tag + " Message column keeps its Reported from subtitle");
+  // #150: the Message column no longer repeats the game as a "Reported from" subtitle.
+  assert.equal(await feedbackRow.locator("td.devfb-message").getByText(/Reported from/).count(), 0,
+    tag + " Message column does not repeat Reported from");
+  assert.equal(await page.locator("#dev-feedbacks td.devfb-message").getByText(/Implementation notes/).count(), 0,
+    tag + " Message column does not show Implementation notes");
+  // #150: expanding the toggle reveals every triage chip without clipping, and collapsing hides them again.
+  if (mobile) await tagsToggle.tap(); else await tagsToggle.click();
+  assert.equal(await tagsToggle.getAttribute("aria-expanded"), "true", tag + " tags toggle expands");
+  assert.deepEqual((await triageChips.allInnerTexts()).map((text) => text.trim()), ["Single game", "Pool Masters", "#replay", "#hud"],
+    tag + " expanded toggle shows all triage tags");
+  assert.equal(await page.getByRole("dialog", { name: "Edit report 42" }).count(), 0, tag + " tags toggle does not open the editor");
+  // On phones the table scrolls horizontally, so bring the Message cell into view before checking.
+  await feedbackRow.locator("td.devfb-message").scrollIntoViewIfNeeded();
+  await noClipOrOverlap(page, "td.devfb-message .devfb-chip", tag + " expanded triage tags");
+  for (const chip of await triageChips.all()) {
+    assert.equal(await chip.evaluate((el) => el.scrollWidth > el.clientWidth + 1), false, tag + " triage chip is not clipped");
+  }
+  await capture(page, tag + "-feedback-message-tags-expanded");
+  if (mobile) await tagsToggle.tap(); else await tagsToggle.click();
+  assert.equal(await tagsToggle.getAttribute("aria-expanded"), "false", tag + " tags toggle collapses again");
+  assert.equal(await triageChips.count(), 0, tag + " triage chips hide again when collapsed");
   for (const cell of [reportedCell, legacyRow.locator("td").nth(reportedFromIndex)]) {
     const clipped = await cell.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     assert.equal(clipped, false, tag + " Reported from cell is not clipped");
@@ -511,6 +540,9 @@ async function run(browser, mobile) {
   assert.equal(await editor.getByRole("combobox", { name: "Reported from", exact: true }).locator("option:checked").innerText(), "Fast Hoops",
     tag + " triage drawer shows the stored Reported from game");
   assert.equal(await editor.getByLabel("Game", { exact: true }).inputValue(), "pool_masters");
+  // #150: Implementation stays editable in the triage drawer even though the table no longer shows it.
+  assert.equal(await editor.getByPlaceholder("What changed and how it was verified").inputValue(), "Added the replay button and verified it",
+    tag + " triage drawer still shows the stored Implementation");
 
   // #148: the triage drawer has an editable Reported from dropdown that saves reported_game.
   const reportedFrom = editor.getByRole("combobox", { name: "Reported from", exact: true });
@@ -543,8 +575,8 @@ async function run(browser, mobile) {
   await page.getByRole("searchbox", { name: "Search" }).fill("");
   await legacyRow.waitFor();
   assert.equal((await reportedCell.innerText()).trim(), "Turbo Rush", tag + " table column shows the saved game");
-  assert.equal(await feedbackRow.locator("td.devfb-message").getByText("Reported from Turbo Rush", { exact: true }).count(), 1,
-    tag + " Message subtitle follows the saved game");
+  assert.equal(await feedbackRow.locator("td.devfb-message").getByText(/Reported from/).count(), 0,
+    tag + " Message column still does not repeat Reported from after saving");
 
   // The saved value survives a reload.
   await page.reload({ waitUntil: "networkidle" });
