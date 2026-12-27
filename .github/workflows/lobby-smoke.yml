@@ -54,6 +54,7 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/fast-hoops.browser.mjs
           elif [ "${{ matrix.args }}" = "--boosts" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/boosts.browser.mjs
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/arena-boost.browser.mjs
           else
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/dialogs.browser.mjs ${{ matrix.args }}
           fi
