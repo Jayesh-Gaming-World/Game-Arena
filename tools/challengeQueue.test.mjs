@@ -65,3 +65,45 @@ test("a previous day's event cannot count toward today's challenges", async () =
   assert.match(notices[0], /expired/);
   assert.deepEqual(await storage.getAllKeys(), []);
 });
+
+
+// Feedback #175: each Club result is durable and replays only for its original wallet.
+for (const club of ["pool_masters", "spin_clash", "arrow_legends", "mini_golf_paradise"]) {
+  test(club + " reward survives reload without changing wallet or event ID", async () => {
+    const storage = memory();
+    const owner = "guest:club-player";
+    const report = { game: "club/" + club, data: { event_id: "club-" + club.replaceAll("_", "-"), score: 30 } };
+    const attempts = [];
+    const first = challengeQueue(storage, "arena", owner, async event => {
+      attempts.push({ game: event.game, data: event.data });
+      throw Error("wallet temporarily unavailable");
+    }, noop);
+    await first.enqueue(report);
+    first.stop();
+    const replay = (base, scope) => challengeQueue(storage, base, scope, async event => {
+      attempts.push({ game: event.game, data: event.data });
+    }, noop).flush();
+    await replay("arena", "guest:another-player");
+    await replay("other-api", owner);
+    assert.deepEqual(attempts, [report]);
+    await replay("arena", owner);
+    await replay("arena", owner);
+    assert.deepEqual(attempts, [report, report]);
+    assert.deepEqual(await storage.getAllKeys(), []);
+  });
+}
+
+test("restored Club progress rejects unknown routes and prior-day events", async () => {
+  const storage = memory();
+  const prefix = "arena-progress:" + JSON.stringify(["arena", "guest:club-player"]) + ":";
+  await storage.setItem(prefix + "unknown-event", JSON.stringify({
+    game: "club/not_a_game", data: { event_id: "unknown-event", score: 30 }, created: Date.now(),
+  }));
+  await storage.setItem(prefix + "expired-event", JSON.stringify({
+    game: "club/mini_golf_paradise", data: { event_id: "expired-event", score: 30 }, created: 0,
+  }));
+  const notices = [];
+  await challengeQueue(storage, "arena", "guest:club-player", assert.fail, message => notices.push(message)).flush();
+  assert.match(notices[0], /expired/);
+  assert.equal(await storage.getItem(prefix + "expired-event"), null);
+});

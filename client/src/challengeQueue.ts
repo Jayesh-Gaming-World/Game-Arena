@@ -1,11 +1,14 @@
 import type { recordBowlingRoll, recordBullseyeDart, recordGalaxyProgress, recordTurboProgress } from "./wallet";
 
+export type ClubGame = "pool_masters" | "spin_clash" | "arrow_legends" | "mini_golf_paradise";
+type ClubReports = Record<`club/${ClubGame}`, { event_id: string; score: number }>;
+
 type Reports = {
   bowling: Parameters<typeof recordBowlingRoll>[3];
   bullseye: Parameters<typeof recordBullseyeDart>[3];
   galaxy: Parameters<typeof recordGalaxyProgress>[3];
   turbo: Parameters<typeof recordTurboProgress>[3];
-};
+} & ClubReports;
 export type Progress = { [K in keyof Reports]: { game: K; data: Reports[K] } }[keyof Reports];
 type Entry = Progress & { created: number };
 type Storage = {
@@ -34,7 +37,8 @@ export function challengeQueue(
       try {
         const entry = JSON.parse((await storage.getItem(key)) ?? "null");
         if (entry?.data?.event_id && prefix + entry.data.event_id === key &&
-            ["bowling", "bullseye", "galaxy", "turbo"].includes(entry.game) &&
+            ["bowling", "bullseye", "galaxy", "turbo", "club/pool_masters",
+              "club/spin_clash", "club/arrow_legends", "club/mini_golf_paradise"].includes(entry.game) &&
             Number.isFinite(entry.created)) pending.set(key, entry);
       } catch {
         // An unreadable entry must not block other games.

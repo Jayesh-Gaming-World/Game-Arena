@@ -598,7 +598,7 @@ for key, goal in [("pool_masters", 300), ("spin_clash", 200), ("arrow_legends", 
     ]
 
 
-class ClubReport(BaseModel):
+class ClubReport(QueuedReport):
     event_id: str = EVENT_ID
     score: int = Field(ge=0)
 
@@ -614,5 +614,7 @@ def club_result(game: Club, payload: ClubReport, authorization: str | None = Hea
                 x_guest_id: str | None = Header(default=None, alias="X-Guest-Id")):
     if payload.score > CLUB_LIMITS[game]:
         raise HTTPException(422, "Invalid score")
-    return record_game_progress(game, *require_wallet_owner(authorization, x_guest_id), payload.event_id,
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
+    return record_game_progress(game, user_id, guest_id, payload.event_id,
                                 add={"rounds": 1, "points": payload.score}, maximum={"best_score": payload.score})

@@ -151,6 +151,93 @@ const games = [
   { slug: "mini-golf-paradise", start: page => named(page, "Play solo").click() },
 ];
 
+
+/** #175: a completed Club round's wallet progress survives an unavailable service. */
+async function checkClubRewardRetry(page, context, wallet, { name, touch }) {
+  const rewardPath = site + "/api/wallet/club/mini_golf_paradise";
+  const attempts = [], scores = [];
+  let recovered = false;
+  await page.route(rewardPath, async route => {
+    if (route.request().method() !== "POST") return serve(wallet)(route);
+    const req = route.request(), body = req.postDataJSON();
+    attempts.push({ body, guest: req.headers()["x-guest-id"], recovered });
+    if (!recovered) return route.fulfill({ status: 503, json: { detail: "Test wallet unavailable" } });
+    wallet.balance += 5;
+    return route.fulfill({ json: {
+      balance: wallet.balance, badges: [], newly_earned: [], challenges: [], history: [],
+      newly_completed: [{ name: "Opening act", reward_ac: 5 }],
+    } });
+  });
+  await page.route(site + "/api/scores", route => {
+    assert.equal(route.request().method(), "POST");
+    scores.push(route.request().postDataJSON());
+    return route.fulfill({ status: 201, json: {} });
+  });
+
+  const actions = page.locator("#club-actions");
+  const putt = named(page, "Putt"), again = named(page, "Play again");
+  const status = async () => {
+    const text = await actions.innerText();
+    const match = text.match(/(\d+) pts\s+(\d+) \/ 3\s+.*?Par \d+\s+·\s+(\d+) shots?/s);
+    assert(match, name + ": missing golf status " + text);
+    return match.slice(1).map(Number);
+  };
+  await putt.waitFor();
+  for (let shot = 0; shot < 21; shot++) {
+    const before = await status();
+    await putt.scrollIntoViewIfNeeded();
+    if (touch) await putt.tap(); else await page.keyboard.press("Space");
+    await page.waitForFunction(old => {
+      const el = document.getElementById("club-actions");
+      if (!el) return false;
+      const buttons = [...el.querySelectorAll('[role="button"]')];
+      if (buttons.some(b => b.getAttribute("aria-label") === "Play again")) return true;
+      const match = el.innerText.match(/(\d+) pts\s+(\d+) \/ 3\s+.*?Par \d+\s+·\s+(\d+) shots?/s);
+      return match && match.slice(1).map(Number).some((value, i) => value !== old[i]) &&
+        buttons.some(b => b.getAttribute("aria-label") === "Putt" && b.getAttribute("aria-disabled") !== "true");
+    }, before, { timeout: 45000 });
+    if (await again.isVisible()) break;
+  }
+  await again.waitFor();
+  const [score] = await status();
+  await actions.getByText(/Score saved/).waitFor();
+  await actions.getByText(/Challenge progress pending/).waitFor();
+  assert.equal(scores.length, 1);
+  assert.equal(scores[0].game, "mini_golf_paradise");
+  assert.equal(scores[0].score, score);
+  assert(attempts.length >= 1);
+  const first = attempts[0];
+  assert.equal(first.body.score, score);
+  assert(first.guest);
+  assert.equal(first.body.expected_scope, "guest:" + first.guest);
+  assert.equal(typeof first.body.event_id, "string");
+  const persisted = id => Object.keys(localStorage).some(key => key.startsWith("arena-progress:") && key.endsWith(":" + id));
+  await page.waitForFunction(persisted, first.body.event_id);
+
+  // Desktop proves the browser's online event drains the queue. Both touch
+  // viewports exercise restoring the exact same event from storage on reload.
+  const success = page.waitForResponse(res => res.url() === rewardPath && res.status() === 200);
+  if (touch) {
+    recovered = true;
+    await page.reload();
+  } else {
+    await context.setOffline(true);
+    await page.waitForFunction(() => !navigator.onLine);
+    recovered = true;
+    await context.setOffline(false);
+    await page.waitForFunction(() => navigator.onLine);
+  }
+  await success;
+  await page.waitForFunction(id => !Object.keys(localStorage).some(key => key.startsWith("arena-progress:") && key.endsWith(":" + id)), first.body.event_id);
+  assert(attempts.length >= 2, name + ": missing retry");
+  assert(attempts.every(a => a.guest === first.guest && JSON.stringify(a.body) === JSON.stringify(first.body)));
+  assert.equal(attempts.filter(a => a.recovered).length, 1, "reward applied once");
+  assert.equal(scores.length, 1, "reward retry must not resubmit score");
+  assert.equal(wallet.balance, 505);
+  await page.locator("#badge-notice").getByText(/Opening act challenge complete/).waitFor();
+  console.log(name + " Club reward retry: passed (" + score + " pts, " + attempts.length + " attempts)");
+}
+
 async function play(browser, { name, viewport, touch }) {
   const failures = [];
   for (const game of games.filter(g => !only || only.includes(g.slug))) {
@@ -229,6 +316,9 @@ async function play(browser, { name, viewport, touch }) {
         // Pass-and-play has two people at one screen, so boosts disappear.
         await named(page, "2 players").click();
         await page.locator("#arena-boosts").waitFor({ state: "detached" });
+      }
+      if (game.slug === "mini-golf-paradise") {
+        await checkClubRewardRetry(page, context, wallet, { name, touch });
       }
       assert.deepEqual(errors, []);
       console.log(label + ": passed");
