@@ -49,6 +49,26 @@ export function isTypingTarget(target: unknown): boolean {
   return false;
 }
 
+const spaceControlRoles = new Set([
+  "button", "checkbox", "combobox", "gridcell", "link", "listbox", "menuitem",
+  "menuitemcheckbox", "menuitemradio", "option", "radio", "scrollbar", "searchbox",
+  "slider", "spinbutton", "switch", "tab", "textbox", "treeitem",
+]);
+
+/** A focused control owns its keyboard input, including a Start / Play again button. */
+function isInteractiveTarget(target: unknown): boolean {
+  if (isTypingTarget(target)) return true;
+  let node = asElement(target);
+  for (let depth = 0; node && depth < 50; depth += 1) {
+    const tag = (node.tagName ?? "").toUpperCase();
+    if (["BUTTON", "A", "AREA", "SUMMARY", "OPTION"].includes(tag)) return true;
+    const roles = node.getAttribute?.("role")?.toLowerCase().split(/\s+/) ?? [];
+    if (roles.some(role => spaceControlRoles.has(role))) return true;
+    node = node.parentElement ?? null;
+  }
+  return false;
+}
+
 type DocumentLike = {
   activeElement?: unknown;
   querySelectorAll?: (selector: string) => ArrayLike<unknown>;
@@ -85,11 +105,9 @@ export function canUseSpacebarShortcut(event: SpacebarEventLike, options: Spaceb
   if (event.repeat) return false;
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (options.blocked) return false;
-  if (isTypingTarget(event.target)) return false;
+  if (isInteractiveTarget(event.target)) return false;
   const doc = options.doc === undefined ? (typeof document === "undefined" ? null : (document as unknown as DocumentLike)) : options.doc;
-  if (doc && isTypingTarget(doc.activeElement)) return false;
-  // A focused switch (the Classic / Hardcore lever) takes Space itself.
-  if (asElement(event.target)?.getAttribute?.("role") === "switch") return false;
+  if (doc && isInteractiveTarget(doc.activeElement)) return false;
   if (isDialogOpen(doc)) return false;
   return true;
 }
