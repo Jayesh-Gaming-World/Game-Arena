@@ -68,46 +68,50 @@ async function play(browser, { name, viewport, touch }) {
   const press = target => touch ? target.tap() : target.click();
   const act = label => touch ? button(label).tap() : page.keyboard.press("Space");
   const session = touch ? await page.context().newCDPSession(page) : null;
-  // Hold the control the way a finger or key does. An instant tap ends before the button registers it.
-  const aim = async (side, ms) => {
+  const court = page.getByLabel("3D free-throw practice court");
+  const look = async () => findArrow(await court.screenshot());
+  // Look again until the scene gets there. The game advances at most 50 ms per frame, so a slow
+  // runner needs more wall time for the same movement.
+  const lookUntil = async (reached, message) => {
+    const deadline = Date.now() + 25000;
+    for (;;) {
+      const arrow = await look();
+      if (reached(arrow)) return arrow;
+      assert(Date.now() < deadline, `${message}: ${JSON.stringify(arrow)}`);
+      await page.waitForTimeout(100);
+    }
+  };
+  // Hold the control the way a finger or key does until the arrow has moved.
+  const aim = async (side, reached) => {
+    const key = side === "left" ? "ArrowLeft" : "ArrowRight";
     if (session) {
       const { x, y, width, height } = await button("Aim " + side).boundingBox();
       await session.send("Input.dispatchTouchEvent", {
         type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }],
       });
-      await page.waitForTimeout(ms);
-      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    } else {
-      const key = side === "left" ? "ArrowLeft" : "ArrowRight";
-      await page.keyboard.down(key);
-      await page.waitForTimeout(ms);
-      await page.keyboard.up(key);
+    } else await page.keyboard.down(key);
+    try {
+      return await lookUntil(reached, "Arrow tip did not follow the aim " + side);
+    } finally {
+      if (session) await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      else await page.keyboard.up(key);
     }
-    await page.waitForTimeout(250);
   };
   try {
     await page.goto(site);
     await press(page.locator("#arena-tile-basketball"));
     await page.locator("#game-loading").waitFor({ state: "hidden" });
     await button("Lock power").waitFor();
-    const court = page.getByLabel("3D free-throw practice court");
-    const look = async () => findArrow(await court.screenshot());
 
     const middle = await look();
     assert(middle.tail.y - middle.tip.y > 0.06, `Arrow is too short: ${JSON.stringify(middle)}`);
-    await aim("left", 900);
-    const left = await look();
-    assert(left.tip.x < middle.tip.x - 0.01, "Arrow tip did not follow the aim left");
+    const left = await aim("left", arrow => arrow.tip.x < middle.tip.x - 0.01);
     assert(Math.abs(left.tail.x - middle.tail.x) < 0.01, "Arrow came away from the ball");
-    await aim("right", 1800);
-    const right = await look();
-    assert(right.tip.x > middle.tip.x + 0.01, "Arrow tip did not follow the aim right");
+    await aim("right", arrow => arrow.tip.x > middle.tip.x + 0.01);
 
     await act("Lock power");
     await button("Shoot").waitFor();
-    await page.waitForTimeout(900);
-    const raised = await look();
-    assert(raised.tail.y < right.tail.y - 0.02, "Arrow did not rise with the ball and hands");
+    await lookUntil(arrow => arrow.tail.y < middle.tail.y - 0.02, "Arrow did not rise with the ball and hands");
     await act("Shoot");
     await page.getByText("Free throw 2 / 10").waitFor();
     await button("Lock power").waitFor();
