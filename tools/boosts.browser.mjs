@@ -157,7 +157,7 @@ async function play(browser, { name, viewport, touch }) {
         await chip(page, game.buy).and(page.locator('[aria-disabled="true"]')).waitFor();
         assert.equal(wallet.spends.length, 1);
         assert.equal(wallet.spends[0].boost, game.buy);
-        assert.deepEqual(Object.keys(wallet.spends[0]).sort(), ["boost", "game", "key", "run_id"], "never send a price");
+        assert.deepEqual(Object.keys(wallet.spends[0]).sort(), ["boost", "game", "key", "run_id", "shown_cost"], "shown_cost only confirms the price");
         assert.match(await chip(page, game.buy).getAttribute("aria-label"), /Active|Used up|left/);
         await checkLayout(page, label + " active");
         if (shots) await page.screenshot({ path: `${shots}/${name}-${game.slug}-active.png` });

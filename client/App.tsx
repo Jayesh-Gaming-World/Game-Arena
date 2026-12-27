@@ -2597,7 +2597,7 @@ function Arena({ signOut }: { signOut: () => void }) {
                 <View style={styles.acPoint}>
                   <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>1</Text></View>
                   <Text style={[styles.copy, styles.acPointText]}>
-                    Spend AC on Arena Boosts in Solo play: retries, extra lives, aim zoom and power, 25–40 AC each.
+                    Spend AC on Arena Boosts in Solo play: retries, extra lives, aim zoom and power. Each boost shows its AC price.
                   </Text>
                 </View>
                 <View style={styles.acPoint}>

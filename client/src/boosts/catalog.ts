@@ -1,6 +1,7 @@
 /**
  * Arena Boosts: optional Solo-only help bought with AC. The server (backend/app/boosts.py)
  * owns the prices and run limits; this copy is for display and is checked against it in tests.
+ * These are the default prices. Developers can override them, so the chips load the live ones.
  */
 export type BoostId = "aim_zoom" | "power_boost" | "retry_shot" | "extra_life";
 export type BoostGame =
@@ -64,10 +65,9 @@ export function describeSpend({ game, boost, cost_ac }: BoostSpend): string {
 }
 
 /** What a chip says and whether it can be pressed. */
-export function boostStatus({ boost, balance, used, ready, active = 0, pending = false, blocked = false }: {
-  boost: BoostId; balance: number; used: number; ready: boolean; active?: number; pending?: boolean; blocked?: boolean;
+export function boostStatus({ boost, balance, used, ready, active = 0, pending = false, blocked = false, price = BOOST_PRICES_AC[boost] }: {
+  boost: BoostId; balance: number; used: number; ready: boolean; active?: number; pending?: boolean; blocked?: boolean; price?: number;
 }): BoostStatus {
-  const price = BOOST_PRICES_AC[boost];
   const left = Math.max(0, BOOST_RUN_CAPS[boost] - used);
   if (pending) return { disabled: true, note: "Buying…" };
   if (active > 0) return { disabled: true, note: `Active · ${active}` };
@@ -78,4 +78,17 @@ export function boostStatus({ boost, balance, used, ready, active = 0, pending =
 
 export function newBoostId(random: () => number = Math.random): string {
   return `${Date.now().toString(36)}-${random().toString(36).slice(2, 10).padEnd(8, "0")}`;
+}
+
+/** This game's live prices from the wallet's boost catalog, over the defaults. */
+export function livePrices(game: BoostGame, catalog: unknown): Record<BoostId, number> {
+  const prices = { ...BOOST_PRICES_AC };
+  const items = (catalog as Partial<Record<string, unknown>> | null | undefined)?.[game];
+  if (!Array.isArray(items)) return prices;
+  for (const item of items as { boost?: string; cost?: unknown }[]) {
+    if (item?.boost && item.boost in prices && Number.isInteger(item.cost) && (item.cost as number) > 0) {
+      prices[item.boost as BoostId] = item.cost as number;
+    }
+  }
+  return prices;
 }

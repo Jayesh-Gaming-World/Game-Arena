@@ -1,0 +1,29 @@
+/* Developer > Arena Boost. Layout only; colours and buttons come from feedbacks.css. */
+.devboost .devfb-btn { min-height: 44px; }
+.devboost .devfb-back { min-width: 44px; }
+.devboost-filter { flex: none; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; }
+.devboost-filter select { min-height: 44px; min-width: 0; flex: 0 1 260px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: #1d120b; color: var(--text); font: inherit; font-size: 16px; letter-spacing: 0; text-transform: none; }
+.devboost-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); align-content: start; gap: 12px; padding: 2px; }
+.devboost-scroll > p { margin: 0; color: var(--muted); }
+.devboost section { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255, 226, 170, 0.05); }
+.devboost section h2 { font-size: 16px; }
+.devboost ul { list-style: none; margin: 0; padding: 0; }
+.devboost li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name cost" "slider reset"; align-items: center; gap: 4px 12px; padding: 10px 0; }
+.devboost li + li { border-top: 1px solid var(--line); }
+.devboost-name { grid-area: name; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.devboost-name strong { color: #fff1d6; font-size: 15px; font-weight: 900; }
+.devboost-name small { color: var(--muted); font-size: 12px; }
+.devboost-name .devboost-prices { color: #e6d3bd; font-weight: 700; font-variant-numeric: tabular-nums; }
+.devboost-cost { grid-area: cost; justify-self: end; color: var(--gold); font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.devboost li[data-changed="true"] .devboost-cost { color: #ffb45e; }
+.devboost input[type="range"] { grid-area: slider; width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: #f08a36; cursor: pointer; touch-action: pan-y; }
+.devboost .devboost-reset { grid-area: reset; }
+.devboost-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.devboost-foot > span { margin-right: auto; color: var(--muted); font-size: 12px; font-weight: 700; }
+@media (max-width: 520px) {
+  .devboost-foot > span { flex-basis: 100%; }
+  .devboost-foot .devfb-btn { flex: 1 1 0; padding-inline: 8px; }
+}
+@media (max-height: 500px) {
+  .devboost-filter > span { display: none; }
+}
