@@ -204,6 +204,10 @@ export function PenaltyKings({
   const [nudge, setNudge] = useState(false);
   const [size, setSize] = useState({ width: 1, height: 1 });
   const compactStage = small && size.height < 400;
+  // The play area can be narrower than the screen. Keep all ten markers clear of Maximize.
+  const narrowHud = size.width < 370;
+  const panel = narrowHud ? [styles.panel, styles.panelNarrow] : styles.panel;
+  const label = narrowHud ? [styles.hudLabel, styles.hudLabelNarrow] : styles.hudLabel;
   const [sketch, setSketch] = useState<{ x: number; y: number }[]>([]);
   const drawMode = hud.draw as "off" | "drawing" | "locked";
   const drawReady = hud.drawReady;
@@ -563,26 +567,26 @@ export function PenaltyKings({
 
             {playing ? (
               <View style={styles.hud} pointerEvents="none">
-                <View style={styles.panel}>
-                  <Text style={styles.hudLabel}>{duel ? "YOU" : "SCORE"}</Text>
-                  <Text style={[styles.score, small && styles.scoreSmall]}>{duel ? duelGoals(results, duel.seat) : hud.score}</Text>
+                <View style={panel}>
+                  <Text style={label}>{duel ? "YOU" : "SCORE"}</Text>
+                  <Text style={[styles.score, (small || narrowHud) && styles.scoreSmall]}>{duel ? duelGoals(results, duel.seat) : hud.score}</Text>
                 </View>
-                <View style={[styles.panel, styles.center]}>
-                  <Text style={styles.hudLabel}>
+                <View style={[panel, styles.center]}>
+                  <Text style={label}>
                     KICK {Math.min(KICKS, results.length + (hud.phase === "result" ? 0 : 1))} OF {KICKS}
                   </Text>
-                  <View style={styles.dots}>
+                  <View style={[styles.dots, narrowHud && styles.dotsNarrow]}>
                     {Array.from({ length: KICKS }, (_, i) => (
                       <View
                         key={i}
-                        style={[styles.dot, small && styles.dotSmall, results[i] === "goal" && styles.dotGoal, results[i] && results[i] !== "goal" ? styles.dotMiss : null]}
+                        style={[styles.dot, (small || narrowHud) && styles.dotSmall, results[i] === "goal" && styles.dotGoal, results[i] && results[i] !== "goal" ? styles.dotMiss : null]}
                       />
                     ))}
                   </View>
                 </View>
-                <View style={[styles.panel, styles.right]}>
-                  <Text style={styles.hudLabel}>{duel ? "RIVAL" : "STREAK"}</Text>
-                  <Text style={[styles.streak, small && styles.scoreSmall]}>{duel ? duelGoals(results, 1 - duel.seat) : `×${hud.streak}`}</Text>
+                <View style={[panel, styles.right]}>
+                  <Text style={label}>{duel ? "RIVAL" : "STREAK"}</Text>
+                  <Text style={[styles.streak, (small || narrowHud) && styles.scoreSmall]}>{duel ? duelGoals(results, 1 - duel.seat) : `×${hud.streak}`}</Text>
                 </View>
               </View>
             ) : null}
@@ -836,6 +840,9 @@ const styles = StyleSheet.create({
   // The right padding leaves the corner free for the maximize button.
   hud: { position: "absolute", top: 10, left: 10, right: 58, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
   panel: { backgroundColor: "rgba(3, 20, 16, 0.72)", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: "rgba(255, 207, 107, 0.4)" },
+  panelNarrow: { paddingHorizontal: 4 },
+  hudLabelNarrow: { fontSize: 10, letterSpacing: 1 },
+  dotsNarrow: { gap: 2 },
   center: { alignItems: "center", gap: 4 },
   right: { alignItems: "flex-end" },
   hudLabel: { color: "#ffd98a", fontSize: 11, fontWeight: "900", letterSpacing: 2, ...shadow },

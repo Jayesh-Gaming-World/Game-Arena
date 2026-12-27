@@ -116,6 +116,23 @@ async function open(page, slug) {
   await page.locator("#game-loading").waitFor({ state: "hidden" });
 }
 
+async function checkPenaltyScoreboard(page) {
+  const stage = page.locator("#penalty-stage");
+  const corner = page.locator("#maximize-button");
+  // Let the stage's onLayout update after a viewport change.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const panels = [];
+  for (const text of ["SCORE", "KICK 1 OF 10", "STREAK"]) {
+    const panel = stage.getByText(text, { exact: true }).locator("..");
+    panels.push(await panel.boundingBox());
+  }
+  const button = await corner.boundingBox();
+  for (const [i, panel] of panels.entries()) {
+    const next = panels[i + 1] ?? button;
+    assert(panel.x + panel.width <= next.x - 1, "Penalty Kings scoreboard overlaps the next panel or Maximize");
+  }
+}
+
 const named = (page, name) => page.getByRole("button", { name, exact: true });
 
 // How each game starts a Solo run, and the boost this test buys there.
@@ -164,11 +181,20 @@ async function play(browser, { name, viewport, touch }) {
         const power = chip(page, "power_boost");
         const snapshot = () => power.screenshot({ animations: "disabled" });
         const before = await snapshot();
+        await checkPenaltyScoreboard(page);
         if (name === "phone") {
+          const hud = page.locator("#penalty-stage").getByText("STREAK", { exact: true }).locator("..").locator("..");
+          // Compare only the scoreboard, hiding the moving 3D scene behind it.
+          const capture = () => hud.screenshot({ animations: "disabled", style: "#penalty-stage canvas { visibility: hidden !important; }" });
+          const original = await capture();
           await page.setViewportSize({ width: 320, height: 568 });
           await checkLayout(page, label + " short");
+          await checkPenaltyScoreboard(page);
+          if (shots) await page.screenshot({ path: `${shots}/short-penalty-scoreboard.png` });
           await page.setViewportSize(viewport);
           await checkLayout(page, label + " restored");
+          await checkPenaltyScoreboard(page);
+          assert(original.equals(await capture()), label + ": scoreboard changed after resize");
         }
         assert(before.equals(await snapshot()), label + ": unstable Sweet Strike control");
       }
