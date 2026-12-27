@@ -327,23 +327,27 @@ def _leaderboard_rows(game: str, limit: int) -> list[dict]:
     # Rank each account's best attempt, independent of its display name. Legacy guest
     # scores have no stored account/guest ID, so use their exact saved name separately.
     # Keep all score rows for personal history and stats; limit only the ranked view.
+    # Sort narrow keys, then fetch the displayed fields only for the winning rows.
     with get_connection() as connection:
         rows = connection.execute(
             f"""
             WITH ranked AS (
-                SELECT id, player_name, score, platform, game, overs, result, created_at,
+                SELECT id, score, created_at,
                        ROW_NUMBER() OVER (
                            PARTITION BY user_id, CASE WHEN user_id IS NULL THEN player_name END
                            ORDER BY score DESC, created_at ASC, id ASC
                        ) AS attempt_rank
                 FROM scores
                 WHERE game = %s
+            ), top_attempts AS (
+                SELECT id FROM ranked
+                WHERE attempt_rank = 1
+                ORDER BY score DESC, created_at ASC, id ASC
+                LIMIT %s
             )
-            SELECT player_name, score, platform, game, overs, result, {CREATED_AT} AS created_at
-            FROM ranked
-            WHERE attempt_rank = 1
-            ORDER BY score DESC, ranked.created_at ASC, id ASC
-            LIMIT %s
+            SELECT s.player_name, s.score, s.platform, s.game, s.overs, s.result, {CREATED_AT} AS created_at
+            FROM top_attempts JOIN scores s USING (id)
+            ORDER BY s.score DESC, s.created_at ASC, s.id ASC
             """,
             (game, limit),
         ).fetchall()
