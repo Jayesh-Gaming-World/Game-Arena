@@ -5,7 +5,7 @@ import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDev
 import {
   changedFields, DEV_GAMES, DEV_KINDS, DEV_REPORTED_GAMES, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
   FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFeedbackGames, knownFixers, reportedFromOptions, labelFor, NO_FILTERS, optionsWith, parseServerTime,
-  parsePrDetails, prDetailLinks, reporterOf, rowFixer, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
+  knownFixerActors, knownReporterActors, parsePrDetails, prDetailLinks, reporterOf, rowFixer, rowFixerActor, rowReporterActor, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
 import type { FeedbacksPageProps } from "./FeedbacksPage";
@@ -143,14 +143,32 @@ function LearningMeta({ row, learning = true, collapsible = false, expanded = fa
   );
 }
 
+function ActorChip({ actor, role }: { actor: string; role: "reporter" | "fixer" }) {
+  if (!actor) return null;
+  const label = role === "reporter" ? "Reporter actor" : "Fixer actor";
+  return <span className="devfb-actor" data-actor={role} title={label + ": " + actor} aria-label={label + ": " + actor}>{actor}</span>;
+}
+
+function ReporterCell({ row }: { row: DevFeedback }) {
+  const actor = rowReporterActor(row);
+  return (
+    <span className="devfb-person">
+      <span className="devfb-person-name">{reporterOf(row)}</span>
+      <ActorChip actor={actor} role="reporter" />
+    </span>
+  );
+}
+
 /** Fixer on one line: the name, plus a small "in progress for" age while the report is in progress. */
 function FixerCell({ row }: { row: DevFeedback }) {
   const fixer = rowFixer(row);
+  const actor = rowFixerActor(row);
   const age = inProgressFor(row);
-  if (!fixer && !age) return <span className="devfb-none" aria-label="No fixer">—</span>;
+  if (!fixer && !age && !actor) return <span className="devfb-none" aria-label="No fixer">—</span>;
   return (
     <span className="devfb-fixer" data-unassigned={!fixer}>
       <span className="devfb-fixer-name" title={fixer ? "Fixer: " + fixer : "No fixer recorded"}>{fixer || "Unassigned"}</span>
+      <ActorChip actor={actor} role="fixer" />
       {age ? <span className="devfb-age" title={"In progress for " + age} aria-label={"In progress for " + age}>{age}</span> : null}
     </span>
   );
@@ -238,11 +256,14 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const counts = summarize(rows);
   const editing = rows.find((row) => row.id === editingId) ?? null;
   const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source,
-    filters.scope, filters.game, filters.tag, filters.learning, filters.fixer, filters.reportedFrom].filter(Boolean).length;
+    filters.scope, filters.game, filters.tag, filters.learning, filters.fixer, filters.reportedFrom,
+    filters.reporterActor, filters.fixerActor].filter(Boolean).length;
   const games = knownFeedbackGames(rows);
   const tags = [...new Set(rows.flatMap(rowTags))].sort();
   const learningCount = rows.filter(hasLearning).length;
   const fixers = knownFixers(rows);
+  const reporterActors = knownReporterActors(rows);
+  const fixerActors = knownFixerActors(rows);
   const reportedFromGames = reportedFromOptions(rows);
 
   const stats: { label: string; count: number; tone: string; key?: "status" | "priority"; value?: string }[] = [
@@ -297,7 +318,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
               type="search"
               aria-label="Search"
               value={filters.q}
-              placeholder="#id, message, game, reporter, fixer, PR, learning, tag"
+              placeholder="#id, message, game, reporter, fixer, actor, PR, learning, tag"
               onChange={(event) => set("q", event.target.value)}
             />
           </label>
@@ -327,6 +348,10 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
               options={tags} format={(v) => "#" + v} />
             <Select label="Fixer" all="All fixers" value={filters.fixer} onChange={(v) => set("fixer", v)}
               options={[...fixers, "none"]} format={(v) => (v === "none" ? "No fixer yet" : v)} />
+            <Select label="Reporter actor" all="All reporter actors" value={filters.reporterActor} onChange={(v) => set("reporterActor", v)}
+              options={[...reporterActors, "none"]} format={(v) => (v === "none" ? "No reporter actor" : v)} />
+            <Select label="Fixer actor" all="All fixer actors" value={filters.fixerActor} onChange={(v) => set("fixerActor", v)}
+              options={[...fixerActors, "none"]} format={(v) => (v === "none" ? "No fixer actor" : v)} />
             <Select label="Sort" value={sort} onChange={(v) => setSort(v as SortKey)}
               options={Object.keys(SORT_LABELS)} format={(v) => SORT_LABELS[v as SortKey]} />
           </div>
@@ -383,7 +408,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                         : <span className="devfb-none" aria-label="Not reported from a game">—</span>}
                     </td>
                     <td className="devfb-pr"><PrDetailsCell value={row.pr_details} /></td>
-                    <td className="devfb-reporter">{reporterOf(row)}</td>
+                    <td className="devfb-reporter"><ReporterCell row={row} /></td>
                     <td className="devfb-fixer-cell"><FixerCell row={row} /></td>
                     <td><b>{labelFor(row.platform)}</b><small>{labelFor(row.source ?? "")}</small></td>
                     <td className="devfb-date"><b>{when.day}</b><small>{when.time}</small></td>
@@ -515,6 +540,7 @@ function EditDrawer({ row, save, onClose, registerClose }: {
             <div><dt>Created</dt><dd>{when.day} {when.time}</dd></div>
             <div><dt>Client build</dt><dd>{row.client_build || "—"}</dd></div>
             <div><dt>Server build</dt><dd>{row.server_build || "—"}</dd></div>
+            <div><dt>Reporter</dt><dd><ReporterCell row={row} /></dd></div>
             <div><dt>Fixer</dt><dd><FixerCell row={row} /></dd></div>
             <div><dt>In progress since</dt><dd>{row.in_progress_at ? created(row.in_progress_at).day + " " + created(row.in_progress_at).time : "—"}</dd></div>
           </dl>

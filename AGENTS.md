@@ -194,6 +194,19 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
   (and record the handoff in the conversation); the gate then swaps the
   `actor:*` label.
+- **Feedback actors.** Feedback MCP calls use the same kebab-case `<actor>`
+  slug as `Lifecycle-Owner: <github_login> (<actor>)` (for example
+  `grok-bot`, `chatgpt`, `claude`, `gemini` or `human`). `create_feedback`
+  requires `reporter_actor`, the actor that filed the report. Claiming a
+  report with `triage_feedback` (`status: "in_progress"`) and marking it
+  `fixed` or `closed` with `close_feedback` requires `fixer_actor`, the actor
+  doing the fix, unless the report already stores one. Omitting
+  `fixer_actor` then keeps the stored value, so a merge step that marks a
+  collaborator's report `fixed` does not replace the actor who claimed it.
+  The filing actor and the fixing actor may be different bots or humans.
+  In-app player feedback records `reporter_actor` as `human` automatically.
+  `list_feedback` returns both fields and can filter by `reporter_actor` or
+  `fixer_actor`.
 - **Handoff lifecycle.**
   1. **Draft:** the lifecycle owner fixes failed checks, resolves merge
      conflicts and addresses review comments on the same branch, then marks

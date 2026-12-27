@@ -48,6 +48,10 @@ export type DevFeedback = {
   fixer?: string | null;
   /** UTC time the report was last moved to in_progress, like created_at. */
   in_progress_at?: string | null;
+  /** Kebab-case actor that filed the report, e.g. grok-bot or human. Older rows are null. */
+  reporter_actor?: string | null;
+  /** Kebab-case actor fixing the report. Older rows are null. */
+  fixer_actor?: string | null;
 };
 
 export const EDITABLE_FIELDS = [
@@ -167,16 +171,42 @@ export type FeedbackFilters = {
   fixer: string;
   /** "" any report, "none" reports with no game of origin, otherwise one reported_game catalog slug. */
   reportedFrom: string;
+  /** "" any reporter actor, "none" reports with no reporter actor, otherwise one stored slug. */
+  reporterActor: string;
+  /** "" any fixer actor, "none" reports with no fixer actor, otherwise one stored slug. */
+  fixerActor: string;
 };
 
 export const NO_FILTERS: FeedbackFilters = {
   q: "", status: "", priority: "", kind: "", platform: "", source: "", scope: "", game: "", tag: "", learning: "",
-  fixer: "", reportedFrom: "",
+  fixer: "", reportedFrom: "", reporterActor: "", fixerActor: "",
 };
 
 /** The stored fixer, or "" when the report has none. */
 export function rowFixer(row: DevFeedback): string {
   return typeof row.fixer === "string" ? row.fixer.trim() : "";
+}
+
+/** The stored reporter actor slug, or "" when the report has none. */
+export function rowReporterActor(row: DevFeedback): string {
+  return typeof row.reporter_actor === "string" ? row.reporter_actor.trim() : "";
+}
+
+/** The stored fixer actor slug, or "" when the report has none. */
+export function rowFixerActor(row: DevFeedback): string {
+  return typeof row.fixer_actor === "string" ? row.fixer_actor.trim() : "";
+}
+
+function knownActors(rows: DevFeedback[], pick: (row: DevFeedback) => string): string[] {
+  return [...new Set(rows.map(pick).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+export function knownReporterActors(rows: DevFeedback[]): string[] {
+  return knownActors(rows, rowReporterActor);
+}
+
+export function knownFixerActors(rows: DevFeedback[]): string[] {
+  return knownActors(rows, rowFixerActor);
 }
 
 /** Distinct stored fixers, sorted, for the Fixer filter. */
@@ -219,7 +249,7 @@ function matchesSearch(row: DevFeedback, query: string): boolean {
   // "#12" means that report, not every message that happens to contain "12".
   if (/^#\d+$/.test(q)) return String(row.id) === q.slice(1);
   return [String(row.id), row.message, reporterOf(row), row.fixer, row.pr_details, row.implementation, row.learning,
-    row.reported_game, row.game, ...feedbackGames(row).map(gameLabel), row.scope, ...rowTags(row)]
+    row.reported_game, row.reporter_actor, row.fixer_actor, row.game, ...feedbackGames(row).map(gameLabel), row.scope, ...rowTags(row)]
     .some((text) => (text ?? "").toLowerCase().includes(q));
 }
 
@@ -240,6 +270,12 @@ export function filterFeedback(rows: DevFeedback[], filters: FeedbackFilters): D
     (!filters.reportedFrom || (filters.reportedFrom === "none"
       ? !rowReportedGame(row)
       : rowReportedGame(row) === filters.reportedFrom)) &&
+    (!filters.reporterActor || (filters.reporterActor === "none"
+      ? !rowReporterActor(row)
+      : rowReporterActor(row) === filters.reporterActor)) &&
+    (!filters.fixerActor || (filters.fixerActor === "none"
+      ? !rowFixerActor(row)
+      : rowFixerActor(row) === filters.fixerActor)) &&
     matchesSearch(row, filters.q));
 }
 
