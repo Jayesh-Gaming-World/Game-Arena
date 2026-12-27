@@ -94,10 +94,12 @@ async function race(label, sizes, toTheEnd) {
     }, "The two screens disagree about the gap");
 
     if (toTheEnd) {
-      // Nobody steers, so the cars wreck or run out of time. The two results must mirror each other.
+      // At half speed neither car catches the traffic, so both last until time runs out.
+      await Promise.all(pages.map(page => page.keyboard.down("ArrowDown")));
+      // The two results must mirror each other.
       const results = await Promise.all(pages.map(async page => {
         const bar = page.locator("#duel-score");
-        await bar.getByText("Final", { exact: true }).waitFor({ timeout: 100000 });
+        await bar.getByText("Final", { exact: true }).waitFor({ timeout: 110000 });
         const [, mine, theirs] = (await bar.innerText()).match(/You (\d+)\s*–\s*(\d+)\s*Rival/);
         return [+mine, +theirs];
       }));
@@ -107,7 +109,9 @@ async function race(label, sizes, toTheEnd) {
     }
     console.log(label + ": passed");
   } catch (error) {
-    await Promise.all(pages.map(async (page, i) => writeFileSync(`failure-turbo-${label}-${i + 1}.png`, await page.screenshot())));
+    // Report the cause first: a busy page can also fail to take its screenshot.
+    console.error(label + ": " + error.message);
+    await Promise.allSettled(pages.map(async (page, i) => writeFileSync(`failure-turbo-${label}-${i + 1}.png`, await page.screenshot())));
     throw new Error(label + ": " + error.message, { cause: error });
   } finally {
     await Promise.all(browsers.map(browser => browser.close()));

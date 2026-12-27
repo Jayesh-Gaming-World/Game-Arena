@@ -329,7 +329,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
               <View style={[styles.panel, styles.center]}>
                 <Text style={styles.hudLabel}>DISTANCE</Text>
                 <Text style={[styles.distance, small && styles.scoreSmall]}>{hud.km} km</Text>
-                {duel && gap.text ? (
+                {duel?.live && gap.text ? (
                   <Text nativeID="turbo-rival-gap" accessibilityLabel={gap.text} numberOfLines={1} style={[styles.gap, small && styles.gapSmall]}>{small ? gap.short : gap.text}</Text>
                 ) : null}
               </View>
