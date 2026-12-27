@@ -323,6 +323,11 @@ def queue(
                 "ticket": ticket,
                 "seconds": 3,
             }
+        # Original-game readiness and the peer's heartbeat must be observed
+        # in the same order. A slow peer can publish its first ready heartbeat
+        # while this poll waits for the room lock; reading the peer before that
+        # lock can incorrectly forfeit a newly started match.
+        room_state = club_rounds.lock_room(db, me["room"], game) if original else None
         other = db.execute(
             "SELECT * FROM club_queue WHERE ticket=%s", (me["rival"],)
         ).fetchone()
@@ -342,7 +347,7 @@ def queue(
             or (not other["finished"] and now - other["seen"] > GRACE)
         )
         if original:
-            return club_rounds.update(db, game, me, other, payload, left, gone, now)
+            return club_rounds.update(db, game, me, other, payload, left, gone, now, room_state)
         if live and me["finished"]:
             return _rematch(db, game, me, other, payload.action, ticket, now)
         if live:
