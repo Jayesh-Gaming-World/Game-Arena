@@ -284,6 +284,37 @@ const MULTIPLAYER: Record<string, "Live 1v1" | "2P Turns" | "2P Duel"> = {
   arrow_legends: "2P Duel", mini_golf_paradise: "2P Duel",
 };
 
+/** Keep every tile and its accessible label mounted, but do not request offscreen web artwork. */
+function LobbyTileArt({ source }: { source: number }) {
+  const host = useRef<ComponentRef<typeof View>>(null);
+  const [loaded, setLoaded] = useState(() =>
+    Platform.OS !== "web" || typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (loaded) return;
+    // React Native Web exposes the host DOM node on the View ref.
+    const element = host.current as unknown as Element | null;
+    if (typeof Element === "undefined" || !(element instanceof Element)) {
+      setLoaded(true);
+      return;
+    }
+    // Observe within the lobby's own scroll area, not the outer window.
+    // Once requested, retain the art across scrolls; its absolute wrapper never changes size.
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setLoaded(true);
+        observer.disconnect();
+      }
+    }, { root: element.closest("#arena-lobby") });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [loaded]);
+  return (
+    <View ref={host} {...part("art")} style={styles.arenaArt}>
+      {loaded ? <Image source={source} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors /> : null}
+    </View>
+  );
+}
+
 function renderArenaCard(
   { title, slug, tag, image, thumb }: (typeof ARENA_CARDS)[number],
   layout: ArenaTileLayout,
@@ -328,9 +359,7 @@ function renderArenaCard(
         <LiteTileArt slug={slug} size={Math.round(Math.max(24, Math.min(layout.cardWidth, layout.cardHeight) * 0.42))} />
       ) : (
         <>
-          <View {...part("art")} style={styles.arenaArt}>
-            <Image source={medium ? thumb : image} resizeMode="cover" style={styles.arenaCardImage} accessibilityIgnoresInvertColors />
-          </View>
+          <LobbyTileArt source={medium ? thumb : image} />
           <TileSnow index={snow} height={layout.snowHeight} />
         </>
       )}
