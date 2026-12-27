@@ -172,6 +172,9 @@ def init_db() -> None:
             from tools import init_tools
 
             init_wallet()
+            from app.boosts import init_boosts
+
+            init_boosts()
             from app.game_challenges import init_game_challenges
 
             init_game_challenges()
