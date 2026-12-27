@@ -15,6 +15,7 @@ import {
   LEVELS, MALLET_R, WIN_GOALS, newGame, newInput, saveGoal, start, step, type Difficulty, type Game, type GameEvent,
 } from "./engine";
 import { drawFrame, drawTable, fitView, newEffects, toRink, toScreen, type View as RinkView } from "./render";
+import { sideRail } from "./sideRail";
 import { puckSounds } from "./sound";
 import type { HyperPuckV2Props } from "./types";
 
@@ -389,22 +390,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
   });
 
   const steering = playing && !paused;
-  // Gap from the table's left edge to the side column. Start, pause and result cards are up to
-  // 340 wide and centered, so on a narrow upright table (landscape) the column steps further
-  // left to stay clear of them.
-  const cardHalf = Math.min(340, window_.width - 20) / 2;
-  const sideGap = Math.max((size.width || 0) / 2 + (short ? 12 : 18), Math.ceil(cardHalf + 36));
-  // On narrower wide screens the column's left edge (window/2 - sideGap - columnWidth) would run
-  // off-screen. Slide the column, the table and the cards right together by just enough to keep
-  // the column at least 8px inside the window, so the gaps between them never change.
-  const columnWidth = short ? 196 : 228;
-  const columnLeft = window_.width / 2 - sideGap - columnWidth;
-  const wantedShift = beside && size.width ? Math.max(0, Math.ceil(8 - columnLeft)) : 0;
-  // Never slide so far that the centered start, pause or result card (or the table) runs past the
-  // right edge; whatever the column still lacks on the left comes from narrowing the column.
-  const roomRight = Math.floor(window_.width / 2 - Math.max(cardHalf, (size.width || 0) / 2) - 8);
-  const railShift = Math.min(wantedShift, Math.max(0, roomRight));
-  const railWidth = columnWidth - Math.max(0, wantedShift - railShift);
+  const { sideGap, railShift, railWidth } = sideRail(window_.width, window_.height, size.width || 0);
   const railSlide = railShift ? ({ transform: [{ translateX: railShift }] } as const) : null;
   const scoreboard = (
     <View nativeID="hyperpuck2-score" style={[styles.score, beside && styles.scoreShort]}
