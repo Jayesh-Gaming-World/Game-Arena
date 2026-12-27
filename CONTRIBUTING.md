@@ -10,6 +10,10 @@ is opened as a draft and marked ready for review only after the four
 mandatory GitHub Actions checks pass, as described in
 [AGENTS.md](AGENTS.md).
 
+To replicate this repository's feedback, contributor, CI and merge setup on a
+new project, follow the
+[project setup playbook](docs/PROJECT_SETUP_PLAYBOOK.md).
+
 ## Roles & Responsibilities: Maintainer vs. Collaborators
 
 These roles apply to every contributor, whether a person or any AI coding
