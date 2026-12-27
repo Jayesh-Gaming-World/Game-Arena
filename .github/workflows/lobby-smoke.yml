@@ -27,6 +27,9 @@ jobs:
           - check: Arena Boosts UI
             args: --boosts
             minutes: 20
+          - check: Hyper Puck UI
+            args: --hyper-puck-idle
+            minutes: 15
           - check: Hardcore UI
             args: --hardcore
             minutes: 25
@@ -63,6 +66,8 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/reload-ac.browser.mjs
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/gamer-id.browser.mjs
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ac-economy.browser.mjs
+          elif [ "${{ matrix.args }}" = "--hyper-puck-idle" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyperpuck-idle.browser.mjs
           elif [ "${{ matrix.args }}" = "--hardcore" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hardcore.browser.mjs
           else
