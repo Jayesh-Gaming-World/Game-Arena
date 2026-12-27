@@ -101,7 +101,42 @@ async function open(browser, { viewport, touch }, saved, errors, slowPlayback = 
     localStorage.setItem("mini-basketball-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", "low");
   });
-  if (slowPlayback) await page.addInitScript(() => {
+  if (slowPlayback === "turbo") await page.addInitScript(() => {
+    // Feedback #174: batch callbacks at roughly 1 Hz using real browser time.
+    // Count batches, rather than impose a hardware-dependent wall-clock limit.
+    const request = window.requestAnimationFrame.bind(window);
+    const cancel = window.cancelAnimationFrame.bind(window);
+    const pending = new Map();
+    let sequence = -1, timer = null, frame = null;
+    window.turboSlowPlayback = false;
+    window.turboSlowTicks = 0;
+    function schedule() {
+      if (timer !== null || frame !== null || !pending.size) return;
+      timer = setTimeout(() => {
+        timer = null;
+        frame = request(timestamp => {
+          frame = null;
+          const batch = [...pending];
+          pending.clear();
+          window.turboSlowTicks++;
+          for (const [, callback] of batch) callback(timestamp);
+          schedule();
+        });
+      }, 950);
+    }
+    window.requestAnimationFrame = callback => {
+      if (!window.turboSlowPlayback) return request(callback);
+      const id = sequence--;
+      pending.set(id, callback);
+      schedule();
+      return id;
+    };
+    window.cancelAnimationFrame = id => {
+      if (id < 0) pending.delete(id);
+      else cancel(id);
+    };
+  });
+  else if (slowPlayback) await page.addInitScript(() => {
     // Throttle only after the timed target is visible, using real browser time.
     // This is a controlled scheduling regression, not a hardware FPS benchmark.
     const nativeRequest = window.requestAnimationFrame.bind(window);
@@ -454,6 +489,45 @@ async function soloOnly(browser, view) {
   }
 }
 
+// Feedback #174: a visible Solo countdown must not spend ten frames at a 1 Hz cadence.
+// The cap for unknown/hidden frames is tested separately in turbo-timer.test.mjs.
+async function turboSlowCountdown(browser, view) {
+  const errors = [];
+  const page = await open(browser, view, [], errors, "turbo");
+  const { button, press } = controls(page, view.touch);
+  const label = view.name + " Turbo Rush slow visible countdown";
+  try {
+    await press(page.locator("#arena-tile-turbo-rush"));
+    await page.locator("#game-loading").waitFor({ state: "hidden" });
+    const start = button("START RACE");
+    await start.waitFor();
+    await page.locator("#turbo-stage canvas").waitFor();
+    const box = await start.boundingBox();
+    assert.ok(box && box.x >= 0 && box.y >= 0 &&
+      box.x + box.width <= view.viewport.width + 1 &&
+      box.y + box.height <= view.viewport.height + 1, "Start is outside the viewport");
+    await page.evaluate(() => { window.turboSlowPlayback = true; });
+    const started = Date.now();
+    if (view.touch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator("#arena-boosts").waitFor({ timeout: 90000 });
+    const { ticks, visible } = await page.evaluate(() => ({
+      ticks: window.turboSlowTicks, visible: document.visibilityState === "visible",
+    }));
+    assert.ok(visible, "The countdown was not continuously visible");
+    // One partially elapsed launch frame, about three one-second frames, and
+    // UI observation slack. The old 0.25s cap requires ten game frames.
+    assert.ok(ticks > 0 && ticks <= 7, label + ": required " + ticks + " slow frame batches");
+    assert.deepEqual(errors, []);
+    console.log(label + ": passed " + JSON.stringify({ ticks, elapsedMs: Date.now() - started }));
+  } catch (error) {
+    writeFileSync(`failure-turbo-slow-${view.name}.png`, await page.screenshot());
+    throw new Error(label + ": " + error.message, { cause: error });
+  } finally {
+    await page.close();
+  }
+}
+
 const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
 });
@@ -470,6 +544,7 @@ try {
   await run(cricketDeliveryLayout(browser, views[0], true, true));
   if (!layoutOnly) {
     for (const view of views) {
+      await run(turboSlowCountdown(browser, view));
       for (const game of arcade) await run(playArcade(browser, view, game));
       await run(playCricket(browser, view));
     }
