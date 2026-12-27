@@ -76,6 +76,10 @@ def init_db() -> None:
                 connection.execute(
                     "ALTER TABLE club_queue ADD COLUMN IF NOT EXISTS rematch TEXT NOT NULL DEFAULT ''"
                 )
+                # Latest car position in a live race.
+                connection.execute(
+                    "ALTER TABLE club_queue ADD COLUMN IF NOT EXISTS car JSONB"
+                )
                 connection.execute(
                     """
                     CREATE TABLE IF NOT EXISTS users (

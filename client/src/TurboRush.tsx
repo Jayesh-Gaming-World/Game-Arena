@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { launch, MAX_HULL, newGame, type Game, type GameEvent, type Input } from "./turbo";
+import { rivalGap } from "./turboRival";
 import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { createTurboSounds } from "./turboSound";
@@ -47,6 +48,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
   const [hud, setHud] = useState(() => snapshot(gameRef.current));
+  const [gap, setGap] = useState({ text: "", short: "" });
   const [paused, setPaused] = useState(false);
   const [banner, setBanner] = useState<{ text: string; id: number } | null>(null);
   const [best, setBest] = useState(0);
@@ -112,7 +114,18 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     report(false);
     reported.current = { distance: 0, near: 0 };
     release();
-    launch(game, duel ? roomRandom(duel.room + "/course") : undefined);
+    if (duel) {
+      const { room, race } = duel;
+      launch(game, { traffic: roomRandom(room + "/course"), pickups: roomRandom(room + "/pickups"), clock: race?.clock });
+      if (race) race.pose = () => ({
+        s: game.distance,
+        x: game.x,
+        v: game.speed,
+        vx: game.vx,
+        boost: game.boosting,
+        wrecked: game.phase === "wrecking" || game.phase === "over",
+      });
+    } else launch(game);
     setNewBest(false);
     setPaused(false);
     setBanner(null);
@@ -181,6 +194,10 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
       if (online && !online.live) return;
       const next = snapshot(gameRef.current);
       setHud(next);
+      const rival = online?.race?.rival.view;
+      const ahead = rival && rival.alpha > 0 ? rival.s - gameRef.current.distance : null;
+      const text = ahead === null ? "" : rivalGap(ahead);
+      setGap((old) => (old.text === text ? old : { text, short: ahead === null ? "" : rivalGap(ahead, true) }));
       if (next.phase !== "ready") online?.progress(next.score, next.phase === "over");
     }, 80);
     // Nitro boost has no game event of its own, so watch for it switching on.
@@ -299,7 +316,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
-            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked} onEvents={onEvents} />
+            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked} rival={duel?.race?.rival} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />
 
@@ -312,6 +329,9 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
               <View style={[styles.panel, styles.center]}>
                 <Text style={styles.hudLabel}>DISTANCE</Text>
                 <Text style={[styles.distance, small && styles.scoreSmall]}>{hud.km} km</Text>
+                {duel && gap.text ? (
+                  <Text nativeID="turbo-rival-gap" accessibilityLabel={gap.text} numberOfLines={1} style={[styles.gap, small && styles.gapSmall]}>{small ? gap.short : gap.text}</Text>
+                ) : null}
               </View>
               <View style={[styles.panel, styles.right]}>
                 <Text style={styles.hudLabel}>CAR</Text>
@@ -481,6 +501,8 @@ const styles = StyleSheet.create({
   hudLabel: { color: "#ffc59a", fontSize: 11, fontWeight: "900", letterSpacing: 2 },
   score: { color: "#ffffff", fontSize: 28, fontWeight: "900", ...shadow },
   distance: { color: "#ffe2a8", fontSize: 24, fontWeight: "900", ...shadow },
+  gap: { color: "#7fe3ff", fontSize: 12, fontWeight: "900", ...shadow },
+  gapSmall: { fontSize: 11 },
   scoreSmall: { fontSize: 17 },
   hull: { flexDirection: "row", gap: 5, paddingVertical: 4 },
   pip: { width: 24, height: 11, borderRadius: 3, borderWidth: 1, borderColor: "#a2606a", transform: [{ skewX: "-20deg" }] },

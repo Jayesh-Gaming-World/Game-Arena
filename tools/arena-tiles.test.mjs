@@ -32,9 +32,9 @@ const { ARENA_CARDS, renderArenaCard } = load([
   "export { ARENA_CARDS, renderArenaCard };",
 ].join("\n"));
 const modes = {
-  "Live 1v1": ["Hyper Puck", "Spin Clash"],
+  "Live 1v1": ["Hyper Puck", "Spin Clash", "Turbo Rush"],
   "2P Turns": ["Pool Masters", "Bullseye", "Strike Zone", "Cricket Smash", "Penalty Kings"],
-  "2P Duel": ["Fast Hoops", "Galaxy Blitz", "Turbo Rush", "Arrow Legends", "Mini Golf Paradise"],
+  "2P Duel": ["Fast Hoops", "Galaxy Blitz", "Arrow Legends", "Mini Golf Paradise"],
 };
 const hints = { "Live 1v1":"Live head-to-head", "2P Turns":"Take turns with your opponent", "2P Duel":"Paired score challenge" };
 const children = node => [node.props.children].flat().filter(Boolean);

@@ -63,8 +63,11 @@ export type Vehicle = {
   target: number;
   signal: number;
   changer: boolean;
-  laneRoll?: number;
   passed: boolean;
+  /** Online traffic only: where and in which lane the car starts, and the race time it changes lane. */
+  base?: number;
+  from?: number;
+  changeAt?: number;
 };
 export type Pickup = { id: number; x: number; s: number };
 
@@ -85,8 +88,22 @@ export type Input = {
   brake: boolean;
 };
 
+/** An online race. Both players' roads are built from the same streams and the same race clock. */
+export type Course = {
+  traffic: () => number;
+  pickups: () => number;
+  /** Seconds since the start on the match clock, or null when there is no reading yet. */
+  clock?: () => number | null;
+};
+
 export type Game = {
-  courseRandom?: () => number;
+  course?: Course;
+  /** Seconds since GO in an online race. */
+  raceTime: number;
+  /** Seconds of the current frame still to be simulated. */
+  owed: number;
+  /** Where a typical car is, used to time lane changes the same way for both players. */
+  pace: { time: number; distance: number };
   phase: Phase;
   time: number;
   timer: number;
@@ -117,6 +134,10 @@ export type Game = {
 export function newGame(): Game {
   return {
     phase: "ready",
+    course: undefined,
+    raceTime: 0,
+    owed: 0,
+    pace: { time: 0, distance: 0 },
     time: 0,
     timer: 0,
     distance: 0,
@@ -144,9 +165,9 @@ export function newGame(): Game {
   };
 }
 
-export function launch(game: Game, courseRandom?: () => number): void {
+export function launch(game: Game, course?: Course): void {
   // Online races use the room countdown. Both seats start on the same course.
-  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: courseRandom ? 0 : 2.4, nextId: game.nextId, courseRandom });
+  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: course ? 0 : 2.4, nextId: game.nextId, course });
   fill(game);
 }
 
@@ -160,12 +181,58 @@ function pick<T>(list: T[], roll: number): T {
   return list[Math.floor(roll * list.length)];
 }
 
+// Online traffic keeps moving from the start of the race instead of waiting for a player to get
+// near. A player closes on it more slowly than on parked rows, so the rows sit closer together
+// and get harder sooner. Together these keep the road about as busy as in a solo run.
+const SHARED_GAP = 0.62;
+
+/** Race time at which a typical car reaches the row that starts at `base`. */
+function meetTime(game: Game, base: number): number {
+  const pace = game.pace;
+  while (pace.distance - TRAFFIC_SPEED * pace.time < base) {
+    pace.distance += cruiseSpeed(pace.distance) * 0.1;
+    pace.time += 0.1;
+  }
+  return pace.time;
+}
+
+/** Puts an online car where it is at the current race time, whenever it was added. */
+function placeShared(game: Game, car: Vehicle) {
+  car.s = car.base! + TRAFFIC_SPEED * game.raceTime;
+  if (car.changeAt === undefined) return;
+  const since = game.raceTime - car.changeAt;
+  if (since < 0) return;
+  const from = LANES[car.from!];
+  const goal = LANES[car.target];
+  const slide = 3.2 * Math.max(0, since - 1);
+  car.signal = Math.max(0, 1 - since);
+  car.x = from + clamp(goal - from, -slide, slide);
+  car.lane = car.x === goal ? car.target : car.from!;
+}
+
+/** Follows the match clock: small errors are eased out, a long gap is caught up at once. */
+function advanceRace(game: Game, clockDt: number) {
+  const first = game.raceTime === 0;
+  game.raceTime += clockDt;
+  const error = (game.course?.clock?.() ?? game.raceTime + game.owed) - game.owed - game.raceTime;
+  if (first || Math.abs(error) > 1) {
+    game.raceTime = Math.max(0, game.raceTime + error);
+    // The traffic just jumped, so do not let it land on the player.
+    if (!first) game.safe = Math.max(game.safe, 1.5);
+  } else game.raceTime += clamp(error, -0.15 * clockDt, 0.15 * clockDt);
+}
+
 /** Adds rows of traffic ahead. Every row leaves a lane open, next to the open lane before it. */
 function fill(game: Game) {
-  const random = game.courseRandom ?? Math.random;
-  while (game.nextRow < game.distance + SPAWN_AHEAD) {
+  const course = game.course;
+  const random = course?.traffic ?? Math.random;
+  const drift = course ? TRAFFIC_SPEED * game.raceTime : 0;
+  const spacing = course ? SHARED_GAP : 1;
+  while (game.nextRow + drift < game.distance + SPAWN_AHEAD) {
     const s = game.nextRow;
-    const hard = Math.min(1, s / 5000);
+    // How far a solo player would have driven to meet this row.
+    const reached = s / spacing;
+    const hard = Math.min(1, reached / 5000);
     const moves = [-1, 0, 1].map((step) => game.openLane + step).filter((lane) => lane >= 0 && lane <= 3);
     const open = pick(moves, random());
     const others = [0, 1, 2, 3].filter((lane) => lane !== open);
@@ -175,10 +242,11 @@ function fill(game: Game) {
       [others[i], others[j]] = [others[j], others[i]];
     }
     const roll = random();
-    const count = s < 200 ? 1 : roll < 0.12 + hard * 0.3 ? 3 : roll < 0.6 + hard * 0.25 ? 2 : 1;
+    const count = reached < 200 ? 1 : roll < 0.12 + hard * 0.3 ? 3 : roll < 0.6 + hard * 0.25 ? 2 : 1;
+    const row: Vehicle[] = [];
     for (const lane of others.slice(0, count)) {
       const kind = pick<VehicleKind>(["sedan", "sedan", "suv", "coupe", "coupe", "truck"], random());
-      game.traffic.push({
+      const car: Vehicle = {
         id: game.nextId++,
         kind,
         paint: Math.floor(random() * 6),
@@ -188,19 +256,39 @@ function fill(game: Game) {
         open,
         target: lane,
         signal: 0,
-        changer: s > 1500 && random() < 0.1 + hard * 0.12,
-        // Preselect the maneuver so a crash or a different speed cannot shift later rows.
-        laneRoll: game.courseRandom?.(),
+        changer: reached > 1500 && random() < 0.1 + hard * 0.12,
         passed: false,
-      });
+      };
+      if (course) {
+        // Decide the whole maneuver now, from the row alone, so both players see the same one.
+        const roll = random();
+        car.base = car.s;
+        car.from = lane;
+        const taken = [...others.slice(0, count), ...row.map((other) => other.target)];
+        const choices = [lane - 1, lane + 1].filter((next) => next >= 0 && next <= 3 && next !== open && !taken.includes(next));
+        const meet = meetTime(game, car.base);
+        if (car.changer && choices.length) {
+          car.target = pick(choices, roll);
+          car.changeAt = meet - 2.6;
+        }
+        car.changer = false;
+        placeShared(game, car);
+      }
+      row.push(car);
+      game.traffic.push(car);
     }
-    if (s >= game.nextPickup) {
+    if (!course && s >= game.nextPickup) {
       game.pickups.push({ id: game.nextId++, x: LANES[open], s: s + 14 });
       game.nextPickup = s + 260 + random() * 180;
     }
     game.openLane = open;
     const gap = 46 - hard * 14;
-    game.nextRow = s + gap + random() * 24;
+    game.nextRow = s + (gap + random() * 24) * spacing;
+  }
+  // Bottles stand still while online traffic drives on, so they get their own stream.
+  while (course && game.nextPickup < game.distance + SPAWN_AHEAD) {
+    game.pickups.push({ id: game.nextId++, x: pick(LANES, course.pickups()), s: game.nextPickup });
+    game.nextPickup += 260 + course.pickups() * 180;
   }
 }
 
@@ -217,7 +305,7 @@ function changeLanes(game: Game, dt: number) {
           !game.traffic.some((other) => other !== car && (other.lane === lane || other.target === lane) && Math.abs(other.s - car.s) < 24),
       );
       if (choices.length) {
-        car.target = pick(choices, car.laneRoll ?? Math.random());
+        car.target = pick(choices, Math.random());
         car.signal = 1;
       }
     }
@@ -230,6 +318,21 @@ function changeLanes(game: Game, dt: number) {
       }
     }
   }
+}
+
+/**
+ * Plays one rendered frame. A solo run slows down when frames are slow. An online race is timed by
+ * the match clock, so it catches up in small steps instead, and a slow device is not a slower car.
+ */
+export function playFrame(game: Game, input: Input, delta: number): void {
+  const { dt, clockDt } = frameSteps(delta, false);
+  if (!game.course) return step(game, input, dt, clockDt);
+  const steps = Math.ceil(clockDt / PHYSICS_STEP_CAP - 1e-6);
+  for (let i = 1; i <= steps; i++) {
+    game.owed = (clockDt * (steps - i)) / steps;
+    step(game, input, clockDt / steps);
+  }
+  game.owed = 0;
 }
 
 export function step(game: Game, input: Input, dt: number, clockDt: number = dt): void {
@@ -247,12 +350,17 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
     return;
   }
 
+  if (game.course) advanceRace(game, clockDt);
+
   if (game.phase === "wrecking") {
     // The wreck-to-results delay is a timer too, so it follows real time.
     game.timer -= clockDt;
     game.speed *= Math.exp(-2.4 * dt);
     game.distance += game.speed * dt;
-    for (const car of game.traffic) car.s += TRAFFIC_SPEED * dt;
+    for (const car of game.traffic) {
+      if (game.course) placeShared(game, car);
+      else car.s += TRAFFIC_SPEED * dt;
+    }
     if (game.timer <= 0) {
       game.phase = "over";
       game.events.push({ type: "over" });
@@ -287,10 +395,11 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
   game.comboTime = Math.max(0, game.comboTime - dt);
   if (game.comboTime === 0) game.combo = 0;
 
-  changeLanes(game, dt);
+  if (!game.course) changeLanes(game, dt);
   for (const car of game.traffic) {
     const before = car.s - (game.distance - moved);
-    car.s += TRAFFIC_SPEED * dt;
+    if (game.course) placeShared(game, car);
+    else car.s += TRAFFIC_SPEED * dt;
     const ahead = car.s - game.distance;
     const size = VEHICLE_SIZES[car.kind];
     const gap = Math.abs(car.x - game.x) - size.w - CAR_HALF_WIDTH;
@@ -301,6 +410,7 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
       game.combo = 0;
       game.boosting = false;
       car.s = -1e6;
+      if (game.course) car.base = -1e6;
       game.events.push({ type: "crash", x: game.x, hull: game.hull });
       if (game.hull <= 0) {
         game.phase = "wrecking";
