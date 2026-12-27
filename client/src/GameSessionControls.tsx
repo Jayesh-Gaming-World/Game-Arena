@@ -82,7 +82,7 @@ export function ResumeGames({ games, onResume, height }: {
         >
           <Image source={game.image} accessible={false} style={styles.thumbnail} />
           <View style={styles.resumeText}>
-            <Text style={styles.resumeLabel} numberOfLines={2}>Resume {game.title}</Text>
+            <Text style={[styles.resumeLabel, !game.onlineRoom && styles.soloTitle]} numberOfLines={2}>Resume {game.title}</Text>
             {game.opponentStatus ? (
               <OpponentStatusPill key={game.onlineRoom} id={game.id} status={game.opponentStatus} />
             ) : !game.onlineRoom ? (
@@ -152,11 +152,13 @@ const styles = StyleSheet.create({
   resumeText: { flex: 1, minWidth: 0 },
   resumeLabel: { color: "#292014", fontSize: 13, lineHeight: 15, fontWeight: "800" },
   summary: { color: "#4e361f", fontSize: 11, lineHeight: 13 },
+  soloTitle: { marginRight: 27 },
   soloSummary: { flexDirection: "row", alignItems: "center", gap: 4 },
   soloScoreLine: { flexShrink: 1, minWidth: 0 },
   soloScore: { color: "#292014", fontWeight: "800", fontVariant: ["tabular-nums"] },
   soloAction: {
-    width: 22, height: 22, flexShrink: 0, alignItems: "center", justifyContent: "center",
+    position: "absolute", top: 5, right: 5, width: 22, height: 22,
+    alignItems: "center", justifyContent: "center",
     borderRadius: 7, backgroundColor: "#583a1b",
   },
   soloActionIcon: { color: "#fff1d7", fontSize: 11, lineHeight: 13, marginLeft: 1 },

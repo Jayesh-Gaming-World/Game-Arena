@@ -325,11 +325,20 @@ async function exercise(browser, mobile) {
           return [r.y + 5, r.y + r.height / 2, r.bottom - 5].every(y =>
             el.contains(document.elementFromPoint(r.x + r.width / 2, y)));
         }), "Resume button is covered");
-        const [status, score, action] = await Promise.all(["paused", "score", "action"].map(part =>
-          control.locator(`#arena-solo-${part}-${id}`).boundingBox()));
-        assert(status && score && action && status.x + status.width <= score.x + 1
-          && score.x + score.width <= action.x + 1 && action.x + action.width <= box.x + box.width,
-        `${id} paused status, saved score, and Resume action must fit side by side`);
+        const scoreText = control.locator(`#arena-solo-score-${id}`);
+        const scoreFits = await scoreText.evaluate(el => {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          return text.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 1;
+        });
+        const [status, score, action] = await Promise.all([
+          control.locator(`#arena-solo-paused-${id}`).boundingBox(),
+          scoreText.boundingBox(),
+          control.locator(`#arena-solo-action-${id}`).boundingBox(),
+        ]);
+        assert(status && score && action && scoreFits && status.x + status.width <= score.x + 1
+          && action.y + action.height <= score.y + 1 && action.x + action.width <= box.x + box.width,
+        `${id} paused status, saved score, and Resume action must fit without clipping or overlap`);
       }
       return first;
     }
