@@ -136,7 +136,9 @@ async function play(browser, { name, viewport, touch }) {
     await button("Shoot").waitFor();
     await lookUntil(arrow => arrow.tail.y < middle.tail.y - 0.02, "Arrow did not rise with the ball and hands");
     await act("Shoot");
-    await page.getByText("Free throw 2 / 10").waitFor();
+    await page.getByText("Shot released", { exact: true }).waitFor({ timeout: 10000 });
+    console.log(name + ": shot released");
+    await page.getByText("Free throw 2 / 10", { exact: true }).waitFor({ timeout: 60000 });
     await button("Lock power").waitFor();
     assert.deepEqual(errors, []);
     console.log(name + ": passed");
@@ -152,10 +154,15 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
 });
 try {
-  const results = await Promise.allSettled(views.map(view => play(browser, view)));
-  const failures = results.filter(result => result.status === "rejected");
-  failures.forEach(({ reason }) => console.error(reason));
-  process.exitCode = failures.length ? 1 : 0;
+  // Share one software renderer across the viewports without competing for game frames.
+  for (const view of views) {
+    try {
+      await play(browser, view);
+    } catch (error) {
+      console.error(error);
+      process.exitCode = 1;
+    }
+  }
 } finally {
   await browser.close();
 }
