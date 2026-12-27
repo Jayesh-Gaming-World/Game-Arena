@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { apiRequest, ApiError } from "../api";
-import { BOOST_PRICES_AC, createBoostPriceLoader, newBoostId, type BoostGame, type BoostId } from "./catalog";
+import { BOOST_PRICES_AC, LOW_AC_TAP_GAP_MS, createBoostPriceLoader, newBoostId, type BoostGame, type BoostId } from "./catalog";
 
 export type BoostWallet = {
   apiBase: string;
@@ -29,6 +29,7 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
   // A purchase keeps its key until the server answers, so a lost reply cannot charge twice.
   const keys = useRef<Partial<Record<BoostId, string>>>({});
   const busy = useRef(false);
+  const shortTaps = useRef<Partial<Record<BoostId, number>>>({});
   const [used, setUsed] = useState<Partial<Record<BoostId, number>>>({});
   const [pending, setPending] = useState<BoostId | null>(null);
   const [message, setMessage] = useState("");
@@ -94,5 +95,18 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
     }
   }, [game, loadPrices]);
 
-  return { game, runId: run.current, prices, loadPrices, used, pending, message, balance: wallet?.balance ?? null, newRun, buy };
+  // Developers price boosts from what players could not afford. Fire and forget: play never waits on it.
+  const lowAcTap = useCallback((boost: BoostId) => {
+    const current = walletRef.current;
+    const now = Date.now();
+    if (!current || now - (shortTaps.current[boost] ?? -LOW_AC_TAP_GAP_MS) < LOW_AC_TAP_GAP_MS) return;
+    shortTaps.current[boost] = now;
+    apiRequest(current.apiBase, "/api/wallet/boosts/low-ac-tap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...current.headers() },
+      body: JSON.stringify({ game, boost }),
+    }).catch(() => {});
+  }, [game]);
+
+  return { game, runId: run.current, prices, loadPrices, used, pending, message, balance: wallet?.balance ?? null, newRun, buy, lowAcTap };
 }

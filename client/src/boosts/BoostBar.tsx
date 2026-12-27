@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
-import { GAME_BOOSTS, boostIds, boostStatus, type BoostId } from "./catalog";
+import { GAME_BOOSTS, boostIds, boostStatus, isShortOfAc, type BoostId } from "./catalog";
 import type { Boosts } from "./useBoosts";
 import { useGameSessionVisible } from "../gameSessionContext";
 
@@ -49,6 +49,11 @@ export function BoostBar({ boosts, controls, blocked = false }: {
           active: control.active, pending: boosts.pending === id, blocked: blocked || !!boosts.pending, price: prices[id],
         });
         const active = !!control.active;
+        // A boost the wallet cannot pay for still looks off, but takes the tap so the demand is counted.
+        const short = isShortOfAc({
+          boost: id, balance, used: boosts.used[id] ?? 0, active: control.active, pending: boosts.pending === id,
+          locked: !!control.locked, price: prices[id],
+        });
         const color = active ? "#1f1202" : "#ffd778";
         return (
           <Pressable
@@ -56,11 +61,12 @@ export function BoostBar({ boosts, controls, blocked = false }: {
             accessibilityRole="button"
             accessibilityLabel={`${name}, ${prices[id]} AC, ${status.note}`}
             accessibilityHint={hint}
-            disabled={status.disabled}
+            disabled={status.disabled && !short}
             onPress={() => {
               // Drop focus so Space and Enter keep playing instead of buying again.
               if (Platform.OS === "web") (document.activeElement as HTMLElement | null)?.blur();
-              void boosts.buy(id, control.apply);
+              if (short) boosts.lowAcTap(id);
+              else void boosts.buy(id, control.apply);
             }}
             {...({ title: hint, dataSet: { boost: id } } as object)}
             style={({ pressed }) => [styles.chip, pressed && styles.pressed, status.disabled && !active && styles.off, active && styles.active]}

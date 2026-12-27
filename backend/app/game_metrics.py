@@ -54,6 +54,8 @@ def init_game_metrics() -> None:
         connection.execute("""
             CREATE INDEX IF NOT EXISTS idx_game_play_tab_run ON game_play_segments (tab_id, run_id)
         """)
+        # "solo", "1v1" or "dual". Null on intervals recorded before modes were kept.
+        connection.execute("ALTER TABLE game_play_segments ADD COLUMN IF NOT EXISTS mode TEXT")
 
 
 def _game_key(slug: str | None) -> str | None:
@@ -127,6 +129,7 @@ def observe_game_play(
     game_slug: str | None,
     user_id: int | None,
     guest_id: str | None,
+    mode: str | None = None,
 ) -> None:
     """Called after locking the presence row for this tab in the same transaction."""
     from app.wallet import _ensure_wallet
@@ -173,9 +176,9 @@ def observe_game_play(
 
     close_game_play(connection, tab_id)
     connection.execute("""
-        INSERT INTO game_play_segments (tab_id, run_id, wallet_id, game, started_at, observed_until)
-        VALUES (%s, %s, %s, %s, %s, %s)
-    """, (tab_id, run_id, wallet_id, game, observed, observed))
+        INSERT INTO game_play_segments (tab_id, run_id, wallet_id, game, started_at, observed_until, mode)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+    """, (tab_id, run_id, wallet_id, game, observed, observed, mode))
 
 
 def transfer_guest_play(connection: Connection, guest_wallet_id: int, account_wallet_id: int) -> None:

@@ -77,6 +77,16 @@ export function boostStatus({ boost, balance, used, ready, active = 0, pending =
   return { disabled: blocked || !ready, note: `${left} left` };
 }
 
+/** True when AC is the only thing stopping a purchase, so a tap is demand the price turned away. */
+export function isShortOfAc({ boost, balance, used, active = 0, pending = false, locked = false, price = BOOST_PRICES_AC[boost] }: {
+  boost: BoostId; balance: number; used: number; active?: number; pending?: boolean; locked?: boolean; price?: number;
+}): boolean {
+  return !locked && !pending && active <= 0 && used < BOOST_RUN_CAPS[boost] && balance < price;
+}
+
+/** One report for a boost in this long, matching what the server counts. */
+export const LOW_AC_TAP_GAP_MS = 60_000;
+
 export function newBoostId(random: () => number = Math.random): string {
   return `${Date.now().toString(36)}-${random().toString(36).slice(2, 10).padEnd(8, "0")}`;
 }
