@@ -173,7 +173,7 @@ test("TurboWorld feeds the real-time clock to step and keeps the PR #67 intro wh
   assert.match(world, /previousWebPhase.current = webTimerActive \? game.phase : null;/);
   const stage = readFileSync(new URL("../client/src/TurboStage.web.tsx", import.meta.url), "utf8");
   assert.match(stage, /const webSessionActive = useGameSessionVisible\(\);/);
-  assert.match(stage, /<TurboWorld \{\.\.\.props\} webSessionActive=\{webSessionActive\} \/>/);
+  assert.match(stage, /<TurboWorld \{\.\.\.props\} webSessionActive=\{webSessionActive\} onReady=\{\(\) => setWorldReady\(true\)\} \/>/);
   assert.match(world, /shared\.uTravel\.value \+= Math\.min\(delta, 1 \/ 30\) \* INTRO_ROAD_SPEED;/);
   assert.match(world, /const wheelDt = game\.phase === "ready" \? Math\.min\(delta, 1 \/ 30\) : dt;/);
   assert.match(world, /wheelGroundSpeed\(game\.phase, game\.speed\)/);
