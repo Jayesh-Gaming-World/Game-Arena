@@ -27,9 +27,21 @@ def test_penalty_kings_has_its_own_leaderboard(client: TestClient) -> None:
     assert created.status_code == 201
     assert created.json()["game"] == "penalty"
     assert client.post("/api/scores", json={**entry, "score": 4500}, headers=headers).status_code == 201
+    # A distinct competitor with the lower score must still occupy the next rank;
+    # the first player's earlier attempt is retained but not ranked twice.
+    assert client.post(
+        "/api/scores", json={**entry, "player_name": "KeeperRival"},
+        headers={"X-Guest-Id": "penalty-rival-0001"},
+    ).status_code == 201
     assert client.post("/api/scores", json={**entry, "score": 4501}, headers=headers).status_code == 422
     assert client.post("/api/scores", json={"player_name": "", "score": 10, "platform": "web", "game": "penalty"}).status_code == 422
     assert [row["score"] for row in client.get("/api/leaderboard?game=penalty&limit=10").json()] == [4500, 1850]
+    assert [
+        (row["rank"], row["player_name"], row["score"])
+        for row in client.get("/api/leaderboard?game=penalty&limit=10").json()
+    ] == [(1, "Striker", 4500), (2, "KeeperRival", 1850)]
+    assert client.get(f"/api/scores/{created.json()['id']}").json()["score"] == 1850
+    assert client.get("/api/stats?game=penalty").json()["games_played"] == 3
     assert client.get("/api/leaderboard").json() == []
     assert client.get("/api/leaderboard?game=strike_zone").json() == []
     assert client.get("/api/cricket/leaderboard").json() == []
