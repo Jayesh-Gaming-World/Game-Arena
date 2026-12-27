@@ -12,7 +12,9 @@ import { gameCatalog } from "./game-catalog-fixture.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
 const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
-const shots = process.argv[2] ? resolve(process.argv[2]) : null;
+const layoutOnly = process.argv.includes("--cricket-layout");
+const shotDir = process.argv.slice(2).find(arg => !arg.startsWith("--"));
+const shots = shotDir ? resolve(shotDir) : null;
 if (shots) mkdirSync(shots, { recursive: true });
 const site = "https://arena.test";
 const LABEL = "Hardcore (1 Life · 2×)";
@@ -236,6 +238,88 @@ async function playArcade(browser, view, game) {
   }
 }
 
+// Feedback #170: a timed delivery must never require scrolling from the pitch to a shot.
+// Use coordinates rather than Locator.click/tap here: Playwright must not auto-scroll a hidden control.
+async function cricketDeliveryLayout(browser, view, bowling = false) {
+  const errors = [];
+  const page = await open(browser, view, [], errors);
+  const { button, press } = controls(page, view.touch);
+  const label = `cricket-layout-${view.name}-${bowling ? "bowling" : "batting"}`;
+  const capture = async step => {
+    if (shots) await page.screenshot({ path: resolve(shots, `${label}-${step}.png`) });
+  };
+  async function geometry(names) {
+    return page.evaluate(names => {
+      const box = node => {
+        if (!node) return null;
+        const r = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return { x: r.x, y: r.y, width: r.width, height: r.height,
+          visible: r.width > 0 && r.height > 0 && r.left >= -1 && r.top >= -1 &&
+            r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+          centerHit: node.contains(hit) };
+      };
+      const buttons = Object.fromEntries(names.map(name => [name, box(
+        [...document.querySelectorAll('#cricket-actions [role="button"]')].find(node => node.textContent.trim() === name),
+      )]));
+      return { stage: box(document.querySelector("#cricket-ground")), meter: box(document.querySelector("#cricket-meter")),
+        scroll: document.querySelector("#game-scroll")?.scrollTop ?? 0,
+        actionsScroll: document.querySelector("#cricket-actions")?.scrollTop ?? 0, buttons };
+    }, names);
+  }
+  function inFrame(layout, names, running = false) {
+    assert.ok(layout.stage?.visible, "Pitch leaves window: " + JSON.stringify(layout));
+    if (running) assert.ok(layout.meter?.visible, "Timing meter leaves window: " + JSON.stringify(layout));
+    for (const name of names) {
+      const button = layout.buttons[name];
+      assert.ok(button?.visible && button.centerHit, name + " is clipped or covered: " + JSON.stringify(layout));
+      assert.ok(button.height >= 44, name + " target is too small: " + JSON.stringify(button));
+    }
+  }
+  const tapCenter = async ({ x, y, width, height }) => view.touch
+    ? page.touchscreen.tap(x + width / 2, y + height / 2)
+    : page.mouse.click(x + width / 2, y + height / 2);
+  try {
+    await press(page.locator("#arena-tile-cricket-smash"));
+    await page.locator("#game-loading").waitFor({ state: "hidden" });
+    await press(button(bowling ? "Bowl first" : "Bat first"));
+    await press(button("Start match"));
+    await page.locator("#game-loading").waitFor({ state: "hidden" });
+    await page.locator("#cricket-ground canvas").waitFor();
+    const next = bowling ? "Start run-up" : "Face first ball";
+    await button(next).waitFor();
+    const ready = await geometry([next]);
+    inFrame(ready, [next]);
+    await capture("ready");
+    await tapCenter(ready.buttons[next]);
+    await page.locator("#cricket-meter").waitFor();
+    const names = bowling ? ["Release"] : ["Drive", "Loft"];
+    const playing = await geometry(names);
+    inFrame(playing, names, true);
+    assert.equal(playing.scroll, ready.scroll, "Delivery scrolled pitch");
+    assert.equal(playing.actionsScroll, ready.actionsScroll, "Delivery scrolled controls");
+    // Act immediately after measuring the visible targets. The first ball must accept the real
+    // pointer event, not just show a result from an automatically missed shot/release.
+    await tapCenter(playing.buttons[names[0]]);
+    await page.waitForFunction(bowling => {
+      const text = document.querySelector("#cricket-meter")?.textContent ?? "";
+      return bowling ? /Early release|Late release|Perfect release/.test(text) : text.includes("Shot played");
+    }, bowling);
+    const locked = await geometry(names);
+    assert.ok(locked.stage?.visible && locked.meter?.visible, "Pitch/timing clipped after accepting input");
+    for (const name of names) assert.ok(locked.buttons[name]?.visible, name + " clipped after accepting input");
+    await capture("delivery");
+    await page.getByText("0.1 / 2 ov", { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    console.log(label + ": passed " + JSON.stringify({ ready, playing, locked }));
+  } catch (error) {
+    writeFileSync(`failure-${label}.png`, await page.screenshot());
+    throw new Error(label + ": " + error.message, { cause: error });
+  } finally {
+    await page.close();
+  }
+}
+
 // Cricket: your side has one wicket. The match is finished once, on desktop.
 async function playCricket(browser, view) {
   const saved = [];
@@ -339,11 +423,17 @@ try {
   // One game at a time: software rendering of three scenes at once starves the frame clock.
   const failures = [];
   const run = async task => task.catch(error => { failures.push(error); console.error(error); });
-  for (const view of views) {
-    for (const game of arcade) await run(playArcade(browser, view, game));
-    await run(playCricket(browser, view));
+  for (const view of [...views, { name: "short-phone", viewport: { width: 320, height: 568 }, touch: true }]) {
+    await run(cricketDeliveryLayout(browser, view));
   }
-  await run(soloOnly(browser, views[0]));
+  await run(cricketDeliveryLayout(browser, views[0], true));
+  if (!layoutOnly) {
+    for (const view of views) {
+      for (const game of arcade) await run(playArcade(browser, view, game));
+      await run(playCricket(browser, view));
+    }
+    await run(soloOnly(browser, views[0]));
+  }
   process.exitCode = failures.length ? 1 : 0;
 } finally {
   await browser.close();
