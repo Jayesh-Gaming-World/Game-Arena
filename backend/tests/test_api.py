@@ -858,3 +858,91 @@ def test_feedback_read_only_access(client, reviewer, monkeypatch):
     assert client.get(url, headers=reader).status_code == 200
     monkeypatch.delenv("FEEDBACK_READ_TOKEN")
     assert client.get(url, headers=reader).status_code == 403
+
+
+def test_leaderboard_keeps_best_attempt_before_limit_and_preserves_history(client: TestClient) -> None:
+    """The limit belongs to distinct ranked players, not raw attempts."""
+    ids = []
+    for name, score in [("GuestOne", 60), ("GuestOne", 55), ("GuestTwo", 52), ("GuestThree", 40)]:
+        saved = client.post("/api/scores", json={"game": "arrow_legends", "player_name": name, "score": score, "platform": "web"})
+        assert saved.status_code == 201, saved.text
+        ids.append(saved.json()["id"])
+    board = client.get("/api/leaderboard?game=arrow_legends&limit=2")
+    assert board.status_code == 200
+    assert [(row["rank"], row["player_name"], row["score"]) for row in board.json()] == [
+        (1, "GuestOne", 60), (2, "GuestTwo", 52),
+    ]
+    assert client.get("/api/stats?game=arrow_legends").json() == {
+        "games_played": 4, "best_score": 60, "average_score": 51.8,
+    }
+    assert [client.get(f"/api/scores/{score_id}").json()["id"] for score_id in ids] == ids
+
+
+def test_leaderboard_ranks_accounts_by_id_and_does_not_merge_guest_names(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An account's identity survives a rename; guest names cannot suppress a real account."""
+    from app import auth
+
+    monkeypatch.setattr(auth, "verify_google", lambda token: {"provider_user_id": token, "display_name": "Private Name"})
+    login = client.post("/api/auth/login", json={"provider": "google", "id_token": "qe-board-account-one"})
+    assert login.status_code == 200, login.text
+    account = {"Authorization": "Bearer " + login.json()["token"]}
+    first_name = client.post("/api/account/gamer-id", headers=account, json={"gamer_id": "SolarFox"})
+    assert first_name.status_code == 200, first_name.text
+
+    def save(name, score, headers=None):
+        response = client.post("/api/scores", headers=headers, json={"game": "arrow_legends", "player_name": name, "score": score, "platform": "web"})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    best = save("Ignored", 66, account)
+    renamed = client.post("/api/account/gamer-id", headers=account, json={"gamer_id": "NeonLynx"})
+    assert renamed.status_code == 200, renamed.text
+    save("Ignored", 63, account)
+    client.cookies.clear()
+    # A distinct anonymous user can pick the same display name. Keep the signed-in
+    # account's score separate rather than letting the guest suppress it.
+    save("NeonLynx", 70)
+    save("NeonLynx", 59)
+    login = client.post("/api/auth/login", json={"provider": "google", "id_token": "qe-board-account-two"})
+    assert login.status_code == 200, login.text
+    other = {"Authorization": "Bearer " + login.json()["token"]}
+    chosen = client.post("/api/account/gamer-id", headers=other, json={"gamer_id": "SolarOtter"})
+    assert chosen.status_code == 200, chosen.text
+    save("Ignored", 64, other)
+    board = client.get("/api/leaderboard?game=arrow_legends")
+    assert board.status_code == 200
+    assert [(row["rank"], row["player_name"], row["score"]) for row in board.json()] == [
+        (1, "NeonLynx", 70), (2, "NeonLynx", 66), (3, "SolarOtter", 64),
+    ]
+    assert all("user_id" not in row and "guest_id" not in row for row in board.json())
+    assert client.get(f"/api/scores/{best['id']}").json()["player_name"] == "NeonLynx"
+
+
+def test_cricket_leaderboard_best_row_metadata_and_deterministic_ties(client: TestClient) -> None:
+    """Keep overs/result from the actual winning attempt and sort tied scores consistently."""
+    records = []
+    for name, score, overs, result in [
+        ("CricketerOne", 40, 2, "won"),
+        ("CricketerOne", 40, 4, "lost"),
+        ("CricketerTwo", 40, 6, "tied"),
+        ("CricketerOne", 30, 6, "lost"),
+    ]:
+        saved = client.post("/api/cricket/scores", json={"player_name": name, "score": score, "platform": "web", "overs": overs, "result": result})
+        assert saved.status_code == 201, saved.text
+        records.append(saved.json()["id"])
+    # Exercise the exact same timestamp edge case in the disposable database.
+    with db.get_connection() as connection:
+        connection.execute("UPDATE scores SET created_at = TIMESTAMPTZ '2026-01-01 00:00:00+00' WHERE id = ANY(%s)", (records,))
+        connection.commit()
+    board = client.get("/api/cricket/leaderboard?limit=2")
+    assert board.status_code == 200
+    assert [(row["rank"], row["player_name"], row["score"], row["overs"], row["result"]) for row in board.json()] == [
+        (1, "CricketerOne", 40, 2, "won"), (2, "CricketerTwo", 40, 6, "tied"),
+    ]
+    generic = client.get("/api/leaderboard?game=cricket&limit=2")
+    assert generic.status_code == 200
+    assert [(row["rank"], row["player_name"], row["score"]) for row in generic.json()] == [
+        (1, "CricketerOne", 40), (2, "CricketerTwo", 40),
+    ]
+    assert client.get("/api/leaderboard?game=arrow_legends").json() == []
+    assert client.get("/api/stats?game=cricket").json()["games_played"] == 4
