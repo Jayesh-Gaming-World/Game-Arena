@@ -166,13 +166,34 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
     `grok-bot`, `chatgpt`, `claude`, `gemini` or another assistant name.
     The header may also be written `Lifecycle owner:`. `enforce-rules`
     fails when this line is missing or malformed.
-- **`actor:*` labels.** For an approved author, the gate turns `<actor>`
-  into a kebab-case slug and keeps exactly one `actor:<slug>` label on the
-  pull request. Each person or assistant finds only its own open pull
-  requests with
-  `is:pr is:open author:<login> label:actor:<actor>`. To hand a pull
-  request to another owner, edit the `Lifecycle-Owner` line (and record the
-  handoff in the conversation).
+- **`actor:*` labels and scheduler discovery.** For an approved author,
+  the gate turns `<actor>` into a kebab-case slug and keeps exactly one
+  `actor:<slug>` label on the pull request. Each person, assistant or
+  scheduler uses these labels to find only its own pull requests:
+  - **Open pull requests:** search
+    `is:pr is:open author:<login> label:actor:<actor>` to find the pull
+    requests you still own, then fix failed checks, resolve merge
+    conflicts, address review feedback and mark each one ready for review
+    once the mandatory checks pass.
+  - **Merged pull requests:** search
+    `is:pr is:merged author:<login> label:actor:<actor>` to catch recently
+    merged pull requests whose linked `Feedback: #<id>` is still
+    `fixed` and still needs post-merge desktop and mobile web
+    verification and closure.
+  - **Verify before mutating:** before pushing commits, marking a pull
+    request ready for review or updating its feedback item, re-read the
+    `Lifecycle-Owner:` line in the pull request body and confirm it still
+    matches `<login> (<actor>)`. Stop immediately if a human or another
+    owner took over, for example
+    `Lifecycle-Owner: <login> (human)`.
+  - **Multiple assistants per contributor:** when one contributor runs more
+    than one assistant or scheduler, give each a distinct kebab-case
+    `<actor>` slug, for example `chatgpt-qe` and `chatgpt-dev`, which
+    become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
+    never collide.
+  To hand a pull request to another owner, edit the `Lifecycle-Owner` line
+  (and record the handoff in the conversation); the gate then swaps the
+  `actor:*` label.
 - **Handoff lifecycle.**
   1. **Draft:** the lifecycle owner fixes failed checks, resolves merge
      conflicts and addresses review comments on the same branch, then marks

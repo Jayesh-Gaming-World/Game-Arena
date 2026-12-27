@@ -316,5 +316,9 @@ test("docs describe the Private Contributors contract and handoff lifecycle", ()
     assert.match(text, /Lifecycle-Owner: <github_login> \(<actor>\)/, doc);
     assert.match(text, /actor:<slug>|actor:<actor>/, doc);
     assert.match(text, /is:pr is:open author:<login> label:actor:<actor>/, doc);
+    assert.match(text, /is:pr is:merged author:<login> label:actor:<actor>/, doc);
+    assert.match(text, /Verify before mutating/, doc);
+    assert.match(text, /Lifecycle-Owner: <login> \(human\)/, doc);
+    assert.match(text, /actor:chatgpt-qe/, doc);
   }
 });
