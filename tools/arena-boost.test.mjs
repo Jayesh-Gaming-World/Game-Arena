@@ -1,7 +1,7 @@
 // Feedback #137: pure data rules of the Developer > Arena Boost page, and live prices in the Boosts bar.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOOST_PRICES_AC, boostStatus, livePrices } from "../client/src/boosts/catalog.ts";
+import { BOOST_PRICES_AC, boostStatus, createBoostPriceLoader, livePrices } from "../client/src/boosts/catalog.ts";
 import {
   draftCost, groupByGame, pendingChanges, resetAll, setDraft,
 } from "../client/src/dev/arenaBoostModel.ts";
@@ -33,4 +33,24 @@ test("the Boosts bar uses the live price over the default", () => {
   assert.deepEqual(livePrices("basketball", undefined), BOOST_PRICES_AC);
   const status = boostStatus({ boost: "retry_shot", balance: 40, used: 0, ready: true, price: prices.retry_shot });
   assert.deepEqual(status, { disabled: true, note: "Need 20 more AC" });
+});
+
+test("a late catalog cannot undo a price correction or cross into a new run", async () => {
+  const loader = createBoostPriceLoader();
+  const catalog = cost => ({ catalog: { basketball: [{ boost: "power_boost", cost }] } });
+  const shown = [];
+  const show = prices => shown.push(prices.power_boost);
+  const slow = Promise.withResolvers();
+  const initial = loader.load("basketball", slow.promise, show);
+  await loader.load("basketball", Promise.resolve(catalog(31)), show);
+  slow.resolve(catalog(30));
+  await initial;
+  assert.deepEqual(shown, [31]);
+
+  const pending = loader.load("basketball", Promise.resolve(catalog(32)), show);
+  loader.invalidate();
+  await pending;
+  assert.deepEqual(shown, [31]);
+  await loader.load("basketball", Promise.resolve(catalog(33)), show);
+  assert.deepEqual(shown, [31, 33]);
 });

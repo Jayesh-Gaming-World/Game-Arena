@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { apiRequest, ApiError } from "../api";
-import { BOOST_PRICES_AC, livePrices, newBoostId, type BoostGame, type BoostId } from "./catalog";
+import { BOOST_PRICES_AC, createBoostPriceLoader, newBoostId, type BoostGame, type BoostId } from "./catalog";
 
 export type BoostWallet = {
   apiBase: string;
@@ -25,7 +25,7 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
   walletRef.current = wallet;
   const run = useRef("");
   if (!run.current) run.current = newBoostId();
-  const priceRequest = useRef(0);
+  const [priceLoader] = useState(createBoostPriceLoader);
   // A purchase keeps its key until the server answers, so a lost reply cannot charge twice.
   const keys = useRef<Partial<Record<BoostId, string>>>({});
   const busy = useRef(false);
@@ -40,25 +40,24 @@ export function useBoosts(game: BoostGame, own?: BoostWallet) {
   const loadPrices = useCallback(async () => {
     const current = walletRef.current;
     if (!current) return;
-    const request = ++priceRequest.current;
     try {
-      const result = await apiRequest<{ catalog?: unknown }>(current.apiBase, "/api/wallet/boosts", {
+      const response = apiRequest<{ catalog?: unknown }>(current.apiBase, "/api/wallet/boosts", {
         headers: current.headers(), cache: "no-store",
       });
-      if (request === priceRequest.current) setPrices(livePrices(game, result.catalog));
+      await priceLoader.load(game, response, setPrices);
     } catch {
       // Keep the last known prices. The server refuses a purchase made at a stale one.
     }
-  }, [game]);
+  }, [game, priceLoader]);
 
   const newRun = useCallback(() => {
     run.current = newBoostId();
-    priceRequest.current++;
+    priceLoader.invalidate();
     keys.current = {};
     setUsed({});
     setMessage("");
     walletRef.current?.refresh();
-  }, []);
+  }, [priceLoader]);
 
   const buy = useCallback(async (boost: BoostId, apply: () => void) => {
     const current = walletRef.current;
