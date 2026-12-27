@@ -1102,7 +1102,7 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   /* These 3D stages already reframe their cameras on resize. */
   #game-frame-bullseye #bullseye-stage { max-height: none !important; }
   #game-frame-cricket #cricket-ground { height: calc(var(--game-height) * .47) !important; }
-  #game-frame-cricket #cricket-meter { max-width: 100%; align-self: center; width: min(100%, 940px); }
+  #game-frame-cricket #cricket-meter { max-width: 760px; align-self: center; }
 }
 
 @media (min-width: 981px) and (min-height: 851px) {
@@ -1332,7 +1332,6 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   #cricket-base #cricket-ground { grid-column: 1; height: var(--play-height) !important; }
   #cricket-actions { gap: 4px !important; }
   #cricket-actions #cricket-panel { gap: 3px !important; padding: 4px !important; }
-  #cricket-actions:has(#cricket-meter) #cricket-panel { order: 1; }
   #game-max-cricket #cricket-base:has(#cricket-ground) { height: auto; }
   #game-max-cricket #cricket-ground { height: var(--play-height) !important; }
   #game-max-hyperpuck #hyperpuck-stage { min-height: 0; }
