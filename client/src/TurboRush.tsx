@@ -206,6 +206,9 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     const timer = setInterval(() => {
       const online = duelRef.current;
       if (online && !online.live) return;
+      // The Solo ready HUD has no changing values. start() immediately takes a
+      // new snapshot; polling it here invalidates a demand-rendered web canvas.
+      if (Platform.OS === "web" && !online && gameRef.current.phase === "ready") return;
       const next = snapshot(gameRef.current);
       setHud(next);
       const rival = online?.race?.rival.view;
