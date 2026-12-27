@@ -35,7 +35,7 @@ import {
   type PlayerProfile,
 } from "./src/auth";
 import ChallengeStorage from "@react-native-async-storage/async-storage";
-import { challengeQueue } from "./src/challengeQueue";
+import { challengeQueue, type ClubGame } from "./src/challengeQueue";
 import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
 import { selectGame } from "./src/gamePerformance";
 
@@ -1237,6 +1237,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   const [syncNotice, setSyncNotice] = useState("");
   const progressQueue = useRef<ReturnType<typeof challengeQueue> | null>(null);
+  const progressQueueOwner = useRef<{ base: string; owner: string } | null>(null);
   const owner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
   useEffect(() => () => clearQueues(), [apiBase, sessionToken, guestId, owner]);
   useEffect(() => {
@@ -1252,7 +1253,9 @@ function Arena({ signOut }: { signOut: () => void }) {
     setSyncNotice("");
     if (!owner || !authReady) return;
     const apply = { bullseye: applyBullseyeWallet, galaxy: applyGalaxyWallet,
-      turbo: applyTurboWallet, bowling: applyBowlingWallet };
+      turbo: applyTurboWallet, bowling: applyBowlingWallet,
+      "club/pool_masters": applySideWallet, "club/spin_clash": applySideWallet,
+      "club/arrow_legends": applySideWallet, "club/mini_golf_paradise": applySideWallet };
     let active = true;
     const queue = challengeQueue(ChallengeStorage, apiBase, owner, async ({ game, data }) => {
       const abort = new AbortController();
@@ -1270,6 +1273,7 @@ function Arena({ signOut }: { signOut: () => void }) {
       }
     }, setSyncNotice);
     progressQueue.current = queue;
+    progressQueueOwner.current = { base: apiBase, owner };
     void queue.flush();
     const retry = setInterval(queue.flush, 15000);
     if (Platform.OS === "web") window.addEventListener("online", queue.flush);
@@ -1277,10 +1281,24 @@ function Arena({ signOut }: { signOut: () => void }) {
       active = false;
       queue.stop();
       progressQueue.current = null;
+      progressQueueOwner.current = null;
       clearInterval(retry);
       if (Platform.OS === "web") window.removeEventListener("online", queue.flush);
     };
   }, [apiBase, authReady, owner, sessionToken, guestId]);
+
+  function reportClubResult(game: ClubGame, score: number) {
+    // A child can finish during a render that changes the active wallet,
+    // before the effect has replaced its previous owner's queue.
+    const target = progressQueueOwner.current;
+    const queue = progressQueue.current;
+    if (!queue || !owner || target?.owner !== owner || target.base !== apiBase) return false;
+    void queue.enqueue({
+      game: `club/${game}`,
+      data: { event_id: newShotEventId(), score },
+    });
+    return true;
+  }
 
   // Bullseye has its own daily challenges, separate from Fast Hoops's.
   function applyBullseyeWallet(next: WalletState) {
@@ -2178,9 +2196,9 @@ function Arena({ signOut }: { signOut: () => void }) {
         {game?.screen === "club" && clubCard.club ? (
           <GameGate key={clubCard.club} game={clubCard.club} active={visible} onExit={openArena}>
             {(loading) => (
-              <Club kind={clubCard.club!} card={clubCard} blocked={loading || blocked} apiBase={apiBase}
+              <Club kind={clubCard.club!} card={clubCard} blocked={loading || blocked || !authReady || !owner} apiBase={apiBase}
                 name={profile?.display_name || savedName || "Guest"} headers={currentWalletHeaders()}
-                refresh={refreshWallet} onExit={openArena} onSettings={() => setSettingsOpen(true)}
+                reportResult={reportClubResult} progressNotice={syncNotice} onExit={openArena} onSettings={() => setSettingsOpen(true)}
                 onFeedback={() => openFeedback("game")} />
             )}
           </GameGate>
