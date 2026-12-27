@@ -24,6 +24,9 @@ jobs:
             args: --active-players
           - check: Fast Hoops UI
             args: --fast-hoops
+          - check: Fast Hoops idle UI
+            args: --hoops-idle
+            minutes: 15
           - check: Arena Boosts UI
             args: --boosts
             minutes: 20
@@ -63,6 +66,8 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
           elif [ "${{ matrix.args }}" = "--fast-hoops" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/fast-hoops.browser.mjs
+          elif [ "${{ matrix.args }}" = "--hoops-idle" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hoops-idle.browser.mjs
           elif [ "${{ matrix.args }}" = "--boosts" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/boosts.browser.mjs
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/arena-boost.browser.mjs

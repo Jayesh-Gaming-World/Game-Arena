@@ -50,9 +50,15 @@ type CourtModels = {
   backboard: THREE.Group;
 };
 
-export function CourtWorld({ practice }: { practice: PracticeState }) {
+export function CourtWorld({ practice, onReady }: { practice: PracticeState; onReady?: () => void }) {
   const { high } = useGraphicsQuality();
   const models = useCourtModels();
+  const modelFrames = useRef(0);
+  // The gate can observe a nonempty procedural scene before all the core
+  // model copies attach. Keep drawing until those models have rendered.
+  useFrame(() => {
+    if (models && onReady && modelFrames.current < 4 && ++modelFrames.current === 4) onReady();
+  });
 
   return (
     <>

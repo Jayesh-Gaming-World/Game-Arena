@@ -458,3 +458,70 @@ test("Turbo Rush only demand-renders its fully drawn Medium/Low solo ready card"
   stage = render();
   assert.equal(stage.children[0].webSessionActive, false, "parked status forwarded to World");
 });
+
+test("Fast Hoops only demand-renders its fully drawn Medium/Low solo ready court", () => {
+  let high = false, online = null, slot = 0, playable;
+  const state = [false, false], moving = [];
+  const gate = {
+    whenPlayable(fn) { playable = fn; return () => {}; },
+    frame(value) { moving.push(value); },
+  };
+  const jsx = (type, props) => ({ type, ...props });
+  const { Court } = load("Court.web.tsx", {
+    "./ArenaCanvas": { Canvas: "canvas" },
+    "./graphicsQuality": { useCanvasQuality: () => ({}), useGraphicsQuality: () => ({ high }) },
+    "./club/arenaDuel": { useDuel: game => { assert.equal(game, "basketball"); return online; } },
+    react: {
+      memo: value => value,
+      useCallback: fn => fn,
+      useContext: () => gate,
+      useEffect: fn => { fn(); },
+      useState: () => {
+        const index = slot++;
+        return [state[index], next => { state[index] = next; }];
+      },
+    },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { StyleSheet: { create: styles => styles }, View: "view" },
+    three: { ACESFilmicToneMapping: 1 },
+    "./StagePoster": { StagePoster: "poster" },
+    "./CourtHud": { CourtHud: "hud" },
+    "./GameFrame": { MaximizeButton: "maximize", gameStageFrame: {} },
+    "./CourtWorld": { CourtWorld: "world" },
+    "./warmShaders": { WarmShaders: "warm" },
+    "./gameGateContext": { GameGateContext: {} },
+  });
+  // App mutates the same practice object and re-renders Court at phase boundaries.
+  const practice = { phase: "ready" };
+  function render(phase = "ready") {
+    slot = 0;
+    practice.phase = phase;
+    return Court({ practice }).children.find(node => node.type === "canvas");
+  }
+  let court = render();
+  assert.equal(court.frameloop, "always", "initial model/shader warmup");
+  court.children[0].onReady();
+  assert.equal(render().frameloop, "always", "model ready alone is insufficient");
+  playable();
+  state[1] = false;
+  assert.equal(render().frameloop, "always", "GameGate ready alone is insufficient");
+  state[1] = true;
+  court = render();
+  assert.equal(court.frameloop, "demand");
+  assert.equal(court.children[1].moving, false);
+  assert.equal(moving.at(-1), false, "idle breaks frame-measurement continuity");
+  for (const phase of ["power", "accuracy", "flying", "result", "done"]) {
+    court = render(phase);
+    assert.equal(court.frameloop, "always", phase);
+    assert.equal(court.children[1].moving, true, phase);
+  }
+  online = { live: false }; // Authoritative match must keep rendering before live too.
+  assert.equal(render().frameloop, "always", "matched online court must continue");
+  online = { live: true };
+  assert.equal(render().frameloop, "always", "live online court must continue");
+  online = null;
+  high = true;
+  assert.equal(render().frameloop, "always", "High attract preserved");
+  high = false;
+  assert.equal(render().frameloop, "demand", "return to settled Low/Medium");
+});
