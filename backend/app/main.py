@@ -324,13 +324,25 @@ def _insert_score(
 
 
 def _leaderboard_rows(game: str, limit: int) -> list[dict]:
+    # Rank each account's best attempt, independent of its display name. Legacy guest
+    # scores have no stored account/guest ID, so use their exact saved name separately.
+    # Keep all score rows for personal history and stats; limit only the ranked view.
     with get_connection() as connection:
         rows = connection.execute(
             f"""
+            WITH ranked AS (
+                SELECT id, player_name, score, platform, game, overs, result, created_at,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY user_id, CASE WHEN user_id IS NULL THEN player_name END
+                           ORDER BY score DESC, created_at ASC, id ASC
+                       ) AS attempt_rank
+                FROM scores
+                WHERE game = %s
+            )
             SELECT player_name, score, platform, game, overs, result, {CREATED_AT} AS created_at
-            FROM scores
-            WHERE game = %s
-            ORDER BY score DESC, created_at ASC
+            FROM ranked
+            WHERE attempt_rank = 1
+            ORDER BY score DESC, ranked.created_at ASC, id ASC
             LIMIT %s
             """,
             (game, limit),
