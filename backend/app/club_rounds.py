@@ -145,7 +145,24 @@ def update(db, game, me, other, payload, left, gone, now):
     state = row["state"]
     seat = state["tickets"].index(me["ticket"])
     dirty = False
-    if payload.ready and not state["ready"][seat] and now - state["created"] < 60:
+    loading = state["start"] is None
+    # A matched stage can block browser polling until its first playable frame.
+    # The load deadline bounds an unready seat, not the live heartbeat lease.
+    # Once a seat announces readiness, keep the usual lease; explicit leave
+    # and missing peers still end a room immediately.
+    if loading:
+        if not state["ready"][seat]:
+            left = bool(me["left_game"])
+        if other and not state["ready"][1 - seat]:
+            gone = bool(other["left_game"])
+    loading_ended = loading and bool(me["finished"] or (other and other["finished"]))
+    if (
+        loading
+        and not (loading_ended or left or gone)
+        and payload.ready
+        and not state["ready"][seat]
+        and now - state["created"] < 60
+    ):
         state["ready"][seat] = True
         dirty = True
         if all(state["ready"]):
@@ -220,6 +237,7 @@ def update(db, game, me, other, payload, left, gone, now):
     done = me["finished"] or closing or (playing and payload.done and can_finish)
     ended = (
         cancelled
+        or loading_ended
         or left
         or gone
         or (active and seconds <= 0 and not settling)
