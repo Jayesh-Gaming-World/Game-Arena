@@ -5,6 +5,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import * as turbo from "../client/src/turbo.ts";
 import * as galaxy from "../client/src/galaxy.ts";
+import * as hardcore from "../client/src/hardcore.ts";
 import * as bowling from "../client/src/bowling/game.ts";
 
 const ts = createRequire(new URL("../client/package.json", import.meta.url))("typescript");
@@ -49,7 +50,7 @@ function player(game, seat, events=[]) {
     },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Platform: { OS: "ios" }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({width:390,height:844}) },
-    "./turbo": turbo, "./galaxy": galaxy,
+    "./turbo": turbo, "./galaxy": galaxy, "./hardcore": hardcore,
     "./TurboStage": { TurboStage: "stage" }, "./GalaxyStage": { GalaxyStage: "stage" },
     "./turboSound": { createTurboSounds: () => ({ unlock: noop }) },
     "./club/arenaDuel": { useDuel: () => duel, roomRandom: arena.roomRandom }, "../club/arenaDuel": { useDuel: () => duel },
