@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
 const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
 const site = "https://arena.test";
-const prices = { aim_zoom: 25, power_boost: 30, retry_shot: 35, extra_life: 40 };
+const prices = { aim_zoom: 1, power_boost: 1, retry_shot: 1, extra_life: 1 };
 const views = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false },
   { name: "phone", viewport: { width: 390, height: 844 }, touch: true },

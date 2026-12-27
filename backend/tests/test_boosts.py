@@ -40,25 +40,25 @@ def ledger(client: TestClient):
 def test_spend_deducts_server_price_and_records_ledger(client):
     fund(client, 100)
     # A client-supplied price is ignored.
-    response = spend(client, cost=1, cost_ac=1)
+    response = spend(client, cost=99, cost_ac=99)
     assert response.status_code == 200
-    assert response.json() == {"balance": 65, "cost": 35, "uses": 1, "cap": 2, "replayed": False}
-    assert client.get("/api/wallet", headers=GUEST).json()["balance"] >= 65
+    assert response.json() == {"balance": 99, "cost": 1, "uses": 1, "cap": 2, "replayed": False}
+    assert client.get("/api/wallet", headers=GUEST).json()["balance"] >= 99
     [row] = ledger(client)["history"]
-    assert (row["game"], row["boost"], row["reason"], row["cost_ac"]) == ("basketball", "retry_shot", "boost_retry_shot", 35)
+    assert (row["game"], row["boost"], row["reason"], row["cost_ac"]) == ("basketball", "retry_shot", "boost_retry_shot", 1)
 
 
-def test_catalog_prices_are_in_step_with_challenge_rewards(client):
+def test_every_boost_defaults_to_one_ac(client):
     catalog = ledger(client)["catalog"]
     assert set(catalog) == set(boosts.CATALOG)
     prices = {item["boost"]: item["cost"] for items in catalog.values() for item in items}
-    assert prices == {"aim_zoom": 25, "power_boost": 30, "retry_shot": 35, "extra_life": 40}
+    assert prices == {"aim_zoom": 1, "power_boost": 1, "retry_shot": 1, "extra_life": 1}
 
 
 def test_insufficient_balance_changes_nothing(client):
-    fund(client, 34)
+    fund(client, 0)
     assert spend(client).status_code == 402
-    assert ledger(client)["balance"] == 34
+    assert ledger(client)["balance"] == 0
     assert ledger(client)["history"] == []
 
 
@@ -85,21 +85,21 @@ def test_same_key_is_charged_once(client):
     fund(client, 100)
     assert spend(client).status_code == 200
     again = spend(client).json()
-    assert again["replayed"] is True and again["balance"] == 65 and again["uses"] == 1
+    assert again["replayed"] is True and again["balance"] == 99 and again["uses"] == 1
     assert spend(client, run="run-00000002").status_code == 409
     assert len(ledger(client)["history"]) == 1
 
 
 def test_concurrent_requests_never_double_charge_or_overdraw(client):
-    fund(client, 100)
+    fund(client, 2)
     with ThreadPoolExecutor(6) as pool:
         same = list(pool.map(lambda _: spend(client), range(6)))
     assert [r.status_code for r in same] == [200] * 6
-    assert ledger(client)["balance"] == 65
+    assert ledger(client)["balance"] == 1
     with ThreadPoolExecutor(6) as pool:
         different = list(pool.map(lambda i: spend(client, run=f"run-other-{i}", key=f"key-other-{i}"), range(6)))
     assert sorted(r.status_code for r in different) == [200, 402, 402, 402, 402, 402]
-    assert ledger(client)["balance"] == 30
+    assert ledger(client)["balance"] == 0
 
 
 def test_run_cap(client):
@@ -108,7 +108,7 @@ def test_run_cap(client):
     assert spend(client, key="key-cap-0002").json()["uses"] == 2
     assert spend(client, key="key-cap-0003").status_code == 409
     assert spend(client, run="run-00000002", key="key-cap-0004").status_code == 200
-    assert ledger(client)["balance"] == 500 - 3 * 35
+    assert ledger(client)["balance"] == 500 - 3 * 1
 
 
 def test_rate_limit(client, monkeypatch):

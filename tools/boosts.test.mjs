@@ -26,7 +26,7 @@ test("the client catalog matches the server's prices, limits and games", () => {
 test("a chip explains why it cannot be bought", () => {
   const base = { boost: "retry_shot", balance: 100, used: 0, ready: true };
   assert.deepEqual(boostStatus(base), { disabled: false, note: "2 left" });
-  assert.deepEqual(boostStatus({ ...base, balance: 20 }), { disabled: true, note: "Need 15 more AC" });
+  assert.deepEqual(boostStatus({ ...base, balance: 0 }), { disabled: true, note: "Need 1 more AC" });
   assert.deepEqual(boostStatus({ ...base, used: 2 }), { disabled: true, note: "Used up" });
   assert.deepEqual(boostStatus({ ...base, active: 2 }), { disabled: true, note: "Active · 2" });
   assert.deepEqual(boostStatus({ ...base, pending: true }), { disabled: true, note: "Buying…" });

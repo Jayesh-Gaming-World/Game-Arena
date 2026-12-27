@@ -4,9 +4,8 @@ The server owns the catalog, the prices and the per-run limits. Clients name a
 game, a boost, the run it belongs to and an idempotency key, and never set a price.
 Developers can override the default prices here (see boost_prices.py).
 
-Prices are set against what challenges pay: each game offers 45 to 60 AC of
-daily challenges, and one challenge pays 5 to 25 AC. A boost therefore costs
-about half to four fifths of one game's daily set.
+Every boost costs 1 AC by default while automated token economy tuning is
+built. Until then, developers adjust prices from Developer > Arena Boost.
 """
 from typing import Any
 
@@ -19,7 +18,7 @@ from app.wallet import _ensure_wallet, require_wallet_owner
 
 router = APIRouter()
 
-PRICES_AC = {"aim_zoom": 25, "power_boost": 30, "retry_shot": 35, "extra_life": 40}
+PRICES_AC = {"aim_zoom": 1, "power_boost": 1, "retry_shot": 1, "extra_life": 1}
 RUN_CAPS = {"aim_zoom": 1, "power_boost": 1, "retry_shot": 2, "extra_life": 1}
 
 # Solo play only. Online 1v1 and shared-screen games never offer these.

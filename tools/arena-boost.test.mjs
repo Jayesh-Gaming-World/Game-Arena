@@ -6,20 +6,20 @@ import {
   draftCost, groupByGame, pendingChanges, resetAll, setDraft,
 } from "../client/src/dev/arenaBoostModel.ts";
 
-const retry = { game: "basketball", boost: "retry_shot", default_cost: 35, cost: 60 };
-const zoom = { game: "bullseye", boost: "aim_zoom", default_cost: 25, cost: 25 };
+const retry = { game: "basketball", boost: "retry_shot", default_cost: 1, cost: 60 };
+const zoom = { game: "bullseye", boost: "aim_zoom", default_cost: 1, cost: 1 };
 
 test("only moved sliders are saved, and the default is sent as a reset", () => {
   let drafts = setDraft({}, zoom, 40);
   assert.deepEqual(pendingChanges([retry, zoom], drafts), [{ game: "bullseye", boost: "aim_zoom", cost: 40 }]);
-  drafts = setDraft(drafts, zoom, 25);
+  drafts = setDraft(drafts, zoom, 1);
   assert.deepEqual(drafts, {});
-  assert.deepEqual(pendingChanges([retry, zoom], setDraft({}, retry, 35)), [{ game: "basketball", boost: "retry_shot", cost: null }]);
+  assert.deepEqual(pendingChanges([retry, zoom], setDraft({}, retry, 1)), [{ game: "basketball", boost: "retry_shot", cost: null }]);
 });
 
 test("reset all returns every boost to its default", () => {
   const drafts = resetAll(setDraft({}, zoom, 90), [retry, zoom]);
-  assert.deepEqual([retry, zoom].map(item => draftCost(item, drafts)), [35, 25]);
+  assert.deepEqual([retry, zoom].map(item => draftCost(item, drafts)), [1, 1]);
 });
 
 test("boosts are grouped by game and filterable", () => {
