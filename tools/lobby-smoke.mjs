@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 import { readLobbyCatalog } from "./lobby-catalog.mjs";
+import { observeReleaseResponses } from "./lobby-release-evidence.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const [url, revision] = process.argv.slice(2);
 assert.ok(url && /^[a-f0-9]{40}$/.test(revision), "Expected site URL and full commit SHA");
@@ -24,6 +25,8 @@ for (;;) {
   await delay(10000);
 }
 
+console.log("Expected deployment", {revision, buildId});
+
 const catalog = await readLobbyCatalog(await fetch(new URL("/api/games/status", url), {
   cache: "no-store",
   signal: AbortSignal.timeout(10000),
@@ -33,6 +36,7 @@ const tileSelector = '[id^="arena-tile-"]:visible';
 
 async function probe(browser) {
   const page = await browser.newPage();
+  const finishEvidence = observeReleaseResponses(page, url);
   try {
     const failures = new Set();
     page.on("pageerror", () => failures.add("exception"));
@@ -67,7 +71,9 @@ async function probe(browser) {
       failures.add("startup_timeout");
     }
     assert.equal(new URL(page.url()).origin, new URL(url).origin);
-    assert.equal(await page.locator('meta[name="arena-build"]').getAttribute("content", {timeout: 5000}), encodeURIComponent(buildId));
+    const actualBuildId = await page.locator('meta[name="arena-build"]').getAttribute("content", {timeout: 5000});
+    console.log("Final lobby document", {actualBuildId, expectedBuildId: encodeURIComponent(buildId)});
+    assert.equal(actualBuildId, encodeURIComponent(buildId));
     if (failures.has("startup_timeout") && await page.locator("#arena-recovery").isVisible()) return false;
     assert.equal(await page.locator("#arena-recovery").count(), 0);
     const tileIds = await page.locator(tileSelector).evaluateAll(tiles => tiles.map(tile => tile.id).sort());
@@ -94,6 +100,7 @@ async function probe(browser) {
     assert.deepEqual(metrics.broken, []);
     return true;
   } finally {
+    await finishEvidence();
     await page.close();
   }
 }
