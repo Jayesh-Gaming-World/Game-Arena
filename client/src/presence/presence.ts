@@ -174,6 +174,7 @@ export function PresenceHeartbeat({ apiBase, shell, identity, enabled, club = nu
   };
   const sendRef = useRef<(() => void) | null>(null);
   const lastKey = useRef("");
+  const lastPlayingRun = useRef<string | null>(null);
 
   const currentActivity = () => {
     const now = latest.current;
@@ -205,11 +206,13 @@ export function PresenceHeartbeat({ apiBase, shell, identity, enabled, club = nu
       const specs = readDeviceSpecs(navigator as never, window, window.screen, gpuRenderer());
       const current = currentActivity();
       lastKey.current = currentKey(current);
+      const runId = current.playing ? current.run?.id : lastPlayingRun.current ?? current.run?.id;
+      lastPlayingRun.current = current.playing ? runId ?? null : null;
       return {
         session_id: sessionId,
         display_name: latest.current.identity.displayName || undefined,
         ...current.activity,
-        play_session_id: current.run?.id,
+        play_session_id: runId,
         play_active: current.playing,
         ...specs,
       };

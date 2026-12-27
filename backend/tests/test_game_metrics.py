@@ -49,7 +49,8 @@ def _login(client, monkeypatch, email=DEV_EMAIL, guest=None):
 
 def _beat(client, tab, run, guest="guest-player-1", game="basketball", active=True, headers=None):
     reply = client.post("/api/presence/heartbeat", headers={"X-Guest-Id": guest, **(headers or {})}, json={
-        "session_id": str(tab), "play_session_id": str(run), "play_active": active,
+        "session_id": str(tab), "play_active": active,
+        **({"play_session_id": str(run)} if run is not None else {}),
         "activity_state": "playing" if active else "hanging_out", "game_slug": game,
         "game_mode": "solo" if active else "none",
     })
@@ -59,7 +60,7 @@ def _beat(client, tab, run, guest="guest-player-1", game="basketball", active=Tr
 def _stats(client, headers, period="7d"):
     reply = client.get(STATS, params={"period": period}, headers=headers)
     assert reply.status_code == 200, reply.text
-    assert reply.headers["Cache-Control"] == "no-store"
+    assert reply.headers["Cache-Control"] == "private, no-store"
     payload = reply.json()
     assert payload["period"] == period
     assert payload["tracked_since"]
@@ -111,11 +112,96 @@ def test_play_intervals_do_not_credit_hidden_gaps_or_stale_heartbeats(client, mo
     assert reconnected["sessions"] == 1
     assert reconnected["unique_players"] == 1
     assert reconnected["active_players"] == 1
+    with get_connection() as connection:
+        connection.execute("""
+            UPDATE game_play_segments SET started_at = NOW() - INTERVAL '12 seconds',
+                observed_until = NOW() - INTERVAL '12 seconds' WHERE tab_id = %s AND is_open
+        """, (tab,))
     reply = client.post("/api/presence/leave", json={"session_id": str(tab)})
     assert reply.status_code == 200, reply.text
     after_leave = _stats(client, dev)["basketball"]
     assert after_leave["play_seconds"] == paused["play_seconds"]
     assert after_leave["active_players"] == 0
+
+
+@pytest.mark.parametrize("signed_in", [False, True])
+def test_timely_inactive_heartbeat_credits_short_run_once(client, monkeypatch, signed_in):
+    dev = _login(client, monkeypatch)
+    owner = _login(client, monkeypatch, email="short-run@example.com") if signed_in else None
+    tab, run = uuid4(), uuid4()
+    _beat(client, tab, run, headers=owner)
+    with get_connection() as connection:
+        connection.execute("""
+            UPDATE game_play_segments SET started_at = NOW() - INTERVAL '5 seconds',
+                observed_until = NOW() - INTERVAL '5 seconds' WHERE tab_id = %s
+        """, (tab,))
+
+    _beat(client, tab, run, active=False, headers=owner)
+    stats = _stats(client, dev)["basketball"]
+    assert stats["play_seconds"] == pytest.approx(5, abs=3)
+    assert stats["longest_session_seconds"] == stats["play_seconds"]
+    assert stats["sessions"] == 1
+    assert stats["active_players"] == 0
+    _beat(client, tab, run, active=False, headers=owner)
+    assert _stats(client, dev)["basketball"]["play_seconds"] == stats["play_seconds"]
+
+
+@pytest.mark.parametrize("inactive", ["stale", "run-mismatch", "wallet-mismatch", "malformed", "missing"])
+def test_unverified_or_stale_inactive_observation_does_not_credit_time(client, monkeypatch, inactive):
+    dev = _login(client, monkeypatch)
+    tab, run = uuid4(), uuid4()
+    _beat(client, tab, run)
+    seconds = 60 if inactive == "stale" else 5
+    with get_connection() as connection:
+        connection.execute("""
+            UPDATE game_play_segments
+            SET started_at = NOW() - make_interval(secs => %s),
+                observed_until = NOW() - make_interval(secs => %s)
+            WHERE tab_id = %s
+        """, (seconds, seconds, tab))
+        if inactive == "wallet-mismatch":
+            connection.execute("INSERT INTO wallets (guest_id) VALUES ('another-guest')")
+
+    end_run = {"run-mismatch": uuid4(), "malformed": "bad-run", "missing": None}.get(inactive, run)
+    guest = "another-guest" if inactive == "wallet-mismatch" else "guest-player-1"
+    _beat(client, tab, end_run, guest=guest, active=False)
+    stats = _stats(client, dev)["basketball"]
+    assert stats["play_seconds"] == 0
+    assert stats["sessions"] == 1
+    with get_connection() as connection:
+        row = connection.execute("SELECT is_open FROM game_play_segments WHERE tab_id = %s", (tab,)).fetchone()
+    assert row["is_open"] == (inactive in {"run-mismatch", "wallet-mismatch"})
+
+
+def test_suspending_and_restoring_between_heartbeats_does_not_credit_the_gap(client, monkeypatch):
+    dev = _login(client, monkeypatch)
+    tab, run = uuid4(), uuid4()
+    _beat(client, tab, run)
+    with get_connection() as connection:
+        connection.execute("""
+            UPDATE game_play_segments
+            SET started_at = NOW() - INTERVAL '30 seconds', observed_until = NOW() - INTERVAL '20 seconds'
+            WHERE tab_id = %s
+        """, (tab,))
+
+    path = "/api/dev/games/basketball"
+    suspended = client.patch(path, headers=dev, json={"status": "suspended"})
+    assert suspended.status_code == 200, suspended.text
+    assert _stats(client, dev)["basketball"]["active_players"] == 0
+    restored = client.patch(path, headers=dev, json={"status": "active"})
+    assert restored.status_code == 200, restored.text
+    _beat(client, tab, run)
+
+    stats = _stats(client, dev)["basketball"]
+    assert stats["play_seconds"] == 10
+    assert stats["longest_session_seconds"] == 10
+    assert stats["median_session_seconds"] == 10
+    assert stats["sessions"] == 1
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT is_open FROM game_play_segments WHERE tab_id = %s ORDER BY started_at
+        """, (tab,)).fetchall()
+    assert [row["is_open"] for row in rows] == [False, True]
 
 
 def test_same_guest_across_tabs_deduplicates_play_time_and_players(client, monkeypatch):
@@ -158,7 +244,19 @@ def test_guest_transfer_joins_play_history_for_private_export_and_account_delete
     guest, tab, run = "guest-transfer-1", uuid4(), uuid4()
     _beat(client, tab, run, guest)
     account = _login(client, monkeypatch, email="new-player@example.com", guest=guest)
+    _beat(client, tab, run, guest)
     _beat(client, tab, run, "other-guest-name", headers=account)
+    # A delayed guest start or stop cannot take over the account's current run.
+    _beat(client, tab, run, guest)
+    _beat(client, tab, run, guest, active=False)
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT segment.is_open, wallet.user_id FROM game_play_segments AS segment
+            JOIN wallets AS wallet ON wallet.id = segment.wallet_id
+            WHERE tab_id = %s ORDER BY segment.started_at
+        """, (tab,)).fetchall()
+    assert [row["is_open"] for row in rows] == [False, True]
+    assert rows[0]["user_id"] is not None and rows[0]["user_id"] == rows[1]["user_id"]
 
     stats = _stats(client, dev)["basketball"]
     assert stats["unique_players"] == 1

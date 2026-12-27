@@ -89,6 +89,11 @@ def update_game_status(
             WHERE game=%s
             RETURNING status, updated_at
         """, (body.status, game)).fetchone()
+        if row is not None and body.status == "suspended":
+            connection.execute("""
+                UPDATE game_play_segments SET is_open = FALSE
+                WHERE game=%s AND is_open
+            """, (game,))
     if row is None:
         raise HTTPException(503, "Game availability is not ready")
     if game == "hyper_puck":

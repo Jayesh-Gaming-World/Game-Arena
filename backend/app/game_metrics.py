@@ -13,6 +13,7 @@ from app.game_control import GAME_SLUGS, SLUG_GAMES, game_available
 
 router = APIRouter()
 ACTIVE_WINDOW_SECONDS = 90
+INACTIVE_TAIL_SECONDS = 45
 Period = Literal["24h", "7d", "30d", "all"]
 PERIOD_HOURS = {"24h": 24, "7d": 168, "30d": 720}
 
@@ -50,6 +51,9 @@ def init_game_metrics() -> None:
             CREATE INDEX IF NOT EXISTS idx_game_play_wallet_game
             ON game_play_segments (wallet_id, game)
         """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_game_play_tab_run ON game_play_segments (tab_id, run_id)
+        """)
 
 
 def _game_key(slug: str | None) -> str | None:
@@ -72,6 +76,50 @@ def close_game_play(connection: Connection, tab_id: str) -> None:
     )
 
 
+def _guest_identity(user_id: int | None, guest_id: str | None) -> str | None:
+    from app.wallet import clean_guest_id
+
+    if user_id is not None:
+        return None
+    try:
+        return clean_guest_id(guest_id)
+    except HTTPException:
+        # An invalid optional wallet header must not break live presence.
+        return None
+
+
+def finish_game_play(
+    connection: Connection,
+    tab_id: str,
+    run: object,
+    user_id: int | None,
+    guest_id: str | None,
+) -> None:
+    """Credit a timely explicit end only for the same wallet and open run."""
+    run_id = _run_uuid(run)
+    guest = _guest_identity(user_id, guest_id)
+    if run_id is None or (user_id is None and guest is None):
+        close_game_play(connection, tab_id)
+        return
+    wallet = connection.execute("""
+        SELECT id FROM wallets WHERE user_id = %s OR guest_id = %s FOR KEY SHARE
+    """, (user_id, guest)).fetchone()
+    if wallet is None:
+        return
+    connection.execute("""
+        WITH receipt AS (SELECT clock_timestamp() AS observed)
+        UPDATE game_play_segments
+        SET observed_until = CASE
+                WHEN receipt.observed <= observed_until + make_interval(secs => %s)
+                THEN GREATEST(observed_until, receipt.observed)
+                ELSE observed_until
+            END,
+            is_open = FALSE
+        FROM receipt
+        WHERE tab_id = %s AND run_id = %s AND wallet_id = %s AND is_open
+    """, (INACTIVE_TAIL_SECONDS, tab_id, run_id, wallet["id"]))
+
+
 def observe_game_play(
     connection: Connection,
     tab_id: str,
@@ -81,15 +129,11 @@ def observe_game_play(
     guest_id: str | None,
 ) -> None:
     """Called after locking the presence row for this tab in the same transaction."""
-    from app.wallet import _ensure_wallet, clean_guest_id
+    from app.wallet import _ensure_wallet
 
     game = _game_key(game_slug)
     run_id = _run_uuid(run)
-    try:
-        guest = clean_guest_id(guest_id) if user_id is None else None
-    except HTTPException:
-        # An invalid optional wallet header must not break live presence.
-        guest = None
+    guest = _guest_identity(user_id, guest_id)
     if not game or run_id is None or (user_id is None and guest is None) or not game_available(connection, game):
         close_game_play(connection, tab_id)
         return
@@ -105,6 +149,17 @@ def observe_game_play(
         FROM game_play_segments WHERE tab_id = %s AND is_open
     """, (tab_id,)).fetchone()
     observed = connection.execute("SELECT clock_timestamp() AS observed").fetchone()["observed"]
+    if previous is not None and previous["wallet_id"] != wallet_id and (
+        previous["run_id"] == run_id
+        or observed <= previous["observed_until"] + timedelta(seconds=ACTIVE_WINDOW_SECONDS)
+    ):
+        return
+    if (previous is None or previous["run_id"] != run_id) and connection.execute("""
+        SELECT 1 FROM game_play_segments WHERE tab_id = %s AND run_id = %s AND wallet_id <> %s LIMIT 1
+    """, (tab_id, run_id, wallet_id)).fetchone() is not None:
+        # Verified guest transfers move the old intervals to the new wallet.
+        # A delayed guest request must not open that run under the old wallet.
+        return
     if (
         previous is not None and previous["game"] == game and previous["wallet_id"] == wallet_id
         and previous["run_id"] == run_id
@@ -197,7 +252,7 @@ def dev_game_stats(
     authorization: str | None = Header(default=None),
 ) -> dict:
     require_developer(authorization)
-    response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = "private, no-store"
     with get_connection() as connection:
         coverage = connection.execute("SELECT tracked_since, NOW() AS until FROM game_metrics_coverage").fetchone()
         until = coverage["until"]

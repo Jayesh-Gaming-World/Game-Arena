@@ -9,7 +9,7 @@ export function OnlinePauseDialog({ mine, ready, busy, error, onWait, onPark, on
   busy: boolean;
   error: string;
   onWait: () => void;
-  onPark: () => void;
+  onPark?: () => void;
   onExit: () => void;
 }) {
   return (
@@ -34,14 +34,14 @@ export function OnlinePauseDialog({ mine, ready, busy, error, onWait, onPark, on
                 {ready ? "Ready" : mine ? "Resume match" : "Wait"}
               </Text>
             </Pressable>
-            <Pressable
+            {onPark ? <Pressable
               accessibilityRole="button"
               disabled={busy}
               style={[styles.button, ready ? styles.primary : styles.pause, busy && styles.disabled]}
               onPress={onPark}
             >
               <Text style={ready ? styles.dark : styles.pauseText}>{ready || mine ? "Pause game" : "Pause too"}</Text>
-            </Pressable>
+            </Pressable> : null}
           </View>
           <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, styles.exit, busy && styles.disabled]} onPress={onExit}>
             <Text style={styles.exitText}>Exit match</Text>
