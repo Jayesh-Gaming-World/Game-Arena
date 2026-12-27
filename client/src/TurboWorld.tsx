@@ -1,11 +1,11 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import carModel from "../assets/models/turbo-car.glb";
 import sceneryModel from "../assets/models/turbo-scenery.glb";
 import trafficModel from "../assets/models/turbo-traffic.glb";
 import { loadCourtModel } from "./loadCourtModel";
-import { frameSteps, INTRO_ROAD_SPEED, playFrame, WHEEL_RADIUS, wheelGroundSpeed, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
+import { frameSteps, INTRO_ROAD_SPEED, isContinuousVisibleSoloTimer, playFrame, WHEEL_RADIUS, wheelGroundSpeed, type Game, type GameEvent, type Input, type Phase, type Vehicle, type VehicleKind } from "./turbo";
 import { rivalOpacity, type RivalTrack } from "./turboRival";
 import { flameMaterial, glowMaterial, HAZE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
 
@@ -307,7 +307,19 @@ function buildRival(source: THREE.Group, shadowMaterial: THREE.Material, glow: T
   };
 }
 
-export function TurboWorld({ game, input, paused, rival, onEvents }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void }) {
+export function TurboWorld({ game, input, paused, rival, onEvents, webSessionActive }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void; webSessionActive?: boolean }) {
+  // Park, pause and visibility transitions invalidate the preceding frame even if
+  // the tab went hidden and visible again before the next animation callback.
+  const previousWebPhase = useRef<Phase | null>(null);
+  useLayoutEffect(() => {
+    previousWebPhase.current = null;
+  }, [paused, webSessionActive]);
+  useLayoutEffect(() => {
+    if (webSessionActive === undefined || typeof document === "undefined") return;
+    const reset = () => { previousWebPhase.current = null; };
+    document.addEventListener("visibilitychange", reset);
+    return () => document.removeEventListener("visibilitychange", reset);
+  }, [webSessionActive]);
   const { camera: baseCamera, gl, size, scene } = useThree();
   const camera = baseCamera as THREE.PerspectiveCamera;
   const [models, setModels] = useState<Models | null>(null);
@@ -521,7 +533,11 @@ export function TurboWorld({ game, input, paused, rival, onEvents }: { game: Gam
     const { dt } = frameSteps(delta, paused);
     clock.current += dt;
     idle.current += Math.min(delta, 1 / 30);
-    if (!paused) playFrame(game, input, delta);
+    const webTimerActive = webSessionActive === true && !paused &&
+      typeof document !== "undefined" && document.visibilityState === "visible";
+    const continuousTimer = isContinuousVisibleSoloTimer(game, previousWebPhase.current, webTimerActive);
+    if (!paused) playFrame(game, input, delta, continuousTimer);
+    previousWebPhase.current = webTimerActive ? game.phase : null;
     if (game.events.length) {
       const events = game.events.splice(0);
       react(events);

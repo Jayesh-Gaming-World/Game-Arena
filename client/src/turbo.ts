@@ -48,6 +48,14 @@ export function frameSteps(delta: number, paused: boolean): { dt: number; clockD
 }
 
 export type Phase = "ready" | "countdown" | "playing" | "wrecking" | "over";
+
+/** A full clock delta is safe only across two uninterrupted active web timer frames.
+ * A newly launched countdown must not consume time from the old ready/over frame.
+ */
+export function isContinuousVisibleSoloTimer(game: Game, previous: Phase | null, active: boolean): boolean {
+  return active && !game.course && previous === game.phase &&
+    (game.phase === "wrecking" || (game.phase === "countdown" && game.time > 0));
+}
 export type VehicleKind = "sedan" | "suv" | "truck" | "coupe";
 export const VEHICLE_SIZES: Record<VehicleKind, { w: number; l: number }> = {
   sedan: { w: 0.93, l: 2.2 },
@@ -375,10 +383,15 @@ function changeLanes(game: Game, dt: number) {
  * Plays one rendered frame. A solo run slows down when frames are slow. An online race is timed by
  * the match clock, so it catches up in small steps instead, and a slow device is not a slower car.
  */
-export function playFrame(game: Game, input: Input, delta: number): void {
+export function playFrame(game: Game, input: Input, delta: number, continuousVisibleTimer = false): void {
   if (!game.course) {
     const { dt, clockDt } = frameSteps(delta, false);
-    return step(game, input, dt, clockDt);
+    // Only a continuously visible web timer can safely consume an entire slow frame.
+    // Unknown, hidden, resumed and native frames retain the original tab-switch cap.
+    const timerDt = continuousVisibleTimer && dt > 0 && (game.phase === "countdown" || game.phase === "wrecking")
+      ? Math.min(delta, Math.max(0, game.timer))
+      : clockDt;
+    return step(game, input, dt, timerDt);
   }
   if (!Number.isFinite(delta) || delta <= 0) return;
   const time = Math.min(delta, RACE_CATCH_UP);

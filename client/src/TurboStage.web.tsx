@@ -1,4 +1,5 @@
 import { Canvas } from "./ArenaCanvas";
+import { useGameSessionVisible } from "./gameSessionContext";
 import { useCanvasQuality, useGraphicsQuality } from "./graphicsQuality";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";
@@ -9,6 +10,7 @@ import { TurboWorld } from "./TurboWorld";
 import { WarmShaders } from "./warmShaders";
 
 export function TurboStage(props: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void }) {
+  const webSessionActive = useGameSessionVisible();
   const quality = useCanvasQuality("percentage");
   const { high } = useGraphicsQuality();
   return (
@@ -19,7 +21,7 @@ export function TurboStage(props: { game: Game; input: Input; paused: boolean; r
       style={styles.canvas}
       onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#3a1442", 1); }}
     >
-      <TurboWorld {...props} />
+      <TurboWorld {...props} webSessionActive={webSessionActive} />
       <WarmShaders />
       {high ? <TurboEffects /> : null}
     </Canvas>
