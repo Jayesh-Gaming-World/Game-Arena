@@ -1,7 +1,8 @@
 """Optional Solo gameplay boosts bought with Arena Currency.
 
 The server owns the catalog, the prices and the per-run limits. Clients name a
-game, a boost, the run it belongs to and an idempotency key, never a price.
+game, a boost, the run it belongs to and an idempotency key, and never set a price.
+Developers can override the default prices here (see boost_prices.py).
 
 Prices are set against what challenges pay: each game offers 45 to 60 AC of
 daily challenges, and one challenge pays 5 to 25 AC. A boost therefore costs
@@ -12,6 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.boost_prices import effective_prices
 from app.db import get_connection
 from app.wallet import _ensure_wallet, require_wallet_owner
 
@@ -47,6 +49,8 @@ class SpendRequest(BaseModel):
     boost: str = Field(max_length=32)
     run_id: str = Field(pattern=ID_PATTERN)
     key: str = Field(pattern=ID_PATTERN)
+    # The price the player was shown. Never charged: a mismatch refuses the purchase.
+    shown_cost: int | None = None
 
 
 class SpendOut(BaseModel):
@@ -55,6 +59,10 @@ class SpendOut(BaseModel):
     uses: int
     cap: int
     replayed: bool
+
+
+def default_prices() -> dict[tuple[str, str], int]:
+    return {(game, boost): PRICES_AC[boost] for game, boosts in CATALOG.items() for boost in boosts}
 
 
 def init_boosts() -> None:
@@ -93,7 +101,7 @@ def _uses(connection: Any, wallet_id: int, run_id: str, boost: str) -> int:
 def spend_boost(user_id: int | None, guest_id: str | None, request: SpendRequest) -> SpendOut:
     if request.boost not in CATALOG.get(request.game, ()):
         raise HTTPException(400, "That boost is not available for this game.")
-    cost, cap = PRICES_AC[request.boost], RUN_CAPS[request.boost]
+    cap = RUN_CAPS[request.boost]
     with get_connection() as connection:
         wallet_id = int(_ensure_wallet(connection, user_id, guest_id)["id"])
         # One charge at a time per wallet: rapid taps queue here and then see each other.
@@ -115,6 +123,10 @@ def spend_boost(user_id: int | None, guest_id: str | None, request: SpendRequest
         ).fetchone()
         if int(recent["spends"]) >= SPENDS_PER_MINUTE:
             raise HTTPException(429, "Too many boosts. Try again in a minute.", headers={"Retry-After": "60"})
+        price_key = (request.game, request.boost)
+        cost = effective_prices(connection, {price_key: PRICES_AC[request.boost]})[price_key]
+        if request.shown_cost is not None and request.shown_cost != cost:
+            raise HTTPException(409, f"The price is now {cost} AC. Tap again to buy.")
         uses = _uses(connection, wallet_id, request.run_id, request.boost)
         if uses >= cap:
             raise HTTPException(409, "No uses of that boost are left this run.")
@@ -149,10 +161,11 @@ def boost_ledger(authorization: str | None = Header(default=None),
             """,
             (wallet["id"], HISTORY_LIMIT),
         ).fetchall()
+        prices = effective_prices(connection, default_prices())
         connection.commit()
     return {
         "balance": int(wallet["balance"]),
-        "catalog": {game: [{"boost": b, "cost": PRICES_AC[b], "cap": RUN_CAPS[b]} for b in boosts]
+        "catalog": {game: [{"boost": b, "cost": prices[(game, b)], "cap": RUN_CAPS[b]} for b in boosts]
                     for game, boosts in CATALOG.items()},
         "history": [dict(row) for row in history],
     }
