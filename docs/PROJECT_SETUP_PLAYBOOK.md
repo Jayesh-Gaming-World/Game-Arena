@@ -1,0 +1,475 @@
+# Project setup playbook
+
+This playbook describes how Game Arena is built, governed and automated, so
+that a new project can be set up the same way. It is written for people and
+for any AI coding assistant (Claude, ChatGPT, Gemini, Grok Bot, Codex or
+another assistant). Every assistant and every person follows the same rules.
+
+It is grounded in the files on `main` of
+[`Jayesh-Gaming-World/Game-Arena`](https://github.com/Jayesh-Gaming-World/Game-Arena).
+When this playbook and a rule file disagree, the rule files win:
+[AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md),
+[docs/feedback-mcp.md](feedback-mcp.md), [docs/ci.md](ci.md) and
+[docs/bot-hooks.md](bot-hooks.md).
+
+Placeholders such as `<ENV_VAR_NAME>`, `<YOUR_WEBHOOK_URL>`,
+`<owner>/<repo>` and `<production-url>` stand for values you supply.
+Never commit or paste real secrets, tokens, webhook URLs or personal email
+addresses into the repository, pull requests, feedback items or chat.
+
+## Contents
+
+1. [Stack and architecture overview](#1-stack-and-architecture-overview)
+2. [Neon Postgres and Feedback MCP setup](#2-neon-postgres-and-feedback-mcp-setup)
+3. [Private Contributors governance (public vs. private repo)](#3-private-contributors-governance-public-vs-private-repo)
+4. [GitHub Actions CI and PR governance](#4-github-actions-ci-and-pr-governance)
+5. [Multi-human and multi-AI PR lifecycle contract](#5-multi-human-and-multi-ai-pr-lifecycle-contract)
+6. [Automated PR review and auto-merge webhook bot](#6-automated-pr-review-and-auto-merge-webhook-bot)
+7. [Vercel Pro and environment configuration](#7-vercel-pro-and-environment-configuration)
+8. [Local development (Docker) and cloud execution](#8-local-development-docker-and-cloud-execution)
+9. [Quick-start bootstrap checklist](#9-quick-start-bootstrap-checklist)
+
+## 1. Stack and architecture overview
+
+| Piece | Role in Game Arena |
+| --- | --- |
+| GitHub repository | Source of truth for code, rules (`AGENTS.md`, `CONTRIBUTING.md`) and CI (`.github/workflows/`). Pull requests target `main`. |
+| Neon Postgres | Stores application data, the feedback tables and the `approved_contributors` allowlist. Connected through `DATABASE_URL`. |
+| Vercel (Pro) | Hosts the FastAPI backend and the exported web app. Only `main` is deployed automatically (see [section 7](#7-vercel-pro-and-environment-configuration)). |
+| Feedback MCP | Remote MCP server at `<production-url>/mcp` with GitHub OAuth. Lets approved contributors' assistants read, file, triage and close feedback without database credentials. |
+| GitHub Actions | Required pull request verification: `enforce-rules`, `security`, `game-performance`, `watchdog`, plus the approved contributor gate. |
+| Review and auto-merge bot | A maintainer bot started by a GitHub `pull_request` webhook. It reviews non-draft pull requests and merges only when satisfied. |
+| Cloud execution box (optional) | A persistent Linux machine where bots clone the repo, run tests, push branches and resolve merge conflicts while the owner's laptop is closed. |
+
+Game Arena itself is a FastAPI backend (`backend/app/`) that serves an Expo
+web build (`client/`) from `web/`. A new project can use a different
+application stack; the governance pieces below do not depend on it.
+
+## 2. Neon Postgres and Feedback MCP setup
+
+### 2.1 Database
+
+1. Create a Neon project and database. Copy the pooled connection string into
+   the Vercel environment variable `DATABASE_URL` (Production). Never commit it.
+2. The backend creates and migrates its tables idempotently on startup
+   (`CREATE TABLE IF NOT EXISTS` and `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`),
+   so a fresh database needs no separate migration tool.
+
+### 2.2 Feedback tables
+
+Feedback is defined in `backend/tools/feedback.py`. There are two tables with
+the same shape: `feedback` (public/guest reports) and `private_feedback`
+(restricted reports, created with `LIKE feedback`).
+
+| Column | Purpose |
+| --- | --- |
+| `id SERIAL PRIMARY KEY` | Feedback ID referenced as `Feedback: #<id>` in pull requests. |
+| `kind`, `message`, `platform`, `source` | Report type, text, platform (`web`, `android`, `ios`) and origin (`arena`, `game`, `mcp`). |
+| `reporter` | Who filed the report, written as `<name> (<Provider>)`. |
+| `status` | `open`, `in_progress`, `fixed`, `deployed` or `closed`. |
+| `priority` | `P0` to `P3` (default `P2`). |
+| `pr_details`, `implementation` | Pull request link/merge commit and a short summary of what was done. |
+| `client_build`, `server_build`, `reported_game` | Build and game of origin. |
+| `scope` | `all_games`, `multiplayer`, `arena_shell` or `single_game`. |
+| `game` | Structured game slug, e.g. `fast_hoops`. |
+| `tags TEXT[]` | Short lowercase tags. |
+| `learning` | One reusable design or engineering rule. |
+| `fixer`, `in_progress_at` | Who marked the report in progress, and when (UTC). |
+| `created_at` | Creation time. |
+
+Separate `reporter_actor` and `fixer_actor` columns (which AI actor or human
+filed and fixed a report) are planned in feedback #186 and are **not** on
+`main` yet. Until they exist, the actor is recorded in the pull request's
+`Lifecycle-Owner` line and `actor:*` label. When they are added, use the same
+kebab-case actor slugs.
+
+**Reporter formatting.** Write the reporter with the account provider in
+parentheses, for example `jayeshVenkat (GitHub)` or `<Name> (Google)`.
+`create_feedback` adds `(GitHub)` automatically when no provider is given.
+Accepted tags are `(Google)`, `(Facebook)`, `(GitHub)` and `(Apple)`.
+
+### 2.3 Approved contributors table
+
+Defined in `backend/app/contributors.py`:
+
+```sql
+CREATE TABLE IF NOT EXISTS approved_contributors (
+    id SERIAL PRIMARY KEY,
+    github_login TEXT NOT NULL,
+    github_login_lower TEXT NOT NULL UNIQUE,
+    display_name TEXT,
+    role TEXT NOT NULL DEFAULT 'contributor' CHECK (role IN ('owner', 'contributor')),
+    auto_merge_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+    note TEXT,
+    added_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at TIMESTAMPTZ
+);
+```
+
+The table is seeded with the owner (`role = 'owner'`) and the initial
+contributors. The owner row cannot be revoked or demoted.
+
+### 2.4 API endpoints
+
+| Endpoint | Access | Purpose |
+| --- | --- | --- |
+| `POST /mcp`, `GET /mcp`, `DELETE /mcp` | GitHub OAuth bearer token | Feedback MCP (JSON-RPC). Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`. |
+| `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-authorization-server`, `/oauth/*` | Public OAuth flow | MCP OAuth discovery, registration, GitHub sign-in and token exchange (`backend/app/mcp_oauth.py`). |
+| `POST /api/feedback`, `POST /api/feedback/private` | App clients | Players file feedback. |
+| `GET /api/feedback`, `GET /api/feedback/mine`, `GET /api/feedback/private` | App / `FEEDBACK_READ_TOKEN` for private reads | Read feedback. |
+| `POST /api/feedback/{id}/triage`, `POST /api/feedback/{id}/close` | `FEEDBACK_REVIEW_TOKEN` | Reviewer REST triage and close. |
+| `GET /feedback`, `PATCH /feedback/{id}` | Developer session | Developer UI feedback list and edits. |
+| `GET /api/contributors/approved` | Public, read-only, `no-store` | Active approved contributors: `github_login`, `role`, `auto_merge_enabled`, `updated_at`. |
+| `GET /api/dev/contributors`, `POST /api/dev/contributors`, `PATCH /api/dev/contributors/{github_login}` | Developer session (`require_developer`) | List all contributors (including revoked), add or reactivate, update role, `auto_merge_enabled`, note, or revoke/restore. |
+
+### 2.5 Feedback MCP OAuth setup
+
+Follow [docs/feedback-mcp.md](feedback-mcp.md#setup-once):
+
+1. Create a GitHub OAuth App with homepage `<production-url>` and callback
+   `<production-url>/oauth/github/callback`.
+2. Set `GITHUB_MCP_CLIENT_ID`, `GITHUB_MCP_CLIENT_SECRET`,
+   `FEEDBACK_MCP_TOKEN_SECRET` (at least 32 random characters),
+   `FEEDBACK_MCP_WRITERS`, `FEEDBACK_MCP_READERS` and optionally
+   `FEEDBACK_MCP_PUBLIC_ORIGIN` in Vercel, then redeploy.
+3. Each assistant adds `<production-url>/mcp` as a custom MCP server with
+   OAuth and signs in with GitHub.
+
+In addition to the writer/reader lists, `/mcp` checks that the signed-in
+GitHub login has an `active` row in `approved_contributors`; otherwise it
+returns `403` with `contributor_revoked`.
+
+### 2.6 Developer UI access vs. Private Contributors
+
+These are two separate lists and must stay separate:
+
+- **`DEV_MODE_EMAILS`**: comma-separated, verified sign-in emails of trusted
+  active team members. Only these accounts get **Developer UI** access
+  (feedback triage, Private Contributors management, game controls).
+- **`approved_contributors`**: GitHub logins allowed to **open pull requests
+  and use the Feedback MCP**. Being an approved Private Contributor never
+  grants Developer UI access.
+
+## 3. Private Contributors governance (public vs. private repo)
+
+### While the repository is public
+
+- The single source of truth is Neon Postgres, served read-only by
+  `GET /api/contributors/approved`.
+- Do **not** add a duplicate allowlist file to git (for example
+  `.github/approved-contributors.json`). A file in a public repo can drift
+  from the database and can be edited by a pull request.
+- The maintainer manages the list in the Developer UI under **Private
+  Contributors** (`client/src/dev/PrivateContributorsPage.web.tsx`):
+  add a GitHub login, revoke or restore it, and toggle
+  **Allow auto-merge once CI checks pass** (`auto_merge_enabled`).
+- Revoking a contributor blocks their Feedback MCP access (`403`) and makes
+  the pull request gate fail (and close newly opened or reopened PRs).
+
+### Once the repository goes private
+
+Private repositories already restrict who can push or open pull requests, so
+access can move to **GitHub Collaborators** (repository Settings →
+Collaborators). Keep `approved_contributors` for Feedback MCP access and for
+the per-contributor `auto_merge_enabled` setting unless you deliberately
+retire it, and update the gate and webhook to read the collaborator list.
+Document the switch in `AGENTS.md` and `CONTRIBUTING.md` in its own feedback
+item and pull request.
+
+## 4. GitHub Actions CI and PR governance
+
+| Check (job name) | Workflow file | What it does |
+| --- | --- | --- |
+| `enforce-rules` | `.github/workflows/enforce-rules.yml` → `tools/check_pr_rules.mjs` | Requires exactly one feedback reference, a valid `Lifecycle-Owner: <github_login> (<actor>)` line, tests (or `No-tests-reason:`) for code changes, and blocks collaborators from editing protected rule files (`AGENTS.md`, `docs/feedback-mcp.md`, `.github/CODEOWNERS`, `.github/workflows/enforce-rules.yml`, `.github/PULL_REQUEST_TEMPLATE.md`). |
+| `security` | `.github/workflows/backend-security.yml` | Builds the web app, runs backend tests against disposable Postgres 16 and runs `node --test tools/*.test.mjs`. |
+| `game-performance` | `.github/workflows/lobby-smoke.yml` | Type-checks the client and runs loading/performance Node tests. A new project substitutes its own performance gate. |
+| `watchdog` | `.github/workflows/lobby-smoke.yml` | Runs startup and rollback Node tests. |
+| `approved-contributor-gate` | `.github/workflows/approved-contributor-gate.yml` → `tools/approved_contributor_gate.mjs` | Checks the PR author against `GET /api/contributors/approved` and syncs the `actor:*` label. |
+
+Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
+`.github/workflows/isolated-preview.yml`, `two-players` in
+`.github/workflows/multiplayer-browser.yml`) add coverage. `Dialog regressions`
+and `two-players` are currently non-blocking.
+
+The four **mandatory** checks are `enforce-rules`, `security`,
+`game-performance` and `watchdog`. Treat the approved contributor gate as
+required too: it must pass before merge.
+
+### Approved contributor gate behavior
+
+- Trigger: `pull_request_target` on `opened`, `reopened`, `edited` and
+  `synchronize`. It loads `tools/approved_contributor_gate.mjs` from the
+  **base** commit through the GitHub API and never checks out or runs pull
+  request code.
+- The allowlist is fetched with retries (3 attempts, 3 s then 6 s apart).
+- Unapproved or revoked author: the check fails; if the event is `opened` or
+  `reopened`, the PR is closed with a short notice.
+- Allowlist unreachable or unexpected shape: the PR is left open and the
+  check fails (fail closed), so auto-merge stays blocked until a re-run.
+- Approved author: the `<actor>` from `Lifecycle-Owner` becomes a kebab-case
+  slug and exactly one `actor:<slug>` label is kept on the PR.
+
+### Public-repo `pull_request_target` policy
+
+GitHub restricts `pull_request_target` on public repositories by default
+unless the repository or organization Actions policy explicitly allows it.
+When it is not allowed, the gate workflow ends with a startup failure and
+never runs, so unauthorized PRs are not auto-closed and `actor:*` labels are
+not applied. Choose one:
+
+1. Allow `pull_request_target` in the repository or organization Actions
+   policy (Settings → Actions → General), keeping the rule that the workflow
+   never checks out PR code; or
+2. Do the same work in the PR review webhook bot (section 6): on `opened`
+   and `reopened`, check the author against `GET /api/contributors/approved`,
+   close unapproved or revoked authors' PRs, and apply the `actor:*` label
+   from the `Lifecycle-Owner` line. Keep failing closed when the list is
+   unreachable.
+
+Either way, the review bot must check the approved list itself before
+merging, so a missing gate run can never let an unapproved PR merge.
+
+## 5. Multi-human and multi-AI PR lifecycle contract
+
+The same contract applies to every person and every assistant.
+
+1. **Feedback first.** Never start work without a feedback item. Find or
+   create one (reporter `<name> (<Provider>)`), mark it `in_progress`, read
+   it back and record its ID. Set `scope`, `game` (when relevant), `tags`
+   and a one-sentence `learning`. Before new game or cross-game work, query
+   `list_feedback(scope="all_games", has_learning=true)` and
+   `list_feedback(scope="multiplayer", has_learning=true)`.
+2. **One branch and one draft PR per feedback item.** Branch from current
+   `main`, keep commits clean and meaningful, and open the pull request as a
+   **draft** (`draft: true`). Never bundle several feedback items into one PR
+   and never push directly to `main`.
+3. **Required PR body lines** (pre-filled by
+   [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md)):
+
+   ```text
+   Feedback: #<id>
+   Lifecycle-Owner: <github_login> (<actor>)
+   ```
+
+   `<actor>` is `human`, `grok-bot`, `chatgpt`, `claude`, `gemini` or another
+   assistant slug. `enforce-rules` fails when either is missing. The gate
+   applies the matching `actor:<slug>` label.
+4. **Stay in draft until checks pass.** Wait until `enforce-rules`,
+   `security`, `game-performance` and `watchdog` pass on the latest head
+   (and the approved contributor gate passes), then mark the PR **ready for
+   review**. After every new push, wait for the checks on the new head again.
+5. **Review.** The maintainer review bot reviews the diff, tests and quality,
+   requests changes when not satisfied, and merges only when satisfied.
+6. **After merge: `fixed`.** Record the PR URL and merge commit in
+   `pr_details`, add an `implementation` summary, keep the learning metadata
+   and set the feedback item to `fixed`.
+7. **Verify merged `main`, then `closed`.** Sync `main` and confirm it
+   contains the merge. For UI, layout or game changes, visually verify merged
+   `main` on **desktop web (e.g. 1280×800)** and **mobile web (e.g. 390×844,
+   plus landscape when relevant)**, from a local server on any free port or
+   the live production site. For docs, backend or operations changes, inspect
+   the rendered document and links or run an end-to-end check. Only then mark
+   the feedback item `closed`. If verification fails, leave it `fixed`.
+
+### Scheduler and multi-bot discovery
+
+Bots and schedulers find their own work with the `actor:*` labels:
+
+- **Open PRs:** `is:pr is:open author:<login> label:actor:<actor>`
+- **Merged PRs:** `is:pr is:merged author:<login> label:actor:<actor>`, to
+  find merged PRs whose linked feedback is still `fixed` and still needs
+  post-merge verification and closure.
+- **Verify before mutating:** before pushing, marking ready, or updating the
+  feedback item, re-read the `Lifecycle-Owner:` line and confirm it still
+  names `<login> (<actor>)`. Stop if a human or another owner took over.
+- **Distinct actor slugs:** when one contributor runs several assistants or
+  schedulers, give each a distinct kebab-case slug (for example
+  `chatgpt-qe` and `chatgpt-dev`) so they never act on each other's PRs.
+- To hand off a PR, edit the `Lifecycle-Owner` line and record the handoff in
+  the PR conversation.
+
+This discovery contract is also documented in `AGENTS.md` and
+`CONTRIBUTING.md` under **Private Contributors and pull request ownership**.
+The `actor:*` label is applied by the approved contributor gate when it runs;
+if the gate does not run (see the `pull_request_target` note in section 4),
+apply the label from the review webhook or by hand so discovery still works.
+
+## 6. Automated PR review and auto-merge webhook bot
+
+### 6.1 Webhook
+
+1. In the repository, go to Settings → Webhooks → Add webhook.
+2. Payload URL: `<YOUR_WEBHOOK_URL>` (the bot routine's webhook endpoint).
+   Content type: `application/json`. Secret: `<WEBHOOK_SECRET>`, stored only
+   in the bot's secret store and verified on every delivery.
+3. Events: **Pull requests** only.
+4. The bot acts only on these `pull_request` actions, and only when
+   `pull_request.draft == false`:
+   - `ready_for_review`
+   - `synchronize` (re-review after new commits)
+   - `opened` (when a PR is opened as non-draft)
+
+   Draft PRs are not reviewed. If the gate runs from the webhook (section 4),
+   also handle `opened`/`reopened` for the contributor check and labels.
+
+### 6.2 Review flow
+
+1. Read the PR again from GitHub (do not trust the payload alone). Confirm
+   base `main`, non-draft, and the current head SHA.
+2. **Contributor check:** fetch `GET /api/contributors/approved` with
+   retries. If it is unreachable, fail closed: do not merge. If the author is
+   not an active approved contributor, do not merge.
+3. **Auto-merge flag:** if the author's `auto_merge_enabled` is `false`,
+   review and comment, but leave the merge to the maintainer.
+4. Wait until `enforce-rules`, `security`, `game-performance` and
+   `watchdog` (and the approved contributor gate) finish on the latest head.
+   Any failure or missing mandatory check blocks the merge.
+5. **Review rubric:**
+   - The PR references exactly one feedback item and has a valid
+     `Lifecycle-Owner` line.
+   - The diff does what the feedback item asks, with no unrelated changes.
+   - Tests cover the change; behavior changes include regression tests.
+   - UI and game changes meet the visual quality bar and work on desktop and
+     mobile web viewports.
+   - No secrets, tokens or personal data are committed.
+   - Docs and links are accurate.
+6. If not satisfied, leave review comments or `REQUEST_CHANGES` explaining
+   what to fix. New commits trigger `synchronize` and a re-review.
+7. If satisfied and all required checks pass, merge into `main`, resolving
+   merge conflicts when needed. Then make sure the linked feedback item is
+   `fixed` with `pr_details` and `implementation`.
+
+### 6.3 Cloud git push and conflict resolution
+
+The maintainer's bots can push branches and resolve conflicts from a cloud
+machine with a fine-grained GitHub personal access token limited to this
+repository, stored as an environment secret (in Game Arena:
+`GAME_ARENA_GITHUB_PUSH_TOKEN`). Pass it only for the single command:
+
+```bash
+git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$<PUSH_TOKEN_ENV_VAR>" | base64 -w0)" push -u origin <branch>
+```
+
+- Never write the token to `.git/config`, a remote URL, a file, a log or a
+  pull request. Never print it.
+- Resolve conflicts on the PR branch by merging or rebasing current `main`,
+  re-run the tests, then push and wait for the checks again.
+- A fine-grained token may not be able to open pull requests or change PR
+  state; use the GitHub connector or a GitHub App for creating PRs, marking
+  them ready and merging.
+
+## 7. Vercel Pro and environment configuration
+
+### 7.1 Project settings
+
+- Import the GitHub repository into Vercel. Game Arena builds with
+  `npm run build` and serves the FastAPI app (see `Dockerfile` for the
+  equivalent container build).
+- `vercel.json` disables automatic deployments for every branch except
+  `main`, so pull requests are verified by GitHub Actions and no preview
+  builds or preview comments are created:
+
+  ```json
+  {
+    "git": {
+      "deploymentEnabled": {
+        "*": false,
+        "main": true
+      }
+    }
+  }
+  ```
+
+  The same file sets cache headers and a daily retention cron
+  (`/api/internal/cleanup-retention`).
+
+### 7.2 Environment variables (names and purpose only)
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Neon Postgres connection string. |
+| `DEV_MODE_EMAILS` | Comma-separated verified emails with Developer UI access. |
+| `DEV_AC_RELOAD_EMAILS` | Subset of developers allowed to use Developer > Reload AC. |
+| `GOOGLE_CLIENT_ID` | Google sign-in client ID. |
+| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Facebook sign-in app credentials. |
+| `GITHUB_MCP_CLIENT_ID`, `GITHUB_MCP_CLIENT_SECRET` | GitHub OAuth App for the Feedback MCP. |
+| `FEEDBACK_MCP_TOKEN_SECRET` | Signs MCP access tokens (at least 32 random characters). |
+| `FEEDBACK_MCP_WRITERS`, `FEEDBACK_MCP_READERS` | GitHub logins with MCP write or read-only access. |
+| `FEEDBACK_MCP_PUBLIC_ORIGIN` | Optional fixed OAuth issuer origin (`<production-url>`). |
+| `FEEDBACK_READ_TOKEN`, `FEEDBACK_REVIEW_TOKEN` | Separate REST credentials for private feedback reads and reviewer actions. |
+| `CRON_SECRET` | Protects the retention cleanup cron endpoint. |
+| `ARENA_LOCAL_DEV` | Local development only (`1` enables Swagger/OpenAPI and Metro CORS). Never set in production. |
+| `TEST_DATABASE_URL` | Disposable local/CI test database; never a shared database. |
+
+`VERCEL`, `VERCEL_ENV`, `VERCEL_GIT_COMMIT_SHA` and `VERCEL_DEPLOYMENT_ID`
+are set by Vercel automatically.
+
+Bot-side secrets (not Vercel): the webhook secret `<WEBHOOK_SECRET>` and the
+fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
+
+## 8. Local development (Docker) and cloud execution
+
+### 8.1 Local Docker
+
+- `docker compose up -d --build` starts Postgres 16 and the app; the API and
+  web game are at [http://127.0.0.1:8000](http://127.0.0.1:8000)
+  (`docker-compose.yml`, `Dockerfile`). `bash tools/rebuild.sh` rebuilds with
+  the Git revision.
+- Bots work in their own isolated clone with a task-specific Compose project
+  and a free host port other than `8000`, leaving the owner's checkout and
+  port `8000` untouched.
+- Keep local OAuth overrides (client IDs, secrets, `DEV_MODE_EMAILS`) in an
+  uncommitted local `.env` or shell environment. Never commit them.
+- Tests use a disposable database through `TEST_DATABASE_URL`; run
+  `npm test` (which runs `bash tools/test-backend.sh`) and
+  `node --test tools/*.test.mjs`.
+
+### 8.2 Cloud execution
+
+- Keep an agent-owned clone on a persistent cloud machine, for example
+  `/workspace/<task-name>`. Fetch fresh `origin/main` before starting.
+- Push branches with the transient-header method in section 6.3.
+- Because the cloud machine does not depend on the owner's laptop, reviews,
+  merges, conflict resolution and post-merge verification continue while the
+  laptop is closed.
+- Post-merge verification can run the merged `main` on any free local port
+  on the cloud machine, or use the live production site.
+
+## 9. Quick-start bootstrap checklist
+
+1. Create the GitHub repository `<owner>/<repo>` and protect `main` so
+   changes land through pull requests.
+2. Create the Neon database and note `DATABASE_URL` (store it only in Vercel).
+3. Add the feedback tables (with `scope`, `game`, `tags`, `learning`,
+   `fixer`, `pr_details`, `implementation`) and `approved_contributors`.
+4. Add the API routes: `/api/feedback*`, `/mcp` with GitHub OAuth, and
+   `/api/contributors/approved` plus the developer admin routes
+   `/api/dev/contributors*`.
+5. Create the GitHub OAuth App for the MCP and set the MCP environment
+   variables in Vercel.
+6. Set `DEV_MODE_EMAILS` for trusted team members only, and seed the owner
+   and initial contributors in `approved_contributors`. Add the Developer UI
+   **Private Contributors** page.
+7. Import the repo into Vercel and add `vercel.json` with
+   `"git": { "deploymentEnabled": { "*": false, "main": true } }`. Set all
+   environment variables from section 7.2 and deploy `main`.
+8. Add `AGENTS.md`, `CONTRIBUTING.md` and `.github/PULL_REQUEST_TEMPLATE.md`
+   with the feedback-first, draft-first, `Feedback:` and `Lifecycle-Owner:`
+   rules.
+9. Add the workflows: `enforce-rules`, `security`, the performance gate
+   (`game-performance`), `watchdog` and the approved contributor gate.
+   Decide how `pull_request_target` is handled on a public repo (section 4).
+10. Create the review/auto-merge bot routine and the GitHub `pull_request`
+    webhook pointing at `<YOUR_WEBHOOK_URL>` with `<WEBHOOK_SECRET>`.
+11. Store the fine-grained push token as a bot environment secret, and connect
+    a GitHub connector or App for opening and merging PRs.
+12. Connect each assistant to the Feedback MCP at `<production-url>/mcp`.
+13. Pilot with one real feedback item: open it, mark it `in_progress`, open a
+    draft PR, wait for the checks, mark it ready, confirm the webhook review
+    and merge, mark it `fixed`, verify merged `main` on desktop and mobile
+    web, then mark it `closed`.
+14. Copy this playbook into the new repository and adjust project-specific
+    names (checks, URLs, ports).
