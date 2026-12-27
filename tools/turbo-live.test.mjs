@@ -212,6 +212,32 @@ test("a silent rival coasts, fades out and comes back", () => {
   assert.equal(track.view.alpha, 1);
 });
 
+test("a freshly received rival is not aged by an earlier rendering stall", () => {
+  let now = 0;
+  const track = new RivalTrack(() => now);
+  track.push(pose(0), 0, 0);
+  for (let i = 0; i < 60; i += 1) {
+    now += 1 / 60;
+    track.advance(1 / 60);
+  }
+  now += 4.15;
+  track.push(pose(250), 5.05, 0.1);
+  now += 0.05;
+  const view = track.advance(4.2);
+  assert.equal(view.alpha, 1, "the newly received rival remains visible");
+  assert.ok(Math.abs(view.s - 257.5) < 0.01, "only age the pose after it was received");
+
+  const before = view.s;
+  now += 30; // wall time during a paused game must not age the rival
+  now += 1 / 60;
+  assert.ok(track.advance(1 / 60).s - before < 2);
+  for (let i = 0; i < 300; i += 1) {
+    now += 1 / 60;
+    track.advance(1 / 60);
+  }
+  assert.equal(track.view.alpha, 0, "a genuinely silent rival still fades");
+});
+
 test("a pause does not age the rival", () => {
   const track = new RivalTrack();
   track.push(pose(100), 2, 0);
