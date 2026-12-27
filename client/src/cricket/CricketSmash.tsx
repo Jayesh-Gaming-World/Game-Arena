@@ -682,7 +682,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
     </View>:<>
       <View nativeID="cricket-ground" style={[s.field,{height:Math.max(225,Math.min(520,height*.47,(width-40)*.86))}]}>
         <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas {...quality} camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false,toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:1.02}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#14213f",1)}}>
-          <World fielders={field} play={play} behind={behind} running={running&&(!duel||duel.live)} paused={held} waitAt={waitAt} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
+          <World fielders={field} play={play} behind={behind} running={running&&(!duel||duel.live)} paused={held} releasedSoloBowling={!duel&&bowling&&locked} waitAt={waitAt} batKit={batting} bowlKit={fielding} onTick={tick} onResult={finish}/>
         <WarmShaders /></Canvas>
         <Radar key={role} fielders={field} behind={behind} paused={held}/>
         <MaximizeButton/>

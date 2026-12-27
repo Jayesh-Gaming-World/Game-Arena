@@ -119,13 +119,16 @@ export function fieldTime(play:Play){
 
 /** Largest simulation step per frame, so a slow frame cannot skip past the shot. */
 export const maxDeliveryStep=.05;
+// Once a solo bowler has released the ball, no timing input remains. Allow
+// bounded catch-up at low frame rates while leaving the timing window intact.
+export const maxReleasedDeliveryStep=.25;
 /**
  * Advance a live delivery clock by one frame. While a modal blocks the game
  * (Feedback, Settings, the loading screen, ...) the clock is frozen, so the
  * bowler's run-up, the ball, the shot-timing meter and the result all wait.
  */
-export function advanceDelivery(time:number,dt:number,paused:boolean){
-  return paused?time:time+Math.min(maxDeliveryStep,dt);
+export function advanceDelivery(time:number,dt:number,paused:boolean,releasedSoloBowling=false){
+  return paused?time:time+Math.min(releasedSoloBowling?maxReleasedDeliveryStep:maxDeliveryStep,dt);
 }
 
 export const decisionDelay=1.65;
