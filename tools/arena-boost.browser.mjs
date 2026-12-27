@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { gameCatalog } from "./game-catalog-fixture.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -45,6 +46,7 @@ async function run(browser, { tag, viewport, mobile }) {
     const path = url.pathname;
     if (path.startsWith("/api/")) {
       if (path === "/api/version") return route.fulfill({ json: build });
+      if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
       if (path === "/api/me") return route.fulfill({ json: { display_name: "jayeshVenkat", provider: "google", games_played: 0, best_score: 0, average_score: 0, progress_scope: "x", is_dev: true } });
       if (path === "/api/dev/boosts") {
         if (request.method() === "PUT") {
