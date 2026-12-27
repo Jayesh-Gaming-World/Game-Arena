@@ -44,7 +44,8 @@ import { GameGate } from "./src/GameGate";
 import { initialGameLink, rememberGameLink, replaceGameLink, useGameAvailability } from "./src/gameAvailability";
 import { isPlayableGame } from "./src/gameAvailabilityModel";
 import { GameSessionSlot, type GameSessionStatus } from "./src/gameSessionContext";
-import { LeaveGameDialog, ResumeGames, RESUME_ROW_GAP, RESUME_ROW_HEIGHT, type PausedGame } from "./src/GameSessionControls";
+import { LeaveGameDialog, ResumeGames, RESUME_ROW_HEIGHT, type PausedGame } from "./src/GameSessionControls";
+import { PAUSED_TRAY_PADDING, pausedTray } from "./src/pausedTray";
 import { OnlinePauseDialog, ParkedMatchNotice, type OnlinePauseAction, type OnlinePauseState } from "./src/OnlinePauseControls";
 import { useOnlineSession, getOnlineSession, setOnlinePause, leaveMatch as leaveHyperPuck } from "./src/hyperpuck/onlineStore";
 import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, StrikeZone, Club } from "./src/gameScreens";
@@ -853,12 +854,12 @@ function Arena({ signOut }: { signOut: () => void }) {
     gameScroll.current?.scrollTo({ y: 0, animated: false });
   }, [clubRoom]);
   const arenaLayout = winterArenaLayout(windowWidth, windowHeight, availableGames ? visibleCards.length : ARENA_CARDS.length);
-  const titleSize = resumeGames.length
-    ? Math.min(arenaLayout.titleSize, Math.floor(windowWidth * 0.43 / TITLE_RATIO))
-    : arenaLayout.titleSize;
-  const lobbyResumeRows = Math.min(resumeGames.length, windowHeight < 480 ? 2 : 3);
-  const lobbyResumeHeight = lobbyResumeRows * RESUME_ROW_HEIGHT + Math.max(0, lobbyResumeRows - 1) * RESUME_ROW_GAP;
-  const extraLobbyHeight = Math.max(0, lobbyResumeHeight - arenaLayout.titleSize);
+  const titleSize = arenaLayout.titleSize;
+  const [footerSize, setFooterSize] = useState({ width: 0, height: 0 });
+  const tray = pausedTray({
+    width: windowWidth, footerWidth: footerSize.width, footerHeight: footerSize.height,
+    count: resumeGames.length, rowHeight: RESUME_ROW_HEIGHT,
+  });
   const gameResumeHeight = RESUME_ROW_HEIGHT;
   const resumeWidth = Math.min(230, Math.floor((windowWidth - arenaLayout.sidePad * 2 - 10) * 0.54));
   const bars = matchBars(windowWidth, hasQueue, !!active, screen === "arena" ? arenaLayout.contentTop : undefined);
@@ -2416,7 +2417,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             style={[
               styles.arena,
               styles.arenaContentPad,
-              Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight + extraLobbyHeight },
+              Platform.OS === "web" && { minHeight: arenaLayout.minimumContentHeight },
               {
                 paddingHorizontal: arenaLayout.sidePad,
                 paddingBottom: arenaLayout.bottomPad,
@@ -2435,9 +2436,9 @@ function Arena({ signOut }: { signOut: () => void }) {
                 </Text>
               ) : null}
             </View>
-            <View style={[styles.arenaTitleRow, resumeGames.length > 0 && [styles.arenaTitleWithResume, { minHeight: Math.max(titleSize, lobbyResumeHeight) }]]}>
-              <View nativeID="arena-title" style={!resumeGames.length && styles.arenaTitleCenter}>
-                {liteLobby ? <LiteTitle size={titleSize} compact={resumeGames.length > 0} /> : (
+            <View style={styles.arenaTitleRow}>
+              <View nativeID="arena-title" style={styles.arenaTitleCenter}>
+                {liteLobby ? <LiteTitle size={titleSize} /> : (
                   <Image
                     source={mediumLobby ? require("./assets/winter/medium/title.webp") : titleArt}
                     resizeMode="contain"
@@ -2447,11 +2448,6 @@ function Arena({ signOut }: { signOut: () => void }) {
                   />
                 )}
               </View>
-              {resumeGames.length > 0 ? (
-                <View style={{ width: resumeWidth, height: lobbyResumeHeight }}>
-                  <ResumeGames games={resumeGames} onResume={resumeGame} height={lobbyResumeHeight} />
-                </View>
-              ) : null}
             </View>
             {unavailableGame ? (
               <View nativeID="arena-unavailable-game" style={styles.card}>
@@ -2482,6 +2478,8 @@ function Arena({ signOut }: { signOut: () => void }) {
                 );
               })}
             </View>
+            {/* Out of flow: only lengthens the scroll range, so nothing in the lobby moves. */}
+            {tray.clearance ? <View pointerEvents="none" style={[styles.pausedClearance, { height: tray.clearance }]} /> : null}
           </View>
         </View>
       ) : null}
@@ -2537,9 +2535,21 @@ function Arena({ signOut }: { signOut: () => void }) {
         </Modal>
       )}
 
+      {screen === "arena" && resumeGames.length > 0 ? (
+        <View
+          nativeID="arena-paused-tray"
+          pointerEvents="box-none"
+          style={[styles.pausedTray, { left: tray.left, bottom: tray.bottom, width: tray.width }]}
+        >
+          <ResumeGames games={resumeGames} onResume={resumeGame} height={RESUME_ROW_HEIGHT} cardWidth={tray.cardWidth} />
+        </View>
+      ) : null}
+
       {screen === "arena" || cookiePromptOpen ? (
         <View
           nativeID="arena-footer"
+          onLayout={({ nativeEvent: { layout } }) => setFooterSize(size =>
+            size.width === layout.width && size.height === layout.height ? size : { width: layout.width, height: layout.height })}
           style={[
             styles.arenaFooter,
             screen !== "arena" && styles.cookieAnchor,
@@ -3354,9 +3364,18 @@ const styles = StyleSheet.create({
     gap: 10,
     flexWrap: "wrap",
   },
-  arenaTitleWithResume: { justifyContent: "space-between", alignItems: "flex-start", flexWrap: "nowrap", flexShrink: 0 },
   arenaTitleCenter: { width: "100%", alignItems: "center" },
   gameResumeDock: { alignSelf: "flex-end", marginRight: 12 },
+  // Lobby paused games float over the tiles as a wood-and-gold tray.
+  pausedTray: {
+    position: "absolute", zIndex: 90, padding: PAUSED_TRAY_PADDING,
+    borderRadius: 14, borderWidth: 1, borderColor: "#d4a24a", backgroundColor: "rgba(42, 22, 12, 0.88)",
+    ...Platform.select({
+      web: { boxShadow: "0 10px 28px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 226, 168, 0.28)" },
+      default: { elevation: 10 },
+    }),
+  },
+  pausedClearance: { position: "absolute", top: "100%", left: 0, width: 1 },
   arenaActionButton: {
     backgroundColor: "#3a2418",
     borderColor: "#f0c36a",
