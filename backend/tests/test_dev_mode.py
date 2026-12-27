@@ -163,7 +163,13 @@ def test_feedback_preserves_the_game_where_it_was_filed(client, dev, monkeypatch
     assert updated.status_code == 200, updated.text
     assert updated.json()["feedback"]["reported_game"] == "pool-masters"
     assert updated.json()["feedback"]["game"] == "mini_golf_paradise"
-    assert client.patch(path, headers=dev, json={"reported_game": "mini-golf-paradise"}).status_code == 422
+    # Developers can correct the game of origin without touching the learning metadata game.
+    corrected = client.patch(path, headers=dev, json={"reported_game": "mini-golf-paradise"})
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()["feedback"]["reported_game"] == "mini-golf-paradise"
+    assert corrected.json()["feedback"]["game"] == "mini_golf_paradise"
+    restored = client.patch(path, headers=dev, json={"reported_game": "pool-masters"})
+    assert restored.json()["feedback"]["reported_game"] == "pool-masters"
 
     listed = client.get("/api/dev/feedback", headers=dev, params={"q": "Pool Masters"})
     assert [row["id"] for row in listed.json()["feedback"]] == [report["id"]]
@@ -345,3 +351,59 @@ def test_developer_ui_fixer_on_legacy_reports(client, dev):
         connection.commit()
     row = client.patch("/api/dev/feedback/78", headers=dev, json={"status": "in_progress"}).json()["feedback"]
     assert row["fixer"] == "Tester (Google)" and row["in_progress_at"] is not None
+
+
+def test_developer_can_set_update_and_clear_reported_game(client, dev):
+    """#148: the triage drawer can backfill, change and clear the game a report was filed from."""
+    report = _report(client)
+    assert report["reported_game"] is None
+    path = f"/api/dev/feedback/{report['id']}"
+
+    saved = client.patch(path, headers=dev, json={"reported_game": "turbo-rush"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["feedback"]["reported_game"] == "turbo-rush"
+    assert saved.json()["feedback"]["game"] is None
+
+    changed = client.patch(path, headers=dev, json={"reported_game": "pool-masters", "game": "turbo_rush"})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["feedback"]["reported_game"] == "pool-masters"
+    assert changed.json()["feedback"]["game"] == "turbo_rush"
+
+    # Editing other fields leaves the stored game of origin alone.
+    other = client.patch(path, headers=dev, json={"priority": "P1"})
+    assert other.json()["feedback"]["reported_game"] == "pool-masters"
+
+    listed = client.get("/api/dev/feedback", headers=dev).json()["feedback"]
+    assert [row["reported_game"] for row in listed if row["id"] == report["id"]] == ["pool-masters"]
+
+    for cleared in (None, "", "   "):
+        assert client.patch(path, headers=dev, json={"reported_game": "basketball"}).status_code == 200
+        response = client.patch(path, headers=dev, json={"reported_game": cleared})
+        assert response.status_code == 200, response.text
+        assert response.json()["feedback"]["reported_game"] is None
+
+
+def test_developer_reported_game_updates_legacy_public_reports(client, dev):
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO feedback (id, kind, message, reporter, platform, client_key, source) "
+            "VALUES (100, 'feature', 'Old public idea', 'Vet', 'web', 'x', '')"
+        )
+        connection.commit()
+    saved = client.patch("/api/dev/feedback/100", headers=dev, json={"reported_game": "cricket-smash"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["feedback"]["reported_game"] == "cricket-smash"
+    cleared = client.patch("/api/dev/feedback/100", headers=dev, json={"reported_game": None})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["feedback"]["reported_game"] is None
+
+
+# Catalog slugs are hyphenated; the underscore learning-game slug is not a catalog slug.
+@pytest.mark.parametrize("bad", ["unknown-game", "turbo_rush", "fast_hoops", "Turbo Rush", 7, ["bullseye"]])
+def test_developer_reported_game_rejects_unknown_games(client, dev, bad):
+    report = _report(client, source="game", reported_game="bullseye")
+    path = f"/api/dev/feedback/{report['id']}"
+    response = client.patch(path, headers=dev, json={"reported_game": bad})
+    assert response.status_code == 422, response.text
+    listed = client.get("/api/dev/feedback", headers=dev).json()["feedback"]
+    assert [row["reported_game"] for row in listed if row["id"] == report["id"]] == ["bullseye"]

@@ -21,6 +21,7 @@ from tools.feedback import (
     FeedbackSource,
     FeedbackStatus,
     _update,
+    clean_reported_game,
 )
 
 router = APIRouter(prefix="/api/dev")
@@ -63,6 +64,13 @@ class DevFeedbackPatch(LearningFields):
     # Explicit fixer; null or blank clears it. Omitted lets the server record the developer
     # who moves the report to in_progress (or to fixed/closed while it has no fixer).
     fixer: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
+    # The game the report was filed from, so older reports can be backfilled. Null or blank clears it.
+    reported_game: str | None = Field(default=None, max_length=80)
+
+    @field_validator("reported_game", mode="before")
+    @classmethod
+    def known_reported_game(cls, value: object) -> object:
+        return clean_reported_game(value)
 
     @field_validator("tags", mode="before")
     @classmethod

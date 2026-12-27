@@ -675,3 +675,53 @@ def test_mcp_report_names_carry_one_account_tag(client, github, sent, stored):
     token = tokens["access_token"]
     result = call(client, token, "create_feedback", message="Tagged", player_name=sent)
     assert result["structuredContent"]["reporter"] == stored
+
+
+def stored_reported_game(report_id):
+    with db.get_connection() as connection:
+        row = connection.execute(
+            "SELECT reported_game, game FROM private_feedback WHERE id = %s", (report_id,)
+        ).fetchone()
+    return row["reported_game"], row["game"]
+
+
+def test_triage_feedback_backfills_reported_game(client, github):
+    """#148: developers and bots can set, change and clear reported_game through MCP triage."""
+    report = add_report(client)
+    _, tokens = sign_in(client, github)
+    token = tokens["access_token"]
+
+    tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    assert "reported_game" in tools["triage_feedback"]["inputSchema"]["properties"]
+    assert "reported_game" not in tools["close_feedback"]["inputSchema"]["properties"]
+
+    saved = call(client, token, "triage_feedback", id=report, reported_game="turbo-rush")["structuredContent"]
+    assert saved["reported_game"] == "turbo-rush" and saved["status"] == "open"
+    assert stored_reported_game(report) == ("turbo-rush", None)
+
+    changed = call(client, token, "triage_feedback", id=report, reported_game="pool-masters",
+                   game="turbo_rush")["structuredContent"]
+    assert changed["reported_game"] == "pool-masters" and changed["game"] == "turbo_rush"
+
+    # Other triage edits keep the stored game of origin.
+    kept = call(client, token, "triage_feedback", id=report, priority="P1")["structuredContent"]
+    assert kept["reported_game"] == "pool-masters"
+
+    for cleared in (None, ""):
+        call(client, token, "triage_feedback", id=report, reported_game="basketball")
+        result = call(client, token, "triage_feedback", id=report, reported_game=cleared)["structuredContent"]
+        assert result["reported_game"] is None
+    assert stored_reported_game(report) == (None, "turbo_rush")
+
+
+# Catalog slugs are hyphenated; the underscore learning-game slug is not a catalog slug.
+# (A list is left out: the MCP layer reads a list argument as a batch of calls.)
+@pytest.mark.parametrize("bad", ["unknown-game", "turbo_rush", "fast_hoops", 7])
+def test_triage_feedback_rejects_unknown_reported_game(client, github, bad):
+    report = add_report(client)
+    _, tokens = sign_in(client, github)
+    token = tokens["access_token"]
+    assert call(client, token, "triage_feedback", id=report, reported_game="bullseye")["isError"] is False
+    rejected = call(client, token, "triage_feedback", id=report, reported_game=bad)
+    assert rejected["isError"] is True
+    assert stored_reported_game(report)[0] == "bullseye"

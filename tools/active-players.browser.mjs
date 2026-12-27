@@ -142,6 +142,13 @@ async function run(browser, mobile) {
   const patchRequests = [];
   let rejectSave = false;
   let rejectStats = false;
+  const feedbackItem = { kind: "feature", priority: "P2", message: "Add a replay option", platform: "web", reporter: "Tester",
+    source: "game", status: "open", created_at: trackedSince };
+  const feedbackRows = [
+    { ...feedbackItem, id: 42, reported_game: "basketball", game: "pool_masters" },
+    { ...feedbackItem, id: 41, source: "arena", message: "Legacy lobby report" },
+  ];
+  const feedbackPatches = [];
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
@@ -161,12 +168,16 @@ async function run(browser, mobile) {
         return route.fulfill({ json: { summary, players, active_window_seconds: 90 } });
       }
       if (path === "/api/dev/feedback") {
-        const item = { kind: "feature", priority: "P2", message: "Add a replay option", platform: "web", reporter: "Tester",
-          source: "game", status: "open", created_at: trackedSince };
-        return route.fulfill({ json: { total: 2, feedback: [
-          { ...item, id: 42, reported_game: "basketball", game: "pool_masters" },
-          { ...item, id: 41, source: "arena", message: "Legacy lobby report" },
-        ] } });
+        return route.fulfill({ json: { total: feedbackRows.length, feedback: feedbackRows } });
+      }
+      if (path.startsWith("/api/dev/feedback/") && request.method() === "PATCH") {
+        const id = Number(path.split("/").at(-1));
+        const body = request.postDataJSON();
+        feedbackPatches.push({ id, body });
+        const index = feedbackRows.findIndex((row) => row.id === id);
+        if (index < 0) return route.fulfill({ status: 404, json: { detail: "Feedback not found" } });
+        feedbackRows[index] = { ...feedbackRows[index], ...body };
+        return route.fulfill({ json: { feedback: feedbackRows[index] } });
       }
       if (path === "/api/games/status") {
         return route.fulfill({ json: { games: [...gameStatuses].map(([slug, status]) => ({ slug, status })) } });
@@ -449,10 +460,83 @@ async function run(browser, mobile) {
   await page.getByText("Legacy lobby report", { exact: true }).waitFor({ state: "hidden" });
   await feedbackRow.getByRole("button", { name: "Edit report 42" }).click();
   const editor = page.getByRole("dialog", { name: "Edit report 42" });
-  await editor.getByText("Reported from", { exact: true }).waitFor();
-  await editor.getByText("Fast Hoops", { exact: true }).waitFor();
+  await editor.getByRole("combobox", { name: "Reported from", exact: true }).waitFor();
+  // #148: the stored game of origin is the dropdown's selected option.
+  assert.equal(await editor.getByRole("combobox", { name: "Reported from", exact: true }).locator("option:checked").innerText(), "Fast Hoops",
+    tag + " triage drawer shows the stored Reported from game");
   assert.equal(await editor.getByLabel("Game", { exact: true }).inputValue(), "pool_masters");
-  await editor.getByRole("button", { name: "Close report editor" }).click();
+
+  // #148: the triage drawer has an editable Reported from dropdown that saves reported_game.
+  const reportedFrom = editor.getByRole("combobox", { name: "Reported from", exact: true });
+  const saveChanges = editor.getByRole("button", { name: "Save Changes" });
+  const activate = async (locator) => { if (mobile) await locator.tap(); else await locator.click(); };
+  assert.equal(await reportedFrom.evaluate((el) => el.tagName), "SELECT", tag + " Reported from is a dropdown");
+  assert.equal(await reportedFrom.inputValue(), "basketball", tag + " dropdown starts on the stored game");
+  const reportedOptions = await reportedFrom.locator("option").allInnerTexts();
+  assert.equal(reportedOptions[0].trim(), "Not set", tag + " dropdown offers Not set");
+  for (const name of ["Fast Hoops", "Turbo Rush", "Pool Masters", "Cricket Smash", "Mini Golf Paradise"]) {
+    assert.ok(reportedOptions.map((text) => text.trim()).includes(name), tag + " dropdown lists " + name);
+  }
+  assert.equal(reportedOptions.length, 13, tag + " dropdown lists every Arena game plus Not set");
+  assert.equal(await saveChanges.isDisabled(), true, tag + " Save starts disabled");
+  await reportedFrom.scrollIntoViewIfNeeded();
+  await noClipOrOverlap(page, ".devfb-drawer select, .devfb-drawer input", tag + " triage drawer fields");
+  await capture(page, tag + "-feedback-triage-reported-from");
+
+  await reportedFrom.selectOption("turbo-rush");
+  assert.equal(await saveChanges.isEnabled(), true, tag + " changing Reported from enables Save");
+  await activate(saveChanges);
+  await editor.getByText("Saved. The table is up to date.").waitFor();
+  assert.deepEqual(feedbackPatches.at(-1), { id: 42, body: { reported_game: "turbo-rush" } },
+    tag + " saving sends only reported_game");
+  assert.equal(await editor.getByLabel("Game", { exact: true }).inputValue(), "pool_masters",
+    tag + " learning Game is unchanged by Reported from");
+  await activate(editor.getByRole("button", { name: "Close report editor" }));
+  await editor.waitFor({ state: "hidden" });
+  // The search "Fast Hoops" no longer matches report 42 once its game of origin changed.
+  await page.getByRole("searchbox", { name: "Search" }).fill("");
+  await legacyRow.waitFor();
+  assert.equal((await reportedCell.innerText()).trim(), "Turbo Rush", tag + " table column shows the saved game");
+  assert.equal(await feedbackRow.locator("td.devfb-message").getByText("Reported from Turbo Rush", { exact: true }).count(), 1,
+    tag + " Message subtitle follows the saved game");
+
+  // The saved value survives a reload.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator("#arena-developer").click();
+  await page.locator("#developer-tool-feedbacks").click();
+  await feedbackRow.waitFor();
+  assert.equal((await reportedCell.innerText()).trim(), "Turbo Rush", tag + " saved Reported from persists across reload");
+
+  // Backfill an older report that has no game of origin.
+  assert.equal((await legacyRow.locator("td").nth(reportedFromIndex).innerText()).trim(), "—");
+  await legacyRow.getByRole("button", { name: "Edit report 41" }).click();
+  const legacyEditor = page.getByRole("dialog", { name: "Edit report 41" });
+  const legacySelect = legacyEditor.getByRole("combobox", { name: "Reported from", exact: true });
+  await legacySelect.waitFor();
+  assert.equal(await legacySelect.inputValue(), "", tag + " older report starts on Not set");
+  await legacySelect.selectOption("pool-masters");
+  await activate(legacyEditor.getByRole("button", { name: "Save Changes" }));
+  await legacyEditor.getByText("Saved. The table is up to date.").waitFor();
+  assert.deepEqual(feedbackPatches.at(-1), { id: 41, body: { reported_game: "pool-masters" } },
+    tag + " backfill sends the chosen catalog slug");
+  await activate(legacyEditor.getByRole("button", { name: "Close report editor" }));
+  await legacyEditor.waitFor({ state: "hidden" });
+  assert.equal((await legacyRow.locator("td").nth(reportedFromIndex).innerText()).trim(), "Pool Masters",
+    tag + " backfilled report shows its game in the column");
+
+  // Clearing Reported from sends null and the column goes back to a dash.
+  await feedbackRow.getByRole("button", { name: "Edit report 42" }).click();
+  await reportedFrom.waitFor();
+  assert.equal(await reportedFrom.inputValue(), "turbo-rush", tag + " reopened drawer shows the saved game");
+  await reportedFrom.selectOption("");
+  await activate(saveChanges);
+  await editor.getByText("Saved. The table is up to date.").waitFor();
+  assert.deepEqual(feedbackPatches.at(-1), { id: 42, body: { reported_game: null } }, tag + " clearing sends null");
+  await capture(page, tag + "-feedback-triage-reported-from-cleared");
+  await activate(editor.getByRole("button", { name: "Close report editor" }));
+  await editor.waitFor({ state: "hidden" });
+  assert.equal((await reportedCell.innerText()).trim(), "—", tag + " cleared Reported from shows a dash");
+  await capture(page, tag + "-feedback-reported-from-saved");
   await page.locator("#dev-feedbacks").getByRole("button", { name: "Close production feedbacks" }).click();
 
   // Empty and error states.
