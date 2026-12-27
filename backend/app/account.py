@@ -53,6 +53,16 @@ def _export_wallet(connection: Any, user_id: int) -> dict[str, Any] | None:
         "balance": int(wallet["balance"]),
         "player_name": wallet["player_name"],
         "created_at": wallet["created_at"],
+        "developer_ac_grants": _rows(
+            connection,
+            f"""
+            SELECT amount_ac, {_stamp("created_at")} AS created_at
+            FROM dev_ac_reloads
+            WHERE target_wallet_id = %s
+            ORDER BY id
+            """,
+            (wallet_id,),
+        ),
         "boost_spends": _rows(
             connection,
             f"""
@@ -315,6 +325,9 @@ def delete_account_data(user_id: int) -> None:
             raise HTTPException(status_code=401, detail="Sign in to restore your games.")
         apply_account_deletion_to_private_feedback(connection, user_id)
         delete_account_multiplayer_rows(connection, user_id)
+        # The AC reload audit keeps amounts, but not this person's email or notes about them.
+        connection.execute("UPDATE dev_ac_reloads SET admin_email = '' WHERE admin_user_id = %s", (user_id,))
+        connection.execute("UPDATE dev_ac_reloads SET note = NULL WHERE target_user_id = %s", (user_id,))
         # scores.user_id has no ON DELETE CASCADE, so remove account scores first.
         connection.execute("DELETE FROM scores WHERE user_id = %s", (user_id,))
         connection.execute("DELETE FROM users WHERE id = %s", (user_id,))
