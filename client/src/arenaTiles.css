@@ -783,7 +783,7 @@ canvas {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [id^="arena-opponent-status-shimmer-"] {
+  html:not([data-graphics-quality="low"]) [id^="arena-opponent-status-shimmer-"] {
     animation: arena-opponent-status-sweep 650ms ease-out 2;
   }
 }
