@@ -53,6 +53,16 @@ def _export_wallet(connection: Any, user_id: int) -> dict[str, Any] | None:
         "balance": int(wallet["balance"]),
         "player_name": wallet["player_name"],
         "created_at": wallet["created_at"],
+        "boost_spends": _rows(
+            connection,
+            f"""
+            SELECT game, boost, reason, cost_ac, {_stamp("created_at")} AS created_at
+            FROM boost_spends
+            WHERE wallet_id = %s
+            ORDER BY id
+            """,
+            (wallet_id,),
+        ),
         "badges": _rows(
             connection,
             f"""
@@ -168,6 +178,17 @@ def _export_wallet(connection: Any, user_id: int) -> dict[str, Any] | None:
             """,
             (wallet_id,),
         ),
+        "game_play_segments": _rows(
+            connection,
+            f"""
+            SELECT game, {_stamp("started_at")} AS started_at,
+                   {_stamp("observed_until")} AS observed_until
+            FROM game_play_segments
+            WHERE wallet_id = %s
+            ORDER BY started_at, id
+            """,
+            (wallet_id,),
+        ),
     }
 
 
@@ -223,7 +244,7 @@ def export_account_data(user_id: int) -> dict[str, Any]:
             connection,
             f"""
             SELECT id, kind, priority, message, reporter, platform,
-                   COALESCE(NULLIF(source, ''), 'game') AS source, status, pr_details,
+                   COALESCE(NULLIF(source, ''), 'game') AS source, reported_game, status, pr_details,
                    implementation, client_build, server_build, retention_hold,
                    {_stamp("created_at")} AS created_at, {_stamp("closed_at")} AS closed_at
             FROM private_feedback

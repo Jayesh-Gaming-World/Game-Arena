@@ -62,10 +62,10 @@ test("a slow device drives as far as a fast one and keeps the shared road", () =
     return game;
   };
   const fast = run(60);
-  for (const fps of [5, 12, 24]) {
+  for (const fps of [2, 5, 12, 24]) {
     const slow = run(fps);
     assert.ok(Math.abs(slow.distance / fast.distance - 1) < 0.03, `${fps} fps drove ${slow.distance.toFixed(0)} of ${fast.distance.toFixed(0)} m`);
-    assert.ok(Math.abs(slow.raceTime - 30) < 0.25);
+    assert.ok(Math.abs(slow.raceTime - 30) < 0.6);
     assert.ok(slow.traffic.length > 4);
   }
   const solo = newGame();

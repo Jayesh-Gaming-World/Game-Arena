@@ -28,6 +28,8 @@ import { HyperPuckStage } from "./Stage";
 import type { Pointer } from "./World";
 import { useSpacebarStartReplay } from "../useSpacebarStartReplay";
 import { useGameSession, useGameSessionOwnsOnline, useGameSessionVisible } from "../gameSessionContext";
+import { BoostBar } from "../boosts/BoostBar";
+import { useBoosts } from "../boosts/useBoosts";
 
 const poster = require("../../assets/arena/hyper-puck.jpg") as number;
 const BEST_KEY = "hyper-puck-best";
@@ -104,7 +106,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   const nameRef = useRef(name);
   nameRef.current = name;
   const sharedPause = ownsOnline && mode === "online" && Boolean(session.pauseState);
-  const paused = blocked || help || boardOpen || challengesOpen || sharedPause;
+  const boosts = useBoosts("hyper_puck");
+  const paused = blocked || help || boardOpen || challengesOpen || sharedPause || !!boosts.pending;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const { width, height } = useWindowDimensions();
@@ -206,8 +209,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   }, []);
 
   useEffect(() => {
-    if (visible && onlinePhase !== "idle" && mode !== "online") setMode("online");
-  }, [onlinePhase, mode, visible]);
+    if (visible && (invitation || onlinePhase !== "idle") && mode !== "online") setMode("online");
+  }, [invitation, onlinePhase, mode, visible]);
 
   async function findMatch() {
     soundRef.current.unlock();
@@ -390,6 +393,7 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
     inputRef.current.target = null;
     pointerRef.current.moved = false;
     start(gameRef.current, level);
+    boosts.newRun();
     setNewBest(false);
     setSaveStatus("");
     setBonus(0);
@@ -768,6 +772,15 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
         </View>
 
         <HyperPuckChallenges open={visible && challengesOpen} challenges={challenges} loading={challengesLoading} error={challengesError} onClose={() => setChallengesOpen(false)} />
+        {mode === "ai" && playing ? (
+          <BoostBar boosts={boosts} blocked={blocked || help || boardOpen || challengesOpen} controls={{
+            extra_life: { ready: hud.aiGoals > 0, apply: () => {
+              const game = gameRef.current;
+              if (game.aiGoals > 0) game.aiGoals -= 1;
+              setHud(snapshot(game));
+            } },
+          }} />
+        ) : null}
         {visible && boardOpen ? (
           <Modal visible transparent animationType="fade" onRequestClose={() => setBoardOpen(false)}>
             <View style={styles.backdrop}>

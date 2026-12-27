@@ -13,12 +13,13 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Any, Iterator, Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
 
+from app.game_control import GameSuspended, game_available, init_game_control
 from app.hyper_puck_store import decode_json, store
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -59,6 +60,7 @@ CHECKPOINT_SECONDS = 0.5  # owned matches are checkpointed to Postgres this ofte
 PERSIST_INTERVAL = 0.05  # background persistence thread wake-up interval
 INPUT_FORWARD_SECONDS = 0.05  # newest forwarded input reaches the owning worker within this
 REJECT_CACHE_SECONDS = 2.0  # repeated 403/404 lookups are answered from memory this long
+GAME_STATUS_TTL = 2.0  # At most this long without a fresh availability check across workers.
 
 router = APIRouter()
 
@@ -509,15 +511,15 @@ def _db_status(m: Match, now: float) -> str:
         if m.restart_grace_until > now or any(not p.present(now) for p in m.players):
             return "reconnecting"
         return "active"
-    if m.reason == "canceled_restart":
-        return "canceled_restart"
+    if m.reason in ("canceled_restart", "canceled_suspension"):
+        return m.reason
     if m.reason in ("forfeit", "disconnect"):
         return "forfeited"
     return "finished"
 
 
 def _outcome(m: Match, seat: int) -> str:
-    if m.reason == "canceled_restart":
+    if m.reason in ("canceled_restart", "canceled_suspension"):
         return "none"
     if m.winner is None:
         return "draw"
@@ -560,6 +562,7 @@ class Hub:
         self.sim_accum = 0.0
         self.last_db_sync = 0.0
         self.last_db_sync_sim = 0.0
+        self.game_status = (False, 0.0)
         self.saved_sig: dict[str, tuple[Any, ...]] = {}
         self.saved_players: dict[str, tuple[Any, ...]] = {}
 
@@ -568,6 +571,7 @@ class Hub:
         """Register this worker and recover state left behind by a restart."""
         with store.tx() as conn, self.lock:
             now = time.time()
+            self._refresh_game_status(conn)
             previous = store.newest_other_heartbeat(conn, self.worker_id)
             store.register_worker(conn, self.worker_id, self.boot_id, now)
             outage = previous is None or now - previous > WORKER_ALIVE_SECONDS
@@ -602,7 +606,10 @@ class Hub:
                 if not self.started:
                     return
                 try:
-                    self._push(conn, time.time())
+                    now = time.time()
+                    if not self._refresh_game_status(conn):
+                        self._cancel_suspended_matches(now)
+                    self._push(conn, now)
                     store.forget_worker(conn, self.worker_id)
                 except Exception:  # noqa: BLE001 - shutdown must not fail the process
                     pass
@@ -618,6 +625,30 @@ class Hub:
     def _ensure_started(self) -> None:
         if not self.started:
             self.startup()
+
+    def _refresh_game_status(self, conn: psycopg.Connection) -> bool:
+        available = game_available(conn, "hyper_puck")
+        self.game_status = (available, time.monotonic() + GAME_STATUS_TTL)
+        return available
+
+    def _can_play_from_memory(self) -> bool:
+        available, until = self.game_status
+        if until <= time.monotonic():
+            return False
+        if not available:
+            raise GameSuspended()
+        return True
+
+    def _cancel_suspended_matches(self, now: float) -> None:
+        self.pending_inputs.clear()
+        self.queue.clear()
+        for match in self.matches.values():
+            if match.phase == "over" or not self._owns(match, now):
+                continue
+            match.owner_worker = self.worker_id
+            match.owner_lease_until = now + LEASE_SECONDS
+            match.finish(None, "canceled_suspension")
+            match.changed = True
 
     def _pull(self, conn: psycopg.Connection, now: float) -> None:
         rows = store.players(conn)
@@ -943,35 +974,46 @@ class Hub:
         on the advisory lock never blocks the 60 Hz physics loop or in-memory socket traffic.
         """
         with store.tx() as conn, self.lock:
+            available = self._refresh_game_status(conn)
             if now - self.last_worker_heartbeat > 1.0:
                 store.heartbeat_worker(conn, self.worker_id, now)
                 self.last_worker_heartbeat = now
             self._pull(conn, now)
             self._merge_peer_presence(now)
-            self._simulate(conn, now, None)
-            self._sweep(now)
-            store.lock_waiting(conn)
-            self._pair(now)
+            if available:
+                self._simulate(conn, now, None)
+                self._sweep(now)
+                store.lock_waiting(conn)
+                self._pair(now)
+            else:
+                self._cancel_suspended_matches(now)
             self._push(conn, now)
         self._remember_saved()
         self.last_db_sync = now
         self.last_db_sync_sim = self.sim_accum
 
     @contextmanager
-    def _op(self) -> Iterator[float]:
+    def _op(self, *, gameplay: bool = True) -> Iterator[float]:
         self._ensure_started()
         with store.tx() as conn, self.lock:
             now = time.time()
+            available = self._refresh_game_status(conn)
+            if gameplay and not available:
+                raise GameSuspended()
             if now - self.last_worker_heartbeat > 1.0:
                 store.heartbeat_worker(conn, self.worker_id, now)
                 self.last_worker_heartbeat = now
             self._pull(conn, now)
-            self._simulate(conn, now, None)
-            self._sweep(now)
+            if available:
+                self._simulate(conn, now, None)
+                self._sweep(now)
+            else:
+                self._cancel_suspended_matches(now)
             yield now
-            self._sweep(now)
-            store.lock_waiting(conn)
-            self._pair(now)
+            if available:
+                self._sweep(now)
+                store.lock_waiting(conn)
+                self._pair(now)
             self._push(conn, now)
             self._remember_saved()
             self.last_db_sync = now
@@ -1167,7 +1209,7 @@ class Hub:
             self._remember_rejection(key, exc)
             raise
     def cancel(self, player_id: str, token: str | None) -> dict[str, Any]:
-        with self._op() as now:
+        with self._op(gameplay=False) as now:
             p = self._auth(player_id, token)
             if p in self.queue:
                 self.queue.remove(p)
@@ -1190,6 +1232,8 @@ class Hub:
         Otherwise the caller falls back to the Postgres path. A finished match never changes
         again, so any worker holding it answers from memory without the database lock.
         """
+        if not self._can_play_from_memory():
+            return None
         m = self.matches.get(match_id)
         if m is not None and m.owner_worker == self.worker_id and not self._local_peers():
             return self, m
@@ -1198,7 +1242,7 @@ class Hub:
             if peer is None:
                 return self, m
         peer = self._peer_owner(match_id)
-        if peer is not None:
+        if peer is not None and peer._can_play_from_memory():
             return peer, peer.matches[match_id]
         return None
 
@@ -1360,6 +1404,8 @@ class Hub:
     ) -> dict[str, Any]:
         self._ensure_started()
         with store.tx() as conn, self.lock:
+            if not self._refresh_game_status(conn):
+                raise GameSuspended()
             now = time.time()
             self._pull(conn, now)
             self._simulate(conn, now, None)
@@ -1407,7 +1453,7 @@ class Hub:
         return {"pause_state": match.pause_state, "pause_version": match.pause_version}
 
     def leave(self, match_id: str, player_id: str, token: str | None) -> dict[str, Any]:
-        with self._op() as now:
+        with self._op(gameplay=False) as now:
             match, p = self._match_player(match_id, player_id, token)
             self._leave_match(match, p)
             snap = match.snapshot(p.seat)
@@ -1422,7 +1468,10 @@ class Hub:
         self.dirty_players.add(p.player_id)
         if match.phase != "over":
             other = match.players[2 - p.seat]
-            match.finish(other.seat, "forfeit")
+            if self.game_status[0]:
+                match.finish(other.seat, "forfeit")
+            else:
+                match.finish(None, "canceled_suspension")
 
     def disconnect_socket(self, player_id: str, token: str) -> None:
         now = time.time()
@@ -1447,8 +1496,10 @@ class Hub:
         with self.lock:
             now = time.time()
             self.sim_accum += max(0.0, dt)
-            self._simulate(None, now, dt)  # type: ignore[arg-type]
-            self._sweep(now)
+            available, until = self.game_status
+            if available and until > time.monotonic():
+                self._simulate(None, now, dt)  # type: ignore[arg-type]
+                self._sweep(now)
             if not self.defer_db:
                 due = (
                     now - self.last_db_sync >= CHECKPOINT_SECONDS
@@ -1558,6 +1609,7 @@ class Hub:
     def reset_for_tests(self) -> None:
         self.stop_persistence()
         with store.tx() as conn, self.lock:
+            init_game_control(conn)
             self.queue.clear()
             self.players.clear()
             self.matches.clear()
@@ -1566,6 +1618,7 @@ class Hub:
             self.pending_inputs.clear()
             self.reject_cache.clear()
             self.started = False
+            self.game_status = (False, 0.0)
             conn.execute("DELETE FROM hyper_puck_queue")
             conn.execute("DELETE FROM hyper_puck_matches")
             conn.execute("DELETE FROM hyper_puck_reward_claims")
@@ -1580,6 +1633,13 @@ hub = Hub()
 # process). A worker that does not own a match can read the owner's live in-memory state
 # directly when that owner is in the same process, instead of waiting for a checkpoint.
 _LOCAL_HUBS: list[Hub] = []
+
+
+def invalidate_game_availability() -> None:
+    for worker in list(_LOCAL_HUBS):
+        with worker.lock:
+            worker.game_status = (False, 0.0)
+            worker.persist_wake.set()
 
 
 async def _run_loop() -> None:
@@ -1754,11 +1814,15 @@ async def ws_hyper_puck(ws: WebSocket) -> None:
                         player_id = token = None
                     elif kind == "resume":
                         await asyncio.to_thread(hub.poll, player_id, token)
+                except GameSuspended:
+                    raise
                 except HTTPException as exc:
                     await ws.send_json({"type": "error", "detail": exc.detail, "status": exc.status_code})
             if player_id and token:
                 try:
                     status = await asyncio.to_thread(hub.poll, player_id, token)
+                except GameSuspended:
+                    raise
                 except HTTPException as exc:
                     # Tell the client the session is gone (403/404) so it stops retrying.
                     await ws.send_json({"type": "error", "detail": exc.detail, "status": exc.status_code})
@@ -1770,6 +1834,10 @@ async def ws_hyper_puck(ws: WebSocket) -> None:
                 if key != last_sent:
                     last_sent = key
                     await ws.send_json(status)
+    except GameSuspended as exc:
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await ws.send_json({"type": "error", "detail": exc.detail, "status": exc.status_code})
+            await ws.close(code=4423)
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:

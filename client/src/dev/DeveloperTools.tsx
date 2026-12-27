@@ -1,30 +1,48 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
+import type { GameStatus } from "../gameAvailability";
 import { TerminalIcon } from "./DeveloperButton";
 import { listActivePlayers } from "./activePlayersApi";
 
 // Loaded on demand, so players never download the developer workspace.
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
+const ArenaBoostPage = lazy(() => import("./ArenaBoostPage").then((module) => ({ default: module.ArenaBoostPage })));
 const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
+const GameManagementPage = lazy(() => import("./GameManagementPage").then((module) => ({ default: module.GameManagementPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
+}
+
+function BoostIcon() {
+  return <Text aria-hidden style={styles.glyph}>ϟ</Text>;
 }
 
 function PlayersIcon() {
   return <Text aria-hidden style={styles.glyph}>◉</Text>;
 }
 
+function GamesIcon() {
+  return <Text aria-hidden style={styles.glyph}>▦</Text>;
+}
+
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Inspect, filter, and edit production feedback", Icon: FeedbackIcon },
   { id: "players", label: "Active Players", description: "See who is online, their device, activity and session time", Icon: PlayersIcon },
+  { id: "games", label: "Games Control", description: "Manage Arena availability and view per-game activity", Icon: GamesIcon },
+  { id: "boosts", label: "Arena Boost", description: "Tune the AC cost of every Solo boost", Icon: BoostIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
 
-export function DeveloperTools({ apiBase, token, onClose }: { apiBase: string; token: string; onClose: () => void }) {
+export function DeveloperTools({ apiBase, token, onClose, onGameStatusChange }: {
+  apiBase: string;
+  token: string;
+  onClose: () => void;
+  onGameStatusChange?: (slug: string, status: GameStatus) => void;
+}) {
   const [tool, setTool] = useState<ToolId | null>(null);
   const [online, setOnline] = useState<number | null>(null);
 
@@ -44,6 +62,23 @@ export function DeveloperTools({ apiBase, token, onClose }: { apiBase: string; t
     return (
       <Suspense fallback={null}>
         <ActivePlayersPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
+  if (tool === "games") {
+    return (
+      <Suspense fallback={null}>
+        <GameManagementPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose}
+          onGameStatusChange={onGameStatusChange} />
+      </Suspense>
+    );
+  }
+
+  if (tool === "boosts") {
+    return (
+      <Suspense fallback={null}>
+        <ArenaBoostPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
       </Suspense>
     );
   }
@@ -68,31 +103,33 @@ export function DeveloperTools({ apiBase, token, onClose }: { apiBase: string; t
             </View>
           </PanelHeader>
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
-          {TOOLS.map(({ id, label, description, Icon }) => (
-            <Pressable
-              key={id}
-              nativeID={"developer-tool-" + id}
-              accessibilityRole="button"
-              accessibilityLabel={id === "players" && online !== null ? label + " (" + online + " online)" : label}
-              style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
-              onPress={() => setTool(id)}
-            >
-              <View style={styles.badge}><Icon /></View>
-              <View style={styles.toolText}>
-                <View style={styles.toolLabelRow}>
-                <Text style={styles.toolLabel}>{label}</Text>
-                {id === "players" && online !== null ? (
-                  <View style={styles.onlinePill} accessibilityLabel={online + " online"}>
-                    <View style={styles.onlineDot} />
-                    <Text style={styles.onlineText}>{online}</Text>
+          <ScrollView style={styles.toolScroll} contentContainerStyle={styles.toolList}>
+            {TOOLS.map(({ id, label, description, Icon }) => (
+              <Pressable
+                key={id}
+                nativeID={"developer-tool-" + id}
+                accessibilityRole="button"
+                accessibilityLabel={id === "players" && online !== null ? label + " (" + online + " online)" : label}
+                style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+                onPress={() => setTool(id)}
+              >
+                <View style={styles.badge}><Icon /></View>
+                <View style={styles.toolText}>
+                  <View style={styles.toolLabelRow}>
+                    <Text style={styles.toolLabel}>{label}</Text>
+                    {id === "players" && online !== null ? (
+                      <View style={styles.onlinePill} accessibilityLabel={online + " online"}>
+                        <View style={styles.onlineDot} />
+                        <Text style={styles.onlineText}>{online}</Text>
+                      </View>
+                    ) : null}
                   </View>
-                ) : null}
-              </View>
-                <Text style={styles.toolHint}>{description}</Text>
-              </View>
-              <Text aria-hidden style={styles.chevron}>›</Text>
-            </Pressable>
-          ))}
+                  <Text style={styles.toolHint}>{description}</Text>
+                </View>
+                <Text aria-hidden style={styles.chevron}>›</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -109,6 +146,8 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   title: { color: "#ffe2a8", fontSize: 23, fontWeight: "900", letterSpacing: 0.3 },
   copy: { color: "#cbb8a4", lineHeight: 20 },
+  toolScroll: { flexGrow: 0, flexShrink: 1 },
+  toolList: { gap: 10 },
   tool: {
     flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 12, borderWidth: 1.5,
     borderColor: "rgba(240, 195, 106, 0.45)", backgroundColor: "#33200f",

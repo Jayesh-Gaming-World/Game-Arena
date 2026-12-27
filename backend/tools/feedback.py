@@ -9,6 +9,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from app.feedback_access import is_reader, is_reviewer
 from app.auth import user_from_authorization
 from app.db import get_connection
+from app.game_control import SLUG_GAMES
 from app.schemas import Platform
 from app.version import BUILD, build_label
 
@@ -132,7 +133,7 @@ def _utc(column: str) -> str:
 CREATED_AT = _utc("created_at")
 FEEDBACK_COLUMNS = (
     "id, kind, priority, message, reporter, platform, "
-    "COALESCE(NULLIF(source, ''), 'game') AS source, "
+    "COALESCE(NULLIF(source, ''), 'game') AS source, reported_game, "
     "status, pr_details, implementation, client_build, server_build, "
     f"{CREATED_AT} AS created_at, "
     "scope, game, COALESCE(tags, '{}') AS tags, learning, "
@@ -175,6 +176,14 @@ class FeedbackCreate(BaseModel):
     )
     platform: Platform
     source: PlayerFeedbackSource = "game"
+    reported_game: str | None = Field(default=None, max_length=GAME_SLUG_MAX)
+
+    @field_validator("reported_game")
+    @classmethod
+    def known_reported_game(cls, value: str | None) -> str | None:
+        if value is not None and value not in SLUG_GAMES:
+            raise ValueError("reported_game must be an Arena game slug")
+        return value
 
     @field_validator("message")
     @classmethod
@@ -271,6 +280,7 @@ class FeedbackOut(BaseModel):
     reporter: str
     platform: Platform
     source: FeedbackSource
+    reported_game: str | None = None
     status: FeedbackStatus
     pr_details: str | None
     implementation: str | None
@@ -389,11 +399,12 @@ def init_feedback() -> None:
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_private_feedback_owner ON private_feedback (owner_key, id)"
         )
-        # Reusable learnings for future games. Added to both tables because private_feedback was
-        # created LIKE feedback before these columns existed. Nullable or defaulted, so no row changes.
+        # Capture the game of origin separately from reusable learning metadata. Both tables
+        # need the same fields for the combined views. Nullable or defaulted, so no row changes.
         for table in ("feedback", "private_feedback"):
             connection.execute(
                 f"ALTER TABLE {table} "
+                "ADD COLUMN IF NOT EXISTS reported_game TEXT, "
                 "ADD COLUMN IF NOT EXISTS scope TEXT, "
                 "ADD COLUMN IF NOT EXISTS game TEXT, "
                 "ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}', "
@@ -492,8 +503,9 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
             raise HTTPException(status_code=429, detail="Too many feedback submissions. Try again shortly.")
         row = connection.execute(
             f"""
-            INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at)
-            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', NULL, NULL, NOW())
+            INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, reported_game,
+                                          client_key, client_build, server_build, status, pr_details, implementation, created_at)
+            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', NULL, NULL, NOW())
             RETURNING {FEEDBACK_COLUMNS}
             """,
             (
@@ -504,6 +516,7 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
                 reporter,
                 payload.platform,
                 payload.source,
+                payload.reported_game,
                 client_key,
                 payload.client_build,
                 build_label(),
@@ -571,13 +584,17 @@ def all_feedback() -> list[FeedbackOut]:
 
 
 def game_matches(row: FeedbackOut, game: str) -> bool:
-    """Structured game slug match, or the older message substring match."""
+    """Match learning metadata, the game of origin, or the report text."""
     needle = game.strip().casefold()
     if not needle:
         return True
     if row.game:
         slug = needle.replace(" ", "_").replace("-", "_")
         if row.game.casefold() == slug or needle in row.game.casefold().replace("_", " "):
+            return True
+    if row.reported_game:
+        game_name = needle.replace("_", " ").replace("-", " ")
+        if game_name in row.reported_game.replace("-", " "):
             return True
     return needle in row.message.casefold()
 

@@ -1,8 +1,10 @@
+import { maxLives } from "../hardcore.ts";
+
 export const rope = 58;
 export const windup = 0.85;
 export const swingTime = 0.12;
 export type Stroke = "Drive" | "Loft";
-export type Swing = { stroke: Stroke; at: number; aim?: number };
+export type Swing = { stroke: Stroke; at: number; aim?: number; power?: boolean };
 export type Delivery = { speed: number; line: number; bounce: number; turn: number };
 export type Result = {
   fielder?: number;
@@ -142,7 +144,8 @@ export function resolve(d: Delivery, swing?: Swing, field?:Field): Result {
       timing, direction: 0, pace: 0, lift: 0, duration: 0.92 };
   }
   const direction = swing?.aim ?? Math.max(-1.2, Math.min(1.2, error * 5 + d.line * 2.3));
-  const pace = 9 + 17 * accuracy;
+  // The Power Bat boost sends a timed shot off the bat harder.
+  const pace = (9 + 17 * accuracy) * (swing?.power ? 1.2 : 1);
   const lift = loft ? 6 + 13 * accuracy : 1.4 + accuracy;
   const height = incoming(d, contact(d)).y;
   const airborne = (lift + Math.sqrt(lift * lift + 19.62 * height)) / 9.81;
@@ -240,12 +243,13 @@ export function currentRole(first:Role, opening:Innings|null):Role {
   return first==="Batting" ? "Bowling" : "Batting";
 }
 
-export function score(results: Result[], overs: Overs | 1, role: Role, opening:Innings|null=null) {
+export function score(results: Result[], overs: Overs | 1, role: Role, opening:Innings|null=null, hardcore=false) {
   const runs = results.reduce((n, r) => n + r.runs, 0);
   const lost = results.filter(r => r.out).length;
   const target = opening ? opening.runs + 1 : null;
   const remaining = overs * 6 - results.length;
-  const wickets = 10;
+  // Hardcore gives your side a single wicket; the computer keeps all ten.
+  const wickets = maxLives(10, hardcore && role === "Batting");
   const chased = target !== null && runs >= target;
   const done = lost >= wickets || remaining <= 0;
   const complete = done && opening !== null;

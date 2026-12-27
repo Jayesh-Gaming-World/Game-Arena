@@ -1,4 +1,4 @@
-// Developer > Active Players Online: browser, viewport and visual checks with deterministic mocked data.
+// Developer workspaces: browser, viewport and visual checks with deterministic mocked data.
 // Runs the exported web app in Chromium at desktop 1280x800 and phone 390x844.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -54,6 +54,11 @@ const players = [
 const summary = {
   total_online: 6, playing: 4, hanging_out: 2, solo: 1, dual: 1, one_v_one: 2, desktop: 3, mobile: 2, tablet: 1,
 };
+const gameSlugs = [
+  "basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings", "strike-zone",
+  "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise",
+];
+const trackedSince = "2026-12-26T20:00:00Z";
 
 // Screenshots are saved as failure-<name>.png only when an assertion fails, so CI uploads them as artifacts.
 const shots = [];
@@ -133,6 +138,10 @@ async function run(browser, mobile) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   let mode = "ok";
+  const gameStatuses = new Map(gameSlugs.map(slug => [slug, slug === "pool-masters" ? "suspended" : "active"]));
+  const patchRequests = [];
+  let rejectSave = false;
+  let rejectStats = false;
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
@@ -150,6 +159,37 @@ async function run(browser, mobile) {
         if (mode === "error") return route.fulfill({ status: 500, json: { detail: "boom" } });
         if (mode === "empty") return route.fulfill({ json: { summary: { total_online: 0, playing: 0, hanging_out: 0, solo: 0, dual: 0, one_v_one: 0, desktop: 0, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
         return route.fulfill({ json: { summary, players, active_window_seconds: 90 } });
+      }
+      if (path === "/api/dev/feedback") {
+        const item = { kind: "feature", priority: "P2", message: "Add a replay option", platform: "web", reporter: "Tester",
+          source: "game", status: "open", created_at: trackedSince };
+        return route.fulfill({ json: { total: 2, feedback: [
+          { ...item, id: 42, reported_game: "basketball", game: "pool_masters" },
+          { ...item, id: 41, source: "arena", message: "Legacy lobby report" },
+        ] } });
+      }
+      if (path === "/api/games/status") {
+        return route.fulfill({ json: { games: [...gameStatuses].map(([slug, status]) => ({ slug, status })) } });
+      }
+      if (path === "/api/dev/games/stats") {
+        if (rejectStats) return route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+        const period = url.searchParams.get("period");
+        return route.fulfill({ json: {
+          period, tracked_since: trackedSince,
+          games: gameSlugs.map(slug => ({
+            slug, active_players: 4, play_seconds: 3670, unique_players: period === "7d" ? 64 : 14,
+            longest_session_seconds: 1200, median_session_seconds: 192, sessions: 20,
+            returning_players: 9, ac_earned: 17, ac_spent: null,
+          })),
+        } });
+      }
+      if (path.startsWith("/api/dev/games/") && request.method() === "PATCH") {
+        const slug = path.split("/").at(-1);
+        const body = request.postDataJSON();
+        patchRequests.push({ slug, body });
+        if (rejectSave) return route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+        gameStatuses.set(slug, body.status);
+        return route.fulfill({ json: { slug, status: body.status, updated_at: trackedSince } });
       }
       if (path.startsWith("/api/presence/")) return route.fulfill({ json: { ok: true } });
       if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
@@ -176,9 +216,9 @@ async function run(browser, mobile) {
   await inside(page, "#developer-tool-players", tag + " Active Players button");
   await page.waitForTimeout(700);
   await capture(page, tag + "-developer-menu");
-  await noClipOrOverlap(page, "#developer-tool-feedbacks, #developer-tool-players", tag + " Developer menu");
-  const menuBoxes = await boxes(page, "#developer-tool-feedbacks, #developer-tool-players");
-  assert.equal(menuBoxes.length, 2, tag + " Developer menu shows Feedbacks and Active Players");
+  const menuBoxes = await noClipOrOverlap(page,
+    "#developer-tool-feedbacks, #developer-tool-players, #developer-tool-games", tag + " Developer menu");
+  assert.equal(menuBoxes.length, 3, tag + " Developer menu shows Feedbacks, Active Players and Games Control");
   await textFits(page, "#developer-tool-players", tag + " Active Players button");
 
   await tool.click();
@@ -246,6 +286,174 @@ async function run(browser, mobile) {
   await page.getByRole("button", { name: "Close developer tools" }).click();
   await dev.waitFor();
   assert.equal(await page.locator("#dev-active-players").count(), 0, tag + " Close closes Developer tools");
+
+  // Games Control keeps live measurements and status editing in the same workspace.
+  await dev.click();
+  const gamesTool = page.getByRole("button", { name: "Games Control", exact: true });
+  if (mobile) await gamesTool.tap();
+  else await gamesTool.click();
+  const gamesControl = page.locator("#dev-games-control");
+  const hoops = gamesControl.locator('[data-game="basketball"]');
+  await hoops.waitFor();
+  const rows = gamesControl.getByRole("listitem");
+  const search = gamesControl.getByRole("searchbox", { name: "Search games" });
+  const statusFilter = gamesControl.getByLabel("Filter by status");
+  const noMatches = gamesControl.getByText("No games match these filters.", { exact: true });
+  const clearFilters = gamesControl.getByRole("button", { name: "Clear filters" });
+  assert.equal(await rows.count(), gameSlugs.length, tag + " all games stay manageable");
+
+  await search.fill("  FAST hoops  ");
+  assert.deepEqual(await rows.locator("h2").allTextContents(), ["Fast Hoops"]);
+  await statusFilter.selectOption("suspended");
+  await noMatches.waitFor();
+  assert.equal(await rows.count(), 0, tag + " search and saved status filters combine");
+  await clearFilters.click();
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await statusFilter.inputValue(), "all");
+  assert.equal(await rows.count(), gameSlugs.length);
+
+  await statusFilter.selectOption("suspended");
+  assert.deepEqual(await rows.locator("h2").allTextContents(), ["Pool Masters"]);
+  await gamesControl.getByRole("button", { name: "Back to Developer tools" }).click();
+  await gamesTool.click();
+  await rows.first().waitFor();
+  assert.equal(await statusFilter.inputValue(), "suspended", tag + " status filter survives reopening Games Control");
+  assert.deepEqual(await rows.locator("h2").allTextContents(), ["Pool Masters"]);
+  await statusFilter.selectOption("all");
+
+  async function checkGameRows(label) {
+    await noClipOrOverlap(page, ".devgc-toolbar input, .devgc-toolbar select, .devgc-toolbar button", label + " toolbar");
+    const rowBoxes = await noClipOrOverlap(page, ".devgc-row", label + " list");
+    for (let i = 1; i < rowBoxes.length; i++) {
+      const first = rowBoxes[0];
+      const previous = rowBoxes[i - 1];
+      const current = rowBoxes[i];
+      assert.ok(Math.abs(current.x - first.x) < 1 && Math.abs(current.width - first.width) < 1
+        && current.y >= previous.y + previous.height - 1, label + " games must stack in one column");
+    }
+    await textFits(page, ".devgc-game-title, .devgc-metrics dt, .devgc-metrics dd, .devgc-actions", label + " metrics and actions");
+  }
+  const metric = name => hoops.locator(`[data-metric="${name}"] dd`);
+  await metric("unique_players").getByText("14", { exact: true }).waitFor();
+  assert.equal(await metric("play_seconds").textContent(), "1h 01m");
+  assert.equal(await metric("longest_session_seconds").textContent(), "20m 00s");
+  assert.equal(await metric("median_session_seconds").textContent(), "3m 12s");
+  assert.equal(await metric("ac_earned").textContent(), "17 AC");
+  assert.match(await metric("ac_spent").textContent(), /Unavailable/);
+  assert.equal(await gamesControl.locator('[data-game="pool-masters"] a').count(), 0, tag + " suspended games show no play link");
+  await checkGameRows(tag + " Games Control");
+  await capture(page, tag + "-games-control");
+
+  await gamesControl.getByLabel("Stats period").selectOption("7d");
+  await metric("unique_players").getByText("64", { exact: true }).waitFor();
+  const refresh = gamesControl.getByRole("button", { name: "Refresh game statistics" });
+  rejectStats = true;
+  await refresh.click();
+  await gamesControl.getByText("Could not load statistics. Try again.", { exact: true }).waitFor();
+  await metric("unique_players").getByText("64", { exact: true }).waitFor();
+  rejectStats = false;
+  await refresh.click();
+  await gamesControl.getByText("Could not load statistics. Try again.", { exact: true }).waitFor({ state: "hidden" });
+
+  const status = hoops.getByLabel("Fast Hoops status", { exact: true });
+  const save = hoops.getByRole("button", { name: "Save Fast Hoops status" });
+  assert.equal(await save.isDisabled(), true);
+  await status.selectOption("archived");
+  await statusFilter.selectOption("archived");
+  await noMatches.waitFor();
+  await statusFilter.selectOption("active");
+  await search.fill("Bullseye");
+  await hoops.waitFor({ state: "hidden" });
+  await search.fill("Fast Hoops");
+  await hoops.waitFor();
+  assert.equal(await status.inputValue(), "archived", tag + " changing search and status filters preserves the draft");
+  assert.equal(await save.isEnabled(), true);
+  assert.equal(patchRequests.length, 0, tag + " setting a draft does not update production");
+  const activeChip = hoops.locator('[data-game-status="active"]');
+  await activeChip.waitFor();
+  const activePaint = await activeChip.screenshot({ animations: "disabled" });
+  rejectSave = true;
+  if (mobile) await save.tap();
+  else await save.click();
+  await hoops.getByText("Could not save the status. Try again.", { exact: true }).waitFor();
+  await hoops.locator('[data-game-status="active"]').waitFor();
+  assert.equal(await status.inputValue(), "archived", tag + " failed save keeps the draft");
+  rejectSave = false;
+  if (mobile) await save.tap();
+  else await save.click();
+  await noMatches.waitFor();
+  await statusFilter.selectOption("archived");
+  const archiveChip = hoops.locator('[data-game-status="archived"]');
+  await archiveChip.waitFor();
+  const archivePaint = await archiveChip.screenshot({ animations: "disabled" });
+  assert.ok(!activePaint.equals(archivePaint), tag + " published status is visibly distinct");
+  assert.equal(await hoops.getByRole("link").getAttribute("href"), "/?game=basketball");
+  assert.deepEqual(patchRequests, [
+    { slug: "basketball", body: { status: "archived" } },
+    { slug: "basketball", body: { status: "archived" } },
+  ], tag + " only Save writes the selected game status");
+  await capture(page, tag + "-games-control-archive");
+  await search.fill("");
+  await statusFilter.selectOption("all");
+  if (mobile) {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await checkGameRows("landscape Games Control");
+    await status.scrollIntoViewIfNeeded();
+    const statusBox = await status.boundingBox();
+    assert.ok(statusBox && statusBox.y >= 0 && statusBox.y + statusBox.height <= 390,
+      "landscape status editor is reachable by scrolling");
+    await capture(page, "landscape-games-control");
+    await page.setViewportSize(viewport);
+  }
+
+  await status.selectOption("suspended");
+  if (mobile) await save.tap();
+  else await save.click();
+  await hoops.locator('[data-game-status="suspended"]').waitFor();
+  assert.equal(await hoops.getByRole("link").count(), 0, tag + " suspending removes the play link");
+  await status.selectOption("active");
+  if (mobile) await save.tap();
+  else await save.click();
+  await activeChip.waitFor();
+  assert.deepEqual(patchRequests.slice(-2), [
+    { slug: "basketball", body: { status: "suspended" } },
+    { slug: "basketball", body: { status: "active" } },
+  ], tag + " Games Control can suspend and restore games");
+
+  await gamesControl.getByRole("button", { name: "Back to Developer tools" }).click();
+  await gamesTool.waitFor();
+
+  // Reported game stays visible separately from developer learning metadata.
+  await page.locator("#developer-tool-feedbacks").click();
+  const feedbackRow = page.getByRole("row").filter({ hasText: "Add a replay option" });
+  await feedbackRow.getByText("Reported from Fast Hoops", { exact: true }).waitFor();
+  await feedbackRow.getByText("Pool Masters", { exact: true }).waitFor();
+  // #147: a dedicated Reported from column shows the captured game, or a dash when there is none.
+  const feedbackHeaders = await page.locator("#dev-feedbacks thead th").allInnerTexts();
+  const reportedFromIndex = feedbackHeaders.findIndex((text) => text.trim().toLowerCase() === "reported from");
+  assert.equal(reportedFromIndex, feedbackHeaders.findIndex((text) => text.trim().toLowerCase() === "message") + 1,
+    tag + " Reported from column sits right after Message");
+  const reportedCell = feedbackRow.locator("td").nth(reportedFromIndex);
+  assert.equal((await reportedCell.innerText()).trim(), "Fast Hoops", tag + " populated reported_game shows the game name");
+  const legacyRow = page.getByRole("row").filter({ hasText: "Legacy lobby report" });
+  assert.equal((await legacyRow.locator("td").nth(reportedFromIndex).innerText()).trim(), "—",
+    tag + " missing reported_game shows a dash");
+  assert.equal(await feedbackRow.locator("td.devfb-message").getByText("Reported from Fast Hoops", { exact: true }).count(), 1,
+    tag + " Message column keeps its Reported from subtitle");
+  for (const cell of [reportedCell, legacyRow.locator("td").nth(reportedFromIndex)]) {
+    const clipped = await cell.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    assert.equal(clipped, false, tag + " Reported from cell is not clipped");
+  }
+  await capture(page, tag + "-feedback-reported-from");
+  await page.getByRole("searchbox", { name: "Search" }).fill("Fast Hoops");
+  await page.getByText("Legacy lobby report", { exact: true }).waitFor({ state: "hidden" });
+  await feedbackRow.getByRole("button", { name: "Edit report 42" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit report 42" });
+  await editor.getByText("Reported from", { exact: true }).waitFor();
+  await editor.getByText("Fast Hoops", { exact: true }).waitFor();
+  assert.equal(await editor.getByLabel("Game", { exact: true }).inputValue(), "pool_masters");
+  await editor.getByRole("button", { name: "Close report editor" }).click();
+  await page.locator("#dev-feedbacks").getByRole("button", { name: "Close production feedbacks" }).click();
 
   // Empty and error states.
   mode = "empty";

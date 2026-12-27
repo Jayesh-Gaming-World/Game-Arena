@@ -41,6 +41,23 @@ function OpponentStatusPill({ id, status }: { id: string; status: OpponentStatus
   );
 }
 
+function SoloPauseSummary({ id, summary }: { id: string; summary: string }) {
+  const [score, progress] = summary.split(" · ", 2);
+  return (
+    <View style={styles.soloSummary}>
+      <View style={styles.statusPill}>
+        <Text nativeID={`arena-solo-paused-${id}`} style={styles.statusLabel}>Paused</Text>
+      </View>
+      {score ? (
+        <Text style={[styles.summary, styles.soloScoreLine]} numberOfLines={1}>
+          <Text nativeID={`arena-solo-score-${id}`} style={styles.soloScore}>{score}</Text>
+          {progress ? ` · ${progress}` : null}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 export function ResumeGames({ games, onResume, height }: {
   games: PausedGame[]; onResume: (id: string) => void; height: number;
 }) {
@@ -57,22 +74,32 @@ export function ResumeGames({ games, onResume, height }: {
           key={game.id}
           accessibilityRole="button"
           accessibilityLabel={`Resume ${game.title}`}
-          accessibilityHint={game.opponentStatus ? opponentStatusLabels[game.opponentStatus] : game.summary || undefined}
+          accessibilityHint={game.onlineRoom
+            ? (game.opponentStatus ? opponentStatusLabels[game.opponentStatus] : game.summary || undefined)
+            : (game.summary ? `Paused. ${game.summary}` : "Paused")}
           onPress={() => onResume(game.id)}
           style={({ pressed }) => [styles.resume, pressed && styles.pressed]}
         >
           <Image source={game.image} accessible={false} style={styles.thumbnail} />
           <View style={styles.resumeText}>
-            <Text style={styles.resumeLabel} numberOfLines={2}>Resume {game.title}</Text>
+            <Text style={[styles.resumeLabel, !game.onlineRoom && styles.soloTitle]} numberOfLines={2}>Resume {game.title}</Text>
             {game.opponentStatus ? (
               <OpponentStatusPill key={game.onlineRoom} id={game.id} status={game.opponentStatus} />
+            ) : !game.onlineRoom ? (
+              <SoloPauseSummary id={game.id} summary={game.summary} />
             ) : game.summary ? (
               <Text accessibilityLiveRegion={game.onlineRoom ? "polite" : undefined} style={styles.summary} numberOfLines={1}>
                 {game.summary}
               </Text>
             ) : null}
           </View>
-          <Text accessible={false} style={styles.play}>▶</Text>
+          {game.onlineRoom ? (
+            <Text accessible={false} style={styles.play}>▶</Text>
+          ) : (
+            <View nativeID={`arena-solo-action-${game.id}`} aria-hidden style={styles.soloAction}>
+              <Text style={styles.soloActionIcon}>▶</Text>
+            </View>
+          )}
         </Pressable>
       ))}
     </ScrollView>
@@ -93,7 +120,7 @@ export function LeaveGameDialog({ title, canPause, online, busy, error, onStay, 
           <Text style={styles.copy}>
             {online
               ? canPause ? "Pause freezes the match for both players. Quitting gives your opponent the win." : "Quitting gives your opponent the win."
-              : "Pause to pick up here later. Quit to end this run."}
+              : canPause ? "Pause to pick up here later. Quit to end this run." : "Quit to end this run."}
           </Text>
           {error ? <Text accessibilityRole="alert" style={styles.quitText}>{error}</Text> : null}
           <View style={styles.actions}>
@@ -125,6 +152,16 @@ const styles = StyleSheet.create({
   resumeText: { flex: 1, minWidth: 0 },
   resumeLabel: { color: "#292014", fontSize: 13, lineHeight: 15, fontWeight: "800" },
   summary: { color: "#4e361f", fontSize: 11, lineHeight: 13 },
+  soloTitle: { marginRight: 27 },
+  soloSummary: { flexDirection: "row", alignItems: "center", gap: 4 },
+  soloScoreLine: { flexShrink: 1, minWidth: 0 },
+  soloScore: { color: "#292014", fontWeight: "800", fontVariant: ["tabular-nums"] },
+  soloAction: {
+    position: "absolute", top: 5, right: 5, width: 22, height: 22,
+    alignItems: "center", justifyContent: "center",
+    borderRadius: 7, backgroundColor: "#583a1b",
+  },
+  soloActionIcon: { color: "#fff1d7", fontSize: 11, lineHeight: 13, marginLeft: 1 },
   statusPill: {
     alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%",
     height: 15, paddingHorizontal: 5, overflow: "hidden", borderRadius: 8, backgroundColor: "#fbe6b6",

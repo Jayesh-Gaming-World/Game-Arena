@@ -12,7 +12,7 @@ DEV_EMAIL = "dev@example.com"
 FEEDBACK_KEYS = {
     "id", "kind", "priority", "message", "reporter", "platform", "source", "status",
     "pr_details", "implementation", "client_build", "server_build", "created_at",
-    "scope", "game", "tags", "learning", "fixer", "in_progress_at",
+    "scope", "game", "reported_game", "tags", "learning", "fixer", "in_progress_at",
 }
 
 
@@ -144,6 +144,45 @@ def test_list_returns_private_and_legacy_reports_newest_first(client, dev):
     assert [row["id"] for row in body["feedback"]] == [100, second["id"], first["id"]]
     assert all(set(row) == FEEDBACK_KEYS for row in body["feedback"])
     assert body["feedback"][0]["source"] == "game"
+    assert all(row["reported_game"] is None for row in body["feedback"])
+
+
+def test_feedback_preserves_the_game_where_it_was_filed(client, dev, monkeypatch):
+    report = client.post("/api/feedback/private", headers=dev, json={
+        "kind": "feature", "message": "Add longer matches", "platform": "web", "source": "game",
+        "reported_game": "pool-masters",
+    })
+    assert report.status_code == 201, report.text
+    report = report.json()
+    assert report["reported_game"] == "pool-masters"
+    assert report["game"] is None
+    assert client.get("/api/feedback/mine", headers=dev).json() == [report]
+
+    path = f"/api/dev/feedback/{report['id']}"
+    updated = client.patch(path, headers=dev, json={"scope": "single_game", "game": "mini_golf_paradise"})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["feedback"]["reported_game"] == "pool-masters"
+    assert updated.json()["feedback"]["game"] == "mini_golf_paradise"
+    assert client.patch(path, headers=dev, json={"reported_game": "mini-golf-paradise"}).status_code == 422
+
+    listed = client.get("/api/dev/feedback", headers=dev, params={"q": "Pool Masters"})
+    assert [row["id"] for row in listed.json()["feedback"]] == [report["id"]]
+    monkeypatch.setenv("FEEDBACK_READ_TOKEN", "r" * 64)
+    reader = client.get("/api/feedback/private", headers={"X-Feedback-Read-Token": "r" * 64},
+                        params={"game": "Pool Masters"})
+    assert reader.status_code == 200, reader.text
+    assert [row["id"] for row in reader.json()] == [report["id"]]
+
+    other = _bearer(_sign_in(client, monkeypatch, email="other@example.com"))
+    assert client.get("/api/feedback/mine", headers=other).json() == []
+
+
+def test_feedback_rejects_an_unknown_reported_game(client):
+    response = client.post("/api/feedback/private", json={
+        "kind": "feature", "message": "Add longer matches", "platform": "web", "source": "game",
+        "reported_game": "unknown-game",
+    })
+    assert response.status_code == 422
 
 
 def test_list_filters_search_and_limit(client, dev):

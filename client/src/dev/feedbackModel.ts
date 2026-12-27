@@ -25,6 +25,8 @@ export type DevFeedback = {
   player_name?: string;
   platform: string;
   source: string | null;
+  /** The game open when the feedback draft began. */
+  reported_game?: string | null;
   status: string;
   pr_details: string | null;
   implementation: string | null;
@@ -109,7 +111,20 @@ export function scopeLabel(value: string): string {
 }
 
 export function gameLabel(value: string): string {
-  return value.split("_").filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+  return feedbackGameKey(value).split("_").filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+}
+
+function feedbackGameKey(value: string): string {
+  const slug = gameSlug(value);
+  return slug === "basketball" ? "fast_hoops" : slug;
+}
+
+function feedbackGames(row: DevFeedback): string[] {
+  return [row.reported_game, row.game].flatMap(value => value ? [feedbackGameKey(value)] : []);
+}
+
+export function knownFeedbackGames(rows: DevFeedback[]): string[] {
+  return [...new Set(rows.flatMap(feedbackGames))].sort((a, b) => gameLabel(a).localeCompare(gameLabel(b)));
 }
 
 export type SortKey = "newest" | "oldest" | "priority" | "status";
@@ -181,7 +196,7 @@ function matchesSearch(row: DevFeedback, query: string): boolean {
   // "#12" means that report, not every message that happens to contain "12".
   if (/^#\d+$/.test(q)) return String(row.id) === q.slice(1);
   return [String(row.id), row.message, reporterOf(row), row.fixer, row.pr_details, row.implementation, row.learning,
-    row.game, row.scope, ...rowTags(row)]
+    row.reported_game, row.game, ...feedbackGames(row).map(gameLabel), row.scope, ...rowTags(row)]
     .some((text) => (text ?? "").toLowerCase().includes(q));
 }
 
@@ -195,7 +210,7 @@ export function filterFeedback(rows: DevFeedback[], filters: FeedbackFilters): D
     (!filters.platform || row.platform === filters.platform) &&
     (!filters.source || row.source === filters.source) &&
     (!filters.scope || (filters.scope === "unset" ? !row.scope : row.scope === filters.scope)) &&
-    (!filters.game || row.game === filters.game) &&
+    (!filters.game || feedbackGames(row).includes(feedbackGameKey(filters.game))) &&
     (!filters.tag || rowTags(row).includes(filters.tag)) &&
     (!filters.learning || hasLearning(row) === (filters.learning === "yes")) &&
     (!filters.fixer || (filters.fixer === "none" ? !rowFixer(row) : rowFixer(row) === filters.fixer)) &&

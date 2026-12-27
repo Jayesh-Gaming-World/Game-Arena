@@ -1,6 +1,8 @@
 // Galaxy Blitz rules. Pure game logic on a flat field: x is left and right, z is depth
 // (negative is far away, where enemies come from). The 3D view only draws this state.
 
+import { gainLife, maxLives, points } from "./hardcore.ts";
+
 export const SHIP_X = 7.2;
 export const SHIP_MIN_Z = -1.5;
 export const SHIP_MAX_Z = 4.4;
@@ -40,6 +42,8 @@ export type Game = {
   // Combat outcomes must never consume the next wave's random draws.
   random?: { wave: () => number; drops: () => number; fragments: () => number; fire: () => number };
   phase: Phase;
+  /** Solo Hardcore Mode: one hit ends the run and every point counts twice. */
+  hardcore: boolean;
   time: number;
   score: number;
   wave: number;
@@ -65,6 +69,7 @@ export type Game = {
 export function newGame(): Game {
   return {
     phase: "ready",
+    hardcore: false,
     time: 0,
     score: 0,
     wave: 0,
@@ -88,8 +93,8 @@ export function newGame(): Game {
   };
 }
 
-export function launch(game: Game, random?: Game["random"]): void {
-  Object.assign(game, newGame(), { phase: "playing" as Phase, nextId: game.nextId, random });
+export function launch(game: Game, random?: Game["random"], hardcore = false): void {
+  Object.assign(game, newGame(), { phase: "playing" as Phase, nextId: game.nextId, random, hardcore, hull: maxLives(MAX_HULL, hardcore) });
   startWave(game, 1);
 }
 
@@ -157,13 +162,14 @@ function fire(game: Game) {
 function drop(game: Game, x: number, z: number, chance: number, only?: PowerKind) {
   const random = game.random?.drops ?? Math.random;
   if (random() >= chance) return;
-  const kinds: PowerKind[] = game.hull < MAX_HULL ? ["spread", "rapid", "shield", "repair"] : ["spread", "rapid", "shield"];
+  // Hardcore drops weapons only: no repairs, and no shield to soak the one hit.
+  const kinds: PowerKind[] = game.hardcore ? ["spread", "rapid"] : game.hull < MAX_HULL ? ["spread", "rapid", "shield", "repair"] : ["spread", "rapid", "shield"];
   game.powers.push({ id: game.nextId++, x: clamp(x, -SHIP_X, SHIP_X), z, kind: only ?? kinds[Math.floor(random() * kinds.length)], age: 0 });
 }
 
 function breakRock(game: Game, target: Rock) {
   game.kills += 1;
-  game.score += [20, 40, 60][target.size];
+  game.score += points([20, 40, 60][target.size], game.hardcore);
   game.events.push({ type: "explode", x: target.x, z: target.z, size: ROCK_RADIUS[target.size], color: "rock" });
   if (target.size === 2) {
     const random = game.random?.fragments ?? Math.random;
@@ -376,7 +382,7 @@ export function stepGame(game: Game, delta: number, input: Input): void {
     power.age += dt;
     power.z += 2.3 * dt;
     if (near(power.x, power.z, ship.x, ship.z, 1.05)) {
-      if (power.kind === "repair") game.hull = Math.min(MAX_HULL, game.hull + 1);
+      if (power.kind === "repair") game.hull = gainLife(game.hull, MAX_HULL, game.hardcore);
       else game.power[power.kind] = power.kind === "shield" ? 14 : 12;
       game.events.push({ type: "pickup", x: ship.x, z: ship.z, kind: power.kind });
       return false;
@@ -388,7 +394,7 @@ export function stepGame(game: Game, delta: number, input: Input): void {
   if (!game.queue.length && !game.rocks.length && !game.drones.length && !game.boss) {
     if (game.nextWaveIn <= 0) {
       game.nextWaveIn = 2;
-      game.score += game.wave * 100;
+      game.score += points(game.wave * 100, game.hardcore);
       game.events.push({ type: "clear", wave: game.wave });
     } else {
       game.nextWaveIn -= dt;

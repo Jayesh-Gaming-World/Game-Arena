@@ -24,8 +24,15 @@ jobs:
             args: --active-players
           - check: Fast Hoops UI
             args: --fast-hoops
+          - check: Arena Boosts UI
+            args: --boosts
+            minutes: 20
+          - check: Hardcore UI
+            args: --hardcore
+            minutes: 25
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: ${{ matrix.minutes || 10 }}
     env:
       EXPO_NO_TELEMETRY: 1
     steps:
@@ -50,6 +57,11 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
           elif [ "${{ matrix.args }}" = "--fast-hoops" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/fast-hoops.browser.mjs
+          elif [ "${{ matrix.args }}" = "--boosts" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/boosts.browser.mjs
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/arena-boost.browser.mjs
+          elif [ "${{ matrix.args }}" = "--hardcore" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hardcore.browser.mjs
           else
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/dialogs.browser.mjs ${{ matrix.args }}
           fi

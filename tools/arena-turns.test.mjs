@@ -5,6 +5,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import * as turbo from "../client/src/turbo.ts";
 import * as galaxy from "../client/src/galaxy.ts";
+import * as hardcore from "../client/src/hardcore.ts";
 import * as bowling from "../client/src/bowling/game.ts";
 
 const ts = createRequire(new URL("../client/package.json", import.meta.url))("typescript");
@@ -26,7 +27,9 @@ function player(game, seat, events=[]) {
   let index, effects, frame, mode, ready = 0, now = 0, impacts = 0;
   const duel = seat === null ? null : { seat, room: "test", live: false, events, ready: () => ready++,
     play: data => sent.push({ seat, data: [...data] }), progress: (...s) => scores.push(s) };
+  const boosts = { useBoosts: () => ({ used: {}, pending: null, message: "", balance: null, newRun() {}, buy() {} }), BoostWalletContext: { Provider: "boost-wallet" } };
   const modules = {
+    "./boosts/useBoosts": boosts, "../boosts/useBoosts": boosts, "./src/boosts/useBoosts": boosts,
     react: {
       useState: init => {
         const i = index++;
@@ -47,7 +50,7 @@ function player(game, seat, events=[]) {
     },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Platform: { OS: "ios" }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({width:390,height:844}) },
-    "./turbo": turbo, "./galaxy": galaxy,
+    "./turbo": turbo, "./galaxy": galaxy, "./hardcore": hardcore,
     "./TurboStage": { TurboStage: "stage" }, "./GalaxyStage": { GalaxyStage: "stage" },
     "./turboSound": { createTurboSounds: () => ({ unlock: noop }) },
     "./club/arenaDuel": { useDuel: () => duel, roomRandom: arena.roomRandom }, "../club/arenaDuel": { useDuel: () => duel },

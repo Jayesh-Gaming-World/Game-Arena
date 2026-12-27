@@ -12,6 +12,7 @@ export function BullseyeStage(props: {
   done: boolean;
   onAim: (x: number, y: number) => void;
   onThrow: () => void;
+  zoom?: boolean;
 }) {
   return (
     <View nativeID="bullseye-stage" style={styles.stage} accessibilityLabel="3D first-person dartboard">

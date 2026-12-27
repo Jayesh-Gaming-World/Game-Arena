@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.auth import require_developer, user_from_authorization
 from app.db import get_connection
+from app.game_metrics import close_game_play, finish_game_play, observe_game_play
 
 router = APIRouter()
 
@@ -193,7 +194,11 @@ class PresenceOk(BaseModel):
 
 
 @router.post("/api/presence/heartbeat", response_model=PresenceOk)
-async def presence_heartbeat(request: Request, authorization: str | None = Header(default=None)) -> PresenceOk:
+async def presence_heartbeat(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
+) -> PresenceOk:
     data = await _json_body(request)
     session_id = clean_session_id(data.get("session_id"))
 
@@ -252,6 +257,12 @@ async def presence_heartbeat(request: Request, authorization: str | None = Heade
     )
     with get_connection() as connection:
         _limit_writes(connection, client_key)
+        if user_id is not None and connection.execute(
+            "SELECT id FROM users WHERE id = %s FOR KEY SHARE", (user_id,),
+        ).fetchone() is None:
+            # Account deletion can commit after the session was authenticated.
+            # Preserve user-before-presence lock ordering and ignore that stale beat.
+            return PresenceOk()
         exists = connection.execute(
             "SELECT 1 FROM active_player_sessions WHERE session_id = %s", (session_id,)
         ).fetchone()
@@ -287,6 +298,12 @@ async def presence_heartbeat(request: Request, authorization: str | None = Heade
             """,
             tuple(values[column] for column in columns),
         )
+        if data.get("play_active") is True and activity_state == "playing":
+            observe_game_play(connection, session_id, data.get("play_session_id"), game_slug, user_id, x_guest_id)
+        elif data.get("play_active") is False:
+            finish_game_play(connection, session_id, data.get("play_session_id"), user_id, x_guest_id)
+        else:
+            close_game_play(connection, session_id)
         connection.commit()
     return PresenceOk()
 
@@ -298,6 +315,7 @@ async def presence_leave(request: Request) -> PresenceOk:
     with get_connection() as connection:
         _limit_writes(connection, _client_key(request))
         connection.execute("DELETE FROM active_player_sessions WHERE session_id = %s", (session_id,))
+        close_game_play(connection, session_id)
         connection.commit()
     return PresenceOk()
 

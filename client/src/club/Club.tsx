@@ -12,6 +12,8 @@ import {
   type GestureResponderEvent,
 } from "react-native";
 import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
+import { BoostBar } from "../boosts/BoostBar";
+import { useBoosts } from "../boosts/useBoosts";
 import { GameTabs } from "../GameTabs";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { apiRequest, clientPlatform } from "../api";
@@ -142,6 +144,7 @@ export function Club(p: Props) {
     draw = () => render((i) => i + 1);
   const [tape] = useState(() => new ReplayTape()),
     [replay, setReplay] = useState<Match | null>(null);
+  const boosts = useBoosts((p.kind === "pool" ? "pool_masters" : p.kind === "spin" ? "spin_clash" : p.kind === "arrow" ? "arrow_legends" : "mini_golf_paradise"));
   const started = useRef(0),
     saved = useRef<Match | null>(null);
   const simulation = useRef<{ match: Match; remainder: number } | null>(null);
@@ -158,7 +161,7 @@ export function Club(p: Props) {
     frame = table?.frame;
   const ended = duel ? duel.phase === "end" : m?.phase === "end",
     locked =
-      p.blocked || !!panel || !!replay || (!!duel && (duel.phase !== "live" || !!duel.pauseState));
+      p.blocked || !!panel || !!replay || !!boosts.pending || (!!duel && (duel.phase !== "live" || !!duel.pauseState));
   useGameSession(duel ? (ended ? "idle" : "online") : m && !ended ? "solo" : "idle", {
     summarize: () => `${m?.score ?? 0} points`,
     quit: () => leave(game),
@@ -177,6 +180,7 @@ export function Club(p: Props) {
     tape.clear();
     setNotice("");
     show(null);
+    boosts.newRun();
     setSolo(
       new Match(
         kind,
@@ -870,6 +874,13 @@ export function Club(p: Props) {
                     )}
                     <MaximizeButton inline />
                   </View>
+                  {!duel && !replay && m.phase !== "end" && (
+                    <BoostBar boosts={boosts} blocked={p.blocked || !!panel} controls={
+                      kind === "spin"
+                        ? { extra_life: { ready: m.them > 0, apply: () => { m.savePoint(); draw(); } } }
+                        : { retry_shot: { ready: m.canRetry, apply: () => { m.retry(); draw(); } } }
+                    } />
+                  )}
                   {wide && !compact && (
                     <Text style={s.copy}>
                       Arrow keys to adjust · Space to {action.toLowerCase()}

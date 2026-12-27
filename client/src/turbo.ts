@@ -1,6 +1,8 @@
 // Turbo Rush rules. Pure game logic on a straight road: x is left and right, s is metres
 // travelled along the road. The 3D view only draws this state (and bends the road for looks).
 
+import { gainLife, maxLives, points as scorePoints } from "./hardcore.ts";
+
 export const LANES = [-5.4, -1.8, 1.8, 5.4];
 export const ROAD_EDGE = 6.3;
 export const MAX_HULL = 3;
@@ -30,6 +32,9 @@ export function wheelGroundSpeed(phase: Phase, speed: number): number {
 export const PHYSICS_STEP_CAP = 1 / 30;
 /** Largest wall-clock step for the countdown and wreck timers, in seconds. Guards against tab-switch jumps. */
 export const CLOCK_STEP_CAP = 0.25;
+
+/** Longest stall, in seconds, that an online race makes up for. A hidden tab stays behind. */
+const RACE_CATCH_UP = 1;
 
 /**
  * Splits a rendered frame into the physics step and the real-time clock step.
@@ -105,6 +110,8 @@ export type Game = {
   /** Where a typical car is, used to time lane changes the same way for both players. */
   pace: { time: number; distance: number };
   phase: Phase;
+  /** Solo Hardcore Mode: the first crash ends the run and every point counts twice. */
+  hardcore: boolean;
   time: number;
   timer: number;
   distance: number;
@@ -115,6 +122,8 @@ export type Game = {
   bonus: number;
   hull: number;
   nitro: number;
+  /** Seconds left on the Nitro boost. */
+  overdrive: number;
   boosting: boolean;
   safe: number;
   combo: number;
@@ -141,6 +150,7 @@ export function newGame(): Game {
     raceTime: 0,
     owed: 0,
     pace: { time: 0, distance: 0 },
+    hardcore: false,
     time: 0,
     timer: 0,
     distance: 0,
@@ -151,6 +161,7 @@ export function newGame(): Game {
     bonus: 0,
     hull: MAX_HULL,
     nitro: 0.6,
+    overdrive: 0,
     boosting: false,
     safe: 0,
     combo: 0,
@@ -170,9 +181,30 @@ export function newGame(): Game {
   };
 }
 
-export function launch(game: Game, course?: Course): void {
+export const OVERDRIVE_SECONDS = 8;
+
+/**
+ * The Extra Life boost: repairs one crash, or puts a wrecked car back on the road.
+ * A Hardcore run never takes it.
+ */
+export function extraLife(game: Game): boolean {
+  if (game.hardcore) return false;
+  if (game.phase === "wrecking") {
+    game.phase = "playing";
+    game.timer = 0;
+    game.hull = 1;
+  } else if (game.phase === "playing" && game.hull < MAX_HULL) {
+    game.hull = gainLife(game.hull, MAX_HULL, game.hardcore);
+  } else {
+    return false;
+  }
+  game.safe = 2.5;
+  return true;
+}
+
+export function launch(game: Game, course?: Course, hardcore = false): void {
   // Online races use the room countdown. Both seats start on the same course.
-  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: course ? 0 : 2.4, nextId: game.nextId, course });
+  Object.assign(game, newGame(), { phase: "countdown" as Phase, timer: course ? 0 : 2.4, nextId: game.nextId, course, hardcore, hull: maxLives(MAX_HULL, hardcore) });
   fill(game);
 }
 
@@ -344,12 +376,16 @@ function changeLanes(game: Game, dt: number) {
  * the match clock, so it catches up in small steps instead, and a slow device is not a slower car.
  */
 export function playFrame(game: Game, input: Input, delta: number): void {
-  const { dt, clockDt } = frameSteps(delta, false);
-  if (!game.course) return step(game, input, dt, clockDt);
-  const steps = Math.ceil(clockDt / PHYSICS_STEP_CAP - 1e-6);
+  if (!game.course) {
+    const { dt, clockDt } = frameSteps(delta, false);
+    return step(game, input, dt, clockDt);
+  }
+  if (!Number.isFinite(delta) || delta <= 0) return;
+  const time = Math.min(delta, RACE_CATCH_UP);
+  const steps = Math.ceil(time / PHYSICS_STEP_CAP - 1e-6);
   for (let i = 1; i <= steps; i++) {
-    game.owed = (clockDt * (steps - i)) / steps;
-    step(game, input, clockDt / steps);
+    game.owed = (time * (steps - i)) / steps;
+    step(game, input, time / steps);
   }
   game.owed = 0;
 }
@@ -388,6 +424,10 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
   }
 
   // Speed. The car accelerates by itself; boost and brake push it either way.
+  if (game.overdrive > 0) {
+    game.overdrive = Math.max(0, game.overdrive - dt);
+    game.nitro = 1;
+  }
   game.boosting = input.boost && game.nitro > 0 && !input.brake;
   if (game.boosting) game.nitro = Math.max(0, game.nitro - 0.26 * dt);
   const cruise = cruiseSpeed(game.distance);
@@ -453,7 +493,7 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
         const points = Math.round(100 * Math.min(5, game.combo) * multiplier);
         game.bonus += points;
         game.nitro = Math.min(1, game.nitro + 0.13);
-        game.events.push({ type: "near", points, combo: game.combo, x: car.x, streak: game.streak, multiplier, raised: multiplier > earlier });
+        game.events.push({ type: "near", points: scorePoints(points, game.hardcore), combo: game.combo, x: car.x, streak: game.streak, multiplier, raised: multiplier > earlier });
       }
     }
   }
@@ -477,8 +517,9 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
     game.checkpoints = km;
     const points = Math.round(500 * multiplier);
     game.bonus += points;
-    game.events.push({ type: "checkpoint", km, points });
+    game.events.push({ type: "checkpoint", km, points: scorePoints(points, game.hardcore) });
   }
-  game.score = Math.floor(game.distance + game.bonus);
+  // Distance and bonus stay raw; the Hardcore multiplier applies to the whole total.
+  game.score = scorePoints(Math.floor(game.distance + game.bonus), game.hardcore);
   fill(game);
 }

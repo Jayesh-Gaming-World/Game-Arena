@@ -24,7 +24,9 @@ function load(fileName, dependencies = {}, globals = {}) {
       jsx: ts.JsxEmit.ReactJSX,
     },
   });
+  const boosts = { useBoosts: () => ({ used: {}, pending: null, message: "", balance: null, newRun() {}, buy() {} }), BoostWalletContext: { Provider: "boost-wallet" } };
   const modules = {
+    "./boosts/useBoosts": boosts, "../boosts/useBoosts": boosts, "./src/boosts/useBoosts": boosts,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
       Platform: { OS: "web", select: (obj) => obj.web },
@@ -211,7 +213,7 @@ test("opening queues blocks play and accepting a new match closes them across al
     shots = 0;
   function useState(value) {
     const i = index++;
-    if (!(i in state)) state[i] = value;
+    if (!(i in state)) state[i] = typeof value === "function" ? value() : value;
     return [
       state[i],
       (v) => {
@@ -239,6 +241,12 @@ test("opening queues blocks play and accepting a new match closes them across al
       "./src/wallet": { walletHeaders: noop },
       "./src/BuildInfo": { useBuildInfo: noop },
       "./src/GameGate": { GameGate: "gate" },
+      "./src/gameAvailability": {
+        initialGameLink: () => null,
+        useGameAvailability: (_apiBase, slugs) => ({ games: Object.fromEntries(slugs.map(slug => [slug, "active"])) }),
+        replaceGameLink: noop,
+      },
+      "./src/gameAvailabilityModel": { isPlayableGame: (status) => status === "active" || status === "archived" },
       "./src/gameSessionContext": { GameSessionSlot: "game-slot" },
       "./src/GameSessionControls": { RESUME_ROW_HEIGHT: 58, RESUME_ROW_GAP: 6 },
       "./src/GameTabs": { OpponentAction: {}, MobileMenuContext: {} },

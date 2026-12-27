@@ -5,7 +5,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
 import { useDuel, type ArenaDuel } from "../club/arenaDuel";
-import { KICKS, duelGoals, duelShot, replayDuelKick, startDuel, newDraw, newGame, pathLocked, newInput, lockPower, start, POWER_MIN, POWER_MAX, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
+import { BoostBar } from "../boosts/BoostBar";
+import { useBoosts } from "../boosts/useBoosts";
+import { canRetryKick, retryKick, KICKS, duelGoals, duelShot, replayDuelKick, startDuel, newDraw, newGame, pathLocked, newInput, lockPower, start, POWER_MIN, POWER_MAX, SWEET_HIGH, SWEET_LOW, type Game, type GameEvent } from "./game";
 import Svg, { Defs, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from "react-native-svg";
 import { effects } from "./sound";
 import { PenaltyStage } from "./Stage";
@@ -109,7 +111,10 @@ export function PenaltyKings({
   const [boardLoading, setBoardLoading] = useState(false);
   const [boardError, setBoardError] = useState(false);
   const [challengesOpen, setChallengesOpen] = useState(false);
-  const held = blocked || boardOpen || challengesOpen || !!duel?.pauseState;
+  const boosts = useBoosts("penalty_kings");
+  // Re-renders the bar after a boost changes the game without changing the HUD.
+  const [, setSweet] = useState(0);
+  const held = blocked || boardOpen || challengesOpen || !!duel?.pauseState || !!boosts.pending;
   const [challenges, setChallenges] = useState<DailyChallenge[]>([]);
   const [challengesLoading, setChallengesLoading] = useState(false);
   const [challengesError, setChallengesError] = useState(false);
@@ -262,6 +267,7 @@ export function PenaltyKings({
     if (duelRef.current) return;
     soundRef.current.unlock();
     start(game);
+    boosts.newRun();
     drawStroke.current = [];
     setSketch([]);
     soundRef.current.whistle();
@@ -700,6 +706,12 @@ export function PenaltyKings({
           </View>
           <MaximizeButton />
         </View>
+        {!duel && playing ? (
+          <BoostBar boosts={boosts} blocked={blocked || boardOpen || challengesOpen} controls={{
+            retry_shot: { ready: canRetryKick(game), apply: () => { if (retryKick(game)) setBanner(null); } },
+            power_boost: { ready: true, active: game.sweetKicks, apply: () => { game.sweetKicks = 2; setSweet(value => value + 1); } },
+          }} />
+        ) : null}
         <Text style={styles.hint}>
           {duel ? "Five kicks each. The keeper secretly picks a dive. As striker, draw your shot toward the goal and tap SHOOT in the green. Swap roles after every kick." :
             "1. Hold and drag on the pitch to draw a straight or curved line to the goal. 2. Watch the sweeping power bar and tap Space or SHOOT when the needle is in the green to bend the ball along your line. Too much power flies over; too little is easy to save."}

@@ -3,13 +3,17 @@ import { StagePoster } from "./StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { launch, MAX_HULL, newGame, streakMultiplier, type Game, type GameEvent, type Input } from "./turbo";
+import { extraLife, launch, MAX_HULL, newGame, OVERDRIVE_SECONDS, streakMultiplier, type Game, type GameEvent, type Input } from "./turbo";
+import { BoostBar } from "./boosts/BoostBar";
+import { useBoosts } from "./boosts/useBoosts";
 import { rivalGap } from "./turboRival";
 import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { createTurboSounds } from "./turboSound";
 import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
 import { useGameSession } from "./gameSessionContext";
+import { HARDCORE_BADGE, HARDCORE_LOCK, hardcoreRun, maxLives } from "./hardcore";
+import { HardcoreBadge, HardcoreToggle } from "./HardcoreControls";
 
 const BEST_KEY = "turbo-rush-best";
 
@@ -30,8 +34,10 @@ function snapshot(game: Game) {
     multiplier: streakMultiplier(game.streak),
     streakEnding: game.streakTime < 3,
     hull: game.hull,
+    hardcore: game.hardcore,
     nitro: Math.round(game.nitro * 100),
     boosting: game.boosting,
+    overdrive: Math.ceil(game.overdrive),
   };
 }
 
@@ -56,12 +62,15 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const [banner, setBanner] = useState<{ text: string; id: number } | null>(null);
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
+  // Armed for the next Solo run; the run in progress keeps game.hardcore.
+  const [armed, setArmed] = useState(false);
   const bestRef = useRef(0);
   const sounds = useRef<ReturnType<typeof createTurboSounds> | null>(null);
   const wasBoosting = useRef(false);
   const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
-  blockedRef.current = blocked || onlineHeld;
+  const boosts = useBoosts("turbo_rush");
+  blockedRef.current = blocked || onlineHeld || !!boosts.pending;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const { width } = useWindowDimensions();
@@ -128,7 +137,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         boost: game.boosting,
         wrecked: game.phase === "wrecking" || game.phase === "over",
       });
-    } else launch(game);
+    } else launch(game, undefined, hardcoreRun(armed, false));
+    boosts.newRun();
     setNewBest(false);
     setPaused(false);
     setBanner(null);
@@ -230,7 +240,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const running = () => gameRef.current.phase === "countdown" || gameRef.current.phase === "playing";
   const soloStarted = hud.phase !== "ready" && hud.phase !== "over";
   useGameSession(duel ? (duel.live ? "online" : "idle") : soloStarted ? "solo" : "idle", {
-    summarize: () => `${game.score} points · ${(game.distance / 1000).toFixed(1)} km`,
+    summarize: () => `${game.hardcore ? HARDCORE_BADGE + " · " : ""}${game.score} points · ${(game.distance / 1000).toFixed(1)} km`,
   });
 
   useEffect(() => {
@@ -320,32 +330,35 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
-            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked} rival={duel?.race?.rival} onEvents={onEvents} />
+            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} rival={duel?.race?.rival} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />
 
           {onRoad ? (
             <View style={styles.hud} pointerEvents="none">
-              <View style={styles.panel}>
-                <Text style={styles.hudLabel}>SCORE</Text>
-                <Text style={[styles.score, small && styles.scoreSmall]}>{hud.score}</Text>
-                {hud.multiplier > 1 ? (
-                  <Text nativeID="turbo-streak" accessibilityLabel={`Score times ${hud.multiplier}, ${hud.streak} near misses in a row`} numberOfLines={1} style={[styles.streak, small && styles.gapSmall, hud.streakEnding && styles.streakEnding]}>
-                    x{hud.multiplier} · {hud.streak}
-                  </Text>
-                ) : null}
+              <View style={styles.scoreColumn}>
+                <View style={styles.panel}>
+                  <Text style={styles.hudLabel}>SCORE</Text>
+                  <Text style={[styles.score, small && styles.scoreSmall]}>{hud.score}</Text>
+                  {hud.multiplier > 1 ? (
+                    <Text nativeID="turbo-streak" accessibilityLabel={`Score times ${hud.multiplier}, ${hud.streak} near misses in a row`} numberOfLines={1} style={[styles.streak, small && styles.gapSmall, hud.streakEnding && styles.streakEnding]}>
+                      x{hud.multiplier} · {hud.streak}
+                    </Text>
+                  ) : null}
+                </View>
+                {hud.hardcore ? <HardcoreBadge id="turbo-hardcore-badge" /> : null}
               </View>
               <View style={[styles.panel, styles.center]}>
                 <Text style={styles.hudLabel}>DISTANCE</Text>
                 <Text style={[styles.distance, small && styles.scoreSmall]}>{hud.km} km</Text>
-                {duel && gap.text ? (
+                {duel?.live && gap.text ? (
                   <Text nativeID="turbo-rival-gap" accessibilityLabel={gap.text} numberOfLines={1} style={[styles.gap, small && styles.gapSmall]}>{small ? gap.short : gap.text}</Text>
                 ) : null}
               </View>
               <View style={[styles.panel, styles.right]}>
                 <Text style={styles.hudLabel}>CAR</Text>
-                <View style={styles.hull}>
-                  {Array.from({ length: MAX_HULL }, (_, index) => (
+                <View nativeID="turbo-hull" style={styles.hull}>
+                  {Array.from({ length: maxLives(MAX_HULL, hud.hardcore) }, (_, index) => (
                     <View key={index} style={[styles.pip, small && styles.pipSmall, index < hud.hull && styles.pipFull]} />
                   ))}
                 </View>
@@ -414,13 +427,15 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                   <View style={styles.buttonShine} pointerEvents="none" />
                   <Text style={styles.buttonLabel}>START RACE</Text>
                 </Pressable>
+                <HardcoreToggle value={armed} onChange={setArmed} />
                 {best > 0 ? <Text style={styles.best}>Best score {best}</Text> : null}
               </View>
             </View>
           ) : null}
           {!duel && hud.phase === "over" ? (
-            <View style={styles.overlay}>
+            <View nativeID="turbo-gameover" style={[styles.overlay, small && styles.overlaySmall]}>
               <Text style={[styles.title, small && styles.titleSmall]}>WRECKED</Text>
+              {hud.hardcore ? <View style={styles.badgeRow}><HardcoreBadge id="turbo-result-badge" /></View> : null}
               <Text style={styles.finalScore}>{hud.score}</Text>
               <Text style={styles.copy}>
                 {hud.km} km · top speed {hud.topKmh} km/h · {hud.near} near {hud.near === 1 ? "miss" : "misses"}
@@ -430,6 +445,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                 <View style={styles.buttonShine} pointerEvents="none" />
                 <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
               </Pressable>
+              <HardcoreToggle value={armed} onChange={setArmed} />
             </View>
           ) : null}
           {onRoad && paused ? (
@@ -450,6 +466,18 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         </View>
         <MaximizeButton />
       </View>
+      {!duel && (hud.phase === "playing" || hud.phase === "wrecking") ? (
+        <BoostBar boosts={boosts} blocked={blocked} controls={{
+          extra_life: { locked: hud.hardcore ? HARDCORE_LOCK : undefined, ready: hud.phase === "wrecking" || hud.hull < MAX_HULL, apply: () => {
+            if (extraLife(game)) setHud(snapshot(game));
+          } },
+          power_boost: { ready: hud.phase === "playing", active: hud.overdrive, apply: () => {
+            game.overdrive = OVERDRIVE_SECONDS;
+            game.nitro = 1;
+            setHud(snapshot(game));
+          } },
+        }} />
+      ) : null}
       <Text style={styles.hint}>{small ? "Drag or hold the arrows to steer. Hold Boost or Brake to change speed." : "Arrows or A/D to steer, or drag on the road. Space or Up to boost, Down to brake."}{!duel && !small ? " P pauses." : ""}</Text>
     </GameFrame>
   );
@@ -545,6 +573,9 @@ const styles = StyleSheet.create({
   padLabelWide: { fontSize: 13, lineHeight: 16 },
   // The start card sits to one side so the car stays in view.
   startDock: { ...StyleSheet.absoluteFill, alignItems: "flex-start", justifyContent: "flex-start", padding: 14 },
+  scoreColumn: { gap: 5, alignItems: "flex-start" },
+  badgeRow: { flexDirection: "row", justifyContent: "center" },
+  overlaySmall: { gap: 6, padding: 10 },
   card: { maxWidth: 360, gap: 8, padding: 18, paddingTop: 20, borderRadius: 18, alignItems: "center", overflow: "hidden", backgroundColor: "rgba(28, 8, 32, 0.78)", borderWidth: 1, borderColor: "rgba(255, 180, 120, 0.6)", boxShadow: "inset 0 1px 0 rgba(255, 220, 190, 0.22), 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(255, 110, 70, 0.25)" },
   cardSmall: { alignSelf: "center", padding: 12, gap: 6 },
   overlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 10, padding: 20, backgroundColor: "rgba(24, 6, 22, 0.66)" },

@@ -4,7 +4,7 @@ import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDevFeedback } from "./devFeedbackApi";
 import {
   changedFields, DEV_GAMES, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
-  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFixers, labelFor, NO_FILTERS, optionsWith, parseServerTime,
+  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFeedbackGames, knownFixers, labelFor, NO_FILTERS, optionsWith, parseServerTime,
   parsePrDetails, prDetailLinks, reporterOf, rowFixer, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
@@ -206,7 +206,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const editing = rows.find((row) => row.id === editingId) ?? null;
   const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source,
     filters.scope, filters.game, filters.tag, filters.learning, filters.fixer].filter(Boolean).length;
-  const games = [...new Set(rows.map((row) => row.game).filter((game): game is string => Boolean(game)))].sort();
+  const games = knownFeedbackGames(rows);
   const tags = [...new Set(rows.flatMap(rowTags))].sort();
   const learningCount = rows.filter(hasLearning).length;
   const fixers = knownFixers(rows);
@@ -261,8 +261,9 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
             <span>Search</span>
             <input
               type="search"
+              aria-label="Search"
               value={filters.q}
-              placeholder="#id, message, reporter, fixer, PR, learning, tag"
+              placeholder="#id, message, game, reporter, fixer, PR, learning, tag"
               onChange={(event) => set("q", event.target.value)}
             />
           </label>
@@ -317,6 +318,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                 <th scope="col">Priority</th>
                 <th scope="col">Kind</th>
                 <th scope="col">Message</th>
+                <th scope="col">Reported from</th>
                 <th scope="col">PR details</th>
                 <th scope="col">Reporter</th>
                 <th scope="col">Fixer</th>
@@ -336,10 +338,16 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                     <td><span className="devfb-kind">{labelFor(row.kind)}</span></td>
                     <td className="devfb-message">
                       <p>{row.message}</p>
+                      {row.reported_game ? <small>Reported from {gameLabel(row.reported_game)}</small> : null}
                       {row.implementation ? (
                         <small><span title={row.implementation}>✓ Implementation notes</span></small>
                       ) : null}
                       <LearningMeta row={row} collapsible expanded={expandedLearnings.has(row.id)} onToggle={() => toggleLearning(row.id)} />
+                    </td>
+                    <td className="devfb-reported-from">
+                      {row.reported_game
+                        ? <span className="devfb-reported-game">{gameLabel(row.reported_game)}</span>
+                        : <span className="devfb-none" aria-label="Not reported from a game">—</span>}
                     </td>
                     <td className="devfb-pr"><PrDetailsCell value={row.pr_details} /></td>
                     <td className="devfb-reporter">{reporterOf(row)}</td>
@@ -472,6 +480,7 @@ function EditDrawer({ row, save, onClose, registerClose }: {
           <dl className="devfb-meta">
             <div><dt>#ID</dt><dd>{row.id}</dd></div>
             <div><dt>Created</dt><dd>{when.day} {when.time}</dd></div>
+            {row.reported_game ? <div><dt>Reported from</dt><dd>{gameLabel(row.reported_game)}</dd></div> : null}
             <div><dt>Client build</dt><dd>{row.client_build || "—"}</dd></div>
             <div><dt>Server build</dt><dd>{row.server_build || "—"}</dd></div>
             <div><dt>Fixer</dt><dd><FixerCell row={row} /></dd></div>

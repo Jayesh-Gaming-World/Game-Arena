@@ -85,3 +85,11 @@ test("a new race starts without a streak", () => {
   launch(game);
   assert.equal(game.streak, 0);
 });
+
+test("a Hardcore run doubles the score on top of the streak", () => {
+  const near = hardcore => pass(Object.assign(racing(9), { hardcore })).find(event => event.type === "near").points;
+  assert.equal(near(true), near(false) * 2);
+  const game = Object.assign(racing(25), { hardcore: true });
+  step(game, idle, dt);
+  assert.equal(game.score, Math.floor(game.distance * 1.2) * 2);
+});

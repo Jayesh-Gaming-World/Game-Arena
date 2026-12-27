@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { gameCatalog, gameSlugs } from "./game-catalog-fixture.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -10,6 +11,7 @@ const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
 const site = "https://arena.test";
 const smoke = process.argv.includes("--smoke");
 const gameSession = process.argv.includes("--game-session");
+const catalogOnly = process.argv.includes("--game-catalog");
 const rows = Array.from({ length: 48 }, (_, i) => ({
   rank: i + 1, player_name: "Player " + (i + 1), score: 100 - i, platform: "web",
   created_at: "2026-01-01T00:00:00Z",
@@ -86,11 +88,15 @@ async function exercise(browser, mobile) {
   const outside = () => mobile ? page.touchscreen.tap(5, viewport.height / 2) : page.mouse.click(5, viewport.height / 2);
   const methods = ["outside", "escape", "button"];
   const draft = "Keep this unsent draft";
+  const gameDraft = "Add a replay for the last ball";
   const message = page.getByLabel("Message", { exact: true });
   const feedbackReplies = [];
+  const feedbackHistory = [...reports];
+  const submittedFeedback = [];
   let step = "lobby startup";
   let navigations = 0;
   let interruptCricket = !smoke;
+  let gameStatuses = {};
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
@@ -107,11 +113,15 @@ async function exercise(browser, mobile) {
     if (interruptCricket && /\/CricketSmash-[^/]+\.js$/.test(path)) return route.abort();
     if (path.startsWith("/api/")) {
       if (path === "/api/version") return route.fulfill({ json: build });
+      if (path === "/api/games/status") return route.fulfill({ json: gameCatalog(gameStatuses) });
       if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
-      if (path === "/api/feedback/mine" && request.method() === "GET") return route.fulfill({ json: reports });
+      if (path === "/api/feedback/mine" && request.method() === "GET") return route.fulfill({ json: feedbackHistory });
       if (path === "/api/feedback/private" && request.method() === "POST" && feedbackReplies.length) {
-        if (request.postDataJSON().message !== draft) errors.push("Wrong draft submitted");
-        return route.fulfill(await feedbackReplies.shift());
+        const submission = request.postDataJSON();
+        submittedFeedback.push(submission);
+        const reply = await feedbackReplies.shift();
+        if (reply.json.reported_game) feedbackHistory.push(reply.json);
+        return route.fulfill(reply);
       }
       if (path.startsWith("/api/feedback")) errors.push("Unexpected feedback submission");
       if (path.endsWith("/leaderboard")) return route.fulfill({ json: rows });
@@ -186,7 +196,10 @@ async function exercise(browser, mobile) {
     }, { field, cueSelector, position });
     const fieldState = field => field.evaluate((el, selector) => ({
       cue: el.querySelector(selector)?.getAttribute("transform"),
-      hud: el.nextElementSibling?.textContent,
+      // A parked game hides its Arena Boosts bar, so compare the game's own controls.
+      hud: [...el.nextElementSibling?.querySelectorAll("*") ?? []]
+        .filter(node => !node.childElementCount && !node.closest("#arena-boosts"))
+        .map(node => node.textContent).join(""),
     }), cueSelector);
     const assertFrozen = async field => {
       const before = await fieldState(field);
@@ -271,9 +284,17 @@ async function exercise(browser, mobile) {
     await visible(badge);
     await visible(stack.getByRole("button", { name: "Resume Pool Masters" }));
     await visible(stack.getByRole("button", { name: "Resume Mini Golf Paradise" }));
+    const soloBadges = [
+      { control: resumePool, id: "pool-masters", score: "0 points" },
+      { control: resumeGolf, id: "mini-golf-paradise", score: "150 points" },
+    ];
+    for (const { control, id, score } of soloBadges) {
+      assert.equal(await control.locator(`#arena-solo-paused-${id}`).textContent({ timeout: 2000 }), "Paused");
+      assert.equal(await control.locator(`#arena-solo-score-${id}`).textContent(), score);
+      await visible(control.locator(`#arena-solo-action-${id}`));
+    }
     async function checkStackGeometry() {
       const size = page.viewportSize();
-      const resumeButtons = [resumePool, resumeGolf];
       // React Native delivers viewport changes to the title layout asynchronously.
       // Check the resulting geometry before sampling it, including after rotation.
       await page.waitForFunction(({ width, height }) => {
@@ -291,7 +312,7 @@ async function exercise(browser, mobile) {
         return first.x >= badge.right - 2 && Math.abs(first.y - badge.y) <= 4
           && gridTop >= second.bottom && (fourColumns ? Math.abs(gridTop - thirdTop) <= 3 : thirdTop > gridTop);
       }, size);
-      const boxes = await Promise.all(resumeButtons.map(control => control.boundingBox()));
+      const boxes = await Promise.all(soloBadges.map(({ control }) => control.boundingBox()));
       assert(boxes.every(Boolean), "Expected two visible resume buttons");
       const [first, second] = [...boxes].sort((a, b) => a.y - b.y);
       const title = await badge.boundingBox();
@@ -301,7 +322,7 @@ async function exercise(browser, mobile) {
         "Resume buttons must stack without overlap and align at their right edge");
       const firstTile = await page.locator("#arena-tile-basketball").boundingBox();
       assert(firstTile && firstTile.y >= second.y + second.height, "The game grid overlaps the resume stack");
-      for (const [index, control] of resumeButtons.entries()) {
+      for (const [index, { control, id }] of soloBadges.entries()) {
         const box = boxes[index];
         assert(box.x >= 0 && box.x + box.width <= size.width && box.y >= 0
           && box.y + box.height <= size.height, "Resume button is clipped");
@@ -310,6 +331,20 @@ async function exercise(browser, mobile) {
           return [r.y + 5, r.y + r.height / 2, r.bottom - 5].every(y =>
             el.contains(document.elementFromPoint(r.x + r.width / 2, y)));
         }), "Resume button is covered");
+        const scoreText = control.locator(`#arena-solo-score-${id}`);
+        const scoreFits = await scoreText.evaluate(el => {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          return text.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 1;
+        });
+        const [status, score, action] = await Promise.all([
+          control.locator(`#arena-solo-paused-${id}`).boundingBox(),
+          scoreText.boundingBox(),
+          control.locator(`#arena-solo-action-${id}`).boundingBox(),
+        ]);
+        assert(status && score && action && scoreFits && status.x + status.width <= score.x + 1
+          && action.y + action.height <= score.y + 1 && action.x + action.width <= box.x + box.width,
+        `${id} paused status, saved score, and Resume action must fit without clipping or overlap`);
       }
       return first;
     }
@@ -375,14 +410,65 @@ async function exercise(browser, mobile) {
     await nextPool.dispose();
   }
 
+  async function checkGameCatalog() {
+    const archived = page.locator("#arena-tile-mini-golf-paradise");
+    const suspended = page.locator("#arena-tile-strike-zone");
+    const active = page.locator("#arena-tile-basketball");
+    const unavailable = page.locator("#arena-unavailable-game");
+
+    step = "archived and suspended games are hidden from the Arena";
+    gameStatuses = { "mini-golf-paradise": "archived", "strike-zone": "suspended" };
+    await page.goto(site, { waitUntil: "domcontentloaded" });
+    await visible(active);
+    assert.equal(await archived.count(), 0);
+    assert.equal(await suspended.count(), 0);
+    assert.equal(await page.locator('[id^="arena-tile-"]').count(), gameSlugs.length - 2);
+
+    step = "an archived game's direct link opens its solo setup";
+    await page.goto(site + "/?game=mini-golf-paradise", { waitUntil: "domcontentloaded" });
+    const solo = button("Play solo");
+    await visible(solo);
+    await page.locator("#game-loading").waitFor({ state: "hidden" });
+    await solo.scrollIntoViewIfNeeded();
+    assert.equal(await solo.isEnabled(), true);
+    assert.equal(await page.locator("#club-field").count(), 0);
+    assert.equal(new URL(page.url()).searchParams.get("game"), "mini-golf-paradise");
+
+    step = "a suspended game's direct link does not load gameplay";
+    await page.goto(site + "/?game=strike-zone", { waitUntil: "domcontentloaded" });
+    await visible(unavailable.getByText("Strike Zone is unavailable.", { exact: true }));
+    await visible(active);
+    assert.equal(await suspended.count(), 0);
+    assert.equal(await page.locator("#bowling-stage").count(), 0);
+    assert.equal(await page.locator("#game-loading").count(), 0);
+
+    step = "restoring Active brings both games back without reloading";
+    const beforeRestore = navigations;
+    gameStatuses = {};
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await visible(archived);
+    await visible(suspended);
+    assert.equal(await page.locator('[id^="arena-tile-"]').count(), gameSlugs.length);
+    assert.equal(navigations, beforeRestore, "Restoring game availability reloaded the Arena");
+
+    step = "an unknown game link has an unavailable message";
+    await page.goto(site + "/?game=unknown-game", { waitUntil: "domcontentloaded" });
+    await visible(unavailable.getByText("This game is unavailable.", { exact: true }));
+    assert.equal(await page.locator("#game-screen").count(), 0);
+  }
+
   try {
+    if (catalogOnly) {
+      await checkGameCatalog();
+      assert.deepEqual(errors, []);
+      console.log(name, "game catalog passed");
+      return;
+    }
     await page.goto(site, { waitUntil: "domcontentloaded" });
     await visible(page.locator("#arena-signin"));
     assert.equal(await page.evaluate(() => window.innerWidth), viewport.width);
     assert.equal(await page.evaluate(() => navigator.maxTouchPoints > 0), mobile);
-    for (const slug of ["basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings",
-      "strike-zone", "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends",
-      "mini-golf-paradise"]) await visible(page.locator("#arena-tile-" + slug));
+    for (const slug of gameSlugs) await visible(page.locator("#arena-tile-" + slug));
 
     const feedback = page.locator("#arena-feedback-send");
     const send = button("Send arena feedback");
@@ -435,6 +521,8 @@ async function exercise(browser, mobile) {
       retry.resolve({ json: { id: 99, kind: "bug" } });
       await visible(page.getByText(/Saved private report #99/));
       assert.equal(await message.inputValue(), "");
+      assert.deepEqual(submittedFeedback.map(({ message, source, reported_game }) => [message, source, reported_game ?? null]),
+        [[draft, "arena", null], [draft, "arena", null]], "Lobby feedback must not be associated with a game");
       await dismiss("Close feedback", "button");
       await visible(send);
 
@@ -509,8 +597,17 @@ async function exercise(browser, mobile) {
       step = "reopen after the last dismissal";
       await open("Feedback");
       await checkDraft();
+      assert.equal(await page.getByText("Game: Cricket Smash", { exact: true }).count(), 0,
+        "Reopening a lobby draft inside a game must preserve its original context");
+      await message.fill("");
       await dismiss("Close feedback", "button");
       await visible(selected);
+
+      step = "a fresh Cricket draft records its game and survives reopening from the lobby";
+      await open("Feedback");
+      await visible(page.getByText("Game: Cricket Smash", { exact: true }));
+      await message.fill(gameDraft);
+      await dismiss("Close feedback", "button");
 
       step = "resume the cookie prompt on return without changing the saved choice";
       await press(button("Game Arena"));
@@ -526,9 +623,23 @@ async function exercise(browser, mobile) {
       await press(button("Accept cookies"));
       await visible(button("Cookie settings"));
       assert.equal(await savedChoice(), "accepted");
+
+      step = "the feedback request and My reports use the game where the draft started";
+      await press(resume);
+      await visible(page.getByText("Game: Cricket Smash", { exact: true }));
+      assert.equal(await message.inputValue(), gameDraft);
+      feedbackReplies.push({ json: { id: 100, message: gameDraft, kind: "ui", source: "game", reported_game: "cricket-smash", status: "open" } });
+      await press(button("Send"));
+      await visible(page.getByText(/Saved private report #100/));
+      const { message: sentMessage, source, reported_game: reportedGame } = submittedFeedback.at(-1);
+      assert.deepEqual([sentMessage, source, reportedGame], [gameDraft, "game", "cricket-smash"]);
+      const report = page.getByText(gameDraft, { exact: true }).locator("..");
+      await visible(report.getByText("Game: Cricket Smash", { exact: true }));
+      await dismiss("Close feedback", "button");
     }
     if (!smoke) await checkGameSessions();
     assert.equal(navigations, 1, "Unexpected startup retry or reload");
+    if (!smoke && !gameSession) await checkGameCatalog();
     assert.deepEqual(errors, []);
     console.log(name, smoke ? "lobby smoke passed" : "dialog regressions passed");
   } catch (error) {

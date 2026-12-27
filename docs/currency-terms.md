@@ -33,11 +33,28 @@ These terms explain what Arena Currency is, how you earn it, and what you can an
 ## 5. Adjustments, resets, and account deletion
 
 - Balances may be adjusted or reset to correct errors, such as rewards granted by a bug, or during maintenance.
-- When AC gains a use in the future, your existing AC balance carries over and stays the same; it will not be wiped because AC becomes usable.
+- AC earned before Arena Boosts was introduced carried over unchanged; balances were not wiped because AC became usable.
 - Deleting your account immediately removes your Account wallet and its AC, along with your profile, sessions, challenge progress, and scores saved to your account. Deleted AC cannot be restored.
 - Guest wallets are not linked to an account, so account deletion does not remove a Guest wallet.
 
-## 6. Changes to these terms
+## 6. Arena Boosts
+
+You can spend AC on **Arena Boosts**, optional help during a Solo run. They appear as **Boosts** in the game.
+
+| Arena Boost | Price | Uses per run | Where |
+| --- | --- | --- | --- |
+| Aim Zoom | 25 AC | 1 | Bullseye |
+| Power boost (Hot Hand, Power Ball, Power Bat, Sweet Strike, Nitro, Overcharge) | 30 AC | 1 | Fast Hoops, Strike Zone, Cricket Smash, Penalty Kings, Turbo Rush, Galaxy Blitz |
+| Retry | 35 AC | 2 | Fast Hoops, Bullseye, Strike Zone, Cricket Smash, Penalty Kings, Pool Masters, Arrow Legends, Mini Golf Paradise |
+| Extra Life, Goal Save, Point Save | 40 AC | 1 | Turbo Rush, Galaxy Blitz, Hyper Puck, Spin Clash |
+
+- Prices are set against challenge rewards. One game's daily challenges pay 45 to 60 AC and a single challenge pays 5 to 25 AC, so a boost costs about half to four fifths of a day's set for one game.
+- Arena Boosts are Solo only. They are not offered in online 1v1 matches or shared-screen two-player games.
+- Scores from a boosted Solo run count like any other Solo score.
+- The prices above are the defaults. Developers can change the price of a boost in a game, from 5 to 200 AC. The Boosts bar shows the current price, and a purchase shown at an old price is refused instead of charged.
+- The server sets the price, charges once for each purchase and records it. A charge is final once the boost is applied. Recent purchases are listed in the Arena Currency dialog and are included in an account data export.
+
+## 7. Changes to these terms
 
 We may update these terms as Arena Currency develops. Material changes will be reflected here and in the in-app summary. These terms remain subject to final legal review before wider commercial launch.
 

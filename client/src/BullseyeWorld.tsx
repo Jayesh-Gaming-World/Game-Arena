@@ -494,6 +494,7 @@ export function BullseyeWorld({
   done,
   onAim,
   onThrow,
+  zoom = false,
 }: {
   aim: BoardDart;
   stuck: BoardDart[];
@@ -502,6 +503,8 @@ export function BullseyeWorld({
   done: boolean;
   onAim: (x: number, y: number) => void;
   onThrow: () => void;
+  /** The Aim Zoom boost narrows the view. Pointer aim follows because it raycasts this camera. */
+  zoom?: boolean;
 }) {
   const [models, setModels] = useState<Models | null>(null);
   const { camera, size, gl } = useThree();
@@ -560,11 +563,11 @@ export function BullseyeWorld({
     cam.position.set(0.15, 0.25, 8.9);
     cam.lookAt(0, -0.1, 0);
     const aspect = size.width / Math.max(1, size.height);
-    cam.fov = aspect < 1 ? 62 : 50;
+    cam.fov = (aspect < 1 ? 62 : 50) * (zoom ? 0.8 : 1);
     cam.near = 0.05;
     cam.far = 60;
     cam.updateProjectionMatrix();
-  }, [camera, size]);
+  }, [camera, size, zoom]);
 
   const armGroup = useRef<THREE.Group>(null);
   const heldDart = useRef<THREE.Group>(null);

@@ -87,6 +87,8 @@ export class Match {
   shots = 0;
   cpu = false;
   delay = 0;
+  /** The table just before the player's last shot, for the Retry boost. */
+  saved: string | null = null;
   first = -1;
 
   hole = 0;
@@ -244,7 +246,22 @@ export class Match {
       return;
     }
     if (this.phase !== "ready") return;
+    if (this.kind !== "spin") this.saved = JSON.stringify({ ...this, saved: null });
     this.launch();
+  }
+  /** Only once the shot (and any CPU reply) has settled, and never after the round ends. */
+  get canRetry() {
+    return !!this.saved && this.phase === "ready" && !this.cpu;
+  }
+  retry() {
+    if (!this.canRetry) return false;
+    Object.assign(this, JSON.parse(this.saved!), { sound: 0 });
+    return true;
+  }
+  savePoint() {
+    if (this.kind !== "spin" || this.phase === "end" || this.them === 0) return false;
+    this.them--;
+    return true;
   }
   launch() {
     this.message = "";

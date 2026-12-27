@@ -96,7 +96,67 @@ export function pending(q: Queue) {
   return ["waiting", "ready", "accepted"].includes(q.phase);
 }
 // Monotonic where the platform has it, so a clock change cannot disturb a race.
-const tick = () => (typeof performance === "undefined" ? Date.now() : performance.now());
+const tick = () => (typeof performance === "undefined" || !performance.now ? Date.now() : performance.now());
+
+const SEARCHES = "arena-pending-searches";
+let queueScope: string | undefined;
+
+function savedSearches(scope: string): string[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SEARCHES) ?? "null");
+    if (saved?.scope === scope && Array.isArray(saved.games))
+      return saved.games.filter((game: unknown) => typeof game === "string");
+  } catch {
+    // Storage may be unavailable or contain an invalid record.
+  }
+  return [];
+}
+
+function saveSearches(scope: string, games: string[]) {
+  try {
+    if (games.length) sessionStorage.setItem(SEARCHES, JSON.stringify({ scope, games }));
+    else sessionStorage.removeItem(SEARCHES);
+  } catch {
+    // Searching still works without storage.
+  }
+}
+
+function rememberSearch(scope: string | undefined, game: string, active: boolean) {
+  if (!scope || scope !== queueScope) return;
+  const games = savedSearches(scope);
+  if (games.includes(game) === active) return;
+  saveSearches(scope, active ? [...games, game] : games.filter(item => item !== game));
+}
+
+export function resumeQueues(
+  base: string, headers: Record<string, string>, owner: string, available: string[], name: string,
+) {
+  // A new tab opened from this one can inherit sessionStorage. Only a reload
+  // should restore intent from a previous document.
+  const fromReload = queueScope === undefined &&
+    (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload";
+  const scope = JSON.stringify([base, owner]);
+  const games = (fromReload || queueScope === scope ? savedSearches(scope) : [])
+    .filter(game => available.includes(game));
+  queueScope = scope;
+  saveSearches(scope, games);
+
+  let active = true;
+  for (const game of games) {
+    if (game === "pool_masters" || game === "spin_clash") {
+      void import("./match").then(({ Match }) => {
+        if (active && savedSearches(scope).includes(game)) {
+          const round = new Match(game === "pool_masters" ? "pool" : "spin");
+          join(base, game, headers, round, name, "", true);
+        }
+      }).catch(() => {});
+    } else {
+      join(base, game, headers, undefined, name, "", true);
+    }
+  }
+  return () => { active = false; };
+}
+
 const ACTIVE = "arena-live-table";
 function remember(game: string, ticket: string, remove = false) {
   try {
@@ -111,7 +171,7 @@ function remember(game: string, ticket: string, remove = false) {
   }
 }
 
-// A reload should resume only this tab's accepted seat, never join a new queue.
+// Resume a live table by its existing ticket, separately from pending searches.
 export function resumeTable(base: string, headers: Record<string, string>) {
   let active = true;
   try {
@@ -149,8 +209,10 @@ export function join(
   round?: Match,
   name = "Guest",
   resumeTicket = "",
+  restoreSearch = false,
 ) {
   if (queues.some((q) => q.game === game)) return;
+  const searchScope = resumeTicket ? undefined : queueScope;
   const shared = game === "pool_masters" || game === "spin_clash";
   const original = !round && game !== "hyper_puck";
   const racing = game === "turbo_rush";
@@ -299,8 +361,8 @@ export function join(
       if (pauseRequest === operation) pauseRequest = undefined;
     }
   }
-  // Closing or reloading while searching frees the seat at once. A match is
-  // never left here, so that a reload can resume it.
+  // Release pending server seats on page exit. Only the search intent survives
+  // in this tab's storage, so a closed tab stops holding a place in the queue.
   let suspended = false;
   const page =
     typeof window !== "undefined" && typeof window.addEventListener === "function"
@@ -333,6 +395,7 @@ export function join(
   function cancel() {
     if (stopped) return;
     stopped = true;
+    rememberSearch(searchScope, game, false);
     page?.removeEventListener("pagehide", hide);
     page?.removeEventListener("pageshow", show);
     transport?.stop();
@@ -400,6 +463,7 @@ export function join(
     },
   };
   queues.push(q);
+  rememberSearch(searchScope, game, true);
   emit();
   async function poll() {
     if (!q.ticket && releasing.has(game)) await releasing.get(game);
@@ -477,6 +541,7 @@ export function join(
         }
       }
       const previousRoom = q.room;
+      const wasPending = pending(q);
       const { pauseState, pauseRevision, pauseCycle, opponentLeft, rivalCar: _car, ...snapshot } = result;
       if (racing && !changed) {
         // Compare the next reply with what is on screen, not with this one.
@@ -484,6 +549,7 @@ export function join(
         snapshot.rival = q.rival;
       } else if (changed) scoreShown = asked;
       Object.assign(q, snapshot, { error: "" });
+      if (wasPending && !pending(q)) rememberSearch(searchScope, game, false);
       if (previousRoom && q.room !== previousRoom) {
         confirmedPause = null;
         provisionalPause = undefined;
@@ -592,6 +658,12 @@ export function join(
         timer = setTimeout(poll, 3000);
         return;
       }
+      if (restoreSearch && action === "join" && (!isApiError(e) || e.status >= 500)) {
+        q.error = "Reconnecting…";
+        emit();
+        timer = setTimeout(poll, 3000);
+        return;
+      }
       // A suspended tab can miss the heartbeat lease. Rejoin only pending
       // queues; never silently start a second game after a disconnect.
       if (q.ticket && pending(q) && isApiError(e) && e.status === 404) {
@@ -616,6 +688,7 @@ export function join(
         q.left = true;
       }
       if (stop) q.joining = false;
+      if (stop) rememberSearch(searchScope, game, false);
       q.error = stop
         ? "Queue unavailable. Cancel and try again."
         : "Reconnecting…";

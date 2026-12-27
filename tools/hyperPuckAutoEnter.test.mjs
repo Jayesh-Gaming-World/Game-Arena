@@ -112,7 +112,7 @@ test("only one Match Found banner: the app one away from Hyper Puck, the game on
 
 test("the queue pill takes its own row over a game and never covers the header or phone corners", () => {
   const app = readFileSync(new URL("../client/App.tsx", import.meta.url), "utf8");
-  assert.match(app, /useQueuePillActive\(\) && screen !== "arena" && screen !== "hyperpuck" \? QUEUE_PILL_ROW : 0/);
-  assert.match(app, /"--match-bars": bars\.height \+ pillRow \+ \(screen !== "arena" && parked\.length \? gameResumeHeight/);
+  assert.match(app, /useQueuePillActive\(\) && availableGames\?\.\["hyper-puck"\] === "active" && screen !== "arena" && screen !== "hyperpuck" \? QUEUE_PILL_ROW : 0/);
+  assert.match(app, /"--match-bars": bars\.height \+ pillRow \+ \(screen !== "arena" && resumeGames\.length \? gameResumeHeight/);
   assert.match(app, /windowWidth <= 640\s*\? \{ top: 58, left: 52, right: 52 \}/);
 });
