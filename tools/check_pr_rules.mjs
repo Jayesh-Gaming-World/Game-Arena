@@ -11,6 +11,9 @@
 
 import { readFileSync, appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT } from "./approved_contributor_gate.mjs";
+
+export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_gate.mjs";
 
 export const OWNER = "jayeshvenkat";
 
@@ -120,7 +123,21 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
-  // Rule 3: code changes need tests or a stated reason.
+  // Rule 3: every PR body names its lifecycle owner and actor.
+  const lifecycleOwner = parseLifecycleOwner(body);
+  if (!lifecycleOwner.valid) {
+    errors.push(
+      (lifecycleOwner.present
+        ? 'Invalid lifecycle owner line "' + lifecycleOwner.raw + '". '
+        : "No lifecycle owner line found. ") +
+        'Every PR body must include a line in the exact format "' + LIFECYCLE_OWNER_FORMAT + '", ' +
+        'for example "Lifecycle-Owner: jayeshVenkat (grok-bot)". <github_login> is the GitHub login that owns the PR lifecycle, ' +
+        "and <actor> is who does the work, such as human, grok-bot, chatgpt, claude or gemini. " +
+        '"Lifecycle owner:" is accepted as the header. See AGENTS.md.',
+    );
+  }
+
+  // Rule 4: code changes need tests or a stated reason.
   const codeChanges = paths.filter(isCodeFile);
   const testChanges = paths.filter(isTestFile);
   const reason = noTestsReason(body);
@@ -133,7 +150,7 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
-  return { ok: errors.length === 0, errors, warnings, feedbackIds, protectedChanges, codeChanges, testChanges };
+  return { ok: errors.length === 0, errors, warnings, feedbackIds, protectedChanges, codeChanges, testChanges, lifecycleOwner };
 }
 
 export function formatSummary(result, input = {}) {
@@ -141,6 +158,7 @@ export function formatSummary(result, input = {}) {
   lines.push(result.ok ? "## ✅ enforce-rules: passed" : "## ❌ enforce-rules: failed");
   lines.push("");
   lines.push(`- Author: \`${input.author ?? ""}\``);
+  lines.push(`- Lifecycle owner: ${result.lifecycleOwner?.valid ? `${result.lifecycleOwner.login} (${result.lifecycleOwner.actor})` : "missing or invalid"}`);
   lines.push(`- Feedback referenced: ${result.feedbackIds.length ? result.feedbackIds.map((n) => "#" + n).join(", ") : "none"}`);
   lines.push(`- Protected rule files changed: ${result.protectedChanges.length ? result.protectedChanges.map((p) => "\`" + p + "\`").join(", ") : "none"}`);
   lines.push(`- Code files changed: ${result.codeChanges.length}; test files changed: ${result.testChanges.length}`);
