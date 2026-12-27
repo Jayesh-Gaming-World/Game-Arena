@@ -35,8 +35,6 @@ Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close
 `create_feedback` needs writer access. It files a new open report; only `message` is required, and
 `reporter` (who filed the report) defaults to the signed-in GitHub username. Reports return the
 name as `reporter`; the legacy argument `player_name` is still accepted as an alias for `reporter`.
-Reports filed from an Arena game include `reported_game`, its public game slug (e.g. `pool-masters`).
-Other and older reports can return `null`. Triage and learning edits preserve this field.
 
 ## Reusable learnings
 
@@ -50,8 +48,8 @@ Every report carries optional learning metadata, returned by `list_feedback`:
 | `learning` | One reusable design or engineering rule for future games, up to 500 characters |
 
 `list_feedback` filters: `status`, `kind`, `priority`, `scope`, `tag`, `has_learning`, `game`, `limit`
-(1..200) and `offset` (>= 0). `game` matches the reported game, the learning slug (`fast_hoops`
-or `fast hoops`), or text in the message. The result includes `total_matching` and `offset`.
+(1..200) and `offset` (>= 0). `game` matches the structured slug (`fast_hoops` or `fast hoops`) or,
+for older reports, text in the message. The result includes `total_matching` and `offset`.
 Before designing a new game, list `scope: "all_games"` and `scope: "multiplayer"`, or
 `has_learning: true`, and page with `offset`.
 
