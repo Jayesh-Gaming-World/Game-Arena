@@ -7,7 +7,6 @@ import ballModel from "../assets/models/ball.glb";
 import courtModel from "../assets/models/court.glb";
 import hoopModel from "../assets/models/hoop.glb";
 import {
-  AIM_REACH,
   flightPoint,
   HOOP_Y,
   readMeter,
@@ -19,6 +18,8 @@ import {
 } from "./freeThrow";
 import { loadCourtModel } from "./loadCourtModel";
 import { copyPackedPositions } from "./netRest";
+import { buildHand } from "./hoopsHands";
+import { aimArrowScale, aimCurve, createAimArrow, createAimCurve, shapeAimArrow } from "./aimGuide";
 import { AdBoards, CourtFloor } from "./ArenaFloor";
 import { ArenaPostFx, CourtReflection } from "./courtFx";
 import { ArenaEnvironment, ArenaLights, Scoreboard } from "./ArenaLights";
@@ -29,7 +30,6 @@ const REST_BALL = { x: 0.28, y: 1.38, z: 0.78 };
 const RELEASE_BALL = { x: 0.28, y: 1.55, z: 0.72 };
 const SHOOTER_X = 0.28;
 const SHOOTER_Z = 0.02;
-const ARM_DOWN = new THREE.Vector3(0, -1, 0);
 const shooterPose = { raise: 0 };
 const heldPoint = new THREE.Vector3();
 
@@ -356,18 +356,7 @@ function CameraRig({ practice }: { practice: PracticeState }) {
   return null;
 }
 
-const ARM_UP = new THREE.Vector3(0, 1, 0);
-
-function placeLimb(limb: THREE.Group, from: THREE.Vector3, to: THREE.Vector3, dir: THREE.Vector3) {
-  limb.position.copy(from);
-  dir.subVectors(to, from);
-  const length = Math.max(0.08, dir.length());
-  dir.divideScalar(length);
-  limb.quaternion.setFromUnitVectors(ARM_UP, dir);
-  limb.scale.set(1, length, 1);
-}
-
-// The arms would sit inside the chase camera, so they only show from the shooting spot.
+// The hands would sit inside the chase camera, so they only show from the shooting spot.
 function ShooterView({ practice }: { practice: PracticeState }) {
   const group = useRef<THREE.Group>(null);
   useFrame(() => {
@@ -380,141 +369,38 @@ function ShooterView({ practice }: { practice: PracticeState }) {
   );
 }
 
-function Shooter() {
-  const leftUpper = useRef<THREE.Group>(null);
-  const leftFore = useRef<THREE.Group>(null);
-  const rightUpper = useRef<THREE.Group>(null);
-  const rightFore = useRef<THREE.Group>(null);
-  const leftHand = useRef<THREE.Group>(null);
-  const rightHand = useRef<THREE.Group>(null);
-  const body = useRef<THREE.Group>(null);
-  const scratch = useMemo(
-    () => ({
-      ball: new THREE.Vector3(),
-      shoulder: new THREE.Vector3(),
-      elbow: new THREE.Vector3(),
-      hand: new THREE.Vector3(),
-      dir: new THREE.Vector3(),
-    }),
-    [],
-  );
-
-  useFrame(() => {
-    const raise = shooterPose.raise;
-    heldBall(raise, scratch.ball);
-    scratch.ball.x -= SHOOTER_X;
-    scratch.ball.z -= SHOOTER_Z;
-    if (body.current) {
-      body.current.position.y = -Math.sin(raise * Math.PI) * 0.05 + raise * 0.04;
-    }
-    const lift = body.current?.position.y ?? 0;
-    const sides: Array<[THREE.Group | null, THREE.Group | null, THREE.Group | null, number]> = [
-      [leftUpper.current, leftFore.current, leftHand.current, -1],
-      [rightUpper.current, rightFore.current, rightHand.current, 1],
-    ];
-    for (const [upper, fore, hand, side] of sides) {
-      if (!upper || !fore || !hand) {
-        continue;
-      }
-      const shootingHand = side > 0;
-      scratch.shoulder.set(side * 0.2, 1.02, 0.02);
-      scratch.elbow.set(side * (0.3 - raise * 0.04), 0.86 + raise * 0.12 - lift, 0.28 + raise * 0.08);
-      scratch.hand.set(
-        scratch.ball.x + side * (shootingHand ? 0.08 : 0.14),
-        scratch.ball.y - (shootingHand ? 0.12 : 0.02) - lift,
-        scratch.ball.z - (shootingHand ? 0.02 : 0.04),
-      );
-      placeLimb(upper, scratch.shoulder, scratch.elbow, scratch.dir);
-      placeLimb(fore, scratch.elbow, scratch.hand, scratch.dir);
-      hand.position.copy(scratch.hand);
-      hand.rotation.x = raise * 0.7;
-    }
-  });
-
-  return (
-    <group ref={body} position={[SHOOTER_X, 0, SHOOTER_Z]}>
-      <group ref={leftUpper}>
-        <UpperArm />
-      </group>
-      <group ref={leftFore}>
-        <ForeArm />
-      </group>
-      <group ref={leftHand}>
-        <Hand side={-1} />
-      </group>
-      <group ref={rightUpper}>
-        <UpperArm />
-      </group>
-      <group ref={rightFore}>
-        <ForeArm />
-      </group>
-      <group ref={rightHand}>
-        <Hand side={1} />
-      </group>
-    </group>
-  );
-}
-
 const SKIN = "#c98d63";
 const JERSEY = "#14315f";
 
-// Limb meshes span y 0..1; placeLimb stretches them between the joints.
-function UpperArm() {
-  return (
-    <>
-      <mesh position={[0, 0.5, 0]} castShadow>
-        <cylinderGeometry args={[0.034, 0.047, 1, 20, 1, true]} />
-        <meshStandardMaterial color={SKIN} roughness={0.55} />
-      </mesh>
-      <mesh position={[0, 0.2, 0]}>
-        <cylinderGeometry args={[0.052, 0.058, 0.4, 20, 1, true]} />
-        <meshStandardMaterial color={JERSEY} roughness={0.7} />
-      </mesh>
-      <mesh position={[0, 0.39, 0]}>
-        <cylinderGeometry args={[0.0525, 0.0525, 0.035, 20, 1, true]} />
-        <meshStandardMaterial color="#e8772e" roughness={0.6} />
-      </mesh>
-    </>
-  );
-}
+// Two compact hands wrapped around the held ball. They follow it as it rises for the shot.
+function Shooter() {
+  const hold = useRef<THREE.Group>(null);
+  const hand = useMemo(() => buildHand(), []);
 
-function ForeArm() {
-  return (
-    <>
-      <mesh position={[0, 0.5, 0]} castShadow>
-        <cylinderGeometry args={[0.023, 0.036, 1, 20, 1, true]} />
-        <meshStandardMaterial color={SKIN} roughness={0.55} />
-      </mesh>
-      <mesh position={[0, 0.9, 0]}>
-        <cylinderGeometry args={[0.028, 0.029, 0.11, 20, 1, true]} />
-        <meshStandardMaterial color="#f3efe6" roughness={0.85} />
-      </mesh>
-      <mesh>
-        <sphereGeometry args={[0.035, 16, 12]} />
-        <meshStandardMaterial color={SKIN} roughness={0.55} />
-      </mesh>
-    </>
-  );
-}
+  useEffect(() => () => Object.values(hand).forEach((geometry) => geometry.dispose()), [hand]);
 
-// Fingers run up the ball, palm behind it, thumb angled toward the middle.
-function Hand({ side }: { side: number }) {
+  useFrame(() => {
+    if (hold.current) heldBall(shooterPose.raise, hold.current.position);
+  });
+
   return (
-    <group>
-      <mesh scale={[0.034, 0.042, 0.017]} castShadow>
-        <sphereGeometry args={[1, 20, 14]} />
-        <meshStandardMaterial color={SKIN} roughness={0.55} />
-      </mesh>
-      {[-0.024, -0.008, 0.008, 0.024].map((x, index) => (
-        <mesh key={x} position={[x, 0.052 - Math.abs(index - 1.5) * 0.005, 0.006]} rotation={[0.22, 0, -x * 5]} castShadow>
-          <capsuleGeometry args={[0.0072, 0.046, 4, 10]} />
-          <meshStandardMaterial color={SKIN} roughness={0.55} />
-        </mesh>
+    <group ref={hold} position={[REST_BALL.x, REST_BALL.y, REST_BALL.z]}>
+      {[1, -1].map((side) => (
+        <group key={side} scale={[side, 1, 1]}>
+          <mesh geometry={hand.skin} castShadow>
+            <meshStandardMaterial color={SKIN} roughness={0.6} />
+          </mesh>
+          <mesh geometry={hand.band}>
+            <meshStandardMaterial color="#f3efe6" roughness={0.85} />
+          </mesh>
+          <mesh geometry={hand.trim}>
+            <meshStandardMaterial color="#e8772e" roughness={0.6} />
+          </mesh>
+          <mesh geometry={hand.sleeve} castShadow>
+            <meshStandardMaterial color={JERSEY} roughness={0.75} />
+          </mesh>
+        </group>
       ))}
-      <mesh position={[-side * 0.038, 0.008, 0.012]} rotation={[0.2, 0, side * 0.85]} castShadow>
-        <capsuleGeometry args={[0.0085, 0.036, 4, 10]} />
-        <meshStandardMaterial color={SKIN} roughness={0.55} />
-      </mesh>
     </group>
   );
 }
@@ -857,72 +743,38 @@ function Ball({ practice, model }: { practice: PracticeState; model: THREE.Group
   );
 }
 
-const AIM_ARROW_Y = 0.09;
-const AIM_START_Z = 0.2;
-const AIM_END_Z = 11.6;
-const AIM_SHAFT_RADIUS = 0.042;
-const AIM_OUTLINE_RADIUS = 0.085;
-const AIM_HEAD_LENGTH = 0.58;
-const AIM_HEAD_RADIUS = 0.17;
-const AIM_OUTLINE_HEAD_RADIUS = 0.23;
-const AIM_Y_AXIS = new THREE.Vector3(0, 1, 0);
-
+// Drawn over the ball, hands and court so the aim always reads.
 function AimArrow({ practice }: { practice: PracticeState }) {
+  const camera = useThree((state) => state.camera);
+  const scale = aimArrowScale(useThree((state) => state.size.height));
   const group = useRef<THREE.Group>(null);
-  const shaft = useRef<THREE.Mesh>(null);
-  const outline = useRef<THREE.Mesh>(null);
-  const head = useRef<THREE.Mesh>(null);
-  const outlineHead = useRef<THREE.Mesh>(null);
-  const start = useMemo(() => new THREE.Vector3(), []);
-  const end = useMemo(() => new THREE.Vector3(), []);
-  const direction = useMemo(() => new THREE.Vector3(), []);
+  const curve = useMemo(() => createAimCurve(), []);
+  const arrow = useMemo(() => createAimArrow(), []);
+  const outline = useMemo(() => createAimArrow(), []);
+  const held = useMemo(() => new THREE.Vector3(), []);
+
+  useEffect(() => () => {
+    arrow.dispose();
+    outline.dispose();
+  }, [arrow, outline]);
 
   useFrame(() => {
-    const current = group.current;
-    if (!current || !shaft.current || !outline.current || !head.current || !outlineHead.current) {
-      return;
-    }
-    const reading = readMeter(practice);
-    start.set(0, AIM_ARROW_Y, AIM_START_Z);
-    end.set(reading.direction * AIM_REACH, AIM_ARROW_Y, AIM_END_Z);
-    direction.subVectors(end, start);
-    const length = direction.length();
+    if (!group.current) return;
     const aiming = practice.phase === "ready" || practice.phase === "power" || practice.phase === "accuracy";
-    if (!aiming || length < 0.001) {
-      current.visible = false;
-      return;
-    }
-    current.visible = true;
-    direction.multiplyScalar(1 / length);
-    current.position.copy(start);
-    current.quaternion.setFromUnitVectors(AIM_Y_AXIS, direction);
-
-    const shaftLength = Math.max(0.4, length - AIM_HEAD_LENGTH);
-    shaft.current.scale.set(1, shaftLength, 1);
-    shaft.current.position.y = shaftLength / 2;
-    outline.current.scale.set(1, shaftLength, 1);
-    outline.current.position.y = shaftLength / 2;
-    head.current.position.y = shaftLength + AIM_HEAD_LENGTH / 2;
-    outlineHead.current.position.y = shaftLength + AIM_HEAD_LENGTH / 2;
+    group.current.visible = aiming;
+    if (!aiming) return;
+    aimCurve(camera.position, heldBall(shooterPose.raise, held), readMeter(practice).direction, practice.hoopZ, curve);
+    shapeAimArrow(arrow, curve, 0, scale);
+    shapeAimArrow(outline, curve, 0.0055, scale);
   });
 
   return (
     <group ref={group}>
-      <mesh ref={outline} renderOrder={2}>
-        <cylinderGeometry args={[AIM_OUTLINE_RADIUS, AIM_OUTLINE_RADIUS, 1, 18]} />
-        <meshBasicMaterial color="#ff5a1f" transparent opacity={0.22} depthWrite={false} />
+      <mesh geometry={outline} renderOrder={20} frustumCulled={false}>
+        <meshBasicMaterial color="#10182b" transparent depthTest={false} depthWrite={false} side={THREE.DoubleSide} fog={false} toneMapped={false} />
       </mesh>
-      <mesh ref={shaft} renderOrder={3}>
-        <cylinderGeometry args={[AIM_SHAFT_RADIUS, AIM_SHAFT_RADIUS, 1, 18]} />
-        <meshBasicMaterial color={[2.2, 0.22, 0.06]} transparent opacity={0.9} />
-      </mesh>
-      <mesh ref={outlineHead} renderOrder={2}>
-        <coneGeometry args={[AIM_OUTLINE_HEAD_RADIUS, AIM_HEAD_LENGTH + 0.08, 18]} />
-        <meshBasicMaterial color="#ff5a1f" transparent opacity={0.22} depthWrite={false} />
-      </mesh>
-      <mesh ref={head} renderOrder={3}>
-        <coneGeometry args={[AIM_HEAD_RADIUS, AIM_HEAD_LENGTH, 18]} />
-        <meshBasicMaterial color={[2.4, 0.3, 0.08]} />
+      <mesh geometry={arrow} renderOrder={21} frustumCulled={false}>
+        <meshBasicMaterial color="#ffd84a" transparent depthTest={false} depthWrite={false} side={THREE.DoubleSide} fog={false} toneMapped={false} />
       </mesh>
     </group>
   );

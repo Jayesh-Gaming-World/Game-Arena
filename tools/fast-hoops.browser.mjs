@@ -1,0 +1,138 @@
+// Feedback #128: aim and shoot in Fast Hoops with real keyboard and touch input in the exported app,
+// and check on screen that the aiming arrow leaves the ball, follows the aim and rises with the hands.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
+const web = resolve(import.meta.dirname, "../web");
+const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
+const site = "https://arena.test";
+const views = [
+  { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false },
+  { name: "phone", viewport: { width: 390, height: 844 }, touch: true },
+  { name: "landscape", viewport: { width: 844, height: 390 }, touch: true },
+];
+
+async function serve(route) {
+  const url = new URL(route.request().url());
+  if (url.origin !== site) return route.abort();
+  const path = url.pathname;
+  if (path === "/api/version") return route.fulfill({ json: build });
+  if (path === "/api/me") return route.fulfill({ status: 401, json: {} });
+  if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
+  if (path.startsWith("/api/wallet")) return route.fulfill({
+    json: { balance: 0, badges: [], newly_earned: [], newly_completed: [], challenges: [] },
+  });
+  if (path.startsWith("/api/")) return route.fulfill({ json: {} });
+  const file = resolve(web, path === "/" ? "index.html" : "." + decodeURIComponent(path));
+  if (!file.startsWith(web + sep)) return route.abort();
+  return route.fulfill({ path: file }).catch(() => route.abort().catch(() => {}));
+}
+
+// The arrow is unlit #ffd84a. Look only at the middle of the court, away from the meters and HUD.
+function findArrow(png) {
+  const { width, height, data } = PNG.sync.read(png);
+  const rows = [];
+  for (let y = Math.floor(height * 0.35); y < height * 0.8; y += 1) {
+    let sum = 0;
+    let count = 0;
+    for (let x = Math.floor(width * 0.3); x < width * 0.7; x += 1) {
+      const i = (y * width + x) * 4;
+      if (Math.abs(data[i] - 255) < 14 && Math.abs(data[i + 1] - 216) < 14 && Math.abs(data[i + 2] - 74) < 26) {
+        sum += x;
+        count += 1;
+      }
+    }
+    if (count) rows.push({ y: y / height, x: sum / count / width });
+  }
+  assert(rows.length > 4, "Aiming arrow is not visible");
+  return { tip: rows[0], tail: rows[rows.length - 1] };
+}
+
+async function play(browser, { name, viewport, touch }) {
+  const page = await browser.newPage({ viewport, isMobile: touch, hasTouch: touch, serviceWorkers: "block" });
+  page.setDefaultTimeout(30000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem("mini-basketball-name", "ArenaTester");
+    localStorage.setItem("arena-continue-as-guest", "1");
+    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("arena_graphics_quality", "low");
+  });
+  await page.route("**/*", serve);
+  const button = label => page.getByRole("button", { name: label, exact: true });
+  const press = target => touch ? target.tap() : target.click();
+  const act = label => touch ? button(label).tap() : page.keyboard.press("Space");
+  const session = touch ? await page.context().newCDPSession(page) : null;
+  const court = page.getByLabel("3D free-throw practice court");
+  const look = async () => findArrow(await court.screenshot());
+  // Look again until the scene gets there. The game advances at most 50 ms per frame, so a slow
+  // runner needs more wall time for the same movement.
+  const lookUntil = async (reached, message) => {
+    const deadline = Date.now() + 25000;
+    for (;;) {
+      const arrow = await look();
+      if (reached(arrow)) return arrow;
+      assert(Date.now() < deadline, `${message}: ${JSON.stringify(arrow)}`);
+      await page.waitForTimeout(100);
+    }
+  };
+  // Hold the control the way a finger or key does until the arrow has moved.
+  const aim = async (side, reached) => {
+    const key = side === "left" ? "ArrowLeft" : "ArrowRight";
+    if (session) {
+      const { x, y, width, height } = await button("Aim " + side).boundingBox();
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }],
+      });
+    } else await page.keyboard.down(key);
+    try {
+      return await lookUntil(reached, "Arrow tip did not follow the aim " + side);
+    } finally {
+      if (session) await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      else await page.keyboard.up(key);
+    }
+  };
+  try {
+    await page.goto(site);
+    await press(page.locator("#arena-tile-basketball"));
+    await page.locator("#game-loading").waitFor({ state: "hidden" });
+    await button("Lock power").waitFor();
+
+    const middle = await look();
+    assert(middle.tail.y - middle.tip.y > 0.06, `Arrow is too short: ${JSON.stringify(middle)}`);
+    const left = await aim("left", arrow => arrow.tip.x < middle.tip.x - 0.01);
+    assert(Math.abs(left.tail.x - middle.tail.x) < 0.01, "Arrow came away from the ball");
+    await aim("right", arrow => arrow.tip.x > middle.tip.x + 0.01);
+
+    await act("Lock power");
+    await button("Shoot").waitFor();
+    await lookUntil(arrow => arrow.tail.y < middle.tail.y - 0.02, "Arrow did not rise with the ball and hands");
+    await act("Shoot");
+    await page.getByText("Free throw 2 / 10").waitFor();
+    await button("Lock power").waitFor();
+    assert.deepEqual(errors, []);
+    console.log(name + ": passed");
+  } catch (error) {
+    writeFileSync("failure-hoops-" + name + ".png", await page.screenshot());
+    throw new Error(name + ": " + error.message, { cause: error });
+  } finally {
+    await page.close();
+  }
+}
+
+const browser = await chromium.launch({
+  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
+});
+try {
+  const results = await Promise.allSettled(views.map(view => play(browser, view)));
+  const failures = results.filter(result => result.status === "rejected");
+  failures.forEach(({ reason }) => console.error(reason));
+  process.exitCode = failures.length ? 1 : 0;
+} finally {
+  await browser.close();
+}
