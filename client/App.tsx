@@ -2196,7 +2196,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         {game?.screen === "club" && clubCard.club ? (
           <GameGate key={clubCard.club} game={clubCard.club} active={visible} onExit={openArena}>
             {(loading) => (
-              <Club kind={clubCard.club!} card={clubCard} blocked={loading || blocked || !authReady || !owner} apiBase={apiBase}
+              <Club kind={clubCard.club!} card={clubCard} blocked={loading || blocked} canStartSolo={authReady && !!owner} apiBase={apiBase}
                 name={profile?.display_name || savedName || "Guest"} headers={currentWalletHeaders()}
                 reportResult={reportClubResult} progressNotice={syncNotice} onExit={openArena} onSettings={() => setSettingsOpen(true)}
                 onFeedback={() => openFeedback("game")} />
