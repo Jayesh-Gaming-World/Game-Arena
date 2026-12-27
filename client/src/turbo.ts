@@ -31,6 +31,9 @@ export const PHYSICS_STEP_CAP = 1 / 30;
 /** Largest wall-clock step for the countdown and wreck timers, in seconds. Guards against tab-switch jumps. */
 export const CLOCK_STEP_CAP = 0.25;
 
+/** Longest stall, in seconds, that an online race makes up for. A hidden tab stays behind. */
+const RACE_CATCH_UP = 1;
+
 /**
  * Splits a rendered frame into the physics step and the real-time clock step.
  * Physics stays clamped to PHYSICS_STEP_CAP, but the countdown / wreck timers follow
@@ -345,12 +348,16 @@ function changeLanes(game: Game, dt: number) {
  * the match clock, so it catches up in small steps instead, and a slow device is not a slower car.
  */
 export function playFrame(game: Game, input: Input, delta: number): void {
-  const { dt, clockDt } = frameSteps(delta, false);
-  if (!game.course) return step(game, input, dt, clockDt);
-  const steps = Math.ceil(clockDt / PHYSICS_STEP_CAP - 1e-6);
+  if (!game.course) {
+    const { dt, clockDt } = frameSteps(delta, false);
+    return step(game, input, dt, clockDt);
+  }
+  if (!Number.isFinite(delta) || delta <= 0) return;
+  const time = Math.min(delta, RACE_CATCH_UP);
+  const steps = Math.ceil(time / PHYSICS_STEP_CAP - 1e-6);
   for (let i = 1; i <= steps; i++) {
-    game.owed = (clockDt * (steps - i)) / steps;
-    step(game, input, clockDt / steps);
+    game.owed = (time * (steps - i)) / steps;
+    step(game, input, time / steps);
   }
   game.owed = 0;
 }
