@@ -29,7 +29,6 @@ import {
   completeWebRedirectSignIn,
   loadProviders,
   logoutSession,
-  saveDisplayName,
   signInWithProvider,
   type AuthProvider,
   type AuthProviders,
@@ -96,6 +95,7 @@ import { LiteTileArt, LiteTitle } from "./src/LiteLobby";
 import { useGraphicsQuality } from "./src/graphicsQuality";
 import { LobbyMusic } from "./src/LobbyMusic";
 import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
+import { GamerIdDialog } from "./src/GamerIdDialog";
 import { DeveloperButton } from "./src/dev/DeveloperButton";
 import { DeveloperTools } from "./src/dev/DeveloperTools";
 import * as presence from "./src/presence/presence";
@@ -535,6 +535,15 @@ const PerformancePanel = lazy<React.ComponentType>(() => import("./src/Performan
   .then(module => ({ default: module.PerformancePanel }))
   .catch(() => ({ default: () => <Text style={{ color: "#ffd77d" }}>Performance dashboard unavailable</Text> })));
 
+function PencilIcon() {
+  return (
+    <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
+      <Path d="M15 5l4 4M4 16L17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1z"
+        stroke="#ffd18a" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 function Arena({ signOut }: { signOut: () => void }) {
   const { low: liteLobby, medium: mediumLobby } = useGraphicsQuality();
   const practiceRef = useRef(createPractice());
@@ -602,9 +611,6 @@ function Arena({ signOut }: { signOut: () => void }) {
     } catch { /* Performance entries are optional. */ }
   }, [prefsReady]);
   const [savedName, setSavedName] = useState("");
-  // After an account sign-in, the player picks a name, prefilled with the one from their account.
-  const [pickingAccountName, setPickingAccountName] = useState(false);
-  const [accountName, setAccountName] = useState("");
   // Returning accounts see "Welcome back" on the Game Arena instead of the name screen.
   const [welcomeBackName, setWelcomeBackName] = useState("");
   // Web only: null until the person accepts or declines cookies, and until that choice is loaded.
@@ -686,8 +692,9 @@ function Arena({ signOut }: { signOut: () => void }) {
   const greetingName = guestVisit ? savedName : welcomeBackName;
   const playerLabel = guestVisit && savedName
     ? "Guest " + savedName
-    : profile ? savedName || profile.display_name : "";
-  const badgeWidth = Math.min(200, Math.floor(windowWidth * 0.4));
+    : profile ? profile.display_name : "";
+  // A 20-character Gamer ID and its edit button need a little more room than a guest name.
+  const badgeWidth = Math.min(profile ? 260 : 200, Math.floor(windowWidth * 0.4));
   const reserveBadgeSpace = playerLabel && (Platform.OS !== "web" || windowWidth > 640)
     && windowWidth < 980 + 2 * badgeWidth;
   // Reserve the greeting row before session restoration so the lobby never shifts.
@@ -877,9 +884,13 @@ function Arena({ signOut }: { signOut: () => void }) {
   const compactNav = scrollDock && !pickingGuestName;
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [screen, compactNav]);
+  const [gamerIdEditing, setGamerIdEditing] = useState(false);
+  useEffect(() => setGamerIdEditing(false), [sessionToken]);
+  const gamerIdMode = !sessionToken || !profile || !authReady ? null
+    : profile.needs_gamer_id ? "onboard" as const : gamerIdEditing ? "edit" as const : null;
   const paused = queueOpen || leaving || !!leaveRequest || menuOpen || howToOpen || badgesOpen
     || feedbackOpen || loginOpen || settingsOpen || acInfoOpen || leaderboardOpen || developerOpen
-    || accountDeletedNotice || !!activeSharedPause || !!parkedResult;
+    || accountDeletedNotice || !!activeSharedPause || !!parkedResult || !!gamerIdMode;
 
   function observedPlaySession(): presence.ObservedPlaySession | null {
     const game = currentGame?.card.slug;
@@ -903,7 +914,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   // The inline Cookies prompt is not a modal. Keep the wallet usable while it is open.
   const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen
-    || accountDeletedNotice || leaderboardOpen || !!leaveRequest || !!parkedResult;
+    || accountDeletedNotice || leaderboardOpen || !!leaveRequest || !!parkedResult || !!gamerIdMode;
   useEffect(() => {
     if (otherDialogOpen) setAcInfoOpen(false);
   }, [otherDialogOpen]);
@@ -968,16 +979,8 @@ function Arena({ signOut }: { signOut: () => void }) {
             // Drop the guest wallet shown before sign-in; the account wallet loads from the server.
             setWallet(null);
             setBadgeNotice(guestTransferNotice(redirected));
-            setAccountName(redirected.player.display_name);
-            if (redirected.new_account) {
-              setPickingAccountName(true);
-              setWelcomeBackName("");
-              setScreen("name");
-            } else {
-              setPickingAccountName(false);
-              setWelcomeBackName(redirected.player.display_name);
-              setScreen("arena");
-            }
+            setWelcomeBackName(redirected.new_account ? "" : redirected.player.display_name);
+            setScreen("arena");
             setPrefsReady(true);
             setAuthReady(true);
             return;
@@ -1720,7 +1723,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     }
   }
 
-  // Settings: save the player name everywhere it is used (UI, local storage, signed-in account).
+  // Settings: save a guest's name on this device. Accounts change their Gamer ID instead.
   async function saveSettingsName(value: string): Promise<NameSaveResult> {
     const next = cleanPlayerName(value);
     setName(next);
@@ -1730,14 +1733,6 @@ function Arena({ signOut }: { signOut: () => void }) {
       setWelcomeBackName(next);
     }
     await savePreferences(next, apiBase.trim());
-    if (sessionToken) {
-      try {
-        setProfile(await saveDisplayName(apiBase, sessionToken, next));
-      } catch {
-        return { ok: false, message: "Saved on this device as " + next + ". Your account could not be updated right now." };
-      }
-      return { ok: true, message: "Saved. You are now " + next + ", on this device and your account." };
-    }
     return { ok: true, message: "Saved. You are now " + next + "." };
   }
 
@@ -1746,11 +1741,19 @@ function Arena({ signOut }: { signOut: () => void }) {
     setSavedName(value);
     setNameError("");
     void savePreferences(value, apiBase.trim());
-    if (sessionToken) {
-      void saveDisplayName(apiBase, sessionToken, value)
-        .then(setProfile)
-        .catch(() => undefined);
+  }
+
+  function handleGamerIdSaved(player: PlayerProfile) {
+    setProfile(player);
+    setGamerIdEditing(false);
+    setName(player.display_name);
+    setSavedName(player.display_name);
+    if (welcomeBackName) {
+      setWelcomeBackName(player.display_name);
     }
+    void savePreferences(player.display_name, apiBase.trim());
+    void refreshWallet();
+    void refreshLeaderboard();
   }
 
   async function handleAccountDeleted() {
@@ -1785,17 +1788,8 @@ function Arena({ signOut }: { signOut: () => void }) {
       setWallet(null);
       setBadgeNotice(guestTransferNotice(result));
       setNameError("");
-      setAccountName(result.player.display_name);
-      if (result.new_account) {
-        // First time joining: let them keep or change the name from their account.
-        setPickingAccountName(true);
-        setWelcomeBackName("");
-        setScreen("name");
-      } else {
-        setPickingAccountName(false);
-        setWelcomeBackName(result.player.display_name);
-        setScreen("arena");
-      }
+      setWelcomeBackName(result.new_account ? "" : result.player.display_name);
+      setScreen("arena");
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : "Sign-in failed. Try again.");
     } finally {
@@ -1911,12 +1905,6 @@ function Arena({ signOut }: { signOut: () => void }) {
       rememberName(nextName);
       void rememberGuestChoice();
       openArena();
-      return;
-    }
-    if (pickingAccountName) {
-      rememberName(nextName);
-      setPickingAccountName(false);
-      setScreen("arena");
       return;
     }
     beginPractice(nextName);
@@ -2038,9 +2026,95 @@ function Arena({ signOut }: { signOut: () => void }) {
   // The narrow web lobby already has two rows. Share the Settings row with
   // sign-in/out so a funded wallet can use the whole first row.
   const narrowLobbyDock = Platform.OS === "web" && screen === "arena" && arenaLayout.stackWallet;
+  // A signed-in player always sees their Gamer ID at the top left, with its edit button.
+  const accountBadge = profile ? (
+    <View
+      nativeID="arena-player-badge"
+      style={[
+        styles.currencyChip,
+        styles.gamerChip,
+        !compactNav && !narrowLobbyDock && { maxWidth: badgeWidth },
+        compactNav && { minHeight: 44 },
+      ]}
+    >
+      <Text nativeID="arena-player-name" numberOfLines={3}
+        style={[styles.playerLabel, styles.gamerName, narrowLobbyDock && windowWidth < 360 && playerLabel.length > 12 && styles.gamerNameSmall]}>
+        {playerLabel}
+      </Text>
+      {!profile.needs_gamer_id && (
+        <Pressable
+          nativeID="arena-gamer-id-edit"
+          accessibilityRole="button"
+          accessibilityLabel="Edit Gamer ID"
+          aria-haspopup="dialog"
+          onPress={() => { setMenuOpen(false); setAcInfoOpen(false); setGamerIdEditing(true); }}
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+            styles.gamerEdit, hovered && styles.gamerEditHover, pressed && { opacity: 0.75 },
+          ]}
+        >
+          <PencilIcon />
+        </Pressable>
+      )}
+    </View>
+  ) : null;
+  const authButton = screen === "arena" && !loginOpen && walletReady ? (
+    <Pressable
+      accessibilityRole="button"
+      nativeID="arena-signin"
+      style={[styles.arenaActionButton, narrowLobbyDock && !profile && styles.stackedWalletAuth]}
+      disabled={!authReady}
+      onPress={() => (profile ? void signOut() : setLoginOpen(true))}
+    >
+      <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
+    </Pressable>
+  ) : null;
+  const showWallet = !loginOpen && (walletReady || prefsReady);
+  const walletChip = showWallet ? (
+      <Pressable
+        nativeID="arena-wallet"
+        accessibilityRole="button"
+        aria-haspopup="dialog"
+        aria-expanded={acInfoOpen}
+        aria-controls="arena-ac-dialog"
+        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+          styles.currencyChip,
+          styles.walletButton,
+          narrowLobbyDock && styles.stackedWalletChip,
+          compactNav && { minHeight: 44, paddingHorizontal: 8 },
+          hovered && styles.walletButtonHover,
+          pressed && styles.walletButtonPressed,
+          acInfoOpen && styles.walletButtonOpen,
+        ]}
+        accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + acBalance + " AC. About Arena Currency"}
+        accessibilityHint="Opens details about Arena Currency"
+        onPress={() => { setMenuOpen(false); setAcInfoOpen((open) => !open); }}
+      >
+        <Text nativeID="arena-wallet-owner" style={styles.walletOwnerLabel}>
+          {compactNav ? "Wallet" : sessionToken ? "Account wallet" : "Guest wallet"}
+        </Text>
+        <ArenaCurrencyAmount amount={acBalance} />
+        <View nativeID="arena-wallet-info" style={styles.walletInfoDot} pointerEvents="none">
+          <Text style={styles.walletInfoGlyph}>i</Text>
+        </View>
+      </Pressable>
+  ) : null;
+  const settingsGear = showWallet && screen === "arena" ? (
+    <SettingsButton iconOnly={windowWidth < 720} onPress={() => setSettingsOpen(true)} />
+  ) : null;
   const playerDock = (
       <View nativeID="arena-player-dock" style={[styles.playerDock, scrollDock && styles.inlineDock]} pointerEvents="box-none">
-        {playerLabel && !(Platform.OS === "web" && screen === "arena" && windowWidth < 460) ? (
+        {narrowLobbyDock && profile ? (
+          // Narrow phones: the name, Sign out and Settings share the top row; the wallet gets its own.
+          <View style={styles.accountDock} pointerEvents="box-none">
+            <View style={styles.accountRow} pointerEvents="box-none">
+              <View style={styles.accountName} pointerEvents="box-none">{accountBadge}</View>
+              {authButton}
+              {settingsGear}
+            </View>
+            {walletChip}
+          </View>
+        ) : (<>
+        {profile ? accountBadge : playerLabel && !(Platform.OS === "web" && screen === "arena" && windowWidth < 460) ? (
           <Pressable
             nativeID="arena-player-badge"
             disabled={!canEditGuest}
@@ -2062,58 +2136,18 @@ function Arena({ signOut }: { signOut: () => void }) {
               {playerLabel}
             </Text>
             {canEditGuest && (
-              <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
-                <Path d="M15 5l4 4M4 16L17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1z"
-                  stroke="#ffd18a" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-              </Svg>
+              <PencilIcon />
             )}
           </Pressable>
         ) : null}
-        {screen === "arena" && !loginOpen && walletReady ? (
-          <Pressable
-            accessibilityRole="button"
-            nativeID="arena-signin"
-            style={[styles.arenaActionButton, narrowLobbyDock && styles.stackedWalletAuth]}
-            disabled={!authReady}
-            onPress={() => (profile ? void signOut() : setLoginOpen(true))}
-          >
-            <Text style={styles.secondaryLabel}>{profile ? "Sign out" : "Sign in"}</Text>
-          </Pressable>
-        ) : null}
-        {!loginOpen && (walletReady || prefsReady) ? (
+        {authButton}
+        {showWallet ? (
           <View style={[styles.currencyDock, screen === "arena" && arenaLayout.stackWallet && styles.stackedWallet]} pointerEvents="box-none">
-            <Pressable
-              nativeID="arena-wallet"
-              accessibilityRole="button"
-              aria-haspopup="dialog"
-              aria-expanded={acInfoOpen}
-              aria-controls="arena-ac-dialog"
-              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                styles.currencyChip,
-                styles.walletButton,
-                narrowLobbyDock && styles.stackedWalletChip,
-                compactNav && { minHeight: 44, paddingHorizontal: 8 },
-                hovered && styles.walletButtonHover,
-                pressed && styles.walletButtonPressed,
-                acInfoOpen && styles.walletButtonOpen,
-              ]}
-              accessibilityLabel={(sessionToken ? "Account wallet" : "Guest wallet") + ", " + acBalance + " AC. About Arena Currency"}
-              accessibilityHint="Opens details about Arena Currency"
-              onPress={() => { setMenuOpen(false); setAcInfoOpen((open) => !open); }}
-            >
-              <Text nativeID="arena-wallet-owner" style={styles.walletOwnerLabel}>
-                {compactNav ? "Wallet" : sessionToken ? "Account wallet" : "Guest wallet"}
-              </Text>
-              <ArenaCurrencyAmount amount={acBalance} />
-              <View nativeID="arena-wallet-info" style={styles.walletInfoDot} pointerEvents="none">
-                <Text style={styles.walletInfoGlyph}>i</Text>
-              </View>
-            </Pressable>
-            {screen === "arena" ? (
-              <SettingsButton iconOnly={windowWidth < 720} onPress={() => setSettingsOpen(true)} />
-            ) : null}
+            {walletChip}
+            {settingsGear}
           </View>
         ) : null}
+        </>)}
       </View>
   );
 
@@ -2208,14 +2242,10 @@ function Arena({ signOut }: { signOut: () => void }) {
         {!game ? (
           <View nativeID="arena-panel" style={styles.card}>
             <Text style={styles.cardTitle}>
-              {pickingAccountName
-                ? `Welcome, ${accountName}`
-                : pickingGuestName ? "Choose your guest name" : "Enter your name"}
+              {pickingGuestName ? "Choose your guest name" : "Enter your name"}
             </Text>
             <Text style={styles.copy}>
-              {pickingAccountName
-                ? "This is the name from your account. Keep it, or change it to a name you like."
-                : pickingGuestName ? "We’ll remember this name on this device." : "Type a name, then the game starts."}
+              {pickingGuestName ? "We’ll remember this name on this device." : "Type a name, then the game starts."}
             </Text>
             <Text style={styles.label}>Name</Text>
             <TextInput
@@ -2239,26 +2269,24 @@ function Arena({ signOut }: { signOut: () => void }) {
             {nameError ? <Text style={styles.error}>{nameError}</Text> : null}
             <Pressable nativeID="arena-primary" accessibilityRole="button" style={styles.primaryButton} onPress={submitName}>
               <Text style={styles.primaryLabel}>
-                {pickingAccountName || pickingGuestName ? "Continue" : "Start game"}
+                {pickingGuestName ? "Continue" : "Start game"}
               </Text>
             </Pressable>
-            {pickingAccountName ? null : (
-              <Pressable
-                accessibilityRole="button"
-                style={styles.secondaryButton}
-                onPress={() => {
-                  setNameError("");
-                  setName(savedName);
-                  if (pickingGuestName) {
-                    setGuestVisit(false);
-                    setLoginOpen(true);
-                  }
-                  setScreen("arena");
-                }}
-              >
-                <Text style={styles.secondaryLabel}>Back</Text>
-              </Pressable>
-            )}
+            <Pressable
+              accessibilityRole="button"
+              style={styles.secondaryButton}
+              onPress={() => {
+                setNameError("");
+                setName(savedName);
+                if (pickingGuestName) {
+                  setGuestVisit(false);
+                  setLoginOpen(true);
+                }
+                setScreen("arena");
+              }}
+            >
+              <Text style={styles.secondaryLabel}>Back</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -2895,12 +2923,26 @@ function Arena({ signOut }: { signOut: () => void }) {
         onClose={() => setSettingsOpen(false)}
         currentName={savedName}
         signedIn={Boolean(sessionToken && profile)}
+        onEditGamerId={() => { setSettingsOpen(false); setGamerIdEditing(true); }}
         buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy />{settingsMode === "settings" && Platform.OS === "web" && <Suspense fallback={null}><PerformancePanel /></Suspense>}</>}
         onSaveName={saveSettingsName}
         apiBase={apiBase}
         sessionToken={sessionToken}
         onAccountDeleted={() => void handleAccountDeleted()}
       />
+
+      {gamerIdMode && profile ? (
+        <GamerIdDialog
+          key={gamerIdMode}
+          mode={gamerIdMode}
+          profile={profile}
+          apiBase={apiBase}
+          token={sessionToken}
+          onSaved={handleGamerIdSaved}
+          onClose={() => setGamerIdEditing(false)}
+          onSignOut={() => void signOut()}
+        />
+      ) : null}
 
       <Modal visible={accountDeletedNotice} transparent animationType="fade" onRequestClose={() => setAccountDeletedNotice(false)}>
         <View style={styles.modalBackdrop}>
@@ -2938,7 +2980,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             hoopsFinished: resultOpen,
             hoopsOnline: !!hoops,
           }}
-          identity={{ displayName: savedName || profile?.display_name || "", token: sessionToken, guestId: guestVisit ? guestId : undefined }}
+          identity={{ displayName: profile?.display_name || savedName || "", token: sessionToken, guestId: guestVisit ? guestId : undefined }}
           enabled={authReady}
           getPlaySession={observedPlaySession}
           club={screen === "club" ? { slug: clubCard.slug.replace(/-/g, "_"), title: clubCard.title } : null}
@@ -3129,6 +3171,14 @@ const styles = StyleSheet.create({
   stackedWallet: { flexDirection: "column", alignItems: "flex-end", gap: 10 },
   stackedWalletAuth: { position: "absolute", left: 0, bottom: 0 },
   stackedWalletChip: { paddingHorizontal: 8 },
+  accountDock: { flex: 1, minWidth: 0, alignItems: "flex-end", gap: 10 },
+  accountRow: { alignSelf: "stretch", flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  accountName: { flex: 1, minWidth: 0, alignItems: "flex-start" },
+  gamerChip: { gap: 4, minHeight: 36, minWidth: 0, maxWidth: "100%", flexShrink: 1, paddingVertical: 2, paddingLeft: 12, paddingRight: 3 },
+  gamerName: { flexShrink: 1, minWidth: 0 },
+  gamerNameSmall: { fontSize: 11, lineHeight: 14 },
+  gamerEdit: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255, 214, 140, 0.45)", backgroundColor: "rgba(255, 210, 122, 0.12)" },
+  gamerEditHover: { borderColor: "#ffe9b8", backgroundColor: "rgba(255, 210, 122, 0.3)" },
   playerLabel: { color: "#ffe2a8", fontSize: 13, lineHeight: 17, fontWeight: "700" },
   walletOwnerLabel: { color: "#ffe2a8", fontSize: 11, lineHeight: 14, fontWeight: "700", letterSpacing: 0.3, marginRight: 8 },
   walletButton: { cursor: "pointer" },

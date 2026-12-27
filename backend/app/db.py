@@ -103,6 +103,32 @@ def init_db() -> None:
                     )
                     """
                 )
+                # The public name a player picked (display_name mirrors it) and the private
+                # provider profile name. gamer_id_set_at stays NULL until the player chooses.
+                # Run once: even "IF NOT EXISTS" DDL locks users, which can deadlock live requests.
+                if connection.execute("SELECT to_regclass('idx_gamer_id_changes_user') AS done").fetchone()["done"] is None:
+                    connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS oauth_name TEXT")
+                    connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id TEXT")
+                    connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id_set_at TIMESTAMPTZ")
+                    connection.execute(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS users_gamer_id_lower_uidx "
+                        "ON users (LOWER(gamer_id)) WHERE gamer_id IS NOT NULL"
+                    )
+                    connection.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS gamer_id_changes (
+                            id SERIAL PRIMARY KEY,
+                            user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                            old_gamer_id TEXT NOT NULL,
+                            new_gamer_id TEXT NOT NULL,
+                            changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                        """
+                    )
+                    connection.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_gamer_id_changes_user "
+                        "ON gamer_id_changes (user_id, changed_at)"
+                    )
                 # OAuth email kept privately on each provider identity (google, facebook, apple).
                 # Never returned by public endpoints; used later for server-side dev whitelisting.
                 connection.execute("ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email TEXT")

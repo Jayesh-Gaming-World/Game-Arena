@@ -31,6 +31,11 @@ export type PlayerProfile = {
   is_dev?: boolean;
   /** True for developers whose email may add AC (Developer > Reload AC). */
   can_reload_ac?: boolean;
+  gamer_id?: string | null;
+  /** True until a signed-in player confirms a Gamer ID. */
+  needs_gamer_id?: boolean;
+  gamer_id_changes_remaining?: number;
+  gamer_id_next_change_at?: string | null;
 };
 
 export type LoginResponse = {
@@ -66,16 +71,24 @@ export async function loadProfile(apiBase: string, token: string): Promise<Playe
   return apiRequest<PlayerProfile>(apiBase, "/api/me", { headers: authHeaders(token) });
 }
 
-export async function saveDisplayName(
-  apiBase: string,
-  token: string,
-  displayName: string,
-): Promise<PlayerProfile> {
-  return apiRequest<PlayerProfile>(apiBase, "/api/me/name", {
+export async function loadGamerIdSuggestions(apiBase: string, token: string, count: number): Promise<string[]> {
+  const reply = await apiRequest<{ suggestions: string[] }>(
+    apiBase, "/api/account/gamer-id/suggestions?count=" + count, { headers: authHeaders(token) });
+  return reply.suggestions;
+}
+
+export function checkGamerId(apiBase: string, token: string, gamerId: string) {
+  return apiRequest<{ gamer_id: string; valid: boolean; available: boolean; reason: string }>(
+    apiBase, "/api/account/gamer-id/check?gamer_id=" + encodeURIComponent(gamerId), { headers: authHeaders(token) });
+}
+
+export async function saveGamerId(apiBase: string, token: string, gamerId: string): Promise<PlayerProfile> {
+  const reply = await apiRequest<{ player: PlayerProfile }>(apiBase, "/api/account/gamer-id", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders(token) },
-    body: JSON.stringify({ display_name: displayName }),
+    body: JSON.stringify({ gamer_id: gamerId }),
   });
+  return reply.player;
 }
 
 export function logoutSession(apiBase: string, token: string, signal: AbortSignal) {

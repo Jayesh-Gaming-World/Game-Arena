@@ -61,6 +61,7 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/boosts.browser.mjs
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/arena-boost.browser.mjs
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/reload-ac.browser.mjs
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/gamer-id.browser.mjs
           elif [ "${{ matrix.args }}" = "--hardcore" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hardcore.browser.mjs
           else
