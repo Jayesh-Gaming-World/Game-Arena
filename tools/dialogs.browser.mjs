@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog, gameSlugs } from "./game-catalog-fixture.mjs";
+import { checkLobbyArt } from "./lobby-art.browser.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -758,6 +759,7 @@ try {
   const results = await Promise.allSettled(layouts.map(mobile => exercise(browser, mobile)));
   const failures = results.filter(result => result.status === "rejected");
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), "Dialog checks failed");
+  if (smoke) await checkLobbyArt(browser);
 } finally {
   await browser.close();
 }
