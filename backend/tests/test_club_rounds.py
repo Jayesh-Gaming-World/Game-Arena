@@ -223,3 +223,61 @@ def test_a_silent_rival_cannot_hold_the_result_open(start):
     assert (late["phase"], late["score"], late["rival"]) == ("end", 6, 3)
     late = send(1, score=10)
     assert (late["phase"], late["score"], late["rival"]) == ("end", 3, 6)
+
+
+def car(s, **changes):
+    return {"s": s, "x": 1.8, "v": 50, "vx": 0, "boost": False, "wrecked": False, **changes}
+
+
+def test_racers_see_each_others_car_with_its_age(start):
+    send = start("turbo_rush")
+    assert send(0, score=10, car=car(100, boost=True))["rivalCar"] is None
+    start.advance(0.4)
+    seen = send(1, score=12, car=car(120))["rivalCar"]
+    assert seen["s"] == 100 and seen["boost"] and seen["age"] == pytest.approx(0.4, abs=0.01)
+    assert seen["at"] == pytest.approx(0, abs=0.01)
+    # A poll without a position keeps the last one, which gets older.
+    start.advance(0.6)
+    send(0, score=20)
+    seen = send(1, score=20, car=car(170))["rivalCar"]
+    assert seen["s"] == 100 and seen["age"] == pytest.approx(1, abs=0.01)
+    mine = send(0, score=21)["rivalCar"]
+    assert mine["s"] == 170 and mine["at"] == pytest.approx(1, abs=0.01)
+
+
+def test_a_pause_does_not_age_or_move_the_cars(start):
+    send = start("turbo_rush")
+    start.advance(2)
+    send(0, score=10, car=car(100))
+    send(1, score=10, car=car(90))
+    send(0, "pause")
+    start.advance(10)
+    held = send(1, score=99, car=car(900))
+    assert held["pauseState"] and held["rivalCar"]["age"] == pytest.approx(0, abs=0.01)
+    assert send(0)["rivalCar"]["s"] == 90, "a paused car cannot move"
+    send(0, "resume")
+    send(1, "resume")
+    start.advance(0.5)
+    assert send(1, score=11, car=car(110))["rivalCar"]["age"] == pytest.approx(0.5, abs=0.02)
+
+
+def test_car_positions_are_validated_and_only_for_races(start):
+    send = start("turbo_rush")
+    for bad in (car(-1), car(1, x=50), car(1, v=9999), car(1, extra=1), {"x": 1}):
+        send(0, car=bad, expected=422)
+    send(0, score=500, car=car(50))
+    assert send(1)["rival"] == 500, "a position never changes the score"
+
+
+def test_other_games_reject_cars_and_do_not_return_them(start):
+    send = start("galaxy_blitz")
+    send(0, car=car(1), expected=422)
+    assert "rivalCar" not in send(0, score=1)
+
+
+def test_the_car_disappears_when_the_race_ends(start):
+    send = start("turbo_rush")
+    send(0, score=5, car=car(100))
+    send(0, "leave")
+    ended = send(1)
+    assert ended["phase"] == "end" and ended["rivalCar"] is None

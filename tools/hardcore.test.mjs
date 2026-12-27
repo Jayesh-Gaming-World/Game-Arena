@@ -86,8 +86,8 @@ test("Galaxy Blitz Hardcore never drops a repair or a shield", () => {
 const drive = { steer: 0, targetX: null, boost: false, brake: false };
 function racing(armed) {
   const game = turbo.newGame();
-  turbo.launch(game, () => 0.5, armed);
-  turbo.step(game, drive, 1 / 30, 1);
+  turbo.launch(game, undefined, armed);
+  turbo.step(game, drive, 1 / 30, 3); // Past the solo countdown.
   assert.equal(game.phase, "playing");
   game.traffic = [];
   game.pickups = [];

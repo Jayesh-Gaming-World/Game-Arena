@@ -60,6 +60,7 @@ The lobby has 12 playable games. Each tile shows its multiplayer mode. **Live 1v
 - Hold Space, Up, or W to use nitro boost, which is faster and scores double for distance. Refill nitro with blue bottles or by passing close to other cars.
 - Near misses score points and build combos of up to 5 times. Every kilometre is a checkpoint worth 500 points, and the road gets faster and busier.
 - Your car survives 2 crashes; the third ends the run.
+- Online, two players race on the same road for 90 seconds with the same traffic. You see the rival's blue car and the gap to it. The cars pass through each other, and the highest score wins.
 
 ### Penalty Kings
 

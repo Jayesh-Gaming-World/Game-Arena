@@ -32,6 +32,7 @@ class Update(BaseModel):
     done: bool = False
     ready: bool = False
     move: club_rounds.Move | None = None
+    car: club_rounds.Car | None = None
 
 
 def _can_score(seat, now):
@@ -181,6 +182,8 @@ def queue(
     limit = club_rounds.RULES[game][0] if original else CLUB_LIMITS.get(game, 0)
     if payload.score > limit or (payload.move and not original):
         raise HTTPException(422, "Invalid score")
+    if payload.car and game not in club_rounds.RACES:
+        raise HTTPException(422, "Not a race")
     with get_connection() as db:
         if payload.action != "leave":
             require_game_available(db, game)

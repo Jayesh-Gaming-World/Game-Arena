@@ -1,0 +1,144 @@
+// Feedback #127: two real players race on the same Turbo Rush road and see each other's car.
+// Run against a disposable local server: node tools/turbo-live.browser.mjs http://127.0.0.1:8122
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { writeFileSync } from "node:fs";
+
+const site = new URL(process.argv[2] ?? "http://127.0.0.1:8122");
+assert.ok(["127.0.0.1", "localhost"].includes(site.hostname) && site.port && site.port !== "8000",
+  "Use a separate test server and database.");
+const shots = process.env.TURBO_SHOTS;
+const { chromium } = createRequire(import.meta.url)("playwright");
+const launch = () => chromium.launch({
+  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
+});
+const button = (page, name) => page.getByRole("button", { name, exact: true }).first();
+const errors = [];
+
+async function player(browser, name, viewport, touch) {
+  const page = await browser.newPage({ viewport, hasTouch: touch, isMobile: touch });
+  page.setDefaultTimeout(15000);
+  page.on("pageerror", error => errors.push(name + ": " + error.message));
+  page.on("response", async reply => {
+    if (reply.status() >= 500) errors.push(name + ": " + reply.status());
+    if (!reply.url().endsWith("/turbo_rush/queue")) return;
+    // Kept for failure reports: what the server last told this player, and when.
+    const { phase, seconds, waitingForLoad, cancelled, gone, left, rivalCar } = await reply.json().catch(() => ({}));
+    page.lastPoll = { at: new Date().toISOString().slice(11, 19), status: reply.status(), phase, seconds, waitingForLoad, cancelled, gone, left, rivalCar: !!rivalCar };
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("mini-basketball-name", "Racer");
+    localStorage.setItem("arena-continue-as-guest", "1");
+    localStorage.setItem("arena_graphics_quality", "low");
+  });
+  await page.goto(site.href, { waitUntil: "domcontentloaded" });
+  await button(page, "Game Arena").waitFor({ timeout: 1000 }).catch(() => {});
+  await page.locator("#arena-tile-turbo-rush").click();
+  // A match is cancelled unless both players load within a minute, and software WebGL is slow to
+  // load. Finish that first, so the test measures the race and not the runner.
+  await page.locator("#game-loading").waitFor({ state: "hidden", timeout: 90000 });
+  await button(page, "Find opponent").click();
+  return page;
+}
+
+const metres = text => {
+  if (/alongside/.test(text)) return 0;
+  const [, value, side] = text.match(/Rival (\d+) m (ahead|behind)/) ?? assert.fail("Unexpected gap: " + text);
+  return side === "ahead" ? +value : -value;
+};
+const gap = async page => metres(await page.locator("#turbo-rival-gap").getAttribute("aria-label"));
+async function until(check, message, ms = 20000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await check().catch(() => undefined);
+    if (value) return value;
+    if (Date.now() > deadline) assert.fail(message);
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+}
+
+async function race(label, sizes, toTheEnd) {
+  // A browser each, so neither tab is treated as a background tab.
+  const browsers = await Promise.all([launch(), launch()]);
+  const pages = [];
+  try {
+    pages.push(await player(browsers[0], label + "-one", ...sizes[0]));
+    pages.push(await player(browsers[1], label + "-two", ...sizes[1]));
+    const [one, two] = pages;
+    await Promise.all(pages.map(page => button(page, "Join Turbo Rush").click()));
+    await Promise.all(pages.map(page => page.locator("#turbo-rival-gap").waitFor({ timeout: 60000 })));
+
+    // The gap must fit inside the stage without covering other HUD panels.
+    for (const page of pages) {
+      const box = await page.locator("#turbo-rival-gap").boundingBox();
+      const { width, height } = page.viewportSize();
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, "Gap is clipped");
+      const clash = await page.evaluate(() => {
+        const label = document.querySelector("#turbo-rival-gap");
+        const mine = label.parentElement;
+        // Measure with a long gap, then let the next update restore the text.
+        const text = label.firstChild ?? label;
+        const now = text.textContent;
+        text.textContent = now.replace(/level|alongside|\d+/, "1230");
+        const a = mine.getBoundingClientRect();
+        const overlaps = [...mine.parentElement.children].some(other => {
+          const b = other.getBoundingClientRect();
+          return other !== mine && a.left < b.right - 1 && b.left < a.right - 1;
+        });
+        text.textContent = now;
+        return overlaps;
+      });
+      assert.equal(clash, false, label + ": the gap overlaps another HUD panel");
+    }
+
+    // One player brakes, so the other pulls ahead. Both screens must agree.
+    await two.keyboard.down("ArrowDown");
+    await until(async () => (await gap(two)) >= 40, "The faster car did not pull ahead");
+    if (shots) await Promise.all(pages.map((page, i) => page.screenshot({ path: `${shots}/${label}-${i + 1}.png` })));
+    // Then both brake. At half speed neither catches the traffic, so nobody wrecks, and the gap
+    // holds still long enough for a slow runner to read both screens.
+    await one.keyboard.down("ArrowDown");
+    await until(async () => {
+      const [a, b] = await Promise.all(pages.map(gap));
+      return a < 0 && b > 0 && Math.abs(a + b) <= 30;
+    }, "The two screens disagree about the gap");
+
+    if (toTheEnd) {
+      // Both cars last until time runs out. The two results must mirror each other.
+      const results = await Promise.all(pages.map(async page => {
+        const bar = page.locator("#duel-score");
+        await bar.getByText("Final", { exact: true }).waitFor({ timeout: 110000 });
+        const [, mine, theirs] = (await bar.innerText()).match(/You (\d+)\s*–\s*(\d+)\s*Rival/);
+        return [+mine, +theirs];
+      }));
+      assert.deepEqual(results[0], [...results[1]].reverse(), "The two results differ");
+      assert.ok(results[0].every(score => score > 0));
+      for (const page of pages) assert.equal(await page.locator("#turbo-rival-gap").count(), 0, "The gap outlived the race");
+    }
+    console.log(label + ": passed");
+  } catch (error) {
+    // Report the cause first: a busy page can also fail to take its screenshot.
+    console.error(label + ": " + error.message);
+    for (const [i, page] of pages.entries()) {
+      const seen = await Promise.race([
+        page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 400)),
+        new Promise(resolve => setTimeout(resolve, 5000, "page did not answer")),
+      ]).catch(problem => problem.message);
+      console.error(`  player ${i + 1}: ${JSON.stringify(page.lastPoll)} ${seen}`);
+    }
+    await Promise.allSettled(pages.map(async (page, i) => writeFileSync(`failure-turbo-${label}-${i + 1}.png`, await page.screenshot())));
+    throw new Error(label + ": " + error.message, { cause: error });
+  } finally {
+    await Promise.all(browsers.map(browser => browser.close()));
+  }
+}
+
+const desktop = [{ width: 1280, height: 800 }, false];
+const phone = [{ width: 390, height: 844 }, true];
+const landscape = [{ width: 844, height: 390 }, true];
+// One after another: a waiting player is matched with whoever queues next.
+await race("mobile", [phone, landscape], false);
+// Drawing one full desktop is enough for a runner without a GPU.
+await race("desktop", [desktop, landscape], true);
+assert.deepEqual(errors, []);

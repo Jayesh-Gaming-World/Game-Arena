@@ -135,6 +135,7 @@ const TURBO_HOW_TO = [
   "Your car survives 2 crashes. The third crash ends the run.",
   "Solo Hardcore: switch it on before you start for one life and double points. The first crash ends the run.",
   "Press P to pause. The race also pauses when you open Challenges, How to play or Feedback.",
+  "Online, you and your rival race the same road for 90 seconds. Their car is blue and you drive through each other. The highest score wins.",
   "Open Challenges to see today's Turbo Rush challenges, which earn Arena Currency (AC). They are separate from the other games' challenges.",
 ];
 
@@ -278,7 +279,7 @@ function part(name: string): object {
 const MULTIPLAYER: Record<string, "Live 1v1" | "2P Turns" | "2P Duel"> = {
   hyper_puck: "Live 1v1", spin_clash: "Live 1v1", pool_masters: "2P Turns",
   strike_zone: "2P Turns", bullseye: "2P Turns", cricket: "2P Turns", penalty: "2P Turns",
-  basketball: "2P Duel", galaxy_blitz: "2P Duel", turbo_rush: "2P Duel",
+  basketball: "2P Duel", galaxy_blitz: "2P Duel", turbo_rush: "Live 1v1",
   arrow_legends: "2P Duel", mini_golf_paradise: "2P Duel",
 };
 

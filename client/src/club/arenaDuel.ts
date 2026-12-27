@@ -1,4 +1,5 @@
 import { useQueues, type SharedPause } from "./duel";
+import type { CarPose, RivalTrack } from "../turboRival";
 import { useGameSessionOwnsOnline } from "../gameSessionContext";
 
 export const SCREENS = {
@@ -18,7 +19,7 @@ export const RULES: Record<OriginalGame, string> = {
   penalty: "Take turns in goal · 5 kicks each",
   cricket: "Bat and bowl · 1 over each",
   galaxy_blitz: "90 seconds · Highest score wins",
-  turbo_rush: "90 seconds · Highest score wins",
+  turbo_rush: "Same road · 90 seconds · Highest score wins",
 };
 export type Play = { seat: number; data: number[] };
 export type ArenaDuel = {
@@ -30,6 +31,15 @@ export type ArenaDuel = {
   play: (data: number[]) => void;
   progress: (score: number, done: boolean) => void;
   ready: () => void;
+  race?: Race;
+};
+/** Live positions in a race, updated outside React so they do not re-render the app. */
+export type Race = {
+  /** Set by the game: this player's car right now, sent with every poll. */
+  pose: (() => CarPose) | null;
+  rival: RivalTrack;
+  /** Seconds since GO on the match clock. */
+  clock: () => number | null;
 };
 export function useDuel(game: OriginalGame) {
   const ownsOnline = useGameSessionOwnsOnline();

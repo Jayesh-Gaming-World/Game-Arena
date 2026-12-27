@@ -5,7 +5,8 @@ import carModel from "../assets/models/turbo-car.glb";
 import sceneryModel from "../assets/models/turbo-scenery.glb";
 import trafficModel from "../assets/models/turbo-traffic.glb";
 import { loadCourtModel } from "./loadCourtModel";
-import { frameSteps, INTRO_ROAD_SPEED, step, WHEEL_RADIUS, wheelGroundSpeed, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
+import { frameSteps, INTRO_ROAD_SPEED, playFrame, WHEEL_RADIUS, wheelGroundSpeed, type Game, type GameEvent, type Input, type Vehicle, type VehicleKind } from "./turbo";
+import { rivalOpacity, type RivalTrack } from "./turboRival";
 import { flameMaterial, glowMaterial, HAZE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
 
 const PAINTS = ["#d9dde6", "#14171f", "#1b4f9c", "#f2a511", "#0f6b5c", "#7a2a86"];
@@ -211,7 +212,102 @@ function paintCopy(source: THREE.Object3D, paint: number) {
   return copy;
 }
 
-export function TurboWorld({ game, input, paused, onEvents }: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void }) {
+const RIVAL_PAINT = "#0a7dff";
+const TAG_SIZE = { width: 256, height: 96 };
+
+type RivalCar = { node: THREE.Group; tag: THREE.Sprite | null; flame: THREE.Mesh; solid: { material: THREE.Material; opacity: number }[]; extras: THREE.Object3D[]; dispose: () => void };
+
+/** The rival drives the same model in its own colour. Every material is a copy so it can fade. */
+function buildRival(source: THREE.Group, shadowMaterial: THREE.Material, glow: THREE.BufferGeometry, flameMaterial: THREE.Material, tailMaterial: THREE.Material): RivalCar {
+  const node = new THREE.Group();
+  const body = source.clone(true);
+  const made = new Map<THREE.Material, THREE.Material>();
+  body.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    let own = made.get(material) as THREE.MeshStandardMaterial | undefined;
+    if (!own) {
+      own = material.clone();
+      if (material.name.startsWith("Paint")) {
+        own.color.set(RIVAL_PAINT);
+        // The orange sunset swallows blue paint, so it carries some of its own light.
+        own.emissive.set(RIVAL_PAINT);
+        own.emissiveIntensity = 0.5;
+        own.metalness = 0.2;
+      }
+      made.set(material, own);
+    }
+    mesh.material = own;
+  });
+  const solid = [...made.values()].map((material) => ({ material, opacity: material.transparent ? material.opacity : 1 }));
+  for (const { material } of solid) material.transparent = true;
+  const ground = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const shadow = new THREE.Mesh(ground, shadowMaterial);
+  shadow.position.y = 0.03;
+  shadow.scale.set(3.1, 1, 5.6);
+  const extras: THREE.Object3D[] = [shadow];
+  for (const x of [-0.55, 0.55]) {
+    const tail = new THREE.Mesh(glow, tailMaterial);
+    tail.position.set(x, 0.7, 2.42);
+    tail.scale.setScalar(0.26);
+    extras.push(tail);
+  }
+  const flame = new THREE.Mesh(glow, flameMaterial);
+  flame.position.set(0, 0.445, 2.6);
+  flame.scale.setScalar(0.6);
+  node.add(body, ...extras, flame);
+
+  // A floating name tag. Native builds have no 2D canvas, so they rely on the paint and the HUD.
+  let tag: THREE.Sprite | null = null;
+  let texture: THREE.CanvasTexture | null = null;
+  const canvas = typeof document === "undefined" ? null : document.createElement("canvas");
+  const pen = canvas?.getContext?.("2d");
+  if (canvas && pen) {
+    canvas.width = TAG_SIZE.width;
+    canvas.height = TAG_SIZE.height;
+    pen.fillStyle = "rgba(8, 28, 48, 0.88)";
+    pen.strokeStyle = "#7fe3ff";
+    pen.lineWidth = 6;
+    pen.beginPath();
+    pen.roundRect(4, 4, 248, 64, 18);
+    pen.fill();
+    pen.stroke();
+    pen.fillStyle = "#7fe3ff";
+    pen.beginPath();
+    pen.moveTo(112, 72);
+    pen.lineTo(144, 72);
+    pen.lineTo(128, 92);
+    pen.fill();
+    pen.font = "900 44px Inter, Arial, sans-serif";
+    pen.textAlign = "center";
+    pen.textBaseline = "middle";
+    pen.fillStyle = "#ffffff";
+    pen.fillText("RIVAL", 128, 38);
+    texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+    tag.center.set(0.5, 0);
+    tag.renderOrder = 5; // Over the traffic, so the rival is easy to find.
+    node.add(tag);
+  }
+  return {
+    node,
+    tag,
+    flame,
+    solid,
+    extras,
+    dispose: () => {
+      node.removeFromParent();
+      ground.dispose();
+      texture?.dispose();
+      tag?.material.dispose();
+      for (const { material } of solid) material.dispose();
+    },
+  };
+}
+
+export function TurboWorld({ game, input, paused, rival, onEvents }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void }) {
   const { camera: baseCamera, gl, size, scene } = useThree();
   const camera = baseCamera as THREE.PerspectiveCamera;
   const [models, setModels] = useState<Models | null>(null);
@@ -277,6 +373,8 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
   const bodyRef = useRef<THREE.Group>(null);
   const flames = useRef<(THREE.Group | null)[]>([]);
   const trafficRoot = useRef<THREE.Group>(null);
+  const rivalRoot = useRef<THREE.Group>(null);
+  const rivalCar = useRef<RivalCar | null>(null);
   const pickupRoot = useRef<THREE.Group>(null);
   const particleMesh = useRef<THREE.InstancedMesh>(null);
   const streakMesh = useRef<THREE.InstancedMesh>(null);
@@ -308,6 +406,19 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    const root = rivalRoot.current;
+    if (!models || !rival || !root) return;
+    const car = buildRival(models.car, materials.shadow, geometries.glow, materials.flameGlow, materials.tail);
+    car.node.visible = false;
+    root.add(car.node);
+    rivalCar.current = car;
+    return () => {
+      rivalCar.current = null;
+      car.dispose();
+    };
+  }, [models, rival, materials, geometries]);
 
   // Sunset reflections for the paint and glass, made from the same sky the player sees.
   useEffect(() => {
@@ -407,10 +518,10 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
     // idle car can still animate while the pre-race stage is loading.
     if (paused && game.phase !== "ready") return;
     // Physics keeps the 1/30 s clamp; the countdown and wreck timers use real elapsed time.
-    const { dt, clockDt } = frameSteps(delta, paused);
+    const { dt } = frameSteps(delta, paused);
     clock.current += dt;
     idle.current += Math.min(delta, 1 / 30);
-    if (!paused) step(game, input, dt, clockDt);
+    if (!paused) playFrame(game, input, delta);
     if (game.events.length) {
       const events = game.events.splice(0);
       react(events);
@@ -487,6 +598,37 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
         list.push(entry.node);
         spare.current.set(entry.key, list);
         cars.current.delete(id);
+      }
+    }
+
+    // ----- the other player
+    const other = rivalCar.current;
+    const seen = rival?.advance(delta);
+    if (other) {
+      const ahead = seen ? seen.s - game.distance : 0;
+      const opacity = seen ? seen.alpha * rivalOpacity(ahead, seen.x - game.x) : 0;
+      other.node.visible = opacity > 0.01 && ahead < VISIBLE;
+      if (seen && other.node.visible) {
+        const d = Math.max(ahead, 0);
+        const b = shared.uBend.value;
+        other.node.position.set(seen.x + b * d * d, 0, -ahead);
+        other.node.rotation.y = -2 * b * d - seen.vx * 0.016;
+        for (const { material, opacity: full } of other.solid) material.opacity = full * opacity;
+        for (const extra of other.extras) extra.visible = opacity > 0.5;
+        other.flame.visible = seen.boost && !seen.wrecked && opacity > 0.5;
+        for (const tag of WHEELS) {
+          const wheel = other.node.getObjectByName(`PlayerWheel_${tag}`);
+          if (!wheel) continue;
+          wheel.rotation.order = "YXZ";
+          wheel.rotation.x -= (seen.v * dt) / WHEEL_RADIUS;
+        }
+        if (other.tag) {
+          // Keep the tag readable as the car gets smaller.
+          const size = Math.min(9, 1.5 + d * 0.035);
+          other.tag.scale.set(size, (size * TAG_SIZE.height) / TAG_SIZE.width, 1);
+          other.tag.position.y = 1.5;
+          other.tag.material.opacity = seen.alpha * (ahead < -1 ? 0 : 0.95);
+        }
       }
     }
 
@@ -735,6 +877,7 @@ export function TurboWorld({ game, input, paused, onEvents }: { game: Game; inpu
       </group>
 
       <group ref={trafficRoot} />
+      <group ref={rivalRoot} />
       <group ref={pickupRoot} />
       <instancedMesh ref={particleMesh} args={[undefined, undefined, MAX_PARTICLES]} material={materials.spark} frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { apiRequest, isApiError } from "../api";
 import type { Frame, SharedTable } from "./table";
 import type { ArenaDuel, Play } from "./arenaDuel";
+import { RivalTrack, type CarPose } from "../turboRival";
 import type { Match } from "./match";
 import {
   startQueue,
@@ -34,6 +35,8 @@ type State = PauseResponse & {
   /** Shared tables after the match: idle, waiting, offered, declined, unavailable. */
   rematch?: Rematch;
   rivalAccepted?: boolean;
+  /** Races only: the rival's last position, its race time and its age in seconds. */
+  rivalCar?: (CarPose & { at: number; age: number }) | null;
 };
 export type Rematch = "" | "idle" | "waiting" | "offered" | "declined" | "unavailable";
 export type Queue = State & {
@@ -92,6 +95,8 @@ export function leave(game: string) {
 export function pending(q: Queue) {
   return ["waiting", "ready", "accepted"].includes(q.phase);
 }
+// Monotonic where the platform has it, so a clock change cannot disturb a race.
+const tick = () => (typeof performance === "undefined" || !performance.now ? Date.now() : performance.now());
 
 const SEARCHES = "arena-pending-searches";
 let queueScope: string | undefined;
@@ -210,6 +215,10 @@ export function join(
   const searchScope = resumeTicket ? undefined : queueScope;
   const shared = game === "pool_masters" || game === "spin_clash";
   const original = !round && game !== "hyper_puck";
+  const racing = game === "turbo_rush";
+  const RACE_SECONDS = 90;
+  let raceClock: { elapsed: number; read: number } | null = null;
+  let scoreShown = 0;
   let confirmedPause: SharedPause | null = null;
   let provisionalPause: SharedPause | undefined;
   let pauseRequest: Promise<void> | undefined;
@@ -247,6 +256,16 @@ export function join(
         done = finished;
         if (done) wake();
       },
+      ...(racing
+        ? {
+            race: {
+              pose: null,
+              rival: new RivalTrack(),
+              clock: () =>
+                raceClock && raceClock.elapsed + (tick() - raceClock.read) / 1000,
+            },
+          }
+        : {}),
       ready() {
         if (!ready) {
           ready = true;
@@ -280,6 +299,9 @@ export function join(
           score: shared ? 0 : (round?.score ?? points),
           done: !shared && (done || round?.phase === "end"),
           ...(q.online && action === "poll" ? { ready, move } : {}),
+          ...(action === "poll" && q.online?.live && !q.pauseState && q.online.race?.pose
+            ? { car: q.online.race.pose() }
+            : {}),
           ...((action === "pause" || action === "resume") && q.pauseCycle
             ? { pause_cycle: q.pauseCycle }
             : {}),
@@ -458,6 +480,7 @@ export function join(
     requested = false;
     if (action === vote) vote = "";
     try {
+      const asked = tick();
       const request = send(action);
       if (action === "join") joining = request;
       const result = await request;
@@ -491,8 +514,9 @@ export function join(
         q.error ||
         (!pending(q) &&
           (!q.online ||
-            q.score !== result.score ||
-            q.rival !== result.rival ||
+            // Race polls are frequent. Twice a second is enough for the match bar.
+            ((q.score !== result.score || q.rival !== result.rival) &&
+              (!racing || result.phase !== "live" || asked - scoreShown >= 500)) ||
             q.finished !== result.finished ||
             q.rivalFinished !== result.rivalFinished ||
             q.waitingForLoad !== result.waitingForLoad ||
@@ -504,10 +528,26 @@ export function join(
         if (result.events && result.events.length > online.events.length)
           online.events = result.events;
         if (move && online.events.length > move.index) move = undefined;
+        if (online.race) {
+          const now = tick();
+          const trip = (now - asked) / 1000;
+          raceClock =
+            result.phase === "live" && !result.pauseState
+              ? { elapsed: RACE_SECONDS - result.seconds + trip / 2, read: now }
+              : null;
+          // The rival's update spent about as long on its way up as this reply did coming down.
+          if (result.rivalCar)
+            online.race.rival.push(result.rivalCar, result.rivalCar.at, result.rivalCar.age + trip);
+        }
       }
       const previousRoom = q.room;
       const wasPending = pending(q);
-      const { pauseState, pauseRevision, pauseCycle, opponentLeft, ...snapshot } = result;
+      const { pauseState, pauseRevision, pauseCycle, opponentLeft, rivalCar: _car, ...snapshot } = result;
+      if (racing && !changed) {
+        // Compare the next reply with what is on screen, not with this one.
+        snapshot.score = q.score;
+        snapshot.rival = q.rival;
+      } else if (changed) scoreShown = asked;
       Object.assign(q, snapshot, { error: "" });
       if (wasPending && !pending(q)) rememberSearch(searchScope, game, false);
       if (previousRoom && q.room !== previousRoom) {
@@ -670,6 +710,8 @@ export function join(
             ? 250
             : pending(q)
               ? 1800
+              : racing && q.online?.live && !q.pauseState && !done
+                ? 140
               : q.online
                 ? ["galaxy_blitz", "turbo_rush", "basketball"].includes(game)
                   ? 600

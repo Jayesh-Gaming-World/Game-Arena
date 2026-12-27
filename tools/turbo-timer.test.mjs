@@ -161,8 +161,9 @@ test("driving physics is unchanged: movement uses the clamped step", () => {
 
 test("TurboWorld feeds the real-time clock to step and keeps the PR #67 intro wheels", () => {
   const world = readFileSync(new URL("../client/src/TurboWorld.tsx", import.meta.url), "utf8");
-  assert.match(world, /const \{ dt, clockDt \} = frameSteps\(delta, paused\);/);
-  assert.match(world, /step\(game, input, dt, clockDt\);/);
+  assert.match(world, /const \{ dt \} = frameSteps\(delta, paused\);/);
+  // playFrame splits the frame into the physics and real-time steps. turbo-live.test.mjs checks both.
+  assert.match(world, /if \(!paused\) playFrame\(game, input, delta\);/);
   assert.match(world, /shared\.uTravel\.value \+= Math\.min\(delta, 1 \/ 30\) \* INTRO_ROAD_SPEED;/);
   assert.match(world, /const wheelDt = game\.phase === "ready" \? Math\.min\(delta, 1 \/ 30\) : dt;/);
   assert.match(world, /wheelGroundSpeed\(game\.phase, game\.speed\)/);

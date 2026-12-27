@@ -4,10 +4,11 @@ import { StyleSheet } from "react-native";
 import * as THREE from "three";
 import type { Game, GameEvent, Input } from "./turbo";
 import { TurboEffects } from "./turboEffects";
+import type { RivalTrack } from "./turboRival";
 import { TurboWorld } from "./TurboWorld";
 import { WarmShaders } from "./warmShaders";
 
-export function TurboStage(props: { game: Game; input: Input; paused: boolean; onEvents: (events: GameEvent[]) => void }) {
+export function TurboStage(props: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void }) {
   const quality = useCanvasQuality("percentage");
   const { high } = useGraphicsQuality();
   return (

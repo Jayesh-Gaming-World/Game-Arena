@@ -37,12 +37,26 @@ EVENTS = {"bullseye": 10, "cricket": 24, "penalty": 20}
 # the result briefly to collect the points earned since each seat's last poll.
 SCORE_ATTACK = {"basketball", "galaxy_blitz", "turbo_rush"}
 SETTLE = 5
+# Both cars are on the road together: each poll carries this car and returns the rival's.
+RACES = {"turbo_rush"}
 
 
 class Move(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
     index: int = Field(ge=0, lt=42)
     data: list[float] = Field(min_length=1, max_length=5)
+
+
+class Car(BaseModel):
+    """Where a car is on the road. Display only: it never affects the score."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    s: float = Field(ge=0, le=20_000)
+    x: float = Field(ge=-7, le=7)
+    v: float = Field(ge=0, le=150)
+    vx: float = Field(0, ge=-30, le=30)
+    boost: bool = False
+    wrecked: bool = False
 
 
 def create(db, room, game, tickets, now):
@@ -195,6 +209,11 @@ def update(db, game, me, other, payload, left, gone, now):
         score = payload.score
     elif settling and not me["finished"]:
         score = max(score, payload.score)
+    # Race time stops during a pause, so positions keep their age across it.
+    race_time = 0 if waiting else club_pause.clock(state, now) - start
+    car = me.get("car")
+    if payload.car and playing:
+        car = {**payload.car.model_dump(), "at": race_time}
     can_finish = len(events) >= EVENTS.get(game, 0)
     if game == "strike_zone":
         can_finish = bowling_turn(events)[0] is None
@@ -207,9 +226,12 @@ def update(db, game, me, other, payload, left, gone, now):
         or (done and other["finished"])
     )
     db.execute(
-        "UPDATE club_queue SET seen=%s,score=%s,finished=%s,left_game=%s WHERE ticket=%s",
-        (now, score, done or ended, left, me["ticket"]),
+        "UPDATE club_queue SET seen=%s,score=%s,finished=%s,left_game=%s,car=%s WHERE ticket=%s",
+        (now, score, done or ended, left, Jsonb(car) if car else None, me["ticket"]),
     )
+    rival_car = other.get("car") if other and game in RACES and active and not ended else None
+    if rival_car:
+        rival_car = {**rival_car, "age": round(max(0, race_time - rival_car["at"]), 3)}
     if game == "penalty" and len(events) % 2 and events[-1]["seat"] != seat:
         events = [*events[:-1], {"seat": 1 - seat, "data": []}]
     return {
@@ -231,6 +253,7 @@ def update(db, game, me, other, payload, left, gone, now):
         "opponentLeft": bool(other and other["left_game"]),
         **club_pause.response(state, ended),
         "events": events,
+        **({"rivalCar": rival_car} if game in RACES else {}),
         "cancelled": cancelled,
         "waitingForLoad": waiting,
         "finished": done,

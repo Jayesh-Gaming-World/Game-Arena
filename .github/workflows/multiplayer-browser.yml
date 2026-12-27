@@ -20,7 +20,7 @@ permissions:
 jobs:
   two-players:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     services:
       postgres:
         image: postgres:16
@@ -66,6 +66,7 @@ jobs:
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8046/api/ready
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/multiplayer.browser.mjs http://127.0.0.1:8046
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/club-join-notice.browser.mjs http://127.0.0.1:8046
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/turbo-live.browser.mjs http://127.0.0.1:8046
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
