@@ -287,7 +287,44 @@ async function run(browser, mobile) {
   const gamesControl = page.locator("#dev-games-control");
   const hoops = gamesControl.locator('[data-game="basketball"]');
   await hoops.waitFor();
-  assert.equal(await gamesControl.locator(".devgc-card").count(), gameSlugs.length, tag + " all games stay manageable");
+  const rows = gamesControl.getByRole("listitem");
+  const search = gamesControl.getByRole("searchbox", { name: "Search games" });
+  const statusFilter = gamesControl.getByLabel("Filter by status");
+  const noMatches = gamesControl.getByText("No games match these filters.", { exact: true });
+  const clearFilters = gamesControl.getByRole("button", { name: "Clear filters" });
+  assert.equal(await rows.count(), gameSlugs.length, tag + " all games stay manageable");
+
+  await search.fill("  FAST hoops  ");
+  assert.deepEqual(await rows.locator("h2").allTextContents(), ["Fast Hoops"]);
+  await statusFilter.selectOption("suspended");
+  await noMatches.waitFor();
+  assert.equal(await rows.count(), 0, tag + " search and saved status filters combine");
+  await clearFilters.click();
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await statusFilter.inputValue(), "all");
+  assert.equal(await rows.count(), gameSlugs.length);
+
+  await statusFilter.selectOption("suspended");
+  assert.deepEqual(await rows.locator("h2").allTextContents(), ["Pool Masters"]);
+  await gamesControl.getByRole("button", { name: "Back to Developer tools" }).click();
+  await gamesTool.click();
+  await rows.first().waitFor();
+  assert.equal(await statusFilter.inputValue(), "suspended", tag + " status filter survives reopening Games Control");
+  assert.deepEqual(await rows.locator("h2").allTextContents(), ["Pool Masters"]);
+  await statusFilter.selectOption("all");
+
+  async function checkGameRows(label) {
+    await noClipOrOverlap(page, ".devgc-toolbar input, .devgc-toolbar select, .devgc-toolbar button", label + " toolbar");
+    const rowBoxes = await noClipOrOverlap(page, ".devgc-row", label + " list");
+    for (let i = 1; i < rowBoxes.length; i++) {
+      const first = rowBoxes[0];
+      const previous = rowBoxes[i - 1];
+      const current = rowBoxes[i];
+      assert.ok(Math.abs(current.x - first.x) < 1 && Math.abs(current.width - first.width) < 1
+        && current.y >= previous.y + previous.height - 1, label + " games must stack in one column");
+    }
+    await textFits(page, ".devgc-game-title, .devgc-metrics dt, .devgc-metrics dd, .devgc-actions", label + " metrics and actions");
+  }
   const metric = name => hoops.locator(`[data-metric="${name}"] dd`);
   await metric("unique_players").getByText("14", { exact: true }).waitFor();
   assert.equal(await metric("play_seconds").textContent(), "1h 01m");
@@ -296,9 +333,7 @@ async function run(browser, mobile) {
   assert.equal(await metric("ac_earned").textContent(), "17 AC");
   assert.match(await metric("ac_spent").textContent(), /Unavailable/);
   assert.equal(await gamesControl.locator('[data-game="pool-masters"] a').count(), 0, tag + " suspended games show no play link");
-  await noClipOrOverlap(page, ".devgc-toolbar select, .devgc-toolbar button", tag + " Games Control toolbar");
-  await noClipOrOverlap(page, ".devgc-card", tag + " Games Control grid");
-  await textFits(page, ".devgc-game-title, .devgc-metrics dt, .devgc-metrics dd, .devgc-actions", tag + " Games Control metrics and actions");
+  await checkGameRows(tag + " Games Control");
   await capture(page, tag + "-games-control");
 
   await gamesControl.getByLabel("Stats period").selectOption("7d");
@@ -316,6 +351,15 @@ async function run(browser, mobile) {
   const save = hoops.getByRole("button", { name: "Save Fast Hoops status" });
   assert.equal(await save.isDisabled(), true);
   await status.selectOption("archived");
+  await statusFilter.selectOption("archived");
+  await noMatches.waitFor();
+  await statusFilter.selectOption("active");
+  await search.fill("Bullseye");
+  await hoops.waitFor({ state: "hidden" });
+  await search.fill("Fast Hoops");
+  await hoops.waitFor();
+  assert.equal(await status.inputValue(), "archived", tag + " changing search and status filters preserves the draft");
+  assert.equal(await save.isEnabled(), true);
   assert.equal(patchRequests.length, 0, tag + " setting a draft does not update production");
   const activeChip = hoops.locator('[data-game-status="active"]');
   await activeChip.waitFor();
@@ -329,6 +373,8 @@ async function run(browser, mobile) {
   rejectSave = false;
   if (mobile) await save.tap();
   else await save.click();
+  await noMatches.waitFor();
+  await statusFilter.selectOption("archived");
   const archiveChip = hoops.locator('[data-game-status="archived"]');
   await archiveChip.waitFor();
   const archivePaint = await archiveChip.screenshot({ animations: "disabled" });
@@ -339,10 +385,11 @@ async function run(browser, mobile) {
     { slug: "basketball", body: { status: "archived" } },
   ], tag + " only Save writes the selected game status");
   await capture(page, tag + "-games-control-archive");
+  await search.fill("");
+  await statusFilter.selectOption("all");
   if (mobile) {
     await page.setViewportSize({ width: 844, height: 390 });
-    await noClipOrOverlap(page, ".devgc-toolbar select, .devgc-toolbar button", "landscape Games Control toolbar");
-    await noClipOrOverlap(page, ".devgc-card", "landscape Games Control grid");
+    await checkGameRows("landscape Games Control");
     await status.scrollIntoViewIfNeeded();
     const statusBox = await status.boundingBox();
     assert.ok(statusBox && statusBox.y >= 0 && statusBox.y + statusBox.height <= 390,
