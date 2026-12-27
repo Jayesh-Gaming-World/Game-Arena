@@ -58,7 +58,7 @@ The lobby has 12 playable games. Each tile shows its multiplayer mode. **Live 1v
 
 - Race a red sports car along a coastal road at sunset. The car speeds up by itself; steer with the arrow keys, A/D, or by dragging.
 - Hold Space, Up, or W to use nitro boost, which is faster and scores double for distance. Refill nitro with blue bottles or by passing close to other cars.
-- Near misses score points and build combos of up to 5 times. Every kilometre is a checkpoint worth 500 points, and the road gets faster and busier.
+- Near misses score points and build combos of up to 5 times. A near-miss streak multiplies every point earned: 1.1x from 10 in a row, 1.2x from 25, and 1.5x from 100. It ends on a crash or after 10 seconds without a near miss. Every kilometre is a checkpoint worth 500 points, and the road gets faster and busier.
 - Your car survives 2 crashes; the third ends the run.
 - Online, two players race on the same road for 90 seconds with the same traffic. You see the rival's blue car and the gap to it. The cars pass through each other, and the highest score wins.
 

@@ -130,6 +130,7 @@ const TURBO_HOW_TO = [
   "Down, S or the Brake button slows you down.",
   "Refill nitro by catching the blue bottles, or by passing close to another car.",
   "Each near miss scores points, and several in a row build a combo of up to 5 times.",
+  "Near misses in a row also build a streak. From 10 in a row every point is worth 1.1 times as much, from 25 it is 1.2 times and from 100 it is 1.5 times. A crash, or 10 seconds without a near miss, ends the streak.",
   "Every kilometre is a checkpoint worth 500 points. The road gets faster and busier as you go.",
   "Watch for blinking lights: some cars change lanes.",
   "Your car survives 2 crashes. The third crash ends the run.",

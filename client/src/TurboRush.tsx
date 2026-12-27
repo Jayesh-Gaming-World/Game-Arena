@@ -3,7 +3,7 @@ import { StagePoster } from "./StagePoster";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { extraLife, launch, MAX_HULL, newGame, OVERDRIVE_SECONDS, type Game, type GameEvent, type Input } from "./turbo";
+import { extraLife, launch, MAX_HULL, newGame, OVERDRIVE_SECONDS, streakMultiplier, type Game, type GameEvent, type Input } from "./turbo";
 import { BoostBar } from "./boosts/BoostBar";
 import { useBoosts } from "./boosts/useBoosts";
 import { rivalGap } from "./turboRival";
@@ -30,6 +30,9 @@ function snapshot(game: Game) {
     kmh: Math.round(game.speed * 3.6),
     topKmh: Math.round(game.topSpeed * 3.6),
     near: game.nearMisses,
+    streak: game.streak,
+    multiplier: streakMultiplier(game.streak),
+    streakEnding: game.streakTime < 3,
     hull: game.hull,
     hardcore: game.hardcore,
     nitro: Math.round(game.nitro * 100),
@@ -152,7 +155,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
     for (const event of events) {
       if (event.type === "go") say("GO!");
       if (event.type === "near") {
-        say(event.combo > 1 ? `Near miss x${event.combo}  +${event.points}` : `Near miss  +${event.points}`);
+        if (event.raised) say(`${event.streak} near-miss streak! Score x${event.multiplier}`);
+        else say(event.combo > 1 ? `Near miss x${event.combo}  +${event.points}` : `Near miss  +${event.points}`);
         sounds.current?.nearMiss(event.combo);
       }
       if (event.type === "nitro") say("Nitro!");
@@ -336,6 +340,11 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                 <View style={styles.panel}>
                   <Text style={styles.hudLabel}>SCORE</Text>
                   <Text style={[styles.score, small && styles.scoreSmall]}>{hud.score}</Text>
+                  {hud.multiplier > 1 ? (
+                    <Text nativeID="turbo-streak" accessibilityLabel={`Score times ${hud.multiplier}, ${hud.streak} near misses in a row`} numberOfLines={1} style={[styles.streak, small && styles.gapSmall, hud.streakEnding && styles.streakEnding]}>
+                      x{hud.multiplier} · {hud.streak}
+                    </Text>
+                  ) : null}
                 </View>
                 {hud.hardcore ? <HardcoreBadge id="turbo-hardcore-badge" /> : null}
               </View>
@@ -530,6 +539,8 @@ const styles = StyleSheet.create({
   score: { color: "#ffffff", fontSize: 28, fontWeight: "900", ...shadow },
   distance: { color: "#ffe2a8", fontSize: 24, fontWeight: "900", ...shadow },
   gap: { color: "#7fe3ff", fontSize: 12, fontWeight: "900", ...shadow },
+  streakEnding: { color: "#ff8f6b" },
+  streak: { color: "#ffe45c", fontSize: 12, fontWeight: "900", ...shadow },
   gapSmall: { fontSize: 11 },
   scoreSmall: { fontSize: 17 },
   hull: { flexDirection: "row", gap: 5, paddingVertical: 4 },

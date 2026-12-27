@@ -78,7 +78,7 @@ export type Pickup = { id: number; x: number; s: number };
 
 export type GameEvent =
   | { type: "go" }
-  | { type: "near"; points: number; combo: number; x: number }
+  | { type: "near"; points: number; combo: number; x: number; streak: number; multiplier: number; raised: boolean }
   | { type: "checkpoint"; km: number; points: number }
   | { type: "nitro" }
   | { type: "crash"; x: number; hull: number }
@@ -128,6 +128,9 @@ export type Game = {
   safe: number;
   combo: number;
   comboTime: number;
+  /** Near misses in a row. Ends on a crash, or after STREAK_SECONDS without another one. */
+  streak: number;
+  streakTime: number;
   nearMisses: number;
   checkpoints: number;
   topSpeed: number;
@@ -163,6 +166,8 @@ export function newGame(): Game {
     safe: 0,
     combo: 0,
     comboTime: 0,
+    streak: 0,
+    streakTime: 0,
     nearMisses: 0,
     checkpoints: 0,
     topSpeed: 0,
@@ -204,6 +209,20 @@ export function launch(game: Game, course?: Course, hardcore = false): void {
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+/** Longer than the combo, so that a long streak is hard but possible. */
+export const STREAK_SECONDS = 10;
+
+/** Near misses in a row, and what every point earned from then on is worth. */
+export const STREAK_BONUSES = [
+  { streak: 100, multiplier: 1.5 },
+  { streak: 25, multiplier: 1.2 },
+  { streak: 10, multiplier: 1.1 },
+];
+
+export function streakMultiplier(streak: number): number {
+  return STREAK_BONUSES.find((bonus) => streak >= bonus.streak)?.multiplier ?? 1;
+}
 
 export function cruiseSpeed(distance: number): number {
   return 40 + Math.min(30, distance / 130);
@@ -434,6 +453,8 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
   game.safe = Math.max(0, game.safe - dt);
   game.comboTime = Math.max(0, game.comboTime - dt);
   if (game.comboTime === 0) game.combo = 0;
+  game.streakTime = Math.max(0, game.streakTime - dt);
+  if (game.streakTime === 0) game.streak = 0;
 
   if (!game.course) changeLanes(game, dt);
   for (const car of game.traffic) {
@@ -448,6 +469,7 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
       game.safe = 2.2;
       game.speed = Math.max(16, game.speed * 0.45);
       game.combo = 0;
+      game.streak = 0;
       game.boosting = false;
       car.s = -1e6;
       if (game.course) car.base = -1e6;
@@ -464,10 +486,14 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
         game.combo += 1;
         game.comboTime = 3.5;
         game.nearMisses += 1;
-        const base = 100 * Math.min(5, game.combo);
-        game.bonus += base;
+        const earlier = streakMultiplier(game.streak);
+        game.streak += 1;
+        game.streakTime = STREAK_SECONDS;
+        const multiplier = streakMultiplier(game.streak);
+        const points = Math.round(100 * Math.min(5, game.combo) * multiplier);
+        game.bonus += points;
         game.nitro = Math.min(1, game.nitro + 0.13);
-        game.events.push({ type: "near", points: scorePoints(base, game.hardcore), combo: game.combo, x: car.x });
+        game.events.push({ type: "near", points: scorePoints(points, game.hardcore), combo: game.combo, x: car.x, streak: game.streak, multiplier, raised: multiplier > earlier });
       }
     }
   }
@@ -483,13 +509,15 @@ export function step(game: Game, input: Input, dt: number, clockDt: number = dt)
     return ahead > -12;
   });
 
-  // Boosting doubles the points for distance.
-  if (game.boosting) game.bonus += moved;
+  // Boosting doubles the points for distance, and a near-miss streak multiplies all points.
+  const multiplier = streakMultiplier(game.streak);
+  game.bonus += moved * ((game.boosting ? 2 : 1) * multiplier - 1);
   const km = Math.floor(game.distance / CHECKPOINT);
   if (km > game.checkpoints && game.phase === "playing") {
     game.checkpoints = km;
-    game.bonus += 500;
-    game.events.push({ type: "checkpoint", km, points: scorePoints(500, game.hardcore) });
+    const points = Math.round(500 * multiplier);
+    game.bonus += points;
+    game.events.push({ type: "checkpoint", km, points: scorePoints(points, game.hardcore) });
   }
   // Distance and bonus stay raw; the Hardcore multiplier applies to the whole total.
   game.score = scorePoints(Math.floor(game.distance + game.bonus), game.hardcore);

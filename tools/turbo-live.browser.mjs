@@ -1,3 +1,4 @@
+// Feedback #139: the near-miss streak fits the HUD on every screen.
 // Feedback #127: two real players race on the same Turbo Rush road and see each other's car.
 // Run against a disposable local server: node tools/turbo-live.browser.mjs http://127.0.0.1:8122
 import assert from "node:assert/strict";
@@ -134,9 +135,71 @@ async function race(label, sizes, toTheEnd) {
   }
 }
 
+// Start a solo race on a long streak and check that its label is readable and clear of other panels.
+async function streakHud(browser, label, [viewport, touch]) {
+  const page = await browser.newPage({ viewport, hasTouch: touch, isMobile: touch, serviceWorkers: "block" });
+  page.setDefaultTimeout(30000);
+  page.on("pageerror", error => errors.push(label + ": " + error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("mini-basketball-name", "Racer");
+    localStorage.setItem("arena-continue-as-guest", "1");
+    localStorage.setItem("arena_graphics_quality", "low");
+  });
+  let changed = false;
+  await page.route("**/*.js", async route => {
+    const reply = await route.fetch();
+    const code = await reply.text();
+    const body = code.replace(/streak:0,streakTime:0/, "streak:100,streakTime:60");
+    changed ||= body !== code;
+    await route.fulfill({ response: reply, body });
+  });
+  try {
+    await page.goto(site.href, { waitUntil: "domcontentloaded" });
+    await page.locator("#arena-tile-turbo-rush").click();
+    await page.locator("#game-loading").waitFor({ state: "hidden" });
+    await button(page, "START RACE").click();
+    const streak = page.locator("#turbo-streak");
+    await streak.waitFor();
+    assert.ok(changed, "The build no longer matches the streak fixture");
+    assert.equal(await streak.getAttribute("aria-label"), "Score times 1.5, 100 near misses in a row");
+    // A long score, as late in a good run.
+    const problem = await streak.evaluate(el => {
+      const panel = el.parentElement;
+      panel.children[1].textContent = "128450";
+      const a = panel.getBoundingClientRect();
+      if (el.scrollWidth > el.clientWidth + 1) return "label is cut off";
+      const stage = document.querySelector("#turbo-stage").getBoundingClientRect();
+      if (a.left < stage.left || a.top < stage.top) return "panel leaves the stage";
+      // The score panel shares a column with the Hardcore badge. Compare it with the other columns.
+      const column = panel.parentElement;
+      return [...column.parentElement.children].some(other => {
+        const b = other.getBoundingClientRect();
+        return other !== column && a.left < b.right - 1 && b.left < a.right - 1;
+      }) ? "panel overlaps another" : "";
+    });
+    if (shots) await page.screenshot({ path: `${shots}/streak-${label}.png` });
+    assert.equal(problem, "", label);
+    console.log("streak " + label + ": passed");
+  } catch (error) {
+    writeFileSync(`failure-streak-${label}.png`, await page.screenshot());
+    throw error;
+  } finally {
+    await page.close();
+  }
+}
+
 const desktop = [{ width: 1280, height: 800 }, false];
 const phone = [{ width: 390, height: 844 }, true];
 const landscape = [{ width: 844, height: 390 }, true];
+const solo = await launch();
+try {
+  await streakHud(solo, "desktop", desktop);
+  await streakHud(solo, "phone", phone);
+  await streakHud(solo, "landscape", landscape);
+} finally {
+  await solo.close();
+}
 // One after another: a waiting player is matched with whoever queues next.
 await race("mobile", [phone, landscape], false);
 // Drawing one full desktop is enough for a runner without a GPU.
