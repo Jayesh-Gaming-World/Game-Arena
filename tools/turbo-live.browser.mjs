@@ -73,12 +73,16 @@ async function race(label, sizes, toTheEnd) {
     // The gap must fit inside the stage without covering other HUD panels.
     for (const page of pages) {
       const { width, height } = page.viewportSize();
-      // The live gap can disappear between polls (e.g. an aged rival pose).
-      // Resolve the actual label and measure both assertions in one DOM task,
-      // rather than dereferencing a second query after boundingBox().
-      const { box, clash } = await page.locator("#turbo-rival-gap").evaluate(label => {
+      // A live gap may unmount between locator resolution and evaluation when
+      // an aged rival pose is hidden. Resolve a connected, visible gap inside
+      // the same browser task as both measurements. No geometry is skipped:
+      // the existing 15s page timeout fails if no such DOM snapshot exists.
+      const measurement = await page.waitForFunction(() => {
+        const label = document.getElementById("turbo-rival-gap");
+        const mine = label?.parentElement;
+        if (!label?.isConnected || !mine?.parentElement) return false;
         const box = label.getBoundingClientRect().toJSON();
-        const mine = label.parentElement;
+        if (box.width <= 0 || box.height <= 0 || getComputedStyle(label).visibility !== "visible") return false;
         // Measure with a long gap, then let the next update restore the text.
         const text = label.firstChild ?? label;
         const now = text.textContent;
@@ -90,7 +94,9 @@ async function race(label, sizes, toTheEnd) {
         });
         text.textContent = now;
         return { box, clash: overlaps };
-      });
+      }, undefined, { timeout: 15000 });
+      const { box, clash } = await measurement.jsonValue();
+      await measurement.dispose();
       assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, "Gap is clipped");
       assert.equal(clash, false, label + ": the gap overlaps another HUD panel");
     }
