@@ -14,10 +14,10 @@ const site = "https://arena.test";
 const shots = process.env.PUCK_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const views = [
-  { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false, upright: false },
-  { name: "phone", viewport: { width: 390, height: 844 }, touch: true, upright: true },
-  { name: "small-phone", viewport: { width: 320, height: 568 }, touch: true, upright: true },
-  { name: "landscape", viewport: { width: 844, height: 390 }, touch: true, upright: false },
+  { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false },
+  { name: "phone", viewport: { width: 390, height: 844 }, touch: true },
+  { name: "small-phone", viewport: { width: 320, height: 568 }, touch: true },
+  { name: "landscape", viewport: { width: 844, height: 390 }, touch: true },
 ];
 
 function serve(state) {
@@ -72,6 +72,8 @@ const mallet = page => rink(page, () => ({ ...document.getElementById("hyperpuck
 const phase = page => page.locator("#hyperpuck2-play").getAttribute("data-phase");
 
 // The whole table and its controls are on screen, with no sideways scroll and no overlap.
+const where0 = report => JSON.stringify(report.canvas);
+
 async function checkLayout(page, label) {
   const report = await page.evaluate(() => {
     const box = id => document.getElementById(id)?.getBoundingClientRect().toJSON();
@@ -84,6 +86,15 @@ async function checkLayout(page, label) {
     };
   });
   const { canvas, score, boosts, width, height } = report;
+  // The table is vertical on every screen: taller than it is wide, CPU goal at the top.
+  assert.ok(canvas.height > canvas.width, "table is vertical " + where0(report));
+  const ends = await page.evaluate(() => {
+    const c = document.getElementById("hyperpuck2-canvas");
+    const g = c.rink.game;
+    return { mine: c.rink.screen(0, 300).y, theirs: c.rink.screen(1000, 300).y, vertical: document.getElementById("hyperpuck2-play").dataset.vertical };
+  });
+  assert.equal(ends.vertical, "true", "data-vertical " + label);
+  assert.ok(ends.mine > ends.theirs, "your goal is at the bottom " + label + " " + JSON.stringify(ends));
   const where = label + " " + JSON.stringify(report);
   assert.ok(report.overflow <= 0, "horizontal overflow " + where);
   for (const item of [canvas, score, boosts, ...report.buttons].filter(Boolean)) {
@@ -136,7 +147,9 @@ try {
     await page.locator("#game-loading").waitFor({ state: "hidden" });
     await page.locator("#hyperpuck2-start").waitFor();
     await page.waitForTimeout(1200);
-    assert.equal(await page.locator("#hyperpuck2-play").getAttribute("data-vertical"), String(view.upright));
+    assert.equal(await page.locator("#hyperpuck2-play").getAttribute("data-vertical"), "true", label + " table is vertical");
+    const startBox = await canvas.boundingBox();
+    assert.ok(startBox.height > startBox.width, label + " table rect is taller than wide " + JSON.stringify(startBox));
     assert.equal(await page.getByRole("radio", { name: "Casual" }).getAttribute("aria-checked"), "true");
     if (shots) await page.screenshot({ path: shots + "/" + label + "-start.png" });
     await checkLayout(page, label + " start");
@@ -149,7 +162,7 @@ try {
     // Drive the mallet: the mouse tracks it, a finger leads it.
     const box = await canvas.boundingBox();
     const before = await mallet(page);
-    const to = view.upright ? { x: box.x + box.width * 0.25, y: box.y + box.height * 0.88 } : { x: box.x + box.width * 0.1, y: box.y + box.height * 0.25 };
+    const to = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.88 };
     const touch = view.touch ? await context.newCDPSession(page) : null;
     if (touch) {
       await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: to.x + 6, y: to.y - 6 }] });
@@ -165,7 +178,7 @@ try {
         const r = c.getBoundingClientRect();
         return { x: r.left + p.x, y: r.top + p.y };
       });
-      const lead = view.upright ? to.y + -2 - at.y : at.x - (to.x + 2);
+      const lead = to.y + -2 - at.y;
       assert.ok(lead > 30, label + " mallet leads the finger by " + lead);
       await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     } else {
@@ -173,7 +186,13 @@ try {
       await page.keyboard.down("ArrowDown");
       await page.waitForTimeout(250);
       await page.keyboard.up("ArrowDown");
-      assert.ok((await mallet(page)).v > held.v + 40, "arrow keys steer");
+      // On the vertical table ArrowDown moves your mallet down toward your own (bottom) goal.
+      assert.ok((await mallet(page)).u < held.u - 40, "arrow keys steer down the vertical table");
+      const heldUp = await mallet(page);
+      await page.keyboard.down("KeyW");
+      await page.waitForTimeout(250);
+      await page.keyboard.up("KeyW");
+      assert.ok((await mallet(page)).u > heldUp.u + 40, "W steers up the vertical table");
     }
 
     // Frame pacing while the rink is live.
