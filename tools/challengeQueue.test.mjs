@@ -92,3 +92,18 @@ for (const club of ["pool_masters", "spin_clash", "arrow_legends", "mini_golf_pa
     assert.deepEqual(await storage.getAllKeys(), []);
   });
 }
+
+test("restored Club progress rejects unknown routes and prior-day events", async () => {
+  const storage = memory();
+  const prefix = "arena-progress:" + JSON.stringify(["arena", "guest:club-player"]) + ":";
+  await storage.setItem(prefix + "unknown-event", JSON.stringify({
+    game: "club/not_a_game", data: { event_id: "unknown-event", score: 30 }, created: Date.now(),
+  }));
+  await storage.setItem(prefix + "expired-event", JSON.stringify({
+    game: "club/mini_golf_paradise", data: { event_id: "expired-event", score: 30 }, created: 0,
+  }));
+  const notices = [];
+  await challengeQueue(storage, "arena", "guest:club-player", assert.fail, message => notices.push(message)).flush();
+  assert.match(notices[0], /expired/);
+  assert.equal(await storage.getItem(prefix + "expired-event"), null);
+});
