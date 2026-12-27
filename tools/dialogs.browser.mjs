@@ -13,6 +13,7 @@ const site = "https://arena.test";
 const smoke = process.argv.includes("--smoke");
 const gameSession = process.argv.includes("--game-session");
 const catalogOnly = process.argv.includes("--game-catalog");
+const settingsFitOnly = process.argv.includes("--settings-fit");
 const rows = Array.from({ length: 48 }, (_, i) => ({
   rank: i + 1, player_name: "Player " + (i + 1), score: 100 - i, platform: "web",
   created_at: "2026-01-01T00:00:00Z",
@@ -770,14 +771,57 @@ async function exercise(browser, mobile) {
   }
 }
 
+// Settings must fit the available height, not impose a minimum height that
+// clips the header on short landscape screens. Check physical scroll input and
+// all three ways to dismiss it without touching actual account preferences.
+async function checkSettingsFit(page, viewport, mobile, gear, name) {
+  const press = target => mobile ? target.tap() : target.click();
+  const panel = page.locator("#settings-panel");
+  const close = page.getByRole("button", { name: "Close settings", exact: true });
+  async function checkGeometry() {
+    await page.locator('[aria-modal="true"][role="dialog"]:not([aria-modal="true"] *)').filter({ has: close }).waitFor();
+    await checkClose(close, "Close settings", viewport);
+    const box = await panel.boundingBox();
+    assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width + 0.5
+      && box.y + box.height <= viewport.height + 0.5, name + " panel clipped: " + JSON.stringify(box));
+    return box;
+  }
+  await press(gear);
+  await close.waitFor();
+  const before = await checkGeometry();
+  const closeBefore = await close.boundingBox();
+  if (settingsFitOnly) await page.screenshot({ path: `settings-fit-${name}.png` });
+  await scrollPanel(page, panel, mobile);
+  await checkGeometry();
+  const closeAfter = await close.boundingBox();
+  assert(Math.abs(closeAfter.x - closeBefore.x) <= 0.5 && Math.abs(closeAfter.y - closeBefore.y) <= 0.5,
+    name + " Close settings moved when scrolling the body");
+  await press(close);
+  await close.waitFor({ state: "hidden" });
+  await press(gear);
+  await close.waitFor();
+  await checkGeometry();
+  // The rounded card's outer corner gives touch hit adjustment room at phone widths.
+  if (mobile) await page.touchscreen.tap(2, 2);
+  else await page.mouse.click(5, viewport.height / 2);
+  await close.waitFor({ state: "hidden" });
+  await gear.focus();
+  await page.keyboard.press("Enter");
+  await close.waitFor();
+  await checkGeometry();
+  await page.keyboard.press("Escape");
+  await close.waitFor({ state: "hidden" });
+  console.log(`${name} Settings fit: ${JSON.stringify(before)}, scroll and dismissal passed`);
+}
+
 // A funded wallet must never displace account or Settings controls outside a phone.
-async function checkWalletDock(browser, viewport, signedIn, balance) {
-  const mobile = viewport.width < 800;
+async function checkWalletDock(browser, viewport, signedIn, balance, settingsOnly = false) {
+  const mobile = viewport.width < 800 || (settingsOnly && viewport.height < 500);
   const page = await browser.newPage({
     viewport, isMobile: mobile, hasTouch: mobile, serviceWorkers: "block",
     reducedMotion: "reduce",
   });
-  const name = `wallet-${signedIn ? "account" : "guest"}-${balance}-${viewport.width}x${viewport.height}`;
+  const name = `${settingsOnly ? "settings" : "wallet"}-${signedIn ? "account" : "guest"}-${balance}-${viewport.width}x${viewport.height}`;
   page.setDefaultTimeout(12000);
   const errors = [];
   const press = target => mobile ? target.tap() : target.click();
@@ -813,6 +857,11 @@ async function checkWalletDock(browser, viewport, signedIn, balance) {
     const owner = signedIn ? "Account wallet" : "Guest wallet";
     await page.getByLabel(`${owner}, ${balance} AC. About Arena Currency`, { exact: true }).waitFor();
     await page.getByRole("button", { name: signedIn ? "Sign out" : "Sign in", exact: true }).waitFor();
+    if (settingsOnly) {
+      await checkSettingsFit(page, viewport, mobile, gear, name);
+      assert.deepEqual(errors, []);
+      return;
+    }
     for (const control of [auth, wallet, gear]) {
       const box = await control.boundingBox();
       assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width + 0.5
@@ -863,14 +912,28 @@ async function checkWalletDocks(browser) {
   }
 }
 
+async function checkSettingsLayouts(browser) {
+  for (const [width, height] of [[1280, 800], [390, 844], [320, 568], [844, 390], [568, 280], [568, 240]]) {
+    await checkWalletDock(browser, { width, height }, false, 1000, true);
+  }
+  await checkWalletDock(browser, { width: 568, height: 240 }, true, 1000, true);
+}
+
 const browser = await chromium.launch();
 try {
-  if (!smoke && !gameSession && !catalogOnly) await checkWalletDocks(browser);
-  const layouts = smoke ? [false] : [false, true];
-  const results = await Promise.allSettled(layouts.map(mobile => exercise(browser, mobile)));
-  const failures = results.filter(result => result.status === "rejected");
-  if (failures.length) throw new AggregateError(failures.map(result => result.reason), "Dialog checks failed");
-  if (smoke) await checkLobbyArt(browser);
+  if (settingsFitOnly) {
+    await checkSettingsLayouts(browser);
+  } else {
+    if (!smoke && !gameSession && !catalogOnly) {
+      await checkWalletDocks(browser);
+      await checkSettingsLayouts(browser);
+    }
+    const layouts = smoke ? [false] : [false, true];
+    const results = await Promise.allSettled(layouts.map(mobile => exercise(browser, mobile)));
+    const failures = results.filter(result => result.status === "rejected");
+    if (failures.length) throw new AggregateError(failures.map(result => result.reason), "Dialog checks failed");
+    if (smoke) await checkLobbyArt(browser);
+  }
 } finally {
   await browser.close();
 }
