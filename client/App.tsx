@@ -86,6 +86,7 @@ import { LobbyMusic } from "./src/LobbyMusic";
 import { PanelBackdrop, PanelHeader, PanelClose } from "./src/PanelHeader";
 import { DeveloperButton } from "./src/dev/DeveloperButton";
 import { DeveloperTools } from "./src/dev/DeveloperTools";
+import * as presence from "./src/presence/presence";
 import { SettingsButton, SettingsPanel, cleanPlayerName, playerNameProblem, type NameSaveResult } from "./src/SettingsPanel";
 import type { GalaxyReport } from "./src/GalaxyBlitz";
 import type { TurboReport } from "./src/TurboRush";
@@ -2389,6 +2390,25 @@ function Arena({ signOut }: { signOut: () => void }) {
           </View>
         </View>
       </Modal>
+
+      {/* Live presence for Developer > Active Players Online: a leaf that renders nothing. */}
+      {presence.PresenceHeartbeat ? (
+        <presence.PresenceHeartbeat
+          apiBase={apiBase}
+          shell={{
+            screen,
+            developerOpen,
+            settingsOpen,
+            feedbackOpen,
+            loginOpen,
+            hoopsFinished: resultOpen,
+            hoopsOnline: !!hoops,
+          }}
+          identity={{ displayName: savedName || profile?.display_name || "", token: sessionToken }}
+          enabled={authReady}
+          club={screen === "club" ? { slug: clubCard.slug.replace(/-/g, "_"), title: clubCard.title } : null}
+        />
+      ) : null}
 
       {isDeveloper && developerOpen && (
         <DeveloperTools apiBase={apiBase} token={sessionToken} onClose={() => setDeveloperOpen(false)} />

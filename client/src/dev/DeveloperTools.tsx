@@ -1,24 +1,52 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { TerminalIcon } from "./DeveloperButton";
+import { listActivePlayers } from "./activePlayersApi";
 
 // Loaded on demand, so players never download the developer workspace.
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
+const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
 }
 
+function PlayersIcon() {
+  return <Text aria-hidden style={styles.glyph}>◉</Text>;
+}
+
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Inspect, filter, and edit production feedback", Icon: FeedbackIcon },
+  { id: "players", label: "Active Players", description: "See who is online, their device, activity and session time", Icon: PlayersIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
 
 export function DeveloperTools({ apiBase, token, onClose }: { apiBase: string; token: string; onClose: () => void }) {
   const [tool, setTool] = useState<ToolId | null>(null);
+  const [online, setOnline] = useState<number | null>(null);
+
+  // Live online count for the Active Players button; refreshed while the Developer menu is showing.
+  useEffect(() => {
+    if (tool !== null) return;
+    let cancelled = false;
+    const load = () => listActivePlayers(apiBase, token)
+      .then((data) => { if (!cancelled) setOnline(data.summary.total_online); })
+      .catch(() => { if (!cancelled) setOnline(null); });
+    void load();
+    const timer = setInterval(() => void load(), 10_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [apiBase, token, tool]);
+
+  if (tool === "players") {
+    return (
+      <Suspense fallback={null}>
+        <ActivePlayersPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
 
   if (tool === "feedbacks") {
     return (
@@ -45,13 +73,21 @@ export function DeveloperTools({ apiBase, token, onClose }: { apiBase: string; t
               key={id}
               nativeID={"developer-tool-" + id}
               accessibilityRole="button"
-              accessibilityLabel={label}
+              accessibilityLabel={id === "players" && online !== null ? label + " (" + online + " online)" : label}
               style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
               onPress={() => setTool(id)}
             >
               <View style={styles.badge}><Icon /></View>
               <View style={styles.toolText}>
+                <View style={styles.toolLabelRow}>
                 <Text style={styles.toolLabel}>{label}</Text>
+                {id === "players" && online !== null ? (
+                  <View style={styles.onlinePill} accessibilityLabel={online + " online"}>
+                    <View style={styles.onlineDot} />
+                    <Text style={styles.onlineText}>{online}</Text>
+                  </View>
+                ) : null}
+              </View>
                 <Text style={styles.toolHint}>{description}</Text>
               </View>
               <Text aria-hidden style={styles.chevron}>›</Text>
@@ -84,6 +120,13 @@ const styles = StyleSheet.create({
   },
   glyph: { color: "#1b0f06", fontSize: 22, fontWeight: "900" },
   toolText: { flex: 1, minWidth: 0, gap: 2 },
+  toolLabelRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  onlinePill: {
+    flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999,
+    borderWidth: 1, borderColor: "rgba(111, 227, 161, 0.65)", backgroundColor: "rgba(30, 130, 80, 0.22)",
+  },
+  onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#4ade80" },
+  onlineText: { color: "#a8f0c6", fontSize: 12, fontWeight: "900" },
   toolLabel: { color: "#fff1d6", fontSize: 16, fontWeight: "900", letterSpacing: 0.2 },
   toolHint: { color: "#cbb8a4", fontSize: 13, lineHeight: 18 },
   chevron: { color: "#ffd98a", fontSize: 28, lineHeight: 30 },
