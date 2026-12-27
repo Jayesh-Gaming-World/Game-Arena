@@ -91,7 +91,7 @@ async function apart(page, one, other) {
   assert.ok(!overlaps(a, b), one + " overlaps " + other);
 }
 
-async function open(browser, { viewport, touch }, saved, errors) {
+async function open(browser, { viewport, touch }, saved, errors, slowPlayback = false) {
   const page = await browser.newPage({ viewport, isMobile: touch, hasTouch: touch, serviceWorkers: "block" });
   page.setDefaultTimeout(30000);
   page.on("pageerror", error => errors.push(error.message));
@@ -100,6 +100,36 @@ async function open(browser, { viewport, touch }, saved, errors) {
     localStorage.setItem("arena-continue-as-guest", "1");
     localStorage.setItem("mini-basketball-cookie-choice", "declined");
     localStorage.setItem("arena_graphics_quality", "low");
+  });
+  if (slowPlayback) await page.addInitScript(() => {
+    // Throttle only after the timed target is visible, using real browser time.
+    // This is a controlled scheduling regression, not a hardware FPS benchmark.
+    const nativeRequest = window.requestAnimationFrame.bind(window);
+    const nativeCancel = window.cancelAnimationFrame.bind(window);
+    const pending = new Map();
+    let sequence = -1;
+    window.cricketSlowPlayback = false;
+    window.cricketSlowCallbacks = 0;
+    window.requestAnimationFrame = callback => {
+      if (!window.cricketSlowPlayback) return nativeRequest(callback);
+      const id = sequence--;
+      const entry = { timer: setTimeout(() => {
+        entry.frame = nativeRequest(timestamp => {
+          pending.delete(id);
+          window.cricketSlowCallbacks++;
+          callback(timestamp);
+        });
+      }, 950) };
+      pending.set(id, entry);
+      return id;
+    };
+    window.cancelAnimationFrame = id => {
+      const entry = pending.get(id);
+      if (!entry) return nativeCancel(id);
+      clearTimeout(entry.timer);
+      if (entry.frame !== undefined) nativeCancel(entry.frame);
+      pending.delete(id);
+    };
   });
   await page.route("**/*", route => serve(route, saved));
   await page.goto(site);
@@ -240,11 +270,11 @@ async function playArcade(browser, view, game) {
 
 // Feedback #170: a timed delivery must never require scrolling from the pitch to a shot.
 // Use coordinates rather than Locator.click/tap here: Playwright must not auto-scroll a hidden control.
-async function cricketDeliveryLayout(browser, view, bowling = false) {
+async function cricketDeliveryLayout(browser, view, bowling = false, slowPlayback = false) {
   const errors = [];
-  const page = await open(browser, view, [], errors);
+  const page = await open(browser, view, [], errors, slowPlayback);
   const { button, press } = controls(page, view.touch);
-  const label = `cricket-layout-${view.name}-${bowling ? "bowling" : "batting"}`;
+  const label = `cricket-layout-${view.name}-${bowling ? "bowling" : "batting"}${slowPlayback ? "-slow" : ""}`;
   const capture = async step => {
     if (shots) await page.screenshot({ path: resolve(shots, `${label}-${step}.png`) });
   };
@@ -300,6 +330,8 @@ async function cricketDeliveryLayout(browser, view, bowling = false) {
     assert.equal(playing.actionsScroll, ready.actionsScroll, "Delivery scrolled controls");
     // Act immediately after measuring the visible targets. The first ball must accept the real
     // pointer event, not just show a result from an automatically missed shot/release.
+    if (slowPlayback) await page.evaluate(() => { window.cricketSlowPlayback = true; });
+    const releasedAt = Date.now();
     await tapCenter(playing.buttons[names[0]]);
     await page.waitForFunction(bowling => {
       const text = document.querySelector("#cricket-meter")?.textContent ?? "";
@@ -310,6 +342,12 @@ async function cricketDeliveryLayout(browser, view, bowling = false) {
     for (const name of names) assert.ok(locked.buttons[name]?.visible, name + " clipped after accepting input");
     await capture("delivery");
     await page.getByText("0.1 / 2 ov", { exact: true }).waitFor();
+    if (slowPlayback) {
+      const elapsed = Date.now() - releasedAt;
+      assert(elapsed <= 45000, "Locked solo bowling did not finish within 45s: " + elapsed);
+      assert(await page.evaluate(() => window.cricketSlowCallbacks > 0), "Controlled slow playback did not run");
+      console.log(label + " controlled slow release→result: " + elapsed + "ms");
+    }
     assert.deepEqual(errors, []);
     console.log(label + ": passed " + JSON.stringify({ ready, playing, locked }));
   } catch (error) {
@@ -427,6 +465,9 @@ try {
     await run(cricketDeliveryLayout(browser, view));
   }
   await run(cricketDeliveryLayout(browser, views[0], true));
+  // Feedback #173: the visible release stays responsive; the locked solo ball
+  // must still reach its result when the renderer schedules about one frame/sec.
+  await run(cricketDeliveryLayout(browser, views[0], true, true));
   if (!layoutOnly) {
     for (const view of views) {
       for (const game of arcade) await run(playArcade(browser, view, game));
