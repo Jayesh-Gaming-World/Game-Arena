@@ -116,6 +116,38 @@ test("captured game and learning game are searchable without changing the learni
   assert.equal(model.toDraft(contextRows[0]).reported_game, "basketball");
 });
 
+test("Reported from filter narrows by the captured game of origin (#149)", () => {
+  const originRows = [
+    row(31, { reported_game: "basketball", game: "pool_masters", status: "open" }),
+    row(32, { reported_game: "turbo-rush", status: "fixed" }),
+    row(33, { game: "fast_hoops", status: "open" }),
+    row(34, { reported_game: null, status: "open" }),
+  ];
+  const pick = filters => plain(model.filterFeedback(originRows, { ...model.NO_FILTERS, ...filters }).map(r => r.id));
+  assert.deepEqual(pick({}), [31, 32, 33, 34]);
+  assert.deepEqual(pick({ reportedFrom: "basketball" }), [31]);
+  assert.deepEqual(pick({ reportedFrom: "turbo-rush" }), [32]);
+  // Only the captured game of origin counts; the learning game does not.
+  assert.deepEqual(pick({ reportedFrom: "pool-masters" }), []);
+  assert.deepEqual(pick({ game: "pool_masters" }), [31]);
+  // "none" lists reports with no game of origin.
+  assert.deepEqual(pick({ reportedFrom: "none" }), [33, 34]);
+  // Combines with other filters and search.
+  assert.deepEqual(pick({ reportedFrom: "none", status: "open", q: "net" }), [33, 34]);
+  assert.deepEqual(pick({ reportedFrom: "basketball", status: "fixed" }), []);
+  assert.equal(model.hasActiveFilters({ ...model.NO_FILTERS, reportedFrom: "none" }), true);
+  assert.equal(model.NO_FILTERS.reportedFrom, "");
+  // Every catalog game is offered, sorted by display name.
+  assert.deepEqual(plain(model.reportedFromOptions([])).map(model.gameLabel), [
+    "Arrow Legends", "Bullseye", "Cricket Smash", "Fast Hoops", "Galaxy Blitz", "Hyper Puck",
+    "Mini Golf Paradise", "Penalty Kings", "Pool Masters", "Spin Clash", "Strike Zone", "Turbo Rush",
+  ]);
+  assert.ok(plain(model.reportedFromOptions([row(35, { reported_game: "legacy-game" })])).includes("legacy-game"));
+  const page = source("src/dev/FeedbacksPage.web.tsx");
+  assert.match(page, /<Select label="Reported from" all="All games" value=\{filters\.reportedFrom\}/);
+  assert.match(page, /filters\.reportedFrom\]\.filter\(Boolean\)\.length/);
+});
+
 test("developer editor drafts and patches learning metadata", () => {
   const draft = plain(model.toDraft(learned[1]));
   assert.equal(draft.tags, "hud, score");
