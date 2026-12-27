@@ -17,6 +17,8 @@ const MemoWorld = memo(CourtWorld);
 export function Court({ practice }: { practice: PracticeState }) {
   const quality = useCanvasQuality("percentage");
   const { high } = useGraphicsQuality();
+  // Medium retains its models, resolution and shadows. Request MSAA only
+  // for a new High court context: it stalls controls on constrained renderers.
   const duel = useDuel("basketball");
   const gate = useContext(GameGateContext);
   const [gateReady, setGateReady] = useState(false);
@@ -34,7 +36,7 @@ export function Court({ practice }: { practice: PracticeState }) {
         {...quality}
         frameloop={idle ? "demand" : "always"}
         camera={{ fov: 62, near: 0.05, far: 60, position: [0.28, 1.95, -0.53] }}
-        gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05, powerPreference: "high-performance" }}
+        gl={{ antialias: high, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05, powerPreference: "high-performance" }}
         style={styles.canvas}
         onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#070a12", 1); }}
       >
