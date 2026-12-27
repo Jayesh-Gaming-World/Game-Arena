@@ -5,7 +5,7 @@ import type { Game, GameEvent, Input } from "./turbo";
 import type { RivalTrack } from "./turboRival";
 import { TurboWorld } from "./TurboWorld";
 
-export function TurboStage(props: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void }) {
+export function TurboStage(props: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; paint?: string | null; onEvents: (events: GameEvent[]) => void }) {
   return (
     <Canvas
       camera={{ fov: 50, near: 0.3, far: 900, position: [0, 3.2, 8] }}

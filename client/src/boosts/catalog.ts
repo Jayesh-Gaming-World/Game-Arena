@@ -1,3 +1,5 @@
+import { CARS } from "../garage/catalog.ts";
+
 /**
  * Arena Boosts: optional Solo-only help bought with AC. The server (backend/app/boosts.py)
  * owns the prices and run limits; this copy is for display and is checked against it in tests.
@@ -60,6 +62,8 @@ export type BoostSpend = { game: string; boost: string; cost_ac: number; created
 
 /** One line of the Arena Boosts history in the AC dialog. */
 export function describeSpend({ game, boost, cost_ac }: BoostSpend): string {
+  const car = CARS.find(item => boost === "car_" + item.id);
+  if (car) return `${car.name} · Turbo Rush garage · −${cost_ac} AC`;
   const name = GAME_BOOSTS[game as BoostGame]?.[boost as BoostId]?.name ?? "Boost";
   const title = game === "basketball" ? "Fast Hoops" : game.split("_").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
   return `${name} · ${title} · −${cost_ac} AC`;

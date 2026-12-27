@@ -212,6 +212,17 @@ function paintCopy(source: THREE.Object3D, paint: number) {
   return copy;
 }
 
+/** Paints the player's car, or puts back the colour the model came with. */
+function paintCar(car: THREE.Group, paint: string | null) {
+  car.traverse((object) => {
+    const material = (object as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (!material?.name?.startsWith("Paint")) return;
+    material.userData.factoryPaint ??= material.color.getHex();
+    if (paint) material.color.set(paint);
+    else material.color.setHex(material.userData.factoryPaint);
+  });
+}
+
 const RIVAL_PAINT = "#0a7dff";
 const TAG_SIZE = { width: 256, height: 96 };
 
@@ -307,7 +318,7 @@ function buildRival(source: THREE.Group, shadowMaterial: THREE.Material, glow: T
   };
 }
 
-export function TurboWorld({ game, input, paused, rival, onEvents, webSessionActive, onReady }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void; webSessionActive?: boolean; onReady?: () => void }) {
+export function TurboWorld({ game, input, paused, rival, paint = null, onEvents, webSessionActive, onReady }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; paint?: string | null; onEvents: (events: GameEvent[]) => void; webSessionActive?: boolean; onReady?: () => void }) {
   // Park, pause and visibility transitions invalidate the preceding frame even if
   // the tab went hidden and visible again before the next animation callback.
   const previousWebPhase = useRef<Phase | null>(null);
@@ -432,6 +443,14 @@ export function TurboWorld({ game, input, paused, rival, onEvents, webSessionAct
       car.dispose();
     };
   }, [models, rival, materials, geometries]);
+
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    if (!models) return;
+    paintCar(models.car, paint);
+    // The idle Medium and Low start screen only draws when asked.
+    invalidate();
+  }, [models, paint, invalidate]);
 
   // Sunset reflections for the paint and glass, made from the same sky the player sees.
   useEffect(() => {

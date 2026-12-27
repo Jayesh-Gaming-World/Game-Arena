@@ -74,6 +74,17 @@ def _export_wallet(connection: Any, user_id: int) -> dict[str, Any] | None:
             """,
             (wallet_id,),
         ),
+        "turbo_garage_cars": _rows(
+            connection,
+            f"""
+            SELECT cars.car, {_stamp("cars.bought_at")} AS bought_at, cars.car = choice.car AS driving
+            FROM turbo_garage_cars cars
+            LEFT JOIN turbo_garage_choice choice ON choice.wallet_id = cars.wallet_id
+            WHERE cars.wallet_id = %s
+            ORDER BY cars.bought_at, cars.car
+            """,
+            (wallet_id,),
+        ),
         "boost_low_ac_taps": _rows(
             connection,
             f"""

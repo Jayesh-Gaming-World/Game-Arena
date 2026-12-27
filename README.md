@@ -60,6 +60,7 @@ The lobby has 12 playable games. Each tile shows its multiplayer mode. **Live 1v
 - Hold Space, Up, or W to use nitro boost, which is faster and scores double for distance. Refill nitro with blue bottles or by passing close to other cars.
 - Near misses score points and build combos of up to 5 times. A near-miss streak multiplies every point earned: 1.1x from 10 in a row, 1.2x from 25, and 1.5x from 100. It ends on a crash or after 10 seconds without a near miss. Every kilometre is a checkpoint worth 500 points, and the road gets faster and busier.
 - Your car survives 2 crashes; the third ends the run.
+- Open the Garage from the start or results screen to buy and choose cars with AC. A better car multiplies the whole Solo score: Dune GT 1.1x (75 AC), Midnight RS 1.25x (200 AC), Solar One 1.5x (500 AC). You keep the cars you buy. In online races you drive your chosen car, but every car scores the same.
 - Online, two players race on the same road for 90 seconds with the same traffic. You see the rival's blue car and the gap to it. The cars pass through each other, and the highest score wins.
 
 ### Penalty Kings
@@ -158,6 +159,9 @@ That builds and starts Postgres and the FastAPI backend with the Expo web game o
 | `GET` / `POST` | `/api/wallet/bullseye` | Bullseye daily challenges |
 | `GET` / `POST` | `/api/wallet/galaxy` | Galaxy Blitz daily challenges |
 | `GET` / `POST` | `/api/wallet/turbo` | Turbo Rush daily challenges |
+| `GET` | `/api/wallet/turbo/garage` | Turbo Rush cars: prices, cars owned and the car in use |
+| `POST` | `/api/wallet/turbo/garage/buy` | Buy a car with AC and drive it. Repeating a purchase does not charge again |
+| `POST` | `/api/wallet/turbo/garage/drive` | Choose an owned car |
 | `GET` / `POST` | `/api/wallet/bowling` | Strike Zone daily challenges |
 | `GET` / `POST` | `/api/wallet/cricket` | Cricket Smash daily challenges |
 | `GET` / `POST` | `/api/wallet/penalty` | Penalty Kings daily challenges |

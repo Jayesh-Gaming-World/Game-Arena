@@ -13,9 +13,11 @@ function load(file, dependencies = {}, globals = {}) {
     fileName: file,
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
+  const starter = { id: "coaster", name: "Coaster", cost: 0, multiplier: 1, paint: null, swatch: "#d8231c" };
+  const garage = { useGarage: () => ({ car: starter, busy: null, load() {} }) };
   const boosts = { useBoosts: () => ({ used: {}, pending: null, message: "", balance: null, newRun() {}, buy() {} }), BoostWalletContext: { Provider: "boost-wallet" } };
   const modules = {
-    "./boosts/useBoosts": boosts, "../boosts/useBoosts": boosts, "./src/boosts/useBoosts": boosts,
+    "./garage/useGarage": garage, "./boosts/useBoosts": boosts, "../boosts/useBoosts": boosts, "./src/boosts/useBoosts": boosts,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Platform: { OS: "web", select: obj => obj.web }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
     react: { useRef: current => ({ current }), useEffect: noop, useLayoutEffect: noop, useState: v => [typeof v === "function" ? v() : v, noop] },

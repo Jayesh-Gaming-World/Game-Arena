@@ -27,9 +27,11 @@ function player(game, seat, events=[]) {
   let index, effects, frame, mode, ready = 0, now = 0, impacts = 0;
   const duel = seat === null ? null : { seat, room: "test", live: false, events, ready: () => ready++,
     play: data => sent.push({ seat, data: [...data] }), progress: (...s) => scores.push(s) };
+  const starter = { id: "coaster", name: "Coaster", cost: 0, multiplier: 1, paint: null, swatch: "#d8231c" };
+  const garage = { useGarage: () => ({ car: starter, busy: null, load() {} }) };
   const boosts = { useBoosts: () => ({ used: {}, pending: null, message: "", balance: null, newRun() {}, buy() {} }), BoostWalletContext: { Provider: "boost-wallet" } };
   const modules = {
-    "./boosts/useBoosts": boosts, "../boosts/useBoosts": boosts, "./src/boosts/useBoosts": boosts,
+    "./garage/useGarage": garage, "./boosts/useBoosts": boosts, "../boosts/useBoosts": boosts, "./src/boosts/useBoosts": boosts,
     react: {
       useState: init => {
         const i = index++;

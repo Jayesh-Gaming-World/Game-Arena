@@ -214,6 +214,9 @@ def init_db() -> None:
             from app.boost_prices import init_boost_prices
 
             init_boost_prices()
+            from app.garage import init_garage
+
+            init_garage()
             from app.game_challenges import init_game_challenges
 
             init_game_challenges()

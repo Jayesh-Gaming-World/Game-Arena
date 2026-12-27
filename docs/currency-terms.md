@@ -54,7 +54,22 @@ You can spend AC on **Arena Boosts**, optional help during a Solo run. They appe
 - The prices above are the defaults. Developers can change the price of a boost in a game, from 1 to 200 AC. The Boosts bar shows the current price, and a purchase shown at an old price is refused instead of charged.
 - The server sets the price, charges once for each purchase and records it. A charge is final once the boost is applied. Recent purchases are listed in the Arena Currency dialog and are included in an account data export.
 
-## 7. Changes to these terms
+## 7. Turbo Rush garage
+
+You can spend AC on **cars** in the Turbo Rush garage. A car is kept, not used up.
+
+| Car | Price | Solo score |
+| --- | --- | --- |
+| Coaster | Free | 1x |
+| Dune GT | 75 AC | 1.1x |
+| Midnight RS | 200 AC | 1.25x |
+| Solar One | 500 AC | 1.5x |
+
+- The score bonus applies to Solo runs only, and those scores count like any other Solo score. In online races every car scores the same.
+- The server sets the price and charges once for each car. A purchase is final. Purchases are listed in the Arena Currency dialog and are included in an account data export.
+- Cars belong to the wallet that bought them and cannot be sent or traded. A guest's cars move together with guest AC, only when you create a brand-new account. Deleting your account removes its cars.
+
+## 8. Changes to these terms
 
 We may update these terms as Arena Currency develops. Material changes will be reflected here and in the in-app summary. These terms remain subject to final legal review before wider commercial launch.
 

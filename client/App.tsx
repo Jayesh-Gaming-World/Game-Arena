@@ -2729,7 +2729,7 @@ function Arena({ signOut }: { signOut: () => void }) {
               </View>
               {boostHistory.length ? (
                 <View nativeID="arena-ac-history" style={styles.acPoints}>
-                  <Text style={styles.acTermsTitle}>Recent Arena Boosts</Text>
+                  <Text style={styles.acTermsTitle}>Recent AC spending</Text>
                   {boostHistory.slice(0, 5).map((spend, index) => (
                     <Text key={index} style={styles.acTermsItem}>{describeSpend(spend)}</Text>
                   ))}

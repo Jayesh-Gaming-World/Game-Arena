@@ -17,6 +17,7 @@ from app.boosts import BOOST_NAMES, CATALOG, default_prices
 from app.db import get_connection
 from app.game_challenges import GAME_CHALLENGES
 from app.game_metrics import Period
+from app.garage import SPEND_REASON
 from app.wallet import (
     BADGES,
     BULLSEYE_CHALLENGES,
@@ -222,7 +223,7 @@ def build_report(connection: Any, period: str, now: datetime) -> dict[str, Any]:
         f"SELECT * FROM ({CLAIMS_SQL}) AS claims WHERE at >= %s AND at <= %s", (start, now)
     ).fetchall()
     spends = connection.execute(
-        "SELECT wallet_id, game, boost, cost_ac, created_at AS at FROM boost_spends "
+        "SELECT wallet_id, game, boost, reason, cost_ac, created_at AS at FROM boost_spends "
         "WHERE created_at >= %s AND created_at <= %s", (start, now)
     ).fetchall()
     taps = connection.execute(
@@ -442,7 +443,7 @@ def build_report(connection: Any, period: str, now: datetime) -> dict[str, Any]:
             "sink_ratio": ratio(spent, minted),
             "minted_delta_pct": change_pct(minted, prior["minted"]) if prior else None,
             "spent_delta_pct": change_pct(spent, prior["spent"]) if prior else None,
-            "boost_purchases": len(spends),
+            "boost_purchases": sum(1 for row in spends if row["reason"] != SPEND_REASON),
             "earning_ease": {
                 "ac_per_10m_median": round(median(rates), 1) if rates else None,
                 "ac_per_active_player_day": ratio(minted, len(active_days), 1, 1),
