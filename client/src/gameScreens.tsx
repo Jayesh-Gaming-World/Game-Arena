@@ -5,6 +5,7 @@ export { TurboRush } from "./TurboRush";
 export { CricketSmash } from "./cricket/CricketSmash";
 export { PenaltyKings } from "./penalty/PenaltyKings";
 export { HyperPuck } from "./hyperpuck/HyperPuck";
+export { HyperPuckV2 } from "./hyperpuck2/HyperPuckV2";
 export { StrikeZone } from "./bowling/StrikeZone";
 
 // Native builds already contain all games.

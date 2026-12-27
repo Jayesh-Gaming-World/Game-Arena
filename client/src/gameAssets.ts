@@ -10,6 +10,7 @@ export type GateGame =
   | "cricket"
   | "penalty"
   | "hyperpuck"
+  | "hyperpuckv2"
   | "pool"
   | "spin"
   | "arrow"
@@ -107,6 +108,8 @@ export const GAME_ASSETS: Record<GateGame, GameAssets> = {
       require("../assets/models/hyper-puck-arch.glb") as number,
     ],
   },
+  // Plain 2D canvas: nothing to download before the first frame.
+  hyperpuckv2: { title: "Hyper Puck V2", models: [], svg: true },
   pool: { title: "Pool Masters", models: [], svg: true },
   spin: { title: "Spin Clash", models: [], svg: true },
   arrow: { title: "Arrow Legends", models: [], svg: true },

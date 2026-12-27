@@ -302,6 +302,16 @@ body *:has([id^="game-max-"]) {
   cursor: default !important;
 }
 
+/* Hyper Puck V2 sizes its own table; maximized it uses the whole window. */
+#game-max-hyperpuckv2 > #game-body {
+  width: calc(100vw - 24px);
+  margin: 0 auto;
+}
+
+#hyperpuck2-play[data-steering="true"] #hyperpuck2-canvas {
+  cursor: none;
+}
+
 /* ======================================================================
    Game Arena visual polish: home backdrop, cards, chrome, mini buttons, modals.
    ====================================================================== */
@@ -825,6 +835,7 @@ canvas {
 #arena-tile-strike-zone { --tile-accent: #e677ff; --tile-glow: rgba(215, 90, 255, 0.58); }
 #arena-tile-cricket-smash { --tile-accent: #58b8ff; --tile-glow: rgba(60, 160, 255, 0.60); }
 #arena-tile-hyper-puck { --tile-accent: #3fe6ff; --tile-glow: rgba(40, 220, 255, 0.60); }
+#arena-tile-hyper-puck-v2 { --tile-accent: #8dbcf2; --tile-glow: rgba(141, 188, 242, 0.55); }
 
 /* Glass rim: a specular top edge falling into the game's accent colour. */
 [id^="arena-tile-"]::after {

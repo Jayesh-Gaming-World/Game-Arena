@@ -15,7 +15,7 @@ const MaximizeContext = createContext<{ maximized: boolean; toggle: () => void }
 
 // Wraps a game and its controls so the whole block can fill the screen. It only restyles the
 // same views (see arenaTiles.css), so the 3D scene and the game in progress are never remounted.
-export function GameFrame({ game, gap, children, onMaximize }: { onMaximize?: (value: boolean) => void; game: "basketball" | "bullseye" | "galaxy" | "turbo" | "cricket" | "bowling" | "penalty" | "hyperpuck" | "club"; gap: number; children: ReactNode }) {
+export function GameFrame({ game, gap, children, onMaximize }: { onMaximize?: (value: boolean) => void; game: "basketball" | "bullseye" | "galaxy" | "turbo" | "cricket" | "bowling" | "penalty" | "hyperpuck" | "hyperpuckv2" | "club"; gap: number; children: ReactNode }) {
   const visible = useGameSessionVisible();
   const [maximizeRequested, setMaximized] = useState(false);
   const maximized = visible && maximizeRequested;

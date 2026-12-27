@@ -6,7 +6,7 @@
 export type BoostId = "aim_zoom" | "power_boost" | "retry_shot" | "extra_life";
 export type BoostGame =
   | "basketball" | "bullseye" | "galaxy_blitz" | "turbo_rush" | "penalty_kings" | "strike_zone"
-  | "cricket_smash" | "hyper_puck" | "pool_masters" | "spin_clash" | "arrow_legends" | "mini_golf_paradise";
+  | "cricket_smash" | "hyper_puck" | "hyper_puck_v2" | "pool_masters" | "spin_clash" | "arrow_legends" | "mini_golf_paradise";
 
 export const BOOST_PRICES_AC: Record<BoostId, number> = { aim_zoom: 25, power_boost: 30, retry_shot: 35, extra_life: 40 };
 export const BOOST_RUN_CAPS: Record<BoostId, number> = { aim_zoom: 1, power_boost: 1, retry_shot: 2, extra_life: 1 };
@@ -43,6 +43,7 @@ export const GAME_BOOSTS: Record<BoostGame, Partial<Record<BoostId, Entry>>> = {
     power_boost: { name: "Power Bat", hint: "Harder hits for your next 3 balls at bat" },
   },
   hyper_puck: { extra_life: { name: "Goal Save", hint: "Wipe one CPU goal" } },
+  hyper_puck_v2: { extra_life: { name: "Goal Save", hint: "Wipe one CPU goal" } },
   pool_masters: { retry_shot: { name: "Retry", hint: "Rewind your last turn and the CPU reply" } },
   spin_clash: { extra_life: { name: "Point Save", hint: "Wipe one CPU point" } },
   arrow_legends: { retry_shot: { name: "Retry", hint: "Shoot your last arrow again" } },
