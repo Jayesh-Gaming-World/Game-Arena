@@ -73,6 +73,7 @@ _GAME_NAMES = {
     ("strike_zone", "power_boost"): "Power Ball",
     ("cricket_smash", "power_boost"): "Power Bat",
     ("hyper_puck", "extra_life"): "Goal Save",
+    ("hyper_puck_v2", "extra_life"): "Goal Save",
     ("spin_clash", "extra_life"): "Point Save",
 }
 BOOST_NAMES = {(game, boost): _GAME_NAMES.get((game, boost)) or _NAMES[boost]

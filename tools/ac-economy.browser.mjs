@@ -125,16 +125,16 @@ async function run(browser, { tag, viewport, mobile }) {
         periods.push(url.searchParams.get("period"));
         return fail ? route.fulfill({ status: 500, json: { detail: "boom" } }) : route.fulfill({ json: report(url.searchParams.get("period")) });
       }
-      if (path === "/api/dev/boosts") return route.fulfill({ json: { min: 5, max: 200, step: 5, boosts } });
+      if (path === "/api/dev/boosts") return route.fulfill({ json: { min: 1, max: 200, step: 1, boosts } });
       if (path === "/api/wallet/boosts/low-ac-tap") {
         taps.push(request.postDataJSON());
         // A failing report must not disturb play.
         return route.fulfill({ status: 429, json: { detail: "slow down" } });
       }
       if (path === "/api/wallet/boosts/spend") { spends.push(1); return route.fulfill({ status: 402, json: { detail: "no" } }); }
-      if (path === "/api/wallet/boosts") return route.fulfill({ json: { balance: 10, catalog: {}, history: [] } });
+      if (path === "/api/wallet/boosts") return route.fulfill({ json: { balance: 0, catalog: {}, history: [] } });
       if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
-      if (path.startsWith("/api/wallet")) return route.fulfill({ json: { balance: 10, badges: [], newly_earned: [], newly_completed: [], challenges: [] } });
+      if (path.startsWith("/api/wallet")) return route.fulfill({ json: { balance: 0, badges: [], newly_earned: [], newly_completed: [], challenges: [] } });
       return route.fulfill({ json: {} });
     }
     const file = resolve(web, path === "/" ? "index.html" : "." + decodeURIComponent(path));
@@ -216,7 +216,7 @@ async function run(browser, { tag, viewport, mobile }) {
     await act(root.getByRole("button", { name: "Close developer tools" }));
     await root.waitFor({ state: "detached" });
 
-    // With 10 AC every boost is out of reach: a tap is reported once and nothing is bought.
+    // With 0 AC every boost is out of reach: a tap is reported once and nothing is bought.
     const tile = page.locator("#arena-tile-basketball");
     await tile.scrollIntoViewIfNeeded();
     await act(tile);
@@ -224,14 +224,14 @@ async function run(browser, { tag, viewport, mobile }) {
     const start = page.getByRole("button", { name: "Start game", exact: true });
     if (await start.count()) await act(start);
     const chip = page.locator('#arena-boosts [data-boost="retry_shot"]');
-    await chip.getByText("Need 25 more AC").waitFor();
+    await chip.getByText("Need 1 more AC").waitFor();
     await chip.scrollIntoViewIfNeeded();
     await act(chip);
     await act(chip);
     await page.waitForTimeout(500);
     assert.deepEqual(taps, [{ game: "basketball", boost: "retry_shot" }], tag);
     assert.equal(spends.length, 0, tag + ": a short wallet must not try to buy");
-    await chip.getByText("Need 25 more AC").waitFor();
+    await chip.getByText("Need 1 more AC").waitFor();
     assert.deepEqual(errors, []);
     console.log(tag + ": passed");
   } catch (error) {

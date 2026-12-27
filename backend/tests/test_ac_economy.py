@@ -96,14 +96,14 @@ def test_empty_economy_has_no_divisions_by_zero(client, monkeypatch, period, poi
     assert kpis["earning_ease"] == {"ac_per_10m_median": None, "ac_per_active_player_day": None}
     liquidity = kpis["wallet_liquidity"]
     assert liquidity["active_wallets"] == 0 and liquidity["median_balance"] is None
-    assert liquidity["pct_can_afford_boost"] is None and liquidity["cheapest_boost"]["cost_ac"] == 25
+    assert liquidity["pct_can_afford_boost"] is None and liquidity["cheapest_boost"]["cost_ac"] == 1
     assert len(report["trend"]) == points and not any(p["minted"] or p["spent"] for p in report["trend"])
     assert report["price_changes"] == []
     assert [bucket["players"] for bucket in report["supply"]["wallet_buckets"]] == [0, 0, 0, 0]
-    assert len(report["supply"]["by_game"]) == 12
+    assert len(report["supply"]["by_game"]) == len(CATALOG)
     assert len(report["supply"]["per_challenge"]) == len(challenge_catalog())
     assert {row["signal"] for row in report["supply"]["per_challenge"]} == {"low_data"}
-    assert len(report["demand"]["per_boost"]) == 19
+    assert len(report["demand"]["per_boost"]) == sum(len(boosts) for boosts in CATALOG.values())
     assert {row["signal"] for row in report["demand"]["per_boost"]} == {"low_data"}
 
 
@@ -179,7 +179,8 @@ def test_seeded_supply_demand_buckets_challenges_and_boosts(client, monkeypatch)
     liquidity = kpis["wallet_liquidity"]
     assert liquidity["active_wallets"] == 4
     assert (liquidity["median_balance"], liquidity["p90_balance"]) == (155, 705)
-    assert liquidity["pct_can_afford_boost"] == 75.0
+    # Every boost costs 1 AC by default, so all four active wallets can afford one.
+    assert liquidity["pct_can_afford_boost"] == 100.0
     assert sum(point["minted"] for point in report["trend"]) == 280
     assert sum(point["spent"] for point in report["trend"]) == 200
 
@@ -207,7 +208,7 @@ def test_seeded_supply_demand_buckets_challenges_and_boosts(client, monkeypatch)
 
     boosts = {(row["game"], row["boost"]): row for row in report["demand"]["per_boost"]}
     life = boosts[("turbo_rush", "extra_life")]
-    assert (life["uses"], life["ac_burned"], life["label"], life["cost_ac"]) == (5, 200, "Extra Life", 40)
+    assert (life["uses"], life["ac_burned"], life["label"], life["cost_ac"]) == (5, 200, "Extra Life", 1)
     # 16 solo runs; the 1v1 run is not a chance to buy a boost.
     assert life["runs"] == 16 and life["adoption_pct"] == 31.2 and life["signal"] == "raise_cost"
     assert life["mins_to_afford"] > 0
@@ -235,23 +236,25 @@ def test_a_saved_price_that_changes_is_logged_once(client, monkeypatch):
         with get_connection() as connection:
             return connection.execute("SELECT changed_by, changes FROM boost_cost_changes ORDER BY id").fetchall()
 
-    save(40)  # the default: nothing changed
+    save(1)  # the default: nothing changed
     save(None)
     assert logged() == []
+    save(40)  # the price before the 1 AC reset
     save(45)
     save(45)  # same price again
     save(None)
     rows = logged()
     assert [row["changes"] for row in rows] == [
+        [{"game": "turbo_rush", "boost": "extra_life", "old_cost": 1, "new_cost": 40}],
         [{"game": "turbo_rush", "boost": "extra_life", "old_cost": 40, "new_cost": 45}],
-        [{"game": "turbo_rush", "boost": "extra_life", "old_cost": 45, "new_cost": 40}],
+        [{"game": "turbo_rush", "boost": "extra_life", "old_cost": 45, "new_cost": 1}],
     ]
     assert all(row["changed_by"] for row in rows)
     assert client.put("/api/dev/boosts", headers=developer, json={
         "changes": [{"game": "turbo_rush", "boost": "aim_zoom", "cost": 45}]}).status_code == 400
-    assert len(logged()) == 2
+    assert len(logged()) == 3
     markers = _report(client, developer)["price_changes"]
-    assert len(markers) == 2 and markers[0]["changes"][0]["label"] == "Extra Life"
+    assert len(markers) == 3 and markers[0]["changes"][0]["label"] == "Extra Life"
     assert markers[0]["date"] == _report(client, developer)["trend"][-1]["date"]
 
 
@@ -269,7 +272,7 @@ def test_low_ac_taps_are_recorded_only_when_the_wallet_is_short(client, monkeypa
     # Tapping again straight away counts once.
     assert client.post(TAP, json=body, headers=guest).json() == {"recorded": False}
     [row] = _taps()
-    assert (row["game"], row["boost"], row["cost_ac"], row["balance"]) == ("turbo_rush", "extra_life", 40, 0)
+    assert (row["game"], row["boost"], row["cost_ac"], row["balance"]) == ("turbo_rush", "extra_life", 1, 0)
 
     with get_connection() as connection:
         connection.execute("UPDATE wallets SET balance = 500")
@@ -288,7 +291,8 @@ def test_low_ac_taps_are_rate_limited_per_wallet(client):
     for game, boosts in CATALOG.items():
         for boost in boosts:
             assert client.post(TAP, json={"game": game, "boost": boost}, headers=guest).status_code == 200
-    assert len(_taps()) == min(19, LOW_AC_TAPS_PER_MINUTE)
+    boost_count = sum(len(boosts) for boosts in CATALOG.values())
+    assert len(_taps()) == min(boost_count, LOW_AC_TAPS_PER_MINUTE)
     with get_connection() as connection:
         connection.execute("UPDATE boost_low_ac_taps SET created_at = NOW() - INTERVAL '30 seconds'")
         for _ in range(LOW_AC_TAPS_PER_MINUTE):

@@ -85,7 +85,8 @@ test("wallet buckets and stacked bars add up", () => {
 });
 
 test("only a purchase that AC alone stops counts as a refused tap", () => {
-  const short = { boost: "extra_life", balance: 10, used: 0 };
+  // Prices are explicit so the case holds whatever the default price is.
+  const short = { boost: "extra_life", balance: 10, used: 0, price: 40 };
   assert.equal(isShortOfAc(short), true);
   assert.equal(boostStatus({ ...short, ready: true }).note, "Need 30 more AC");
   for (const other of [{ balance: 40 }, { used: 1 }, { active: 2 }, { pending: true }, { locked: true }, { price: 10 }]) {
