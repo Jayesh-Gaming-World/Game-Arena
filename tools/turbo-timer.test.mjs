@@ -5,6 +5,7 @@ import {
   CLOCK_STEP_CAP,
   INTRO_ROAD_SPEED,
   PHYSICS_STEP_CAP,
+  isContinuousVisibleSoloTimer,
   frameSteps,
   launch,
   newGame,
@@ -164,7 +165,15 @@ test("TurboWorld feeds the real-time clock to step and keeps the PR #67 intro wh
   const world = readFileSync(new URL("../client/src/TurboWorld.tsx", import.meta.url), "utf8");
   assert.match(world, /const \{ dt \} = frameSteps\(delta, paused\);/);
   // playFrame splits the frame into the physics and real-time steps. turbo-live.test.mjs checks both.
-  assert.match(world, /if \(!paused\) playFrame\(game, input, delta\);/);
+  assert.match(world, /if \(!paused\) playFrame\(game, input, delta, continuousTimer\);/);
+  assert.match(world, /const continuousTimer = isContinuousVisibleSoloTimer\(game, previousWebPhase.current, webTimerActive\);/);
+  assert.match(world, /webSessionActive === true && !paused &&\s+typeof document !== "undefined" && document.visibilityState === "visible"/);
+  assert.match(world, /document.addEventListener\("visibilitychange", reset\)/);
+  assert.match(world, /previousWebPhase.current = null;\s+}, \[paused, webSessionActive\]\)/);
+  assert.match(world, /previousWebPhase.current = webTimerActive \? game.phase : null;/);
+  const stage = readFileSync(new URL("../client/src/TurboStage.web.tsx", import.meta.url), "utf8");
+  assert.match(stage, /const webSessionActive = useGameSessionVisible\(\);/);
+  assert.match(stage, /<TurboWorld \{\.\.\.props\} webSessionActive=\{webSessionActive\} \/>/);
   assert.match(world, /shared\.uTravel\.value \+= Math\.min\(delta, 1 \/ 30\) \* INTRO_ROAD_SPEED;/);
   assert.match(world, /const wheelDt = game\.phase === "ready" \? Math\.min\(delta, 1 \/ 30\) : dt;/);
   assert.match(world, /wheelGroundSpeed\(game\.phase, game\.speed\)/);
@@ -212,8 +221,63 @@ test("an unobserved or interrupted interval uses the existing cap; visible playi
   launch(driving);
   driving.phase = "playing";
   driving.speed = 30;
+  // Isolate the deterministic motion and avoid random traffic/lane generation.
+  driving.traffic = [];
+  driving.pickups = [];
+  driving.nextRow = Infinity;
+  driving.nextPickup = Infinity;
   const ref = structuredClone(driving);
   playFrame(driving, idle, 1, true);
   playFrame(ref, idle, 1);
   assert.deepEqual(driving, ref);
+});
+
+test("timer continuity rejects first launch, resumed/hidden frames, and online races", () => {
+  const game = newGame();
+  launch(game);
+  assert.equal(isContinuousVisibleSoloTimer(game, "countdown", true), false, "fresh launch may carry an idle delta");
+  assert.equal(isContinuousVisibleSoloTimer(game, "ready", true), false);
+  playFrame(game, idle, 0.1);
+  assert.equal(isContinuousVisibleSoloTimer(game, "countdown", true), true);
+  assert.equal(isContinuousVisibleSoloTimer(game, null, true), false, "first frame after pause/park/visibility reset");
+  assert.equal(isContinuousVisibleSoloTimer(game, "countdown", false), false, "hidden/paused/inactive");
+  const remaining = game.timer;
+  playFrame(game, idle, 12, isContinuousVisibleSoloTimer(game, null, true));
+  near(game.timer, remaining - CLOCK_STEP_CAP);
+  game.phase = "wrecking";
+  game.timer = 1.8;
+  assert.equal(isContinuousVisibleSoloTimer(game, "wrecking", true), true);
+  assert.equal(isContinuousVisibleSoloTimer(game, "playing", true), false);
+  game.course = { traffic: () => 0, pickups: () => 0 };
+  assert.equal(isContinuousVisibleSoloTimer(game, "wrecking", true), false);
+});
+
+test("invalid continuous frame durations leave timers intact; a huge visible stall finishes only the timer", () => {
+  const game = newGame();
+  launch(game);
+  for (const bad of [NaN, Infinity, -1, 0]) playFrame(game, idle, bad, true);
+  near(game.timer, 2.4);
+  playFrame(game, idle, 12, true);
+  assert.equal(game.phase, "playing");
+  near(game.timer, 0);
+  near(game.time, 2.4);
+  near(game.distance, 0);
+  assert.equal(game.events.filter((e) => e.type === "go").length, 1);
+});
+
+test("visible Solo timer flag never changes online race rules", () => {
+  const run = visible => {
+    const game = newGame();
+    let now = 0;
+    let seed = 42;
+    const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+    launch(game, { traffic: random, pickups: random, clock: () => now });
+    for (let i = 0; i < 5; i++) {
+      now++;
+      playFrame(game, idle, 1, visible);
+    }
+    const { course, ...state } = game;
+    return state;
+  };
+  assert.deepEqual(run(true), run(false));
 });
