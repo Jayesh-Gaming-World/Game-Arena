@@ -274,6 +274,23 @@ async function exercise(browser, mobile) {
     async function checkStackGeometry() {
       const size = page.viewportSize();
       const resumeButtons = [resumePool, resumeGolf];
+      // React Native delivers viewport changes to the title layout asynchronously.
+      // Check the resulting geometry before sampling it, including after rotation.
+      await page.waitForFunction(({ width, height }) => {
+        const title = document.querySelector("#arena-title");
+        const stack = document.querySelector("#arena-resume-stack");
+        const firstTile = document.querySelector("#arena-tile-basketball");
+        const thirdTile = document.querySelector("#arena-tile-galaxy-blitz");
+        const buttons = [...(stack?.querySelectorAll('button,[role="button"]') ?? [])];
+        if (!title || !firstTile || !thirdTile || buttons.length !== 2) return false;
+        const [first, second] = buttons.map(el => el.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+        const badge = title.getBoundingClientRect();
+        const gridTop = firstTile.getBoundingClientRect().top;
+        const thirdTop = thirdTile.getBoundingClientRect().top;
+        const fourColumns = width >= 640 || width > height;
+        return first.x >= badge.right - 2 && Math.abs(first.y - badge.y) <= 4
+          && gridTop >= second.bottom && (fourColumns ? Math.abs(gridTop - thirdTop) <= 3 : thirdTop > gridTop);
+      }, size);
       const boxes = await Promise.all(resumeButtons.map(control => control.boundingBox()));
       assert(boxes.every(Boolean), "Expected two visible resume buttons");
       const [first, second] = [...boxes].sort((a, b) => a.y - b.y);
@@ -310,6 +327,7 @@ async function exercise(browser, mobile) {
       assert.fail("Resume button changed visually while both games were paused");
     }
     if (mobile) {
+      step = "paused games stack beside the Arena badge in landscape";
       await page.setViewportSize({ width: 844, height: 390 });
       await page.waitForFunction(() => window.innerWidth === 844);
       await checkStackGeometry();
