@@ -461,6 +461,24 @@ async function playSharedPause(slug, title, table) {
   ]);
   const watchA = watchPauseMatch(a, slug);
   const watchB = watchPauseMatch(b, slug);
+  const parkedPlayer = table ? b : a;
+  const shimmerId = `arena-opponent-status-shimmer-${slug}`;
+  if (!table) await parkedPlayer.emulateMedia({ reducedMotion: "reduce" });
+  await parkedPlayer.evaluate((id) => {
+    window.arenaBadgeAnimationEvents = [];
+    for (const name of ["animationstart", "animationend"]) {
+      document.addEventListener(name, (event) => {
+        if (event.target.id !== id) return;
+        const style = getComputedStyle(event.target);
+        window.arenaBadgeAnimationEvents.push({
+          type: event.type,
+          name: event.animationName,
+          duration: style.animationDuration,
+          iterations: style.animationIterationCount,
+        });
+      });
+    }
+  }, shimmerId);
   const press = (page, label) => page === a ? button(page, label).click() : button(page, label).tap();
   const live = state => state.phase === "live" && !state.pauseState;
   const held = state => state.phase === "live" && !!state.pauseState;
@@ -471,21 +489,55 @@ async function playSharedPause(slug, title, table) {
   const pauseNotice = b.locator("#online-pause-dialog");
   const resume = `Resume ${title}`;
   const tile = page => page.locator("#arena-tile-" + slug);
-  const checkResumeBadge = async (page, text) => {
+  const checkResumeBadge = async (page, ready) => {
     const badge = button(page.locator("#arena-resume-stack"), resume);
-    const status = badge.getByText(text, { exact: true });
+    const pill = badge.locator(`#arena-opponent-status-${slug}`);
+    const text = ready ? "Opponent ready" : "Opponent paused";
+    const status = pill.getByText(text, { exact: true });
     await status.waitFor();
     assert.equal(await status.getAttribute("aria-live"), "polite");
+    await pill.locator('[aria-hidden="true"]').filter({ hasText: ready ? "✓" : "‖" }).waitFor();
+    if (!ready) assert.equal(await badge.locator(`#${shimmerId}`).count(), 0, "Paused displayed a shimmer");
     await inReach(page, resume);
-    const labelFits = await status.evaluate((el) => {
-      const badge = el.closest('[role="button"]').getBoundingClientRect();
-      const label = el.getBoundingClientRect();
-      return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
-        label.left >= badge.left && label.right <= badge.right &&
-        label.top >= badge.top && label.bottom <= badge.bottom;
-    });
-    assert(labelFits, `${text} is clipped at ${JSON.stringify(page.viewportSize())}`);
+    const metrics = await status.evaluate((el, pillId) => {
+      const pill = el.closest(`#${pillId}`);
+      const labelBounds = el.getBoundingClientRect();
+      const pillBounds = pill.getBoundingClientRect();
+      const badgeBounds = el.closest('[role="button"]').getBoundingClientRect();
+      const contains = (outer, inner) => inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5 &&
+        inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
+      const style = getComputedStyle(pill);
+      return {
+        background: style.backgroundColor,
+        rounded: parseFloat(style.borderTopLeftRadius) > 0,
+        labelFits: el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+          contains(pillBounds, labelBounds) && contains(badgeBounds, pillBounds),
+      };
+    }, `arena-opponent-status-${slug}`);
+    assert.deepEqual(metrics, {
+      background: ready ? "rgb(36, 92, 61)" : "rgb(251, 230, 182)",
+      rounded: true,
+      labelFits: true,
+    }, `${text} pill appearance at ${JSON.stringify(page.viewportSize())}`);
     return badge;
+  };
+  const pauseBadgeShots = new Map();
+  const captureResumeBadge = async (page, badge, ready) => {
+    const width = page.viewportSize().width;
+    const bytes = await badge.screenshot({ animations: "disabled" });
+    const { data } = PNG.sync.read(bytes);
+    const [red, green, blue] = ready ? [36, 92, 61] : [251, 230, 182];
+    let fillPixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === red && data[i + 1] === green && data[i + 2] === blue && data[i + 3] === 255) fillPixels++;
+    }
+    const appearance = ready ? "ready" : "paused";
+    if (ready) assert(pauseBadgeShots.has(width), `Missing Paused screenshot at ${width}px`);
+    if (fillPixels < 40 || (ready && bytes.equals(pauseBadgeShots.get(width)))) {
+      writeFileSync(`failure-shared-pause-${slug}-badge-${width}-${appearance}.png`, bytes);
+      assert.fail(`The ${appearance} status pill was not visibly painted at ${width}px`);
+    }
+    if (!ready) pauseBadgeShots.set(width, bytes);
   };
   const pauseFromGame = async () => {
     await press(a, "Game Arena");
@@ -566,14 +618,16 @@ async function playSharedPause(slug, title, table) {
     }
 
     step = table ? "both players park; one Resume cannot restart play" : "Wait keeps the opponent in the same game without restarting it";
-    await checkResumeBadge(a, "Opponent paused");
-    let pausedBadgeShot;
+    const desktopPausedBadge = await checkResumeBadge(a, false);
     if (table) {
       await press(b, "Pause too");
-      const badge = await checkResumeBadge(b, "Opponent paused");
-      pausedBadgeShot = await badge.screenshot({ animations: "disabled" });
+      await captureResumeBadge(b, await checkResumeBadge(b, false), false);
+      await b.setViewportSize({ width: 844, height: 390 });
+      await captureResumeBadge(b, await checkResumeBadge(b, false), false);
+      await b.setViewportSize({ width: 390, height: 844 });
       await press(a, resume);
     } else {
+      await captureResumeBadge(a, desktopPausedBadge, false);
       await press(b, "Wait");
       await tile(b).waitFor({ state: "hidden" });
       assert.equal(await button(b, resume).count(), 0, "Wait moved the player to the Arena");
@@ -588,17 +642,26 @@ async function playSharedPause(slug, title, table) {
     step = "the ready player can see Pause game and Exit match";
     await checkReadyPauseActions(table ? a : b);
     step = "the parked badge updates when the opponent is ready";
-    const readyBadge = await checkResumeBadge(table ? b : a, "Opponent ready");
+    const readyBadge = await checkResumeBadge(parkedPlayer, true);
     if (table) {
-      const readyBadgeShot = await readyBadge.screenshot({ animations: "disabled" });
-      if (pausedBadgeShot.equals(readyBadgeShot)) {
-        writeFileSync("failure-shared-pause-" + slug + "-badge.png", readyBadgeShot);
-        assert.fail("The badge looked the same when the opponent became ready");
-      }
+      await parkedPlayer.waitForFunction(() => window.arenaBadgeAnimationEvents.some(event => event.type === "animationend"));
+    }
+    await captureResumeBadge(parkedPlayer, readyBadge, true);
+    if (table) {
       await b.setViewportSize({ width: 844, height: 390 });
-      await checkResumeBadge(b, "Opponent ready");
+      await captureResumeBadge(b, await checkResumeBadge(b, true), true);
       await b.setViewportSize({ width: 390, height: 844 });
     }
+    const shimmer = readyBadge.locator(`#${shimmerId}`);
+    if (table || await shimmer.count()) {
+      const activeAnimations = await shimmer.evaluate((el) => el.getAnimations().length);
+      assert.equal(activeAnimations, 0, "Ready still animates after settling");
+    }
+    const animationEvents = await parkedPlayer.evaluate(() => window.arenaBadgeAnimationEvents);
+    const sweep = { name: "arena-opponent-status-sweep", duration: "0.65s", iterations: "2" };
+    assert.deepEqual(animationEvents, table
+      ? [{ type: "animationstart", ...sweep }, { type: "animationend", ...sweep }]
+      : [], "Only one finite Ready cue should play, and only when motion is allowed");
     assert.deepEqual(snapshot(waitingA.state), snapshot(heldA.state), "One ready player advanced the match");
     await Promise.all([
       waitFrozen(watchA, waitingA, title + ": one ready player advanced the desktop state"),

@@ -7,7 +7,7 @@
 import { isLowQualityMode } from "./graphicsQuality";
 
 const LOW = 'html[data-graphics-quality="low"]';
-// Medium keeps shadows and hover motion but drops the costly blur layers and idle animations.
+// Medium keeps shadows and brief status cues but drops the costly blur layers and idle animations.
 const MEDIUM = 'html[data-graphics-quality="medium"]';
 
 const LOW_QUALITY_CSS = `
@@ -26,7 +26,8 @@ ${MEDIUM} *, ${MEDIUM} *::before, ${MEDIUM} *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-${MEDIUM} #arena-screen *, ${MEDIUM} #arena-screen *::before, ${MEDIUM} #arena-screen *::after {
+${MEDIUM} #arena-screen *:not([id^="arena-opponent-status-shimmer-"]),
+${MEDIUM} #arena-screen *::before, ${MEDIUM} #arena-screen *::after {
   animation: none !important;
 }
 `;
