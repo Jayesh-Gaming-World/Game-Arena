@@ -318,3 +318,80 @@ test("abandoned worker requests cannot replace a retry or retain a stale model",
   assert.equal((await job.result).id, 2);
   retry();
 });
+
+test("Hyper Puck only demand-renders a fully ready Medium/Low menu without an online driver", () => {
+  let high = false, slot = 0, notices = 0, playable;
+  const state = [false, false], moving = [];
+  const gate = {
+    whenPlayable(fn) { playable = fn; return () => {}; },
+    frame(value) { moving.push(value); },
+  };
+  const jsx = (type, props) => ({ type, ...props });
+  const { HyperPuckStage } = load("hyperpuck/Stage.web.tsx", {
+    "../ArenaCanvas": { Canvas: "canvas" },
+    "@react-three/fiber": {},
+    "../graphicsQuality": { useCanvasQuality: () => ({}), useGraphicsQuality: () => ({ high }) },
+    react: {
+      useContext: () => gate,
+      useEffect: fn => { fn(); },
+      useState: () => {
+        const index = slot++;
+        return [state[index], next => { state[index] = next; }];
+      },
+    },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { StyleSheet: { create: styles => styles } },
+    three: { ACESFilmicToneMapping: 1 },
+    "three/examples/jsm/postprocessing/EffectComposer.js": {},
+    "three/examples/jsm/postprocessing/OutputPass.js": {},
+    "three/examples/jsm/postprocessing/RenderPass.js": {},
+    "three/examples/jsm/postprocessing/ShaderPass.js": {},
+    "three/examples/jsm/postprocessing/UnrealBloomPass.js": {},
+    "../warmShaders": { WarmShaders: "warm" },
+    "../gameGateContext": { GameGateContext: {} },
+    "./World": { HyperPuckWorld: "world" },
+  });
+  function render(phase = "ready", drive) {
+    slot = 0;
+    return HyperPuckStage({ game: { phase }, drive, onReady: () => { notices++; } });
+  }
+  let stage = render();
+  assert.equal(stage.frameloop, "always", "initial warmup");
+  stage.children[0].onReady();
+  assert.equal(notices, 1, "preserves World readiness notification");
+  assert.equal(render().frameloop, "always", "World ready alone is insufficient");
+  playable();
+  state[1] = false;
+  assert.equal(render().frameloop, "always", "GameGate ready alone is insufficient");
+  state[1] = true;
+  stage = render();
+  assert.equal(stage.frameloop, "demand");
+  assert.equal(stage.children[2].moving, false);
+  assert.equal(moving.at(-1), false, "clears the render sampling continuity");
+  for (const phase of ["faceoff", "play", "goal", "over"]) {
+    stage = render(phase);
+    assert.equal(stage.frameloop, "always", phase);
+    assert.equal(stage.children[2].moving, true, phase);
+  }
+  assert.equal(render("ready", () => []).frameloop, "always", "authoritative snapshots must continue");
+  high = true;
+  assert.equal(render().frameloop, "always", "High attract animation preserved");
+});
+
+test("WarmShaders reports intentionally suspended demand-menu frames as non-moving", () => {
+  let paint;
+  const samples = [];
+  const gate = { frame(value) { samples.push(value); } };
+  const { WarmShaders } = load("warmShaders.tsx", {
+    "./LowDetail": { LowDetail: "low" },
+    "react/jsx-runtime": { jsx: () => null },
+    react: { useContext: () => gate, useEffect: () => {} },
+    "@react-three/fiber": { useFrame: fn => { paint = fn; }, useThree: fn => fn({ gl: {}, scene: {} }) },
+    "./gameGateContext": { GameGateContext: {} },
+  });
+  WarmShaders({ moving: false });
+  paint();
+  WarmShaders();
+  paint();
+  assert.deepEqual(samples, [false, true]);
+});

@@ -1,7 +1,7 @@
 import { Canvas } from "../ArenaCanvas";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useCanvasQuality, useGraphicsQuality } from "../graphicsQuality";
-import { useEffect, useMemo } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { StyleSheet } from "react-native";
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -10,6 +10,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { WarmShaders } from "../warmShaders";
+import { GameGateContext } from "../gameGateContext";
 import { HyperPuckWorld, type WorldProps } from "./World";
 
 /** A soft lens vignette, then a little grain so the dark gradients never band. */
@@ -63,16 +64,31 @@ function Bloom() {
 export function HyperPuckStage(props: WorldProps) {
   const quality = useCanvasQuality("percentage");
   const { high } = useGraphicsQuality();
+  const gate = useContext(GameGateContext);
+  const [gateReady, setGateReady] = useState(false);
+  const [worldReady, setWorldReady] = useState(false);
+  useEffect(() => gate?.whenPlayable(() => setGateReady(true)), [gate]);
+  // After both readiness signals, the Medium/Low menu keeps its last drawn rink
+  // instead of continuously rendering while the player makes a choice or queues.
+  // Never stop the first draws, High-quality attract animation, or the authoritative
+  // online driver (including a found, paused or completed online match).
+  const idle = !high && gateReady && worldReady && props.game.phase === "ready" && !props.drive;
+  useEffect(() => { if (idle) gate?.frame(false); }, [gate, idle]);
+  const onReady = () => {
+    setWorldReady(true);
+    props.onReady?.();
+  };
   return (
     <Canvas
       {...quality}
+      frameloop={idle ? "demand" : "always"}
       camera={{ fov: 50, near: 0.3, far: 80, position: [0, 4.6, 6.8] }}
       gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1 }}
       style={styles.canvas}
     >
-      <HyperPuckWorld {...props} />
+      <HyperPuckWorld {...props} onReady={onReady} />
       {high ? <Bloom /> : null}
-      <WarmShaders />
+      <WarmShaders moving={!idle} />
     </Canvas>
   );
 }
