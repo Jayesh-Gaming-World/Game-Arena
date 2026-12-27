@@ -1,8 +1,11 @@
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { PanelBackdrop, PanelHeader } from "./PanelHeader";
 
 export const RESUME_ROW_HEIGHT = 58;
 export const RESUME_ROW_GAP = 6;
+
+type OpponentStatus = "ready" | "paused";
 
 export type PausedGame = {
   id: string;
@@ -10,7 +13,33 @@ export type PausedGame = {
   image: ImageSourcePropType;
   summary: string;
   onlineRoom?: string;
+  opponentStatus?: OpponentStatus;
 };
+
+const opponentStatusLabels = { ready: "Opponent ready", paused: "Opponent paused" };
+
+function OpponentStatusPill({ id, status }: { id: string; status: OpponentStatus }) {
+  const previousStatus = useRef(status);
+  const [showShimmer, setShowShimmer] = useState(false);
+  const ready = status === "ready";
+
+  useEffect(() => {
+    setShowShimmer(Platform.OS === "web" && status === "ready" && previousStatus.current === "paused");
+    previousStatus.current = status;
+  }, [status]);
+
+  return (
+    <View nativeID={`arena-opponent-status-${id}`} style={[styles.statusPill, ready && styles.statusPillReady]}>
+      <Text aria-hidden style={[styles.statusIcon, ready && styles.statusIconReady]}>{ready ? "✓" : "‖"}</Text>
+      <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[styles.statusLabel, ready && styles.statusLabelReady]}>
+        {opponentStatusLabels[status]}
+      </Text>
+      {ready && showShimmer ? (
+        <View nativeID={`arena-opponent-status-shimmer-${id}`} aria-hidden style={StyleSheet.absoluteFill} />
+      ) : null}
+    </View>
+  );
+}
 
 export function ResumeGames({ games, onResume, height }: {
   games: PausedGame[]; onResume: (id: string) => void; height: number;
@@ -28,14 +57,16 @@ export function ResumeGames({ games, onResume, height }: {
           key={game.id}
           accessibilityRole="button"
           accessibilityLabel={`Resume ${game.title}`}
-          accessibilityHint={game.summary || undefined}
+          accessibilityHint={game.opponentStatus ? opponentStatusLabels[game.opponentStatus] : game.summary || undefined}
           onPress={() => onResume(game.id)}
           style={({ pressed }) => [styles.resume, pressed && styles.pressed]}
         >
           <Image source={game.image} accessible={false} style={styles.thumbnail} />
           <View style={styles.resumeText}>
             <Text style={styles.resumeLabel} numberOfLines={2}>Resume {game.title}</Text>
-            {game.summary ? (
+            {game.opponentStatus ? (
+              <OpponentStatusPill key={game.onlineRoom} id={game.id} status={game.opponentStatus} />
+            ) : game.summary ? (
               <Text accessibilityLiveRegion={game.onlineRoom ? "polite" : undefined} style={styles.summary} numberOfLines={1}>
                 {game.summary}
               </Text>
@@ -94,6 +125,15 @@ const styles = StyleSheet.create({
   resumeText: { flex: 1, minWidth: 0 },
   resumeLabel: { color: "#292014", fontSize: 13, lineHeight: 15, fontWeight: "800" },
   summary: { color: "#4e361f", fontSize: 11, lineHeight: 13 },
+  statusPill: {
+    alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%",
+    height: 15, paddingHorizontal: 5, overflow: "hidden", borderRadius: 8, backgroundColor: "#fbe6b6",
+  },
+  statusPillReady: { backgroundColor: "#245c3d" },
+  statusLabel: { flexShrink: 1, color: "#583a1b", fontSize: 11, lineHeight: 13, fontWeight: "800" },
+  statusLabelReady: { color: "#f5ffe8" },
+  statusIcon: { color: "#583a1b", fontSize: 10, lineHeight: 13, fontWeight: "800" },
+  statusIconReady: { color: "#d9ffb1" },
   play: { color: "#292014", fontSize: 12, marginRight: 2 },
   pressed: { opacity: 0.76 },
   backdrop: { flex: 1, justifyContent: "center", alignItems: "center", padding: 12, backgroundColor: "rgba(7, 11, 18, 0.72)" },

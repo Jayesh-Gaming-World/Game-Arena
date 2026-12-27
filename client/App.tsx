@@ -666,13 +666,13 @@ function Arena({ signOut }: { signOut: () => void }) {
     game === currentGame || parked.some(saved => saved.id === game.card.slug));
   const currentMatch = currentGame ? onlineMatch(currentGame) : undefined;
   const activeSharedPause = currentMatch?.live ? currentMatch.pause : null;
-  const resumeGames = parked.map(saved => {
+  const resumeGames = parked.map<PausedGame>(saved => {
     if (!saved.onlineRoom) return saved;
     const route = GAME_ROUTES.find(game => game.card.slug === saved.id);
     const match = route && onlineMatch(route);
     if (match?.room !== saved.onlineRoom || !match.pause || match.ended) return saved;
     const opponentReady = match.pause.ready[1 - match.seat];
-    return { ...saved, summary: opponentReady ? "Opponent ready" : "Opponent paused" };
+    return { ...saved, opponentStatus: opponentReady ? "ready" : "paused" };
   });
   useEffect(() => {
     if (leaveRequest?.online && currentMatch?.ended) {

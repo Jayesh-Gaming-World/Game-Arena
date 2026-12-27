@@ -775,6 +775,23 @@ canvas {
 
 /* ---- Title ---- */
 #arena-title { isolation: isolate; }
+
+[id^="arena-opponent-status-shimmer-"] {
+  pointer-events: none;
+  transform: translateX(-100%);
+  background: linear-gradient(107deg, transparent 22%, rgba(234, 255, 170, 0.18) 48%, transparent 76%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [id^="arena-opponent-status-shimmer-"] {
+    animation: arena-opponent-status-sweep 650ms ease-out 2;
+  }
+}
+
+@keyframes arena-opponent-status-sweep {
+  to { transform: translateX(100%); }
+}
+
 #arena-title::before {
   content: "";
   position: absolute;
