@@ -5,6 +5,7 @@ default applies. Only developers can read or change overrides.
 """
 from typing import Any
 
+from psycopg.types.json import Jsonb
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
@@ -61,6 +62,17 @@ def init_boost_prices() -> None:
             """
         )
         _reset_to_one_ac(connection)
+        # One row for each save that changed a live price, for the AC Economy trend.
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS boost_cost_changes (
+                id SERIAL PRIMARY KEY,
+                changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                changed_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+                changes JSONB NOT NULL
+            )
+            """
+        )
         connection.commit()
 
 
@@ -154,6 +166,9 @@ def save_boost_prices(payload: PriceChanges, authorization: str | None = Header(
     user_id = int(developer["id"])
     with get_connection() as connection:
         _limit_saves(connection, user_id)
+        # One save at a time, so each logged old price is the one that was replaced.
+        connection.execute("SELECT pg_advisory_xact_lock(4, 0)")
+        before = effective_prices(connection, defaults)
         for change in payload.changes:
             if change.cost is None or change.cost == defaults[(change.game, change.boost)]:
                 connection.execute(
@@ -168,6 +183,13 @@ def save_boost_prices(payload: PriceChanges, authorization: str | None = Header(
                 SET cost_ac = EXCLUDED.cost_ac, updated_by = EXCLUDED.updated_by, updated_at = NOW()
                 """,
                 (change.game, change.boost, change.cost, user_id),
+            )
+        after = effective_prices(connection, defaults)
+        changed = [{"game": game, "boost": boost, "old_cost": before[(game, boost)], "new_cost": cost}
+                   for (game, boost), cost in after.items() if cost != before[(game, boost)]]
+        if changed:
+            connection.execute(
+                "INSERT INTO boost_cost_changes (changed_by, changes) VALUES (%s, %s)", (user_id, Jsonb(changed))
             )
         listing = _listing(connection)
         connection.commit()

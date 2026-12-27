@@ -74,6 +74,16 @@ def _export_wallet(connection: Any, user_id: int) -> dict[str, Any] | None:
             """,
             (wallet_id,),
         ),
+        "boost_low_ac_taps": _rows(
+            connection,
+            f"""
+            SELECT game, boost, cost_ac, balance, {_stamp("created_at")} AS created_at
+            FROM boost_low_ac_taps
+            WHERE wallet_id = %s
+            ORDER BY id
+            """,
+            (wallet_id,),
+        ),
         "badges": _rows(
             connection,
             f"""

@@ -299,7 +299,7 @@ async def presence_heartbeat(
             tuple(values[column] for column in columns),
         )
         if data.get("play_active") is True and activity_state == "playing":
-            observe_game_play(connection, session_id, data.get("play_session_id"), game_slug, user_id, x_guest_id)
+            observe_game_play(connection, session_id, data.get("play_session_id"), game_slug, user_id, x_guest_id, game_mode)
         elif data.get("play_active") is False:
             finish_game_play(connection, session_id, data.get("play_session_id"), user_id, x_guest_id)
         else:

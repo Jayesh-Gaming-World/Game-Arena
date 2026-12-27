@@ -10,7 +10,7 @@ built. Until then, developers adjust prices from Developer > Arena Boost.
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.boost_prices import effective_prices
 from app.db import get_connection
@@ -40,6 +40,8 @@ CATALOG: dict[str, tuple[str, ...]] = {
 
 # Far above honest play: the run limits allow at most a few purchases per run.
 SPENDS_PER_MINUTE = 20
+# A refused tap counts once a minute for each boost, and no wallet records more than this.
+LOW_AC_TAPS_PER_MINUTE = 20
 HISTORY_LIMIT = 20
 ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 
@@ -59,6 +61,29 @@ class SpendOut(BaseModel):
     uses: int
     cap: int
     replayed: bool
+
+
+# The names players see, for developer reports. A test keeps them equal to the client's.
+_NAMES = {"retry_shot": "Retry", "extra_life": "Extra Life", "aim_zoom": "Aim Zoom"}
+_GAME_NAMES = {
+    ("basketball", "power_boost"): "Hot Hand",
+    ("galaxy_blitz", "power_boost"): "Overcharge",
+    ("turbo_rush", "power_boost"): "Nitro",
+    ("penalty_kings", "power_boost"): "Sweet Strike",
+    ("strike_zone", "power_boost"): "Power Ball",
+    ("cricket_smash", "power_boost"): "Power Bat",
+    ("hyper_puck", "extra_life"): "Goal Save",
+    ("spin_clash", "extra_life"): "Point Save",
+}
+BOOST_NAMES = {(game, boost): _GAME_NAMES.get((game, boost)) or _NAMES[boost]
+               for game, boosts in CATALOG.items() for boost in boosts}
+
+
+class LowAcTap(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    game: str = Field(max_length=32)
+    boost: str = Field(max_length=32)
 
 
 def default_prices() -> dict[tuple[str, str], int]:
@@ -87,6 +112,23 @@ def init_boosts() -> None:
         connection.execute(
             "CREATE INDEX IF NOT EXISTS boost_spends_wallet_time ON boost_spends (wallet_id, created_at)"
         )
+        # Taps on a boost the wallet could not pay for: demand the price turned away.
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS boost_low_ac_taps (
+                id SERIAL PRIMARY KEY,
+                wallet_id INTEGER NOT NULL REFERENCES wallets (id) ON DELETE CASCADE,
+                game TEXT NOT NULL,
+                boost TEXT NOT NULL,
+                cost_ac INTEGER NOT NULL,
+                balance INTEGER NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS boost_low_ac_taps_wallet_time ON boost_low_ac_taps (wallet_id, created_at)"
+        )
         connection.commit()
 
 
@@ -96,6 +138,24 @@ def _uses(connection: Any, wallet_id: int, run_id: str, boost: str) -> int:
         (wallet_id, run_id, boost),
     ).fetchone()
     return int(row["uses"])
+
+
+def _record_low_ac_tap(connection: Any, wallet_id: int, game: str, boost: str, cost: int, balance: int) -> bool:
+    """Record one refused tap. The caller holds the wallet row lock."""
+    recent = connection.execute(
+        """
+        SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE game = %s AND boost = %s) AS same
+        FROM boost_low_ac_taps WHERE wallet_id = %s AND created_at > NOW() - INTERVAL '60 seconds'
+        """,
+        (game, boost, wallet_id),
+    ).fetchone()
+    if int(recent["same"]) or int(recent["total"]) >= LOW_AC_TAPS_PER_MINUTE:
+        return False
+    connection.execute(
+        "INSERT INTO boost_low_ac_taps (wallet_id, game, boost, cost_ac, balance) VALUES (%s, %s, %s, %s, %s)",
+        (wallet_id, game, boost, cost, balance),
+    )
+    return True
 
 
 def spend_boost(user_id: int | None, guest_id: str | None, request: SpendRequest) -> SpendOut:
@@ -135,6 +195,8 @@ def spend_boost(user_id: int | None, guest_id: str | None, request: SpendRequest
             (cost, wallet_id, cost),
         ).fetchone()
         if updated is None:
+            _record_low_ac_tap(connection, wallet_id, request.game, request.boost, cost, balance)
+            connection.commit()
             raise HTTPException(402, f"Not enough AC. This boost costs {cost} AC.")
         connection.execute(
             """
@@ -176,3 +238,23 @@ def post_spend(payload: SpendRequest, authorization: str | None = Header(default
                x_guest_id: str | None = Header(default=None, alias="X-Guest-Id")) -> SpendOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
     return spend_boost(user_id, guest_id, payload)
+
+
+@router.post("/api/wallet/boosts/low-ac-tap")
+def post_low_ac_tap(payload: LowAcTap, authorization: str | None = Header(default=None),
+                    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id")) -> dict[str, bool]:
+    user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    if payload.boost not in CATALOG.get(payload.game, ()):
+        raise HTTPException(400, "That boost is not available for this game.")
+    with get_connection() as connection:
+        wallet_id = int(_ensure_wallet(connection, user_id, guest_id)["id"])
+        balance = int(connection.execute(
+            "SELECT balance FROM wallets WHERE id = %s FOR UPDATE", (wallet_id,)
+        ).fetchone()["balance"])
+        key = (payload.game, payload.boost)
+        cost = effective_prices(connection, {key: PRICES_AC[payload.boost]})[key]
+        # The server decides whether the wallet was short; an affordable tap is not demand turned away.
+        recorded = balance < cost and _record_low_ac_tap(
+            connection, wallet_id, payload.game, payload.boost, cost, balance)
+        connection.commit()
+    return {"recorded": recorded}
