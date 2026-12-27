@@ -58,16 +58,20 @@ function SoloPauseSummary({ id, summary }: { id: string; summary: string }) {
   );
 }
 
-export function ResumeGames({ games, onResume, height }: {
+export function ResumeGames({ games, onResume, height, cardWidth }: {
   games: PausedGame[]; onResume: (id: string) => void; height: number;
+  /** Lays the paused games out in one horizontally scrolling row of cards this wide. */
+  cardWidth?: number;
 }) {
   return (
     <ScrollView
       nativeID="arena-resume-stack"
       accessibilityLabel="Paused games"
       keyboardShouldPersistTaps="handled"
+      horizontal={!!cardWidth}
+      showsHorizontalScrollIndicator={false}
       style={{ height, flexGrow: 0, flexShrink: 0 }}
-      contentContainerStyle={styles.stack}
+      contentContainerStyle={[styles.stack, !!cardWidth && styles.row]}
     >
       {games.map(game => (
         <Pressable
@@ -78,7 +82,7 @@ export function ResumeGames({ games, onResume, height }: {
             ? (game.opponentStatus ? opponentStatusLabels[game.opponentStatus] : game.summary || undefined)
             : (game.summary ? `Paused. ${game.summary}` : "Paused")}
           onPress={() => onResume(game.id)}
-          style={({ pressed }) => [styles.resume, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.resume, !!cardWidth && { width: cardWidth }, pressed && styles.pressed]}
         >
           <Image source={game.image} accessible={false} style={styles.thumbnail} />
           <View style={styles.resumeText}>
@@ -144,6 +148,7 @@ export function LeaveGameDialog({ title, canPause, online, busy, error, onStay, 
 
 const styles = StyleSheet.create({
   stack: { gap: RESUME_ROW_GAP },
+  row: { flexDirection: "row" },
   resume: {
     flexDirection: "row", alignItems: "center", gap: 6, height: RESUME_ROW_HEIGHT, padding: 5,
     borderRadius: 9, borderWidth: 1, borderColor: "#ffe0a0", backgroundColor: "#f6cf82",

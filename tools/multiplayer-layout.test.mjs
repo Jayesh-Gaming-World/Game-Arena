@@ -248,7 +248,8 @@ test("opening queues blocks play and accepting a new match closes them across al
       },
       "./src/gameAvailabilityModel": { isPlayableGame: (status) => status === "active" || status === "archived" },
       "./src/gameSessionContext": { GameSessionSlot: "game-slot" },
-      "./src/GameSessionControls": { RESUME_ROW_HEIGHT: 58, RESUME_ROW_GAP: 6 },
+      "./src/GameSessionControls": { RESUME_ROW_HEIGHT: 58 },
+      "./src/pausedTray": { PAUSED_TRAY_PADDING: 6, pausedTray: () => ({ clearance: 0, cardWidth: 0 }) },
       "./src/GameTabs": { OpponentAction: {}, MobileMenuContext: {} },
       "./src/useSpacebarStartReplay": { useSpacebarStartReplay: noop },
       "./src/club/duel": {
