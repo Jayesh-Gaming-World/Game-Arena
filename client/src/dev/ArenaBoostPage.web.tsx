@@ -14,10 +14,10 @@ import "./arenaBoost.css";
 // Unsaved sliders survive closing and reopening the page.
 let keptDrafts: Drafts = {};
 
-export function ArenaBoostPage({ apiBase, token, onBack, onClose }: ArenaBoostPageProps) {
+export function ArenaBoostPage({ apiBase, token, onBack, onClose, initialGame = "" }: ArenaBoostPageProps) {
   const [list, setList] = useState<BoostPriceList | null>(null);
   const [drafts, setDrafts] = useState<Drafts>(keptDrafts);
-  const [game, setGame] = useState("");
+  const [game, setGame] = useState(initialGame);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);

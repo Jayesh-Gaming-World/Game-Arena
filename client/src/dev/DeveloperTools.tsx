@@ -8,6 +8,7 @@ import { listActivePlayers } from "./activePlayersApi";
 // Loaded on demand, so players never download the developer workspace.
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
 const ArenaBoostPage = lazy(() => import("./ArenaBoostPage").then((module) => ({ default: module.ArenaBoostPage })));
+const AcEconomyPage = lazy(() => import("./AcEconomyPage").then((module) => ({ default: module.AcEconomyPage })));
 const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
 const ReloadAcPage = lazy(() => import("./ReloadAcPage").then((module) => ({ default: module.ReloadAcPage })));
 const GameManagementPage = lazy(() => import("./GameManagementPage").then((module) => ({ default: module.GameManagementPage })));
@@ -18,6 +19,10 @@ function FeedbackIcon() {
 
 function BoostIcon() {
   return <Text aria-hidden style={styles.glyph}>ϟ</Text>;
+}
+
+function EconomyIcon() {
+  return <Text aria-hidden style={styles.glyph}>◈</Text>;
 }
 
 function PlayersIcon() {
@@ -39,6 +44,7 @@ const TOOLS = [
   { id: "games", label: "Games Control", description: "Manage Arena availability and view per-game activity", Icon: GamesIcon },
   { id: "boosts", label: "Arena Boost", description: "Tune the AC cost of every Solo boost", Icon: BoostIcon },
   { id: "reload", label: "Reload AC", description: "Add AC to a player for production testing", Icon: ReloadIcon },
+  { id: "economy", label: "AC Economy", description: "See how AC is earned and spent, to price boosts", Icon: EconomyIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
@@ -53,6 +59,8 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
 }) {
   const [tool, setTool] = useState<ToolId | null>(null);
   const [online, setOnline] = useState<number | null>(null);
+  // Arena Boost opened from AC Economy goes back there, filtered to the game being priced.
+  const [fromEconomy, setFromEconomy] = useState<{ game?: string } | null>(null);
 
   // Live online count for the Active Players button; refreshed while the Developer menu is showing.
   useEffect(() => {
@@ -86,7 +94,17 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
   if (tool === "boosts") {
     return (
       <Suspense fallback={null}>
-        <ArenaBoostPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+        <ArenaBoostPage apiBase={apiBase} token={token} initialGame={fromEconomy?.game} onClose={onClose}
+          onBack={() => { setTool(fromEconomy ? "economy" : null); setFromEconomy(null); }} />
+      </Suspense>
+    );
+  }
+
+  if (tool === "economy") {
+    return (
+      <Suspense fallback={null}>
+        <AcEconomyPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose}
+          onEditPrices={(game) => { setFromEconomy({ game }); setTool("boosts"); }} />
       </Suspense>
     );
   }
