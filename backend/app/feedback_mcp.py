@@ -108,8 +108,8 @@ TOOLS = [
     ),
     _tool(
         "list_feedback", "List feedback",
-        "List player feedback, newest first. All filters are optional. Each report includes scope, game, "
-        "tags and learning, plus fixer (who marked it in progress) and in_progress_at (UTC). Use scope "
+        "List player feedback, newest first. All filters are optional. Each report includes reported_game "
+        "when filed from a game, scope, game, tags and learning, plus fixer and in_progress_at (UTC). Use scope "
         "all_games or multiplayer, or has_learning true, to collect reusable "
         "lessons before designing a new game. Combine status in_progress with fixer to find one "
         "developer's in-progress reports. Page through results with offset.",
@@ -117,8 +117,7 @@ TOOLS = [
             "status": {"type": "string", "enum": STATUSES},
             "kind": {"type": "string", "enum": KINDS},
             "game": {"type": "string", "maxLength": 80, "description":
-                     "Matches the report's structured game slug (e.g. 'fast_hoops' or 'fast hoops') "
-                     "or text in the message, e.g. 'cricket'."},
+                     "Matches the reported game, learning game slug or text in the message, e.g. 'cricket'."},
             "scope": {"type": "string", "enum": list(SCOPES)},
             "tag": {"type": "string", "maxLength": 32, "description": "Reports carrying this tag."},
             "priority": {"type": "string", "enum": PRIORITIES},

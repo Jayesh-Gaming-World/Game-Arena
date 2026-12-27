@@ -30,7 +30,7 @@ ALL_REPORTS = (
     f"(SELECT {FEEDBACK_COLUMNS} FROM private_feedback "
     f"UNION ALL SELECT {FEEDBACK_COLUMNS} FROM feedback) AS reports"
 )
-SEARCHED_COLUMNS = ("message", "reporter", "pr_details", "implementation", "learning", "game", "fixer")
+SEARCHED_COLUMNS = ("message", "reporter", "pr_details", "implementation", "learning", "game", "fixer", "reported_game")
 
 
 class DevFeedbackList(BaseModel):
@@ -139,6 +139,8 @@ def list_dev_feedback(
         # strpos matches the text literally, so % and _ are not wildcards.
         matches = [f"strpos(lower(COALESCE({column}, '')), %s) > 0" for column in SEARCHED_COLUMNS]
         values.extend([needle] * len(SEARCHED_COLUMNS))
+        matches.append("strpos(replace(COALESCE(reported_game, ''), '-', ' '), %s) > 0")
+        values.append(needle)
         # "12" or "#12" also finds report 12.
         matches.append("id::text = %s")
         values.append(needle.removeprefix("#"))

@@ -4,7 +4,7 @@ import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDevFeedback } from "./devFeedbackApi";
 import {
   changedFields, DEV_GAMES, DEV_KINDS, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
-  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFixers, labelFor, NO_FILTERS, optionsWith, parseServerTime,
+  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFeedbackGames, knownFixers, labelFor, NO_FILTERS, optionsWith, parseServerTime,
   parsePrDetails, prDetailLinks, reporterOf, rowFixer, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
@@ -206,7 +206,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const editing = rows.find((row) => row.id === editingId) ?? null;
   const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source,
     filters.scope, filters.game, filters.tag, filters.learning, filters.fixer].filter(Boolean).length;
-  const games = [...new Set(rows.map((row) => row.game).filter((game): game is string => Boolean(game)))].sort();
+  const games = knownFeedbackGames(rows);
   const tags = [...new Set(rows.flatMap(rowTags))].sort();
   const learningCount = rows.filter(hasLearning).length;
   const fixers = knownFixers(rows);
@@ -262,7 +262,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
             <input
               type="search"
               value={filters.q}
-              placeholder="#id, message, reporter, fixer, PR, learning, tag"
+              placeholder="#id, message, game, reporter, fixer, PR, learning, tag"
               onChange={(event) => set("q", event.target.value)}
             />
           </label>
@@ -336,6 +336,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
                     <td><span className="devfb-kind">{labelFor(row.kind)}</span></td>
                     <td className="devfb-message">
                       <p>{row.message}</p>
+                      {row.reported_game ? <small>Reported from {gameLabel(row.reported_game)}</small> : null}
                       {row.implementation ? (
                         <small><span title={row.implementation}>✓ Implementation notes</span></small>
                       ) : null}
@@ -472,6 +473,7 @@ function EditDrawer({ row, save, onClose, registerClose }: {
           <dl className="devfb-meta">
             <div><dt>#ID</dt><dd>{row.id}</dd></div>
             <div><dt>Created</dt><dd>{when.day} {when.time}</dd></div>
+            {row.reported_game ? <div><dt>Reported from</dt><dd>{gameLabel(row.reported_game)}</dd></div> : null}
             <div><dt>Client build</dt><dd>{row.client_build || "—"}</dd></div>
             <div><dt>Server build</dt><dd>{row.server_build || "—"}</dd></div>
             <div><dt>Fixer</dt><dd><FixerCell row={row} /></dd></div>

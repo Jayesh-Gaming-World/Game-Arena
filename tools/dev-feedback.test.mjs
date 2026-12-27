@@ -103,6 +103,18 @@ test("developer feedback filters by scope, game, tag and learnings", () => {
   assert.equal(model.hasActiveFilters({ ...model.NO_FILTERS, learning: "yes" }), true);
 });
 
+test("captured game and learning game are searchable without changing the learning draft", () => {
+  const contextRows = [row(15, { reported_game: "basketball", game: "pool_masters" }), row(16, { reported_game: "cricket-smash" }), row(17, {})];
+  const matching = filters => plain(model.filterFeedback(contextRows, { ...model.NO_FILTERS, ...filters }).map(r => r.id));
+  assert.deepEqual(matching({ q: "Fast Hoops" }), [15]);
+  assert.deepEqual(matching({ q: "Cricket Smash" }), [16]);
+  assert.deepEqual(matching({ game: "fast_hoops" }), [15]);
+  assert.deepEqual(matching({ game: "pool_masters" }), [15]);
+  assert.deepEqual(plain(model.knownFeedbackGames(contextRows)), ["cricket_smash", "fast_hoops", "pool_masters"]);
+  assert.equal(model.toDraft(contextRows[0]).game, "pool_masters");
+  assert.equal(Object.hasOwn(model.toDraft(contextRows[0]), "reported_game"), false);
+});
+
 test("developer editor drafts and patches learning metadata", () => {
   const draft = plain(model.toDraft(learned[1]));
   assert.equal(draft.tags, "hud, score");
