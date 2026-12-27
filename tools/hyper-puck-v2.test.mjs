@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  GOAL_HALF, LENGTH, LEVELS, MALLET_R, MAX_PUCK_SPEED, PUCK_R, WIDTH, WIN_GOALS,
+  clampMallet, collideMallet, collideWalls, newGame, newInput, predictV, saveGoal, start, step, victoryBonus,
+} from "../client/src/hyperpuck2/engine.ts";
+import { fitView, toRink, toScreen } from "../client/src/hyperpuck2/render.ts";
+import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { readLobbyCatalog } from "./lobby-catalog.mjs";
+
+const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+const seeded = (seed = 1) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const body = (u, v, vu = 0, vv = 0) => ({ u, v, vu, vv });
+
+function playing(difficulty = "casual") {
+  const game = newGame(difficulty);
+  start(game, difficulty);
+  game.phase = "play";
+  game.timer = 0;
+  return game;
+}
+
+function inside(game) {
+  const { puck } = game;
+  assert.ok(Number.isFinite(puck.u + puck.v + puck.vu + puck.vv), "puck stays finite");
+  assert.ok(puck.v >= PUCK_R - 0.01 && puck.v <= WIDTH - PUCK_R + 0.01, "puck inside the side rails: " + puck.v);
+  const mouth = Math.abs(puck.v - WIDTH / 2) < GOAL_HALF;
+  if (!mouth) assert.ok(puck.u >= PUCK_R - 0.01 && puck.u <= LENGTH - PUCK_R + 0.01, "puck inside the end rails: " + puck.u);
+}
+
+test("casual is the default and Play drops the puck in your half", () => {
+  assert.equal(newGame().difficulty, "casual");
+  const game = newGame();
+  start(game);
+  assert.equal(game.phase, "drop");
+  assert.ok(game.puck.u < LENGTH / 2);
+});
+
+test("mallets are clamped to their own half and the rails", () => {
+  assert.deepEqual(clampMallet("player", -500, -500), { u: MALLET_R, v: MALLET_R });
+  assert.ok(clampMallet("player", 5000, 300).u < LENGTH / 2);
+  assert.ok(clampMallet("ai", -5000, 300).u > LENGTH / 2);
+  assert.equal(clampMallet("ai", 5000, 5000).v, WIDTH - MALLET_R);
+});
+
+test("rails bounce the puck and the goal mouth lets it through", () => {
+  const side = body(300, 2, 0, -500);
+  assert.ok(collideWalls(side) > 0);
+  assert.equal(side.v, PUCK_R);
+  assert.ok(side.vv > 0);
+  const end = body(2, 80, -500, 0);
+  collideWalls(end);
+  assert.ok(end.u === PUCK_R && end.vu > 0);
+  const shot = body(2, WIDTH / 2, -500, 0);
+  collideWalls(shot);
+  assert.equal(shot.u, 2);
+});
+
+test("a moving mallet passes its speed to the puck, capped", () => {
+  const puck = body(300, 300);
+  assert.ok(collideMallet(puck, body(240, 300, 900, 0)) > 0);
+  assert.ok(puck.vu > 900);
+  const rocket = body(300, 300);
+  collideMallet(rocket, body(240, 300, 9000, 0));
+  assert.ok(Math.hypot(rocket.vu, rocket.vv) <= MAX_PUCK_SPEED + 0.01);
+});
+
+test("a puck pinned to a rail pushes the mallet back instead of passing through", () => {
+  const puck = body(300, PUCK_R);
+  const mallet = body(300, PUCK_R + 20, 0, -2000);
+  collideMallet(puck, mallet);
+  assert.ok(puck.v >= PUCK_R);
+  assert.ok(Math.hypot(puck.u - mallet.u, puck.v - mallet.v) >= PUCK_R + MALLET_R - 0.01);
+});
+
+test("a full-speed swipe never tunnels, even on a slow frame", () => {
+  for (const dt of [1 / 120, 1 / 60, 1 / 20]) {
+    const game = playing();
+    Object.assign(game.player, body(80, 300));
+    Object.assign(game.puck, body(230, 300));
+    step(game, { ...newInput(), target: { u: 480, v: 300 } }, dt, seeded());
+    assert.ok(game.puck.u > game.player.u, "puck stays ahead of the mallet at dt " + dt);
+    inside(game);
+  }
+});
+
+test("random frantic play keeps the puck on the table and matches finish", () => {
+  for (const difficulty of Object.keys(LEVELS)) {
+    const random = seeded(9);
+    const game = playing(difficulty);
+    const input = newInput();
+    for (let i = 0; i < 60 * 240 && game.phase !== "over"; i += 1) {
+      if (i % 12 === 0) input.target = random() < 0.5 ? { u: game.puck.u + 40, v: game.puck.v } : { u: random() * 500, v: random() * 600 };
+      step(game, input, 1 / 60, random);
+      if (game.phase === "play") inside(game);
+    }
+    assert.equal(game.phase, "over", difficulty);
+    assert.equal(Math.max(game.goals, game.aiGoals), WIN_GOALS);
+  }
+});
+
+test("goals score by difficulty, the conceding side restarts and first to 7 wins", () => {
+  const game = playing("pro");
+  Object.assign(game.puck, body(LENGTH - 5, 300, 900, 0));
+  game.ai.v = MALLET_R;
+  game.brain.v = MALLET_R;
+  game.brain.wait = 1;
+  const events = step(game, newInput(), 0.05, seeded());
+  assert.equal(events.find(e => e.type === "goal").by, "player");
+  assert.equal(game.score, 150);
+  assert.equal(game.serve, "ai");
+  for (let i = 0; i < 120; i += 1) step(game, newInput(), 1 / 60, seeded());
+  assert.ok(game.puck.u > LENGTH / 2);
+
+  game.goals = WIN_GOALS - 1;
+  game.phase = "play";
+  Object.assign(game.puck, body(LENGTH - 5, 300, 900, 0));
+  Object.assign(game.ai, body(LENGTH - 200, MALLET_R));
+  game.brain.v = MALLET_R;
+  game.brain.u = LENGTH - 200;
+  game.brain.wait = 1;
+  const over = step(game, newInput(), 0.05, seeded()).find(e => e.type === "over");
+  assert.ok(over.won);
+  assert.equal(over.bonus, victoryBonus(WIN_GOALS, "pro"));
+});
+
+test("the best possible score fits the server limit", () => {
+  const top = WIN_GOALS * 100 * LEVELS.master.multiplier + victoryBonus(WIN_GOALS, "master");
+  assert.ok(top <= 2700, String(top));
+  assert.match(read("backend/app/schemas.py"), /"hyper_puck_v2": 2700/);
+});
+
+test("the CPU attacks a loose puck and guards its goal from a shot", () => {
+  const attack = playing("pro");
+  Object.assign(attack.puck, body(700, 200));
+  for (let i = 0; i < 90; i += 1) step(attack, newInput(), 1 / 60, seeded());
+  assert.ok(attack.puck.vu < 0 || attack.puck.u < 700, "the CPU sends it back");
+
+  const guard = playing("master");
+  Object.assign(guard.puck, body(300, 420, 900, 0));
+  for (let i = 0; i < 20; i += 1) step(guard, newInput(), 1 / 60, seeded());
+  assert.ok(Math.abs(guard.ai.v - predictV(guard.puck, guard.ai.u)) < 90);
+});
+
+test("a puck resting in a corner drifts back into play", () => {
+  const game = playing();
+  Object.assign(game.puck, body(PUCK_R, PUCK_R));
+  Object.assign(game.player, body(300, 300));
+  for (let i = 0; i < 90; i += 1) step(game, newInput(), 1 / 60, seeded());
+  assert.ok(game.puck.u > PUCK_R + 20 && game.puck.v > PUCK_R + 20);
+});
+
+test("keyboard steering moves the mallet and Goal Save wipes one CPU goal", () => {
+  const game = playing();
+  const before = game.player.v;
+  step(game, { ...newInput(), dv: 1 }, 0.1, seeded());
+  assert.ok(game.player.v > before + 50);
+  assert.equal(saveGoal(game), false);
+  game.aiGoals = 2;
+  assert.ok(saveGoal(game));
+  assert.equal(game.aiGoals, 1);
+});
+
+test("the table turns upright on tall screens and pointer mapping round-trips", () => {
+  for (const [w, h, vertical] of [[1200, 560, false], [374, 620, true], [300, 340, true], [560, 270, false]]) {
+    const view = fitView(w, h, vertical);
+    assert.ok(view.width <= w && view.height <= h);
+    const at = toScreen(view, 200, 150);
+    const back = toRink(view, at.x, at.y);
+    assert.ok(Math.abs(back.u - 200) < 0.01 && Math.abs(back.v - 150) < 0.01);
+    const mine = toScreen(view, 0, WIDTH / 2);
+    const theirs = toScreen(view, LENGTH, WIDTH / 2);
+    assert.ok(vertical ? mine.y > theirs.y : mine.x < theirs.x, "your goal is bottom or left");
+  }
+});
+
+test("V2 ships archived, registered beside V1, and needs no 3D code", async () => {
+  assert.match(read("backend/app/game_control.py"), /ARCHIVED_AT_LAUNCH = \("hyper_puck_v2",\)/);
+  const app = read("client/App.tsx");
+  assert.ok(app.includes('slug: "hyper-puck", tag') && app.includes('slug: "hyper-puck-v2", tag'));
+  assert.match(read("client/src/gameScreens.web.tsx"), /hyperpuck2\/HyperPuckV2/);
+  for (const file of ["engine.ts", "render.ts", "sound.ts", "api.ts", "HyperPuckV2.web.tsx"]) {
+    assert.doesNotMatch(read("client/src/hyperpuck2/" + file), /from "(three|@react-three)/, file);
+  }
+  const stock = await readLobbyCatalog(Response.json(gameCatalog()));
+  assert.ok(stock.activeSlugs.includes("hyper-puck") && !stock.activeSlugs.includes("hyper-puck-v2"));
+  const swapped = await readLobbyCatalog(Response.json(gameCatalog({ "hyper-puck": "archived", "hyper-puck-v2": "active" })));
+  assert.ok(swapped.activeSlugs.includes("hyper-puck-v2") && !swapped.activeSlugs.includes("hyper-puck"));
+  // Releases from before V2 list twelve games and must still pass the startup check.
+  const older = { games: gameCatalog().games.filter(g => g.slug !== "hyper-puck-v2") };
+  assert.equal((await readLobbyCatalog(Response.json(older))).activeSlugs.length, 12);
+});
