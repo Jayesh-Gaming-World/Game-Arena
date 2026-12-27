@@ -1,4 +1,7 @@
 import { Canvas } from "./ArenaCanvas";
+import { useContext, useEffect, useState } from "react";
+import { useDuel } from "./club/arenaDuel";
+import { GameGateContext } from "./gameGateContext";
 import { useGameSessionVisible } from "./gameSessionContext";
 import { useCanvasQuality, useGraphicsQuality } from "./graphicsQuality";
 import { StyleSheet } from "react-native";
@@ -13,16 +16,27 @@ export function TurboStage(props: { game: Game; input: Input; paused: boolean; r
   const webSessionActive = useGameSessionVisible();
   const quality = useCanvasQuality("percentage");
   const { high } = useGraphicsQuality();
+  const duel = useDuel("turbo_rush");
+  const gate = useContext(GameGateContext);
+  const [gateReady, setGateReady] = useState(false);
+  const [worldReady, setWorldReady] = useState(false);
+  useEffect(() => gate?.whenPlayable(() => setGateReady(true)), [gate]);
+  // Keep the loaded Medium/Low Solo card on its last drawn scene. The first
+  // model frames, High attract animation, and any authoritative online stage
+  // (even before a race/rival is attached) must keep rendering.
+  const idle = !high && gateReady && worldReady && props.game.phase === "ready" && !duel && !props.rival;
+  useEffect(() => { if (idle) gate?.frame(false); }, [gate, idle]);
   return (
     <Canvas
       {...quality}
+      frameloop={idle ? "demand" : "always"}
       camera={{ fov: 50, near: 0.3, far: 900, position: [0, 3.2, 8] }}
       gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.94 }}
       style={styles.canvas}
       onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#3a1442", 1); }}
     >
-      <TurboWorld {...props} webSessionActive={webSessionActive} />
-      <WarmShaders />
+      <TurboWorld {...props} webSessionActive={webSessionActive} onReady={() => setWorldReady(true)} />
+      <WarmShaders moving={!idle} />
       {high ? <TurboEffects /> : null}
     </Canvas>
   );

@@ -307,7 +307,7 @@ function buildRival(source: THREE.Group, shadowMaterial: THREE.Material, glow: T
   };
 }
 
-export function TurboWorld({ game, input, paused, rival, onEvents, webSessionActive }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void; webSessionActive?: boolean }) {
+export function TurboWorld({ game, input, paused, rival, onEvents, webSessionActive, onReady }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; onEvents: (events: GameEvent[]) => void; webSessionActive?: boolean; onReady?: () => void }) {
   // Park, pause and visibility transitions invalidate the preceding frame even if
   // the tab went hidden and visible again before the next animation callback.
   const previousWebPhase = useRef<Phase | null>(null);
@@ -323,6 +323,7 @@ export function TurboWorld({ game, input, paused, rival, onEvents, webSessionAct
   const { camera: baseCamera, gl, size, scene } = useThree();
   const camera = baseCamera as THREE.PerspectiveCamera;
   const [models, setModels] = useState<Models | null>(null);
+  const readyFrames = useRef(0);
   const shared = useMemo(sharedUniforms, []);
 
   const materials = useMemo(
@@ -761,6 +762,10 @@ export function TurboWorld({ game, input, paused, rival, onEvents, webSessionAct
     }
     skyRef.current?.position.copy(camera.position);
     horizonRef.current?.position.set(camera.position.x, 0, camera.position.z);
+    // Do not stop at the fallback road: model preparation and attachment are
+    // asynchronous even after the assets finish loading. Let several real
+    // model-present frames draw before the web ready card may go idle.
+    if (models && onReady && readyFrames.current < 4 && ++readyFrames.current === 4) onReady();
   });
 
   function adopt(car: Vehicle, parent: THREE.Group) {

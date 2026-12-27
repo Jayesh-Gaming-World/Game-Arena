@@ -72,12 +72,17 @@ async function race(label, sizes, toTheEnd) {
 
     // The gap must fit inside the stage without covering other HUD panels.
     for (const page of pages) {
-      const box = await page.locator("#turbo-rival-gap").boundingBox();
       const { width, height } = page.viewportSize();
-      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, "Gap is clipped");
-      const clash = await page.evaluate(() => {
-        const label = document.querySelector("#turbo-rival-gap");
-        const mine = label.parentElement;
+      // A live gap may unmount between locator resolution and evaluation when
+      // an aged rival pose is hidden. Resolve a connected, visible gap inside
+      // the same browser task as both measurements. No geometry is skipped:
+      // the existing 15s page timeout fails if no such DOM snapshot exists.
+      const measurement = await page.waitForFunction(() => {
+        const label = document.getElementById("turbo-rival-gap");
+        const mine = label?.parentElement;
+        if (!label?.isConnected || !mine?.parentElement) return false;
+        const box = label.getBoundingClientRect().toJSON();
+        if (box.width <= 0 || box.height <= 0 || getComputedStyle(label).visibility !== "visible") return false;
         // Measure with a long gap, then let the next update restore the text.
         const text = label.firstChild ?? label;
         const now = text.textContent;
@@ -88,8 +93,11 @@ async function race(label, sizes, toTheEnd) {
           return other !== mine && a.left < b.right - 1 && b.left < a.right - 1;
         });
         text.textContent = now;
-        return overlaps;
-      });
+        return { box, clash: overlaps };
+      }, undefined, { timeout: 15000 });
+      const { box, clash } = await measurement.jsonValue();
+      await measurement.dispose();
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height, "Gap is clipped");
       assert.equal(clash, false, label + ": the gap overlaps another HUD panel");
     }
 
