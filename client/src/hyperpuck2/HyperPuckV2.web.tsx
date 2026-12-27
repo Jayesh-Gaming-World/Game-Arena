@@ -47,6 +47,9 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
   const boosts = useBoosts("hyper_puck_v2");
   const window_ = useWindowDimensions();
   const short = window_.height <= 500 && window_.width > window_.height;
+  // The table is always vertical. On wide screens (desktop, landscape) the score, controls and
+  // boosts move to a column beside it, so the upright table can use the full height.
+  const beside = window_.width > window_.height;
 
   const gameRef = useRef(newGame());
   const inputRef = useRef(newInput());
@@ -55,7 +58,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
   const keysRef = useRef(new Set<string>());
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tableRef = useRef<HTMLCanvasElement | null>(null);
-  const viewRef = useRef<RinkView>(fitView(600, 380, false));
+  const viewRef = useRef<RinkView>(fitView(380, 600, true));
   const playRef = useRef<React.ComponentRef<typeof View>>(null);
   const slotRef = useRef<React.ComponentRef<typeof View>>(null);
   const belowRef = useRef<React.ComponentRef<typeof View>>(null);
@@ -71,7 +74,8 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
   const [status, setStatus] = useState("");
   const [run, setRun] = useState(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [vertical, setVertical] = useState(false);
+  // Always vertical: the CPU defends the top goal and you defend the bottom goal, on every screen.
+  const vertical = true;
   const [board, setBoard] = useState<Entry[] | null | "error">(null);
   const [challenges, setChallenges] = useState<DailyChallenge[] | null | "error">(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -226,7 +230,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
     return () => document.removeEventListener("visibilitychange", hide);
   }, []);
 
-  // Size the table to the room left under the header, turning it upright on tall screens.
+  // Size the upright table to the room left under the header.
   useEffect(() => {
     const slot = slotRef.current as unknown as HTMLElement | null;
     if (!slot) return;
@@ -239,22 +243,20 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
       const maximized = root.closest("[id^='game-max-']");
       const top = box.top + (!maximized && scroller ? scroller.scrollTop : 0);
       // Keep the boost row's space free from the start, so the table never jumps when a match begins.
-      // In short landscape the boosts sit beside the table instead.
+      // Beside the table (wide screens) the boosts sit in the side column instead of below.
       const measured = (belowRef.current as unknown as HTMLElement | null)?.offsetHeight ?? 0;
-      const below = short ? 0 : Math.max(measured, walletRef.current ? BOOST_ROW : 0) + 8;
+      const below = beside ? 0 : Math.max(measured, walletRef.current ? BOOST_ROW : 0) + 8;
       const room = Math.floor(window.innerHeight - top - below - (maximized ? 14 : 12));
-      const upright = window.innerWidth < window.innerHeight;
-      const height = Math.max(upright ? 360 : 200, room);
-      setVertical(upright);
+      const height = Math.max(beside ? 200 : 360, room);
       setSize(current => {
-        const view = fitView(box.width, height, upright);
+        const view = fitView(box.width, height, true);
         return current.width === view.width && current.height === view.height ? current : { width: view.width, height: view.height };
       });
     };
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); };
     const observer = new ResizeObserver(schedule);
     observer.observe(slot);
-    if (!short && belowRef.current) observer.observe(belowRef.current as unknown as HTMLElement);
+    if (!beside && belowRef.current) observer.observe(belowRef.current as unknown as HTMLElement);
     window.addEventListener("resize", schedule);
     // The header can settle a moment after the first layout (fonts, badges, loading cover).
     const late = [setTimeout(measure, 250), setTimeout(measure, 900)];
@@ -265,7 +267,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
       cancelAnimationFrame(frame);
       late.forEach(clearTimeout);
     };
-  }, [short, window_.width, window_.height, playing, blocked, visible]);
+  }, [beside, window_.width, window_.height, playing, blocked, visible]);
 
   // Draw loop. The simulation only advances while nothing holds the game.
   useEffect(() => {
@@ -314,7 +316,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
     };
     tick(last);
     return () => cancelAnimationFrame(frame);
-  }, [size.width, size.height, vertical]);
+  }, [size.width, size.height]);
 
   // Mouse steers from anywhere on the page; a finger or pen drags on the table.
   useEffect(() => {
@@ -387,8 +389,13 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
   });
 
   const steering = playing && !paused;
+  // Gap from the table's left edge to the side column. Start, pause and result cards are up to
+  // 340 wide and centered, so on a narrow upright table (landscape) the column steps further
+  // left to stay clear of them.
+  const cardHalf = Math.min(340, window_.width - 20) / 2;
+  const sideGap = Math.max((size.width || 0) / 2 + (short ? 12 : 18), Math.ceil(cardHalf + 36));
   const scoreboard = (
-    <View nativeID="hyperpuck2-score" style={[styles.score, short && styles.scoreShort]}
+    <View nativeID="hyperpuck2-score" style={[styles.score, beside && styles.scoreShort]}
       accessibilityLabel={"You " + hud.goals + ", CPU " + hud.aiGoals}>
       <View style={styles.team}>
         <Text style={[styles.teamLabel, styles.mine]}>YOU</Text>
@@ -461,13 +468,13 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
     <GameFrame game="hyperpuckv2" gap={8}>
       <GameTabs title="Hyper Puck V2" onArena={onExit} onLeaderboard={() => openPanel("board")} onFeedback={onFeedback}
         onChallenges={() => openPanel("challenges")} onSettings={onSettings} onHowToPlay={() => openPanel("help")} />
-      <View ref={playRef} nativeID="hyperpuck2-play" style={[styles.play, short && styles.playShort]}
+      <View ref={playRef} nativeID="hyperpuck2-play" style={styles.play}
         {...({ dataSet: { phase: hud.phase, goals: String(hud.goals), aiGoals: String(hud.aiGoals), paused: String(paused), steering: String(steering), vertical: String(vertical) } } as object)}>
-        {short ? (
-          <View style={styles.side}>
+        {beside ? (
+          <View style={[styles.side, short && styles.sideShort, styles.sideFloat, { marginRight: sideGap }]}>
             {scoreboard}
             {controls}
-            <View ref={belowRef}>{boostBar}</View>
+            <View ref={belowRef} style={styles.sideBoosts}>{boostBar}</View>
           </View>
         ) : (
           <View style={[styles.bar, { maxWidth: Math.max(size.width, 340) }]}>
@@ -475,7 +482,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
             {controls}
           </View>
         )}
-        <View ref={slotRef} style={[styles.slot, short && styles.slotShort]}>
+        <View ref={slotRef} style={styles.slot}>
           <View style={{ width: size.width || "100%", height: size.height || 300 }}>
             {createElement("canvas", {
               ref: canvasRef,
@@ -494,7 +501,7 @@ export function HyperPuckV2({ blocked, onExit, name, onSettings, onFeedback }: H
             ) : null}
           </View>
         </View>
-        {!short && boostBar ? <View ref={belowRef} style={[styles.below, { maxWidth: Math.max(size.width, 340) }]}>{boostBar}</View> : null}
+        {!beside && boostBar ? <View ref={belowRef} style={[styles.below, { maxWidth: Math.max(size.width, 340) }]}>{boostBar}</View> : null}
         {card ? (
           <View style={styles.overlay} pointerEvents="box-none">
             <ScrollView style={styles.cardScroll} contentContainerStyle={styles.cardScrollBody}>{card}</ScrollView>
@@ -552,9 +559,11 @@ function Button({ label, onPress, primary }: { label: string; onPress: () => voi
 
 const styles = StyleSheet.create({
   play: { alignSelf: "stretch", alignItems: "center", gap: 8 },
-  playShort: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  slotShort: { flex: 1, alignSelf: "flex-start" },
-  side: { width: 196, gap: 8, alignItems: "stretch" },
+  // Sits just left of the centered upright table, vertically centered against it.
+  sideFloat: { position: "absolute", right: "50%", top: 0, bottom: 0, justifyContent: "center", zIndex: 2 },
+  side: { width: 228, gap: 10, alignItems: "stretch" },
+  sideShort: { width: 196, gap: 8 },
+  sideBoosts: { alignSelf: "stretch" },
   bar: { alignSelf: "center", width: "100%", flexDirection: "row", alignItems: "center", gap: 8 },
   slot: { alignSelf: "stretch", minWidth: 0, alignItems: "center" },
   below: { alignSelf: "center", width: "100%" },
