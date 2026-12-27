@@ -163,10 +163,10 @@ const pose = (s, extra = {}) => ({ s, x: 1.8, v: 50, vx: 0, boost: false, wrecke
 
 test("a rival is drawn where it is now, smoothly, with lag and uneven updates", () => {
   for (const lag of [0.05, 0.15, 0.35]) {
-    const track = new RivalTrack();
+    let time = 0;
+    const track = new RivalTrack(() => time);
     let next = 0;
     let previous;
-    let time = 0;
     const waiting = [];
     let turn = 0;
     while (time < 12) {
@@ -192,32 +192,71 @@ test("a rival is drawn where it is now, smoothly, with lag and uneven updates", 
 });
 
 test("old or repeated updates are ignored", () => {
-  const track = new RivalTrack();
+  let now = 0;
+  const track = new RivalTrack(() => now);
   track.push(pose(500), 10, 0);
+  now += 0.1;
   track.advance(0.1);
   track.push(pose(100), 4, 0);
+  now += 0.1;
   assert.ok(track.advance(0.1).s > 490);
 });
 
 test("a silent rival coasts, fades out and comes back", () => {
-  const track = new RivalTrack();
+  let now = 0;
+  const track = new RivalTrack(() => now);
+  const frames = count => {
+    for (let i = 0; i < count; i += 1) {
+      now += 1 / 60;
+      track.advance(1 / 60);
+    }
+  };
   track.push(pose(0), 1, 0);
-  for (let i = 0; i < 60; i += 1) track.advance(1 / 60);
+  frames(60);
   assert.equal(track.view.alpha, 1);
-  for (let i = 0; i < 300; i += 1) track.advance(1 / 60);
+  frames(300);
   assert.equal(track.view.alpha, 0);
   assert.ok(track.view.s <= 50 * 3.1, "does not drive off for ever");
   track.push(pose(300), 6, 0);
-  for (let i = 0; i < 60; i += 1) track.advance(1 / 60);
+  frames(60);
   assert.equal(track.view.alpha, 1);
 });
 
+test("a freshly received rival is not aged by an earlier rendering stall", () => {
+  let now = 0;
+  const track = new RivalTrack(() => now);
+  track.push(pose(0), 0, 0);
+  for (let i = 0; i < 60; i += 1) {
+    now += 1 / 60;
+    track.advance(1 / 60);
+  }
+  now += 4.15;
+  track.push(pose(250), 5.05, 0.1);
+  now += 0.05;
+  const view = track.advance(4.2);
+  assert.equal(view.alpha, 1, "the newly received rival remains visible");
+  assert.ok(Math.abs(view.s - 257.5) < 0.01, "only age the pose after it was received");
+
+  const before = view.s;
+  now += 30; // wall time during a paused game must not age the rival
+  now += 1 / 60;
+  assert.ok(track.advance(1 / 60).s - before < 2);
+  for (let i = 0; i < 300; i += 1) {
+    now += 1 / 60;
+    track.advance(1 / 60);
+  }
+  assert.equal(track.view.alpha, 0, "a genuinely silent rival still fades");
+});
+
 test("a pause does not age the rival", () => {
-  const track = new RivalTrack();
+  let now = 0;
+  const track = new RivalTrack(() => now);
   track.push(pose(100), 2, 0);
+  now += 0.5;
   track.advance(0.5);
   const s = track.view.s;
   // No frames are drawn during a pause. The next one carries on from there.
+  now += 30 + 1 / 60;
   assert.ok(track.advance(1 / 60).s - s < 2);
   assert.ok(track.view.alpha > 0);
 });

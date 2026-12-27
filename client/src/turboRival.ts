@@ -19,19 +19,33 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 export class RivalTrack {
   /** Advances only while the race runs, so a pause never makes the rival look lost. */
   private clock = 0;
+  private receivedAt: number | null = null;
+  private readonly now: () => number;
   private last: (CarPose & { at: number; time: number }) | null = null;
   view: RivalView | null = null;
+
+  constructor(now = () => performance.now() / 1000) {
+    this.now = now;
+  }
 
   /** `at` is the race time of the position, `age` how many seconds old it is now. */
   push(pose: CarPose, at: number, age: number): void {
     if (this.last && at <= this.last.at) return;
     this.last = { ...pose, at, time: this.clock - clamp(age, 0, COAST) };
+    this.receivedAt = this.now();
   }
 
   advance(delta: number): RivalView | null {
     this.clock += delta;
     const last = this.last;
     if (!last) return null;
+    if (this.receivedAt !== null) {
+      // delta covers the previous frame interval. This pose only ages from its receipt,
+      // even if the previous frame stalled while networking continued.
+      const sinceReceipt = clamp(this.now() - this.receivedAt, 0, delta);
+      last.time += delta - sinceReceipt;
+      this.receivedAt = null;
+    }
     const since = this.clock - last.time;
     const s = last.s + last.v * Math.min(since, COAST);
     const x = clamp(last.x + last.vx * Math.min(since, 0.2), -ROAD_EDGE, ROAD_EDGE);
