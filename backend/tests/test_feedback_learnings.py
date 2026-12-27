@@ -48,7 +48,7 @@ def test_schema_migration_is_idempotent_and_keeps_rows(client, github):
 def test_triage_sets_learning_metadata_on_closed_reports(client, github):
     report = add_report(client, "Hyper Puck queue pill covers the lobby header", "ui")
     token = writer(client, github)
-    closed = call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #120",
+    closed = call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #120", fixer_actor="grok-bot",
                   implementation="Moved the pill into its own row.")["structuredContent"]
     assert closed["status"] == "closed"
     updated = call(client, token, "triage_feedback", id=report, scope="multiplayer", game="Hyper Puck",
@@ -67,7 +67,7 @@ def test_triage_sets_learning_metadata_on_closed_reports(client, github):
 def test_close_records_learning_metadata(client, github):
     report = add_report(client)
     token = writer(client, github)
-    row = call(client, token, "close_feedback", id=report, status="fixed", pr_details="PR #1",
+    row = call(client, token, "close_feedback", id=report, status="fixed", pr_details="PR #1", fixer_actor="grok-bot",
                scope="all_games", tags=["layout"], learning="Use the same 3px gold frame on every play area.")
     assert row.get("isError") is not True, row
     data = row["structuredContent"]

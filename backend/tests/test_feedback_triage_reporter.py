@@ -45,7 +45,7 @@ def test_triage_updates_reporter_on_open_reports(client, github, reporter):
 def test_triage_updates_reporter_on_fixed_and_closed_reports_without_reopening(client, github):
     token = writer(client, github)
     report = add_report(client)
-    ok(call(client, token, "triage_feedback", id=report, status="in_progress", scope="arena_shell",
+    ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="grok-bot", scope="arena_shell",
             tags=["feedback"], learning="Keep names tagged."))
     ok(call(client, token, "close_feedback", id=report, status="fixed", pr_details="PR #1",
             implementation="Done."))
@@ -68,7 +68,7 @@ def test_omitting_reporter_keeps_the_stored_reporter(client, github):
     ok(call(client, token, "triage_feedback", id=report, reporter="vsundramurthy (GitHub)"))
     row = ok(call(client, token, "triage_feedback", id=report, priority="P1"))
     assert row["reporter"] == "vsundramurthy (GitHub)" and row["priority"] == "P1"
-    row = ok(call(client, token, "triage_feedback", id=report, status="in_progress"))
+    row = ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="grok-bot"))
     assert row["reporter"] == "vsundramurthy (GitHub)"
     row = ok(call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #2"))
     assert row["reporter"] == "vsundramurthy (GitHub)"

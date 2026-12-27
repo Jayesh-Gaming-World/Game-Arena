@@ -458,7 +458,7 @@ def test_tools_end_to_end(client, github):
     for bad in ({"limit": 201}, {"status": "done"}, {"owner": "x"}):
         assert call(client, token, "list_feedback", **bad)["isError"] is True
 
-    triaged = call(client, token, "triage_feedback", id=first, priority="P1", status="in_progress")
+    triaged = call(client, token, "triage_feedback", id=first, priority="P1", status="in_progress", fixer_actor="grok-bot")
     assert triaged["structuredContent"]["priority"] == "P1"
     assert listed(status="in_progress") == [first]
     for bad in ({"id": first, "status": "fixed"}, {"id": first}, {"id": 9999, "priority": "P1"},
@@ -470,7 +470,7 @@ def test_tools_end_to_end(client, github):
                 {"id": first, "status": "fixed", "pr_details": "  "},
                 {"id": first, "status": "fixed", "pr_details": "PR", "implementation": "A. B. C. D. E. F."}):
         assert call(client, token, "close_feedback", **bad)["isError"] is True, bad
-    closed = call(client, token, "close_feedback", id=first, status="fixed", pr_details="PR #80",
+    closed = call(client, token, "close_feedback", id=first, status="fixed", pr_details="PR #80", fixer_actor="grok-bot",
                   implementation="Moved the bat hitbox.")["structuredContent"]
     assert closed["status"] == "fixed" and closed["pr_details"] == "PR #80"
 
@@ -501,7 +501,7 @@ def test_create_feedback_is_listed_for_writers_only(client, github):
     _, writer = sign_in(client, github)
     tools = {tool["name"]: tool for tool in rpc(client, writer["access_token"], "tools/list").json()["result"]["tools"]}
     tool = tools["create_feedback"]
-    assert tool["inputSchema"]["required"] == ["message"]
+    assert tool["inputSchema"]["required"] == ["message", "reporter_actor"]
     assert tool["inputSchema"]["additionalProperties"] is False
     assert tool["annotations"]["readOnlyHint"] is False
     assert tool["securitySchemes"] == [{"type": "oauth2", "scopes": ["feedback:write"]}]
@@ -514,7 +514,7 @@ def test_create_feedback_is_listed_for_writers_only(client, github):
 def test_writer_creates_feedback_with_defaults(client, github):
     _, tokens = sign_in(client, github, "JAYESHVENKAT")
     token = tokens["access_token"]
-    result = call(client, token, "create_feedback", message="  Menu   overlaps\n the score  ")
+    result = call(client, token, "create_feedback", message="  Menu   overlaps\n the score  ", reporter_actor="grok-bot")
     assert result["isError"] is False, result
     created = result["structuredContent"]
     assert CREATED_FIELDS <= set(created)
@@ -526,7 +526,7 @@ def test_writer_creates_feedback_with_defaults(client, github):
     assert created["created_at"]
     assert json.loads(result["content"][0]["text"]) == created
 
-    blank = call(client, token, "create_feedback", message="Blank name", player_name="   ")
+    blank = call(client, token, "create_feedback", message="Blank name", player_name="   ", reporter_actor="grok-bot")
     assert blank["structuredContent"]["reporter"] == "JAYESHVENKAT (GitHub)"
 
     listed = call(client, token, "list_feedback", status="open")["structuredContent"]["feedback"]
@@ -543,14 +543,14 @@ def test_writer_creates_feedback_with_explicit_fields(client, github):
     _, tokens = sign_in(client, github)
     token = tokens["access_token"]
     created = call(client, token, "create_feedback", message="Add a shot clock", kind="feature",
-                   priority="P1", player_name="Arena QA", platform="ios", source="arena")
+                   priority="P1", player_name="Arena QA", platform="ios", source="arena", reporter_actor="chatgpt")
     assert created["isError"] is False, created
     created = created["structuredContent"]
     assert (created["kind"], created["priority"], created["reporter"]) == ("feature", "P1", "Arena QA (GitHub)")
     assert (created["platform"], created["source"], created["status"]) == ("ios", "arena", "open")
     listed = call(client, token, "list_feedback", kind="feature")["structuredContent"]["feedback"]
     assert [row["id"] for row in listed] == [created["id"]]
-    triaged = call(client, token, "triage_feedback", id=created["id"], status="in_progress")
+    triaged = call(client, token, "triage_feedback", id=created["id"], status="in_progress", fixer_actor="claude")
     assert triaged["structuredContent"]["status"] == "in_progress"
 
 
@@ -562,15 +562,15 @@ def test_create_feedback_takes_reporter_and_legacy_player_name(client, github):
     properties = tools["create_feedback"]["inputSchema"]["properties"]
     assert "reporter" in properties and "player_name" in properties
 
-    named = call(client, token, "create_feedback", message="Reporter argument", reporter="Relay Rita")
+    named = call(client, token, "create_feedback", message="Reporter argument", reporter="Relay Rita", reporter_actor="human")
     assert named["isError"] is False, named
     assert named["structuredContent"]["reporter"] == "Relay Rita (GitHub)"
     assert "player_name" not in named["structuredContent"]
 
-    legacy = call(client, token, "create_feedback", message="Legacy argument", player_name="Old Bot")
+    legacy = call(client, token, "create_feedback", message="Legacy argument", player_name="Old Bot", reporter_actor="human")
     assert legacy["structuredContent"]["reporter"] == "Old Bot (GitHub)"
 
-    both = call(client, token, "create_feedback", message="Both arguments", reporter="Primary", player_name="Legacy")
+    both = call(client, token, "create_feedback", message="Both arguments", reporter="Primary", player_name="Legacy", reporter_actor="human")
     assert both["structuredContent"]["reporter"] == "Primary (GitHub)"
 
     listed = call(client, token, "list_feedback")["structuredContent"]["feedback"]
@@ -680,7 +680,7 @@ def test_existing_rest_tokens_are_separate(client, github, monkeypatch):
 def test_mcp_report_names_carry_one_account_tag(client, github, sent, stored):
     _, tokens = sign_in(client, github)
     token = tokens["access_token"]
-    result = call(client, token, "create_feedback", message="Tagged", player_name=sent)
+    result = call(client, token, "create_feedback", message="Tagged", player_name=sent, reporter_actor="grok-bot")
     assert result["structuredContent"]["reporter"] == stored
 
 
