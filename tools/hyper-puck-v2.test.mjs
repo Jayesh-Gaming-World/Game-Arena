@@ -162,17 +162,23 @@ test("keyboard steering moves the mallet and Goal Save wipes one CPU goal", () =
   assert.equal(game.aiGoals, 1);
 });
 
-test("the table turns upright on tall screens and pointer mapping round-trips", () => {
-  for (const [w, h, vertical] of [[1200, 560, false], [374, 620, true], [300, 340, true], [560, 270, false]]) {
-    const view = fitView(w, h, vertical);
+test("the table is always vertical and pointer mapping round-trips", () => {
+  // Desktop, phone, small phone and landscape boxes all get an upright table.
+  for (const [w, h] of [[1200, 560], [700, 640], [374, 620], [300, 340], [560, 270], [620, 300]]) {
+    const view = fitView(w, h, true);
+    assert.equal(view.vertical, true);
+    assert.ok(view.height > view.width, "vertical table is taller than wide");
     assert.ok(view.width <= w && view.height <= h);
     const at = toScreen(view, 200, 150);
     const back = toRink(view, at.x, at.y);
     assert.ok(Math.abs(back.u - 200) < 0.01 && Math.abs(back.v - 150) < 0.01);
     const mine = toScreen(view, 0, WIDTH / 2);
     const theirs = toScreen(view, LENGTH, WIDTH / 2);
-    assert.ok(vertical ? mine.y > theirs.y : mine.x < theirs.x, "your goal is bottom or left");
+    assert.ok(mine.y > theirs.y, "your goal is at the bottom");
   }
+  const source = read("client/src/hyperpuck2/HyperPuckV2.web.tsx");
+  assert.match(source, /const vertical = true;/);
+  assert.doesNotMatch(source, /innerWidth < window\.innerHeight/);
 });
 
 test("V2 ships archived, registered beside V1, and needs no 3D code", async () => {

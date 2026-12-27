@@ -1,5 +1,5 @@
 // Canvas drawing for Hyper Puck V2: a calm, frosted table. Everything is drawn in rink units
-// and turned upright on tall screens, so the player is at the left (wide) or bottom (tall).
+// and always shown upright, so the player defends the bottom goal and the CPU the top goal.
 import { GOAL_HALF, LENGTH, MALLET_R, PUCK_R, WIDTH, type Game } from "./engine.ts";
 
 /** Width of the slate rail around the ice, in rink units. */
