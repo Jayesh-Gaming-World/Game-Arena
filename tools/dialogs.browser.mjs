@@ -186,7 +186,10 @@ async function exercise(browser, mobile) {
     }, { field, cueSelector, position });
     const fieldState = field => field.evaluate((el, selector) => ({
       cue: el.querySelector(selector)?.getAttribute("transform"),
-      hud: el.nextElementSibling?.textContent,
+      // A parked game hides its Arena Boosts bar, so compare the game's own controls.
+      hud: [...el.nextElementSibling?.querySelectorAll("*") ?? []]
+        .filter(node => !node.childElementCount && !node.closest("#arena-boosts"))
+        .map(node => node.textContent).join(""),
     }), cueSelector);
     const assertFrozen = async field => {
       const before = await fieldState(field);
