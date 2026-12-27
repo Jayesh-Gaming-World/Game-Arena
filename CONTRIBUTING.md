@@ -87,13 +87,73 @@ collaborator and every AI assistant a collaborator uses.
   contributor. For documentation-only, backend-only or operations-only
   changes, check the rendered text and links or run an end-to-end check.
 
+### One owner from assignment to closure
+
+This applies to people and all assistants (ChatGPT/Codex, Grok Bot,
+Claude Code, and others), even when multiple assistants use the same
+GitHub account. Choose a stable non-secret owner ID, such as
+`<your-login>/chatgpt-qe`, `<your-login>/grok` or
+`<your-login>/claude-code`. Do not infer assistant ownership from GitHub
+login alone. The maintainer remains responsible for reviewing and merging;
+the owner is responsible for finishing the task, not merging it.
+
+1. Before starting, read feedback status, fixer, matching PRs (including
+   merged PRs) and any shared work record. Claim only an unassigned report
+   with no competing work, or resume a report explicitly assigned to this
+   owner. Mark it `in_progress` and read back. Record owner ID, feedback ID,
+   branch, upstream base SHA and current step. Agree on assignment with
+   the requester/maintainer if multiple assistants may claim the same
+   item. The feedback API currently records a GitHub fixer, not an atomic
+   per-assistant claim. Read-back is not a lock: if ownership is unclear
+   or another claim appears, stop writes and resolve the conflict.
+2. Open/reuse one draft PR per report. Add a plain
+   `Lifecycle owner: <owner-id>` line alongside the existing
+   `Feedback: #<id>` reference in the PR body. Record PR URL and exact
+   head SHA. An active legacy PR keeps its established owner; if that
+   cannot be verified, request assignment rather than guessing. Never
+   create a competing PR because a watcher is offline.
+3. The same owner monitors reviews, exact-head CI and merge state, including
+   after marking ready. Address requested changes on the same branch and
+   record the last verified step. A notification or passing CI is not
+   completion. Set up durable event or periodic reconciliation per
+   [bot hooks](docs/bot-hooks.md) before going unattended; report if the
+   assistant host cannot run it.
+4. After a verified merge, the owner resumes [AGENTS.md steps 6–8](AGENTS.md):
+   record merge/implementation, confirm `fixed` (the maintainer may have
+   already set it), sync the fork and isolated workspace safely, verify
+   merged behavior and close only with evidence. Recheck status and refs
+   before each write. CI alone is not post-merge visual verification.
+   Never write test player data to production.
+5. Keep the item in the owner's outstanding queue until feedback is
+   `closed` and read-back confirms it, or an explicit handoff is recorded.
+   On failed/blocked post-merge verification, leave it `fixed`, record
+   the blocker, and retry or notify the requester. For an unmerged
+   closure do not mark fixed; record the outcome and seek disposition.
+   Recovery jobs may read and flag stale work, but may write only for their
+   own owner ID or after an explicit handoff accepted by the new owner.
+   Record the handoff in the PR conversation and update the owner line;
+   preserve history. A missed event or stale timestamp does not authorize
+   takeover.
+
+Keep a private durable checkpoint keyed by repository and feedback ID,
+including owner ID, PR URL/branch, head and merge SHA, last verified step,
+test evidence, blocker and next action. Reconcile GitHub and Feedback MCP
+before new work. Multiple processes acting as one owner must serialize
+writes with shared state and a lock or a designated single writer.
+If shared state is unavailable use only one writer. Close once, not per watcher.
+
+The PR owner line is a coordination convention, not a permission or
+server-side lease. Hard enforcement across machines and same-account bots
+would require a maintainer-approved atomic claim/transfer API. Until then
+resolve contested or ambiguous ownership explicitly.
+
 ### Always-on and on-demand work
 
 | Work | When it runs |
 | --- | --- |
 | Pull request review, re-review after new commits, change requests and merge gatekeeping | **Always on.** Starts automatically on `ready_for_review`, non-draft `opened` and `synchronize` events. |
 | Feature work and bug fixes | **On demand**, when requested. |
-| Visual QA and post-merge verification before closing feedback | **On demand**, after a merge. |
+| Author review follow-up, post-merge verification and feedback closure | **Continuous for the assigned owner**, via events or periodic reconciliation until verified closure; report blockers rather than stopping at ready or fixed. |
 | Feedback audits, backfills and learning updates | **On demand**, when requested. |
 | Production deployment checks | **On demand**, by the maintainer. |
 
@@ -101,7 +161,7 @@ collaborator and every AI assistant a collaborator uses.
 
 1. Open or create the feedback item and mark it `in_progress`.
 2. Work on a separate branch and open the pull request as a **draft** with
-   exactly one `Feedback: #<id>` reference.
+   exactly one `Feedback: #<id>` reference and a `Lifecycle owner: <owner-id>` line.
 3. While it is a draft, wait until all four mandatory GitHub Actions checks
    pass on the latest head, then mark it **ready for review**.
 4. The always-on maintainer review waits for the checks, then reviews the
@@ -110,7 +170,7 @@ collaborator and every AI assistant a collaborator uses.
    the re-review run again on the new head.
 6. When the reviewer is satisfied, the pull request is merged into `main`,
    and the linked feedback item is marked `fixed`.
-7. After visual verification of merged `main` on both desktop web (e.g.,
+7. The lifecycle owner syncs and verifies merged `main`. After visual verification on both desktop web (e.g.,
    1280×800) and mobile web (e.g., 390×844, plus landscape when relevant)
    for UI, layout or game changes, the feedback item is marked `closed`.
 
@@ -158,7 +218,9 @@ Use an isolated checkout and leave my regular checkout and port 8000 alone.
 Run applicable tests. Open or reuse a draft from my fork to upstream main.
 Verify the diff and report Actions results on the PR. Mark it ready when
 the required checks pass and the change is verified. Leave merging to a
-maintainer. After merge, sync, verify and update feedback per AGENTS.md.
+maintainer. Continue tracking until verified feedback closure. Record a stable lifecycle
+owner ID per CONTRIBUTING.md. After merge, sync, verify and update feedback
+per AGENTS.md.
 ```
 
 ## Open the draft

@@ -1,0 +1,10 @@
+# Game Arena instructions for Claude Code
+
+Read and follow [AGENTS.md](AGENTS.md) and the shared
+[contributor workflow](CONTRIBUTING.md) before doing repository work.
+Use [docs/ci.md](docs/ci.md) for CI and [docs/bot-hooks.md](docs/bot-hooks.md)
+for review, merge and closure tracking.
+
+The same feedback and lifecycle owner protocol applies to every
+collaborator. These links are the canonical rules; this entry point does
+not define a different workflow or change maintainer permissions.
