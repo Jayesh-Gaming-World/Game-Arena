@@ -72,6 +72,7 @@ function player(game, seat, events=[]) {
     if (game === "Bullseye") {
       const stage = tree.props.children[0].props;
       return {
+        start: tree.props.children.find(node => node?.props.nativeID === "bullseye-start")?.props.onPress,
         fire: () => { stage.onAim(seat ? 0 : 300,seat ? 0 : 280); stage.onThrow(); },
         flight: stage.flight,
         elapsed: stage.flightTime,
@@ -115,6 +116,12 @@ test("Bullseye freezes a solo dart mid-flight and scores it once after resume", 
   const ready = solo.render();
   assert.equal(ready.mode, "idle");
   ready.fire();
+  assert.equal(solo.render().flight, null);
+  ready.start();
+  const started = solo.render();
+  assert.equal(started.mode, "solo");
+  assert.equal(started.start, undefined);
+  started.fire();
   const flying = solo.render();
   assert.equal(flying.mode, "solo");
   assert.equal(flying.flight.label, "Bullseye");

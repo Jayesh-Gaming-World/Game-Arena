@@ -1,5 +1,5 @@
-// Feedback #128: aim and shoot in Fast Hoops with real keyboard and touch input in the exported app,
-// and check on screen that the aiming arrow leaves the ball, follows the aim and rises with the hands.
+// Start, aim and shoot in Fast Hoops with real keyboard and touch input in the exported app.
+// Check on screen that the aiming arrow leaves the ball, follows the aim and rises with the hands.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -56,7 +56,11 @@ async function play(browser, { name, viewport, touch }) {
   const page = await browser.newPage({ viewport, isMobile: touch, hasTouch: touch, serviceWorkers: "block" });
   page.setDefaultTimeout(30000);
   const errors = [];
+  const playUrl = `${site}/api/wallet/play`;
+  const recordsPlay = request => request.method() === "POST" && request.url() === playUrl;
+  let recordedPlays = 0;
   page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => { if (recordsPlay(request)) recordedPlays++; });
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
     localStorage.setItem("arena-continue-as-guest", "1");
@@ -101,7 +105,26 @@ async function play(browser, { name, viewport, touch }) {
     await page.goto(site);
     await press(page.locator("#arena-tile-basketball"));
     await page.locator("#game-loading").waitFor({ state: "hidden" });
+    const start = page.locator("#game-frame-basketball").getByRole("button", { name: "Start game", exact: true });
+    await start.scrollIntoViewIfNeeded();
+    const box = await start.boundingBox();
+    assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width + 1 &&
+      box.y + box.height <= viewport.height + 1, "Start game is clipped");
+    assert(await court.isVisible(), "The court preview is missing");
+    assert.equal(await page.locator("#hoops-controls, #hoops-power-marker, #hoops-accuracy-marker").count(), 0,
+      "Gameplay controls appeared before Start");
+    assert.equal(await page.getByText("Free throw 1 / 10", { exact: true }).count(), 0,
+      "The free throw counter appeared before Start");
+    assert.equal(recordedPlays, 0, "Opening Fast Hoops recorded a play before Start");
+
+    const record = page.waitForResponse(response => recordsPlay(response.request()));
+    await act("Start game");
+    assert((await record).ok(), "Starting Fast Hoops did not record a play");
     await button("Lock power").waitFor();
+    await page.locator("#hoops-power-marker").waitFor();
+    assert.equal(await page.locator("#hoops-accuracy-marker").count(), 0, "Starting also locked power");
+    assert.equal(recordedPlays, 1, "Starting Fast Hoops recorded more than one play");
+    await page.getByText("Free throw 1 / 10", { exact: true }).waitFor();
 
     const middle = await look();
     assert(middle.tail.y - middle.tip.y > 0.06, `Arrow is too short: ${JSON.stringify(middle)}`);
@@ -113,7 +136,9 @@ async function play(browser, { name, viewport, touch }) {
     await button("Shoot").waitFor();
     await lookUntil(arrow => arrow.tail.y < middle.tail.y - 0.02, "Arrow did not rise with the ball and hands");
     await act("Shoot");
-    await page.getByText("Free throw 2 / 10").waitFor();
+    await page.getByText("Shot released", { exact: true }).waitFor({ timeout: 10000 });
+    console.log(name + ": shot released");
+    await page.getByText("Free throw 2 / 10", { exact: true }).waitFor({ timeout: 60000 });
     await button("Lock power").waitFor();
     assert.deepEqual(errors, []);
     console.log(name + ": passed");
@@ -129,10 +154,15 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
 });
 try {
-  const results = await Promise.allSettled(views.map(view => play(browser, view)));
-  const failures = results.filter(result => result.status === "rejected");
-  failures.forEach(({ reason }) => console.error(reason));
-  process.exitCode = failures.length ? 1 : 0;
+  // Share one software renderer across the viewports without competing for game frames.
+  for (const view of views) {
+    try {
+      await play(browser, view);
+    } catch (error) {
+      console.error(error);
+      process.exitCode = 1;
+    }
+  }
 } finally {
   await browser.close();
 }
