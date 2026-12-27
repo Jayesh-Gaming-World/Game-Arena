@@ -23,6 +23,8 @@ import {BoostBar} from "../boosts/BoostBar";
 import {useBoosts} from "../boosts/useBoosts";
 import {useCanvasQuality} from "../graphicsQuality";
 import {useSpacebarStartReplay} from "../useSpacebarStartReplay";
+import {HARDCORE_BADGE,hardcoreRun,points as scorePoints} from "../hardcore";
+import {HardcoreBadge,HardcoreToggle} from "../HardcoreControls";
 
 function Key({text,go,on=false,disabled=false,accent=false}:{text:string;go:()=>void;on?:boolean;disabled?:boolean;accent?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityState={{selected:on}} disabled={disabled} onPress={go}
@@ -339,6 +341,9 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
   const [showCard,setShowCard]=useState(false);
   const role=currentRole(firstRole,opening);
   const [overs,setOvers]=useState<Overs>(2);
+  // The switch arms the next match; runHardcore is locked in when that match starts.
+  const [armed,setArmed]=useState(false);
+  const [runHardcore,setRunHardcore]=useState(false);
   const [home,setHome]=useState(teams[duel?.seat??0]);
   const [away,setAway]=useState(()=>duel?teams[1-duel.seat]:opponent(teams[0]));
   const [random,setRandom]=useState(true);
@@ -414,13 +419,13 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
       fours:batting.filter(r=>!r.out&&r.runs===4).length,
       wickets:battingFirst?updated.lost:first.lost,
     };
-    const points=cricketScore({...totals,overs,won:updated.won,tied:updated.tie,lost:0,battedFirst:battingFirst});
+    const points=scorePoints(cricketScore({...totals,overs,won:updated.won,tied:updated.tie,lost:0,battedFirst:battingFirst}),hardcore);
     const id=await who();
     setSaveStatus("Saving score…");
     try{
       await submitCricketScore(id,{player_name:name,score:points,platform:clientPlatform(),...totals,overs,
         result:updated.won?"won":updated.tie?"tied":"lost",batted_first:battingFirst});
-      setSaveStatus("Score saved to the Cricket Smash leaderboard · "+points+" pts");
+      setSaveStatus("Score saved to the Cricket Smash leaderboard · "+points+" pts"+(hardcore?" (2× Hardcore)":""));
     }catch{setSaveStatus("Could not save score. You can still play again.");}
     if(!id.token&&!id.guestId)return;
     try{
@@ -445,9 +450,14 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
   const batting=bowling?away:home, fielding=bowling?home:away;
   const batters=bowling?away.players:xi, bowlers=bowling?xi:away.players;
   const matchOvers=duel?1:overs;
-  const game=score(results,matchOvers,role,opening);
+  const hardcore=hardcoreRun(runHardcore,!!duel);
+  const game=score(results,matchOvers,role,opening,hardcore);
+  // Your leaderboard points so far for the Hardcore badge. The win or tie bonus lands when the match ends.
+  const myBalls=(firstRole==="Batting")===!opening?results:opening?openingResults.current:[];
+  const myPoints=scorePoints(cricketScore({runs:myBalls.reduce((n,r)=>n+r.runs,0),sixes:myBalls.filter(r=>!r.out&&r.runs===6).length,
+    won:game.complete&&game.won,tied:game.complete&&game.tie,fours:0,lost:0,wickets:0,overs,battedFirst:firstRole==="Batting"}),hardcore);
   useGameSession(duel?(duel.live?"online":"idle"):!setup&&!game.complete?"solo":"idle",{
-    summarize:()=>`${game.runs}/${game.lost} · ${formatOvers(results.length)} overs`,
+    summarize:()=>`${hardcore?HARDCORE_BADGE+" · ":""}${game.runs}/${game.lost} · ${formatOvers(results.length)} overs`,
   });
   const eventIndex=((opening?6:0)+results.length)*2;
   const events=duel?.events;
@@ -474,7 +484,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
     }else{setAway(t);setRandom(false);}
     setPicker(null);
   }
-  function begin(){boosts.newRun();setPowerBalls(0);openingResults.current=[];reported.current=false;setSaveStatus("");startInnings(null);}
+  function begin(){boosts.newRun();setPowerBalls(0);openingResults.current=[];reported.current=false;setSaveStatus("");setRunHardcore(hardcoreRun(armed,!!duel));startInnings(null);}
   function startInnings(first:BattingCard|null){
     setField(fielders);setAim(undefined);setOpening(first);setLine(0);setVariation("Pace");action.current=false;
     setBehind(currentRole(firstRole,first)==="Batting");setResults([]);setPrevious("");setStreak(0);setPlay(fresh());setMeter(0);
@@ -529,10 +539,11 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
   }
   function finish(r:Result){
     const played=[...results,r];
-    const updated=score(played,matchOvers,role,opening);
+    const updated=score(played,matchOvers,role,opening,hardcore);
     if(duel)duel.progress(bowling?(opening?.runs??0):updated.runs,updated.complete);
     if(updated.done && !opening){
       openingResults.current=played;
+      if(hardcore&&!bowling&&updated.lost>=updated.wickets)setNotice("Your only wicket fell. Now defend your total.");
       startInnings(battingCard(played,updated));
       return;
     }
@@ -622,7 +633,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
             <Text style={s.title}>How to play Cricket Smash</Text>
           </PanelHeader>
           <ScrollView style={{flexShrink:1}}>{duel?<Text style={s.copy}>Each side bats for six balls. Pick a delivery and line, start your run-up and tap Release in the green. When batting, aim before your opponent releases, then tap Drive or Loft in the green. Both players see the same ball and field. The higher score wins after both overs.</Text>:
-          <Text style={[s.copy,{textAlign:"left"}]}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Drag the joystick to aim anywhere, even behind you. Release to keep your aim across balls. Tap the center for automatic direction. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A fielder who catches it before the first bounce can appeal for a wicket. A missed ball that hits the stumps costs a wicket. Both teams run automatically. Fielders chase ground shots and throw to the end where they have the best chance of a run-out. Only completed runs count on a run-out. After a boundary or three runs in the same area within six balls, watch the radar for a field change. When bowling, tap Close gap to accept the suggested move or Set field to place players yourself. Vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings.</Text>}</ScrollView>
+          <Text style={[s.copy,{textAlign:"left"}]}>Choose who bats first. Both teams play six balls per over unless ten wickets fall. After the first innings, teams swap roles automatically. The higher score wins. Drag the joystick to aim anywhere, even behind you. Release to keep your aim across balls. Tap the center for automatic direction. Time your tap when the marker reaches green. Drive (D) gives more room for error. Loft (L) can clear the rope for six. A fielder who catches it before the first bounce can appeal for a wicket. A missed ball that hits the stumps costs a wicket. Both teams run automatically. Fielders chase ground shots and throw to the end where they have the best chance of a run-out. Only completed runs count on a run-out. After a boundary or three runs in the same area within six balls, watch the radar for a field change. When bowling, tap Close gap to accept the suggested move or Set field to place players yourself. Vary the line and delivery. Tap Release (D) in green for accuracy. Repeating a delivery helps the batter anticipate it. Ten wickets end the innings. Solo Hardcore: switch it on in Match setup to bat with a single wicket and score double leaderboard points. The computer still has ten.</Text>}</ScrollView>
           <View style={s.row}><Key accent text="Close" go={()=>setHelp(false)}/></View>
         </View>
       </View>
@@ -667,6 +678,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
       <View style={s.row}>{([2,4,6] as const).map(n=><Key key={n} text={n+" overs"} on={overs===n} go={()=>setOvers(n)}/>)}</View>
       <Text style={s.copy}>{bowling?away.code:home.code} bat first · {overs} overs ({overs*6} balls) per team</Text>
       <View style={s.row}><Key accent text="Start match" go={begin}/></View>
+      {!duel&&<HardcoreToggle value={armed} onChange={setArmed}/>}
     </View>:<>
       <View nativeID="cricket-ground" style={[s.field,{height:Math.max(225,Math.min(520,height*.47,(width-40)*.86))}]}>
         <StagePoster source={require("../../assets/arena/cricket-smash.jpg")} /><Canvas {...quality} camera={{position:[0,8,-30],near:.05,far:220,fov:34}} gl={{antialias:true,alpha:false,toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:1.02}} style={{backgroundColor:"#16345a",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#14213f",1)}}>
@@ -674,6 +686,7 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
         <WarmShaders /></Canvas>
         <Radar key={role} fielders={field} behind={behind} paused={held}/>
         <MaximizeButton/>
+        {hardcore&&<View pointerEvents="none" style={s.hardcoreDock}><HardcoreBadge id="cricket-hardcore-badge" detail={myPoints+" PTS"}/></View>}
         {!bowling&&!game.done&&<ShotStick behind={behind} aim={aim} onAim={setAim} disabled={(running&&locked)||!!(duel&&!duel.live)}/>}
         <Text style={[s.speed,phase!=="ready"&&s.speedLive]}>{phase==="ready"?role.toUpperCase():play.delivery.speed+" km/h"}</Text>
         {running&&play.result?.caught&&fieldTime(play)>=play.result.caught.at&&feedback&&<Text accessibilityLiveRegion="polite"
@@ -733,17 +746,21 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
         {duel&&!bowling?<Text style={s.copy}>You bat · Aim now. The delivery starts when your opponent releases.</Text>:
           <View style={s.row}><Key accent disabled={!!duel&&!duel.live} text={results.length>0&&results.length%6===0?"Start over "+over.number:bowling?"Start run-up":results.length?"Next ball":"Face first ball"} go={next}/></View>}
       </>}
+      {hardcore&&game.complete&&<View style={s.hardcoreResult}><HardcoreBadge id="cricket-result-badge" detail={myPoints+" PTS"}/></View>}
       {game.complete&&saveStatus?<Text accessibilityLiveRegion="polite" style={s.copy}>{saveStatus}</Text>:null}
       {visible&&showCard&&<Scoreboard current={battingCard(results,game)} first={opening} close={()=>setShowCard(false)}/>}
       <View style={s.row}>
         {!running&&<Key text="Scoreboard" go={()=>setShowCard(true)}/>}
         {!duel&&game.complete&&<Key accent text="Rematch" go={begin}/>}
         <Key text={behind?"View from bowler":"View from batter"} go={()=>setBehind(!behind)}/></View>
+      {!duel&&game.complete&&<HardcoreToggle value={armed} onChange={setArmed}/>}
       </View>
     </>}
   </View></GameFrame>;
 }
 const s=StyleSheet.create({
+  hardcoreDock:{position:"absolute",zIndex:2,left:9,top:42},
+  hardcoreResult:{flexDirection:"row",justifyContent:"center"},
   column:{width:43,textAlign:"right",color:"white",fontWeight:"700",fontVariant:["tabular-nums"]},
   figures:{color:"#ffcf53",fontWeight:"800",fontVariant:["tabular-nums"]},
   base:{gap:10,backgroundColor:"#08192c",padding:10,borderRadius:18,borderWidth:1,borderColor:"rgba(255, 207, 107, 0.16)",

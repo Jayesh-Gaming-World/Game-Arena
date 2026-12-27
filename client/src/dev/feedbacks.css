@@ -115,7 +115,7 @@
 
 /* Table */
 .devfb-table { flex: 1; min-height: 0; overflow: auto; border: 1.5px solid var(--line-strong); border-radius: 16px; background: rgba(8, 5, 3, 0.45); box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.18), 0 14px 32px rgba(0, 0, 0, 0.45); overscroll-behavior: contain; }
-.devfb table { width: 100%; min-width: 1180px; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.devfb table { width: 100%; min-width: 1310px; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .devfb th { position: sticky; top: 0; z-index: 1; padding: 10px 12px; border-bottom: 1px solid var(--line-strong); background: #35210f; color: var(--gold); font-size: 11px; font-weight: 800; letter-spacing: 0.7px; text-align: left; text-transform: uppercase; white-space: nowrap; }
 .devfb td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .devfb tbody tr { cursor: pointer; transition: background-color 120ms ease-out; }
@@ -131,6 +131,14 @@
 .devfb-message { width: 30%; min-width: 220px; }
 .devfb-message p { display: -webkit-box; margin: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .devfb td.devfb-message small { display: flex; gap: 10px; margin-top: 3px; color: #f0c36a; font-size: 11px; font-weight: 700; }
+/* Reported from (#147): the game the player was in when the report was opened, in its own column. */
+.devfb-reported-from { min-width: 120px; max-width: 170px; }
+.devfb-reported-game {
+  display: inline-block; max-width: 100%; padding: 3px 10px;
+  border: 1px solid rgba(124, 200, 255, 0.5); border-radius: 999px;
+  background: rgba(124, 200, 255, 0.1); color: #bfe3ff;
+  font-size: 12px; font-weight: 800; line-height: 1.4; overflow-wrap: anywhere;
+}
 /* PR details: gold link chips that open the fix on GitHub. */
 .devfb-pr { width: 24%; min-width: 230px; max-width: 300px; }
 /* Inline flow keeps the stored wording, spacing and punctuation around each chip. */
@@ -213,7 +221,7 @@
   .devfb-toggle { display: inline-flex; }
   .devfb-toolbar[data-open="true"] .devfb-selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; max-height: 40dvh; overflow: auto; }
   .devfb-clear { width: 100%; min-height: 34px; }
-  .devfb table { min-width: 1080px; }
+  .devfb table { min-width: 1210px; }
   .devfb :is(input, select, textarea) { font-size: 16px; }
 }
 @media (max-width: 720px) {

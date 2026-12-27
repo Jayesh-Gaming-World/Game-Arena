@@ -46,7 +46,7 @@ export function CricketLeaderboard({ entries, loading, error, onBack }: {
               </Text>
             ))
           : null}
-        <Text style={p.hint}>Scores come from the FastAPI leaderboard. Your score is your batting runs, plus 2 per six, plus 10 for a win (5 for a tie).</Text>
+        <Text style={p.hint}>Scores come from the FastAPI leaderboard. Your score is your batting runs, plus 2 per six, plus 10 for a win (5 for a tie). Hardcore matches count double.</Text>
         <View style={{ alignSelf: "flex-start" }}>
           <Pill text="Back" go={onBack} />
         </View>

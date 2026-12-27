@@ -209,8 +209,8 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
   }, []);
 
   useEffect(() => {
-    if (visible && onlinePhase !== "idle" && mode !== "online") setMode("online");
-  }, [onlinePhase, mode, visible]);
+    if (visible && (invitation || onlinePhase !== "idle") && mode !== "online") setMode("online");
+  }, [invitation, onlinePhase, mode, visible]);
 
   async function findMatch() {
     soundRef.current.unlock();

@@ -11,11 +11,16 @@ const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 });
 
-function tab() {
+function tab(saved = new Map(), navigation = "navigate") {
   const timers = new Set(), requests = [], exports = {};
   const window = new EventTarget();
   const dependencies = {
     react: { useSyncExternalStore: (_, snapshot) => snapshot() },
+    "../hyperpuck/onlineStore": {
+      getOnlineSession: () => ({ phase: "idle" }),
+      startQueue: () => Promise.resolve(),
+    },
+    "./match": { Match: class { constructor(kind) { this.kind = kind; } } },
     "../api": {
       isApiError: error => !!error.status,
       apiRequest: (_, path, { body, keepalive }) => new Promise((resolve, reject) => {
@@ -25,11 +30,21 @@ function tab() {
   };
   runInNewContext(outputText, {
     exports, window, AbortController, require: name => dependencies[name],
+    performance: { getEntriesByType: () => [{ type: navigation }] },
+    sessionStorage: {
+      getItem: key => saved.get(key) ?? null,
+      setItem: (key, value) => saved.set(key, value),
+      removeItem: key => saved.delete(key),
+    },
     setTimeout(fn) { timers.add(fn); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
   });
   return {
-    requests, timers,
+    requests, timers, saved,
+    queues: () => exports.useQueues(),
+    restore(games = ["bullseye", "pool_masters", "hyper_puck"], owner = "guest:a", base = "") {
+      exports.resumeQueues(base, {}, owner, games, "ArenaTester");
+    },
     page(type) { window.dispatchEvent(new Event(type)); },
     join(game = "bullseye", resumeTicket) {
       exports.join("", game, {}, undefined, "Guest", resumeTicket);
@@ -43,6 +58,87 @@ function tab() {
     },
   };
 }
+
+test("refresh restores each pending game after its old seat is released", async () => {
+  const first = tab();
+  first.restore();
+  for (const game of ["pool_masters", "bullseye", "hyper_puck"]) first.join(game);
+  for (const [i, request] of first.requests.entries())
+    request.resolve({ phase: "waiting", ticket: "old-" + i });
+  await flush();
+  first.page("pagehide");
+  assert.deepEqual(first.requests.slice(3).map(r => [r.action, r.ticket, r.keepalive]), [
+    ["leave", "old-0", true], ["leave", "old-1", true], ["leave", "old-2", true],
+  ]);
+
+  const refreshed = tab(first.saved, "reload");
+  refreshed.restore();
+  await flush();
+  assert.deepEqual(refreshed.requests.map(r => [r.action, r.path]).sort(), [
+    ["join", "/api/club/bullseye/queue"],
+    ["join", "/api/club/hyper_puck/queue"],
+    ["join", "/api/club/pool_masters/queue"],
+  ]);
+  assert.equal(refreshed.queues().find(q => q.game === "pool_masters").round.kind, "pool");
+  refreshed.restore();
+  await flush();
+  assert.equal(refreshed.requests.length, 3);
+});
+
+test("canceled, matched and unavailable games stay out of a refreshed queue", async () => {
+  const first = tab();
+  first.restore();
+  first.join("bullseye").cancel();
+  first.requests[0].resolve({ phase: "waiting", ticket: "canceled" });
+  first.join("hyper_puck");
+  first.requests[1].resolve({ phase: "countdown", room: "paired", ticket: "active" });
+  first.join("pool_masters");
+  first.requests[2].resolve({ phase: "waiting", ticket: "unavailable" });
+  await flush();
+
+  const refreshed = tab(first.saved, "reload");
+  refreshed.restore(["bullseye", "hyper_puck"]);
+  await flush();
+  assert.equal(refreshed.requests.length, 0);
+  refreshed.restore();
+  await flush();
+  assert.equal(refreshed.requests.length, 0);
+});
+
+test("fresh navigation, another player and another server do not restore a search", async () => {
+  const first = tab();
+  first.restore();
+  first.join();
+  const others = [
+    [tab(new Map(first.saved)), undefined, undefined],
+    [tab(new Map(first.saved), "reload"), "guest:b", undefined],
+    [tab(new Map(first.saved), "reload"), undefined, "https://example.test"],
+  ];
+  for (const [other, owner, base] of others) {
+    other.restore(undefined, owner, base);
+    assert.equal(other.requests.length, 0);
+  }
+});
+
+test("a refreshed search retries a transient failure and cancellation still stops it", async () => {
+  const first = tab();
+  first.restore();
+  first.join();
+  const refreshed = tab(first.saved, "reload");
+  refreshed.restore();
+  refreshed.requests[0].reject({ status: 503 });
+  await flush();
+  assert.equal(refreshed.queues()[0].error, "Reconnecting…");
+  refreshed.tick();
+  refreshed.requests[1].reject({ status: 503 });
+  await flush();
+  refreshed.queues()[0].cancel();
+  assert.equal(refreshed.timers.size, 0);
+
+  const afterCancel = tab(first.saved, "reload");
+  afterCancel.restore();
+  assert.equal(afterCancel.requests.length, 0);
+});
 
 for (const early of [true, false]) {
   test("cancel and rejoin waits for leave " + (early ? "during" : "after") + " the first join", async () => {

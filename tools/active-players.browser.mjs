@@ -428,6 +428,23 @@ async function run(browser, mobile) {
   const feedbackRow = page.getByRole("row").filter({ hasText: "Add a replay option" });
   await feedbackRow.getByText("Reported from Fast Hoops", { exact: true }).waitFor();
   await feedbackRow.getByText("Pool Masters", { exact: true }).waitFor();
+  // #147: a dedicated Reported from column shows the captured game, or a dash when there is none.
+  const feedbackHeaders = await page.locator("#dev-feedbacks thead th").allInnerTexts();
+  const reportedFromIndex = feedbackHeaders.findIndex((text) => text.trim().toLowerCase() === "reported from");
+  assert.equal(reportedFromIndex, feedbackHeaders.findIndex((text) => text.trim().toLowerCase() === "message") + 1,
+    tag + " Reported from column sits right after Message");
+  const reportedCell = feedbackRow.locator("td").nth(reportedFromIndex);
+  assert.equal((await reportedCell.innerText()).trim(), "Fast Hoops", tag + " populated reported_game shows the game name");
+  const legacyRow = page.getByRole("row").filter({ hasText: "Legacy lobby report" });
+  assert.equal((await legacyRow.locator("td").nth(reportedFromIndex).innerText()).trim(), "—",
+    tag + " missing reported_game shows a dash");
+  assert.equal(await feedbackRow.locator("td.devfb-message").getByText("Reported from Fast Hoops", { exact: true }).count(), 1,
+    tag + " Message column keeps its Reported from subtitle");
+  for (const cell of [reportedCell, legacyRow.locator("td").nth(reportedFromIndex)]) {
+    const clipped = await cell.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+    assert.equal(clipped, false, tag + " Reported from cell is not clipped");
+  }
+  await capture(page, tag + "-feedback-reported-from");
   await page.getByRole("searchbox", { name: "Search" }).fill("Fast Hoops");
   await page.getByText("Legacy lobby report", { exact: true }).waitFor({ state: "hidden" });
   await feedbackRow.getByRole("button", { name: "Edit report 42" }).click();

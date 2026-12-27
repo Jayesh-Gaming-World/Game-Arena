@@ -131,6 +131,7 @@ test("landscape Turbo Rush can steer and boost with independent fingers", () => 
   const { TurboRush } = load("TurboRush.tsx", {
     "./club/arenaDuel": { useDuel: () => null },
     "./turbo": { newGame: () => ({phase:"playing"}), MAX_HULL:3 },
+    "./hardcore": load("hardcore.ts"),
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
     "./TurboStage": { TurboStage: "stage" },
     "react-native": { Platform:{OS:"web"}, StyleSheet:{create:x=>x}, useWindowDimensions:()=>({width:844,height:390}) },

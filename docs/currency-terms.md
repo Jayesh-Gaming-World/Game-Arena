@@ -51,6 +51,7 @@ You can spend AC on **Arena Boosts**, optional help during a Solo run. They appe
 - Prices are set against challenge rewards. One game's daily challenges pay 45 to 60 AC and a single challenge pays 5 to 25 AC, so a boost costs about half to four fifths of a day's set for one game.
 - Arena Boosts are Solo only. They are not offered in online 1v1 matches or shared-screen two-player games.
 - Scores from a boosted Solo run count like any other Solo score.
+- The prices above are the defaults. Developers can change the price of a boost in a game, from 5 to 200 AC. The Boosts bar shows the current price, and a purchase shown at an old price is refused instead of charged.
 - The server sets the price, charges once for each purchase and records it. A charge is final once the boost is applied. Recent purchases are listed in the Arena Currency dialog and are included in an account data export.
 
 ## 7. Changes to these terms
