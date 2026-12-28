@@ -58,3 +58,11 @@ test("Fast Hoops requests MSAA only for High web court contexts", () => {
   assert.match(court, /const\s*\{\s*high\s*\}\s*=\s*useGraphicsQuality\(\)/);
   assert.match(court, /gl=\{\{\s*antialias:\s*high\s*,/);
 });
+
+// Hyper Puck V1 uses the same High-only MSAA policy as Fast Hoops.
+// hyperpuck-idle.browser.mjs also inspects the real WebGL context.
+test("Hyper Puck V1 requests MSAA only for High web stage contexts", () => {
+  const stage = read("src/hyperpuck/Stage.web.tsx");
+  assert.match(stage, /const\s*\{\s*high\s*\}\s*=\s*useGraphicsQuality\(\)/);
+  assert.match(stage, /gl=\{\{\s*antialias:\s*high\s*,/);
+});
