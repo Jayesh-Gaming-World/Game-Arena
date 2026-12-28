@@ -1,0 +1,86 @@
+name: Priority lane
+
+# Feedback #272. Promotes a same-repository pull request when jayeshVenkat adds
+# priority:critical or priority:high, preempts lower-tier drafts when a
+# priority:critical run starts, and resumes drafts that yielded.
+#
+# labeled is listed so other labels start this workflow, but the promote job
+# runs only for the two priority labels. This workflow publishes no required
+# check names, so an unrelated label never changes enforce-rules, security,
+# game-performance or watchdog.
+#
+# workflow_run executes the default-branch workflow with a write token, so it
+# can preempt and resume for fork pull requests after this file is on main.
+# It never checks out pull request code.
+
+on:
+  pull_request:
+    types: [labeled, ready_for_review]
+  workflow_run:
+    workflows: ["Lobby startup", "Multiplayer browser", "Isolated Game Arena preview"]
+    types: [requested, in_progress, completed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: write
+  issues: write
+
+jobs:
+  promote:
+    name: promote
+    if: >-
+      github.event_name == 'pull_request' &&
+      (
+        github.event.action == 'ready_for_review' ||
+        (github.event.action == 'labeled' &&
+          (github.event.label.name == 'priority:critical' || github.event.label.name == 'priority:high'))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Promote this pull request and cancel its older runs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          LABEL_NAME: ${{ github.event.label.name }}
+          SENDER: ${{ github.event.sender.login }}
+          RUN_ID: ${{ github.run_id }}
+          ACTION: ${{ github.event.action }}
+          EVENT_TIME: ${{ github.event.pull_request.updated_at }}
+        run: node tools/ci-priority-lane.mjs promote
+
+  coordinate:
+    name: coordinate
+    if: github.event_name == 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preempt lower-tier drafts or resume yielded drafts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ACTION: ${{ github.event.action }}
+          TRIGGER_EVENT: ${{ github.event.workflow_run.event }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          if [ "$RUN_ACTION" = "completed" ]; then
+            node tools/ci-priority-lane.mjs resume
+          else
+            node tools/ci-priority-lane.mjs preempt-active
+          fi

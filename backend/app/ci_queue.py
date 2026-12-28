@@ -553,9 +553,9 @@ def _override(pr_number,args,actor):
         target_id=None
         if slug is not None:
             targets=conn.execute("""
-                SELECT owner_id FROM bot_heartbeats b JOIN approved_contributors a
+                SELECT b.owner_id FROM bot_heartbeats b JOIN approved_contributors a
                   ON a.github_login_lower=b.owner_login AND a.status='active'
-                WHERE bot_slug=%s AND role IN ('owner','team_member')
+                WHERE b.bot_slug=%s AND b.role IN ('owner','team_member')
             """,(slug,)).fetchall()
             if len(targets)!=1:
                 raise CIQueueError("Target must identify a unique registered trusted bot.")
