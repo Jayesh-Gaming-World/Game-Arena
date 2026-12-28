@@ -172,6 +172,57 @@ const fixtureDetail = {
   repository: "Jayesh-Gaming-World/Game-Arena",
 };
 
+async function assertHeaderNoOverlap(page, label) {
+  const report = await page.evaluate(() => {
+    const heading = document.querySelector(".devts .devfb-heading");
+    if (!heading) return { missing: true, items: [], overlaps: [], clipped: [] };
+    const nodes = [
+      ...heading.querySelectorAll(":scope > button, :scope > h1, :scope > .devfb-count"),
+      ...heading.querySelectorAll(".devts-controls > button, .devts-controls > .devts-window"),
+    ];
+    const items = nodes.map((el) => {
+      const box = el.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect();
+      const useText = text.width > 0 && text.height > 0;
+      return {
+        name: (el.innerText || el.getAttribute("aria-label") || el.className || el.tagName).replace(/\s+/g, " ").trim().slice(0, 48),
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        tx: useText ? text.x : box.x,
+        ty: useText ? text.y : box.y,
+        tw: useText ? text.width : box.width,
+        th: useText ? text.height : box.height,
+        scrollW: el.scrollWidth,
+        clientW: el.clientWidth,
+      };
+    });
+    const overlaps = [];
+    const intersects = (a, b, pad = 0.5) =>
+      a.x < b.x + b.w - pad && a.x + a.w > b.x + pad && a.y < b.y + b.h - pad && a.y + a.h > b.y + pad;
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i];
+        const b = items[j];
+        const boxHit = intersects({ x: a.x, y: a.y, w: a.w, h: a.h }, { x: b.x, y: b.y, w: b.w, h: b.h });
+        const textHit = intersects({ x: a.tx, y: a.ty, w: a.tw, h: a.th }, { x: b.tx, y: b.ty, w: b.tw, h: b.th });
+        if (boxHit || textHit) overlaps.push(`${a.name} <> ${b.name}`);
+      }
+    }
+    const clipped = items
+      .filter((item) => item.scrollW > item.clientW + 1)
+      .map((item) => `${item.name} scroll ${item.scrollW} > client ${item.clientW}`);
+    return { missing: false, items: items.map((item) => item.name), overlaps, clipped };
+  });
+  assert.equal(report.missing, false, label + " header missing");
+  assert.ok(report.items.length >= 4, label + " header controls missing: " + JSON.stringify(report.items));
+  assert.deepEqual(report.overlaps, [], label + " header overlap: " + JSON.stringify(report.overlaps));
+  assert.deepEqual(report.clipped, [], label + " header label clipped: " + JSON.stringify(report.clipped));
+}
+
 async function assertNoHorizontalOverflow(page, label) {
   const metrics = await page.evaluate(() => {
     const dlg = document.querySelector(".devts");
@@ -281,6 +332,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   await dialog.waitFor();
   await dialog.locator('[data-suite-name="security"]').waitFor();
   await assertNoHorizontalOverflow(page, label + " overview");
+  await assertHeaderNoOverlap(page, label + " overview");
 
   if (screenshotDir) {
     mkdirSync(screenshotDir, { recursive: true });
@@ -306,6 +358,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   assert.ok(detailText.includes("Only allowlisted developers may read test suites"), label + " missing plain-English test description");
   assert.ok(detailText.includes("backend/tests/test_dev_test_suites.py:26"), label + " missing GitHub file:line link");
   await assertNoHorizontalOverflow(page, label + " detail");
+  await assertHeaderNoOverlap(page, label + " detail");
 
   if (screenshotDir) {
     await page.screenshot({ path: resolve(screenshotDir, `test-suites-${label}-detail.png`) });
