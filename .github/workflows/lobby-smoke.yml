@@ -4,14 +4,38 @@ on:
     branches: [main, backend-test-isolation]
   pull_request:
     # edited re-runs enforce-rules when a title or body changes, as before.
-    types: [opened, edited, synchronize, reopened]
+    # ready_for_review moves a draft into the fast lane. Label events are handled
+    # only by priority-lane.yml, so adding a label never starts this workflow.
+    types: [opened, edited, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+
+# Priority lanes (feedback #272). GitHub locks a run's concurrency group when
+# the run starts, so each lane gets its own group:
+#   main pushes, manual runs, ready-for-review PRs, priority:high drafts and
+#   priority:critical drafts: one group per pull request (fast lane).
+#   standard drafts: two shared slots, queued with queue: max.
+# queue: max is never combined with cancel-in-progress enabled, and nothing here
+# cancels a run on main.
+concurrency:
+  group: >-
+    ${{
+      github.event_name != 'pull_request'
+      && format('{0}-fast-{1}', github.workflow, github.run_id)
+      || (github.event.pull_request.draft != true
+          || contains(github.event.pull_request.labels.*.name, 'priority:critical')
+          || contains(github.event.pull_request.labels.*.name, 'priority:high'))
+      && format('{0}-fast-pr-{1}', github.workflow, github.event.pull_request.number)
+      || format('{0}-draft-slot-{1}', github.workflow, ((endsWith(format('{0}', github.event.pull_request.number), '0') || endsWith(format('{0}', github.event.pull_request.number), '2') || endsWith(format('{0}', github.event.pull_request.number), '4') || endsWith(format('{0}', github.event.pull_request.number), '6') || endsWith(format('{0}', github.event.pull_request.number), '8')) && 0 || 1))
+    }}
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
   pull-requests: read
   # Lets the Test Suites telemetry reporter resolve the numeric job id (feedback #251).
-  actions: read
+  actions: write
+  issues: write
 
 jobs:
   # Fast planner (feedback #237): runs the path-scope selector once and outputs
@@ -30,6 +54,25 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Yield while a priority:critical pull request is active
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: node tools/ci-priority-lane.mjs gate
+      - name: Preempt lower-tier drafts for priority:critical
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.draft == true &&
+          contains(github.event.pull_request.labels.*.name, 'priority:critical')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: node tools/ci-priority-lane.mjs preempt
       - name: Plan the browser checks for this run
         id: plan
         env:
@@ -90,6 +133,12 @@ jobs:
             }));
           '
           node tools/check_pr_rules.mjs pr-rules-input.json
+      - name: Check priority labels were applied by the maintainer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: node tools/ci-priority-lane.mjs check-labels
 
   security:
     # security never ran on manual runs; title or body edits only re-run enforce-rules.
@@ -226,7 +275,17 @@ jobs:
       needs.watchdog.result == 'success'
     strategy:
       fail-fast: false
-      max-parallel: 6
+      # Priority lanes (feedback #272): priority:critical drafts 20,
+      # priority:high drafts, ready-for-review PRs, main and manual runs 10,
+      # standard drafts 4.
+      max-parallel: >-
+        ${{
+          contains(github.event.pull_request.labels.*.name, 'priority:critical') && 20
+          || (github.event_name != 'pull_request'
+              || github.event.pull_request.draft != true
+              || contains(github.event.pull_request.labels.*.name, 'priority:high')) && 10
+          || 4
+        }}
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
     # Feedback #256: the official matching runtime includes browser binaries,
