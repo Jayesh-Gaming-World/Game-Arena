@@ -76,6 +76,6 @@ test("enforce-rules still blocks non-maintainer protected-file changes", async (
     assert.equal(r.ok, false, "collaborator edit of " + p + " must fail enforce-rules");
     assert.deepEqual(r.protectedChanges, [p]);
   }
-  const workflow = readFileSync(resolve(root, ".github/workflows/enforce-rules.yml"), "utf8");
+  const workflow = readFileSync(resolve(root, ".github/workflows/lobby-smoke.yml"), "utf8");
   assert.match(workflow, /node tools\/check_pr_rules\.mjs/);
 });

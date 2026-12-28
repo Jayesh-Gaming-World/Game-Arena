@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { LOBBY_MATRIX } from "./ci-affected-checks.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const workflows = [".github/workflows/lobby-smoke.yml", ".github/workflows/multiplayer-browser.yml"];
@@ -18,7 +19,8 @@ for (const workflow of workflows) {
 
 test("docs/ci.md lists each Lobby startup check by name with the commands CI runs", () => {
   const workflow = read(workflows[0]);
-  const checks = [...workflow.matchAll(/- check: (.+)\n\s+args: (.*)/g)].map(match => ({ name: match[1].trim(), args: match[2].trim().replace(/^""$/, "") }));
+  // Feedback #237: the plan job builds the dynamic matrix from LOBBY_MATRIX.
+  const checks = LOBBY_MATRIX.map(entry => ({ name: entry.check, args: entry.args }));
   // Each branch of the shell script handles one matrix argument; the last one is the default.
   const branches = new Map([...workflow.matchAll(/"\$\{\{ matrix\.args \}\}" = "(--[\w-]+)" \]; then\n([\s\S]*?)(?=\n\s+(?:elif|else)\b)/g)].map(match => [match[1], match[2]]));
   const fallback = workflow.match(/\n\s+else\n([\s\S]*?)\n\s+fi\n/)?.[1];

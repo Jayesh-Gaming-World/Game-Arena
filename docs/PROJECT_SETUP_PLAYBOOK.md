@@ -184,8 +184,8 @@ item and pull request.
 
 | Check (job name) | Workflow file | What it does |
 | --- | --- | --- |
-| `enforce-rules` | `.github/workflows/enforce-rules.yml` → `tools/check_pr_rules.mjs` | Requires exactly one feedback reference, a valid `Lifecycle-Owner: <github_login> (<actor>)` line, tests (or `No-tests-reason:`) for code changes, and blocks collaborators from editing protected rule files (`AGENTS.md`, `docs/feedback-mcp.md`, `.github/CODEOWNERS`, `.github/workflows/enforce-rules.yml`, `.github/PULL_REQUEST_TEMPLATE.md`). |
-| `security` | `.github/workflows/backend-security.yml` | Builds the web app, runs backend tests against disposable Postgres 16 and runs `node --test tools/*.test.mjs`. |
+| `enforce-rules` | `.github/workflows/lobby-smoke.yml` → `tools/check_pr_rules.mjs` | Requires exactly one feedback reference, a valid `Lifecycle-Owner: <github_login> (<actor>)` line, tests (or `No-tests-reason:`) for code changes, and blocks collaborators from editing protected rule files (`AGENTS.md`, `docs/feedback-mcp.md`, `.github/CODEOWNERS`, `.github/workflows/enforce-rules.yml`, `.github/PULL_REQUEST_TEMPLATE.md`). |
+| `security` | `.github/workflows/lobby-smoke.yml` | Builds the web app, runs backend tests against disposable Postgres 16 and runs `node --test tools/*.test.mjs`. |
 | `game-performance` | `.github/workflows/lobby-smoke.yml` | Type-checks the client and runs loading/performance Node tests. A new project substitutes its own performance gate. |
 | `watchdog` | `.github/workflows/lobby-smoke.yml` | Runs startup and rollback Node tests. |
 
@@ -196,6 +196,16 @@ and `two-players` are currently non-blocking.
 
 The four **mandatory** checks are `enforce-rules`, `security`,
 `game-performance` and `watchdog`.
+
+**Mandatory-first CI (feedback #237).** `plan`, the four mandatory checks, the
+Lobby startup browser matrix and the `browser` startup check share
+`.github/workflows/lobby-smoke.yml`. The fast `plan` job outputs a dynamic
+matrix with only the browser checks a pull request needs, so unneeded checks
+never boot a runner. The matrix waits for all four mandatory checks to pass
+(`needs: [plan, enforce-rules, security, game-performance, watchdog]`) and runs
+at most 6 browser checks at once (`max-parallel: 6`). Pushes to `main` still
+run the full suite, and superseded runs are never canceled. See
+[mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.
