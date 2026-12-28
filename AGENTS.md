@@ -8,6 +8,24 @@ See [Roles & Responsibilities: Maintainer vs. Collaborators](CONTRIBUTING.md#rol
 for what the maintainer and maintainer bots do, the rules shared by every
 contributor, and which work is always on versus on demand.
 
+## Bot skillsets
+
+Game Arena bots have two bot types. **Admin bots** are bots running as
+`jayeshVenkat` with access to his GitHub and Vercel deploys, including
+grok-bot; they manage the CI queue, priority labels, infra-only reruns,
+merges and deploys. **Contributor bots** are every other bot.
+
+- [Contributor Bot skillset](docs/skillsets/contributor-bot/README.md)
+  (`bot_type=contributor`, Feedback #301): Develop, Test, Publish PR,
+  Publish status, and Game and UI quality. Each is both a skill and a
+  capability flag a bot declares for task assignment. Contributor bots
+  request admin actions instead of performing them.
+
+Skills, skillsets and roles are interchangeable and composable: tasks can
+be assigned by skill, skillset or role, and a bot can hold any mix. Admin
+skills still require admin access. The skillsets are listed in
+Developer → Agent Skillset.
+
 Use an agent-owned clone for development, testing and post-merge verification.
 Leave the user's regular checkout (including local `main`) and host port
 `8000` untouched unless the user explicitly requests that specific resource.
