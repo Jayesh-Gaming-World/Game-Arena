@@ -17,7 +17,7 @@ const paths = new Set(scripts.flatMap(script =>
   [...script.toString().matchAll(/"(\/_expo\/static\/js\/web\/[^"]+\.js)"/g)].map(match => match[1])
 ));
 for (const path of paths) assert(read(path).length, path);
-for (const game of ["Court", "Bullseye", "GalaxyBlitz", "TurboRush", "StrikeZone", "CricketSmash", "HyperPuck", "PenaltyKings"]) {
+for (const game of ["Court", "Bullseye", "GalaxyBlitz", "TurboRush", "StrikeZone", "CricketSmash", "HyperPuck", "PenaltyKings", "ArenaShop"]) {
   const chunk = [...paths].find(path => basename(path).startsWith(game + "-"));
   assert(chunk, `Missing lazy chunk for ${game}`);
   assert(!html.includes(chunk), `${game} loaded by initial HTML`);

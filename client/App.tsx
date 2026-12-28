@@ -22,7 +22,7 @@ import { apiRequest, clientPlatform, defaultApiBase, feedbackCharacterCount, fee
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
-import { ArenaShop } from "./src/shop/ArenaShop";
+import { LazyArenaShop as ArenaShop } from "./src/shop/LazyArenaShop";
 import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
 import { guestTransferNotice } from "./src/guestTransfer";
 import {
