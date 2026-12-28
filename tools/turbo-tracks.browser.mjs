@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { runScenarios } from "./browser-suite-pool.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
 const web = resolve(import.meta.dirname, "../web");
@@ -173,7 +174,7 @@ async function checkView({ name, viewport, touch }) {
   }
 }
 try {
-  for (const view of views) await checkView(view);
+  await runScenarios(views, checkView);
 } finally {
   await browser.close();
 }

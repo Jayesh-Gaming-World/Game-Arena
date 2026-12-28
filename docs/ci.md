@@ -1,8 +1,8 @@
 # Lobby and dialog checks
 
 The Lobby startup workflow runs on pull requests and pushes to main. The two
-checks below build the candidate web app and use isolated Chromium contexts
-with synthetic guest data. API requests are intercepted. The backend workflow
+checks below reuse the candidate web app built by security and use isolated Chromium contexts
+with synthetic guest data. API requests are intercepted. The `security` job in the same workflow
 separately tests real endpoints against disposable Postgres. For the other
 browser checks, see [Every browser check](#every-browser-check).
 
@@ -17,6 +17,233 @@ The checks run independently. A failure in one leaves the other running.
 To gate only on smoke, require **Lobby smoke** in the main branch ruleset
 after the first run. Required checks are configured in GitHub settings.
 Neither local check deploys the app or initiates a rollback.
+
+## Parallel backend tests in `security`
+
+Feedback #250 speeds up the mandatory `security` check without adding runners
+or renaming it. `tools/test-backend.sh` runs the backend suite with
+`pytest-xdist` (`python3 -m pytest -q -n auto --dist load`), so one worker
+process runs per CPU available to the single `security` runner (4 on
+`ubuntu-latest`). `pytest-xdist` is pinned in `backend/requirements.txt`,
+which the script already installs.
+
+**Per-worker database isolation.** Tests truncate tables, so parallel workers
+must never share a database. `backend/tests/conftest.py` still accepts only
+the disposable local `TEST_DATABASE_URL` ending in `/arena_test`. When
+pytest-xdist sets `PYTEST_XDIST_WORKER` (`gw0`, `gw1`, ...), the worker
+connects to that validated base database, creates `arena_test_<worker>` on
+the same server if it does not exist (serialized with an advisory lock), and
+points `DATABASE_URL` at `arena_test_<worker>` before any application code is
+imported. Each worker's tests call `init_db()` on their own database, so
+truncation, DDL and locks never cross workers. Subprocess-based tests inherit
+the worker's `DATABASE_URL`. Without xdist, `PYTEST_XDIST_WORKER` is unset and
+the suite uses `arena_test` exactly as before. The preflight
+`python3 backend/tests/conftest.py` runs before dependencies are installed and
+without a worker id, so it never imports `psycopg`.
+
+**Reuse on another project.**
+
+1. Pin `pytest-xdist` next to `pytest` in the test requirements.
+2. In the earliest test bootstrap (pytest `conftest.py` loaded before app
+   imports), validate the disposable base database URL as before.
+3. If `PYTEST_XDIST_WORKER` is set, accept only a strict worker id pattern,
+   create `<base_db>_<worker>` on the same server, and rewrite only the
+   database name of the validated URL.
+4. Run `pytest -n auto` in the existing CI job; keep the job name and runner
+   count unchanged.
+5. Keep a single-process path (`PYTEST_XDIST_WORKERS=0 bash
+   tools/test-backend.sh`) for debugging, and test the guard without database
+   dependencies (`python3 tools/check_db_guard.py`).
+
+## Mandatory-first CI and the dynamic browser matrix
+
+Feedback #237 (Option B) puts the four mandatory checks ahead of the browser
+suites and stops skipped browser checks from using runners.
+
+**One workflow.** `.github/workflows/lobby-smoke.yml` (Lobby startup) now runs
+`plan`, `enforce-rules`, `security`, `game-performance`, `watchdog`, the
+Lobby startup browser matrix and the `browser` startup check. The separate
+`enforce-rules.yml` and `backend-security.yml` files were removed so those
+checks do not run twice. Every check keeps its exact name, so branch rules,
+review routines and contributor tooling keep working. `enforce-rules` runs
+only on pull requests, including `edited` events, so fixing a title or body
+re-runs it; a title or body edit re-runs only `enforce-rules`. `security`
+runs on pull requests and pushes, as before, and not on manual runs.
+`isolated-preview.yml` (`preview`) still builds the exact PR head and verifies
+both viewports independently. `multiplayer-browser.yml` stays separate;
+a lightweight planner selects multiplayer work before any database container
+starts, a build job produces one candidate artifact and four disposable-server
+shards run with at most three runners. The original `two-players` check
+aggregates the selected work and fails closed if any shard is missing or fails.
+
+**Order.**
+
+1. `plan`, `enforce-rules`, `security`, `game-performance` and `watchdog`
+   start together, in parallel. `plan` checks out the full history, installs
+   nothing and runs `tools/ci-affected-checks.mjs --plan` once, so it
+   finishes in seconds.
+2. `plan` writes `matrix` (JSON `{"include": [...]}` with only the Lobby
+   startup checks this run needs), `has_suites` (`true` or `false`) and
+   `browser` (`true` or `false`). Pushes to `main` and manual runs plan the
+   full suite. A changed-file planning error plans the full suite; if the
+   suite manifest itself cannot load, the plan fails and blocks review.
+3. The Lobby startup matrix waits for `plan`, all four mandatory checks,
+   and the manual-build result (skipped for PR/push). It starts only after
+   `plan` succeeds and the mandatory checks pass. A pull request that fails a mandatory check
+   never starts a browser suite. On pushes to `main`, `enforce-rules` is
+   skipped, which does not block the matrix.
+4. When no Lobby startup check is needed (for example a documentation-only
+   pull request), `has_suites` is `false` and the matrix job is skipped, so
+   GitHub Actions never receives an empty matrix. The `browser` startup check
+   is skipped the same way when `plan` reports `browser=false`.
+
+**Runner budget.** The matrix uses `strategy.max-parallel: 6` with
+`fail-fast: false`, so one full-suite run uses at most 6 runners for browser
+checks and leaves slots for the mandatory checks of other pull requests.
+Browser checks that path scoping does not select are left out of the matrix,
+so they never queue and never boot a runner. They no longer appear as
+successful checks that skipped themselves; the `plan` log lists the selected
+checks and the reason. The manifest orders longer estimated jobs first;
+Hardcore expands into four disjoint jobs (layout, desktop, phone and
+landscape), preserving all 19 scenarios and the original primary check name.
+
+**Post-merge CI on main.** Every push to `main` and every manual run still
+executes the full browser suite after the mandatory checks pass. No workflow
+cancels superseded runs, so every post-merge `main` run finishes and
+regressions stay visible.
+
+To reuse this on another project, keep the mandatory jobs and the browser
+matrix in one workflow, add a `plan` job that outputs a matrix of the checks
+the change needs plus a `has_suites` flag, gate the matrix on
+`needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
+`max-parallel` below the account's concurrent runner limit.
+
+## Shared build artifacts and browser shards
+
+Feedback #255 removes redundant Expo exports on selected Lobby browser runners.
+For PR and push workflows, `security` still runs the complete web build,
+chunk-budget checks and backend/Node tests; its successful artifact is
+published under the exact candidate revision and workflow attempt. Manual
+runs use `manual-browser-build` because security is skipped by design.
+Every Lobby matrix job verifies the artifact SHA-256, clean build revision and
+HTML build ID before running its allowlisted command from
+`tools/ci-browser-suites.mjs`. No mutable cross-revision web-output cache is
+used. The exact PR-head isolated preview and the separate multiplayer
+workflow still build independently, because PR merge-ref and branch-head
+evidence must not be confused. The multiplayer build is reused by its own
+four shards, each with a distinct disposable Postgres service and loopback server.
+
+The backend suite retains the xdist databases described above. JUnit results
+from the complete pytest run prove that all cache-header cases passed without
+a duplicate invocation, and the 25 slowest test durations are logged for
+future fixture optimization. The fixture schema setup is intentionally kept
+unchanged to avoid masking migrations or resetting shared test data incorrectly.
+Pip, npm and versioned Playwright browser caches reduce repeated downloads;
+browser runners still install the pinned Playwright and pngjs tools and OS dependencies.
+
+All existing commands and assertions remain in the test inventory.
+Logical path selection expands every selected suite to all its shards.
+The original Hardcore name identifies its layout shard, with three named
+viewport shards that must also pass; the original unsharded command remains
+available locally. Multiplayer `two-players` succeeds only if the planner
+explicitly skipped the work or the build and every selected group succeeded.
+Do not run concurrent 3D software renderers inside one runner: separate jobs
+avoid frame-clock contention. Lobby stays capped at six concurrent jobs;
+multiplayer stays capped at three.
+
+Benchmark using elapsed time from first mandatory job to last selected
+check, plus per-job wall time and summed runner time. PR #274's previous full
+run 52297977126 took 24m20s from first planner/mandatory start to final
+Hardcore completion; compare against the full candidate run rather than
+claiming a speedup from a skipped path-scoped suite. Backend parallelism
+from #250 and separate browser-script optimizations from #254 are independent.
+
+## Path-scoped pull request CI and full post-merge CI on main
+
+Pull requests run only the browser checks that cover the files they change.
+Every push to `main` and every manual (`workflow_dispatch`) run executes the
+**full** browser suite: every Lobby startup check, the `browser` startup check
+and the `two-players` Multiplayer browser check.
+
+On a pull request, the `plan` job checks out the full history and runs
+`tools/ci-affected-checks.mjs --plan` with the pull request base and head
+(`git diff --name-only --no-renames <base>...<head>`). The helper decides
+which checks are needed:
+
+- **Game-only changes** (for example `client/src/Court*.tsx` for Fast Hoops,
+  `client/src/bowling/`, `client/src/club/`, `client/src/hyperpuck*/`, a game's
+  models or lobby card, or that game's dedicated browser test) run that game's
+  browser checks, plus the cross-game checks that exercise it (Arena Boosts,
+  Hardcore, Arena Shop, lobby dialogs or two-players where relevant).
+- **Documentation-only changes** (`docs/**`, `*.md`) and Node unit test changes
+  (`tools/*.test.mjs`) skip the browser suites. `security` still runs
+  `node --test tools/*.test.mjs`, including `tools/ci-guide.test.mjs`.
+- **Backend changes** to developer, feedback or PR lifecycle endpoints run the
+  Active Players and Git Workflow checks. Game backend changes (Club, Hyper
+  Puck, garage, penalty, boosts, account) run the matching checks. Shared
+  gameplay, auth, lobby or database backend files run the full suite. The
+  `security` job runs the backend tests on every pull request.
+- **Developer pages, account info, shop, boosts and lobby art** run their own
+  checks.
+- **Shared or core changes** (`client/App.tsx`, `client/src/GameFrame.tsx`,
+  shared components, hooks, styles and utilities, `package.json`,
+  `client/package.json`, lockfiles, `.github/workflows/**`, shared `tools/**`
+  build or browser harness files, `tools/ci-affected-checks.mjs`) run the full
+  browser suite before merge. Any path the helper does not recognise, and any
+  error while listing changed files, also runs the full suite.
+
+The four mandatory checks (`enforce-rules`, `security`, `game-performance`
+and `watchdog`) always run in full on every pull request. A Lobby startup
+check that path scoping does not need is left out of the dynamic matrix, so it
+never starts a runner and does not appear in the checks list. The `plan` log
+names the selected checks and the reason. The `two-players` aggregate check still reports success when path scoping
+explicitly selects no multiplayer work; it does not start a database or
+browser runner.
+
+### No reruns: every selected check must pass
+
+These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
+every other assistant or scheduler, and human contributors.
+
+- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
+  rerun, neither the four mandatory checks nor the path-scoped browser
+  checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
+  jobs**, and do not ask anyone to.
+- **All selected checks must pass.** Before claiming `ready_for_review`,
+  marking a pull request ready for review, or merging it, all four mandatory
+  checks **and** every selected path-scoped check that runs on that pull
+  request must pass on the latest head. A Lobby startup browser check that
+  path scoping does not select is left out of the dynamic matrix, so it never
+  starts and does not appear on the pull request; that omission is not a
+  missing check. `two-players` runs in its own workflow and still starts when
+  it is not needed: it logs `Skipping two-players` and exits 0, which counts
+  as a pass. A failed or pending selected check, or a selected check that
+  should have run but is missing, blocks ready for review and merge, even
+  when the four mandatory checks passed.
+- **Action on failure.** Do not wait for a maintainer to click
+  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+  pull request, or merge current `main` into the branch once an unrelated
+  fix has landed on `main`. Then push a new commit so GitHub Actions starts
+  a clean run on the new head.
+
+See which checks a change would run:
+
+```sh
+printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --event pull_request --files-from -
+printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --plan --event pull_request --files-from -
+node --test tools/ci-affected-checks.test.mjs
+```
+
+### When post-merge CI on main fails
+
+Because a pull request may run only some browser checks, the full suite on
+`main` is the final gate. If a post-merge run on `main` fails, confirm whether
+it is a flake or a real regression, then either open a high-priority fix pull
+request (with its own feedback item, as a draft, following the usual rules) or
+revert the merge that broke `main`. The related feedback stays `fixed` and is
+not closed until merged `main` passes the full suite and post-merge
+verification. This applies to every contributor: Claude, ChatGPT, Gemini,
+Grok Bot and human contributors.
 
 ## Checks for pull requests from forks
 
@@ -33,7 +260,11 @@ approve the run. A Vercel preview authorization notice does not block review.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
 3. After a new push, repeat these checks on the new head. Mark the draft
-   ready once the four required checks pass and the change is verified.
+   ready once the four required checks and every selected path-scoped check
+   that runs on the pull request pass and the change is verified. If a check
+   fails, do not rerun it: inspect the log, fix the pull request or merge
+   current `main` after an unrelated fix lands there, and push a new commit.
+   See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
@@ -139,6 +370,7 @@ from `web/` and answer API requests with synthetic data.
 | Account Info UI | `node tools/account-info.browser.mjs` |
 | Active Players UI | `node tools/active-players.browser.mjs` |
 | Git Workflow UI | `node tools/git-workflow.browser.mjs` |
+| Test Suites UI | `node tools/test-suites.browser.mjs` |
 | Arena Shop UI | `node tools/shop.browser.mjs` |
 | Fast Hoops UI | `node tools/fast-hoops.browser.mjs` |
 | Fast Hoops idle UI | `node tools/hoops-idle.browser.mjs` |
@@ -148,7 +380,47 @@ from `web/` and answer API requests with synthetic data.
 | Strike Zone UI | `node tools/strike-camera.browser.mjs` |
 | Turbo Rush UI | `node tools/turbo-idle.browser.mjs`<br>`node tools/garage.browser.mjs` |
 | Turbo Tracks UI | `node tools/turbo-tracks.browser.mjs` |
-| Hardcore UI | `node tools/hardcore.browser.mjs` |
+| Hardcore UI | `node tools/hardcore.browser.mjs --shard=layout` |
+| Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
+| Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
+| Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
+| Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
+
+To reproduce all Hardcore cases in their original order, run `node tools/hardcore.browser.mjs` with no shard flag. For any named Lobby test, `node tools/ci-browser-suites.mjs --check '<check name>'` also runs the exact allowlisted command(s).
+
+### Parallel browser suites
+
+Feedback #254 runs the independent scenarios inside the slowest browser
+checks concurrently instead of one after another. `tools/browser-suite-pool.mjs`
+exports `runScenarios(items, worker, concurrency)`, a bounded worker pool that
+starts scenarios in order, keeps at most `concurrency` in flight, runs every
+scenario even after one fails (so no coverage is lost) and rethrows the first
+failure so the script still exits non-zero.
+
+These scripts use it: `fast-hoops.browser.mjs`, `boosts.browser.mjs`,
+`reload-ac.browser.mjs`, `gamer-id.browser.mjs`,
+`turbo-idle.browser.mjs`, `garage.browser.mjs`,
+`turbo-tracks.browser.mjs`, `hyperpuck-idle.browser.mjs`,
+`hyperpuck-comfort.browser.mjs` and `hoops-idle.browser.mjs`. `arena-boost.browser.mjs` stays sequential:
+under heavy CPU load its desktop view intermittently failed to close the
+Arena Boost panel with Escape while another view ran beside it, so it keeps
+the original one-view-at-a-time order. `ac-economy.browser.mjs` also stays
+sequential: each of its views loads the Fast Hoops WebGL scene, and running
+the views concurrently under SwiftShader on GitHub Actions starved
+`#game-loading` past its 30s timeout. Each scenario
+(a viewport, or a viewport and game pair) still opens its own Playwright
+browser context with its own mocked wallet, session and API routes, and every
+assertion and viewport check is unchanged. Scripts that one check runs in
+sequence (for example the five Arena Boosts UI scripts) stay in sequence, so
+at most one browser process runs per job.
+
+**Concurrency guidance.** The default is 2 workers, which suits GitHub's
+4-vCPU `ubuntu-latest` runner: the games draw with software WebGL
+(SwiftShader), so too many simultaneous pages compete for CPU and can slow
+animations that timing checks observe. Set `BROWSER_SUITE_CONCURRENCY=1` to
+restore sequential execution when investigating a failure, or `3` on a larger
+machine. Values are capped at 4, and invalid values fall back to 2. Unit tests
+for the pool live in `tools/browser-suite-pool.test.mjs`.
 
 The **browser** check runs `node tools/startup.browser.mjs`, which needs
 neither a server nor the export.
@@ -176,6 +448,13 @@ node tools/club-duel-final.browser.mjs http://127.0.0.1:8046
 node tools/turbo-live.browser.mjs http://127.0.0.1:8046
 ```
 
+For the parallel multiplayer groups, use `--ci-group=layouts` or
+`--ci-group=interactions` with `node tools/multiplayer.browser.mjs http://127.0.0.1:8046`;
+the unfiltered command above still covers both groups. The interactions shard
+also runs Club join notice; Club duel final and Turbo Live each run in their own
+job. For local parallel reproduction, use a separate server and disposable
+database for every group.
+
 On failure, inspect the reported viewport and step and the matching
 `failure-*.png` files. GitHub Actions retains these images for five days.
 Reproduce on the affected revision and investigate before taking release action.
@@ -201,3 +480,7 @@ run. Failed runs may have partial evidence. Artifacts expire after five days.
 This smoke test supplements the [repository workflow](../AGENTS.md).
 Follow its local checks, review rules and post-merge verification steps.
 Test any affected game or interaction separately.
+
+## Test Suites telemetry dashboard
+
+Developer tools includes a **Test Suites** dashboard tracking per-suite and per-test pass/fail rates, queue and run durations, plain-English descriptions, and GitHub line links. See the [CI Test Suites Dashboard guide](ci-test-suites-dashboard.md) for the schema, ingest secret setup (`CI_TEST_METRICS_SECRET`), and reusable architecture.

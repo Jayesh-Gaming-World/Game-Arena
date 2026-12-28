@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { affectedChecks } from "./ci-affected-checks.mjs";
 
 const root = new URL("../", import.meta.url);
 const file = "tools/club-duel-final.browser.mjs";
@@ -9,8 +10,20 @@ const workflow = readFileSync(new URL(".github/workflows/multiplayer-browser.yml
 
 test("the Multiplayer browser workflow runs the Club duel end-screen check", () => {
   assert.ok(existsSync(new URL(file, root)));
-  assert.match(workflow, /^ +NODE_PATH=\S+ node tools\/club-duel-final\.browser\.mjs http:\/\/127\.0\.0\.1:8046$/m);
-  const paths = workflow.slice(0, workflow.indexOf("workflow_dispatch"));
-  assert.ok(paths.includes("- '" + file + "'"), "Editing the check must trigger the workflow");
-  assert.ok(paths.includes("- 'client/src/club/**'"), "Editing Club must trigger the workflow");
+  assert.match(workflow, /NODE_PATH: \$\{\{ runner\.temp \}\}\/browser\/node_modules/);
+  assert.match(workflow, /group: \[[^\]]*club-duel-final[^\]]*\]/);
+  assert.match(workflow, /^ +club-duel-final\)\n +node tools\/club-duel-final\.browser\.mjs http:\/\/127\.0\.0\.1:8046$/m);
+  // Pull requests always start this workflow; path scoping decides inside the job
+  // so the check still reports success when it is not needed.
+  assert.match(workflow, /\n  pull_request:\n/);
+  assert.doesNotMatch(workflow, /\n    paths:\n/);
+  assert.match(workflow, /node tools\/ci-affected-checks\.mjs/);
+  for (const changed of [file, "client/src/club/Club.tsx"]) {
+    assert.equal(affectedChecks({ event: "pull_request", files: [changed] }).checks["two-players"], true, changed);
+  }
+});
+
+test("the Multiplayer browser workflow runs the full two-player suite on main", () => {
+  assert.match(workflow, /\n  push:\n    branches: \[main\]\n/);
+  assert.match(workflow, /\n  workflow_dispatch:\n/);
 });

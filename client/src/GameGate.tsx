@@ -7,6 +7,7 @@ import { beginRun, finishRun, frame, observeLoad, type Run } from "./gamePerform
 import { GAME_ASSETS, type GateGame } from "./gameAssets";
 import { GameGateContext, type GateHandle } from "./gameGateContext";
 import { useGraphicsQuality } from "./graphicsQuality";
+import { checkGameDownloadUpdate } from "./buildStatus";
 
 const SLOW_AFTER_MS = 30000;
 const SWALLOWED = [
@@ -46,6 +47,7 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   const [assetsFailed, setAssetsFailed] = useState(false);
   const [slow, setSlow] = useState(false);
   const [codeFailed, setCodeFailed] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
   // Native stages have no web canvas to report back, so only their assets are awaited.
   const [sceneExpected, setSceneExpected] = useState(Platform.OS === "web" && !sceneOnDemand);
   const [sceneReady, setSceneReady] = useState(false);
@@ -175,6 +177,20 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
   const covering = loading && active;
   visible.current = active && !loading && !setup;
 
+  useEffect(() => {
+    setUpdateAvailable(false);
+    if (!covering || !failed || Platform.OS !== "web" || typeof document === "undefined") return;
+    // Retired chunks in a long-lived tab cannot be recovered by remounting the old bundle.
+    // Check only after a failure; never reload the player’s session automatically.
+    const build = document.querySelector<HTMLMetaElement>('meta[name="arena-build"]')?.content ?? null;
+    const request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 8000);
+    void checkGameDownloadUpdate(build, request.signal).then(available => {
+      if (!request.signal.aborted) setUpdateAvailable(available);
+    }).finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); request.abort(); };
+  }, [covering, failed]);
+
   useLayoutEffect(() => {
     if (!covering || Platform.OS !== "web" || typeof window === "undefined") return;
     // Tab still reaches the buttons, and only then may Enter or Space press one, so mashing keys
@@ -225,15 +241,22 @@ function GateSession({ game, active = true, onExit, onLoadingChange, onRetry, ch
           </View>
           <Text accessibilityLiveRegion="polite" style={styles.status}>
             {failed
-              ? "The game could not finish downloading. Check your connection and try again."
+              ? updateAvailable
+                ? "This tab is using a different Game Arena version. Refresh to download the current game. Refreshing ends unfinished games and access to guest reports."
+                : "The game could not finish downloading. Check your connection and try again."
               : slow
                 ? "This is taking longer than usual…"
                 : "Loading…"}
           </Text>
           <View nativeID={ACTIONS_ID} style={styles.actions}>
+            {failed && updateAvailable && (
+              <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} onPress={() => window.location.reload()}>
+                <Text style={styles.primaryLabel}>Refresh Game Arena</Text>
+              </Pressable>
+            )}
             {trouble ? (
-              <Pressable accessibilityRole="button" style={[styles.button, styles.primary]} onPress={onRetry}>
-                <Text style={styles.primaryLabel}>Retry</Text>
+              <Pressable accessibilityRole="button" style={updateAvailable ? styles.button : [styles.button, styles.primary]} onPress={onRetry}>
+                <Text style={updateAvailable ? styles.label : styles.primaryLabel}>Retry</Text>
               </Pressable>
             ) : null}
             <Pressable accessibilityRole="button" style={styles.button} onPress={onExit}>
@@ -254,7 +277,7 @@ const styles = StyleSheet.create({
   track: { width: "100%", maxWidth: 320, height: 8, borderRadius: 4, backgroundColor: "rgba(255, 226, 168, 0.16)", overflow: "hidden" },
   fill: { height: "100%", borderRadius: 4, backgroundColor: "#ffcf6b" },
   status: { color: "#fff1d6", fontWeight: "700", textAlign: "center", maxWidth: 420 },
-  actions: { flexDirection: "row", gap: 12, marginTop: 8 },
+  actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12, marginTop: 8 },
   button: { borderWidth: 1.5, borderColor: "rgba(240, 195, 106, 0.7)", borderRadius: 999, paddingVertical: 10, paddingHorizontal: 20 },
   primary: { backgroundColor: "#ffcf6b" },
   label: { color: "#fff1d6", fontWeight: "800" },

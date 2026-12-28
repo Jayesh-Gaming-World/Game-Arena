@@ -44,6 +44,9 @@ export interface WorkflowClaim {
   checkpoint: string | null;
   last_verified_action: string | null;
   status: ClaimState;
+  review_outcome?: "changes_requested" | "approved_merged" | null;
+  review_url?: string | null;
+  review_send_backs?: number | null;
 }
 
 export interface WorkflowRow {
@@ -154,8 +157,10 @@ export function workflowActionLabel(value: string | null) {
 }
 
 const JOB_LABELS: Record<string, string> = {
-  ready_for_review: "Mark ready for review", post_merge_verification: "Post-merge check",
+  ready_for_review: "Mark ready for review", pr_review: "PR review", post_merge_verification: "Post-merge check",
 };
+
+const JOB_ORDER: Record<string, number> = { ready_for_review: 0, pr_review: 1, post_merge_verification: 2 };
 
 export function workflowJobLabel(jobType: string) {
   return JOB_LABELS[jobType] ?? workflowActionLabel(jobType);
@@ -179,18 +184,47 @@ export function effectiveClaimState(claim: WorkflowClaim, now: number | null): C
   return claim.status === "active" ? "active" : "unknown";
 }
 
-/** What happened to a job. Completing one clears its worker, so a result never relies on the worker alone. */
-export function claimResultLabel(claim: WorkflowClaim, now: number | null, formatTime: (value: string) => string) {
-  const state = effectiveClaimState(claim, now);
-  if (state === "completed") return claim.completed_at ? `${CLAIM_LABELS.completed} ${formatTime(claim.completed_at)}` : CLAIM_LABELS.completed;
-  return claim.worker_id ? `${CLAIM_LABELS[state]} (${workerLabel(claim.worker_id)})` : CLAIM_LABELS[state];
+function roundSuffix(claim: WorkflowClaim) {
+  const parts: string[] = [];
+  // Post-merge generations also count recovery takeovers, so only ready and review rounds are shown.
+  if (claim.generation > 1 && claim.job_type !== "post_merge_verification") parts.push(`Round ${claim.generation}`);
+  const sendBacks = claim.job_type === "pr_review" ? claim.review_send_backs ?? 0 : 0;
+  if (sendBacks > 0) parts.push(`${sendBacks} send-back${sendBacks === 1 ? "" : "s"}`);
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
-/** Unfinished jobs in server order, then completed ones, newest first. */
+/** A finished step shows a tick and its time instead of the word "Completed". */
+export function claimShowsTick(claim: WorkflowClaim, now: number | null) {
+  if (effectiveClaimState(claim, now) !== "completed") return false;
+  return claim.job_type !== "pr_review" || claim.review_outcome !== "changes_requested";
+}
+
+/** What happened to a job. Completing one clears its worker, so a result never relies on the worker alone.
+ *  Completed steps return only the timestamp; the UI prefixes the step with an accessible tick. */
+export function claimResultLabel(claim: WorkflowClaim, now: number | null, formatTime: (value: string) => string) {
+  const state = effectiveClaimState(claim, now);
+  const rounds = roundSuffix(claim);
+  if (claim.job_type === "pr_review" && state === "completed") {
+    const outcome = claim.review_outcome === "changes_requested" ? "Changes requested"
+      : claim.review_outcome === "approved_merged" ? "Approved & merged" : CLAIM_LABELS.completed;
+    const time = claim.completed_at ? ` · ${formatTime(claim.completed_at)}` : "";
+    return `${outcome}${time}${rounds}`;
+  }
+  if (state === "completed") return `${claim.completed_at ? formatTime(claim.completed_at) : CLAIM_LABELS.completed}${rounds}`;
+  const base = claim.worker_id ? `${CLAIM_LABELS[state]} (${workerLabel(claim.worker_id)})` : CLAIM_LABELS[state];
+  return `${base}${rounds}`;
+}
+
+/** Lifecycle order: Mark ready for review, PR review, Post-merge check. Unknown job
+ *  types follow, unfinished first and then most recently completed. */
 export function orderedClaims(claims: readonly WorkflowClaim[], now: number | null): WorkflowClaim[] {
   const done = (claim: WorkflowClaim) => effectiveClaimState(claim, now) === "completed";
-  return [...claims.filter(claim => !done(claim)),
+  const rank = (claim: WorkflowClaim) => JOB_ORDER[claim.job_type] ?? 3;
+  const legacy = [...claims.filter(claim => !done(claim)),
     ...claims.filter(done).sort((a, b) => (parsedTime(b.completed_at) ?? 0) - (parsedTime(a.completed_at) ?? 0))];
+  return legacy.map((claim, index) => ({ claim, index }))
+    .sort((a, b) => rank(a.claim) - rank(b.claim) || a.index - b.index)
+    .map(item => item.claim);
 }
 
 export function durationLabel(seconds: number) {
@@ -226,6 +260,21 @@ export function safePrUrl(row: WorkflowRow): string | null {
   return row.pr_url === expected ? expected : null;
 }
 
+const REVIEW_URL = /^https:\/\/github\.com\/Jayesh-Gaming-World\/Game-Arena\/pull\/([1-9][0-9]{0,9})(?:\/(?:files|commits|checks))?(?:\?[A-Za-z0-9_=&%.-]{0,200})?(?:#[A-Za-z0-9_:.-]{1,120})?$/;
+
+/** Link for the PR review step's "PR comments" button: the stored review URL when it
+ *  is a safe URL for this PR, otherwise the PR's discussion on GitHub. */
+export function reviewCommentsUrl(claim: WorkflowClaim, row: WorkflowRow): string | null {
+  const pr = claim.pr_number ?? row.pr_number;
+  if (!(pr && Number.isSafeInteger(pr) && pr > 0)) return null;
+  const stored = claim.review_url;
+  if (typeof stored === "string") {
+    const match = REVIEW_URL.exec(stored);
+    if (match && Number(match[1]) === pr) return stored;
+  }
+  return `https://github.com/Jayesh-Gaming-World/Game-Arena/pull/${pr}#discussion`;
+}
+
 export function workflowRowKey(row: WorkflowRow) {
   // Feedback is the stable identity: a draft can be linked while the row is expanded.
   return String(row.feedback_id);
@@ -241,6 +290,7 @@ function workflowRowSignature(row: WorkflowRow) {
     claim.head_sha, claim.status, claim.active_action,
     claim.action_started_generation, claim.action_retry_granted,
     claim.last_verified_action, Boolean(claim.completed_at),
+    claim.review_outcome ?? null, claim.review_send_backs ?? null,
   ])).sort();
   return JSON.stringify([row.feedback_status, row.stage, row.pr_number, row.pr_state,
     row.owner_login, row.actor, claims]);

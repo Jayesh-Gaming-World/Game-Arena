@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { LOBBY_MATRIX, browserCommands } from "./ci-browser-suites.mjs";
 import {
   GOAL_HALF, LENGTH, LEVELS, MALLET_R, MAX_PUCK_SPEED, PUCK_R, WIDTH, WIN_GOALS,
   clampMallet, collideMallet, collideWalls, newGame, newInput, predictV, saveGoal, start, step, victoryBonus,
 } from "../client/src/hyperpuck2/engine.ts";
 import { fitView, toRink, toScreen } from "../client/src/hyperpuck2/render.ts";
 import { sideRail } from "../client/src/hyperpuck2/sideRail.ts";
-import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { gameCatalog, unreleasedSlugs } from "./game-catalog-fixture.mjs";
 import { readLobbyCatalog } from "./lobby-catalog.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -216,24 +217,35 @@ test("the side HUD column stays on screen on narrow wide windows and clear of th
 });
 
 test("V2 ships archived, registered beside V1, and needs no 3D code", async () => {
-  assert.match(read("backend/app/game_control.py"), /ARCHIVED_AT_LAUNCH = \("hyper_puck_v2",\)/);
+  assert.match(read("backend/app/game_control.py"), /ARCHIVED_AT_LAUNCH = \("hyper_puck_v2", \*STORY_GAME_SLUGS\)/);
   const app = read("client/App.tsx");
-  assert.ok(app.includes('slug: "hyper-puck", tag') && app.includes('slug: "hyper-puck-v2", tag'));
+  assert.match(app, /import \{ ARENA_CARDS, .* from "\.\/src\/gameCatalog"/);
+  const catalogSource = read("client/src/gameCatalog.ts");
+  assert.ok(catalogSource.includes('slug: "hyper-puck", tag') && catalogSource.includes('slug: "hyper-puck-v2", tag'));
   assert.match(read("client/src/gameScreens.web.tsx"), /hyperpuck2\/HyperPuckV2/);
   for (const file of ["engine.ts", "render.ts", "sound.ts", "api.ts", "HyperPuckV2.web.tsx"]) {
     assert.doesNotMatch(read("client/src/hyperpuck2/" + file), /from "(three|@react-three)/, file);
   }
-  const stock = await readLobbyCatalog(Response.json(gameCatalog()));
+  const catalog = gameCatalog();
+  assert.deepEqual(catalog.games.filter(g => g.status === "archived").map(g => g.slug).sort(),
+    ["echoes-archive", "ember-circuit", "hyper-puck-v2", "skybound-courier", "sunken-signal"]);
+  const stock = await readLobbyCatalog(Response.json(catalog));
   assert.ok(stock.activeSlugs.includes("hyper-puck") && !stock.activeSlugs.includes("hyper-puck-v2"));
   const swapped = await readLobbyCatalog(Response.json(gameCatalog({ "hyper-puck": "archived", "hyper-puck-v2": "active" })));
   assert.ok(swapped.activeSlugs.includes("hyper-puck-v2") && !swapped.activeSlugs.includes("hyper-puck"));
   // Releases from before V2 list twelve games and must still pass the startup check.
-  const older = { games: gameCatalog().games.filter(g => g.slug !== "hyper-puck-v2") };
+  const older = { games: catalog.games.filter(g => !unreleasedSlugs.includes(g.slug)) };
   assert.equal((await readLobbyCatalog(Response.json(older))).activeSlugs.length, 12);
 });
 
 test("CI runs the Hyper Puck V2 browser check (#212)", () => {
   const workflow = read(".github/workflows/lobby-smoke.yml");
-  assert.match(workflow, /- check: Hyper Puck V2 UI\n +args: --hyper-puck-v2\n/);
-  assert.match(workflow, /= "--hyper-puck-v2" \]; then\n +NODE_PATH=\S+ node tools\/hyper-puck-v2\.browser\.mjs\n/);
+  // Feedback #237: the plan job builds the browser matrix from LOBBY_MATRIX.
+  // LOBBY_MATRIX is imported at the top of this file.
+  const entry = LOBBY_MATRIX.find(entry => entry.check === "Hyper Puck V2 UI");
+  assert.equal(entry.suite, "Hyper Puck V2 UI");
+  assert.equal(entry.minutes, 15);
+  assert.deepEqual(browserCommands(entry.check), [["tools/hyper-puck-v2.browser.mjs"]]);
+  assert.match(workflow, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
+  assert.match(workflow, /NODE_PATH=\S+ node tools\/ci-browser-suites\.mjs --check "\$BROWSER_CHECK"/);
 });

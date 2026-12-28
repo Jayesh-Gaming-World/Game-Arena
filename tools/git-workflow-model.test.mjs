@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  CLAIM_LABELS, claimResultLabel, orderedClaims, workflowJobLabel,
+  CLAIM_LABELS, claimResultLabel, claimShowsTick, orderedClaims, reviewCommentsUrl, workflowJobLabel,
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
   ownerActorLabel, safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
   workflowRowKey, workflowRowChanged, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
@@ -57,8 +57,12 @@ test("each job line names the task and its result, never a cleared worker", () =
   assert.equal(workflowJobLabel("ready_for_review"), "Mark ready for review");
   assert.equal(workflowJobLabel("post_merge_verification"), "Post-merge check");
   assert.equal(workflowJobLabel("future_job"), "Future job");
-  assert.equal(claimResultLabel(done, now, at), "Completed 6:25 AM");
+  // Completed steps show only the time; the UI adds an accessible tick instead of "Completed".
+  assert.equal(claimResultLabel(done, now, at), "6:25 AM");
   assert.equal(claimResultLabel({ ...done, completed_at: null }, now, at), "Completed");
+  assert.equal(claimShowsTick(done, now), true);
+  assert.equal(claimShowsTick(job(), now), false);
+  assert.equal(claimResultLabel({ ...done, generation: 2 }, now, at), "6:25 AM · Round 2");
   assert.equal(claimResultLabel(job(), now, at), "In progress (Local primary)");
   assert.equal(claimResultLabel(job({ worker_id: null, lease_expires_at: null, status: "unclaimed" }), now, at), "Waiting for a worker");
   assert.equal(claimResultLabel(job({ worker_id: "cloud-standby", lease_expires_at: stamp(0) }), now, at), "Claim expired (Cloud standby)");
@@ -232,4 +236,51 @@ test("reconcile keeps observed GitHub draft while correcting the stage badge", (
   assert.equal(snapshot.rows[0].pr_state, "draft");
   assert.equal(snapshot.stage_counts.pr_draft, 0);
   assert.equal(snapshot.stage_counts.merged, 1);
+});
+
+test("PR review step sits between Mark ready for review and Post-merge check", () => {
+  const ready = job({ job_type: "ready_for_review", worker_id: null, completed_at: stamp(-600), status: "completed" });
+  const review = job({ job_type: "pr_review", worker_id: null, completed_at: stamp(-300), status: "completed", review_outcome: "changes_requested", review_send_backs: 1 });
+  const post = job();
+  assert.equal(workflowJobLabel("pr_review"), "PR review");
+  assert.deepEqual(orderedClaims([post, review, ready], now).map(claim => claim.job_type),
+    ["ready_for_review", "pr_review", "post_merge_verification"]);
+  assert.deepEqual(orderedClaims([review, post, ready], now).map(claim => claim.job_type),
+    ["ready_for_review", "pr_review", "post_merge_verification"]);
+});
+
+test("PR review labels show in progress, changes requested and approved outcomes with rounds", () => {
+  const at = (value) => value === stamp(-60) ? "6:25 AM" : "Unknown";
+  const live = job({ job_type: "pr_review", actor: "grok-bot" });
+  assert.equal(claimResultLabel(live, now, at), "In progress (Local primary)");
+  assert.equal(claimResultLabel({ ...live, generation: 2 }, now, at), "In progress (Local primary) · Round 2");
+  const sentBack = job({ job_type: "pr_review", worker_id: null, status: "completed", completed_at: stamp(-60),
+    review_outcome: "changes_requested", review_send_backs: 1 });
+  assert.equal(claimResultLabel(sentBack, now, at), "Changes requested · 6:25 AM · 1 send-back");
+  assert.equal(claimShowsTick(sentBack, now), false);
+  const approved = job({ job_type: "pr_review", worker_id: null, status: "completed", completed_at: stamp(-60), generation: 2,
+    review_outcome: "approved_merged", review_send_backs: 1 });
+  assert.equal(claimResultLabel(approved, now, at), "Approved & merged · 6:25 AM · Round 2 · 1 send-back");
+  assert.equal(claimShowsTick(approved, now), true);
+  assert.equal(claimResultLabel({ ...approved, review_send_backs: 2, generation: 3 }, now, at),
+    "Approved & merged · 6:25 AM · Round 3 · 2 send-backs");
+});
+
+test("PR comments link uses a safe stored review URL or falls back to the PR discussion", () => {
+  const base = row();
+  const review = job({ job_type: "pr_review", pr_number: 244 });
+  const fallback = "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244#discussion";
+  assert.equal(reviewCommentsUrl(review, base), fallback);
+  const stored = "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244#pullrequestreview-6529305453";
+  assert.equal(reviewCommentsUrl({ ...review, review_url: stored }, base), stored);
+  for (const bad of [
+    "javascript:alert(1)",
+    "http://github.com/Jayesh-Gaming-World/Game-Arena/pull/244",
+    "https://github.com/evil/Game-Arena/pull/244",
+    "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/245#discussion",
+    "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/2440",
+    "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244%22onclick",
+    "https://evil.example/?u=https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244",
+  ]) assert.equal(reviewCommentsUrl({ ...review, review_url: bad }, base), fallback, bad);
+  assert.equal(reviewCommentsUrl({ ...review, pr_number: undefined }, { ...base, pr_number: null }), null);
 });

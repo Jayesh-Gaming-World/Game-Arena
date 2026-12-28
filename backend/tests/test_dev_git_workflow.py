@@ -2,13 +2,16 @@
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+from threading import Thread
+from time import monotonic
 
 import httpx
 import pytest
 
 from app import dev_git_workflow as workflow, pr_lifecycle
 from app.db import get_connection
-from tools.feedback import FeedbackClose, apply_close
+from app.retention import ensure_retention_schema
+from tools.feedback import FeedbackClose, apply_close, init_feedback
 from test_dev_mode import client, dev, _bearer, _sign_in  # noqa: F401 - shared real login fixtures
 from test_pr_lifecycle import (  # noqa: F401 - shared disposable DB and fake clock fixtures
     ACTOR, CLOUD, OTHER_HEAD, POST_MERGE, READY, LOGIN,
@@ -934,3 +937,114 @@ def test_shared_webhook_periodic_fallback_is_fifteen_minutes(client, workflow_ca
     assert 870 <= gap <= 900
     periodic = (row["next_periodic_at"] - row["attempts"][-1]).total_seconds()
     assert 890 <= periodic <= 910
+
+def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, dev, monitor_db, monkeypatch):
+    feedback = report(2301)
+    ready = args(2301, feedback)
+    ready_proof = proof(ready, attempt(ready))
+    pr_lifecycle.dispatch("begin_pr_action", ready_proof | {"action": "mark_ready"}, LOGIN)
+    pr_lifecycle.dispatch("finish_pr_action", ready_proof | {"action": "mark_ready", "verified": True}, LOGIN)
+    pr_lifecycle.dispatch("complete_pr_job", ready_proof, LOGIN)
+    review = args(2301, feedback, job_type="pr_review", actor="grok-bot", invocation="review-run-1")
+    review_proof = proof(review, attempt(review))
+    url = f"https://github.com/{REPO}/pull/2301#pullrequestreview-42"
+    pr_lifecycle.dispatch("complete_pr_job", review_proof | {
+        "outcome": "changes_requested", "review_url": url}, LOGIN)
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(pull(2301, feedback, "draft")))
+    view = read(client, dev, feedback_id=feedback)["rows"][0]
+    claims = {claim["job_type"]: claim for claim in view["claims"]}
+    assert set(claims) == {"ready_for_review", "pr_review"}
+    seen = claims["pr_review"]
+    assert seen["actor"] == "grok-bot"
+    assert seen["status"] == "completed"
+    assert seen["review_outcome"] == "changes_requested"
+    assert seen["review_send_backs"] == 1
+    assert seen["generation"] == 1
+    assert seen["review_url"] == url
+    assert view["actor"] == ACTOR
+    assert view["stage"] == "pr_draft"
+    # A stored unsafe URL is withheld from the monitor.
+    with get_connection() as conn:
+        conn.execute("UPDATE pr_lifecycle_jobs SET review_url = 'javascript:alert(1)' WHERE job_type = 'pr_review'")
+    view = read(client, dev, feedback_id=feedback)["rows"][0]
+    assert next(c for c in view["claims"] if c["job_type"] == "pr_review")["review_url"] is None
+
+
+def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):
+    """Repeated startup DDL must not deadlock a close that locks the row, then updates it.
+
+    apply_close does SELECT ... FOR UPDATE and then UPDATE on private_feedback.
+    TestClient starts lifespan init_db in the background, and account export/deletion
+    rerun ensure_retention_schema. No-op ALTER TABLE / CREATE INDEX / DROP TRIGGER
+    used to take AccessExclusiveLock or ShareLock and deadlock that close.
+    """
+    def trigger_oid() -> int:
+        with get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT t.oid
+                FROM pg_trigger t
+                JOIN pg_class c ON c.oid = t.tgrelid
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = current_schema()
+                  AND c.relname = 'private_feedback'
+                  AND t.tgname = 'trg_private_feedback_closed_at'
+                  AND NOT t.tgisinternal
+                """
+            ).fetchone()
+            assert row is not None
+            return row["oid"]
+
+    item = report(2922)
+    oid_before = trigger_oid()
+    holder = get_connection()
+    errors: list[BaseException] = []
+
+    def rerun_schema() -> None:
+        try:
+            init_feedback()
+            ensure_retention_schema()
+        except BaseException as error:  # noqa: BLE001 - surfaced by the assertion below
+            errors.append(error)
+
+    try:
+        holder.execute(
+            "SELECT id FROM private_feedback WHERE id = %s FOR UPDATE",
+            (item,),
+        )
+        worker = Thread(target=rerun_schema)
+        worker.start()
+        deadline = monotonic() + 5
+        while worker.is_alive() and monotonic() < deadline:
+            with get_connection() as conn:
+                blocked = conn.execute(
+                    """
+                    SELECT 1 FROM pg_locks
+                    WHERE NOT granted
+                      AND relation = 'private_feedback'::regclass
+                    LIMIT 1
+                    """
+                ).fetchone()
+            if blocked:
+                break
+            worker.join(0.01)
+        holder.execute(
+            "UPDATE private_feedback SET status = 'closed', pr_details = %s WHERE id = %s",
+            (f"https://github.com/{REPO}/pull/2922", item),
+        )
+        holder.commit()
+        worker.join(5)
+        assert not worker.is_alive()
+        assert errors == []
+    finally:
+        holder.close()
+
+    assert trigger_oid() == oid_before
+    ensure_retention_schema()
+    assert trigger_oid() == oid_before
+
+    apply_close(
+        item,
+        FeedbackClose(status="closed", pr_details=f"https://github.com/{REPO}/pull/2922"),
+        f"{LOGIN} (GitHub)",
+    )

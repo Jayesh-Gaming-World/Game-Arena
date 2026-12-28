@@ -50,6 +50,16 @@ const reports = [
       recovery_eligible_at: time(-62), updated_at: time(-962), status: "recovery_needed",
       checkpoint: "Action remains locked. Verify fork state before any retry.", last_verified_action: "mark_fixed",
     })] }),
+  report(231, "Track PR review rounds", "closed", 270, { feedback_status: "closed", claims: [
+    claim({ pr_number: 270, job_type: "post_merge_verification", worker_id: null, claimed_at: null, lease_expires_at: null,
+      completed_at: time(-100), status: "completed", last_verified_action: "close_feedback" }),
+    claim({ pr_number: 270, job_type: "pr_review", actor: "grok-bot", owner_login: "jayeshvenkat", worker_id: null,
+      generation: 2, claimed_at: null, lease_expires_at: null, completed_at: time(-300), status: "completed",
+      review_outcome: "approved_merged", review_send_backs: 1,
+      review_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/270#pullrequestreview-77" }),
+    claim({ pr_number: 270, job_type: "ready_for_review", worker_id: null, generation: 2, claimed_at: null,
+      lease_expires_at: null, completed_at: time(-700), status: "completed", last_verified_action: "mark_ready" }),
+  ] }),
   report(203, "Improve scoreboard layout", "merged", 241, { feedback_status: "fixed", owner_login: null }),
   report(208, "Practice mode improvements", "pr_ready", 246, { owner_login: "jayeshVenkat", actor: "claude" }),
   report(209, "Controller accessibility", "in_progress", null),
@@ -413,12 +423,32 @@ async function exercise(browser, mobile) {
     // The server listed the completed job first; the row leads with the current one.
     const jobs = await row(206).locator(".devgw-claim-row").evaluateAll(nodes => nodes.map(n => ({
       type: n.dataset.jobType, line: n.querySelector(".devgw-job").textContent, text: n.innerText })));
-    assert.deepEqual(jobs.map(j => j.type), ["post_merge_verification", "ready_for_review"], label + " current job first");
-    assert.equal(jobs[0].line, "Post-merge check · In progress (Local primary)");
-    assert.match(jobs[1].line, /^Mark ready for review · Completed \S/);
-    assert.doesNotMatch(jobs[1].text, /unclaimed|no action locked|lease remaining|—/i, label + " finished job hides empty fields");
+    assert.deepEqual(jobs.map(j => j.type), ["ready_for_review", "post_merge_verification"], label + " lifecycle order");
+    assert.equal(jobs[1].line, "Post-merge check · In progress (Local primary)");
+    // Completed steps show a tick (accessible name "Completed") and the time, not the word "Completed".
+    assert.match(jobs[0].line, /^✓\s*Mark ready for review · \S/);
+    assert.doesNotMatch(jobs[0].line, /Completed/);
+    assert.equal(await row(206).locator(".devgw-claim-row").first().getByRole("img", { name: "Completed" }).count(), 2,
+      label + " completed step tick has accessible name");
+    const reviewJobs = await row(231).locator(".devgw-claim-row").evaluateAll(nodes => nodes.map(n => ({
+      type: n.dataset.jobType, line: n.querySelector(".devgw-job").textContent })));
+    assert.deepEqual(reviewJobs.map(j => j.type), ["ready_for_review", "pr_review", "post_merge_verification"],
+      label + " PR review sits between ready and post-merge");
+    assert.match(reviewJobs[0].line, /^✓\s*Mark ready for review · .*Round 2$/);
+    assert.match(reviewJobs[1].line, /^✓\s*PR review · Approved & merged · .*Round 2 · 1 send-back$/);
+    assert.match(reviewJobs[2].line, /^✓\s*Post-merge check · /);
+    const comments = row(231).getByRole("link", { name: "PR comments for PR #270 (opens in a new tab)" });
+    assert.equal(await comments.getAttribute("href"), "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/270#pullrequestreview-77");
+    assert.equal(await comments.getAttribute("target"), "_blank");
+    assert.match(await comments.getAttribute("rel"), /noopener/);
+    assert.match(await comments.getAttribute("rel"), /noreferrer/);
+    const commentsBox = await comments.boundingBox();
+    assert.ok(commentsBox && commentsBox.height >= 44 && commentsBox.width >= 44,
+      label + " PR comments button touch target: " + JSON.stringify(commentsBox));
+    assert.equal(await row(206).getByRole("link", { name: /^PR comments/ }).count(), 0, label + " PR comments only on review step");
+    assert.doesNotMatch(jobs[0].text, /unclaimed|no action locked|lease remaining|—/i, label + " finished job hides empty fields");
     assert.match(await row(204).locator(".devgw-job").innerText(), /^Post-merge check · Recovery needed \(Cloud standby\)$/);
-    const gap = await row(206).locator(".devgw-claim-row").first().evaluate(n =>
+    const gap = await row(206).locator(".devgw-claim-row[data-job-type=post_merge_verification]").evaluate(n =>
       n.querySelector(".devfb-status").getBoundingClientRect().top - n.children[1].querySelector("strong").getBoundingClientRect().bottom);
     assert.ok(gap >= 0, label + " status badge sits below the current action: " + gap);
     assert.doesNotMatch(await monitor.innerText(), /unclaimed/i, label + " no unclaimed wording");
@@ -601,7 +631,7 @@ async function exercise(browser, mobile) {
     assert.match(holderText, /vsundramurthy\(chatgpt\) · Local primary/, label + " claim holder is login(actor) plus worker: " + holderText);
     assert.equal((holderText.match(/vsundramurthy/g) || []).length, 1, label + " claim holder does not repeat the owner login");
     const doneDetail = await details.locator('.devgw-claim-detail[data-claim-status="completed"]').innerText();
-    assert.match(doneDetail, /^Mark ready for review/);
+    assert.match(doneDetail, /^✓\s*Mark ready for review/);
     assert.doesNotMatch(doneDetail, /Lease expires|Current action|Claim held for|Last renewal/i, label + " finished job details stay relevant");
     assert.ok(!detailText.includes("invocation_id"), label + " no proof secret shown");
     await assertLayout(page, monitor, label + " workflow detail");

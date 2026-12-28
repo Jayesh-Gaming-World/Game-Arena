@@ -20,6 +20,10 @@ const TILE_GAMES: Record<string, PreloadGame> = {
   "arena-tile-spin-clash": "spin",
   "arena-tile-arrow-legends": "arrow",
   "arena-tile-mini-golf-paradise": "golf",
+  "arena-tile-sunken-signal": "sunken",
+  "arena-tile-ember-circuit": "ember",
+  "arena-tile-skybound-courier": "skybound",
+  "arena-tile-echoes-archive": "archive",
 };
 
 // GameGate owns model and texture loading after selection. Only speculate on code here.

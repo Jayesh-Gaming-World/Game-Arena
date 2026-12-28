@@ -15,6 +15,7 @@ const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module)
 const ReloadAcPage = lazy(() => import("./ReloadAcPage").then((module) => ({ default: module.ReloadAcPage })));
 const GameManagementPage = lazy(() => import("./GameManagementPage").then((module) => ({ default: module.GameManagementPage })));
 const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").then((module) => ({ default: module.PrivateContributorsPage })));
+const TestSuitesPage = lazy(() => import("./TestSuitesPage").then((module) => ({ default: module.TestSuitesPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
@@ -52,6 +53,10 @@ function ContributorsIcon() {
   return <Text aria-hidden style={styles.glyph}>✦</Text>;
 }
 
+function TestSuitesIcon() {
+  return <Text aria-hidden style={styles.glyph}>✓</Text>;
+}
+
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
@@ -62,7 +67,8 @@ const TOOLS = [
   { id: "reload", label: "Reload AC", description: "Add AC for testing", Icon: ReloadIcon },
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
-  { id: "startup", label: "Startup Performance", description: "Lobby and backend load timings", Icon: StartupIcon },
+  { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
+  { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
@@ -168,6 +174,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     return (
       <Suspense fallback={null}>
         <PrivateContributorsPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
+  if (tool === "test-suites") {
+    return (
+      <Suspense fallback={null}>
+        <TestSuitesPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
       </Suspense>
     );
   }

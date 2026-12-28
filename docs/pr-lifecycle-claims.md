@@ -34,7 +34,12 @@ Verify ownership with GitHub and the linked report through Feedback MCP
 before claiming. Both workers must use the same actor as the stored fixer
 actor. For ready-for-review jobs, use the exact PR head SHA and validate all
 four mandatory checks (`enforce-rules`, `security`, `game-performance`
-and `watchdog`) and applicable verification on that SHA. For post-merge
+and `watchdog`), every selected path-scoped check that runs on the pull
+request, and applicable verification on that SHA. Failed GitHub Actions jobs
+are never rerun; a failed check is resolved by inspecting its log, fixing the
+pull request or merging current `main` after an unrelated fix lands there,
+and pushing a new commit. See
+[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass). For post-merge
 jobs, confirm the merge into upstream `main`, use the actual merge commit SHA
 as `head_sha`, and identify the linked feedback. Supply `eligible_at` as
 the verified UTC time at which all the job prerequisites were met. Never estimate an earlier timestamp to bypass
@@ -270,3 +275,50 @@ The service replaces the writing worker's invocation ID with `[redacted]`
 before saving a checkpoint. The sanitized note survives release, completion
 and takeover. The monitor hides older notes whose original proof may already
 be gone. Workers must still keep all secrets out of checkpoint text.
+
+## PR review rounds (`pr_review`)
+
+`pr_review` records the maintainer review that happens between
+`ready_for_review` and `post_merge_verification`. It coordinates nothing
+external: it locks no action, and it never makes a PR busy for the
+contributor's `ready_for_review` or `post_merge_verification` jobs. Those
+two flows are unchanged.
+
+The reviewer claims the job with `claim_pr_job` and `job_type: "pr_review"`
+when a review round starts. `actor` is the reviewer actor (for example
+`grok-bot`). The authenticated login must be the repository maintainer
+(`jayeshvenkat`) or the feedback's fixer login. The review lease lasts 15
+minutes. The review row stores the reviewer login and actor, so it is
+excluded from the lifecycle-owner checks on the other jobs of the same PR.
+
+Finish the round with `complete_pr_job` and the same claim proof:
+
+| Argument | Meaning |
+| --- | --- |
+| `outcome: "changes_requested"` | The review sent the PR back. The round is completed, `review_send_backs` increases by one, and the job can be claimed again for the next round. |
+| `outcome: "approved_merged"` | The review approved and merged the PR. The job is completed and later review claims return `reason: "completed"`. |
+| `review_url` (optional) | A safe `https://github.com/Jayesh-Gaming-World/Game-Arena/pull/<pr_number>` URL, optionally with `/files`, `/commits` or `/checks`, a query, or a `#pullrequestreview-…`, `#discussion_r…` or `#discussion` fragment. Any other URL is rejected. |
+
+`outcome` is required for `pr_review` and rejected for the other job types.
+Each new round after a completed `changes_requested` round increments
+`generation`, so `generation` is the review round number. An expired round
+that never completed is resumed without increasing the round. A new round
+needs `eligible_at` later than the previous round's completion, and it
+clears the previous outcome and review URL while keeping the send-back count.
+
+When a review requests changes and the PR is converted back to draft, the
+contributor marks it ready again after checks pass. If the head SHA changed,
+the completed `ready_for_review` job is re-claimed as before. If the head SHA
+is unchanged, `claim_pr_job(job_type="ready_for_review")` starts a new ready
+round (generation + 1) only when the PR's latest review round completed with
+`changes_requested` after that ready completion, and `eligible_at` is later
+than both. Otherwise a completed ready job on the same head still returns
+`reason: "completed"`.
+
+The Developer Git Workflow monitor shows `PR review` between
+`Mark ready for review` and `Post-merge check`, with the reviewer, the
+status (`In progress`, `Changes requested` or `Approved & merged`), the
+round and send-back counts, the time, and a `PR comments` button. The button
+opens the stored `review_url`, or the PR discussion when none is stored.
+Completed steps show a tick with the accessible name "Completed" and the
+time instead of the word "Completed".

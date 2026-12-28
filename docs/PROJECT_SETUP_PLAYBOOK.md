@@ -184,19 +184,59 @@ item and pull request.
 
 | Check (job name) | Workflow file | What it does |
 | --- | --- | --- |
-| `enforce-rules` | `.github/workflows/enforce-rules.yml` → `tools/check_pr_rules.mjs` | Requires exactly one feedback reference, a valid `Lifecycle-Owner: <github_login> (<actor>)` line, tests (or `No-tests-reason:`) for code changes, and blocks collaborators from editing protected rule files (`AGENTS.md`, `docs/feedback-mcp.md`, `.github/CODEOWNERS`, `.github/workflows/enforce-rules.yml`, `.github/PULL_REQUEST_TEMPLATE.md`). |
-| `security` | `.github/workflows/backend-security.yml` | Builds the web app, runs backend tests against disposable Postgres 16 and runs `node --test tools/*.test.mjs`. |
+| `enforce-rules` | `.github/workflows/lobby-smoke.yml` → `tools/check_pr_rules.mjs` | Requires exactly one feedback reference, a valid `Lifecycle-Owner: <github_login> (<actor>)` line, tests (or `No-tests-reason:`) for code changes, and blocks collaborators from editing protected rule files (`AGENTS.md`, `docs/feedback-mcp.md`, `.github/CODEOWNERS`, `.github/workflows/enforce-rules.yml`, `.github/PULL_REQUEST_TEMPLATE.md`). |
+| `security` | `.github/workflows/lobby-smoke.yml` | Builds the web app, runs backend tests against disposable Postgres 16 and runs `node --test tools/*.test.mjs`. |
 | `game-performance` | `.github/workflows/lobby-smoke.yml` | Type-checks the client and runs loading/performance Node tests. A new project substitutes its own performance gate. |
 | `watchdog` | `.github/workflows/lobby-smoke.yml` | Runs startup and rollback Node tests. |
 
 Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 `.github/workflows/isolated-preview.yml`, `two-players` in
-`.github/workflows/multiplayer-browser.yml`) add coverage. `Dialog regressions`
-and `two-players` are currently non-blocking.
+`.github/workflows/multiplayer-browser.yml`) add coverage. Every selected
+path-scoped check that runs on a pull request must pass before the pull
+request is marked ready for review or merged.
 
 The four **mandatory** checks are `enforce-rules`, `security`,
-`game-performance` and `watchdog`. The contributor gate is not a GitHub
-Actions check: the maintainer's webhook review/gate routine enforces it
+`game-performance` and `watchdog`.
+
+**Mandatory-first CI (feedback #237).** `plan`, the four mandatory checks, the
+Lobby startup browser matrix and the `browser` startup check share
+`.github/workflows/lobby-smoke.yml`. The fast `plan` job outputs a dynamic
+matrix with only the browser checks a pull request needs, so unneeded checks
+never boot a runner. The matrix waits for all four mandatory checks to pass
+(`needs: [plan, enforce-rules, security, game-performance, watchdog]`) and runs
+at most 6 browser checks at once (`max-parallel: 6`). Pushes to `main` still
+run the full suite, and superseded runs are never canceled. See
+[mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
+
+**No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the
+mandatory checks or on the path-scoped browser checks. Do not wait for a
+maintainer to click **Re-run failed jobs**. Inspect the failed job log, fix
+the pull request or merge current `main` once an unrelated fix lands there,
+and push a new commit so a clean run starts. All four mandatory checks and
+every selected path-scoped check that runs on the pull request must pass
+before it is marked ready for review or merged. See
+[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass).
+
+Pull requests run **path-scoped** browser checks: only the browser checks that
+cover the changed files run, and shared or core changes run the full suite.
+Every push to `main` runs the full browser suite. If that post-merge run fails,
+open a high-priority fix pull request or revert the merge, and keep the related
+feedback unclosed until merged `main` is verified. See
+[path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+
+**Parallel browser suites (feedback #254).** When a browser check spends most
+of its time looping over independent viewports or scenarios, run those
+scenarios concurrently inside the same job instead of adding jobs (which would
+use more of the account's concurrent runners). Give each scenario its own
+isolated browser context and its own mocked backend/session state, keep every
+assertion and viewport, and use a small bounded pool (Game Arena uses
+`tools/browser-suite-pool.mjs`, default 2 workers, configurable with
+`BROWSER_SUITE_CONCURRENCY`, capped at 4). Keep concurrency low on 4-vCPU
+runners when scenarios measure animation or rendering timing with software
+WebGL, make the pool run every scenario after a failure, and unit-test the
+pool. See [Parallel browser suites](ci.md#parallel-browser-suites).
+
+The contributor gate is not a GitHub Actions check: the maintainer's webhook review/gate routine enforces it
 before merge (see below).
 
 ### Contributor gate in the webhook review/gate routine
@@ -263,8 +303,9 @@ The same contract applies to every person and every assistant.
    assistant slug. `enforce-rules` fails when either is missing. The webhook
    review/gate routine applies the matching `actor:<slug>` label.
 4. **Stay in draft until checks pass.** Wait until `enforce-rules`,
-   `security`, `game-performance` and `watchdog` pass on the latest head
-   then mark the PR **ready for review**. After every new push, wait for the checks on the new head again.
+   `security`, `game-performance` and `watchdog`, and every selected
+   path-scoped check that runs on the pull request, pass on the latest head
+   then mark the PR **ready for review**. Never rerun a failed job. After every new push, wait for the checks on the new head again.
 5. **Review.** The maintainer review bot reviews the diff, tests and quality,
    requests changes when not satisfied, and merges only when satisfied.
 6. **After merge: `fixed`.** Record the PR URL and merge commit in
@@ -333,8 +374,10 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
 3. **Auto-merge flag:** if the author's `auto_merge_enabled` is `false`,
    review and comment, but leave the merge to the maintainer.
 4. Wait until `enforce-rules`, `security`, `game-performance` and
-   `watchdog` finish on the latest head.
-   Any failure or missing mandatory check blocks the merge.
+   `watchdog`, and every selected path-scoped check that runs on the pull
+   request, finish on the latest head.
+   Any failure or missing mandatory or selected path-scoped check blocks the
+   merge. Never rerun a failed job.
 5. **Review rubric:**
    - The PR references exactly one feedback item and has a valid
      `Lifecycle-Owner` line.
@@ -483,3 +526,7 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
     web, then mark it `closed`.
 14. Copy this playbook into the new repository and adjust project-specific
     names (checks, URLs, ports).
+
+## Test Suites Dashboard (CI Telemetry)
+
+To reuse Game Arena's **Developer → Test Suites** dashboard (static test catalog, Postgres suite/test-case telemetry, non-blocking JUnit/Node CI reporters, and GitHub Actions sync), follow the [CI Test Suites Dashboard guide](ci-test-suites-dashboard.md).
