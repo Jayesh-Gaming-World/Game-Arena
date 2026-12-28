@@ -406,7 +406,8 @@ def user_from_authorization(authorization: str | None) -> dict[str, Any] | None:
     with get_connection() as connection:
         row = connection.execute(
             """
-            SELECT users.id, users.display_name, sessions.provider
+            SELECT users.id, users.display_name, sessions.provider,
+                   sessions.created_at AS session_created_at
             FROM sessions
             JOIN users ON users.id = sessions.user_id
             WHERE sessions.token_hash = %s

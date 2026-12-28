@@ -136,6 +136,7 @@ from `web/` and answer API requests with synthetic data.
 | Lobby smoke | `node tools/dialogs.browser.mjs --smoke` |
 | Lobby startup performance | `node tools/lobby-startup.browser.mjs` |
 | Dialog regressions | `node tools/dialogs.browser.mjs` |
+| Account Info UI | `node tools/account-info.browser.mjs` |
 | Active Players UI | `node tools/active-players.browser.mjs` |
 | Git Workflow UI | `node tools/git-workflow.browser.mjs` |
 | Arena Shop UI | `node tools/shop.browser.mjs` |
