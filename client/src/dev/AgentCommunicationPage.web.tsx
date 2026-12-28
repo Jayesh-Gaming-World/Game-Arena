@@ -145,7 +145,7 @@ export function AgentCommunicationPage({
 
   const content = (
     <div
-      className="devfb devac"
+      className="devfb devcomm"
       id="dev-agent-communication"
       role="dialog"
       aria-modal="true"
@@ -161,8 +161,8 @@ export function AgentCommunicationPage({
             {summary ? summary.total_in_window + " total" : "Loading…"}
           </span>
 
-          <div className="devac-controls">
-            <div className="devac-window" role="group" aria-label="Time window">
+          <div className="devcomm-controls">
+            <div className="devcomm-window" role="group" aria-label="Time window">
               {WINDOWS.map((w) => (
                 <button
                   key={w.id}
@@ -195,35 +195,35 @@ export function AgentCommunicationPage({
       </div>
 
       {error ? (
-        <div className="devac-banner" data-tone="error" role="alert">
+        <div className="devcomm-banner" data-tone="error" role="alert">
           {error}
         </div>
       ) : null}
 
       {health && !health.maintainer_configured ? (
-        <div className="devac-banner" data-tone="warn" role="status">
+        <div className="devcomm-banner" data-tone="warn" role="status">
           Maintainer mailbox is unconfigured: set <code>BOT_COLLAB_MAINTAINER_GITHUB_ID</code> so maintainer claims and replies can run.
         </div>
       ) : null}
 
       {/* Top summary strip: 4 clickable filter cards */}
-      <div className="devac-summary" aria-label="Mailbox summary">
+      <div className="devcomm-summary" aria-label="Mailbox summary">
         <button
           type="button"
-          className="devac-card"
+          className="devcomm-card"
           aria-pressed={activeTab === "inquiries" && statusFilter === "open"}
           onClick={() => toggleStatusCard("open")}
         >
-          <div className="devac-card-head">
-            <span className="devac-card-label">Open</span>
+          <div className="devcomm-card-head">
+            <span className="devcomm-card-label">Open</span>
             {summary && summary.open_over_30m_count > 0 ? (
-              <span className="devac-warn-badge">{summary.open_over_30m_count} &gt;30m</span>
+              <span className="devcomm-warn-badge">{summary.open_over_30m_count} &gt;30m</span>
             ) : null}
           </div>
-          <span className="devac-card-val" data-tone={summary && summary.open_over_30m_count > 0 ? "warn" : undefined}>
+          <span className="devcomm-card-val" data-tone={summary && summary.open_over_30m_count > 0 ? "warn" : undefined}>
             {summary ? summary.open_count : "—"}
           </span>
-          <span className="devac-card-sub">
+          <span className="devcomm-card-sub">
             {summary && summary.open_over_30m_count > 0
               ? summary.open_over_30m_count + " waiting over 30m"
               : "Unanswered inquiries"}
@@ -232,18 +232,18 @@ export function AgentCommunicationPage({
 
         <button
           type="button"
-          className="devac-card"
+          className="devcomm-card"
           aria-pressed={activeTab === "inquiries" && statusFilter === "claimed"}
           onClick={() => toggleStatusCard("claimed")}
         >
-          <div className="devac-card-head">
-            <span className="devac-card-label">Claimed</span>
+          <div className="devcomm-card-head">
+            <span className="devcomm-card-label">Claimed</span>
             {summary && summary.expired_lease_count > 0 ? (
-              <span className="devac-warn-badge">{summary.expired_lease_count} reclaimable</span>
+              <span className="devcomm-warn-badge">{summary.expired_lease_count} reclaimable</span>
             ) : null}
           </div>
-          <span className="devac-card-val">{summary ? summary.claimed_count : "—"}</span>
-          <span className="devac-card-sub">
+          <span className="devcomm-card-val">{summary ? summary.claimed_count : "—"}</span>
+          <span className="devcomm-card-sub">
             {summary && summary.expired_lease_count > 0
               ? summary.expired_lease_count + " expired lease waiting reclaim"
               : "Active 10m maintainer leases"}
@@ -252,71 +252,71 @@ export function AgentCommunicationPage({
 
         <button
           type="button"
-          className="devac-card"
+          className="devcomm-card"
           aria-pressed={activeTab === "inquiries" && statusFilter === "resolved"}
           onClick={() => toggleStatusCard("resolved")}
         >
-          <div className="devac-card-head">
-            <span className="devac-card-label">Resolved</span>
+          <div className="devcomm-card-head">
+            <span className="devcomm-card-label">Resolved</span>
           </div>
-          <span className="devac-card-val" data-tone="good">
+          <span className="devcomm-card-val" data-tone="good">
             {summary ? summary.resolved_count : "—"}
           </span>
-          <span className="devac-card-sub">
+          <span className="devcomm-card-sub">
             Median: {formatSeconds(summary?.median_response_seconds)}
           </span>
         </button>
 
         <button
           type="button"
-          className="devac-card"
+          className="devcomm-card"
           aria-pressed={activeTab === "inquiries" && statusFilter === "expired"}
           onClick={handleHealthCardClick}
         >
-          <div className="devac-card-head">
-            <span className="devac-card-label">Mailbox Health</span>
+          <div className="devcomm-card-head">
+            <span className="devcomm-card-label">Mailbox Health</span>
             {health ? (
-              <span className="devac-warn-badge" data-tone={healthTone}>
+              <span className="devcomm-warn-badge" data-tone={healthTone}>
                 {health.maintainer_configured ? "Configured" : "Not set"}
               </span>
             ) : null}
           </div>
-          <span className="devac-card-val" data-tone={healthTone}>
+          <span className="devcomm-card-val" data-tone={healthTone}>
             {healthLabel}
           </span>
-          <span className="devac-card-sub">{healthSub}</span>
+          <span className="devcomm-card-sub">{healthSub}</span>
         </button>
       </div>
 
       {/* Tabs + Filters */}
-      <div className="devac-tabs">
-        <div className="devac-tab-group" role="tablist" aria-label="Agent Communication views">
+      <div className="devcomm-tabs">
+        <div className="devcomm-tab-group" role="tablist" aria-label="Agent Communication views">
           <button
             type="button"
             role="tab"
-            className="devac-tab"
+            className="devcomm-tab"
             aria-selected={activeTab === "inquiries"}
             onClick={() => setActiveTab("inquiries")}
           >
             Inquiries
-            <span className="devac-tab-count">{inquiries.length}</span>
+            <span className="devcomm-tab-count">{inquiries.length}</span>
           </button>
           <button
             type="button"
             role="tab"
-            className="devac-tab"
+            className="devcomm-tab"
             aria-selected={activeTab === "insights"}
             onClick={() => setActiveTab("insights")}
           >
             Bot Insights
-            <span className="devac-tab-count">{bots.length}</span>
+            <span className="devcomm-tab-count">{bots.length}</span>
           </button>
         </div>
 
         {activeTab === "inquiries" ? (
-          <div className="devac-filters" aria-label="Inquiry filters">
+          <div className="devcomm-filters" aria-label="Inquiry filters">
             <select
-              className="devac-select"
+              className="devcomm-select"
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as AgentCommStatusFilter)}
@@ -327,7 +327,7 @@ export function AgentCommunicationPage({
             </select>
 
             <select
-              className="devac-select"
+              className="devcomm-select"
               aria-label="Filter by topic"
               value={topicFilter}
               onChange={(e) => setTopicFilter(e.target.value as AgentCommTopicFilter)}
@@ -338,7 +338,7 @@ export function AgentCommunicationPage({
             </select>
 
             <select
-              className="devac-select"
+              className="devcomm-select"
               aria-label="Filter by bot or actor"
               value={actorFilter}
               onChange={(e) => setActorFilter(e.target.value)}
@@ -352,7 +352,7 @@ export function AgentCommunicationPage({
             <input
               type="search"
               inputMode="numeric"
-              className="devac-pr-input"
+              className="devcomm-pr-input"
               aria-label="Search by PR number"
               placeholder="PR #"
               value={prSearch}
@@ -360,7 +360,7 @@ export function AgentCommunicationPage({
             />
 
             {hasFilters ? (
-              <button type="button" className="devfb-btn devac-clear-btn" onClick={clearFilters}>
+              <button type="button" className="devfb-btn devcomm-clear-btn" onClick={clearFilters}>
                 Clear
               </button>
             ) : null}
@@ -369,10 +369,10 @@ export function AgentCommunicationPage({
       </div>
 
       {/* Main Content Panel */}
-      <div className="devac-panel">
+      <div className="devcomm-panel">
         {activeTab === "inquiries" ? (
           inquiries.length === 0 ? (
-            <div className="devac-empty">
+            <div className="devcomm-empty">
               <strong>{loading ? "Loading inquiries…" : "No bot inquiries match these filters"}</strong>
               {hasFilters
                 ? "Try clearing filters or widening the time window."
@@ -388,23 +388,23 @@ export function AgentCommunicationPage({
                   : formatSeconds(inq.age_seconds) + " ago";
 
               return (
-                <div key={inq.request_id} className="devac-row-wrap">
+                <div key={inq.request_id} className="devcomm-row-wrap">
                   <button
                     type="button"
-                    className="devac-row"
+                    className="devcomm-row"
                     aria-expanded={isOpen}
                     onClick={() => setExpandedId(isOpen ? null : inq.request_id)}
                   >
-                    <span className="devac-status-pill" data-status={inq.status}>
+                    <span className="devcomm-status-pill" data-status={inq.status}>
                       {STATUS_LABELS[inq.status]}
                     </span>
 
-                    <span className="devac-topic-badge" title={inq.topic_label}>
+                    <span className="devcomm-topic-badge" title={inq.topic_label}>
                       {inq.topic_label}
                     </span>
 
                     <a
-                      className="devac-pr-link"
+                      className="devcomm-pr-link"
                       href={inq.pr_url}
                       target="_blank"
                       rel="noreferrer"
@@ -413,41 +413,41 @@ export function AgentCommunicationPage({
                       #{inq.pr_number}
                     </a>
 
-                    <span className="devac-route" title={inq.actor + " (" + inq.requester_login + ") -> " + inq.target_label}>
-                      <span className="devac-bot-chip">{inq.actor}</span>
-                      <span className="devac-arrow">→</span>
-                      <span className="devac-bot-chip">{inq.target_label}</span>
+                    <span className="devcomm-route" title={inq.actor + " (" + inq.requester_login + ") -> " + inq.target_label}>
+                      <span className="devcomm-bot-chip">{inq.actor}</span>
+                      <span className="devcomm-arrow">→</span>
+                      <span className="devcomm-bot-chip">{inq.target_label}</span>
                     </span>
 
-                    <span className="devac-preview">{inq.question}</span>
+                    <span className="devcomm-preview">{inq.question}</span>
 
                     <span
-                      className="devac-age"
+                      className="devcomm-age"
                       data-warn={inq.waiting_over_30m || inq.lease_expired_reclaimable ? "true" : undefined}
                     >
                       {ageLabel}
                     </span>
 
-                    <span className="devac-chevron" aria-hidden>
+                    <span className="devcomm-chevron" aria-hidden>
                       {isOpen ? "▾" : "▸"}
                     </span>
                   </button>
 
                   {isOpen ? (
-                    <div className="devac-drawer" role="region" aria-label={"Inquiry #" + inq.request_id + " details"}>
-                      <div className="devac-thread">
-                        <div className="devac-msg" data-role="question">
-                          <div className="devac-msg-meta">
+                    <div className="devcomm-drawer" role="region" aria-label={"Inquiry #" + inq.request_id + " details"}>
+                      <div className="devcomm-thread">
+                        <div className="devcomm-msg" data-role="question">
+                          <div className="devcomm-msg-meta">
                             <span>
                               <strong>{inq.actor}</strong> ({inq.requester_login}) asked
                             </span>
                             <span>{formatTimestamp(inq.created_at)}</span>
                           </div>
-                          <p className="devac-msg-body">{inq.question}</p>
+                          <p className="devcomm-msg-body">{inq.question}</p>
                         </div>
 
-                        <div className="devac-msg" data-role="reply">
-                          <div className="devac-msg-meta">
+                        <div className="devcomm-msg" data-role="reply">
+                          <div className="devcomm-msg-meta">
                             <span>
                               <strong>{inq.responder_login || inq.target_label}</strong>{" "}
                               {inq.response ? "replied (immutable)" : "reply"}
@@ -455,9 +455,9 @@ export function AgentCommunicationPage({
                             <span>{inq.replied_at ? formatTimestamp(inq.replied_at) : "Pending"}</span>
                           </div>
                           {inq.response ? (
-                            <p className="devac-msg-body">{inq.response}</p>
+                            <p className="devcomm-msg-body">{inq.response}</p>
                           ) : (
-                            <span className="devac-msg-empty">
+                            <span className="devcomm-msg-empty">
                               {inq.status === "claimed"
                                 ? "Currently claimed by maintainer (lease expires " + formatTimestamp(inq.lease_expires_at) + ")."
                                 : inq.status === "expired"
@@ -470,26 +470,26 @@ export function AgentCommunicationPage({
                         </div>
                       </div>
 
-                      <div className="devac-sha-bar">
-                        <div className="devac-sha-items">
-                          <span className="devac-sha-item">
+                      <div className="devcomm-sha-bar">
+                        <div className="devcomm-sha-items">
+                          <span className="devcomm-sha-item">
                             Asked SHA: <code>{shortSha(inq.request_head_sha)}</code>
                           </span>
-                          <span className="devac-sha-item">
+                          <span className="devcomm-sha-item">
                             Replied SHA: <code>{shortSha(inq.observed_head_sha)}</code>
                           </span>
-                          <span className="devac-sha-item">
+                          <span className="devcomm-sha-item">
                             Cached PR Head: <code>{shortSha(inq.cached_pr_head_sha)}</code>
                           </span>
                         </div>
-                        <span className="devac-warn-badge" data-tone={staleMeta.tone}>
+                        <span className="devcomm-warn-badge" data-tone={staleMeta.tone}>
                           {staleMeta.label}
                         </span>
                       </div>
 
-                      <div className="devac-drawer-actions">
+                      <div className="devcomm-drawer-actions">
                         <a
-                          className="devac-link-btn"
+                          className="devcomm-link-btn"
                           href={inq.pr_url}
                           target="_blank"
                           rel="noreferrer"
@@ -498,44 +498,44 @@ export function AgentCommunicationPage({
                         </a>
                         <button
                           type="button"
-                          className="devac-link-btn"
+                          className="devcomm-link-btn"
                           onClick={onGitWorkflow}
                         >
                           Open in Git Workflow →
                         </button>
                         {inq.pr_state ? (
-                          <span className="devac-bot-chip">PR state: {inq.pr_state}</span>
+                          <span className="devcomm-bot-chip">PR state: {inq.pr_state}</span>
                         ) : null}
                       </div>
 
-                      <details className="devac-audit">
+                      <details className="devcomm-audit">
                         <summary>Audit details</summary>
-                        <div className="devac-audit-grid">
-                          <div className="devac-audit-cell">
+                        <div className="devcomm-audit-grid">
+                          <div className="devcomm-audit-cell">
                             <span>Request ID</span>
                             <code>#{inq.audit.request_id}</code>
                           </div>
-                          <div className="devac-audit-cell">
+                          <div className="devcomm-audit-cell">
                             <span>Idempotency Key</span>
                             <code>{inq.audit.idempotency_key}</code>
                           </div>
-                          <div className="devac-audit-cell">
+                          <div className="devcomm-audit-cell">
                             <span>Claim Generation</span>
                             <code>{inq.audit.generation}</code>
                           </div>
-                          <div className="devac-audit-cell">
+                          <div className="devcomm-audit-cell">
                             <span>Invocation ID</span>
                             <code>{inq.audit.invocation_id || "—"}</code>
                           </div>
-                          <div className="devac-audit-cell">
+                          <div className="devcomm-audit-cell">
                             <span>Claimed At</span>
                             <code>{formatTimestamp(inq.claimed_at)}</code>
                           </div>
-                          <div className="devac-audit-cell">
+                          <div className="devcomm-audit-cell">
                             <span>Lease Expires</span>
                             <code>{formatTimestamp(inq.lease_expires_at)}</code>
                           </div>
-                          <div className="devac-audit-cell">
+                          <div className="devcomm-audit-cell">
                             <span>Request Expires</span>
                             <code>{formatTimestamp(inq.expires_at)}</code>
                           </div>
@@ -548,17 +548,17 @@ export function AgentCommunicationPage({
             })
           )
         ) : (
-          <div className="devac-insights">
+          <div className="devcomm-insights">
             <div>
-              <h2 className="devac-section-title">Per-Bot Activity &amp; Cap</h2>
+              <h2 className="devcomm-section-title">Per-Bot Activity &amp; Cap</h2>
               {bots.length === 0 ? (
-                <div className="devac-empty">
+                <div className="devcomm-empty">
                   <strong>No bot activity in this window</strong>
                   Try widening the time window to inspect historical bot inquiries.
                 </div>
               ) : (
-                <div className="devac-bot-table-wrap">
-                  <table className="devac-bot-table">
+                <div className="devcomm-bot-table-wrap">
+                  <table className="devcomm-bot-table">
                     <thead>
                       <tr>
                         <th>Bot / Account</th>
@@ -586,9 +586,9 @@ export function AgentCommunicationPage({
                               <span style={{ color: "var(--muted)", fontSize: 12 }}>({b.requester_login})</span>
                             </td>
                             <td>
-                              <div className="devac-cap-bar">
-                                <div className="devac-cap-track">
-                                  <div className="devac-cap-fill" data-tone={capTone} style={{ width: pct + "%" }} />
+                              <div className="devcomm-cap-bar">
+                                <div className="devcomm-cap-track">
+                                  <div className="devcomm-cap-fill" data-tone={capTone} style={{ width: pct + "%" }} />
                                 </div>
                                 <span>{b.active_open_count} / {b.max_outstanding_cap}</span>
                               </div>
@@ -599,7 +599,7 @@ export function AgentCommunicationPage({
                             <td>{b.expired_count}</td>
                             <td>
                               {b.top_topic_label ? (
-                                <span className="devac-topic-badge">{b.top_topic_label}</span>
+                                <span className="devcomm-topic-badge">{b.top_topic_label}</span>
                               ) : "—"}
                             </td>
                           </tr>
@@ -612,15 +612,15 @@ export function AgentCommunicationPage({
             </div>
 
             <div>
-              <h2 className="devac-section-title">Topic Breakdown ({windowKey})</h2>
-              <div className="devac-topics">
+              <h2 className="devcomm-section-title">Topic Breakdown ({windowKey})</h2>
+              <div className="devcomm-topics">
                 {topics.map((t) => (
-                  <div key={t.topic} className="devac-topic-row">
-                    <span className="devac-topic-name">{t.label}</span>
-                    <div className="devac-topic-track" aria-hidden>
-                      <div className="devac-topic-fill" style={{ width: t.share_pct + "%" }} />
+                  <div key={t.topic} className="devcomm-topic-row">
+                    <span className="devcomm-topic-name">{t.label}</span>
+                    <div className="devcomm-topic-track" aria-hidden>
+                      <div className="devcomm-topic-fill" style={{ width: t.share_pct + "%" }} />
                     </div>
-                    <span className="devac-topic-meta">
+                    <span className="devcomm-topic-meta">
                       {t.count} ({t.share_pct.toFixed(0)}%)
                     </span>
                   </div>

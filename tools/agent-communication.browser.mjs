@@ -218,10 +218,10 @@ function buildFixtureResponse(url) {
 // Verifies no horizontal overflow and no bounding-box overlap among header controls.
 async function assertHeaderAndLayoutClean(page, label) {
   const report = await page.evaluate(() => {
-    const dlg = document.querySelector(".devac");
-    const heading = document.querySelector(".devac .devfb-heading");
+    const dlg = document.querySelector(".devcomm");
+    const heading = document.querySelector(".devcomm .devfb-heading");
     const items = heading
-      ? Array.from(heading.querySelectorAll(":scope > button, :scope > h1, :scope > .devfb-count, .devac-controls > button, .devac-window"))
+      ? Array.from(heading.querySelectorAll(":scope > button, :scope > h1, :scope > .devfb-count, .devcomm-controls > button, .devcomm-window"))
           .map((el) => {
             const r = el.getBoundingClientRect();
             return {
@@ -262,6 +262,16 @@ async function assertHeaderAndLayoutClean(page, label) {
   });
 
   assert.ok(report.headerCount >= 5, label + " should render all header controls");
+  const headerButtons = await page.locator(".devcomm .devfb-heading .devfb-btn").evaluateAll(nodes =>
+    nodes.map(node => {
+      const r = node.getBoundingClientRect();
+      return { text: (node.getAttribute("aria-label") || node.textContent || "").trim(), width: r.width, height: r.height };
+    }),
+  );
+  assert.equal(headerButtons.length, 3, label + " should render all header buttons");
+  for (const button of headerButtons) {
+    assert.ok(button.width >= 44 && button.height >= 44, label + " small header target: " + JSON.stringify(button));
+  }
   assert.equal(report.overlaps.length, 0, label + " header overlap detected: " + JSON.stringify(report.overlaps));
   assert.ok(
     report.docScroll <= report.viewport + 1 && report.dlgScroll <= report.dlgWidth + 1,
@@ -328,14 +338,14 @@ async function exerciseViewport(browser, viewport, mobile, label) {
 
   const dialog = page.getByRole("dialog", { name: "Developer Agent Communication" });
   await dialog.waitFor();
-  await dialog.locator(".devac-row").first().waitFor();
+  await dialog.locator(".devcomm-row").first().waitFor();
   await assertHeaderAndLayoutClean(page, label + " inquiries");
 
-  assert.equal(await dialog.locator(".devac-row").count(), 3, label + " should show 3 inquiries");
+  assert.equal(await dialog.locator(".devcomm-row").count(), 3, label + " should show 3 inquiries");
 
   // Expand the resolved inquiry drawer and verify thread + stale-head + audit
-  await dialog.locator(".devac-row").nth(1).click();
-  const drawer = dialog.locator(".devac-drawer");
+  await dialog.locator(".devcomm-row").nth(1).click();
+  const drawer = dialog.locator(".devcomm-drawer");
   await drawer.waitFor();
   const drawerText = await drawer.innerText();
   assert.ok(drawerText.includes("Unify the responsive header spacing"), label + " missing reply body");
@@ -348,16 +358,16 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   }
 
   // Click Open summary card to filter
-  await dialog.locator(".devac-summary button").first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".devac-row").length === 1);
+  await dialog.locator(".devcomm-summary button").first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".devcomm-row").length === 1);
   // Click again to clear
-  await dialog.locator(".devac-summary button").first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".devac-row").length === 3);
+  await dialog.locator(".devcomm-summary button").first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".devcomm-row").length === 3);
 
   // Switch to Bot Insights tab
   await dialog.getByRole("tab", { name: /Bot Insights/i }).click();
-  await dialog.locator(".devac-bot-table").waitFor();
-  const insightsText = await dialog.locator(".devac-insights").innerText();
+  await dialog.locator(".devcomm-bot-table").waitFor();
+  const insightsText = await dialog.locator(".devcomm-insights").innerText();
   assert.ok(insightsText.includes("chatgpt"), label + " missing chatgpt in Bot Insights");
   assert.ok(insightsText.includes("2 / 10"), label + " missing cap usage in Bot Insights");
   assert.ok(insightsText.includes("Review Blocker"), label + " missing topic breakdown");
