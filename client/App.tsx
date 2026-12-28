@@ -1,3 +1,8 @@
+import { bowlingProgress } from "./src/gameFeatures/strike-zone.progress";
+import { turboProgress } from "./src/gameFeatures/turbo-rush.progress";
+import { galaxyProgress } from "./src/gameFeatures/galaxy.progress";
+import { bullseyeProgress } from "./src/gameFeatures/bullseye.progress";
+import { ARENA_CARDS, ARENA_GAME_SLUGS, GAME_ROUTES, GAME_TITLES, LEADERBOARDS, MULTIPLAYER, gameId, isStoryScreen, type Screen, type GameRoute } from "./src/gameCatalog";
 import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
 import { HoopsControls } from "./src/HoopsControls";
 import { BoostBar } from "./src/boosts/BoostBar";
@@ -116,99 +121,6 @@ import { join, useQueues, pending, clearQueues, resumeTable, resumeQueues } from
 import { HyperPuckQueueOverlay, HyperPuckQueuePill, QUEUE_PILL_ROW, useQueuePillActive } from "./src/hyperpuck/QueueOverlay";
 import type { BowlingReport, BowlingResult } from "./src/bowling/StrikeZone";
 
-const BOWLING_HOW_TO = [
-  "Set your starting position, aim and hook. The dots show the ball's path, and a red dot means gutter risk.",
-  "Power changes the speed and impact.",
-  "Use the left and right arrow keys to aim and Space to roll, or tap the controls.",
-  "A strike (X) adds your next two rolls. A spare (/) adds your next roll. The 10th frame awards bonus throws.",
-  "Two players share the device and take turns after each frame.",
-  "Live camera views switch during the roll. Classic follows the ball and swings right during a replay. Follow, Rail, Above, Pins and Fixed stay on one view.",
-  "When a game ends, Player 1's score is saved to the Strike Zone leaderboard.",
-  "Open Challenges to see today's Strike Zone challenges, which earn Arena Currency (AC). Player 1's rolls count.",
-];
-
-const TURBO_HOW_TO = [
-  "You race a red sports car along a coastal road at sunset. Press Start race, then wait for the countdown.",
-  "The car speeds up by itself. Steer with the left and right arrow keys or A and D, or drag on the road. On a phone, use the arrow buttons.",
-  "Hold Space, Up or W (or the Boost button) to use nitro. Boosting is faster and scores double for distance.",
-  "Down, S or the Brake button slows you down.",
-  "Refill nitro by catching the blue bottles, or by passing close to another car.",
-  "Each near miss scores points, and several in a row build a combo of up to 5 times.",
-  "Near misses in a row also build a streak. From 10 in a row every point is worth 1.1 times as much, from 25 it is 1.2 times and from 100 it is 1.5 times. A crash, or 10 seconds without a near miss, ends the streak.",
-  "Every kilometre is a checkpoint worth 500 points. The road gets faster and busier as you go.",
-  "Watch for blinking lights: some cars change lanes.",
-  "Your car survives 2 crashes. The third crash ends the run.",
-  "Solo Hardcore: switch it on before you start for one life and double points. The first crash ends the run.",
-  "Press P to pause. The race also pauses when you open Challenges, How to play or Feedback.",
-  "Online, you and your rival race the same road for 90 seconds. Their car is blue and you drive through each other. The highest score wins.",
-  "Open Challenges to see today's Turbo Rush challenges, which earn Arena Currency (AC). They are separate from the other games' challenges.",
-];
-
-const GALAXY_HOW_TO = [
-  "You fly a starfighter and blast asteroids and alien fighters as they come at you. Press Launch to start.",
-  "Fly with the mouse, or with the arrow keys or WASD. On a phone, drag your finger and the ship flies just above it.",
-  "Hold the mouse button or Space to fire. On a phone, the ship fires while you touch the screen.",
-  "Big asteroids split into two smaller ones.",
-  "Alien fighters weave from side to side and shoot at you.",
-  "Every third wave brings a mothership with a health bar. Keep hitting it while you dodge its volleys.",
-  "Your hull takes 3 hits. After a hit, the ship blinks and is safe for a moment.",
-  "Solo Hardcore: switch it on before you launch for one life and double points. One hit ends the run, and no repairs or shields drop.",
-  "Catch the glowing power-ups: W is wide shot, R is rapid fire, S is a shield that absorbs one hit, and + repairs your hull.",
-  "Small and large asteroids score 20 to 60, fighters 100, the mothership 1500, and clearing a wave earns a bonus.",
-  "Press P to pause. The game also pauses when you open Challenges, How to play or Feedback.",
-  "Open Challenges to see today's Galaxy Blitz challenges, which earn Arena Currency (AC). They are separate from the other games' challenges.",
-];
-
-const BULLSEYE_HOW_TO = [
-  "You throw darts in 3D from a first-person view, with an overhand throw.",
-  "Tap the board to throw, or move the mouse to aim. Your hand sways a little, and a red laser runs from the dart to the spot you are aiming at. The mouse cursor is hidden while it is over the play area.",
-  "Throw with the Throw dart button, the Space bar, or by clicking the board.",
-  "After each throw, the camera follows the dart and zooms in on where it lands.",
-  "A dart that misses the board hits the wall or cabinet and falls to the floor.",
-  "A bullseye makes the dart's fins come off like rocket stages separating, then they flutter down to the floor like flower petals. The camera stays zoomed in so you can watch it slowly.",
-  "There are no doubles or triples. Every segment scores its face value.",
-  "The bullseye is worth 50. The outer bull around it is worth only 7, so going for the bullseye is a gamble.",
-  "You get 5 darts per game. The goal is the highest total score.",
-  "Open Challenges to see today's Bullseye challenges, which earn Arena Currency (AC). They are separate from the Fast Hoops challenges.",
-];
-
-const BASKETBALL_HOW_TO = [
-  "You shoot free throws in 3D from a first-person view, holding the ball in your own arms. A game is 10 free throws.",
-  "Press Lock power (or Space or Enter) to lock the power meter when its marker is in the green zone.",
-  "Then press Shoot (or Space or Enter) to lock the accuracy meter when its marker is in the green zone and release the ball.",
-  "Tap the arrows to adjust aim or hold to keep moving. On a keyboard, use the arrow keys or A and D. The hoop moves to a new spot in the lane before each shot.",
-  "Power matters: too little and the ball falls short of the hoop, far too much and it bounces off the backboard.",
-  "After you shoot, the camera follows the ball to the hoop, then returns to you for the next shot.",
-  "The ball has to come down through the rim to count as a make. Your score is how many of the 10 shots you make.",
-  "The floor has a three-point line, but every make counts the same.",
-  "After three makes in a row, the ball catches fire, and the fire grows a little with each further make. A miss puts it out.",
-  "Makes bring confetti and a cheering crowd. When the game ends, the Game over screen shows your makes and saves your score to the leaderboard.",
-  "Open Challenges to see today's daily challenges, which earn Arena Currency (AC). Progress counts across your games for the day.",
-];
-
-const PENALTY_HOW_TO = [
-  "You take a shootout of 10 penalties against a 3D keeper.",
-  "Hold and drag on the pitch to draw your shot. A curved line curls the ball. Draw again to replace it.",
-  "Then press SHOOT or Space while the power needle is in the green zone.",
-  "Each goal scores 100 points, plus bonuses for placing it wide or high.",
-  "Hit the crown target in the goal for 150 extra points.",
-  "Goals in a row add a streak bonus of up to 100 points. A save or a miss resets the streak.",
-  "When the shootout ends, your score is saved to the Penalty Kings leaderboard.",
-  "Open Challenges to see today's Penalty Kings challenges, which earn Arena Currency (AC).",
-];
-
-// Titles, How to play text and leaderboard notes for the games whose screens this file draws.
-const GAME_TITLES = { game: "Fast Hoops", name: "Fast Hoops", bullseye: "Bullseye", galaxy: "Galaxy Blitz", turbo: "Turbo Rush", bowling: "Strike Zone", penalty: "Penalty Kings" } as const;
-const HOW_TO = { game: BASKETBALL_HOW_TO, name: BASKETBALL_HOW_TO, bullseye: BULLSEYE_HOW_TO, galaxy: GALAXY_HOW_TO, turbo: TURBO_HOW_TO, bowling: BOWLING_HOW_TO, penalty: PENALTY_HOW_TO } as const;
-const LEADERBOARDS = {
-  game: { key: "basketball", note: "A session is 10 free throws." },
-  name: { key: "basketball", note: "A session is 10 free throws." },
-  bullseye: { key: "bullseye", note: "A game is 5 darts." },
-  galaxy: { key: "galaxy_blitz", note: "Each score is one flight." },
-  turbo: { key: "turbo_rush", note: "Each score is one race." },
-  bowling: { key: "strike_zone", note: "A game is 10 frames." },
-} as const;
-
 type LeaderboardEntry = {
   rank: number;
   player_name: string;
@@ -217,12 +129,7 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type StoryScreen = "sunken" | "ember" | "skybound" | "archive";
-function isStoryScreen(screen: string): screen is StoryScreen { return screen === "sunken" || screen === "ember" || screen === "skybound" || screen === "archive"; }
 const STORY_SCREENS = {sunken: SunkenSignal, ember: EmberCircuit, skybound: SkyboundCourier, archive: EchoesArchive};
-const STORY_HOW_TO = ["Choose Start story or Continue story. Each chapter explains its mission and controls.", "Finish the objective to unlock the next chapter. Failed attempts can be retried without losing earlier progress.", "Completed chapters can be replayed. Your checkpoints are saved on this device for the current player, not shared between devices."];
-type Screen = StoryScreen | "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "hyperpuckv2" | "club";
-type GameScreen = Exclude<Screen, "arena" | "name">;
 const EMPTY_FEEDBACK_MESSAGE = "Please enter a message.";
 
 type FeedbackSource = "arena" | "game";
@@ -255,47 +162,10 @@ type FeedbackItem = {
   implementation: string | null;
 };
 
-function gameId(slug: string) {
-  if (slug === "penalty-kings") return "penalty";
-  if (slug === "cricket-smash") return "cricket";
-  return slug.replace(/-/g,"_");
-}
-
-/** Lobby games in their fixed slot order. */
-const ARENA_CARDS = [
-  { title: "Fast Hoops", slug: "basketball", tag: "BASKETBALL", image: require("./assets/arena/fast-hoops.webp"), thumb: require("./assets/arena/medium/fast-hoops.webp") },
-  { title: "Bullseye", slug: "bullseye", tag: "DARTS", image: require("./assets/arena/bullseye.webp"), thumb: require("./assets/arena/medium/bullseye.webp") },
-  { title: "Galaxy Blitz", slug: "galaxy-blitz", tag: "SPACE SHOOTER", image: require("./assets/arena/galaxy-blitz.webp"), thumb: require("./assets/arena/medium/galaxy-blitz.webp") },
-  { title: "Turbo Rush", slug: "turbo-rush", tag: "RACING", image: require("./assets/arena/turbo-rush.webp"), thumb: require("./assets/arena/medium/turbo-rush.webp") },
-  { title: "Penalty Kings", slug: "penalty-kings", tag: "FOOTBALL", image: require("./assets/arena/penalty-kings.webp"), thumb: require("./assets/arena/medium/penalty-kings.webp") },
-  { title: "Strike Zone", slug: "strike-zone", tag: "BOWLING", image: require("./assets/arena/strike-zone.webp"), thumb: require("./assets/arena/medium/strike-zone.webp") },
-  { title: "Cricket Smash", slug: "cricket-smash", tag: "CRICKET", image: require("./assets/arena/cricket-smash.webp"), thumb: require("./assets/arena/medium/cricket-smash.webp") },
-  { title: "Hyper Puck", slug: "hyper-puck", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck.webp"), thumb: require("./assets/arena/medium/hyper-puck.webp") },
-  { title: "Hyper Puck V2", slug: "hyper-puck-v2", tag: "AIR HOCKEY", image: require("./assets/arena/hyper-puck-v2.webp"), thumb: require("./assets/arena/medium/hyper-puck-v2.webp") },
-  { club: "pool" as const, title: "Pool Masters", slug: "pool-masters", tag: "8-BALL", image: require("./assets/arena/pool-masters.webp"), thumb: require("./assets/arena/medium/pool-masters.webp") },
-  { club: "spin" as const, title: "Spin Clash", slug: "spin-clash", tag: "TABLE TENNIS", image: require("./assets/arena/spin-clash.webp"), thumb: require("./assets/arena/medium/spin-clash.webp") },
-  { club: "arrow" as const, title: "Arrow Legends", slug: "arrow-legends", tag: "ARCHERY", image: require("./assets/arena/arrow-legends.webp"), thumb: require("./assets/arena/medium/arrow-legends.webp") },
-  { club: "golf" as const, title: "Mini Golf Paradise", slug: "mini-golf-paradise", tag: "MINI GOLF", image: require("./assets/arena/mini-golf-paradise.webp"), thumb: require("./assets/arena/medium/mini-golf-paradise.webp") },
-  { story: "sunken" as const, title: "Sunken Signal", slug: "sunken-signal", tag: "DEEP SEA STORY", image: require("./assets/arena/sunken-signal.webp"), thumb: require("./assets/arena/medium/sunken-signal.webp") },
-  { story: "ember" as const, title: "Ember Circuit", slug: "ember-circuit", tag: "CITY RESCUE", image: require("./assets/arena/ember-circuit.webp"), thumb: require("./assets/arena/medium/ember-circuit.webp") },
-  { story: "skybound" as const, title: "Skybound Courier", slug: "skybound-courier", tag: "FLIGHT STORY", image: require("./assets/arena/skybound-courier.webp"), thumb: require("./assets/arena/medium/skybound-courier.webp") },
-  { story: "archive" as const, title: "Echoes of the Archive", slug: "echoes-archive", tag: "MYSTERY STORY", image: require("./assets/arena/echoes-archive.webp"), thumb: require("./assets/arena/medium/echoes-archive.webp") },
-];
-
-const ARENA_GAME_SLUGS = ARENA_CARDS.map(card => card.slug);
-
 /** Gives the web stylesheet a stable hook (data-part) on a lobby element. */
 function part(name: string): object {
   return { dataSet: { part: name } };
 }
-
-// Use the same mode names in the lobby and on small touch screens.
-const MULTIPLAYER: Record<string, "Live 1v1" | "2P Turns" | "2P Duel"> = {
-  hyper_puck: "Live 1v1", spin_clash: "Live 1v1", pool_masters: "2P Turns",
-  strike_zone: "2P Turns", bullseye: "2P Turns", cricket: "2P Turns", penalty: "2P Turns",
-  basketball: "2P Duel", galaxy_blitz: "2P Duel", turbo_rush: "Live 1v1",
-  arrow_legends: "2P Duel", mini_golf_paradise: "2P Duel",
-};
 
 /** Keep every tile and its accessible label mounted, but do not request offscreen web artwork. */
 function LobbyTileArt({ source }: { source: number }) {
@@ -439,12 +309,6 @@ function renderArenaCard(
 }
 
 
-const GAME_ROUTES = ARENA_CARDS.map((card, index) => ({
-  card,
-  index,
-  screen: (card.story ?? (card.club ? "club" : card.slug === "hyper-puck" ? "hyperpuck" : card.slug === "hyper-puck-v2" ? "hyperpuckv2" : SCREENS[gameId(card.slug) as OriginalGame])) as GameScreen,
-}));
-type GameRoute = typeof GAME_ROUTES[number];
 type OnlineMatch = {
   room: string;
   seat: 0 | 1;
@@ -915,7 +779,19 @@ function Arena({ signOut }: { signOut: () => void }) {
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
   const titledScreen = isStoryScreen(screen) || screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "hyperpuckv2" ? "game" : screen;
   const gameTitle = isStoryScreen(screen) ? currentGame?.card.title ?? "Story campaign" : GAME_TITLES[titledScreen];
-  const howTo = isStoryScreen(screen) ? STORY_HOW_TO : HOW_TO[titledScreen];
+  const [instructions, setInstructions] = useState<typeof import("./src/gameInstructions").HOW_TO>();
+  const [helpFailed, setHelpFailed] = useState(false);
+  useEffect(() => {
+    if (!howToOpen || instructions) return;
+    let current = true;
+    setHelpFailed(false);
+    void import("./src/gameInstructions").then(
+      ({ HOW_TO }) => { if (current) setInstructions(HOW_TO); },
+      () => { if (current) setHelpFailed(true); },
+    );
+    return () => { current = false; };
+  }, [howToOpen, instructions]);
+  const howTo = instructions?.[isStoryScreen(screen) ? "story" : titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
   const crowded = bars.height > 0 && windowWidth < (bars.beside ? 1120 : 800);
   const scrollDock = Platform.OS === "web" && screen !== "arena" && (windowWidth <= 640 || windowHeight <= 500 || crowded);
@@ -1388,16 +1264,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function reportBullseyeDart(dart: { score: number; label: string }, gameFinished: boolean, gameScore: number) {
     if (gameFinished) void submitSideScore("bullseye", gameScore);
-    void progressQueue.current?.enqueue({
-      game: "bullseye",
-      data: {
-        event_id: newShotEventId(),
-        score: dart.score,
-        bullseye: dart.label === "Bullseye",
-        game_finished: gameFinished,
-        game_score: gameScore,
-      },
-    });
+    void progressQueue.current?.enqueue(bullseyeProgress(dart, gameFinished, gameScore, newShotEventId()));
   }
 
   function applyGalaxyWallet(next: WalletState) {
@@ -1418,16 +1285,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function reportGalaxyProgress(report: GalaxyReport) {
     if (report.gameFinished) void submitSideScore("galaxy_blitz", report.score);
-    void progressQueue.current?.enqueue({
-      game: "galaxy",
-      data: {
-        event_id: newShotEventId(),
-        kills: report.kills,
-        bosses: report.bosses,
-        game_finished: report.gameFinished,
-        game_score: report.score,
-      },
-    });
+    void progressQueue.current?.enqueue(galaxyProgress(report, newShotEventId()));
   }
 
   function applyTurboWallet(next: WalletState) {
@@ -1448,16 +1306,7 @@ function Arena({ signOut }: { signOut: () => void }) {
 
   function reportTurboProgress(report: TurboReport) {
     if (report.gameFinished) void submitSideScore("turbo_rush", report.score);
-    void progressQueue.current?.enqueue({
-      game: "turbo",
-      data: {
-        event_id: newShotEventId(),
-        distance: report.distance,
-        near_misses: report.nearMisses,
-        game_finished: report.gameFinished,
-        game_score: report.score,
-      },
-    });
+    void progressQueue.current?.enqueue(turboProgress(report, newShotEventId()));
   }
 
   function applyBowlingWallet(next: WalletState) {
@@ -1477,17 +1326,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function reportBowlingRoll(report: BowlingReport) {
-    void progressQueue.current?.enqueue({
-      game: "bowling",
-      data: {
-        event_id: newShotEventId(),
-        pins: report.pins,
-        strikes: report.strikes,
-        spares: report.spares,
-        game_finished: report.gameFinished,
-        game_score: report.score,
-      },
-    });
+    void progressQueue.current?.enqueue(bowlingProgress(report, newShotEventId()));
   }
 
   async function submitBowlingScore(result: BowlingResult): Promise<string> {
@@ -2965,7 +2804,10 @@ function Arena({ signOut }: { signOut: () => void }) {
               <Text style={styles.cardTitle}>How to play {gameTitle}</Text>
             </PanelHeader>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
-              {howTo.map((line) => (
+              {!howTo && <Text style={styles.copy}>{helpFailed
+                ? "Instructions could not load. Close and reopen to try again."
+                : "Loading instructions…"}</Text>}
+              {howTo?.map((line) => (
                 <Text key={line} style={styles.copy}>
                   • {line}
                 </Text>
