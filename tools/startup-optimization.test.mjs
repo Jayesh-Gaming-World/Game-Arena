@@ -111,3 +111,26 @@ test("startup timing marks are once per navigation; settled and ready remain dis
   ]);
   markStartup("wallet-settled", { getEntriesByName() { throw Error("unsupported"); } });
 });
+
+test("late presence stays with the outgoing document across a warm reload", async () => {
+  const { tagStartupHeartbeats } = await import("./startup-document.mjs");
+  const storage = new Map();
+  const document = () => {
+    const tab = {
+      sessionStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+      location: new URL("https://arena.test/"),
+      fetch: (_input, init) => init,
+    };
+    tagStartupHeartbeats(tab);
+    return tab;
+  };
+  const cold = document(), warm = document();
+  const options = { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" } };
+  const beat = "/api/presence/heartbeat";
+  assert.equal(cold.fetch(beat, options).headers.get("X-Startup-Document"), "1");
+  const current = warm.fetch(beat, options);
+  assert.equal(current.headers.get("X-Startup-Document"), "2");
+  assert.equal(current.headers.get("Content-Type"), "application/json");
+  assert.equal(current.keepalive, true);
+  assert.equal(warm.fetch("/api/games/status", options), options);
+});

@@ -106,7 +106,8 @@ async function layout(browser, { name, width, height, touch, low = false, fallba
           await send("touchEnd");
         } finally { await session.detach(); }
       }
-      await swipe(0.85, 0.2);
+      // Cover the full scroll range even when the browser supplies no fling momentum.
+      await swipe(0.95, 0.05);
       await last.waitFor({ state: "visible" });
       await loadedArt(page, gameSlugs.length);
       assert.deepEqual(requestedSlugs(), gameSlugs, "Below-fold art did not load after scrolling");
@@ -122,7 +123,7 @@ async function layout(browser, { name, width, height, touch, low = false, fallba
         return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
       }, await last.elementHandle(), { timeout: 3000 });
       const afterRequests = requestCount;
-      await swipe(0.2, 0.85);
+      await swipe(0.05, 0.95);
       await page.waitForFunction(() => document.querySelector("#arena-lobby").scrollTop === 0);
       await loadedArt(page, gameSlugs.length);
       assert.equal(await page.locator(selector + " " + artSelector).count(), gameSlugs.length,

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { tagStartupHeartbeats } from "./startup-document.mjs";
 import { gameCatalog, gameSlugs } from "./game-catalog-fixture.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -56,6 +57,7 @@ async function exercise(browser, mobile) {
   const visible = locator => locator.waitFor({state: "visible"});
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(tagStartupHeartbeats);
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "StartupTester");
     localStorage.setItem("arena-continue-as-guest", "1");
@@ -75,7 +77,12 @@ async function exercise(browser, mobile) {
       current = nextPhase;
       nextPhase = undefined;
     }
-    const p = current;
+    // The departing page can send a visibilitychange heartbeat after the
+    // next navigation starts. Keep it with its originating document.
+    const p = path === "/api/presence/heartbeat"
+      ? [cold, warm, guest][Number(request.headers()["x-startup-document"]) - 1]
+      : current;
+    assert.ok(p, "Unknown startup document for " + path);
     if (request.isNavigationRequest()) p.navigations++;
     if (path.startsWith("/api/")) {
       p.events.push({path, method: request.method(), headers: await request.allHeaders()});
@@ -190,6 +197,7 @@ async function exercise(browser, mobile) {
     warm.account.release();
     await visible(page.locator("#arena-player-name"));
     await waitForRequest(warm, "/api/wallet");
+    await waitForRequest(warm, "/api/presence/heartbeat");
     warm.wallet.release();
     await visible(page.getByText("123 AC", {exact: true}));
     assert.equal(warm.events.filter(e => e.path === "/api/auth/providers").length, 0);
