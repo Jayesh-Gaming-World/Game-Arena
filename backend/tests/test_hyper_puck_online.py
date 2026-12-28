@@ -118,6 +118,44 @@ def test_match_starts_after_countdown_and_input_moves_only_own_mallet(client):
     assert client.post(f"/api/hyper-puck/match/{mid}/state", json={"player_id": "player-aaaa", "token": "nope-nope"}).status_code == 403
 
 
+@pytest.mark.parametrize("memory_path", [True, False])
+def test_invalid_control_vectors_cannot_corrupt_either_players_state(client, monkeypatch, memory_path):
+    a, b, mid = _match(client)
+    if not memory_path:
+        monkeypatch.setattr(hp.hub, "_memory_match", lambda *args: None)
+    advance(hp.COUNTDOWN_SECONDS + 0.1)
+    url = f"/api/hyper-puck/match/{mid}"
+    alice = {"player_id": "player-aaaa", "token": a["token"]}
+    bob = {"player_id": "player-bbbb", "token": b["token"]}
+    valid = client.post(url + "/input", json={**bob, "keys": {"x": 1, "z": 0}})
+    assert valid.status_code == 200
+    # Both transport paths must retain the prior finite vector for invalid updates.
+    for bad in ("NaN", "Infinity", "-Infinity"):
+        invalid = client.post(url + "/input", json={**bob, "keys": {"x": bad, "z": 0}})
+        assert invalid.status_code == 200
+        assert hp.hub.matches[mid].controls[1].keys == (1.0, 0.0)
+        advance(0.1)
+        for player in (alice, bob):
+            response = client.post(url + "/state", json=player)
+            assert response.status_code == 200
+            state = response.json()
+            assert all(math.isfinite(v) for body in [state["puck"], *state["mallets"]] for v in body.values())
+    assert state["mallets"][1]["x"] > 0
+
+
+def test_control_validation_preserves_valid_values_and_clamps_finite_vectors():
+    control = hp.Control()
+    hp._apply_controls(control, {"x": 20, "z": -20}, {"x": 5, "z": -5})
+    assert control.target == (10.0, -10.0)
+    assert control.keys == (1.0, -1.0)
+    for bad in (float("nan"), float("inf"), float("-inf"), "invalid", 10**1000):
+        hp._apply_controls(control, {"x": bad, "z": 0}, {"x": bad, "z": 0})
+        assert control.target == (10.0, -10.0)
+        assert control.keys == (1.0, -1.0)
+    hp._apply_controls(control, None, {})
+    assert control.keys == (0.0, 0.0)
+
+
 def test_physics_matches_client_constants_and_goal_scores_for_the_other_seat(client):
     a, b, mid = _match(client)
     match = hp.hub.matches[mid]
