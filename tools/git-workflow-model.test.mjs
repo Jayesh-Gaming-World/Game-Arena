@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   CLAIM_LABELS, claimResultLabel, orderedClaims, workflowJobLabel,
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
-  safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
+  ownerActorLabel, safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
   workflowRowKey, workflowRowChanged, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
 } from "../client/src/dev/gitWorkflowModel.ts";
 
@@ -188,4 +188,18 @@ test("live highlights start only after baseline, retain original expiry and drop
   const second = updatedWorkflowRows([changed, b, newcomer], [changed, b], now + 1000, marks);
   assert.deepEqual([...second], [[198, now + WORKFLOW_HIGHLIGHT_MS]]);
   assert.deepEqual(updatedWorkflowRows([changed, b], [changed, b], now + WORKFLOW_HIGHLIGHT_MS, second), empty);
+});
+
+test("owner and actor render inline as login(actor) with clean single-value fallbacks", () => {
+  assert.equal(ownerActorLabel("vsundramurthy", "claude"), "vsundramurthy(claude)");
+  assert.equal(ownerActorLabel("jayeshVenkat", "grok-bot"), "jayeshVenkat(grok-bot)");
+  assert.equal(ownerActorLabel("vsundramurthy", null), "vsundramurthy");
+  assert.equal(ownerActorLabel(null, "claude"), "claude");
+  assert.equal(ownerActorLabel("  ", "claude"), "claude");
+  assert.equal(ownerActorLabel("vsundramurthy", ""), "vsundramurthy");
+  assert.equal(ownerActorLabel(null, null), "Unassigned");
+  assert.equal(ownerActorLabel(undefined, ""), "Unassigned");
+  for (const value of [ownerActorLabel("vsundramurthy", null), ownerActorLabel(null, "claude"), ownerActorLabel(null, null)]) {
+    assert.doesNotMatch(value, /\(|\)/);
+  }
 });

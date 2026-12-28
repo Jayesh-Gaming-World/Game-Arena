@@ -3,7 +3,7 @@ import { PanelHeader } from "../PanelHeader";
 import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from "./gitWorkflowApi";
 import {
   CLAIM_LABELS, claimResultLabel, orderedClaims, workflowJobLabel, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
-  elapsedLabel, filterWorkflowRows, leaseLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
+  elapsedLabel, filterWorkflowRows, leaseLabel, ownerActorLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
   workflowActionLabel, workflowRowKey, workflowStageLabel, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_STALE_MS,
   type ClaimState, type WorkflowClaim, type WorkflowFilters, type WorkflowFilterStage, type WorkflowRow, type WorkflowSnapshot,
 } from "./gitWorkflowModel";
@@ -65,8 +65,7 @@ function ClaimGroup({ claim, row, now }: { claim: WorkflowClaim; row: WorkflowRo
   return <div className="devgw-claim-row" data-claim-status={state} data-job-type={claim.job_type}>
     <div>
       <span className="devgw-mobile-label">Bot / worker</span>
-      <strong>{actor || "Unassigned"}</strong>
-      {owner ? <small>{owner}</small> : null}
+      <strong className="devgw-owner">{ownerActorLabel(owner, actor)}</strong>
       <small className="devgw-job">{`${workflowJobLabel(claim.job_type)} · ${claimResultLabel(claim, now, displayTime)}`}</small>
       {claim.worker_id ? <small>Held {elapsedLabel(claim.claimed_at, now)}</small> : null}
     </div>
@@ -89,8 +88,7 @@ function EmptyClaim({ row }: { row: WorkflowRow }) {
   return <div className="devgw-claim-row" data-claim-status="unclaimed">
     <div>
       <span className="devgw-mobile-label">Assigned actor</span>
-      <strong>{row.actor || "Unassigned"}</strong>
-      {row.owner_login ? <small>{row.owner_login}</small> : null}
+      <strong className="devgw-owner">{ownerActorLabel(row.owner_login, row.actor)}</strong>
       <small>No recorded claim</small>
     </div>
     <div>
@@ -121,7 +119,7 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
     <dl className="devgw-metrics">
       <Metric label="Feedback status" value={workflowActionLabel(row.feedback_status)} />
       <Metric label="GitHub PR state" value={row.pr_state ? workflowActionLabel(row.pr_state) : "Not known"} />
-      <Metric label="Lifecycle owner" value={[row.owner_login, row.actor].filter(Boolean).join(" · ") || "Unassigned"} />
+      <Metric label="Lifecycle owner" value={ownerActorLabel(row.owner_login, row.actor)} />
     </dl>
     {row.claims.length ? orderedClaims(row.claims, now).map((claim, index) => {
       const state = claimStatus(claim, now);
@@ -133,7 +131,7 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
         </div>
         <dl className="devgw-metrics">
           {done ? null : <>
-          <Metric label="Claim holder" value={claim.worker_id ? [claim.actor ?? row.actor, workerLabel(claim.worker_id)].filter(Boolean).join(" · ") : "None"} sub={claim.owner_login ?? undefined} />
+          <Metric label="Claim holder" value={claim.worker_id ? [ownerActorLabel(claim.owner_login ?? row.owner_login, claim.actor ?? row.actor), workerLabel(claim.worker_id)].join(" · ") : "None"} />
           <Metric label="Current action" value={claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"} />
           <Metric label="Claim held for" value={claim.worker_id ? elapsedLabel(claim.claimed_at, now) : "—"} sub={claim.claimed_at ? `Since ${displayTime(claim.claimed_at)}` : undefined} />
           <Metric label="Action elapsed" value={claim.active_action ? elapsedLabel(claim.action_started_at, now) : "—"} sub={claim.action_started_at ? `Since ${displayTime(claim.action_started_at)}` : undefined} />
