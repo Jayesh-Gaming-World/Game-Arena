@@ -14,7 +14,11 @@ export type GateGame =
   | "pool"
   | "spin"
   | "arrow"
-  | "golf";
+  | "golf"
+  | "sunken"
+  | "ember"
+  | "skybound"
+  | "archive";
 
 type GameAssets = {
   title: string;
@@ -114,4 +118,8 @@ export const GAME_ASSETS: Record<GateGame, GameAssets> = {
   spin: { title: "Spin Clash", models: [], svg: true },
   arrow: { title: "Arrow Legends", models: [], svg: true },
   golf: { title: "Mini Golf Paradise", models: [], svg: true },
+  sunken: { title: "Sunken Signal", models: [], svg: true },
+  ember: { title: "Ember Circuit", models: [], svg: true },
+  skybound: { title: "Skybound Courier", models: [], svg: true },
+  archive: { title: "Echoes of the Archive", models: [], svg: true },
 };

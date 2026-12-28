@@ -36,8 +36,8 @@ const modes = {
   "2P Turns": ["Pool Masters", "Bullseye", "Strike Zone", "Cricket Smash", "Penalty Kings"],
   "2P Duel": ["Fast Hoops", "Galaxy Blitz", "Arrow Legends", "Mini Golf Paradise"],
 };
-// Titles with no multiplayer mode: Hyper Puck V2 is solo only.
-const solo = ["Hyper Puck V2"];
+// Solo-only titles must not advertise multiplayer.
+const solo = ["Hyper Puck V2", "Sunken Signal", "Ember Circuit", "Skybound Courier", "Echoes of the Archive"];
 const hints = { "Live 1v1":"Live head-to-head", "2P Turns":"Take turns with your opponent", "2P Duel":"Paired score challenge" };
 const children = node => [node.props.children].flat().filter(Boolean);
 const part = (node, name) => children(node).find(n => n.props?.dataSet?.part === name);
@@ -55,7 +55,7 @@ function width(node) {
 }
 
 for (const lite of [false,true]) {
-  test((lite ? "Lite" : "Normal") + " lobby shows the correct accessible multiplayer mode on all 12 playable tiles", () => {
+  test((lite ? "Lite" : "Normal") + " lobby shows the correct accessible multiplayer mode on the multiplayer and solo catalog tiles", () => {
     assert.deepEqual(Array.from(ARENA_CARDS, c => c.title).sort(), [...Object.values(modes).flat(), ...solo].sort());
     for (const [w,h] of [[320,568], [480,320], [568,320], [390,844], [844,390], [1024,420], [1440,460], [1920,480], [768,1024], [1280,800], [1920,1080]]) {
       const layout = winterArenaLayout(w,h);

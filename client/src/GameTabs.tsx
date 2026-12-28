@@ -13,6 +13,7 @@ export const MobileMenuContext = createContext<{
 
 type GameTabsProps = {
   title: string;
+  story?: boolean;
   onArena: () => void;
   onLeaderboard: () => void;
   onFeedback: () => void;
@@ -34,7 +35,7 @@ function Tab({ label, onPress }: { label: string; onPress: () => void }) {
 }
 
 // The title and top-bar tabs every game shares. Styled further in arenaTiles.css (#arena-nav).
-export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChallenges, onSettings, onHowToPlay, extra, id = "arena-topbar" }: GameTabsProps) {
+export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChallenges, onSettings, onHowToPlay, extra, story = false, id = "arena-topbar" }: GameTabsProps) {
   const menu = useContext(MobileMenuContext);
   const opponent = useContext(OpponentAction);
   if (menu) {
@@ -43,8 +44,7 @@ export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChalleng
       ...(opponent ? [opponent] : []),
       { label: "How to play", onPress: onHowToPlay },
       ...(extra ? [extra] : []),
-      { label: "Leaderboard", onPress: onLeaderboard },
-      { label: "Challenges", onPress: onChallenges },
+      ...(!story ? [{ label: "Leaderboard", onPress: onLeaderboard }, { label: "Challenges", onPress: onChallenges }] : []),
       { label: "Settings", onPress: onSettings },
       { label: "Feedback", onPress: onFeedback },
     ];
@@ -102,9 +102,9 @@ export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChalleng
       <View nativeID="arena-nav" style={styles.nav}>
         <Tab label="Game Arena" onPress={onArena} />
         {opponent && <Pressable accessibilityRole="button" onPress={opponent.onPress} style={styles.opponent}><Text style={styles.online}>{opponent.label}</Text></Pressable>}
-        <Tab label="Leaderboard" onPress={onLeaderboard} />
+        {!story && <Tab label="Leaderboard" onPress={onLeaderboard} />}
         <Tab label="Feedback" onPress={onFeedback} />
-        <Tab label="Challenges" onPress={onChallenges} />
+        {!story && <Tab label="Challenges" onPress={onChallenges} />}
         <SettingsButton variant="game" onPress={onSettings} />
         <Tab label="How to play" onPress={onHowToPlay} />
         {extra ? <Tab label={extra.label} onPress={extra.onPress} /> : null}

@@ -8,7 +8,7 @@ import {
 } from "../client/src/hyperpuck2/engine.ts";
 import { fitView, toRink, toScreen } from "../client/src/hyperpuck2/render.ts";
 import { sideRail } from "../client/src/hyperpuck2/sideRail.ts";
-import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { gameCatalog, unreleasedSlugs } from "./game-catalog-fixture.mjs";
 import { readLobbyCatalog } from "./lobby-catalog.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -217,19 +217,22 @@ test("the side HUD column stays on screen on narrow wide windows and clear of th
 });
 
 test("V2 ships archived, registered beside V1, and needs no 3D code", async () => {
-  assert.match(read("backend/app/game_control.py"), /ARCHIVED_AT_LAUNCH = \("hyper_puck_v2",\)/);
+  assert.match(read("backend/app/game_control.py"), /ARCHIVED_AT_LAUNCH = \("hyper_puck_v2", \*STORY_GAME_SLUGS\)/);
   const app = read("client/App.tsx");
   assert.ok(app.includes('slug: "hyper-puck", tag') && app.includes('slug: "hyper-puck-v2", tag'));
   assert.match(read("client/src/gameScreens.web.tsx"), /hyperpuck2\/HyperPuckV2/);
   for (const file of ["engine.ts", "render.ts", "sound.ts", "api.ts", "HyperPuckV2.web.tsx"]) {
     assert.doesNotMatch(read("client/src/hyperpuck2/" + file), /from "(three|@react-three)/, file);
   }
-  const stock = await readLobbyCatalog(Response.json(gameCatalog()));
+  const catalog = gameCatalog();
+  assert.deepEqual(catalog.games.filter(g => g.status === "archived").map(g => g.slug).sort(),
+    ["echoes-archive", "ember-circuit", "hyper-puck-v2", "skybound-courier", "sunken-signal"]);
+  const stock = await readLobbyCatalog(Response.json(catalog));
   assert.ok(stock.activeSlugs.includes("hyper-puck") && !stock.activeSlugs.includes("hyper-puck-v2"));
   const swapped = await readLobbyCatalog(Response.json(gameCatalog({ "hyper-puck": "archived", "hyper-puck-v2": "active" })));
   assert.ok(swapped.activeSlugs.includes("hyper-puck-v2") && !swapped.activeSlugs.includes("hyper-puck"));
   // Releases from before V2 list twelve games and must still pass the startup check.
-  const older = { games: gameCatalog().games.filter(g => g.slug !== "hyper-puck-v2") };
+  const older = { games: catalog.games.filter(g => !unreleasedSlugs.includes(g.slug)) };
   assert.equal((await readLobbyCatalog(Response.json(older))).activeSlugs.length, 12);
 });
 
