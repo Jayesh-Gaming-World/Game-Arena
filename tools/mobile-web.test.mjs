@@ -21,7 +21,7 @@ function load(file, dependencies = {}, globals = {}) {
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Platform: { OS: "web", select: obj => obj.web }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
     react: { useRef: current => ({ current }), useEffect: noop, useLayoutEffect: noop, useState: v => [typeof v === "function" ? v() : v, noop] },
-    "./gameSessionContext": { useGameSession: noop }, "../gameSessionContext": { useGameSession: noop, useGameSessionVisible: () => true },
+    "./gameSessionContext": { useGameSession: noop, useGameSessionVisible: () => true }, "../gameSessionContext": { useGameSession: noop, useGameSessionVisible: () => true },
     ...dependencies,
   };
   const exports = {};
