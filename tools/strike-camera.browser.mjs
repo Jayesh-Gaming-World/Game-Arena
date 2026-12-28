@@ -1,5 +1,6 @@
 // Feedback #202: Strike Zone's camera angles live in a compact menu on the lane instead of a
-// permanent row under it. Runs the exported app with real mouse, touch and keyboard input.
+// permanent row under it. Feedback #234 adds the compact secondary action rail beside the
+// lane. Runs the exported app with real mouse, touch and keyboard input.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -57,6 +58,8 @@ async function test({ name, viewport, touch }) {
   const named = label => page.getByRole("button", { name: label, exact: true });
   const stage = page.locator("#bowling-stage"), trigger = page.locator("#bowling-camera");
   const menu = page.getByRole("menu", { name: "Camera angle" });
+  const rail = stage.locator("#bowling-stage-actions"), field = stage.locator("#bowling-playfield");
+  const action = label => rail.getByRole("button", { name: label, exact: true });
   const option = label => menu.getByRole("menuitemradio", { name: label, exact: true });
   const closed = () => menu.waitFor({ state: "detached" });
   let step = "open Strike Zone";
@@ -74,6 +77,34 @@ async function test({ name, viewport, touch }) {
       }), where + ": " + label + " is covered");
       assert(boxes.every(other => !overlaps(box, other)), where + ": camera options overlap");
       boxes.push(box);
+    }
+  }
+  async function railReachable(where, maximize) {
+    const lane = await stage.boundingBox(), playfield = await field.boundingBox();
+    const buttons = await rail.getByRole("button").all();
+    assert.equal(buttons.length, 4, where + ": four stage actions");
+    const corner = await trigger.boundingBox(), maxBox = await named(maximize ? "Minimize" : "Maximize").boundingBox();
+    const boxes = [];
+    for (const item of buttons) {
+      const box = await item.boundingBox();
+      assert(box && within(box, lane), where + ": action clipped by stage");
+      assert(box.height >= 43 && box.width >= 43, where + ": action target too small");
+      assert(box.x > lane.x + lane.width / 2, where + ": rail crosses lane center");
+      assert(box.y >= corner.y + corner.height - 1, where + ": rail is not below the camera");
+      assert(!overlaps(box, corner) && !overlaps(box, maxBox), where + ": rail overlaps camera/maximize");
+      assert(!overlaps(box, playfield), where + ": rail obscures the playfield");
+      assert(boxes.every(other => !overlaps(box, other)), where + ": actions overlap");
+      if (await item.isEnabled()) {
+        assert(await item.evaluate(node => {
+          const r = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }), where + ": action covered");
+      }
+      boxes.push(box);
+    }
+    if (lane.width < 420 && viewport.height > viewport.width) {
+      assert(playfield.width / lane.width >= .70, where + ": narrow playfield loses too much width");
+      assert(boxes.every(box => Math.abs(box.x - boxes[0].x) <= 1), where + ": narrow portrait actions need one column");
     }
   }
   // Compare the painted options: only the chosen angle carries the cyan highlight.
@@ -95,6 +126,11 @@ async function test({ name, viewport, touch }) {
     step = "no permanent camera row";
     assert.equal(await page.locator("#bowling-controls").getByRole("button", { name: / camera$/ }).count(), 0);
     assert.equal(await menu.count(), 0);
+    assert.equal(await action("Ball · Violet").count(), 1);
+    assert.equal(await action("Sound on").count(), 1);
+    assert.equal(await action("2 players").count(), 0);
+    assert.equal(await action("Replay").count(), 0);
+    assert.equal(await page.locator("#bowling-newgame").getByRole("button", { name: "2 players", exact: true }).count(), 1);
 
     step = "the camera button sits in the lane's top corner";
     await press(named("Start game"));
@@ -110,6 +146,32 @@ async function test({ name, viewport, touch }) {
     }
     assert.equal(await trigger.getAttribute("aria-label"), "Camera: Classic");
     assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+
+    step = "stage actions: layout and state";
+    await railReachable(name, false);
+    assert.equal(await page.locator("#bowling-controls").getByRole("button", { name: /^(2 players|Solo|New game|Replay|Ball · .+|Sound (on|off))$/ }).count(), 0);
+    assert(await action("Replay").isDisabled(), "replay enabled before first roll");
+    await press(action("2 players"));
+    await action("Solo").waitFor();
+    assert.equal(await page.locator("#bowling-board > *").count(), 2);
+    await press(action("Solo"));
+    await action("2 players").waitFor();
+    assert.equal(await page.locator("#bowling-board > *").count(), 1);
+
+    await press(action("Sound on"));
+    await action("Sound off").waitFor();
+    await press(action("Ball · Violet"));
+    await action("Ball · Ocean").waitFor();
+    const centeredBeforeAction = await page.locator("#bowling-settings").getByText("Center", { exact: true }).count();
+    await action("Ball · Ocean").focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.locator("#bowling-settings").getByText("Center", { exact: true }).count(), centeredBeforeAction, "arrow in action rail moved aim");
+    await page.keyboard.press("Space");
+    await action("Ball · Cherry").waitFor();
+    assert.equal(await named("Rolling…").count(), 0, "Space on a stage action rolled the ball");
+    await press(action("Ball · Cherry"));
+    await action("Ball · Violet").waitFor();
+    await stage.scrollIntoViewIfNeeded();
 
     step = "open and choose";
     await press(trigger);
@@ -139,7 +201,8 @@ async function test({ name, viewport, touch }) {
     step = "pressing outside closes without choosing";
     await press(trigger);
     await menu.waitFor();
-    const at = { x: lane.x + 14, y: lane.y + lane.height - 14 };
+    const currentLane = await stage.boundingBox();
+    const at = { x: currentLane.x + 14, y: currentLane.y + currentLane.height - 14 };
     await (touch ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
     await closed();
     assert.equal(await trigger.getAttribute("aria-label"), "Camera: Above");
@@ -170,6 +233,7 @@ async function test({ name, viewport, touch }) {
     await page.evaluate(() => { document.documentElement.requestFullscreen = undefined; });
     await press(named("Maximize"));
     await named("Minimize").waitFor();
+    await railReachable(name + " maximized", true);
     await press(trigger);
     await menu.waitFor();
     await reachable(name + " maximized");
@@ -183,12 +247,36 @@ async function test({ name, viewport, touch }) {
     step = "the roll and the chosen angle survive the menu";
     await press(named("Roll ball"));
     await named("Rolling…").waitFor();
+    assert(await action("Replay").isDisabled());
+    assert(await action("2 players").isDisabled());
+    assert(await action("Ball · Violet").isDisabled());
+    assert(await action("Sound off").isEnabled());
     await press(trigger);
     await press(option("Rail"));
     await closed();
     assert.equal(await trigger.getAttribute("aria-label"), "Camera: Rail");
     await named("Roll ball").waitFor();
     assert.equal(await trigger.getAttribute("aria-label"), "Camera: Rail");
+    assert(await action("Replay").isEnabled(), "replay remains disabled after roll");
+    assert(await action("New game").isEnabled(), "new game not accessible after roll");
+    assert(await action("Ball · Violet").isEnabled());
+    if (name === "desktop") {
+      const scoreBeforeReplay = await page.locator("#bowling-board").innerText();
+      await press(action("Replay"));
+      await stage.getByText("REPLAY", { exact: true }).waitFor();
+      await named("Roll ball").waitFor();
+      assert.equal(await page.locator("#bowling-board").innerText(), scoreBeforeReplay, "Replay advanced the score");
+    }
+    await press(action("New game"));
+    const chooser = page.locator("#bowling-newgame");
+    await chooser.getByRole("button", { name: "Cancel", exact: true }).waitFor();
+    assert.equal(await chooser.getByRole("button", { name: "2 players", exact: true }).count(), 1);
+    assert.equal(await chooser.getByRole("button", { name: "Solo", exact: true }).count(), 1);
+    assert(await action("New game").isDisabled());
+    assert(await action("Replay").isDisabled());
+    await press(chooser.getByRole("button", { name: "Cancel", exact: true }));
+    await named("Roll ball").waitFor();
+    assert(await action("Replay").isEnabled());
     assert.deepEqual(errors, []);
     console.log(name + " Strike Zone camera menu: passed");
   } catch (error) {
