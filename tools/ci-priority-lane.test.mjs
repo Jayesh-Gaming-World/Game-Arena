@@ -11,6 +11,7 @@ import {
   isOlderDraftLaneRun,
   laneForPullRequest,
   promote,
+  resume,
   readyForReviewTransitionMs,
   lastLabelAppliers,
   preemptableRuns,
@@ -275,8 +276,128 @@ test("priority label promotion still cancels active runs of that draft before re
     PR_NUMBER: "297",
     RUN_ID: "900",
     SENDER: "jayeshVenkat",
-  });
+  }, { intervalMs: 0, attempts: 1 });
   assert.deepEqual(cancelled, [100]);
   assert.equal(result.restarted, true);
   assert.deepEqual(patches, [{ state: "closed" }, { state: "open" }]);
+});
+
+
+// Feedback #298: replacement runs created by the GITHUB_TOKEN close/reopen are
+// held as action_required; promotion and resume approve exactly those runs.
+function restartClient({ pr, held = [], approveStatus = 201, preexisting = [] }) {
+  const calls = [];
+  let reopened = false;
+  const now = () => new Date().toISOString();
+  const client = {
+    log() {},
+    async paginate(path) {
+      if (path.includes("/comments")) return pr.comments ?? [];
+      if (path.startsWith("/pulls?state=open")) return [pr];
+      return [];
+    },
+    async request(method, path, body) {
+      calls.push({ method, path, body });
+      if (method === "GET" && path === "/pulls/" + pr.number) return { ok: true, status: 200, data: pr };
+      if (method === "GET" && path === "/pulls?state=open&per_page=100&page=1") return { ok: true, status: 200, data: [pr] };
+      if (method === "GET" && path.startsWith("/pulls?state=open")) return { ok: true, status: 200, data: [] };
+      if (method === "GET" && path.startsWith("/actions/runs?status=")) return { ok: true, status: 200, data: { workflow_runs: [] } };
+      if (method === "GET" && path.startsWith("/actions/runs?head_sha=")) {
+        const fresh = reopened ? held.map((r) => ({ ...r, created_at: r.created_at ?? now() })) : [];
+        return { ok: true, status: 200, data: { workflow_runs: [...preexisting, ...fresh] } };
+      }
+      if (method === "GET" && /\/actions\/runs\/\d+\/jobs/.test(path)) return { ok: true, status: 200, data: { jobs: [{ conclusion: "cancelled" }] } };
+      if (method === "PATCH" && path === "/pulls/" + pr.number) {
+        if (body.state === "open") reopened = true;
+        return { ok: true, status: 200, data: pr };
+      }
+      if (method === "POST" && /\/actions\/runs\/\d+\/approve$/.test(path)) {
+        return { ok: approveStatus < 300, status: approveStatus, data: null };
+      }
+      if (method === "POST") return { ok: true, status: 201, data: {} };
+      return { ok: false, status: 404, data: null };
+    },
+  };
+  return { client, calls };
+}
+
+const draft298 = {
+  number: 296,
+  state: "open",
+  draft: true,
+  labels: [{ name: HIGH_LABEL }],
+  head: { sha: "0fd335a", ref: "feat/agent-communication-271", repo: { full_name: "o/r" } },
+};
+
+function heldRun(id, workflow, extra = {}) {
+  return {
+    id,
+    path: ".github/workflows/" + workflow,
+    event: "pull_request",
+    status: "completed",
+    conclusion: "action_required",
+    head_sha: "0fd335a",
+    head_branch: "feat/agent-communication-271",
+    head_repository: { full_name: "o/r" },
+    actor: { login: "github-actions[bot]" },
+    triggering_actor: { login: "github-actions[bot]" },
+    pull_requests: [{ number: 296 }],
+    ...extra,
+  };
+}
+
+const fast = { intervalMs: 0, attempts: 3 };
+const approvals = (calls) => calls.filter((c) => c.method === "POST" && c.path.endsWith("/approve")).map((c) => Number(c.path.split("/")[3]));
+
+test("#298 priority promotion approves the replacement runs GitHub held for approval", async () => {
+  const { client, calls } = restartClient({
+    pr: draft298,
+    held: [heldRun(52399102424, "lobby-smoke.yml"), heldRun(52399102425, "multiplayer-browser.yml"), heldRun(52399102503, "isolated-preview.yml")],
+  });
+  const result = await promote(client, { ACTION: "labeled", LABEL_NAME: HIGH_LABEL, PR_NUMBER: "296", RUN_ID: "900", SENDER: "jayeshVenkat" }, fast);
+  assert.equal(result.restarted, true);
+  assert.deepEqual(approvals(calls).sort(), [52399102424, 52399102425, 52399102503]);
+  assert.deepEqual(result.approved.sort(), [52399102424, 52399102425, 52399102503]);
+  assert.deepEqual(result.approvalFailed, []);
+  assert.equal(calls.some((c) => c.path.endsWith("/rerun")), false);
+  const reopenIndex = calls.findIndex((c) => c.method === "PATCH" && c.body?.state === "open");
+  const approveIndex = calls.findIndex((c) => c.path.endsWith("/approve"));
+  assert.ok(reopenIndex >= 0 && approveIndex > reopenIndex, "approval happens after the reopen");
+});
+
+test("#298 promotion never approves runs it did not restart", async () => {
+  const old = "2026-12-01T00:00:00Z";
+  const { client, calls } = restartClient({
+    pr: draft298,
+    held: [
+      heldRun(1, "lobby-smoke.yml", { triggering_actor: { login: "someone" }, actor: { login: "someone" } }),
+      heldRun(2, "multiplayer-browser.yml", { pull_requests: [{ number: 999 }] }),
+      heldRun(3, "isolated-preview.yml", { status: "queued", conclusion: null }),
+      heldRun(4, "priority-lane.yml"),
+    ],
+    preexisting: [heldRun(5, "lobby-smoke.yml", { created_at: old })],
+  });
+  const result = await promote(client, { ACTION: "labeled", LABEL_NAME: HIGH_LABEL, PR_NUMBER: "296", RUN_ID: "900", SENDER: "jayeshVenkat" }, fast);
+  assert.equal(result.restarted, true);
+  assert.deepEqual(approvals(calls), []);
+  assert.deepEqual(result.approved, []);
+});
+
+test("#298 a refused approval is reported instead of silently leaving the run held", async () => {
+  const { client } = restartClient({ pr: draft298, held: [heldRun(7, "lobby-smoke.yml")], approveStatus: 403 });
+  const result = await promote(client, { ACTION: "labeled", LABEL_NAME: HIGH_LABEL, PR_NUMBER: "296", RUN_ID: "900", SENDER: "jayeshVenkat" }, fast);
+  assert.deepEqual(result.approved, []);
+  assert.deepEqual(result.approvalFailed, [7]);
+});
+
+test("#298 resume approves held replacement runs of a yielded draft", async () => {
+  const pr = { ...draft298, comments: [{ body: "[yielded-to-priority:critical] run=44 sha=0fd335a [priority-lane-resume]" }] };
+  const { client, calls } = restartClient({
+    pr,
+    preexisting: [heldRun(44, "lobby-smoke.yml", { status: "completed", conclusion: "cancelled", created_at: "2026-12-01T00:00:00Z", triggering_actor: { login: "jayeshVenkat" }, actor: { login: "jayeshVenkat" } })],
+    held: [heldRun(50, "lobby-smoke.yml"), heldRun(51, "multiplayer-browser.yml"), heldRun(52, "isolated-preview.yml")],
+  });
+  const result = await resume(client, fast);
+  assert.deepEqual(result.resumed, [296]);
+  assert.deepEqual(approvals(calls).sort(), [50, 51, 52]);
 });

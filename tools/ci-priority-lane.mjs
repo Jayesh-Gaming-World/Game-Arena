@@ -22,7 +22,8 @@
 //
 // Every subcommand exits 0 unless check-labels finds a violation (exit 1) or
 // bad input (exit 2). Promotion, preemption and resume never call the rerun
-// API: failed jobs are never rerun.
+// API: failed jobs are never rerun. Replacement runs that GitHub holds for
+// approval because GITHUB_TOKEN reopened the pull request are approved (#298).
 
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -345,7 +346,100 @@ async function promoteRunCreatedAt(client, runId) {
   return res.ok ? res.data?.created_at ?? null : null;
 }
 
-export async function promote(client, env) {
+
+// Feedback #298. When a workflow closes and reopens a pull request with
+// GITHUB_TOKEN, GitHub creates the reopened pull_request runs in an
+// approval-required state (conclusion action_required, no jobs), even for
+// same-repository pull requests. The GITHUB_TOKEN security docs say that
+// pull_request opened, synchronize or reopened events caused by GITHUB_TOKEN
+// need approval from a user with write access. A replacement run tests the
+// same head SHA that already ran CI, and only a maintainer priority label (or
+// the resume of a healthy yielded draft) reaches this path, so the promoter
+// approves exactly those replacement runs itself.
+export const APPROVAL_POLL_ATTEMPTS = 10;
+export const APPROVAL_POLL_INTERVAL_MS = 1500;
+const BOT_LOGIN = "github-actions[bot]";
+
+export function isApprovalRequired(run) {
+  return Boolean(run) && (run.status === "action_required" || run.conclusion === "action_required");
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Approve the CI runs that the close-and-reopen of pr just created.
+ * Only runs that are all of these are approved:
+ *   - a Lobby startup, Multiplayer browser or Isolated Game Arena preview run,
+ *   - a pull_request run of this pull request at its current head SHA,
+ *   - created at or after sinceMs (just before the close),
+ *   - triggered by github-actions[bot],
+ *   - waiting for approval (action_required).
+ * Runs that started normally are left alone. Never calls the rerun API.
+ */
+export async function approveRestartedRuns(client, pr, { sinceMs, attempts = APPROVAL_POLL_ATTEMPTS, intervalMs = APPROVAL_POLL_INTERVAL_MS, sleepImpl = sleep } = {}) {
+  const approved = [];
+  const failed = [];
+  const started = new Set();
+  const expected = new Set(CI_WORKFLOWS);
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (intervalMs > 0) await sleepImpl(intervalMs);
+    const res = await client.request("GET", "/actions/runs?head_sha=" + pr.head.sha + "&per_page=100");
+    if (!res.ok) continue;
+    for (const run of res.data?.workflow_runs ?? []) {
+      if (!isCiRun(run) || !runBelongsToPullRequest(run, pr)) continue;
+      if (run.head_sha !== pr.head?.sha) continue;
+      const created = Date.parse(run.created_at ?? "");
+      if (!Number.isFinite(created) || created < sinceMs) continue;
+      const actor = run.triggering_actor?.login ?? run.actor?.login;
+      if (actor !== BOT_LOGIN) continue;
+      if (approved.includes(run.id) || started.has(run.id)) continue;
+      const file = workflowFile(run);
+      if (isApprovalRequired(run)) {
+        const ok = await client.request("POST", "/actions/runs/" + run.id + "/approve");
+        if (ok.ok) {
+          approved.push(run.id);
+          expected.delete(file);
+          client.log("Approved replacement " + file + " run " + run.id + " for PR #" + pr.number + "; GitHub held it for approval because github-actions[bot] reopened the pull request.");
+        } else {
+          if (!failed.includes(run.id)) failed.push(run.id);
+          client.log("::warning title=priority-lane::Could not approve replacement run " + run.id + " for PR #" + pr.number + ": HTTP " + ok.status + ". A maintainer must approve it.");
+        }
+      } else if (!["queued", "requested", "pending", "waiting"].includes(run.status)) {
+        // Still queued: it may yet be held for approval, so look again.
+        started.add(run.id);
+        expected.delete(file);
+      }
+    }
+    if (expected.size === 0) break;
+  }
+  return { approved, approvalFailed: failed.filter((id) => !approved.includes(id)), startedWithoutApproval: [...started] };
+}
+
+/**
+ * Close and reopen an open draft so GitHub starts fresh pull_request runs
+ * whose payload carries the current labels, then approve those replacement
+ * runs if GitHub held them for approval (feedback #298).
+ */
+async function restartDraftRuns(client, pr, purpose, options = {}) {
+  // Two minutes of slack covers clock skew between this runner and GitHub.
+  // An older held replacement run from an earlier bot reopen of the same head
+  // may also be approved, which is harmless.
+  const sinceMs = Date.now() - 120_000;
+  const closed = await client.request("PATCH", "/pulls/" + pr.number, { state: "closed" });
+  if (!closed.ok) {
+    client.log("Could not close PR #" + pr.number + " to " + purpose + ": HTTP " + closed.status);
+    return { restarted: false, approved: [], approvalFailed: [] };
+  }
+  const reopened = await client.request("PATCH", "/pulls/" + pr.number, { state: "open" });
+  if (!reopened.ok) {
+    client.log("::error::PR #" + pr.number + " was closed for " + purpose + " but could not be reopened: HTTP " + reopened.status + ". Reopen it manually.");
+    return { restarted: false, approved: [], approvalFailed: [] };
+  }
+  const approval = await approveRestartedRuns(client, pr, { sinceMs, ...options });
+  return { restarted: true, ...approval };
+}
+
+export async function promote(client, env, restartOptions = {}) {
   const ready = env.ACTION === "ready_for_review";
   const label = ready ? "ready_for_review" : env.LABEL_NAME;
   if (!ready && !PRIORITY_LABELS.includes(label)) return { promoted: false, reason: `label ${label} is not a priority label` };
@@ -384,20 +478,16 @@ export async function promote(client, env) {
     preempted = await preempt(client, { criticalPr: prNumber });
   }
   let restarted = false;
+  let approved = [];
+  let approvalFailed = [];
   if (!ready && pr.draft === true) {
-    const closed = await client.request("PATCH", `/pulls/${prNumber}`, { state: "closed" });
-    if (!closed.ok) {
-      client.log(`Could not close PR #${prNumber} to start its priority run: HTTP ${closed.status}`);
-    } else {
-      const reopened = await client.request("PATCH", `/pulls/${prNumber}`, { state: "open" });
-      if (!reopened.ok) client.log(`::error::PR #${prNumber} was closed for priority promotion but could not be reopened: HTTP ${reopened.status}. Reopen it manually.`);
-      else {
-        restarted = true;
-        client.log(`Started a fresh pull_request run for PR #${prNumber} in the ${laneForPullRequest(pr)} lane by reopening it.`);
-      }
-    }
+    const restart = await restartDraftRuns(client, pr, "start its priority run", restartOptions);
+    restarted = restart.restarted;
+    approved = restart.approved;
+    approvalFailed = restart.approvalFailed;
+    if (restarted) client.log(`Started a fresh pull_request run for PR #${prNumber} in the ${laneForPullRequest(pr)} lane by reopening it.`);
   }
-  return { promoted: true, lane: laneForPullRequest(pr), cancelled, preempted: preempted.cancelled, restarted };
+  return { promoted: true, lane: laneForPullRequest(pr), cancelled, preempted: preempted.cancelled, restarted, approved, approvalFailed };
 }
 
 /**
@@ -407,7 +497,7 @@ export async function promote(client, env) {
  * head. Resume closes and reopens the draft PR, which starts a fresh
  * pull_request run (never the rerun API).
  */
-export async function resume(client, { dryRun = false } = {}) {
+export async function resume(client, { dryRun = false, ...restartOptions } = {}) {
   const pulls = await listOpenPulls(client);
   const critical = await activeCriticalRuns(client, pulls);
   if (critical.length) return { resumed: [], reason: `priority:critical run ${critical[0].id} still active` };
@@ -435,10 +525,8 @@ export async function resume(client, { dryRun = false } = {}) {
     if (!eligible) continue;
     seenPr.add(pr.number);
     if (dryRun) { resumed.push(pr.number); continue; }
-    const closed = await client.request("PATCH", `/pulls/${pr.number}`, { state: "closed" });
-    if (!closed.ok) { client.log(`Could not close PR #${pr.number} to resume it: HTTP ${closed.status}`); continue; }
-    const reopened = await client.request("PATCH", `/pulls/${pr.number}`, { state: "open" });
-    if (!reopened.ok) { client.log(`::error::PR #${pr.number} was closed for resume but could not be reopened: HTTP ${reopened.status}. Reopen it manually.`); continue; }
+    const restart = await restartDraftRuns(client, pr, "resume it", restartOptions);
+    if (!restart.restarted) continue;
     await client.request("POST", `/issues/${pr.number}/comments`, { body: `${RESUME_MARKER} resumed sha=${pr.head.sha}\nResumed this draft after the priority:critical run finished. A fresh pull_request run starts on this head.` });
     client.log(`Resumed PR #${pr.number} by reopening it; a fresh pull_request run starts on ${pr.head.sha}.`);
     resumed.push(pr.number);

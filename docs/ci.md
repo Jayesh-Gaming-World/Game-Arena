@@ -156,6 +156,29 @@ when the added label is `priority:critical` or `priority:high`. If
 in-progress CI runs of that same pull request and head SHA, then closes and
 reopens the draft. The `reopened` event starts a fresh `pull_request` run
 whose payload includes the new labels, so that run uses the priority lane.
+
+**No manual approval after promotion (feedback #298).** GitHub creates
+`pull_request` runs for the `opened`, `synchronize` and `reopened`
+activities in an approval-required state when the pull request was created or
+updated by a workflow using `GITHUB_TOKEN`, even when the branch is in the
+same repository. The replacement Lobby startup, Multiplayer browser and
+Isolated Game Arena preview runs therefore arrived as `action_required` with
+no jobs (PR #296 runs 52399102424, 52399102425 and 52399102503), and a
+maintainer had to approve each one. The reopen is kept, because a re-run of the
+older run would reuse its original event payload, which does not contain the
+new priority label, so the run would stay in the draft lane. Instead, after
+reopening, `promote` polls the pull request's runs for up to about 15 seconds
+and approves each replacement run with
+`POST /actions/runs/{run_id}/approve` (`actions: write`, already granted to
+this workflow). It approves only CI runs of this pull request at its current
+head SHA that `github-actions[bot]` created after the close and that are
+waiting for approval. Runs that start normally are left alone. If an approval
+is refused, the job logs a warning and the run stays held for a maintainer.
+This needs no new secret and no GitHub App, does not use
+`pull_request_target`, and never calls the rerun API. Resume uses the same
+close, reopen and approve path for drafts that yielded to a
+`priority:critical` pull request.
+
 Marking a draft ready for review already starts a fast-lane run, so that
 event only cancels the older draft-lane runs of the same pull request.
 Those older runs are the active runs created before the `ready_for_review`
@@ -177,7 +200,8 @@ no `priority:critical` run is still active. It resumes a draft only when the
 yielded run was cancelled, none of its jobs failed, the pull request is
 still an open draft at the same head SHA, and no newer run exists for that
 head. Resume closes and reopens the draft, which starts a fresh
-`pull_request` run. Failed jobs are never rerun. A run that failed is left
+`pull_request` run, and approves the replacement runs if GitHub holds them
+for approval (#298). Failed jobs are never rerun. A run that failed is left
 failed.
 
 `queue: max` lets several standard drafts wait in a slot instead of
