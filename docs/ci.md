@@ -58,6 +58,28 @@ path scoping does not need still starts and finishes with success: it logs
 `Skipping <check>: ...` with the reason and exits 0, so no check is left
 skipped or pending. Its log names the selected checks.
 
+### No reruns: every selected check must pass
+
+These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
+every other assistant or scheduler, and human contributors.
+
+- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
+  rerun, neither the four mandatory checks nor the path-scoped browser
+  checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
+  jobs**, and do not ask anyone to.
+- **All selected checks must pass.** Before claiming `ready_for_review`,
+  marking a pull request ready for review, or merging it, all four mandatory
+  checks **and** every selected path-scoped check that runs on that pull
+  request must pass on the latest head. A check that logs
+  `Skipping <check>` and exits 0 counts as a pass. A failed, pending or
+  missing selected check blocks ready for review and merge, even when the
+  four mandatory checks passed.
+- **Action on failure.** Do not wait for a maintainer to click
+  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+  pull request, or merge current `main` into the branch once an unrelated
+  fix has landed on `main`. Then push a new commit so GitHub Actions starts
+  a clean run on the new head.
+
 See which checks a change would run:
 
 ```sh
@@ -91,7 +113,11 @@ approve the run. A Vercel preview authorization notice does not block review.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
 3. After a new push, repeat these checks on the new head. Mark the draft
-   ready once the four required checks pass and the change is verified.
+   ready once the four required checks and every selected path-scoped check
+   that runs on the pull request pass and the change is verified. If a check
+   fails, do not rerun it: inspect the log, fix the pull request or merge
+   current `main` after an unrelated fix lands there, and push a new commit.
+   See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).

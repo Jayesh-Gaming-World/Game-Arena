@@ -191,11 +191,21 @@ item and pull request.
 
 Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 `.github/workflows/isolated-preview.yml`, `two-players` in
-`.github/workflows/multiplayer-browser.yml`) add coverage. `Dialog regressions`
-and `two-players` are currently non-blocking.
+`.github/workflows/multiplayer-browser.yml`) add coverage. Every selected
+path-scoped check that runs on a pull request must pass before the pull
+request is marked ready for review or merged.
 
 The four **mandatory** checks are `enforce-rules`, `security`,
 `game-performance` and `watchdog`.
+
+**No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the
+mandatory checks or on the path-scoped browser checks. Do not wait for a
+maintainer to click **Re-run failed jobs**. Inspect the failed job log, fix
+the pull request or merge current `main` once an unrelated fix lands there,
+and push a new commit so a clean run starts. All four mandatory checks and
+every selected path-scoped check that runs on the pull request must pass
+before it is marked ready for review or merged. See
+[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass).
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.
@@ -271,8 +281,9 @@ The same contract applies to every person and every assistant.
    assistant slug. `enforce-rules` fails when either is missing. The webhook
    review/gate routine applies the matching `actor:<slug>` label.
 4. **Stay in draft until checks pass.** Wait until `enforce-rules`,
-   `security`, `game-performance` and `watchdog` pass on the latest head
-   then mark the PR **ready for review**. After every new push, wait for the checks on the new head again.
+   `security`, `game-performance` and `watchdog`, and every selected
+   path-scoped check that runs on the pull request, pass on the latest head
+   then mark the PR **ready for review**. Never rerun a failed job. After every new push, wait for the checks on the new head again.
 5. **Review.** The maintainer review bot reviews the diff, tests and quality,
    requests changes when not satisfied, and merges only when satisfied.
 6. **After merge: `fixed`.** Record the PR URL and merge commit in
@@ -341,8 +352,10 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
 3. **Auto-merge flag:** if the author's `auto_merge_enabled` is `false`,
    review and comment, but leave the merge to the maintainer.
 4. Wait until `enforce-rules`, `security`, `game-performance` and
-   `watchdog` finish on the latest head.
-   Any failure or missing mandatory check blocks the merge.
+   `watchdog`, and every selected path-scoped check that runs on the pull
+   request, finish on the latest head.
+   Any failure or missing mandatory or selected path-scoped check blocks the
+   merge. Never rerun a failed job.
 5. **Review rubric:**
    - The PR references exactly one feedback item and has a valid
      `Lifecycle-Owner` line.
