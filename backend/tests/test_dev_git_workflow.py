@@ -321,8 +321,8 @@ def test_parser_rejects_ambiguous_headers_and_wrong_repo():
 def template_body(feedback_id, login=LOGIN, actor=ACTOR):
     """The repository's own PR template, filled in with its hidden guidance left in place."""
     text = (Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
-    for placeholder, value in (("- Feedback: #<id>", f"- Feedback: #{feedback_id}"),
-                               ("- Lifecycle-Owner: <github_login> (<actor>)", f"- Lifecycle-Owner: {login} ({actor})")):
+    for placeholder, value in (("\nFeedback: #<id>\n", f"\nFeedback: #{feedback_id}\n"),
+                               ("\nLifecycle-Owner: <github_login> (<actor>)\n", f"\nLifecycle-Owner: {login} ({actor})\n")):
         assert text.count(placeholder) == 1
         text = text.replace(placeholder, value)
     return text

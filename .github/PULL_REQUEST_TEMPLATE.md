@@ -4,8 +4,9 @@
 
 ## Checklist
 
-- Feedback: #<id>
-- Lifecycle-Owner: <github_login> (<actor>)
+Feedback: #<id>
+
+Lifecycle-Owner: <github_login> (<actor>)
   <!--
     <github_login> is the GitHub login that owns this pull request's lifecycle.
     <actor> is who does the work: human, grok-bot, chatgpt, claude, gemini, or another assistant.
