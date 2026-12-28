@@ -201,7 +201,7 @@ const SORT_LABELS: Record<SortKey, string> = {
   newest: "Newest first", oldest: "Oldest first", priority: "Priority P0 → P3", status: "Status",
 };
 
-export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPageProps) {
+export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }: FeedbacksPageProps) {
   const [rows, setRows] = useState<DevFeedback[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -285,6 +285,9 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
               <span className="devfb-count" aria-live="polite">
                 {loaded ? (visible.length === rows.length ? rows.length : visible.length + " of " + rows.length) : "…"}
               </span>
+              <button type="button" className="devfb-btn devfb-switch" onClick={onGitWorkflow} aria-label="Git Workflow" title="Git Workflow">
+                <span aria-hidden="true">⇄</span><em>Git Workflow</em>
+              </button>
               <button type="button" className="devfb-btn devfb-refresh" onClick={() => void load()} disabled={loading} aria-label="Refresh">
                 <span aria-hidden="true" className={loading ? "devfb-spin" : undefined}>↻</span><em>Refresh</em>
               </button>

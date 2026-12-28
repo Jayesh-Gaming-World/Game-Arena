@@ -130,6 +130,40 @@ async function assertLayout(page, monitor, label) {
     }
   }
 }
+// Both screens share the Developer header. Assert the shortcut is visible,
+// reachable, and directly before Refresh, independently of responsive wrapping.
+async function assertHeaderShortcut(page, panel, targetName, refreshName, closeName, label) {
+  const heading = panel.locator(".devfb-heading");
+  const shortcut = heading.getByRole("button", { name: targetName, exact: true });
+  const refresher = heading.getByRole("button", { name: refreshName, exact: true });
+  const close = panel.getByRole("button", { name: closeName, exact: true });
+  await shortcut.waitFor();
+  await refresher.waitFor();
+  await close.waitFor();
+  const order = await heading.getByRole("button").evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute("aria-label") || node.textContent.trim()));
+  assert.ok(order.indexOf(targetName) >= 0 && order.indexOf(refreshName) === order.indexOf(targetName) + 1,
+    label + " shortcut must directly precede Refresh: " + JSON.stringify(order));
+  assert.ok((await shortcut.innerText()).includes(targetName),
+    label + " shortcut label must be visibly readable");
+  assert.equal(await shortcut.evaluate(node => getComputedStyle(node).cursor), "pointer",
+    label + " shortcut uses pointer cursor");
+  await assertLayout(page, heading, label + " header");
+  const controls = [...await heading.getByRole("button").all(), heading.getByRole("heading", { level: 1 }), close];
+  const boxes = [];
+  const viewport = page.viewportSize();
+  for (const control of controls) {
+    const box = await control.boundingBox();
+    assert.ok(box && box.width > 0 && box.height > 0, label + " header control missing visible bounds");
+    assert.ok(box.x >= -1 && box.y >= -1 && box.x + box.width <= viewport.width + 1 &&
+      box.y + box.height <= viewport.height + 1, label + " header control clipped: " + JSON.stringify(box));
+    boxes.push(box);
+  }
+  for (let i = 0; i < boxes.length; ++i) for (let j = i + 1; j < boxes.length; ++j) {
+    assert.ok(noCollision(boxes[i], boxes[j]), label + " overlapping header title/control: " + JSON.stringify([boxes[i], boxes[j]]));
+  }
+  return shortcut;
+}
 async function exercise(browser, mobile) {
   const size = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
   const label = mobile ? "phone" : "desktop";
@@ -251,14 +285,43 @@ async function exercise(browser, mobile) {
     await press(feedbackNav);
     const feedbacks = page.locator("#dev-feedbacks");
     await feedbacks.waitFor();
-    assert.equal(await feedbacks.getByRole("button", { name: "Git Workflow", exact: true }).count(), 0,
-      label + " Feedbacks no longer embeds Git Workflow");
+    await monitor.waitFor({ state: "hidden" });
+    const feedbackShortcut = () => assertHeaderShortcut(page, feedbacks, "Git Workflow", "Refresh",
+      "Close production feedbacks", label + " Production Feedbacks");
+    const workflowShortcut = () => assertHeaderShortcut(page, monitor, "Feedbacks", "Refresh workflow",
+      "Close Git Workflow", label + " Git Workflow");
+    const openWorkflow = await feedbackShortcut();
     if (!mobile) {
       const feedbackRow = feedbacks.locator("tbody tr").first();
       await feedbackRow.waitFor();
       assert.equal(await feedbackRow.evaluate(n => getComputedStyle(n).cursor), "pointer",
         label + " Production Feedbacks rows use the pointer cursor");
     }
+    await page.screenshot({ path: "git-workflow-" + label + "-feedback-shortcut.png", animations: "disabled", caret: "hide" });
+    if (mobile) {
+      await press(openWorkflow);
+    } else {
+      // Enter on the focused shortcut exercises keyboard as well as the mouse
+      // on the reciprocal route below.
+      await openWorkflow.focus();
+      await page.keyboard.press("Enter");
+    }
+    await monitor.waitFor();
+    await count(activeCount);
+    await feedbacks.waitFor({ state: "hidden" });
+    await nav.waitFor({ state: "hidden" });
+    const openFeedbacks = await workflowShortcut();
+    await page.screenshot({ path: "git-workflow-" + label + "-workflow-shortcut.png", animations: "disabled", caret: "hide" });
+    await press(openFeedbacks);
+    await feedbacks.waitFor();
+    await monitor.waitFor({ state: "hidden" });
+    await nav.waitFor({ state: "hidden" });
+    await feedbackShortcut();
+    // The old workflow component was unmounted rather than left invisibly
+    // polling its API while the reviewer looks at Production Feedbacks.
+    const afterLeavingWorkflow = requests.length;
+    await page.waitForTimeout(5500);
+    assert.equal(requests.length, afterLeavingWorkflow, label + " workflow polling stops after using Feedbacks shortcut");
     await press(feedbacks.getByRole("button", { name: "Back to Developer tools", exact: true }));
     await nav.waitFor();
     await press(nav);
@@ -599,8 +662,51 @@ async function exercise(browser, mobile) {
     await press(nav);
     await monitor.waitFor();
     await count(activeCount - 1);
+    if (mobile) {
+      const landscape = { width: 844, height: 390 };
+      await page.setViewportSize(landscape);
+      await page.waitForFunction(({ width, height }) =>
+        innerWidth === width && innerHeight === height, landscape, { timeout: 3000 });
+      const toFeedbacks = await assertHeaderShortcut(page, monitor, "Feedbacks", "Refresh workflow",
+        "Close Git Workflow", "landscape Git Workflow");
+      await page.screenshot({ path: "git-workflow-landscape-workflow-shortcut.png", animations: "disabled", caret: "hide" });
+      await press(toFeedbacks);
+      await feedbacks.waitFor();
+      await monitor.waitFor({ state: "hidden" });
+      const toWorkflow = await assertHeaderShortcut(page, feedbacks, "Git Workflow", "Refresh",
+        "Close production feedbacks", "landscape Production Feedbacks");
+      await page.screenshot({ path: "git-workflow-landscape-feedback-shortcut.png", animations: "disabled", caret: "hide" });
+      await press(toWorkflow);
+      await monitor.waitFor();
+      await count(activeCount - 1);
+      await feedbacks.waitFor({ state: "hidden" });
+      await page.setViewportSize(size);
+      await page.waitForFunction(({ width, height }) =>
+        innerWidth === width && innerHeight === height, size, { timeout: 3000 });
+    }
+    // A round trip through the shortcuts never changes the parent-level Back
+    // or Close semantics: Back goes to the Developer menu, Close exits it.
+    await press(await workflowShortcut());
+    await feedbacks.waitFor();
+    await press(await feedbackShortcut());
+    await monitor.waitFor();
+    await press(button("Back to Developer"));
+    await nav.waitFor();
+    await feedbacks.waitFor({ state: "hidden" });
+    await monitor.waitFor({ state: "hidden" });
+    await press(nav);
+    await monitor.waitFor();
+    await count(activeCount - 1);
     await press(button("Close Git Workflow"));
     await monitor.waitFor({ state: "hidden" });
+    await nav.waitFor({ state: "hidden" });
+    await press(page.locator("#arena-developer"));
+    await feedbackNav.waitFor();
+    await press(feedbackNav);
+    await feedbacks.waitFor();
+    await press(feedbacks.getByRole("button", { name: "Close production feedbacks", exact: true }));
+    await feedbacks.waitFor({ state: "hidden" });
+    await feedbackNav.waitFor({ state: "hidden" });
     assert.deepEqual(writes, [], label + " monitor performed no dev mutations");
     assert.deepEqual(errors, [], label + " no browser errors");
     console.log(label + " Git Workflow read-only navigation, live polling, lifecycle filters, claim timing, recovery and layout passed");

@@ -9,7 +9,7 @@ import {
 } from "./gitWorkflowModel";
 import "./gitWorkflow.css";
 
-type Props = { apiBase: string; token: string; onBack: () => void; onClose: () => void };
+type Props = { apiBase: string; token: string; onBack: () => void; onFeedbacks: () => void; onClose: () => void };
 type ObservedSnapshot = { data: WorkflowSnapshot; observedAt: number; serverMs: number | null; changedUntil: Map<number, number> };
 
 const displayTime = (value: string | null | undefined) => {
@@ -158,7 +158,7 @@ function parseFeedbackId(input: string): number | null | undefined {
   return Number.isSafeInteger(number) && number > 0 && number <= 2147483647 ? number : undefined;
 }
 
-export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
+export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose }: Props) {
   const [snapshot, setSnapshot] = useState<ObservedSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -295,6 +295,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
         <div className="devfb-heading">
           <button type="button" className="devfb-btn devfb-back" onClick={onBack} aria-label="Back to Developer"><span aria-hidden="true">←</span><em>Developer</em></button>
           <h1>Git Workflow</h1>
+          <button type="button" className="devfb-btn devfb-switch" onClick={onFeedbacks} aria-label="Feedbacks" title="Production Feedbacks"><span aria-hidden="true">✎</span><em>Feedbacks</em></button>
           <button type="button" className="devfb-btn devfb-refresh" onClick={() => void load()} disabled={loading} aria-label="Refresh workflow"><span aria-hidden="true" className={loading ? "devfb-spin" : undefined}>↻</span><em>Refresh</em></button>
         </div>
       </PanelHeader>
