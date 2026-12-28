@@ -736,3 +736,131 @@ def test_local_invalidation_refreshes_after_coalesce_not_during_backoff(monkeypa
     now[0] += workflow.EVENT_COALESCE_SECONDS
     still = workflow.github_snapshot()
     assert still.status == "stale" and len(calls) == 3
+
+
+def edited_payload(at, changes, state="ready"):
+    payload = webhook_payload(at, action="edited")
+    payload["pull_request"] = pull(2601, 1, state) | {"updated_at": at.isoformat()}
+    if changes is not None:
+        payload["changes"] = changes
+    return payload
+
+
+def test_title_only_edits_do_not_dirty_cache_but_body_edits_do(client, workflow_cache):
+    assert send_webhook(client, edited_payload(NOW, {"title": {"from": "Old title"}})).status_code == 204
+    assert cache_row()["event_version"] == 0
+    # Title edits on merged PRs were the burst that exhausted the refresh budget.
+    assert send_webhook(client, edited_payload(NOW + timedelta(seconds=1), {"title": {"from": "Old"}}, "merged")).status_code == 204
+    assert send_webhook(client, edited_payload(NOW + timedelta(seconds=2), {"base": {"ref": {"from": "main"}}}, "closed")).status_code == 204
+    # A closed/merged edit without a changes object cannot show a body change.
+    assert send_webhook(client, edited_payload(NOW + timedelta(seconds=3), None, "merged")).status_code == 204
+    assert cache_row()["event_version"] == 0 and cache_row()["last_event_at"] is None
+    # Body edits carry Feedback / Lifecycle-Owner headers and still invalidate.
+    assert send_webhook(client, edited_payload(NOW + timedelta(seconds=4), {"body": {"from": "old"}}, "merged")).status_code == 204
+    assert cache_row()["event_version"] == 1
+    assert send_webhook(client, edited_payload(NOW + timedelta(seconds=5), {"title": {"from": "x"}, "body": {"from": "y"}})).status_code == 204
+    assert cache_row()["event_version"] == 2
+    # An open PR edit without changes keeps the previous conservative hint.
+    assert send_webhook(client, edited_payload(NOW + timedelta(seconds=6), None)).status_code == 204
+    assert cache_row()["event_version"] == 3
+    # Other actions are unaffected.
+    assert send_webhook(client, webhook_payload(NOW + timedelta(seconds=7), action="closed")).status_code == 204
+    assert cache_row()["event_version"] == 4
+
+
+def test_burst_waits_for_quiet_and_keeps_a_reserved_catch_up_refresh(client, workflow_cache, monkeypatch):
+    fetched = snapshot(pull(2601, 1, "draft"))
+    calls = []
+    monkeypatch.setattr(workflow, "_fetch_pulls", lambda: calls.append(1) or fetched)
+    assert workflow.github_snapshot() == fetched and len(calls) == 1
+    with get_connection() as conn:
+        conn.execute("""
+            UPDATE workflow_github_cache SET event_version = observed_version + 1,
+                last_event_at = clock_timestamp(), next_allowed_at = clock_timestamp(),
+                next_periodic_at = clock_timestamp()
+        """)
+    # Events are still arriving: neither the dirty refresh nor the periodic one runs.
+    burst = workflow.github_snapshot()
+    assert burst.status == "stale" and len(calls) == 1
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET last_event_at = clock_timestamp() - interval '16 seconds'")
+        # Spend every slot except the reserved catch-up slot.
+        conn.execute("""
+            UPDATE workflow_github_cache SET event_version = observed_version,
+                attempts = array_fill(clock_timestamp(), ARRAY[%s])
+        """, (workflow.GITHUB_REFRESHES_PER_HOUR - workflow.GITHUB_RESERVED_CATCH_UP_REFRESHES,))
+    # A periodic refresh cannot take the reserved slot.
+    workflow.github_snapshot()
+    assert len(calls) == 1
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET event_version = observed_version + 1")
+    # The settled catch-up may use the reserved slot.
+    workflow.github_snapshot()
+    assert len(calls) == 2
+    row = cache_row()
+    assert row["observed_version"] == row["event_version"] and len(row["attempts"]) == workflow.GITHUB_REFRESHES_PER_HOUR
+
+
+def mock_github(monkeypatch, handler):
+    original_client = httpx.Client
+    monkeypatch.setattr(workflow.httpx, "Client", lambda **kwargs: original_client(
+        transport=httpx.MockTransport(handler), **kwargs
+    ))
+
+
+def test_unchanged_first_page_reuses_cached_pulls_on_304(client, workflow_cache, monkeypatch):
+    seen = []
+    def handler(request):
+        seen.append(request.headers.get("if-none-match"))
+        assert "authorization" not in request.headers
+        if request.headers.get("if-none-match") == 'W/"inventory-1"':
+            return httpx.Response(304)
+        return httpx.Response(200, json=[pull(2601, 1, "ready")], headers={"etag": 'W/"inventory-1"'})
+    mock_github(monkeypatch, handler)
+    first = workflow.github_snapshot()
+    assert first.status == "ok" and [p.number for p in first.pulls] == [2601]
+    assert seen == [None] and cache_row()["etag"] == 'W/"inventory-1"'
+    with get_connection() as conn:
+        conn.execute("""
+            UPDATE workflow_github_cache SET event_version = observed_version + 1,
+                last_event_at = clock_timestamp() - interval '16 seconds',
+                next_allowed_at = clock_timestamp()
+        """)
+    second = workflow.github_snapshot()
+    assert seen == [None, 'W/"inventory-1"']
+    assert second.status == "ok" and second.pulls == first.pulls
+    row = cache_row()
+    assert row["observed_version"] == row["event_version"] and row["etag"] == 'W/"inventory-1"'
+
+
+def test_refresh_failures_log_status_code_without_upstream_details(client, workflow_cache, monkeypatch, caplog):
+    def handler(request):
+        return httpx.Response(403, json={"message": "secret-rate-limit-body"},
+                              headers={"x-ratelimit-remaining": "0"})
+    mock_github(monkeypatch, handler)
+    with caplog.at_level("WARNING", logger=workflow.logger.name):
+        failed = workflow.github_snapshot()
+    assert failed.status == "unavailable"
+    messages = [record.getMessage() for record in caplog.records if record.name == workflow.logger.name]
+    assert any("HTTP 403" in message and "rate-limit remaining 0" in message for message in messages)
+    assert not any("secret-rate-limit-body" in message for message in messages)
+
+    monkeypatch.setattr(workflow, "_snapshot", workflow.PullSnapshot("unavailable", None, False, ()))
+    monkeypatch.setattr(workflow, "_next_fetch", 0.0)
+    def timeout():
+        raise httpx.ConnectTimeout("private upstream details")
+    monkeypatch.setattr(workflow, "_fetch_pulls", timeout)
+    caplog.clear()
+    with caplog.at_level("WARNING", logger=workflow.logger.name):
+        workflow._local_github_snapshot()
+    messages = [record.getMessage() for record in caplog.records if record.name == workflow.logger.name]
+    assert any("ConnectTimeout" in message for message in messages)
+    assert not any("private upstream details" in message for message in messages)
+
+
+def test_rows_carry_feedback_status_when_pr_state_is_unknown(client, dev, monitor_db, monkeypatch):
+    item = report(2961, status="fixed")
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("unavailable", None, False, ()))
+    row = read(client, dev, feedback_id=item)["rows"][0]
+    assert row["pr_state"] == "unknown"
+    assert row["feedback_status"] == "fixed"

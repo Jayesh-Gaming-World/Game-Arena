@@ -11,10 +11,12 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import logging
 import json
 import os
 import re
 from threading import Lock
+from contextvars import ContextVar
 from time import monotonic
 
 import httpx
@@ -35,6 +37,10 @@ WEBHOOK_MAX_BYTES = 512 * 1024
 # Reserve the worst case (four requests) per refresh in a rolling hour.
 # Keep headroom below the public unauthenticated API limit, even on failures.
 GITHUB_REFRESHES_PER_HOUR = 12
+# One rolling-hour slot stays reserved for a settled catch-up refresh, so a
+# webhook burst cannot spend the whole budget before events go quiet.
+GITHUB_RESERVED_CATCH_UP_REFRESHES = 1
+logger = logging.getLogger(__name__)
 GITHUB_FETCH_LEASE_SECONDS = 45
 WEBHOOK_ACTIONS = frozenset({
     "opened", "reopened", "edited", "synchronize", "ready_for_review",
@@ -136,22 +142,61 @@ def _parse_pull(raw: object) -> Pull | None:
     return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers))
 
 
+@dataclass(frozen=True)
+class _Conditional:
+    """Per-refresh ETag memo shared only within the calling thread/task."""
+    etag: str | None
+    cached: PullSnapshot | None
+    fresh_etag: str | None = None
+    not_modified: bool = False
+
+
+_conditional: ContextVar[_Conditional | None] = ContextVar("workflow_github_conditional", default=None)
+_local_etag: str | None = None
+
+
+def _log_refresh_failure(exc: BaseException) -> None:
+    # Status code or error type only: never upstream bodies, URLs or secrets.
+    if isinstance(exc, httpx.HTTPStatusError):
+        detail = f"HTTP {exc.response.status_code}"
+        remaining = exc.response.headers.get("x-ratelimit-remaining")
+        if remaining is not None and remaining.isdecimal():
+            detail += f", rate-limit remaining {remaining}"
+    else:
+        detail = type(exc).__name__
+    logger.warning("Git Workflow GitHub PR refresh failed: %s", detail)
+
+
 def _fetch_pulls() -> PullSnapshot:
+    memo = _conditional.get()
     pulls = []
     complete = False
+    etag = None
     # Bound the inventory to at most four HTTP calls per five minutes per
     # process; cold starts can still hit public rate limits, handled below.
     with httpx.Client(timeout=httpx.Timeout(2.0, connect=1.5), follow_redirects=False) as client:
         for page in range(1, GITHUB_PAGE_LIMIT + 1):
+            headers = {"Accept": "application/vnd.github+json",
+                       "X-GitHub-Api-Version": "2022-11-28",
+                       "User-Agent": "Game-Arena-workflow-monitor"}
+            # Sorted by most recently updated: any new or changed PR lands on
+            # the first page, so an unchanged first page means an unchanged
+            # inventory. A 304 does not count against GitHub's rate limit.
+            if page == 1 and memo is not None and memo.etag and memo.cached is not None and memo.cached.observed_at:
+                headers["If-None-Match"] = memo.etag
             response = client.get(
                 GITHUB_URL,
                 params={"state": "all", "per_page": GITHUB_PAGE_SIZE, "page": page,
                         "sort": "updated", "direction": "desc"},
-                headers={"Accept": "application/vnd.github+json",
-                         "X-GitHub-Api-Version": "2022-11-28",
-                         "User-Agent": "Game-Arena-workflow-monitor"},
+                headers=headers,
             )
+            if page == 1 and response.status_code == 304 and "If-None-Match" in headers:
+                cached = memo.cached
+                _conditional.set(_Conditional(memo.etag, cached, memo.etag, True))
+                return PullSnapshot("ok", datetime.now(timezone.utc), cached.complete, cached.pulls)
             response.raise_for_status()
+            if page == 1:
+                etag = response.headers.get("etag")
             data = response.json()
             if not isinstance(data, list) or len(data) > GITHUB_PAGE_SIZE:
                 raise ValueError("Invalid GitHub pull inventory.")
@@ -167,7 +212,10 @@ def _fetch_pulls() -> PullSnapshot:
     # incomplete so absence is never presented as a verified lack of PR.
     unique = {pull.number: pull for pull in reversed(pulls)}
     complete = complete and len(unique) == len(pulls)
-    return PullSnapshot("ok", datetime.now(timezone.utc), complete, tuple(unique.values()))
+    snapshot = PullSnapshot("ok", datetime.now(timezone.utc), complete, tuple(unique.values()))
+    if memo is not None:
+        _conditional.set(_Conditional(memo.etag, memo.cached, etag if isinstance(etag, str) and len(etag) <= 256 else None))
+    return snapshot
 
 
 def _local_refresh_due(now: float) -> bool:
@@ -204,16 +252,22 @@ def _local_github_snapshot() -> PullSnapshot:
         if not _local_refresh_due(monotonic()):
             return _local_cached_view()
         _local_last_attempt = monotonic()
+        token = _conditional.set(_Conditional(_local_etag, _snapshot))
         try:
             _snapshot = _fetch_pulls()
+            memo = _conditional.get()
+            if memo is not None:
+                globals()["_local_etag"] = memo.fresh_etag
             _local_failed = False
             _local_dirty = False
-        except (httpx.HTTPError, ValueError, TypeError):
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
             # Never expose upstream exception content, credentials or response bodies.
+            _log_refresh_failure(exc)
             _local_failed = True
             _snapshot = PullSnapshot("stale" if _snapshot.observed_at else "unavailable",
                                     _snapshot.observed_at, _snapshot.complete, _snapshot.pulls)
         finally:
+            _conditional.reset(token)
             # Negative cache failures (including rate limiting), not just success.
             _next_fetch = monotonic() + GITHUB_CACHE_SECONDS
         return _local_cached_view() if _local_dirty else _snapshot
@@ -262,6 +316,7 @@ def init_workflow_monitor() -> None:
                     CHECK (status IN ('ok', 'stale', 'unavailable'))
             )
         """)
+        conn.execute("ALTER TABLE workflow_github_cache ADD COLUMN IF NOT EXISTS etag TEXT")
         conn.execute("INSERT INTO workflow_github_cache (singleton) VALUES (TRUE) ON CONFLICT DO NOTHING")
 
 
@@ -278,6 +333,25 @@ def _record_webhook_hint(event_at: datetime) -> None:
             SET event_version = event_version + 1, last_event_at = %s
             WHERE singleton AND (last_event_at IS NULL OR last_event_at < %s)
         """, (event_at, event_at))
+
+
+def _edited_changes_observed_data(payload: dict) -> bool:
+    """Title-only edits cannot change the monitor, which reads PR bodies and state.
+
+    Feedback and Lifecycle-Owner headers live in the body, so body edits still
+    invalidate. A closed or merged PR whose body did not change is ignored too.
+    An edit without a changes object stays a hint unless the PR is closed.
+    """
+    if payload.get("action") != "edited":
+        return True
+    changes = payload.get("changes")
+    body_changed = isinstance(changes, dict) and "body" in changes
+    if body_changed:
+        return True
+    if isinstance(changes, dict):
+        return False
+    pull = payload.get("pull_request")
+    return not (isinstance(pull, dict) and pull.get("state") == "closed")
 
 
 def _event_time(payload: object) -> datetime | None:
@@ -333,6 +407,8 @@ async def receive_workflow_webhook(request: Request) -> Response:
         except (ValueError, UnicodeError, RecursionError):
             raise HTTPException(400, "Invalid webhook payload.") from None
         event_at = _event_time(payload)
+        if event_at is not None and isinstance(payload, dict) and not _edited_changes_observed_data(payload):
+            event_at = None
         if event_at is not None:
             # A signed event is only a hint. Do not trust its draft/merge state,
             # owner, feedback ID, URLs or any other payload as monitor state.
@@ -360,13 +436,20 @@ def _shared_github_snapshot() -> PullSnapshot:
         now = row["now"]
         dirty = row["event_version"] > row["observed_version"]
         periodic = row["next_periodic_at"] is None or now >= row["next_periodic_at"]
-        pending = dirty or periodic
+        # Debounce bursts: a dirty cache waits until webhook events have been
+        # quiet for the coalesce window before spending a refresh.
+        last_event = row["last_event_at"]
+        quiet = last_event is None or now >= last_event + timedelta(seconds=EVENT_COALESCE_SECONDS)
+        settled = dirty and quiet
+        pending = settled or (periodic and not dirty)
         recent = [at for at in row["attempts"] if at > now - timedelta(hours=1)]
         allowed = row["next_allowed_at"] is None or now >= row["next_allowed_at"]
         idle = row["attempt_until"] is None or now >= row["attempt_until"]
-        if not (pending and allowed and idle and len(recent) < GITHUB_REFRESHES_PER_HOUR):
-            return _cached_snapshot(row, stale=pending or not idle)
+        budget = GITHUB_REFRESHES_PER_HOUR if settled else GITHUB_REFRESHES_PER_HOUR - GITHUB_RESERVED_CATCH_UP_REFRESHES
+        if not (pending and allowed and idle and len(recent) < budget):
+            return _cached_snapshot(row, stale=dirty or periodic or not idle)
         attempt, version = row["attempt"] + 1, row["event_version"]
+        cached = _cached_snapshot(row)
         conn.execute("""
             UPDATE workflow_github_cache SET attempt = %s, attempts = %s,
                 attempt_until = %s, next_allowed_at = %s, next_periodic_at = %s
@@ -374,10 +457,12 @@ def _shared_github_snapshot() -> PullSnapshot:
         """, (attempt, recent + [now], now + timedelta(seconds=GITHUB_FETCH_LEASE_SECONDS),
               now + timedelta(seconds=EVENT_COALESCE_SECONDS),
               now + timedelta(seconds=GITHUB_CACHE_SECONDS)))
+    token = _conditional.set(_Conditional(row.get("etag"), cached))
     try:
         snapshot = _fetch_pulls()
-    except (httpx.HTTPError, ValueError, TypeError):
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
         # Negative caching keeps rate-limit and transport failures isolated.
+        _log_refresh_failure(exc)
         with get_connection() as conn:
             conn.execute("""
                 UPDATE workflow_github_cache SET
@@ -389,14 +474,18 @@ def _shared_github_snapshot() -> PullSnapshot:
     else:
         # A takeover after expiry cannot be overwritten by an older fetch.
         # A delivery during this fetch remains dirty for the next reservation.
+        memo = _conditional.get()
+        fresh_etag = memo.fresh_etag if memo is not None else None
         with get_connection() as conn:
             conn.execute("""
                 UPDATE workflow_github_cache SET observed_version = %s,
                     observed_at = %s, status = %s, complete = %s, pulls = %s,
-                    attempt_until = NULL
+                    etag = %s, attempt_until = NULL
                 WHERE singleton AND attempt = %s
             """, (version, snapshot.observed_at, snapshot.status, snapshot.complete,
-                  Jsonb([asdict(pull) for pull in snapshot.pulls]), attempt))
+                  Jsonb([asdict(pull) for pull in snapshot.pulls]), fresh_etag, attempt))
+    finally:
+        _conditional.reset(token)
     with get_connection() as conn:
         current = conn.execute("SELECT * FROM workflow_github_cache WHERE singleton").fetchone()
         return _cached_snapshot(current, stale=current["event_version"] > current["observed_version"])

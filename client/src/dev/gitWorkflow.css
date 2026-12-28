@@ -29,6 +29,9 @@
 .devgw .devgw-row-main .devfb-status { white-space: normal; max-width: 100%; }
 .devgw .devgw-row-main .devfb-status::before { flex: none; }
 .devgw .devgw-row-main small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
+/* When the GitHub PR state is Unknown, the linked feedback status sits beside the stage badge. */
+.devgw .devgw-row-main .devgw-unknown-feedback { display: inline-flex; max-width: 100%; margin: 3px 0 0 6px; vertical-align: top; }
+.devgw .devgw-row-main .devgw-unknown-feedback .devfb-status { font-size: 11px; padding: 2px 8px; }
 .devgw .devgw-inspect { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 6px; align-items: start; text-align: left; background: transparent; border: 0; color: var(--text); font: inherit; width: 100%; padding: 4px 0 8px; cursor: pointer; }
 /* Same finger pointer as the clickable Production Feedbacks rows and PR links. */
 .devgw .devgw-inspect:hover { color: var(--gold); }

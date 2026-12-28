@@ -427,6 +427,21 @@ async function exercise(browser, mobile) {
     await assertLayout(page, monitor, label + " workflow");
     await page.screenshot({ path: "git-workflow-" + label + "-overview.png", animations: "disabled", caret: "hide" });
 
+    // When the GitHub PR state is Unknown, the row shows the linked feedback status beside the stage.
+    for (const [id, status, text] of [[211, "in_progress", "Feedback: In progress"], [212, "fixed", "Feedback: Fixed"]]) {
+      const badge = row(id).locator("[data-unknown-feedback]");
+      assert.equal(await badge.count(), 1, label + " unknown PR state shows the feedback status for #" + id);
+      assert.equal(await badge.getAttribute("data-unknown-feedback"), status);
+      assert.equal((await badge.innerText()).trim(), text);
+      const stageBox = await row(id).locator(".devfb-status").first().boundingBox();
+      const badgeBox = await badge.boundingBox();
+      assert.ok(stageBox && badgeBox && badgeBox.width > 0 && badgeBox.height > 0, label + " unknown feedback badge is visible");
+      assert.ok(badgeBox.x >= -1 && badgeBox.x + badgeBox.width <= page.viewportSize().width + 1, label + " unknown feedback badge clipped");
+      assert.ok(noCollision(stageBox, badgeBox), label + " unknown feedback badge overlaps the stage badge");
+    }
+    assert.equal(await row(207).locator("[data-unknown-feedback]").count(), 0, label + " known PR state keeps the plain feedback line");
+    await page.screenshot({ path: "git-workflow-" + label + "-unknown-feedback.png", animations: "disabled", caret: "hide" });
+
     // A cached GitHub draft must not pull a fixed or post-merge row back to "PR draft".
     const baseline = state;
     state = { ...snapshot(), rows: [
