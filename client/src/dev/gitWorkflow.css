@@ -5,7 +5,7 @@
 .devgw-muted { color: var(--muted); font-size: 12px; }
 .devgw .devgw-summary, .devgw .devgw-stages { display: grid; gap: 8px; }
 .devgw .devgw-summary { grid-template-columns: repeat(4,minmax(0,1fr)); }
-.devgw .devgw-stages { grid-template-columns: repeat(9,minmax(0,1fr)); }
+.devgw .devgw-stages { grid-template-columns: repeat(10,minmax(0,1fr)); }
 .devgw .devgw-summary .devfb-stat { cursor: default; }
 .devgw .devgw-stages .devfb-stat { justify-content: flex-start; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px; }
 .devgw .devgw-stages .devfb-stat span, .devgw .devgw-summary .devfb-stat span { white-space: normal; }

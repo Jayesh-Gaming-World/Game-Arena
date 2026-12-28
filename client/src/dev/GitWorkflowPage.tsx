@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PanelHeader } from "../PanelHeader";
 import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from "./gitWorkflowApi";
 import {
-  CLAIM_LABELS, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, effectiveClaimState,
+  CLAIM_LABELS, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
   elapsedLabel, filterWorkflowRows, leaseLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
   workflowActionLabel, workflowRowKey, workflowStageLabel,
-  type ClaimState, type WorkflowClaim, type WorkflowFilters, type WorkflowRow, type WorkflowSnapshot,
+  type ClaimState, type WorkflowClaim, type WorkflowFilters, type WorkflowFilterStage, type WorkflowRow, type WorkflowSnapshot,
 } from "./gitWorkflowModel";
 import "./gitWorkflow.css";
 
@@ -176,20 +176,29 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
     if (parsedId === undefined || parsedId === feedbackId) return;
     const timeout = window.setTimeout(() => {
       setFeedbackId(parsedId);
+      // An explicit ID searches all feedback, even a closed/open report.
+      setFilters(current => ({ ...current, stage: parsedId !== null ? "" : "active" }));
       setOffset(0);
       setSelected(null);
     }, 300);
     return () => window.clearTimeout(timeout);
   }, [parsedId, feedbackId]);
 
+  const scope = filters.stage === "active" || filters.stage === "in_progress" || filters.stage === "fixed" ? filters.stage : "";
   const load = useCallback(async () => {
     if (inFlight.current) return;
     const controller = new AbortController();
     inFlight.current = controller;
     setLoading(true);
     try {
-      const data = await listGitWorkflow(apiBase, token, feedbackId, offset, controller.signal);
+      const data = await listGitWorkflow(apiBase, token, feedbackId, offset, controller.signal, scope);
       if (controller.signal.aborted) return;
+      // A report may close while we are viewing the last active page.
+      if (offset > 0 && offset >= data.total) {
+        setOffset(Math.max(0, Math.floor((data.total - 1) / WORKFLOW_PAGE_LIMIT) * WORKFLOW_PAGE_LIMIT));
+        setSelected(null);
+        return;
+      }
       const observedAt = performance.now();
       setSnapshot({ data, observedAt, serverMs: parsedTime(data.server_time) });
       setTick(observedAt);
@@ -206,7 +215,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [apiBase, token, feedbackId, offset]);
+  }, [apiBase, token, feedbackId, offset, scope]);
 
   useEffect(() => {
     setSnapshot(null);
@@ -237,7 +246,22 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
   const waiting = rows.filter((row) => row.stage === "merged" && !row.claims.some((claim) => ["active", "recovery_needed", "unknown"].includes(claimStatus(claim, now)))).length;
   const closed = rows.filter((row) => row.stage === "closed").length;
   const selectedKey = workflowExpandedKey(selected, visible.map(workflowRowKey));
-  const updateFilter = <K extends keyof WorkflowFilters>(key: K, value: WorkflowFilters[K]) => setFilters((current) => ({ ...current, [key]: value }));
+  const updateFilter = <K extends keyof WorkflowFilters>(key: K, value: WorkflowFilters[K]) => {
+    setSelected(null);
+    setFilters(current => ({ ...current, [key]: value }));
+  };
+  const chooseStage = (stage: WorkflowFilterStage) => {
+    setOffset(0);
+    updateFilter("stage", stage);
+  };
+  const tileCount = (stage: WorkflowFilterStage): number => {
+    if (!data) return 0;
+    if (stage === "") return data.all_total ?? data.total;
+    if (stage === "active") return data.active_total ?? rows.filter(row => row.feedback_status === "in_progress" || row.feedback_status === "fixed").length;
+    if (stage === "in_progress") return data.in_progress_total ?? rows.filter(row => row.feedback_status === stage).length;
+    if (stage === "fixed") return data.fixed_total ?? rows.filter(row => row.feedback_status === stage).length;
+    return data.stage_counts?.[stage] ?? rows.filter(row => row.stage === stage).length;
+  };
   const clear = () => { setIdInput(""); setFeedbackId(null); setOffset(0); setFilters(EMPTY_WORKFLOW_FILTERS); setSelected(null); };
   const total = data?.total ?? 0;
   const end = Math.min(offset + rows.length, total);
@@ -246,7 +270,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
     <header className="devfb-bar">
       <PanelHeader label="Close Git Workflow" onClose={onClose}>
         <div className="devfb-heading">
-          <button type="button" className="devfb-btn devfb-back" onClick={onBack} aria-label="Back to Production Feedbacks"><span aria-hidden="true">←</span><em>Feedbacks</em></button>
+          <button type="button" className="devfb-btn devfb-back" onClick={onBack} aria-label="Back to Developer"><span aria-hidden="true">←</span><em>Developer</em></button>
           <h1>Git Workflow</h1>
           <button type="button" className="devfb-btn devfb-refresh" onClick={() => void load()} disabled={loading} aria-label="Refresh workflow"><span aria-hidden="true" className={loading ? "devfb-spin" : undefined}>↻</span><em>Refresh</em></button>
         </div>
@@ -255,13 +279,15 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
     <div className="devgw-body">
       <p className="devgw-muted">Read-only lifecycle monitor · All actors · Times shown in your local timezone</p>
       <div className="devgw-summary" aria-label="Summary of loaded feedback">
-        {[["Active claims", active, "deployed"], ["Needs attention", attention, "urgent"], ["Awaiting verification", waiting, "open"], ["Closed feedback", closed, "closed"]].map(([label, count, tone]) =>
+        {[["Active claims", data?.summary_counts?.active_claims ?? active, "deployed"], ["Needs attention", data?.summary_counts?.needs_attention ?? attention, "urgent"], ["Awaiting verification", data?.summary_counts?.awaiting_verification ?? waiting, "open"], ["Closed feedback", data?.summary_counts?.closed_feedback ?? closed, "closed"]].map(([label, count, tone]) =>
           <div className="devfb-stat" data-tone={tone} key={label}><strong>{data ? count : "–"}</strong><span>{label}</span></div>)}
       </div>
       <div className="devgw-stages" role="group" aria-label="Workflow stage filters">
-        <button type="button" className="devfb-stat" aria-label="All stages" aria-pressed={!filters.stage} onClick={() => updateFilter("stage", "")}><strong>{data ? rows.length : "–"}</strong><span>All</span></button>
-        {WORKFLOW_STAGES.map(([value, label]) => <button type="button" className="devfb-stat" data-tone={stageTone(value)} aria-label={label} key={value} aria-pressed={filters.stage === value}
-          onClick={() => updateFilter("stage", filters.stage === value ? "" : value)}><strong>{data ? rows.filter((row) => row.stage === value).length : "–"}</strong><span>{label}</span></button>)}
+        {WORKFLOW_FILTER_TILES.map(([value, label]) => <button type="button" className="devfb-stat" data-tone={stageTone(value)}
+          aria-label={value === "" ? "All stages" : label} key={value} aria-pressed={filters.stage === value}
+          title={value === "active" ? ACTIVE_WORK_TOOLTIP : undefined}
+          aria-description={value === "active" ? ACTIVE_WORK_TOOLTIP : undefined}
+          onClick={() => chooseStage(filters.stage === value && value !== "active" ? "" : value)}><strong>{data ? tileCount(value) : "–"}</strong><span>{label}</span></button>)}
       </div>
       <div className="devgw-filters">
         <label className="devfb-field"><span>Feedback ID</span><input value={idInput} onChange={(event) => setIdInput(event.target.value)} type="search" inputMode="numeric" aria-label="Feedback ID" placeholder="e.g. 195" aria-invalid={invalidId} /></label>
@@ -304,7 +330,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
         <span>{rows.length ? offset + 1 : 0}–{end} of {total}</span>
         <button className="devfb-btn" disabled={loading || end >= total} onClick={() => { setSelected(null); setOffset(offset + WORKFLOW_PAGE_LIMIT); }}>Next</button>
       </nav> : null}
-      <p className="devgw-muted devgw-note">Counts and local filters reflect this loaded page. An exact feedback ID searches all records. Active and unresolved claims are prioritized. Claim clocks reflect the last server snapshot, not bot heartbeats.</p>
+      <p className="devgw-muted devgw-note">Active Work, In progress, Fixed and All totals reflect matching feedback; other stage and summary counts reflect the reference page. An exact feedback ID searches all records. Active and unresolved claims are prioritized. Claim clocks reflect the last server snapshot, not bot heartbeats.</p>
     </div>
   </div>;
 }
