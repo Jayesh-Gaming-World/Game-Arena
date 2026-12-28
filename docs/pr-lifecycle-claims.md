@@ -265,3 +265,8 @@ time; old claims without telemetry show an unknown age. Lease renewals do
 not restart the acquisition timer. An expired action lock remains visible
 and requires reconciliation under the protocol above, not a manual retry
 from the monitor.
+
+The service replaces the writing worker's invocation ID with `[redacted]`
+before saving a checkpoint. The sanitized note survives release, completion
+and takeover. The monitor hides older notes whose original proof may already
+be gone. Workers must still keep all secrets out of checkpoint text.

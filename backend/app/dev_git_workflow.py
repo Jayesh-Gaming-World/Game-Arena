@@ -184,7 +184,8 @@ SELECT feedback_id, pr_number, owner_login, actor, job_type, worker_id,
        lease_expires_at, active_action, action_started_at,
        action_started_generation, action_retry_granted, completed_at,
        updated_at, last_verified_action,
-       CASE WHEN invocation_id IS NOT NULL AND invocation_id <> ''
+       CASE WHEN checkpoint IS NOT NULL AND NOT checkpoint_redacted THEN '[redacted]'
+            WHEN invocation_id IS NOT NULL AND invocation_id <> ''
             THEN replace(checkpoint, invocation_id, '[redacted]')
             ELSE checkpoint END AS checkpoint
 FROM pr_lifecycle_jobs WHERE feedback_id = ANY(%s)

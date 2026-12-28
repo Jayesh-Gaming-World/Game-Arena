@@ -301,3 +301,40 @@ def test_github_backoff_preserves_stale_snapshot(monkeypatch):
     stale = workflow.github_snapshot()
     assert stale.status == "stale" and stale.pulls == fetched.pulls
     assert workflow.github_snapshot() == stale and len(calls) == 2
+
+
+@pytest.mark.parametrize("transition", ["release", "complete", "takeover", "recovery"])
+def test_monitor_redacts_checkpoint_across_claim_transitions(client, dev, monitor_db, clock, transition):
+    feedback = report(2403)
+    secret = "first-worker-private-id"
+    params = args(2403, feedback, invocation=secret)
+    current = proof(params, attempt(params))
+    note = {"checkpoint": f"Checked {secret} twice {secret}"}
+    action = current | {"action": "mark_ready"}
+    if transition in ("complete", "recovery"):
+        pr_lifecycle.dispatch("begin_pr_action", action | note, LOGIN)
+    else:
+        pr_lifecycle.dispatch("renew_pr_claim", current | note, LOGIN)
+    if transition == "complete":
+        pr_lifecycle.dispatch("finish_pr_action", action | {"verified": True}, LOGIN)
+        pr_lifecycle.dispatch("complete_pr_job", current, LOGIN)
+    elif transition == "release":
+        pr_lifecycle.dispatch("release_pr_claim", current | note, LOGIN)
+    else:
+        clock[0] += timedelta(minutes=10)
+        assert attempt(params | {"invocation_id": "second-worker-private-id"})["acquired"]
+    body = read(client, dev, feedback_id=feedback)
+    assert secret not in json.dumps(body)
+    assert body["rows"][0]["claims"][0]["checkpoint"] == "Checked [redacted] twice [redacted]"
+
+
+def test_monitor_withholds_legacy_checkpoint_without_original_proof(client, dev, monitor_db):
+    feedback = report(2404)
+    params = args(2404, feedback)
+    current = proof(params, attempt(params))
+    pr_lifecycle.dispatch("release_pr_claim", current, LOGIN)
+    with get_connection() as conn:
+        conn.execute("UPDATE pr_lifecycle_jobs SET checkpoint = 'lost-proof' WHERE pr_number = 2404")
+    body = read(client, dev, feedback_id=feedback)
+    assert "lost-proof" not in json.dumps(body)
+    assert body["rows"][0]["claims"][0]["checkpoint"] == "[redacted]"
