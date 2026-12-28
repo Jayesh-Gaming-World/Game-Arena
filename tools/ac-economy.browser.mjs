@@ -6,7 +6,6 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
-import { runScenarios } from "./browser-suite-pool.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -245,7 +244,10 @@ async function run(browser, { tag, viewport, mobile }) {
 
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
 try {
-  await runScenarios(views, view => run(browser, view));
+  // Feedback #254: kept sequential. Each view loads the Fast Hoops WebGL scene, and
+  // running the views concurrently under SwiftShader on GitHub Actions starved
+  // #game-loading past its 30s timeout, so the views keep the original one-at-a-time order.
+  for (const view of views) await run(browser, view);
 } finally {
   await browser.close();
 }

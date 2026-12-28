@@ -310,12 +310,15 @@ failure so the script still exits non-zero.
 
 These scripts use it: `fast-hoops.browser.mjs`, `boosts.browser.mjs`,
 `reload-ac.browser.mjs`, `gamer-id.browser.mjs`,
-`ac-economy.browser.mjs`, `turbo-idle.browser.mjs`, `garage.browser.mjs`,
+`turbo-idle.browser.mjs`, `garage.browser.mjs`,
 `turbo-tracks.browser.mjs`, `hyperpuck-idle.browser.mjs`,
 `hyperpuck-comfort.browser.mjs` and `hoops-idle.browser.mjs`. `arena-boost.browser.mjs` stays sequential:
 under heavy CPU load its desktop view intermittently failed to close the
 Arena Boost panel with Escape while another view ran beside it, so it keeps
-the original one-view-at-a-time order. Each scenario
+the original one-view-at-a-time order. `ac-economy.browser.mjs` also stays
+sequential: each of its views loads the Fast Hoops WebGL scene, and running
+the views concurrently under SwiftShader on GitHub Actions starved
+`#game-loading` past its 30s timeout. Each scenario
 (a viewport, or a viewport and game pair) still opens its own Playwright
 browser context with its own mocked wallet, session and API routes, and every
 assertion and viewport check is unchanged. Scripts that one check runs in
