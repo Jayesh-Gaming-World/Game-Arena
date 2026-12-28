@@ -12,6 +12,7 @@ const oldCommands = {
   "Account Info UI": ["account-info"],
   "Active Players UI": ["active-players"],
   "Git Workflow UI": ["git-workflow"],
+  "Test Suites UI": ["test-suites"],
   "Arena Shop UI": ["shop"],
   "Fast Hoops UI": ["fast-hoops"],
   "Fast Hoops idle UI": ["hoops-idle"],

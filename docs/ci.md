@@ -370,6 +370,7 @@ from `web/` and answer API requests with synthetic data.
 | Account Info UI | `node tools/account-info.browser.mjs` |
 | Active Players UI | `node tools/active-players.browser.mjs` |
 | Git Workflow UI | `node tools/git-workflow.browser.mjs` |
+| Test Suites UI | `node tools/test-suites.browser.mjs` |
 | Arena Shop UI | `node tools/shop.browser.mjs` |
 | Fast Hoops UI | `node tools/fast-hoops.browser.mjs` |
 | Fast Hoops idle UI | `node tools/hoops-idle.browser.mjs` |
@@ -479,3 +480,7 @@ run. Failed runs may have partial evidence. Artifacts expire after five days.
 This smoke test supplements the [repository workflow](../AGENTS.md).
 Follow its local checks, review rules and post-merge verification steps.
 Test any affected game or interaction separately.
+
+## Test Suites telemetry dashboard
+
+Developer tools includes a **Test Suites** dashboard tracking per-suite and per-test pass/fail rates, queue and run durations, plain-English descriptions, and GitHub line links. See the [CI Test Suites Dashboard guide](ci-test-suites-dashboard.md) for the schema, ingest secret setup (`CI_TEST_METRICS_SECRET`), and reusable architecture.

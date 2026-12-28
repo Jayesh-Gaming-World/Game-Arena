@@ -49,6 +49,7 @@ def check_database_ready(timeout_seconds: int = READINESS_TIMEOUT_SECONDS) -> bo
 
 
 def init_db() -> None:
+    from app.dev_test_suites import init_test_suites_schema
     from app.game_control import init_game_control
 
     last_error: Exception | None = None
@@ -56,6 +57,7 @@ def init_db() -> None:
         try:
             with get_connection() as connection:
                 init_game_control(connection)
+                init_test_suites_schema(connection)
                 connection.execute("""
                     CREATE TABLE IF NOT EXISTS club_queue (
                         id BIGSERIAL PRIMARY KEY, owner TEXT NOT NULL,
