@@ -172,10 +172,19 @@ jobs:
       max-parallel: 6
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
+    # Feedback #256: the official matching runtime includes browser binaries,
+    # Ubuntu Noble libraries and fonts. Keep the service-backed jobs native.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    defaults:
+      run:
+        shell: bash
     # Some browser checks play whole runs under software rendering.
     timeout-minutes: ${{ matrix.minutes || 10 }}
     env:
       EXPO_NO_TELEMETRY: 1
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     steps:
       - uses: actions/checkout@v4
         with:
@@ -194,7 +203,7 @@ jobs:
       - name: Exercise the exported app
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-playwright-runtime.mjs
           if [ "${{ matrix.args }}" = "--startup-performance" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-startup.browser.mjs
           elif [ "${{ matrix.args }}" = "--active-players" ]; then
