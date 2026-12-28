@@ -10,7 +10,9 @@ const workflow = readFileSync(new URL(".github/workflows/multiplayer-browser.yml
 
 test("the Multiplayer browser workflow runs the Club duel end-screen check", () => {
   assert.ok(existsSync(new URL(file, root)));
-  assert.match(workflow, /^ +NODE_PATH=\S+ node tools\/club-duel-final\.browser\.mjs http:\/\/127\.0\.0\.1:8046$/m);
+  assert.match(workflow, /NODE_PATH: \$\{\{ runner\.temp \}\}\/browser\/node_modules/);
+  assert.match(workflow, /group: \[[^\]]*club-duel-final[^\]]*\]/);
+  assert.match(workflow, /^ +club-duel-final\)\n +node tools\/club-duel-final\.browser\.mjs http:\/\/127\.0\.0\.1:8046$/m);
   // Pull requests always start this workflow; path scoping decides inside the job
   // so the check still reports success when it is not needed.
   assert.match(workflow, /\n  pull_request:\n/);

@@ -8,11 +8,15 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { hardcoreCasePlan } from "./ci-browser-suites.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
 const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
 const layoutOnly = process.argv.includes("--cricket-layout");
+const shardFlags = process.argv.filter(arg => arg.startsWith("--shard"));
+if (shardFlags.length > 1 || shardFlags.some(arg => !arg.startsWith("--shard="))) throw new Error("Expected --shard=<name>");
+const shard = shardFlags[0]?.slice("--shard=".length);
 const shotDir = process.argv.slice(2).find(arg => !arg.startsWith("--"));
 const shots = shotDir ? resolve(shotDir) : null;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -528,6 +532,9 @@ async function turboSlowCountdown(browser, view) {
   }
 }
 
+// Construct the common full case list before launching. CI selects one shard
+// per runner; the default invocation still exercises all original cases.
+const cases = hardcoreCasePlan(views, arcade, { shard, layoutOnly });
 const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
 });
@@ -535,20 +542,14 @@ try {
   // One game at a time: software rendering of three scenes at once starves the frame clock.
   const failures = [];
   const run = async task => task.catch(error => { failures.push(error); console.error(error); });
-  for (const view of [...views, { name: "short-phone", viewport: { width: 320, height: 568 }, touch: true }]) {
-    await run(cricketDeliveryLayout(browser, view));
-  }
-  await run(cricketDeliveryLayout(browser, views[0], true));
-  // Feedback #173: the visible release stays responsive; the locked solo ball
-  // must still reach its result when the renderer schedules about one frame/sec.
-  await run(cricketDeliveryLayout(browser, views[0], true, true));
-  if (!layoutOnly) {
-    for (const view of views) {
-      await run(turboSlowCountdown(browser, view));
-      for (const game of arcade) await run(playArcade(browser, view, game));
-      await run(playCricket(browser, view));
-    }
-    await run(soloOnly(browser, views[0]));
+  for (const entry of cases) {
+    const { type, view, game, bowling, slowPlayback } = entry;
+    if (type === "layout") await run(cricketDeliveryLayout(browser, view, bowling, slowPlayback));
+    else if (type === "slow-countdown") await run(turboSlowCountdown(browser, view));
+    else if (type === "arcade") await run(playArcade(browser, view, game));
+    else if (type === "cricket") await run(playCricket(browser, view));
+    else if (type === "solo-only") await run(soloOnly(browser, view));
+    else throw new Error("Unrecognised Hardcore case " + type);
   }
   process.exitCode = failures.length ? 1 : 0;
 } finally {
