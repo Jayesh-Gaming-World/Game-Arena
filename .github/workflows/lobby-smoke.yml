@@ -24,6 +24,9 @@ jobs:
             args: --active-players
           - check: Git Workflow UI
             args: --git-workflow
+          - check: Arena Shop UI
+            args: --arena-shop
+            minutes: 15
           - check: Fast Hoops UI
             args: --fast-hoops
           - check: Fast Hoops idle UI
@@ -68,6 +71,8 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
           elif [ "${{ matrix.args }}" = "--git-workflow" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/git-workflow.browser.mjs
+          elif [ "${{ matrix.args }}" = "--arena-shop" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/shop.browser.mjs
           elif [ "${{ matrix.args }}" = "--fast-hoops" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/fast-hoops.browser.mjs
           elif [ "${{ matrix.args }}" = "--hoops-idle" ]; then
@@ -93,6 +98,13 @@ jobs:
         with:
           name: Git Workflow UI review screenshots
           path: git-workflow-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'Arena Shop UI'
+        with:
+          name: Arena Shop UI review screenshots
+          path: arena-shop-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4

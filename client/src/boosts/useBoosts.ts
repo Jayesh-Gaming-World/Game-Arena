@@ -5,6 +5,8 @@ import { BOOST_PRICES_AC, LOW_AC_TAP_GAP_MS, createBoostPriceLoader, newBoostId,
 export type BoostWallet = {
   apiBase: string;
   headers: () => Record<string, string>;
+  /** The real wallet identity, including web cookie sessions which have no auth header. */
+  ownerKey?: string | null;
   balance: number | null;
   setBalance: (balance: number) => void;
   refresh: () => void;
