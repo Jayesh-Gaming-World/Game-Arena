@@ -123,6 +123,16 @@ async function exercise({ name, viewport, touch, layoutOnly }) {
     assert(stageBox.x >= -1 && stageBox.x + stageBox.width <= viewport.width + 1, "playfield horizontally clipped");
     const canvas=page.locator(game.stage+"-viewport canvas");
     await canvas.waitFor({state:"visible"});
+    // A visible canvas initially has the browser's default 300×150 size.
+    // Wait for WebGL to size it before measuring. Flight controls stay
+    // disabled by design until the pilot launches the aircraft.
+    await page.waitForFunction(selector => {
+      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      return rect && rect.width > 100 && rect.height > 150;
+    }, game.stage + "-viewport canvas");
+    if (game.slug !== "skybound-courier") {
+      await stage.locator('[id*="-control-"]:enabled').first().waitFor();
+    }
     const scene=await canvas.boundingBox();assert(scene&&scene.width>100&&scene.height>150,"3D canvas collapsed");
     const buttons = await stage.locator('[id*="-control-"]').all();
     assert(buttons.length >= 3, "missing gameplay controls");
