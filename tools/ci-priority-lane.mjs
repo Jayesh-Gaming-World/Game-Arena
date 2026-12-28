@@ -420,8 +420,32 @@ export async function preemptActive(client) {
 
 
 /**
- * When a priority run is active for a pull request, cancel older active runs of
- * the same pull request and head that are not themselves the promotion run.
+ * Older active runs of one CI workflow for the same pull request and head.
+ * Promotion no longer renames runs, so a newer run of the same workflow is the
+ * signal that an earlier throttled run was superseded by close-and-reopen or
+ * by ready_for_review. Runs of different workflows are left alone.
+ */
+export function supersededDuplicateRuns(runs) {
+  const groups = new Map();
+  for (const run of runs ?? []) {
+    const key = workflowFile(run);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(run);
+  }
+  const superseded = [];
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const newest = Math.max(...group.map((run) => Number(run.id)));
+    for (const run of group) {
+      if (Number(run.id) !== newest) superseded.push(run);
+    }
+  }
+  return superseded;
+}
+
+/**
+ * When a priority pull request has more than one active run of the same CI
+ * workflow for the same head, cancel the older runs.
  * Used for fork pull requests, whose pull_request token cannot cancel runs.
  */
 export async function cancelSupersededPriorityRuns(client) {
@@ -435,14 +459,8 @@ export async function cancelSupersededPriorityRuns(client) {
   const cancelled = [];
   for (const pr of priority) {
     const mine = active.filter((run) => runBelongsToPullRequest(run, pr));
-    const promoted = mine.filter((run) => String(run.display_title ?? "").includes("[priority-promotion:"));
-    if (!promoted.length && pr.draft === true) continue;
-    if (!promoted.length && pr.draft !== true) continue;
-    const newestPromotion = Math.max(...promoted.map((r) => r.id));
-    for (const run of mine) {
-      if (run.id >= newestPromotion) continue;
-      if (String(run.display_title ?? "").includes("[priority-promotion:")) continue;
-      if (await cancelRun(client, run, `superseded by priority promotion of PR #${pr.number}`)) cancelled.push(run.id);
+    for (const run of supersededDuplicateRuns(mine)) {
+      if (await cancelRun(client, run, `superseded by a newer run of PR #${pr.number}`)) cancelled.push(run.id);
     }
   }
   return cancelled;

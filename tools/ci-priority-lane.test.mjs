@@ -12,6 +12,7 @@ import {
   lastLabelAppliers,
   preemptableRuns,
   runBelongsToPullRequest,
+  supersededDuplicateRuns,
   yieldedRunIds,
 } from "./ci-priority-lane.mjs";
 
@@ -131,4 +132,16 @@ test("workflow lanes, labeled gating, and queue rules", () => {
   const files = readdirSync(new URL(".github/workflows/", root));
   assert.ok(files.includes("priority-lane.yml"));
   void yaml;
+});
+
+test("superseded priority runs are older duplicates of the same workflow", () => {
+  const runs = [
+    { id: 10, path: ".github/workflows/lobby-smoke.yml" },
+    { id: 30, path: ".github/workflows/lobby-smoke.yml" },
+    { id: 20, path: ".github/workflows/multiplayer-browser.yml" },
+    { id: 11, path: ".github/workflows/isolated-preview.yml" },
+  ];
+  assert.deepEqual(supersededDuplicateRuns(runs).map((run) => run.id), [10]);
+  assert.deepEqual(supersededDuplicateRuns(runs.filter((run) => run.id !== 30)), []);
+  assert.doesNotMatch(read("tools/ci-priority-lane.mjs"), /priority-promotion/);
 });

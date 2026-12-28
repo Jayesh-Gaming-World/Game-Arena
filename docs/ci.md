@@ -186,7 +186,10 @@ Fork pull requests receive a read-only `GITHUB_TOKEN` on `pull_request`, so
 their own jobs cannot cancel runs. After this workflow is on `main`, the
 `workflow_run` job in `Priority lane` uses the default-branch token to
 cancel superseded runs and to preempt lower-tier drafts for a fork
-`priority:critical` pull request.
+`priority:critical` pull request. A superseded run is an older active run
+of the same CI workflow for the same pull request and head SHA; promotion
+does not rename runs, so unrelated labels cannot create skipped checks and
+the newer run is identified by workflow and run id.
 
 To reuse this on another project, add the two labels, put the lane
 expression in workflow-level `concurrency` with `queue: max` and
