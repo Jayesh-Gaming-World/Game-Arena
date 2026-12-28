@@ -155,13 +155,108 @@ same-account bots with the atomic PR lifecycle job claims in
 [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 Resolve contested or ambiguous ownership explicitly.
 
+### ChatGPT/Codex contributor requirements
+
+These requirements apply to ChatGPT/Codex contributors and their scheduled
+workers (including a local primary and cloud standby). They implement the
+same shared rules as every contributor; they do not grant new permissions,
+change the maintainer's merge authority or supersede [AGENTS.md](AGENTS.md).
+
+**Own the work, not just the notification.** Once a task is assigned and a
+draft PR is opened, resolving failed checks, merge conflicts and review
+comments is part of that assignment. No separate request or routine approval
+is needed to repair the same scoped PR. Continue until verified feedback
+closure or an explicit handoff. A failed check is pending work, not completion
+or a reason to repeatedly report the same unchanged status.
+
+On every scheduled run:
+
+1. Re-read current upstream `AGENTS.md`, `CONTRIBUTING.md`,
+   [CI instructions](docs/ci.md), and
+   [PR lifecycle claim protocol](docs/pr-lifecycle-claims.md). Verify connected
+   GitHub identity, approved contributor access, Feedback MCP writer access,
+   actor, and coordination capabilities. Use the GitHub connector for GitHub
+   operations (including fork writes, Actions, comments and review readiness);
+   use Feedback MCP for feedback and claims. Do not use someone's signed-in
+   browser or personal token as a fallback.
+2. Discover only owned PRs with the author and `actor:<actor>` label filters
+   [below](#private-contributors-and-pull-request-ownership). Reconcile linked
+   feedback, exact head/base or merge SHA, review comments, live claims and
+   any durable checkpoint before acting. Recheck the owner line and expected
+   branch tip before every mutation. Never reopen closed feedback or start
+   a duplicate branch or PR.
+3. For a failed or missing check, inspect the actual latest-head job and
+   step logs, not just the workflow conclusion. Distinguish a code regression,
+   a stale/incomplete test harness, a transient infrastructure failure, an
+   independently verified upstream baseline failure, and a human-only or
+   protected-file blocker. Treat a review change request or merge conflict
+   as actionable work as well.
+4. The designated source-repair writer MUST reproduce and resolve
+   change-related failures on the same owned PR branch, add or update
+   meaningful regression tests in a recognized test path, run applicable
+   tests, and push without force using the expected tip. Preserve upstream
+   changes and unrelated work. Recheck latest-head CI after each push and
+   follow the same repair loop until green. Never bypass a gate, weaken
+   assertions, submit dummy tests or change maintainer-only files. Retry a
+   genuinely transient failure in a bounded manner; do not rerun an
+   unchanged deterministic failure indefinitely. Compare apparent baseline
+   failures with comparable upstream or independent PR evidence and report
+   them separately; do not expand the change beyond its assigned scope. A
+   baseline failure is not permission to skip a mandatory gate, and a
+   nonblocking check does not establish applicable feature verification.
+5. Once `enforce-rules`, `security`, `game-performance` and `watchdog`,
+   plus applicable verification, pass on the exact latest head, claim the
+   `ready_for_review` job and follow its locked-action protocol. Keep review
+   follow-up active and leave merging to the maintainer. After a confirmed
+   merge, claim `post_merge_verification`, reconcile fixed status, sync,
+   verify merged behavior, close feedback with evidence, and read back the
+   result. Follow [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims)
+   for all of these actions.
+6. Persist the last verified step, head/merge SHA, CI/job links, actual
+   diagnosis, next action, and any unresolved blocker. Work fairly across
+   assigned PRs: skip busy jobs, keep unrelated eligible work moving, and
+   resume on the next run. Escalate only an actual missing permission,
+   protected-file/maintainer action, uncertain mutation, scope decision or
+   coordination failure that cannot be safely resolved. Report material
+   progress and blockers, not identical notifications every tick.
+
+**Local primary and cloud standby.** Follow the
+[ChatGPT/Codex scheduler setup and failover guide](docs/CHATGPT_SCHEDULER_SETUP.md),
+with the following explicit division of responsibility for the deployed
+claim protocol:
+
+| Operation | Local primary | Cloud standby |
+| --- | --- | --- |
+| Discover owned PRs and diagnose CI/review failures | Yes | Yes, including when the local machine is offline |
+| Change PR source/tests, resolve conflicts, address review requests | Designated single writer | Only after an explicit exclusive handoff or a separately deployed, verified atomic source-repair lease |
+| Mark ready for review | Atomic `ready_for_review` claim | Same atomic claim, subject to cloud eligibility delay |
+| Post-merge verification and feedback closure | Atomic `post_merge_verification` claim | Same atomic claim, subject to cloud eligibility delay |
+
+The deployed lifecycle claim types do **not** serialize branch repair.
+An empty claim list, expired readiness claim, or unavailable local machine
+does not prove that no source writer is active. The cloud must not edit or
+push a branch merely because checks are failing or the local machine is
+offline. For a manual source-repair handoff, explicitly record the PR(s),
+new writer, current head and checkpoint, stop the previous writer and
+verify it has no in-flight branch edits before the new writer starts.
+Reconcile any uncertain prior write before continuing. The local primary
+must also serialize against its own overlapping runs and interactive agents;
+an expected-tip check protects a push but is not itself a writer lock.
+The original logical owner remains unchanged when only the worker changes.
+When shared coordination is missing or uncertain, fail closed; use a
+verified single writer rather than concurrent branch mutations. Both
+workers can still do read-only diagnosis and participate in the deployed
+atomic claims independently of source repair when those claim tools are
+healthy and the job is eligible (cloud eligibility requires at least five
+minutes per the [worker eligibility rules](docs/pr-lifecycle-claims.md#worker-identity-and-eligibility)).
+
 ### Always-on and on-demand work
 
 | Work | When it runs |
 | --- | --- |
 | Pull request review, re-review after new commits, change requests and merge gatekeeping | **Always on.** Starts automatically on `ready_for_review`, non-draft `opened` and `synchronize` events. |
 | Feature work and bug fixes | **On demand**, when requested. |
-| Author review follow-up, post-merge verification and feedback closure | **Continuous for the assigned owner**, via events or periodic reconciliation until verified closure; report blockers rather than stopping at ready or fixed. |
+| Author failed-CI repair, review follow-up, post-merge verification and feedback closure | **Continuous for the assigned owner**, via events or periodic reconciliation until verified closure; resolve routine failures and report real blockers rather than stopping at draft, ready or fixed. |
 | Feedback audits, backfills and learning updates | **On demand**, when requested. |
 | Production deployment checks | **On demand**, by the maintainer. |
 
