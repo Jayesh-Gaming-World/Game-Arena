@@ -3,6 +3,11 @@ import os
 import re
 
 
+BASE_DATABASE = "arena_test"
+# pytest-xdist names workers gw0, gw1, ...; "master" appears only in some modes.
+WORKER_PATTERN = re.compile(r"gw[0-9]{1,3}|master")
+
+
 def select_test_database():
     url = os.environ.get("TEST_DATABASE_URL", "")
     # Accept only literal local URLs. Query parameters can override libpq targets.
@@ -18,7 +23,45 @@ def select_test_database():
         )
     for key in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS"):
         os.environ.pop(key, None)
-    os.environ["DATABASE_URL"] = url
+    os.environ["DATABASE_URL"] = worker_database_url(url)
+
+
+def worker_database_url(url: str) -> str:
+    """Give each pytest-xdist worker its own database on the same server.
+
+    Without xdist (PYTEST_XDIST_WORKER unset) the validated base URL is used
+    unchanged, so single-process runs behave exactly as before. Under xdist,
+    worker `gwN` uses `arena_test_gwN`, created on first use from the
+    validated `arena_test` database. Tests never share tables across workers,
+    so parallel truncation and DDL cannot collide or deadlock.
+    """
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if worker is None:
+        return url
+    if not WORKER_PATTERN.fullmatch(worker):
+        raise RuntimeError(f"Unexpected pytest-xdist worker id: {worker!r}")
+    name = f"{BASE_DATABASE}_{worker}"
+    ensure_database(url, name)
+    return url[: -len(BASE_DATABASE)] + name
+
+
+def ensure_database(base_url: str, name: str) -> None:
+    import psycopg
+    from psycopg import sql
+
+    with psycopg.connect(base_url, autocommit=True) as connection:
+        # Serialize creation across workers starting at the same moment.
+        connection.execute("SELECT pg_advisory_lock(hashtext(%s))", (name,))
+        try:
+            exists = connection.execute(
+                "SELECT 1 FROM pg_database WHERE datname = %s", (name,)
+            ).fetchone()
+            if not exists:
+                connection.execute(
+                    sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name))
+                )
+        finally:
+            connection.execute("SELECT pg_advisory_unlock(hashtext(%s))", (name,))
 
 
 select_test_database()
