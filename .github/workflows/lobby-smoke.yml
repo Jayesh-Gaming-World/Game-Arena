@@ -38,7 +38,7 @@ permissions:
   # read the Test Suites telemetry reporter needs for the numeric job id (feedback #251)
   # and priority-lane preemption/label handling (feedback #272).
   actions: write
-  issues: write
+  issues: read
 
 jobs:
   # Fast planner (feedback #237): runs the path-scope selector once and outputs
@@ -52,6 +52,12 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_suites: ${{ steps.plan.outputs.has_suites }}
       browser: ${{ steps.plan.outputs.browser }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # plan posts priority-lane comments.
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,6 +112,12 @@ jobs:
     name: enforce-rules
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -189,6 +201,12 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -438,6 +456,12 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -487,6 +511,12 @@ jobs:
   watchdog:
     if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:

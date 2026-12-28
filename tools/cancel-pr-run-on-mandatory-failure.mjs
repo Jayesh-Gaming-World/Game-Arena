@@ -111,7 +111,7 @@ function apiBase(env) {
   return (env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
 }
 
-async function api(env, method, path, fetchImpl) {
+async function api(env, method, path, fetchImpl, payload) {
   const token = env.GITHUB_TOKEN || env.GH_TOKEN || "";
   try {
     const res = await fetchImpl(apiBase(env) + path, {
@@ -120,7 +120,9 @@ async function api(env, method, path, fetchImpl) {
         accept: "application/vnd.github+json",
         "x-github-api-version": "2022-11-28",
         ...(token ? { authorization: "Bearer " + token } : {}),
+        ...(payload !== undefined ? { "content-type": "application/json" } : {}),
       },
+      ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
     });
     let body = null;
     try { body = await res.json(); } catch { body = null; }
@@ -149,7 +151,7 @@ export async function waitForJobCompletion(env, { fetchImpl = fetch, sleep = ms 
     if (!res.ok) return { completed: false, reason: describeFailure(res) };
     const jobs = (res.body && res.body.jobs) || [];
     const job = jobs.find(j => j.name === check);
-    if (job && job.status === "completed") return { completed: true, conclusion: job.conclusion };
+    if (job && job.status === "completed") return { completed: true, conclusion: job.conclusion, ...(positiveNumber(job.id) ? { jobId: positiveNumber(job.id) } : {}) };
     await sleep(intervalMs);
   }
   return { completed: false, reason: "timed out waiting for " + check + " to complete" };
@@ -169,8 +171,158 @@ async function listActivePullRequestRuns(env, fetchImpl) {
   return { ok: true, runs: runs.filter(r => ACTIVE.has(r.status)) };
 }
 
+function stoppedMarker(env) {
+  return "<!-- ci-stopped:" + env.PR_HEAD_SHA + " -->";
+}
+
+function jobLogUrl(env, jobId) {
+  const server = (env.GITHUB_SERVER_URL || "https://github.com").replace(/\/+$/, "");
+  const run = server + "/" + env.GITHUB_REPOSITORY + "/actions/runs/" + env.GITHUB_RUN_ID;
+  return positiveNumber(jobId) ? run + "/job/" + positiveNumber(jobId) : run;
+}
+
+export function stoppedComment(env, { jobId, cancelled = true, partial = false } = {}) {
+  const check = env.MANDATORY_CHECK || "a mandatory check";
+  const link = positiveNumber(jobId) ? "failed job log" : "workflow run log";
+  let action = "This pull request's remaining CI runs were cancelled to free runners.";
+  if (partial) {
+    action += " Some CI runs could not be cancelled; check the pull request's checks for any that are still running.";
+  }
+  if (!cancelled) {
+    action = "CI could not cancel this fork pull request's remaining CI runs.";
+  }
+  return [
+    stoppedMarker(env),
+    "The mandatory check `" + check + "` failed on commit `" + env.PR_HEAD_SHA + "`. See the [" + link + "](" + jobLogUrl(env, jobId) + ").",
+    "",
+    action,
+    "",
+    "Do not rerun a test failure. Fix the problem and push a new commit (no empty commits). The queue manager will start CI on the new head when a slot frees.",
+  ].join("\n");
+}
+
+function forkEvent(env) {
+  if (!env.GITHUB_EVENT_PATH) return false;
+  try {
+    const payload = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+    const pr = payload && payload.pull_request;
+    if (!pr || !pr.head) return false;
+    const headRepo = pr.head.repo && pr.head.repo.full_name;
+    const base = env.GITHUB_REPOSITORY || "";
+    const isFork = !headRepo || String(headRepo).toLowerCase() !== String(base).toLowerCase();
+    return isFork &&
+      String(pr.number ?? payload.number ?? "") === pullRequestNumber(env) &&
+      Boolean(env.PR_HEAD_SHA) && pr.head.sha === env.PR_HEAD_SHA;
+  } catch {
+    return false;
+  }
+}
+
+function logCommentError(env, res) {
+  const pr = pullRequestNumber(env);
+  if (res.status === 401 || res.status === 403) {
+    log("Skipped CI stopped comment on pull request #" + pr + ": HTTP " + res.status + "; GITHUB_TOKEN cannot post comments (fork pull requests usually get a read-only token).");
+  } else if (res.status === 0) {
+    log("Skipped CI stopped comment on pull request #" + pr + ": request failed: " + (res.error || "network error") + ".");
+  } else {
+    log("Skipped CI stopped comment on pull request #" + pr + ": HTTP " + res.status + ".");
+  }
+}
+
+function hasStoppedMarker(comment, marker) {
+  if (!comment || typeof comment.body !== "string") return false;
+  if (comment.body.split(/\r?\n/, 1)[0] !== marker) return false;
+  // Only the workflow bot's own notice suppresses a notification.
+  return !comment.user || comment.user.login === "github-actions[bot]";
+}
+
+async function listStoppedComments(env, fetchImpl) {
+  const repo = env.GITHUB_REPOSITORY;
+  const pr = pullRequestNumber(env);
+  const marker = stoppedMarker(env);
+  const matches = [];
+  for (let page = 1; ; page++) {
+    const res = await api(env, "GET", "/repos/" + repo + "/issues/" + pr + "/comments?per_page=100&page=" + page, fetchImpl);
+    if (!res.ok) return { ok: false, res };
+    if (!Array.isArray(res.body)) return { ok: false, res: { status: res.status } };
+    matches.push(...res.body.filter(c => hasStoppedMarker(c, marker)));
+    if (res.body.length < 100) return { ok: true, matches };
+  }
+}
+
+/** Post one issue comment per pull request head. Comment errors never change CI results. */
+export async function postStoppedComment(env, opts = {}) {
+  const { fetchImpl = fetch } = opts;
+  if (!shouldCancel(env) || !env.GITHUB_REPOSITORY || !positiveNumber(env.GITHUB_RUN_ID) ||
+      !pullRequestNumber(env) || !env.PR_HEAD_SHA) {
+    return { posted: false, reason: "skipped" };
+  }
+  const repo = env.GITHUB_REPOSITORY;
+  const pr = pullRequestNumber(env);
+  try {
+    const existing = await listStoppedComments(env, fetchImpl);
+    if (!existing.ok) {
+      logCommentError(env, existing.res);
+      return { posted: false, reason: "error" };
+    }
+    if (existing.matches.length) {
+      log("CI stopped comment already exists on pull request #" + pr + " for " + env.PR_HEAD_SHA + "; not posting another.");
+      return { posted: false, reason: "duplicate" };
+    }
+
+    let jobId = positiveNumber(opts.jobId);
+    if (!jobId) {
+      const jobs = await api(env, "GET", "/repos/" + repo + "/actions/runs/" + env.GITHUB_RUN_ID + "/jobs?per_page=100&filter=latest", fetchImpl);
+      if (jobs.ok && jobs.body && Array.isArray(jobs.body.jobs)) {
+        const job = jobs.body.jobs.find(j => j && j.name === env.MANDATORY_CHECK);
+        if (job) jobId = positiveNumber(job.id);
+      }
+    }
+
+    const body = stoppedComment(env, { ...opts, jobId });
+    const created = await api(env, "POST", "/repos/" + repo + "/issues/" + pr + "/comments", fetchImpl, { body });
+    if (!created.ok) {
+      logCommentError(env, created);
+      return { posted: false, reason: "error" };
+    }
+
+    // Mandatory checks can fail on separate runners at the same time. Keep the
+    // earliest workflow comment and remove only this worker's later duplicate.
+    const createdId = positiveNumber(created.body && created.body.id);
+    if (createdId) {
+      const after = await listStoppedComments(env, fetchImpl);
+      if (after.ok) {
+        const earlier = after.matches.some(c => positiveNumber(c.id) && Number(c.id) < Number(createdId));
+        if (earlier) {
+          const removed = await api(env, "DELETE", "/repos/" + repo + "/issues/comments/" + createdId, fetchImpl);
+          if (removed.ok) {
+            log("Removed duplicate CI stopped comment on pull request #" + pr + ".");
+            return { posted: false, reason: "duplicate" };
+          }
+          log("Could not remove duplicate CI stopped comment on pull request #" + pr + " (HTTP " + removed.status + ").");
+        }
+      } else {
+        log("Could not recheck CI stopped comments on pull request #" + pr + " (HTTP " + after.res.status + ").");
+      }
+    }
+    log("Posted CI stopped comment on pull request #" + pr + ".");
+    return { posted: true, body };
+  } catch (err) {
+    log("Skipped CI stopped comment on pull request #" + pr + ": " + String(err && err.message || err));
+    return { posted: false, reason: "error" };
+  }
+}
+
+// Fork runs have no associated pull requests in the Actions API. Keep the
+// cancellation rules unchanged, but try to tell the author why CI failed.
+async function notifyFork(env, opts) {
+  if (!shouldCancel(env) || !forkEvent(env)) return;
+  await postStoppedComment(env, { ...opts, cancelled: false });
+}
+
 /** Cancel the current run and sibling runs for the same pull request. Never throws; always reports. */
-export async function cancelPullRequestRuns(env, { fetchImpl = fetch } = {}) {
+export async function cancelPullRequestRuns(env, opts = {}) {
+  const { fetchImpl = fetch } = opts;
   const check = env.MANDATORY_CHECK || "a mandatory check";
   if (!shouldCancel(env)) {
     log(skipReason(env));
@@ -189,12 +341,20 @@ export async function cancelPullRequestRuns(env, { fetchImpl = fetch } = {}) {
   const current = await api(env, "GET", "/repos/" + repo + "/actions/runs/" + runId, fetchImpl);
   if (!current.ok) {
     log("Could not verify this workflow run (" + describeFailure(current) + "); nothing is cancelled.");
+    await notifyFork(env, opts);
     return { cancelled: [], skipped: true };
   }
   if (!current.body || String(current.body.id) !== runId ||
       workflowPath(current.body) !== LOBBY_WORKFLOW ||
       !belongsToThisPullRequest(current.body, env, prNumber)) {
     log("Run " + runId + " is not a Lobby startup run for pull request #" + prNumber + " at this head; nothing is cancelled.");
+    if (current.body && String(current.body.id) === runId &&
+        workflowPath(current.body) === LOBBY_WORKFLOW &&
+        current.body.event === "pull_request" &&
+        current.body.head_sha === env.PR_HEAD_SHA &&
+        (!Array.isArray(current.body.pull_requests) || current.body.pull_requests.length === 0)) {
+      await notifyFork(env, opts);
+    }
     return { cancelled: [], skipped: true };
   }
 
@@ -213,6 +373,7 @@ export async function cancelPullRequestRuns(env, { fetchImpl = fetch } = {}) {
   }
 
   const cancelled = [];
+  let partial = false;
   for (const [id, name] of targets) {
     const res = await api(env, "POST", "/repos/" + repo + "/actions/runs/" + id + "/cancel", fetchImpl);
     if (res.ok) {
@@ -221,8 +382,12 @@ export async function cancelPullRequestRuns(env, { fetchImpl = fetch } = {}) {
     } else if (res.status === 409) {
       log("Run " + id + " (" + name + ") had already finished; nothing to cancel.");
     } else {
+      partial = true;
       log("Could not cancel run " + id + " (" + name + "): " + describeFailure(res));
     }
+  }
+  if (cancelled.length) {
+    await postStoppedComment(env, { ...opts, cancelled: true, partial });
   }
   return { cancelled, skipped: false };
 }
@@ -235,10 +400,11 @@ export async function runWorker(env, opts = {}) {
   const wait = await waitForJobCompletion(env, opts);
   if (!wait.completed) {
     log("Not cancelling: " + wait.reason + ". The failed " + (env.MANDATORY_CHECK || "mandatory") + " job keeps its own result.");
+    await notifyFork(env, opts);
     return;
   }
   log("Mandatory check " + env.MANDATORY_CHECK + " completed with conclusion " + wait.conclusion + ".");
-  await cancelPullRequestRuns(env, opts);
+  await cancelPullRequestRuns(env, wait.jobId ? { ...opts, jobId: wait.jobId } : opts);
 }
 
 export function scheduleWorker(env, { spawnImpl = spawn, logPath } = {}) {

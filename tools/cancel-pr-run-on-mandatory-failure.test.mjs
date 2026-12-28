@@ -396,3 +396,217 @@ test("later pages are filtered and a failed listing cancels only the verified cu
   await cancelPullRequestRuns(scopedEnv, { fetchImpl: failed.fetchImpl });
   assert.deepEqual(failed.posted(), [77]);
 });
+
+
+function commentMock({ comments = [], listStatus = 200, postStatus = 201, cancelStatus = 202, fork = false, readStatus = 200 } = {}) {
+  const runs = [
+    scopedRun(77, "lobby-smoke", fork ? { pull_requests: [] } : {}),
+    scopedRun(88, "multiplayer-browser", fork ? { pull_requests: [] } : {}),
+  ];
+  const base = scopedFetch(runs);
+  const calls = [];
+  const response = (body, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), {
+    status, headers: { "content-type": "application/json" },
+  });
+  const fetchImpl = async (url, options = {}) => {
+    const u = new URL(url);
+    const method = options.method || "GET";
+    calls.push(method + " " + u.pathname + u.search);
+    if (u.pathname === "/repos/o/r/issues/287/comments") {
+      if (method === "GET") {
+        if (listStatus !== 200) return response({ message: "denied" }, listStatus);
+        const page = Number(u.searchParams.get("page") || 1);
+        return response(comments.slice((page - 1) * 100, page * 100));
+      }
+      if (method === "POST") {
+        if (postStatus !== 201) return response({ message: "denied" }, postStatus);
+        assert.equal(options.headers["content-type"], "application/json");
+        const id = Math.max(0, ...comments.map(c => c.id || 0)) + 1;
+        const comment = { id, body: JSON.parse(options.body).body, user: { login: "github-actions[bot]" } };
+        comments.push(comment);
+        return response(comment, 201);
+      }
+    }
+    if (method === "DELETE" && u.pathname.startsWith("/repos/o/r/issues/comments/")) {
+      const id = Number(u.pathname.split("/").at(-1));
+      const index = comments.findIndex(c => c.id === id);
+      if (index >= 0) comments.splice(index, 1);
+      return response(null, 204);
+    }
+    if (method === "GET" && u.pathname.endsWith("/jobs")) {
+      return response({ jobs: [{ id: 555, name: "security", status: "completed", conclusion: "failure" }] }, readStatus);
+    }
+    if (method === "POST" && u.pathname.endsWith("/cancel") && cancelStatus !== 202) {
+      return response({}, cancelStatus);
+    }
+    return base.fetchImpl(url, options);
+  };
+  return { calls, comments, fetchImpl, commentPosts: () => calls.filter(c => c === "POST /repos/o/r/issues/287/comments") };
+}
+
+async function captureLogs(fn) {
+  const logs = [];
+  const orig = console.log;
+  console.log = m => logs.push(String(m));
+  try { await fn(); } finally { console.log = orig; }
+  return logs;
+}
+
+test("CI stopped comment names the failed check, links its log and tells the author how to fix it", () => {
+  for (const check of MANDATORY_CHECKS) {
+    const body = helper.stoppedComment({ ...scopedEnv, MANDATORY_CHECK: check }, { jobId: 555 });
+    assert.equal(body.split("\n")[0], "<!-- ci-stopped:abc -->");
+    assert.ok(body.includes("The mandatory check `" + check + "` failed"));
+    assert.ok(body.includes("https://github.com/o/r/actions/runs/77/job/555"));
+    assert.match(body, /remaining CI runs were cancelled to free runners/);
+    assert.match(body, /Do not rerun a test failure/);
+    assert.match(body, /Fix the problem and push a new commit \(no empty commits\)/);
+    assert.match(body, /queue manager will start CI on the new head when a slot frees/);
+  }
+  const fallback = helper.stoppedComment({ ...scopedEnv, GITHUB_SERVER_URL: "https://github.example/" });
+  assert.ok(fallback.includes("[workflow run log](https://github.example/o/r/actions/runs/77)"));
+});
+
+test("worker posts one comment after cancelling and deduplicates it for the same head", async () => {
+  const mock = commentMock();
+  await captureLogs(async () => {
+    await runWorker(scopedEnv, { fetchImpl: mock.fetchImpl, sleep: async () => {} });
+    assert.equal(mock.commentPosts().length, 1);
+    assert.ok(mock.comments[0].body.includes("/actions/runs/77/job/555"));
+    const postedAt = mock.calls.indexOf("POST /repos/o/r/issues/287/comments");
+    const lastCancel = mock.calls.map(c => c.endsWith("/cancel")).lastIndexOf(true);
+    assert.ok(lastCancel >= 0 && lastCancel < postedAt);
+
+    const duplicate = await helper.postStoppedComment({ ...scopedEnv, MANDATORY_CHECK: "watchdog" }, { fetchImpl: mock.fetchImpl });
+    assert.deepEqual(duplicate, { posted: false, reason: "duplicate" });
+    assert.equal(mock.commentPosts().length, 1);
+
+    const next = await helper.postStoppedComment({ ...scopedEnv, PR_HEAD_SHA: "def" }, { fetchImpl: mock.fetchImpl });
+    assert.equal(next.posted, true);
+    assert.equal(mock.comments.length, 2);
+    assert.equal(mock.comments[1].body.split("\n")[0], "<!-- ci-stopped:def -->");
+    assert.ok(mock.comments[1].body.includes("/actions/runs/77/job/555"), "looks up the job when no job id was passed");
+  });
+});
+
+test("deduplication checks later comment pages and ignores markers from other users", async () => {
+  const first = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, body: "ordinary comment", user: { login: "someone" } }));
+  const comments = [...first, { id: 101, body: "<!-- ci-stopped:abc -->\nEarlier notice", user: { login: "github-actions[bot]" } }];
+  const mock = commentMock({ comments });
+  await captureLogs(async () => {
+    assert.equal((await helper.postStoppedComment(scopedEnv, { fetchImpl: mock.fetchImpl })).reason, "duplicate");
+    assert.equal(mock.commentPosts().length, 0);
+    assert.ok(mock.calls.includes("GET /repos/o/r/issues/287/comments?per_page=100&page=2"));
+
+    const other = commentMock({ comments: [{ id: 1, body: "<!-- ci-stopped:abc -->\nCopied marker", user: { login: "someone" } }] });
+    assert.equal((await helper.postStoppedComment(scopedEnv, { fetchImpl: other.fetchImpl })).posted, true);
+  });
+});
+
+test("concurrent failures leave only the earliest CI stopped comment", async () => {
+  const mock = commentMock();
+  let initialReads = 0;
+  let release;
+  const barrier = new Promise(r => { release = r; });
+  const fetchImpl = async (url, options = {}) => {
+    if ((options.method || "GET") === "GET" && new URL(url).pathname === "/repos/o/r/issues/287/comments" && initialReads < 2) {
+      initialReads++;
+      if (initialReads === 2) release();
+      await barrier;
+      return new Response("[]", { status: 200 });
+    }
+    return mock.fetchImpl(url, options);
+  };
+  await captureLogs(async () => {
+    await Promise.all([
+      helper.postStoppedComment(scopedEnv, { fetchImpl, jobId: 555 }),
+      helper.postStoppedComment({ ...scopedEnv, MANDATORY_CHECK: "watchdog" }, { fetchImpl, jobId: 556 }),
+    ]);
+  });
+  assert.equal(mock.commentPosts().length, 2);
+  assert.equal(mock.comments.length, 1);
+  assert.equal(mock.comments[0].id, 1);
+});
+
+test("comment permission errors are logged and do not undo or prevent cancellation", async () => {
+  for (const options of [{ postStatus: 403 }, { postStatus: 401 }, { listStatus: 403 }, { listStatus: 401 }]) {
+    const mock = commentMock(options);
+    const logs = await captureLogs(async () => {
+      const result = await cancelPullRequestRuns(scopedEnv, { fetchImpl: mock.fetchImpl, jobId: 555 });
+      assert.deepEqual(result, { cancelled: ["77", "88"], skipped: false });
+    });
+    const status = options.postStatus || options.listStatus;
+    assert.ok(logs.some(l => l.includes("Skipped CI stopped comment") && l.includes("HTTP " + status)), logs.join("\n"));
+    assert.equal(mock.comments.length, 0);
+    assert.equal(mock.commentPosts().length, options.listStatus ? 0 : 1);
+  }
+});
+
+test("unreadable existing comments or network errors skip posting without throwing", async () => {
+  await captureLogs(async () => {
+    const failed = commentMock({ listStatus: 500 });
+    assert.deepEqual(await helper.postStoppedComment(scopedEnv, { fetchImpl: failed.fetchImpl }), { posted: false, reason: "error" });
+    assert.equal(failed.commentPosts().length, 0);
+    const network = await helper.postStoppedComment(scopedEnv, { fetchImpl: async () => { throw new Error("offline"); } });
+    assert.deepEqual(network, { posted: false, reason: "error" });
+  });
+});
+
+test("fork pull requests try to notify the author and skip gracefully when the token is read-only", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cancel-pr-fork-"));
+  try {
+    const file = join(dir, "event.json");
+    writeFileSync(file, JSON.stringify({
+      action: "synchronize",
+      pull_request: { number: 287, head: { sha: "abc", repo: { full_name: "contributor/r" } } },
+    }));
+    const env = { ...scopedEnv, GITHUB_EVENT_PATH: file };
+    for (const options of [{ fork: true, postStatus: 403 }, { fork: true, readStatus: 403, postStatus: 403 }, { fork: true }]) {
+      const mock = commentMock(options);
+      const logs = await captureLogs(async () => {
+        await runWorker(env, { fetchImpl: mock.fetchImpl, sleep: async () => {} });
+      });
+      assert.equal(mock.calls.some(c => c.endsWith("/cancel")), false, "fork cancellation remains unchanged");
+      assert.equal(mock.commentPosts().length, 1);
+      if (options.postStatus === 403) {
+        assert.equal(mock.comments.length, 0);
+        assert.ok(logs.some(l => l.includes("Skipped CI stopped comment") && l.includes("HTTP 403")), logs.join("\n"));
+      } else {
+        assert.equal(mock.comments.length, 1);
+        assert.match(mock.comments[0].body, /could not cancel this fork pull request/);
+        assert.doesNotMatch(mock.comments[0].body, /were cancelled/);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("no comment is posted outside cancellation events or when no run was cancelled", async () => {
+  await captureLogs(async () => {
+    for (const env of [
+      { ...scopedEnv, GITHUB_EVENT_NAME: "push" },
+      { ...scopedEnv, GITHUB_EVENT_NAME: "workflow_run" },
+      { ...scopedEnv, PR_EVENT_ACTION: "edited" },
+    ]) {
+      const mock = commentMock();
+      await runWorker(env, { fetchImpl: mock.fetchImpl });
+      assert.deepEqual(mock.calls, []);
+    }
+    for (const cancelStatus of [403, 409, 500]) {
+      const mock = commentMock({ cancelStatus });
+      await cancelPullRequestRuns(scopedEnv, { fetchImpl: mock.fetchImpl });
+      assert.equal(mock.commentPosts().length, 0);
+    }
+  });
+});
+
+test("comment write permission is limited to the mandatory jobs and the priority-lane planner", () => {
+  const defaults = workflow.slice(workflow.indexOf("\npermissions:\n"), workflow.indexOf("\njobs:\n"));
+  assert.match(defaults, /^  issues: read$/m);
+  assert.match(defaults, /^  pull-requests: read$/m);
+  const expected = /^    permissions:\n      contents: read\n      pull-requests: read\n      actions: write\n      # .+\n      issues: write$/m;
+  for (const name of ["plan", ...MANDATORY_CHECKS]) assert.match(job(name), expected, name);
+  assert.equal((workflow.match(/issues: write/g) || []).length, 5);
+  assert.doesNotMatch(workflow, /pull-requests: write/);
+});

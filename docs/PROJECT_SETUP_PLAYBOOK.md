@@ -218,7 +218,7 @@ request's Lobby startup run plus the sibling `two-players` and `preview` runs
 of the same pull request and head, freeing runners so the failure can be fixed
 immediately. The helper matches workflow file paths and the pull request number,
 and leaves Priority lane, `workflow_run`, and other pull requests' runs alone.
-The workflow grants `actions: write` for this. Title or body edits
+The workflow grants `actions: write` for this. The four mandatory jobs also grant `issues: write` to post one pull request comment per head SHA explaining the failure and how to fix it. Title or body edits
 (`edited`) never cancel anything, because an edit re-runs only
 `enforce-rules` and cancelling could stop an earlier run for the same head.
 Pushes to `main` are never cancelled, `enforce-rules` is unchanged, and fork pull requests (read-only

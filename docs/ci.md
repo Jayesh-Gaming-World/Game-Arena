@@ -335,6 +335,23 @@ ends with the same step:
 4. The workflow grants `actions: write` (alongside `contents: read` and
    `pull-requests: read`) so `GITHUB_TOKEN` can cancel runs.
 
+**Author notification.** After cancelling at least one run, the worker posts
+one conversation comment on the pull request through
+`POST /repos/{owner}/{repo}/issues/{issue_number}/comments`. Its first line is
+`<!-- ci-stopped:{head_sha} -->`. The comment names the failed mandatory check,
+links to that job's log, and says the remaining CI runs were cancelled to free
+runners. It tells the author not to rerun a test failure, but to fix the problem
+and push a new commit (no empty commits); the queue manager starts CI on the new
+head when a slot frees. The worker checks all existing comment pages and posts
+only once per head SHA. If mandatory checks fail concurrently on different
+runners, the earliest workflow comment is kept. Comment errors are logged and do
+not change the failed job's result.
+
+The four mandatory jobs each declare `issues: write` for this notification.
+The `plan` job also declares it because priority-lane handling already posts
+comments there. The workflow default is `issues: read`, so other jobs cannot
+write comments.
+
 **Title or body edits.** `lobby-smoke.yml` also runs on `pull_request`
 `edited`, but an edit re-runs only `enforce-rules`; `plan`, `security`,
 `game-performance`, `watchdog` and the browser suites are skipped. If
@@ -354,6 +371,11 @@ and exits 0; the step also uses `continue-on-error: true`. The failed
 mandatory check keeps its `failure` conclusion and the sibling jobs simply
 run to completion, as before.
 
+For a fork pull request, the helper also tries to post a notification saying
+which mandatory check failed and that it could not cancel the remaining runs.
+If GitHub rejects reading or posting comments (HTTP 401 or 403), the helper logs
+that the comment was skipped and exits 0. Fork cancellation rules are unchanged.
+
 **What stays the same.** `enforce-rules` and its rules are unchanged. Failed
 jobs are still never rerun: fix the pull request or merge current `main`
 after an unrelated fix lands, and push a new commit. Cancelled sibling checks
@@ -362,7 +384,7 @@ every check.
 
 To reuse this on another project, add the same `if: failure() &&
 github.event_name == 'pull_request' && github.event.action != 'edited'` step with `continue-on-error: true` as
-the last step of each required job, grant `actions: write`, and copy
+the last step of each required job, grant `actions: write` and `issues: write` on those jobs, and copy
 `tools/cancel-pr-run-on-mandatory-failure.mjs`. Keep the wait for the failed
 job to complete before cancelling, keep the event check inside the helper so
 pushes to the default branch are never cancelled, and keep the helper exiting

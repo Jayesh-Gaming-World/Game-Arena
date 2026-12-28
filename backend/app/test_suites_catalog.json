@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1492,
+  "total_tests": 1501,
   "suites": [
     {
       "suite_name": "security",
@@ -4910,7 +4910,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 765,
+      "test_count": 774,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5871,6 +5871,78 @@
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
           "line_number": 388,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L388"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::CI stopped comment names the failed check, links its log and tells the author how to fix it",
+          "test_name": "CI stopped comment names the failed check, links its log and tells the author how to fix it",
+          "description": "CI stopped comment names the failed check, links its log and tells the author how to fix it.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 455,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L455"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::worker posts one comment after cancelling and deduplicates it for the same head",
+          "test_name": "worker posts one comment after cancelling and deduplicates it for the same head",
+          "description": "Worker posts one comment after cancelling and deduplicates it for the same head.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 470,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L470"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::deduplication checks later comment pages and ignores markers from other users",
+          "test_name": "deduplication checks later comment pages and ignores markers from other users",
+          "description": "Deduplication checks later comment pages and ignores markers from other users.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 492,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L492"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::concurrent failures leave only the earliest CI stopped comment",
+          "test_name": "concurrent failures leave only the earliest CI stopped comment",
+          "description": "Concurrent failures leave only the earliest CI stopped comment.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 506,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L506"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::comment permission errors are logged and do not undo or prevent cancellation",
+          "test_name": "comment permission errors are logged and do not undo or prevent cancellation",
+          "description": "Comment permission errors are logged and do not undo or prevent cancellation.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 531,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L531"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::unreadable existing comments or network errors skip posting without throwing",
+          "test_name": "unreadable existing comments or network errors skip posting without throwing",
+          "description": "Unreadable existing comments or network errors skip posting without throwing.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 545,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L545"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::fork pull requests try to notify the author and skip gracefully when the token is read-only",
+          "test_name": "fork pull requests try to notify the author and skip gracefully when the token is read-only",
+          "description": "Fork pull requests try to notify the author and skip gracefully when the token is read-only.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 555,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L555"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::no comment is posted outside cancellation events or when no run was cancelled",
+          "test_name": "no comment is posted outside cancellation events or when no run was cancelled",
+          "description": "No comment is posted outside cancellation events or when no run was cancelled.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 585,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L585"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::comment write permission is limited to the mandatory jobs and the priority-lane planner",
+          "test_name": "comment write permission is limited to the mandatory jobs and the priority-lane planner",
+          "description": "Comment write permission is limited to the mandatory jobs and the priority-lane planner.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 604,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L604"
         },
         {
           "test_id": "tools/challengeQueue.test.mjs::a lost acknowledgement survives reload and replays the same ID only to its owner and API",
