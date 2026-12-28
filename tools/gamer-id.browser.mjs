@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { runScenarios } from "./browser-suite-pool.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -203,15 +204,15 @@ async function run(browser, { tag, viewport, mobile }) {
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 try {
-  for (const screen of [
+  await runScenarios([
     { tag: "desktop", viewport: { width: 1280, height: 800 }, mobile: false },
     { tag: "phone", viewport: { width: 390, height: 844 }, mobile: true },
     { tag: "short-phone", viewport: { width: 320, height: 568 }, mobile: true },
     { tag: "landscape", viewport: { width: 844, height: 390 }, mobile: true },
-  ]) {
+  ], async screen => {
     await run(browser, screen);
     console.log("ok " + screen.tag);
-  }
+  });
 } finally {
   await browser.close();
 }

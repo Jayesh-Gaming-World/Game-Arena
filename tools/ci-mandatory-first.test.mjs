@@ -58,7 +58,7 @@ test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
 test("the browser matrix is dynamic, capped at 6, and gated on all four mandatory checks", () => {
   const lobby = job("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
-  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog\]/);
+  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build\]/);
   assert.match(lobby, /max-parallel: 6/);
   assert.match(lobby, /fail-fast: false/);
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
@@ -97,7 +97,7 @@ test("plan outputs list only the Lobby startup checks a pull request needs", () 
   assert.ok(names.includes("Strike Zone UI"));
   assert.ok(names.length < LOBBY_MATRIX.length);
   assert.equal(strike.has_suites, "true");
-  for (const entry of JSON.parse(strike.matrix).include) assert.ok(LOBBY_MATRIX.some(known => known.check === entry.check && known.args === entry.args));
+  for (const entry of JSON.parse(strike.matrix).include) assert.ok(LOBBY_MATRIX.some(known => JSON.stringify(known) === JSON.stringify(entry)));
 });
 
 test("pushes to main and manual runs plan the full browser suite", () => {
@@ -108,7 +108,7 @@ test("pushes to main and manual runs plan the full browser suite", () => {
     assert.equal(outputs.browser, "true");
   }
   assert.deepEqual(JSON.parse(fullPlan().matrix).include, LOBBY_MATRIX);
-  assert.deepEqual(LOBBY_MATRIX.map(entry => entry.check), BROWSER_CHECKS.filter(check => check !== "browser" && check !== "two-players"));
+  assert.deepEqual(new Set(LOBBY_MATRIX.map(entry => entry.suite)), new Set(BROWSER_CHECKS.filter(check => check !== "browser" && check !== "two-players")));
 });
 
 test("the plan command writes GitHub outputs and fails open to the full suite", () => {
@@ -136,3 +136,21 @@ import * as fsModule from "node:fs";
 function requireFs() {
   return fsModule;
 }
+
+test("browser jobs consume a successful same-revision artifact without rebuilding", () => {
+  const security = job("security"), manual = job("manual-browser-build"), lobby = job("lobby");
+  assert.match(security, /npm run build/);
+  assert.match(security, /PYTEST_ADDOPTS: --junitxml=/);
+  assert.match(security, /tools\/verify-cache-header-results\.py/);
+  for (const producer of [security, manual]) {
+    assert.match(producer, /ci-web-artifact\.sh pack/);
+    assert.match(producer, /actions\/upload-artifact@v4/);
+    assert.ok(producer.includes("arena-web-${{ github.sha }}-${{ github.run_attempt }}"));
+  }
+  assert.match(manual, /github.event_name == 'workflow_dispatch'/);
+  assert.match(lobby, /needs.manual-browser-build.result == 'success'/);
+  assert.match(lobby, /actions\/download-artifact@v4/);
+  assert.match(lobby, /ci-web-artifact\.sh unpack/);
+  assert.match(lobby, /ci-browser-suites\.mjs --check/);
+  assert.doesNotMatch(lobby, /npm ci|build-web|build:models|npm run build/);
+});
