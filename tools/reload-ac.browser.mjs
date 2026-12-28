@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { runScenarios } from "./browser-suite-pool.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -196,15 +197,12 @@ async function run(browser, { tag, viewport, mobile, whitelisted }) {
 
 const browser = await chromium.launch();
 try {
-  for (const view of [
+  const scenarios = [
     { tag: "desktop", viewport: { width: 1280, height: 800 }, mobile: false },
     { tag: "phone", viewport: { width: 390, height: 844 }, mobile: true },
     { tag: "landscape", viewport: { width: 844, height: 390 }, mobile: true },
-  ]) {
-    for (const whitelisted of [false, true]) {
-      await run(browser, { ...view, tag: view.tag + (whitelisted ? "" : "-locked"), whitelisted });
-    }
-  }
+  ].flatMap(view => [false, true].map(whitelisted => ({ ...view, tag: view.tag + (whitelisted ? "" : "-locked"), whitelisted })));
+  await runScenarios(scenarios, scenario => run(browser, scenario));
 } finally {
   await browser.close();
 }
