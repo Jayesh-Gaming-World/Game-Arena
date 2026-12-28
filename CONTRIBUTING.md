@@ -381,8 +381,9 @@ per AGENTS.md.
 3. Open a **draft** from `<your-login>:<task-branch>` on your fork to
    `Jayesh-Gaming-World/Game-Arena:main`. Leave maintainer edits and fork
    secret access disabled. Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md)
-   and include the summary, test results and exactly one feedback reference
-   in the body, `Feedback: #<id>`.
+   and include the summary and test results in the body, with exactly one
+   feedback reference, `Feedback: #<id>`, and the owner line
+   `Lifecycle-Owner: <github_login> (<actor>)`. `enforce-rules` requires both.
 4. Verify the source fork, branch, head SHA, target branch and changed
    files on GitHub. Save the PR URL and feedback ID in your work log.
 
