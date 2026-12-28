@@ -2,7 +2,7 @@
 
 The Lobby startup workflow runs on pull requests and pushes to main. The two
 checks below build the candidate web app and use isolated Chromium contexts
-with synthetic guest data. API requests are intercepted. The backend workflow
+with synthetic guest data. API requests are intercepted. The `security` job in the same workflow
 separately tests real endpoints against disposable Postgres. For the other
 browser checks, see [Every browser check](#every-browser-check).
 
@@ -18,6 +18,64 @@ To gate only on smoke, require **Lobby smoke** in the main branch ruleset
 after the first run. Required checks are configured in GitHub settings.
 Neither local check deploys the app or initiates a rollback.
 
+## Mandatory-first CI and the dynamic browser matrix
+
+Feedback #237 (Option B) puts the four mandatory checks ahead of the browser
+suites and stops skipped browser checks from using runners.
+
+**One workflow.** `.github/workflows/lobby-smoke.yml` (Lobby startup) now runs
+`plan`, `enforce-rules`, `security`, `game-performance`, `watchdog`, the
+Lobby startup browser matrix and the `browser` startup check. The separate
+`enforce-rules.yml` and `backend-security.yml` files were removed so those
+checks do not run twice. Every check keeps its exact name, so branch rules,
+review routines and contributor tooling keep working. `enforce-rules` runs
+only on pull requests, including `edited` events, so fixing a title or body
+re-runs it; a title or body edit re-runs only `enforce-rules`. `security`
+runs on pull requests and pushes, as before, and not on manual runs.
+`isolated-preview.yml` (`preview`) is unchanged. `multiplayer-browser.yml`
+(`two-players`) stays separate because a job cannot wait for jobs in another
+workflow; it still decides path scoping inside its own job and reports
+success when it is not needed.
+
+**Order.**
+
+1. `plan`, `enforce-rules`, `security`, `game-performance` and `watchdog`
+   start together, in parallel. `plan` checks out the full history, installs
+   nothing and runs `tools/ci-affected-checks.mjs --plan` once, so it
+   finishes in seconds.
+2. `plan` writes `matrix` (JSON `{"include": [...]}` with only the Lobby
+   startup checks this run needs), `has_suites` (`true` or `false`) and
+   `browser` (`true` or `false`). Pushes to `main` and manual runs plan the
+   full suite. Any planning error plans the full suite.
+3. The Lobby startup matrix (`needs: [plan, enforce-rules, security,
+   game-performance, watchdog]`) starts only after `plan` succeeds and all
+   four mandatory checks pass. A pull request that fails a mandatory check
+   never starts a browser suite. On pushes to `main`, `enforce-rules` is
+   skipped, which does not block the matrix.
+4. When no Lobby startup check is needed (for example a documentation-only
+   pull request), `has_suites` is `false` and the matrix job is skipped, so
+   GitHub Actions never receives an empty matrix. The `browser` startup check
+   is skipped the same way when `plan` reports `browser=false`.
+
+**Runner budget.** The matrix uses `strategy.max-parallel: 6` with
+`fail-fast: false`, so one full-suite run uses at most 6 runners for browser
+checks and leaves slots for the mandatory checks of other pull requests.
+Browser checks that path scoping does not select are left out of the matrix,
+so they never queue and never boot a runner. They no longer appear as
+successful checks that skipped themselves; the `plan` log lists the selected
+checks and the reason.
+
+**Post-merge CI on main.** Every push to `main` and every manual run still
+executes the full browser suite after the mandatory checks pass. No workflow
+cancels superseded runs, so every post-merge `main` run finishes and
+regressions stay visible.
+
+To reuse this on another project, keep the mandatory jobs and the browser
+matrix in one workflow, add a `plan` job that outputs a matrix of the checks
+the change needs plus a `has_suites` flag, gate the matrix on
+`needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
+`max-parallel` below the account's concurrent runner limit.
+
 ## Path-scoped pull request CI and full post-merge CI on main
 
 Pull requests run only the browser checks that cover the files they change.
@@ -25,10 +83,10 @@ Every push to `main` and every manual (`workflow_dispatch`) run executes the
 **full** browser suite: every Lobby startup check, the `browser` startup check
 and the `two-players` Multiplayer browser check.
 
-On a pull request, each browser job checks out the full history and runs
-`tools/ci-affected-checks.mjs` with the pull request base and head
+On a pull request, the `plan` job checks out the full history and runs
+`tools/ci-affected-checks.mjs --plan` with the pull request base and head
 (`git diff --name-only --no-renames <base>...<head>`). The helper decides
-whether that check is needed:
+which checks are needed:
 
 - **Game-only changes** (for example `client/src/Court*.tsx` for Fast Hoops,
   `client/src/bowling/`, `client/src/club/`, `client/src/hyperpuck*/`, a game's
@@ -53,15 +111,18 @@ whether that check is needed:
   error while listing changed files, also runs the full suite.
 
 The four mandatory checks (`enforce-rules`, `security`, `game-performance`
-and `watchdog`) always run in full on every pull request. A browser check that
-path scoping does not need still starts and finishes with success: it logs
-`Skipping <check>: ...` with the reason and exits 0, so no check is left
-skipped or pending. Its log names the selected checks.
+and `watchdog`) always run in full on every pull request. A Lobby startup
+check that path scoping does not need is left out of the dynamic matrix, so it
+never starts a runner and does not appear in the checks list. The `plan` log
+names the selected checks and the reason. The `two-players` check still starts
+and finishes with success when it is not needed: it logs
+`Skipping two-players: ...` and exits 0.
 
 See which checks a change would run:
 
 ```sh
 printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --event pull_request --files-from -
+printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --plan --event pull_request --files-from -
 node --test tools/ci-affected-checks.test.mjs
 ```
 
