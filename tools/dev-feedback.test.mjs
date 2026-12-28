@@ -139,8 +139,8 @@ test("Reported from filter narrows by the captured game of origin (#149)", () =>
   assert.equal(model.NO_FILTERS.reportedFrom, "");
   // Every catalog game is offered, sorted by display name.
   assert.deepEqual(plain(model.reportedFromOptions([])).map(model.gameLabel), [
-    "Arrow Legends", "Bullseye", "Cricket Smash", "Fast Hoops", "Galaxy Blitz", "Hyper Puck",
-    "Mini Golf Paradise", "Penalty Kings", "Pool Masters", "Spin Clash", "Strike Zone", "Turbo Rush",
+    "Arrow Legends", "Bullseye", "Cricket Smash", "Echoes of the Archive", "Ember Circuit", "Fast Hoops", "Galaxy Blitz", "Hyper Puck",
+    "Mini Golf Paradise", "Penalty Kings", "Pool Masters", "Skybound Courier", "Spin Clash", "Strike Zone", "Sunken Signal", "Turbo Rush",
   ]);
   assert.ok(plain(model.reportedFromOptions([row(35, { reported_game: "legacy-game" })])).includes("legacy-game"));
   const page = source("src/dev/FeedbacksPage.web.tsx");

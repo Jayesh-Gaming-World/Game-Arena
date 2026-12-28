@@ -651,8 +651,9 @@ async function run(browser, mobile) {
   const filterOptions = (await reportedFromFilter.locator("option").allInnerTexts()).map((text) => text.trim());
   assert.equal(filterOptions[0], "All games", tag + " Reported from filter defaults to All games");
   assert.equal(filterOptions.at(-1), "Not set", tag + " Reported from filter offers Not set");
-  assert.equal(filterOptions.length, 14, tag + " Reported from filter lists every Arena game plus All games and Not set");
-  for (const name of ["Fast Hoops", "Turbo Rush", "Pool Masters", "Cricket Smash", "Mini Golf Paradise"]) {
+  assert.equal(filterOptions.length, 18, tag + " Reported from filter lists every Arena game plus All games and Not set");
+  for (const name of ["Fast Hoops", "Turbo Rush", "Pool Masters", "Cricket Smash", "Mini Golf Paradise",
+    "Sunken Signal", "Ember Circuit", "Skybound Courier", "Echoes of the Archive"]) {
     assert.ok(filterOptions.includes(name), tag + " Reported from filter lists " + name);
   }
   await reportedFromFilter.scrollIntoViewIfNeeded();
@@ -704,10 +705,11 @@ async function run(browser, mobile) {
   assert.equal(await reportedFrom.inputValue(), "basketball", tag + " dropdown starts on the stored game");
   const reportedOptions = await reportedFrom.locator("option").allInnerTexts();
   assert.equal(reportedOptions[0].trim(), "Not set", tag + " dropdown offers Not set");
-  for (const name of ["Fast Hoops", "Turbo Rush", "Pool Masters", "Cricket Smash", "Mini Golf Paradise"]) {
+  for (const name of ["Fast Hoops", "Turbo Rush", "Pool Masters", "Cricket Smash", "Mini Golf Paradise",
+    "Sunken Signal", "Ember Circuit", "Skybound Courier", "Echoes of the Archive"]) {
     assert.ok(reportedOptions.map((text) => text.trim()).includes(name), tag + " dropdown lists " + name);
   }
-  assert.equal(reportedOptions.length, 13, tag + " dropdown lists every Arena game plus Not set");
+  assert.equal(reportedOptions.length, 17, tag + " dropdown lists every Arena game plus Not set");
   assert.equal(await saveChanges.isDisabled(), true, tag + " Save starts disabled");
   await reportedFrom.scrollIntoViewIfNeeded();
   await noClipOrOverlap(page, ".devfb-drawer select, .devfb-drawer input", tag + " triage drawer fields");
