@@ -396,3 +396,13 @@ test("Feedbacks and Git Workflow switch directly while Back and Close remain ind
   render().onBack();
   assert.equal(tool, null);
 });
+
+test("developer feedback opens on In progress and can still show every report (#215)", () => {
+  const list = [row(1, { status: "open" }), row(2, { status: "in_progress" }), row(3, { status: "closed" })];
+  const shown = filters => plain(model.filterFeedback(list, filters).map(item => item.id));
+  assert.deepEqual(plain(model.DEFAULT_FILTERS), { ...plain(model.NO_FILTERS), status: "in_progress" });
+  assert.deepEqual(shown(model.DEFAULT_FILTERS), [2]);
+  assert.deepEqual(shown({ ...model.DEFAULT_FILTERS, status: "closed" }), [3]);
+  assert.deepEqual(shown(model.NO_FILTERS), [1, 2, 3], "clearing filters shows all statuses");
+  assert.match(source("src/dev/FeedbacksPage.web.tsx"), /useState<FeedbackFilters>\(DEFAULT_FILTERS\)/);
+});

@@ -286,6 +286,31 @@ async function exercise(browser, mobile) {
     const feedbacks = page.locator("#dev-feedbacks");
     await feedbacks.waitFor();
     await monitor.waitFor({ state: "hidden" });
+    // #215: the page opens on In progress and every other status stays one choice away.
+    const statusFilter = feedbacks.locator(".devfb-toolbar").getByRole("combobox", { name: "Status", exact: true });
+    const shownStatuses = () => feedbacks.locator("tbody .devfb-status").evaluateAll(nodes => nodes.map(n => n.dataset.status));
+    const countOf = status => feedback.filter(item => !status || item.status === status).length;
+    await feedbacks.locator("tbody tr").first().waitFor();
+    assert.deepEqual(await shownStatuses(), Array(countOf("in_progress")).fill("in_progress"),
+      label + " Production Feedbacks opens on In progress");
+    const filtersToggle = feedbacks.locator(".devfb-toggle");
+    if (await filtersToggle.isVisible()) await press(filtersToggle);
+    assert.equal(await statusFilter.inputValue(), "in_progress", label + " Status filter shows the default");
+    for (const status of ["closed", "", "in_progress"]) {
+      await statusFilter.selectOption(status);
+      assert.equal((await shownStatuses()).length, countOf(status), label + " Status filter can show " + (status || "all statuses"));
+    }
+    if (await filtersToggle.isVisible()) await press(filtersToggle);
+    const brokenWords = await feedbacks.locator("h1").evaluate(node => {
+      const text = node.firstChild;
+      return [...text.data.matchAll(/\S+/g)].filter(({ 0: word, index }) => {
+        const range = document.createRange();
+        range.setStart(text, index);
+        range.setEnd(text, index + word.length);
+        return range.getClientRects().length > 1;
+      }).map(match => match[0]);
+    });
+    assert.deepEqual(brokenWords, [], label + " Production Feedbacks title keeps its words whole");
     const feedbackShortcut = () => assertHeaderShortcut(page, feedbacks, "Git Workflow", "Refresh",
       "Close production feedbacks", label + " Production Feedbacks");
     const workflowShortcut = () => assertHeaderShortcut(page, monitor, "Feedbacks", "Refresh workflow",
