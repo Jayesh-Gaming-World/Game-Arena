@@ -210,6 +210,13 @@ async function exercise(browser, mobile) {
       if (path === "/api/version") return route.fulfill({ json: build });
       if (path === "/api/me") return route.fulfill({ json: { display_name: "ArenaTester", provider: "google",
         games_played: 0, best_score: 0, average_score: 0, progress_scope: "fixture", is_dev: true } });
+      if (path === "/api/dev/contributors") {
+        const headers = await request.allHeaders();
+        if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture") || headers.authorization) return route.fulfill({status:401,json:{detail:"Sign in"}});
+        const contributor = (github_login, id) => ({ id, github_login, display_name:null, role:id===1?"owner":"contributor",
+          auto_merge_enabled:true, status:"active", note:null, added_by:"fixture", created_at:time(-1000), updated_at:time(-1000), revoked_at:null, is_protected:id===1 });
+        return route.fulfill({json:{contributors:[contributor("jayeshVenkat",1),contributor("vsundramurthy",2),contributor("unused",3)]}});
+      }
       if (path === "/api/dev/feedback") return route.fulfill({ json: { total: feedback.length, feedback } });
       if (path === "/api/games/status") return route.fulfill({ json: { games: gameSlugs.map(slug => ({ slug, status: "active" })) } });
       if (path === "/api/dev/git-workflow") {
@@ -845,6 +852,27 @@ async function exercise(browser, mobile) {
     await press(feedbacks.getByRole("button", { name: "Close production feedbacks", exact: true }));
     await feedbacks.waitFor({ state: "hidden" });
     await feedbackNav.waitFor({ state: "hidden" });
+    // Private Contributors shares the same authenticated workflow data, including closed items.
+    await press(page.locator("#arena-developer"));
+    await press(page.locator("#developer-tool-contributors"));
+    const privatePage = page.locator("#dev-private-contributors");
+    await privatePage.waitFor();
+    const venkat = privatePage.getByRole("region", { name:"Contribution activity for vsundramurthy" });
+    await venkat.waitFor();
+    const expected = state.rows.filter(r => r.owner_login?.toLowerCase() === "vsundramurthy");
+    assert.equal(await venkat.locator(".devpc-activity-metrics strong").first().innerText(), String(expected.length));
+    const jayesh = privatePage.getByRole("region", { name:"Contribution activity for jayeshVenkat" });
+    await jayesh.getByRole("button",{name:/grok-bot/}).waitFor();
+    await jayesh.getByRole("button",{name:/claude/}).waitFor();
+    await press(venkat.getByRole("button",{name:/chatgpt/}));
+    await venkat.locator(".devpc-activity-rows li").first().waitFor();
+    assert.equal(await venkat.locator(".devpc-activity-rows li").count(), expected.filter(r=>r.actor==="chatgpt").length);
+    await privatePage.getByText("No tracked contributions for this account.").waitFor();
+    const horizontal = await privatePage.evaluate(el => el.scrollWidth <= el.clientWidth+1);
+    assert.equal(horizontal,true,label + " contributor activity must not overflow horizontally");
+    await page.screenshot({path:"private-contributors-"+label+".png",animations:"disabled",caret:"hide"});
+    await press(privatePage.getByRole("button",{name:"Back to Developer tools",exact:true}));
+    await privatePage.waitFor({state:"hidden"});
     assert.deepEqual(writes, [], label + " monitor performed no dev mutations");
     assert.deepEqual(errors, [], label + " no browser errors");
     console.log(label + " Git Workflow read-only navigation, live polling, lifecycle filters, claim timing, recovery and layout passed");

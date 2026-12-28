@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ContributorActivity } from "./ContributorActivity";
+import { collectContributionActivity, type ContributionActivity } from "./contributorActivityModel";
+import { listGitWorkflow } from "./gitWorkflowApi";
+import { reconcileWorkflowSnapshot } from "./gitWorkflowModel";
 import { Modal } from "react-native";
 import { PanelHeader } from "../PanelHeader";
 import { addContributor, contributorsErrorMessage, listContributors, updateContributor } from "./privateContributorsApi";
@@ -34,6 +38,10 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
   const [filter, setFilter] = useState<ContributorFilter>("all");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [activity, setActivity] = useState<ContributionActivity | null>(null);
+  const [activityError, setActivityError] = useState("");
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityRefresh, setActivityRefresh] = useState(0);
 
   const [githubLogin, setGithubLogin] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -59,6 +67,23 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setActivityLoading(true);
+    setActivityError("");
+    setActivity(null);
+    void collectContributionActivity(async offset => reconcileWorkflowSnapshot(
+      await listGitWorkflow(apiBase, token, null, offset, controller.signal, ""),
+    )).then(result => {
+      if (!controller.signal.aborted) setActivity(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setActivityError("Contribution activity could not be loaded. Refresh to try again.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setActivityLoading(false);
+    });
+    return () => controller.abort();
+  }, [apiBase, token, activityRefresh]);
 
   const summary = contributors ? summarizeContributors(contributors) : { total: 0, active: 0, revoked: 0 };
   const visible = (contributors ?? []).filter((item) => filter === "all" || item.status === filter);
@@ -287,11 +312,15 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
           <section className="devpc-panel" aria-label="Contributors list" aria-busy={loading}>
             <div className="devpc-list-head">
               <h2>Contributors ({visible.length})</h2>
-              <button type="button" className="devfb-btn" onClick={() => void load()} disabled={loading}>
+              <button type="button" className="devfb-btn" onClick={() => { void load(); setActivityRefresh(n => n + 1); }} disabled={loading || activityLoading}>
                 {loading ? "Loading…" : "Refresh"}
               </button>
             </div>
 
+            <p className="devpc-hint">Contribution totals count unique feedback owned by each GitHub account. Linked PRs reflect the associated PRs in Git Workflow; actor is the current recorded owner, not historical authorship.</p>
+            {activityLoading ? <p role="status" className="devpc-hint">Loading contribution activity…</p> : null}
+            {activityError ? <p role="alert" className="devpc-banner" data-tone="error">{activityError}</p> : null}
+            {activity && (!activity.complete || !activity.githubCurrent) ? <p role="status" className="devpc-banner" data-tone="error">Contribution data is incomplete or GitHub observations are stale. Counts and stages are provisional; refresh to verify.</p> : null}
             {loading && !contributors ? (
               <p role="status" className="devpc-empty">Loading Private Contributors…</p>
             ) : visible.length === 0 ? (
@@ -324,6 +353,8 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
                         <span>Added {formatTimestamp(item.created_at)}</span>
                         {item.revoked_at ? <span>Revoked {formatTimestamp(item.revoked_at)}</span> : null}
                       </div>
+
+                      {activity ? <ContributorActivity login={item.github_login} activity={activity} /> : null}
 
                       <div className="devpc-actions">
                         <button
