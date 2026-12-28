@@ -1,0 +1,57 @@
+{
+  "id": "bot-admin",
+  "name": "Bot Admin skillset",
+  "bot_type": "admin",
+  "feedback_id": 300,
+  "description": "Agent-agnostic operating rules for admin bots: bots that run as jayeshVenkat with access to his GitHub repository and Vercel deploys. Every other bot is a contributor bot.",
+  "doc_path": "docs/skillsets/bot-admin/README.md",
+  "requires_admin_access": true,
+  "admin_access": "Runs as jayeshVenkat with access to his GitHub repository and Vercel deploys.",
+  "assignment": {
+    "assign_by": ["skill", "skillset", "role"],
+    "interchangeable": true,
+    "note": "Skills, skillsets and roles are interchangeable and composable. A task can be assigned by skill, by skillset or by role, and a bot can hold any mix of skills. Admin skills still require admin access."
+  },
+  "skills": [
+    {
+      "id": "github-runner-queue-management",
+      "name": "CI runner queue management",
+      "capability": "ci_runner_queue_management",
+      "category": "ci_cd",
+      "doc_path": "docs/skillsets/bot-admin/ci-runner-queue-management.md",
+      "summary": "Manage lanes (priority:critical, priority:high, standard), ci:admitted, approving action_required runs, and dependency-aware ordering."
+    },
+    {
+      "id": "ci-reruns",
+      "name": "CI reruns (infra-only)",
+      "capability": "ci_reruns",
+      "category": "ci_cd",
+      "doc_path": "docs/skillsets/bot-admin/ci-reruns.md",
+      "summary": "Rerun only pure infrastructure failures, once per commit, failed job only, logged with the reason. Never rerun test failures or flakes, and never use empty commits."
+    },
+    {
+      "id": "pr-review-auto-merge",
+      "name": "PR review and merge",
+      "capability": "pr_review_merge",
+      "category": "pr_review",
+      "doc_path": "docs/skillsets/bot-admin/pr-review-and-merge.md",
+      "summary": "Draft-first review: all four mandatory checks and every selected path-scoped check must pass, lifecycle claims are atomic, conflicts are resolved, and titles end with (#id)."
+    },
+    {
+      "id": "vercel-deploys",
+      "name": "Vercel deploys",
+      "capability": "vercel_deploys",
+      "category": "operations",
+      "doc_path": "docs/skillsets/bot-admin/vercel-deploys.md",
+      "summary": "Deploy, promote and roll back production on Vercel, then verify the deployed revision and health."
+    },
+    {
+      "id": "admin-update-sharing",
+      "name": "General update sharing and contributor requests",
+      "capability": "admin_update_sharing",
+      "category": "collaboration",
+      "doc_path": "docs/skillsets/bot-admin/update-sharing-and-action-requests.md",
+      "summary": "Share status updates with all bots and answer contributor action requests through Agent Communication."
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 """Developer > Agent Skillset: auth, seed, readiness evaluation, assignments, skills, attestations."""
+import json
+
 import pytest
 
 from app import dev_agent_skillset as skillset
@@ -52,7 +54,7 @@ def test_dev_auth_enforced_on_every_agent_skillset_route(client, dev, monkeypatc
 
 
 def test_seed_is_idempotent_and_lists_real_skills(client, dev, skillset_db):
-    """Startup seeding creates the six real Game-Arena skills once, even when run repeatedly."""
+    """Startup seeding creates the real Game-Arena skills once, even when run repeatedly."""
     skillset.init_agent_skillset()
     skillset.init_agent_skillset()
     data = client.get(BASE, headers=dev).json()
@@ -60,13 +62,14 @@ def test_seed_is_idempotent_and_lists_real_skills(client, dev, skillset_db):
     assert ids == sorted([
         "separate-pr-per-feedback", "pr-review-auto-merge", "post-merge-visual-verification",
         "github-runner-queue-management", "bot-collaboration-inquiries", "require-feedback-item-for-all-work",
+        "ci-reruns", "vercel-deploys", "admin-update-sharing",
     ])
     runner = next(s for s in data["skills"] if s["id"] == "github-runner-queue-management")
     assert runner["required_capabilities"] == ["approved_contributor", "github_actions_write", "github_pr_write"]
     assert runner["category"] == "ci_cd"
-    assert data["summary"]["total_skills"] == 6
+    assert data["summary"]["total_skills"] == 9
     grok = _bot(data, "jayeshvenkat/grok-bot")
-    assert len(grok["assignments"]) == 6
+    assert len(grok["assignments"]) == 9
     # Approved contributor accounts are tracked even before any actor is observed.
     assert any(b["bot_key"].startswith("vsundramurthy/") for b in data["bots"])
 
@@ -186,3 +189,101 @@ def test_capability_attestation_rules_and_no_secret_leak(client, dev, skillset_d
     text = client.get(BASE, headers=dev).text.lower()
     for forbidden in ("token", "secret", "password"):
         assert forbidden not in text
+
+
+BOT_ADMIN_SKILLS = {
+    "github-runner-queue-management": "ci_runner_queue_management",
+    "ci-reruns": "ci_reruns",
+    "pr-review-auto-merge": "pr_review_merge",
+    "vercel-deploys": "vercel_deploys",
+    "admin-update-sharing": "admin_update_sharing",
+}
+
+
+def test_portal_lists_bot_admin_skillset_with_bot_type_and_capabilities(client, dev, skillset_db):
+    """The overview and the skillsets routes list the Bot Admin skillset (#300) as bot_type admin."""
+    overview = client.get(BASE, headers=dev).json()
+    assert overview["bot_types"] == ["admin", "contributor"]
+    listed = {b["id"]: b for b in overview["skillsets"]}
+    assert "bot-admin" in listed
+
+    res = client.get(f"{BASE}/skillsets", headers=dev)
+    assert res.status_code == 200, res.text
+    assert res.json()["bot_types"] == ["admin", "contributor"]
+    bundle = next(b for b in res.json()["skillsets"] if b["id"] == "bot-admin")
+    assert bundle == listed["bot-admin"]
+
+    single = client.get(f"{BASE}/skillsets/bot-admin", headers=dev)
+    assert single.status_code == 200, single.text
+    assert single.json() == bundle
+    assert client.get(f"{BASE}/skillsets/no-such-skillset", headers=dev).status_code == 404
+
+    assert bundle["bot_type"] == "admin"
+    assert bundle["feedback_id"] == 300
+    assert bundle["requires_admin_access"] is True
+    assert bundle["doc_path"] == "docs/skillsets/bot-admin/README.md"
+    assert bundle["assignment"]["assign_by"] == ["skill", "skillset", "role"]
+    assert bundle["assignment"]["interchangeable"] is True
+
+    members = {m["id"]: m for m in bundle["skills"]}
+    assert {k: m["capability"] for k, m in members.items()} == BOT_ADMIN_SKILLS
+    registered = {s["id"] for s in overview["skills"]}
+    for member in bundle["skills"]:
+        assert member["registered"] is True, member["id"]
+        assert member["id"] in registered
+        assert member["doc_path"].startswith("docs/skillsets/bot-admin/")
+
+    caps = {c["key"]: c for c in overview["capabilities"]}
+    assert caps["admin_bot_access"]["provenance"] == "admin_attested"
+    assert caps["vercel_deploy_access"]["provenance"] == "admin_attested"
+
+
+def test_admin_skillset_skills_are_blocked_without_admin_access(client, dev, skillset_db):
+    """Admin skills need admin bot access: unattested is partial, attested missing is blocked."""
+    data = client.get(BASE, headers=dev).json()
+    reruns = _assignment(data, "jayeshvenkat/grok-bot", "ci-reruns")
+    assert reruns["readiness"] == "partial"
+    assert "admin_bot_access" in reruns["unknown_capabilities"]
+
+    res = client.put(f"{BASE}/assignments", headers=dev, json={
+        "bot_key": "vsundramurthy/chatgpt", "skill_id": "vercel-deploys", "enabled": True})
+    assert res.status_code == 200, res.text
+    res = client.put(f"{BASE}/capabilities", headers=dev, json={
+        "bot_key": "vsundramurthy/chatgpt", "capability_key": "admin_bot_access", "status": "missing"})
+    assert res.status_code == 200, res.text
+    deploy = _assignment(res.json(), "vsundramurthy/chatgpt", "vercel-deploys")
+    assert deploy["readiness"] == "blocked"
+    assert "admin_bot_access" in deploy["missing_capabilities"]
+
+
+def test_skillset_routes_require_developer(client, dev, monkeypatch, skillset_db):
+    """Skillset routes return 401 without a session and 403 for non-developers."""
+    player = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
+    for url in (f"{BASE}/skillsets", f"{BASE}/skillsets/bot-admin"):
+        assert client.get(url).status_code == 401, url
+        assert client.get(url, headers=player).status_code == 403, url
+
+
+def test_bot_admin_skillset_docs_and_agents_link(client, dev, skillset_db):
+    """Every Bot Admin skill has its how-to doc, the docs carry no contact details, and AGENTS.md links the skillset."""
+    import re
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    bundle = client.get(f"{BASE}/skillsets/bot-admin", headers=dev).json()
+    paths = [bundle["doc_path"]] + [m["doc_path"] for m in bundle["skills"]]
+    for rel in paths:
+        doc = repo / rel
+        assert doc.is_file(), rel
+        text = doc.read_text(encoding="utf-8")
+        assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text), f"email address in {rel}"
+    for member in bundle["skills"]:
+        text = (repo / member["doc_path"]).read_text(encoding="utf-8")
+        assert f"`{member['capability']}`" in text, member["doc_path"]
+    readme = (repo / bundle["doc_path"]).read_text(encoding="utf-8")
+    for member in bundle["skills"]:
+        assert Path(member["doc_path"]).name in readme
+    agents = (repo / "AGENTS.md").read_text(encoding="utf-8")
+    assert "docs/skillsets/bot-admin/README.md" in agents
+    manifest = json.loads((repo / "backend/app/agent_skillsets/bot-admin.json").read_text(encoding="utf-8"))
+    assert manifest["bot_type"] == "admin"

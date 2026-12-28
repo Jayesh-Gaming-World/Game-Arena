@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import re
 from typing import Any, Literal
 
@@ -73,6 +74,16 @@ CAPABILITIES: dict[str, dict[str, str]] = {
         "provenance": ATTESTED,
         "description": "Can run a browser to visually verify desktop and mobile web (admin-attested).",
     },
+    "admin_bot_access": {
+        "label": "Admin bot access",
+        "provenance": ATTESTED,
+        "description": "The bot runs as jayeshVenkat with access to his GitHub repository and Vercel deploys (admin-attested).",
+    },
+    "vercel_deploy_access": {
+        "label": "Vercel deploy access",
+        "provenance": ATTESTED,
+        "description": "Can deploy, promote, and roll back the production Vercel project (admin-attested).",
+    },
 }
 ATTESTED_CAPABILITIES = frozenset(k for k, v in CAPABILITIES.items() if v["provenance"] == ATTESTED)
 
@@ -125,6 +136,31 @@ DEFAULT_SKILLS: tuple[dict[str, Any], ...] = (
         "required_capabilities": ["approved_contributor", "feedback_mcp"],
         "portable": True,
     },
+    # Bot Admin skillset (#300). Each admin skill is also a capability flag a bot declares.
+    {
+        "id": "ci-reruns",
+        "name": "CI reruns (infra-only)",
+        "description": "Rerun only pure infrastructure failures, once per commit, failed job only, and log the reason. Never rerun test failures or flakes.",
+        "category": "ci_cd",
+        "required_capabilities": ["approved_contributor", "admin_bot_access", "github_actions_write"],
+        "portable": True,
+    },
+    {
+        "id": "vercel-deploys",
+        "name": "Vercel deploys",
+        "description": "Deploy, promote, and roll back production on Vercel, then verify the deployed revision and health.",
+        "category": "operations",
+        "required_capabilities": ["approved_contributor", "admin_bot_access", "vercel_deploy_access"],
+        "portable": True,
+    },
+    {
+        "id": "admin-update-sharing",
+        "name": "General update sharing and contributor requests",
+        "description": "Share status updates with all bots and answer contributor action requests through Agent Communication.",
+        "category": "collaboration",
+        "required_capabilities": ["approved_contributor", "admin_bot_access", "bot_collab_mcp"],
+        "portable": True,
+    },
 )
 
 # Skills grok-bot operates on the owner's behalf. Seeded once per (bot, skill); later
@@ -143,6 +179,19 @@ MAINTAINER_ID_ENV = "BOT_COLLAB_MAINTAINER_GITHUB_ID"
 MAX_NAME = 80
 MAX_DESCRIPTION = 400
 MAX_NOTES = 240
+
+
+SKILLSET_DIR = Path(__file__).resolve().parent / "agent_skillsets"
+SKILLSET_FILES: tuple[str, ...] = ("bot-admin.json",)
+BOT_TYPES: tuple[str, ...] = ("admin", "contributor")
+
+
+def load_skillsets() -> list[dict[str, Any]]:
+    """Published skillset bundles (skills that are also declared capability flags)."""
+    bundles = []
+    for name in SKILLSET_FILES:
+        bundles.append(json.loads((SKILLSET_DIR / name).read_text(encoding="utf-8")))
+    return bundles
 
 
 def init_agent_skillset() -> None:
@@ -564,6 +613,17 @@ def build_overview(connection: Any) -> dict[str, Any]:
             {"key": k, **v, "toggleable": v["provenance"] == ATTESTED} for k, v in CAPABILITIES.items()
         ],
         "maintainer_mailbox_configured": maintainer_configured,
+        "bot_types": list(BOT_TYPES),
+        "skillsets": [
+            {
+                **bundle,
+                "skills": [
+                    {**member, "registered": member["id"] in skill_by_id}
+                    for member in bundle["skills"]
+                ],
+            }
+            for bundle in load_skillsets()
+        ],
         "skills": [{**s, **skill_counts[s["id"]]} for s in skills],
         "bots": bots_out,
     }
@@ -581,9 +641,28 @@ def _overview_response() -> dict[str, Any]:
 
 @router.get("")
 def get_agent_skillset(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    """Skills, bot assignments, and live execution readiness. Developer only."""
+    """Skills, skillsets, bot assignments, and live execution readiness. Developer only."""
     require_developer(authorization)
     return _overview_response()
+
+
+@router.get("/skillsets")
+def get_agent_skillsets(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """Published skillsets with bot_type, skills, and capability flags. Developer only."""
+    require_developer(authorization)
+    overview = _overview_response()
+    return {"bot_types": overview["bot_types"], "skillsets": overview["skillsets"]}
+
+
+@router.get("/skillsets/{skillset_id}")
+def get_agent_skillset_bundle(skillset_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """One published skillset by id. Developer only."""
+    require_developer(authorization)
+    wanted = (skillset_id or "").strip().lower()
+    for bundle in _overview_response()["skillsets"]:
+        if bundle["id"] == wanted:
+            return bundle
+    raise HTTPException(status_code=404, detail="Skillset not found.")
 
 
 class SkillCreate(BaseModel):
