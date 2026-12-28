@@ -32,7 +32,8 @@ export function TurboStage(props: { game: Game; input: Input; paused: boolean; r
       {...quality}
       frameloop={idle ? "demand" : "always"}
       camera={{ fov: 50, near: 0.3, far: 900, position: [0, 3.2, 8] }}
-      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.94 }}
+      // Reserve multisampling for High; Medium keeps its geometry and resolution.
+      gl={{ antialias: high, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.94 }}
       style={styles.canvas}
       onCreated={({ gl }) => { gl.debug.checkShaderErrors = false; gl.setClearColor("#3a1442", 1); }}
     >
