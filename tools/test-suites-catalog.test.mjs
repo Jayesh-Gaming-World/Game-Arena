@@ -186,8 +186,9 @@ test("resolveGithubJobId finds the numeric Actions job id that GitHub does not e
 
 test("Test Suites UI browser check is wired into the Lobby startup workflow", () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
-  assert.match(workflow, /"--test-suites" \]; then\n\s+NODE_PATH="\$RUNNER_TEMP\/browser\/node_modules" node tools\/test-suites\.browser\.mjs/);
-  assert.match(workflow, /\{"check":"Test Suites UI","args":"--test-suites"\}/);
+  assert.match(workflow, /node tools\/ci-browser-suites\.mjs --check "\$BROWSER_CHECK"/);
+  const suites = readFileSync(new URL("./ci-browser-suites.mjs", import.meta.url), "utf8");
+  assert.match(suites, /suite\("Test Suites UI"[^\n]*command\("test-suites"\)/);
   const catalog = JSON.parse(readFileSync(new URL("../backend/app/test_suites_catalog.json", import.meta.url), "utf8"));
   const suite = catalog.suites.find((s) => s.suite_name === "Test Suites UI");
   assert.ok(suite, "catalog lists the Test Suites UI suite");

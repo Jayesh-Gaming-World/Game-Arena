@@ -10,8 +10,9 @@ const pr = files => affectedChecks({ event: "pull_request", files });
 test("the check list matches the browser checks in the workflows", () => {
   const lobby = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
   // Feedback #237: the plan job builds the dynamic matrix from LOBBY_MATRIX.
-  const matrix = LOBBY_MATRIX.map(entry => entry.check);
-  assert.deepEqual(BROWSER_CHECKS, [...matrix, "browser", "two-players"]);
+  const matrix = new Set(LOBBY_MATRIX.map(entry => entry.suite));
+  assert.deepEqual(new Set(BROWSER_CHECKS), new Set([...matrix, "browser", "two-players"]));
+  for (const suite of matrix) assert.ok(LOBBY_MATRIX.some(entry => entry.check === suite), suite + " retains its check name");
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
 });
 
@@ -159,7 +160,7 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
   assert.deepEqual(run(["client/src/dev/TestSuitesPage.web.tsx"]), ["Test Suites UI"]);
   assert.deepEqual(run(["client/src/dev/testSuitesModel.ts"]), ["Test Suites UI"]);
   assert.ok(run(["backend/app/dev_test_suites.py"]).includes("Test Suites UI"));
-  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.args === "--test-suites"));
+  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.suite === "Test Suites UI"));
 });
 
 test("story game changes run the campaign browser suite", () => {
