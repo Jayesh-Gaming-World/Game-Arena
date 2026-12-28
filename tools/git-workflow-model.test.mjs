@@ -189,3 +189,33 @@ test("live highlights start only after baseline, retain original expiry and drop
   assert.deepEqual([...second], [[198, now + WORKFLOW_HIGHLIGHT_MS]]);
   assert.deepEqual(updatedWorkflowRows([changed, b], [changed, b], now + WORKFLOW_HIGHLIGHT_MS, second), empty);
 });
+
+import { consistentWorkflowStage, githubObservationLagsLifecycle, reconcileWorkflowSnapshot } from "../client/src/dev/gitWorkflowModel.ts";
+
+test("fixed feedback does not keep a contradictory PR draft stage", () => {
+  const fixedDraft = row({ feedback_status: "fixed", stage: "pr_draft", pr_state: "draft", claims: [] });
+  assert.equal(consistentWorkflowStage(fixedDraft), "merged");
+  assert.equal(githubObservationLagsLifecycle(fixedDraft), true);
+  const verifying = row({ feedback_status: "fixed", stage: "pr_draft", pr_state: "draft", claims: [job()] });
+  assert.equal(consistentWorkflowStage(verifying), "post_merge");
+  const claimed = row({ feedback_status: "in_progress", stage: "pr_ready", pr_state: "ready", claims: [job()] });
+  assert.equal(consistentWorkflowStage(claimed), "post_merge");
+  const openDraft = row({ feedback_status: "in_progress", stage: "pr_draft", pr_state: "draft", claims: [] });
+  assert.equal(consistentWorkflowStage(openDraft), "pr_draft");
+  const closed = row({ feedback_status: "closed", stage: "closed", pr_state: "draft", claims: [] });
+  assert.equal(consistentWorkflowStage(closed), "closed");
+  const staleUnknown = row({ feedback_status: "fixed", stage: "unknown", pr_state: "draft", claims: [] });
+  assert.equal(consistentWorkflowStage(staleUnknown), "merged");
+});
+
+test("reconcile keeps observed GitHub draft while correcting the stage badge", () => {
+  const snapshot = reconcileWorkflowSnapshot({
+    server_time: stamp(0), github_status: "ok", github_observed_at: stamp(-20), total: 1,
+    stage_counts: { pr_draft: 1, merged: 0 },
+    rows: [row({ feedback_status: "fixed", stage: "pr_draft", pr_state: "draft", claims: [] })],
+  });
+  assert.equal(snapshot.rows[0].stage, "merged");
+  assert.equal(snapshot.rows[0].pr_state, "draft");
+  assert.equal(snapshot.stage_counts.pr_draft, 0);
+  assert.equal(snapshot.stage_counts.merged, 1);
+});

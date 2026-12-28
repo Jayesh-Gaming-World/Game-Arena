@@ -88,6 +88,46 @@ export const CLAIM_LABELS: Record<ClaimState, string> = {
   unclaimed: "Waiting for a worker", completed: "Completed", unknown: "Unknown",
 };
 
+
+/** Keep a fixed or post-merge row from rendering a cached PR draft/ready stage.
+ * The observed GitHub PR state is left unchanged so a stale draft is not rewritten as merged. */
+export function consistentWorkflowStage(row: WorkflowRow): WorkflowStage {
+  if (row.feedback_status === "closed" || row.stage === "closed") return row.stage;
+  const postMergeClaim = row.claims.some(claim => claim.job_type === "post_merge_verification");
+  if (row.feedback_status !== "fixed" && !postMergeClaim) return row.stage;
+  const contradictory = row.stage === "pr_draft" || row.stage === "pr_ready"
+    || (row.stage === "unknown" && (row.pr_state === "draft" || row.pr_state === "ready"));
+  if (!contradictory) return row.stage;
+  const unfinished = row.claims.some(claim =>
+    claim.job_type === "post_merge_verification"
+    && claim.status !== "completed"
+    && !claim.completed_at
+    && (row.pr_number == null || claim.pr_number == null || claim.pr_number === row.pr_number));
+  return unfinished ? "post_merge" : "merged";
+}
+
+export function githubObservationLagsLifecycle(row: WorkflowRow): boolean {
+  const stage = consistentWorkflowStage(row);
+  return (stage === "merged" || stage === "post_merge")
+    && (row.pr_state === "draft" || row.pr_state === "ready");
+}
+
+export function reconcileWorkflowSnapshot(snapshot: WorkflowSnapshot): WorkflowSnapshot {
+  let changed = false;
+  const counts = snapshot.stage_counts ? { ...snapshot.stage_counts } : undefined;
+  const rows = snapshot.rows.map(row => {
+    const stage = consistentWorkflowStage(row);
+    if (stage === row.stage) return row;
+    changed = true;
+    if (counts) {
+      counts[row.stage] = Math.max(0, (counts[row.stage] ?? 0) - 1);
+      counts[stage] = (counts[stage] ?? 0) + 1;
+    }
+    return { ...row, stage };
+  });
+  return changed ? { ...snapshot, rows, stage_counts: counts ?? snapshot.stage_counts } : snapshot;
+}
+
 export function workflowStageLabel(stage: string) {
   return WORKFLOW_STAGES.find(([key]) => key === stage)?.[1] ?? "Unknown";
 }
