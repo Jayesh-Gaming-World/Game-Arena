@@ -17,9 +17,19 @@ GAME_SLUGS = {
     game: {"cricket": "cricket-smash", "penalty": "penalty-kings"}.get(game, game.replace("_", "-"))
     for game in get_args(Game)
 }
+# Story campaigns have local checkpoints and no score submission, leaderboard or
+# reward contract. Keep these catalog/metrics identifiers separate from schemas.Game,
+# which identifies games trusted by the existing competitive score APIs.
+STORY_GAME_SLUGS = {
+    "sunken_signal": "sunken-signal",
+    "ember_circuit": "ember-circuit",
+    "skybound_courier": "skybound-courier",
+    "echoes_archive": "echoes-archive",
+}
+GAME_SLUGS.update(STORY_GAME_SLUGS)
 SLUG_GAMES = {slug: game for game, slug in GAME_SLUGS.items()}
 # New titles stay out of the lobby until a developer activates them in Games Control.
-ARCHIVED_AT_LAUNCH = ("hyper_puck_v2",)
+ARCHIVED_AT_LAUNCH = ("hyper_puck_v2", *STORY_GAME_SLUGS)
 
 
 class GameUpdate(BaseModel):

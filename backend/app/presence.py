@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.auth import require_developer, user_from_authorization
 from app.db import get_connection
+from app.game_control import STORY_GAME_SLUGS
 from app.game_metrics import close_game_play, finish_game_play, observe_game_play
 
 router = APIRouter()
@@ -33,6 +34,7 @@ ACCOUNT_TYPES = ("google", "facebook", "apple", "guest")
 GAME_SLUGS = frozenset({
     "basketball", "bullseye", "galaxy_blitz", "turbo_rush", "penalty_kings", "strike_zone",
     "cricket_smash", "hyper_puck", "hyper_puck_v2", "pool_masters", "spin_clash", "arrow_legends", "mini_golf_paradise",
+    *STORY_GAME_SLUGS,
 })
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]")

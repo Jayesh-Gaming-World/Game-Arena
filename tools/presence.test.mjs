@@ -128,3 +128,10 @@ test("#193 Active Players search matches OAuth name and email", () => {
   assert.deepEqual(filterPlayers(players, "all", "legacy@").map((p) => p.session_id), ["b"]);
   assert.deepEqual(filterPlayers(players, "all", "pixelfox").map((p) => p.session_id), ["b"]);
 });
+
+test("story campaigns report solo play with distinct names", () => {
+  for (const [screen, slug, title] of [["sunken","sunken_signal","Sunken Signal"], ["ember","ember_circuit","Ember Circuit"], ["skybound","skybound_courier","Skybound Courier"], ["archive","echoes_archive","Echoes of the Archive"]]) {
+    assert.deepEqual(classifyActivity({screen}, {slug,label:title,playing:true,mode:"solo"}), {activity_state:"playing",activity_label:title,game_slug:slug,game_mode:"solo"});
+    assert.deepEqual(classifyActivity({screen}, {slug,label:title,playing:false,mode:"solo"}), {activity_state:"hanging_out",activity_label:title,game_slug:slug,game_mode:"none"});
+  }
+});

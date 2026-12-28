@@ -6,7 +6,7 @@ export const gameSlugs = [
 ];
 
 // Titles that ship archived: older releases do not list them, so checks accept either catalog.
-export const unreleasedSlugs = ["hyper-puck-v2"];
+export const unreleasedSlugs = ["hyper-puck-v2", "sunken-signal", "ember-circuit", "skybound-courier", "echoes-archive"];
 
 const statuses = new Set(["active", "archived", "suspended"]);
 

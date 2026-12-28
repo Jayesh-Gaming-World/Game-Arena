@@ -383,6 +383,7 @@ from `web/` and answer API requests with synthetic data.
 | Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
 | Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
 | Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
+| Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
 
 To reproduce all Hardcore cases in their original order, run `node tools/hardcore.browser.mjs` with no shard flag. For any named Lobby test, `node tools/ci-browser-suites.mjs --check '<check name>'` also runs the exact allowlisted command(s).
 
