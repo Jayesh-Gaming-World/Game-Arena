@@ -501,3 +501,7 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
     web, then mark it `closed`.
 14. Copy this playbook into the new repository and adjust project-specific
     names (checks, URLs, ports).
+
+## Test Suites Dashboard (CI Telemetry)
+
+To reuse Game Arena's **Developer → Test Suites** dashboard (static test catalog, Postgres suite/test-case telemetry, non-blocking JUnit/Node CI reporters, and GitHub Actions sync), follow the [CI Test Suites Dashboard guide](ci-test-suites-dashboard.md).
