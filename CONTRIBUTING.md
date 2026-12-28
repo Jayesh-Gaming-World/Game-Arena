@@ -312,6 +312,11 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
     `grok-bot`, `chatgpt`, `claude`, `gemini` or another assistant name.
     The header may also be written `Lifecycle owner:`. `enforce-rules`
     fails when this line is missing or malformed.
+  - Every pull request title must end with `(#<id>)` matching that same
+    feedback ID, for example `Fix lobby layout (#220)`. `enforce-rules`
+    fails when the trailing title ID is missing, when it is a pull-request
+    mention such as `PR (#<id>)`, or when it does not match
+    `Feedback: #<id>` in the body. The body line is still required.
 - **`actor:*` labels and scheduler discovery.** For an approved author,
   the webhook review/gate routine turns `<actor>` into a kebab-case slug and
   keeps exactly one
@@ -538,7 +543,8 @@ per AGENTS.md.
    secret access disabled. Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md)
    and include the summary and test results in the body, with exactly one
    feedback reference, `Feedback: #<id>`, and the owner line
-   `Lifecycle-Owner: <github_login> (<actor>)`. `enforce-rules` requires both.
+   `Lifecycle-Owner: <github_login> (<actor>)`. End the pull request title
+   with `(#<id>)` matching that feedback ID. `enforce-rules` requires all three.
 4. Verify the source fork, branch, head SHA, target branch and changed
    files on GitHub. Save the PR URL and feedback ID in your work log.
 

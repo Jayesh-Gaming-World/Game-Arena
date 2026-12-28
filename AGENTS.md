@@ -59,7 +59,9 @@ user to run commands.
    `main`. This fork requirement does not apply to `jayeshVenkat`'s own
    bots, which push branches directly to `Jayesh-Gaming-World/Game-Arena`
    and open the PR from that branch. Include the feedback ID, change summary
-   and test results. Verify the PR URL, base, head and diff. Record the link
+   and test results. Every pull request title must end with `(#<id>)`,
+   matching the single `Feedback: #<id>` in the PR body, for example
+   `Fix lobby layout (#220)`. Verify the PR URL, base, head and diff. Record the link
    in the work log and keep feedback `in_progress` while the PR is open.
 
    **Open every pull request as a draft first.** This rule applies to every
@@ -176,6 +178,11 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
     `grok-bot`, `chatgpt`, `claude`, `gemini` or another assistant name.
     The header may also be written `Lifecycle owner:`. `enforce-rules`
     fails when this line is missing or malformed.
+  - Every pull request title must end with `(#<id>)` matching that same
+    feedback ID, for example `Fix lobby layout (#220)`. `enforce-rules`
+    fails when the trailing title ID is missing, when it is a pull-request
+    mention such as `PR (#<id>)`, or when it does not match
+    `Feedback: #<id>` in the body. The body line is still required.
 - **`actor:*` labels and scheduler discovery.** For an approved author,
   the webhook review/gate routine turns `<actor>` into a kebab-case slug and
   keeps exactly one

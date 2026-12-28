@@ -154,6 +154,61 @@ test("null title and body are handled", () => {
   assert.equal(r.ok, false);
 });
 
+test("passes when title ends with (#218) and body has Feedback: #218", () => {
+  const r = evaluatePrRules(base({
+    title: "Guard Git Workflow stale PR snapshots (#218)",
+    body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+  }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.feedbackIds, [218]);
+});
+
+test("fails when body has Feedback: #218 but title omits trailing (#218)", () => {
+  const r = evaluatePrRules(base({
+    title: "Guard Git Workflow stale PR snapshots",
+    body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+  }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)" matching the linked feedback item/);
+  assert.match(r.errors.join(" "), /Fix lobby layout \(#<id>\)/);
+});
+
+test("fails when title ends with (#218) and body has Feedback: #219", () => {
+  const r = evaluatePrRules(base({
+    title: "Guard Git Workflow stale PR snapshots (#218)",
+    body: "Feedback: #219\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+  }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /More than one feedback item|#218.*#219|#219.*#218/);
+});
+
+test("fails when title ends with PR (#218)", () => {
+  const r = evaluatePrRules(base({
+    title: "Follow-up PR (#218)",
+    body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+  }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)" matching the linked feedback item/);
+});
+
+test("fails when title ends with pull request (#218)", () => {
+  const r = evaluatePrRules(base({
+    title: "Follow-up pull request (#218)",
+    body: "Feedback: #218\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+  }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /PR title must end with "\(#<id>\)"/);
+});
+
+test("fails when only the title has trailing (#218) and the body lacks Feedback: #<id>", () => {
+  const r = evaluatePrRules(base({
+    title: "Guard Git Workflow stale PR snapshots (#218)",
+    body: "Lifecycle-Owner: jayeshVenkat (grok-bot)",
+  }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /PR body must include "Feedback: #<id>"/);
+});
+
 // ---------- Rule 3: tests for code changes ----------
 
 test("backend/app change without tests fails", () => {
