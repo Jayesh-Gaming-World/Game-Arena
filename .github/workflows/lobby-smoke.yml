@@ -102,6 +102,7 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ac-economy.browser.mjs
           elif [ "${{ matrix.args }}" = "--hyper-puck-idle" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyperpuck-idle.browser.mjs
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyperpuck-comfort.browser.mjs
           elif [ "${{ matrix.args }}" = "--hyper-puck-v2" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyper-puck-v2.browser.mjs
           elif [ "${{ matrix.args }}" = "--strike-camera" ]; then
@@ -156,6 +157,13 @@ jobs:
         with:
           name: Strike Zone UI review screenshots
           path: strike-camera-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'Hyper Puck UI'
+        with:
+          name: Hyper Puck comfort review screenshots
+          path: hyperpuck-comfort-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4

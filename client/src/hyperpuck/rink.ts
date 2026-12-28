@@ -251,7 +251,7 @@ export function iceTexture(): THREE.Texture | null {
   g.lineJoin = "round";
   g.lineCap = "round";
   for (const line of rinkLines()) {
-    for (const [width, alpha] of [[60, 0.035], [34, 0.07], [18, 0.12], [8, 0.26]]) {
+    for (const [width, alpha] of [[60, 0.012], [34, 0.025], [18, 0.045], [8, 0.1]]) {
       g.strokeStyle = line.color;
       g.globalAlpha = alpha;
       g.lineWidth = width * k * Math.min(1, line.width / 0.04);

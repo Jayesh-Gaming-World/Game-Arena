@@ -143,7 +143,7 @@ from `web/` and answer API requests with synthetic data.
 | Fast Hoops UI | `node tools/fast-hoops.browser.mjs` |
 | Fast Hoops idle UI | `node tools/hoops-idle.browser.mjs` |
 | Arena Boosts UI | `node tools/boosts.browser.mjs`<br>`node tools/arena-boost.browser.mjs`<br>`node tools/reload-ac.browser.mjs`<br>`node tools/gamer-id.browser.mjs`<br>`node tools/ac-economy.browser.mjs` |
-| Hyper Puck UI | `node tools/hyperpuck-idle.browser.mjs` |
+| Hyper Puck UI | `node tools/hyperpuck-idle.browser.mjs`<br>`node tools/hyperpuck-comfort.browser.mjs` |
 | Hyper Puck V2 UI | `node tools/hyper-puck-v2.browser.mjs` |
 | Strike Zone UI | `node tools/strike-camera.browser.mjs` |
 | Turbo Rush UI | `node tools/turbo-idle.browser.mjs`<br>`node tools/garage.browser.mjs` |

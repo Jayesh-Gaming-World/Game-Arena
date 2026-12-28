@@ -36,7 +36,7 @@ const finish = {
     }`,
 };
 
-/** Neon bloom over the whole scene. */
+/** Subtle High-quality accents; gameplay pieces remain solid and readable. */
 function Bloom() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
@@ -47,7 +47,7 @@ function Bloom() {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     const next = new EffectComposer(gl, target);
     next.addPass(new RenderPass(scene, camera));
-    next.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.42, 0.5, 0.9));
+    next.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.25, 1.3));
     next.addPass(new OutputPass());
     next.addPass(new ShaderPass(finish));
     return next;

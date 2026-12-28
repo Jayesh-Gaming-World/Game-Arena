@@ -39,7 +39,7 @@ const shader = {
       sum /= 16.0;
       vec3 view = normalize(cameraPosition - vWorld);
       float fresnel = 0.2 + 0.8 * pow(1.0 - clamp(view.y, 0.0, 1.0), 2.0);
-      gl_FragColor = vec4(sum * fresnel * (1.0 - rough * 0.75) * 0.95, 1.0);
+      gl_FragColor = vec4(sum * fresnel * (1.0 - rough * 0.75) * 0.22, 1.0);
     }`,
 };
 

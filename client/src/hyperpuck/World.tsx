@@ -18,7 +18,7 @@ const archModel = require("../../assets/models/hyper-puck-arch.glb") as number;
 
 const CYAN = "#00d4ff";
 const CRIMSON = "#ff1e4d";
-const ORANGE = "#ff7a00";
+const ORANGE = "#efab49";
 
 /** Pointer position on the stage in device coordinates; the world turns it into a spot on the ice. */
 export type Pointer = { x: number; y: number; moved: boolean };
@@ -154,24 +154,24 @@ function Ice() {
           map={texture}
           emissive="#ffffff"
           emissiveMap={texture}
-          emissiveIntensity={texture ? 0.27 : 0}
-          roughness={surface ? 1 : 0.3}
-          metalness={0.25}
-          envMapIntensity={0.3}
+          emissiveIntensity={texture ? 0.11 : 0}
+          roughness={surface ? 1 : 0.78}
+          metalness={0.08}
+          envMapIntensity={0.12}
         />
       </mesh>
       <mesh geometry={blue} position={[0, 0.006, 0]}>
-        <meshBasicMaterial color={hdr(BLUE, 1.08)} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={hdr(BLUE, 0.85)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
       <mesh geometry={red} position={[0, 0.006, 0]}>
-        <meshBasicMaterial color={hdr(RED, 1.35)} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={hdr(RED, 0.95)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
       {/* A near-white core down the middle of each tube. */}
       <mesh geometry={blueCore} position={[0, 0.0075, 0]}>
-        <meshBasicMaterial color={hdr("#9fe2ff", 1.05)} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={hdr("#9fe2ff", 0.7)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
       <mesh geometry={redCore} position={[0, 0.0075, 0]}>
-        <meshBasicMaterial color={hdr("#ff9db2", 1.1)} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={hdr("#ff9db2", 0.7)} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
       {surface && high ? <IceReflection wear={surface.rough} /> : null}
     </group>
@@ -191,10 +191,10 @@ function RinkTrim({ effects }: { effects: Effects }) {
   const playerGlow = useRef<THREE.MeshBasicMaterial>(null);
   const aiGlow = useRef<THREE.MeshBasicMaterial>(null);
   useFrame(() => {
-    playerGlow.current?.color.set(CYAN).multiplyScalar(0.9 + effects.flashPlayer * 4);
-    aiGlow.current?.color.set(CRIMSON).multiplyScalar(1 + effects.flashAi * 4);
+    playerGlow.current?.color.set(CYAN).multiplyScalar(0.65 + effects.flashPlayer * 0.8);
+    aiGlow.current?.color.set(CRIMSON).multiplyScalar(0.7 + effects.flashAi * 0.8);
     spills.current.forEach((spill, i) => {
-      if (spill) spill.opacity = 0.42 + (i === 0 ? effects.flashPlayer : effects.flashAi) * 0.58;
+      if (spill) spill.opacity = 0.12 + (i === 0 ? effects.flashPlayer : effects.flashAi) * 0.24;
     });
   });
   const corners: [number, number, number][] = [
@@ -212,7 +212,7 @@ function RinkTrim({ effects }: { effects: Effects }) {
           </mesh>
           <mesh position={[CORNER_CHAMFER / 2, 0.133, -CORNER_CHAMFER / 2]} rotation={[0, -Math.PI / 4, 0]}>
             <boxGeometry args={[CORNER_CHAMFER * 1.2, 0.014, 0.03]} />
-            <meshBasicMaterial color={hdr(z > 0 ? CYAN : CRIMSON, 2)} toneMapped={false} />
+            <meshBasicMaterial color={hdr(z > 0 ? CYAN : CRIMSON, 0.85)} toneMapped={false} />
           </mesh>
         </group>
       ))}
@@ -221,7 +221,7 @@ function RinkTrim({ effects }: { effects: Effects }) {
           {/* Sensor light spilling up out of the pocket and onto the ice in front of the slot. */}
           <mesh position={[0, 0.012, s * 0.06]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[GOAL_HALF_X * 2.7, 0.8]} />
-            <meshBasicMaterial ref={(o) => { spills.current[side] = o; }} map={soft} color={s > 0 ? CYAN : CRIMSON} opacity={0.42} {...additive} />
+            <meshBasicMaterial ref={(o) => { spills.current[side] = o; }} map={soft} color={s > 0 ? CYAN : CRIMSON} opacity={0.12} {...additive} />
           </mesh>
           <mesh position={[0, -0.04, s * 0.17]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[GOAL_HALF_X * 2, 0.36]} />
@@ -236,7 +236,7 @@ function RinkTrim({ effects }: { effects: Effects }) {
             <group key={x} position={[x, 0, 0]}>
               <mesh position={[0, 0.125, 0]}>
                 <cylinderGeometry args={[0.026, 0.026, 0.2, 24]} />
-                <meshBasicMaterial color={hdr(s > 0 ? CYAN : CRIMSON, 2.2)} toneMapped={false} />
+                <meshBasicMaterial color={hdr(s > 0 ? CYAN : CRIMSON, 0.9)} toneMapped={false} />
               </mesh>
               <mesh position={[0, 0.125, 0]}>
                 <cylinderGeometry args={[0.04, 0.04, 0.2, 24, 1, true]} />
@@ -250,7 +250,7 @@ function RinkTrim({ effects }: { effects: Effects }) {
               ))}
               <mesh position={[0, 0.262, 0]}>
                 <sphereGeometry args={[0.03, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                <meshBasicMaterial color={hdr(s > 0 ? CYAN : CRIMSON, 1.8)} toneMapped={false} />
+                <meshBasicMaterial color={hdr(s > 0 ? CYAN : CRIMSON, 0.85)} toneMapped={false} />
               </mesh>
             </group>
           ))}
@@ -289,7 +289,9 @@ function Table({ onLoaded }: { onLoaded: () => void }) {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       const material = mesh.material as THREE.MeshStandardMaterial;
-      material.envMapIntensity = 1.15;
+      material.envMapIntensity = 0.4;
+      material.roughness = Math.max(material.roughness, 0.5);
+      material.metalness = Math.min(material.metalness, 0.5);
       sharpen(material);
       if (!material.name.startsWith("LED")) {
         mesh.castShadow = true;
@@ -297,13 +299,13 @@ function Table({ onLoaded }: { onLoaded: () => void }) {
       }
       if (material.name === "LEDCyan") {
         material.emissive.set("#12b4ff");
-        material.emissiveIntensity = 1.5;
+        material.emissiveIntensity = 0.4;
       } else if (material.name === "LEDRed") {
         material.emissive.set("#ff1a45");
-        material.emissiveIntensity = 1.8;
+        material.emissiveIntensity = 0.45;
       } else if (material.name === "LEDAmber") {
         material.emissive.set("#ff6a1a");
-        material.emissiveIntensity = 1.6;
+        material.emissiveIntensity = 0.4;
       }
     });
     return model;
@@ -448,7 +450,7 @@ function Atmosphere({ effects }: { effects: Effects }) {
         beam: new THREE.ShaderMaterial({
           vertexShader: beamVertex,
           fragmentShader: beamFragment,
-          uniforms: { color: { value: new THREE.Color(lamp.color) }, strength: { value: 0.55 } },
+          uniforms: { color: { value: new THREE.Color(lamp.color) }, strength: { value: 0.18 } },
           transparent: true,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
@@ -489,7 +491,7 @@ function Atmosphere({ effects }: { effects: Effects }) {
       cone.position.copy(v.from).addScaledVector(v.dir, length / 2);
       cone.scale.set(1, length, 1);
       const flash = i < 2 ? effects.flashAi : effects.flashPlayer;
-      lamp.beam.uniforms.strength.value = 0.5 + Math.sin(clock.elapsedTime * 0.8 + i) * 0.06 + flash * 0.9;
+      lamp.beam.uniforms.strength.value = 0.18 + Math.sin(clock.elapsedTime * 0.8 + i) * 0.025 + flash * 0.18;
     });
     puffs.forEach((puff, i) => {
       const sprite = clouds.current[i];
@@ -513,10 +515,10 @@ function Atmosphere({ effects }: { effects: Effects }) {
           <group ref={(o) => { groups.current[i] = o; }}>
             <mesh>
               <sphereGeometry args={[0.09, 16, 12]} />
-              <meshBasicMaterial color={hdr("#f4f8ff", 3)} toneMapped={false} />
+              <meshBasicMaterial color={hdr("#f4f8ff", 0.9)} toneMapped={false} />
             </mesh>
             <sprite scale={[1.5, 1.5, 1]}>
-              <spriteMaterial map={glow} color={lamp.color} opacity={0.85} {...additive} />
+              <spriteMaterial map={glow} color={lamp.color} opacity={0.25} {...additive} />
             </sprite>
           </group>
         </group>
@@ -537,21 +539,26 @@ function teamMallet(model: THREE.Group, color: string): THREE.Group {
     sharpen(source);
     if (name === "MalletShell") {
       mesh.material = new THREE.MeshPhysicalMaterial({
-        color, emissive: color, emissiveIntensity: 0.24, roughness: 0.14, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.35,
+        color, emissive: color, emissiveIntensity: 0.06, roughness: 0.68, metalness: 0.08, clearcoat: 0.05, clearcoatRoughness: 0.65, envMapIntensity: 0.35,
       });
     } else if (name === "MalletCollar") {
       // Brushed aluminium, straight from the model's own maps.
-      source.envMapIntensity = 1.5;
+      // Keep the collar distinct without a mirror-bright highlight.
+      mesh.material = source.clone();
+      const collar = mesh.material as THREE.MeshStandardMaterial;
+      collar.roughness = Math.max(collar.roughness, 0.55);
+      collar.metalness = Math.min(collar.metalness, 0.4);
+      collar.envMapIntensity = 0.35;
       mesh.receiveShadow = false;
     } else if (name === "MalletGrip") {
       mesh.material = new THREE.MeshPhysicalMaterial({
-        color, emissive: color, emissiveIntensity: 0.12, roughness: 0.34, metalness: 0.45, clearcoat: 0.5, clearcoatRoughness: 0.25,
-        normalMap: source.normalMap, normalScale: new THREE.Vector2(1, 1), envMapIntensity: 1.4,
+        color, emissive: color, emissiveIntensity: 0.05, roughness: 0.72, metalness: 0.08, clearcoat: 0.05, clearcoatRoughness: 0.65,
+        normalMap: source.normalMap, normalScale: new THREE.Vector2(1, 1), envMapIntensity: 0.35,
       });
     } else if (name === "MalletCoreGlow") {
-      mesh.material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.35, roughness: 0.55 });
+      mesh.material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.12, roughness: 0.7 });
     } else {
-      mesh.material = new THREE.MeshStandardMaterial({ color: "#0b1220", emissive: color, emissiveIntensity: 0.2, roughness: 0.4, metalness: 0.7 });
+      mesh.material = new THREE.MeshStandardMaterial({ color: "#0b1220", emissive: color, emissiveIntensity: 0.03, roughness: 0.65, metalness: 0.15 });
     }
   });
   return clone;
@@ -562,11 +569,11 @@ function FallbackMallet({ color }: { color: string }) {
     <group>
       <mesh position={[0, 0.07, 0]}>
         <cylinderGeometry args={[MALLET_RADIUS, MALLET_RADIUS, 0.14, 40]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.7} roughness={0.15} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.06} roughness={0.68} />
       </mesh>
       <mesh position={[0, 0.2, 0]}>
         <sphereGeometry args={[0.16, 32, 20]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.1} roughness={0.1} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.08} roughness={0.72} />
       </mesh>
     </group>
   );
@@ -584,17 +591,12 @@ function ContactShadow({ radius }: { radius: number }) {
 }
 
 const Mallet = React.forwardRef<THREE.Group, { model: THREE.Group | null; color: string }>(function Mallet({ model, color }, ref) {
-  const glow = useMemo(() => glowTexture(1.7), []);
   const mesh = useMemo(() => (model ? teamMallet(model, color) : null), [model, color]);
   return (
     <group ref={ref}>
       {mesh ? <primitive object={mesh} /> : <FallbackMallet color={color} />}
       <ContactShadow radius={MALLET_RADIUS} />
-      <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.55, 1.55]} />
-        <meshBasicMaterial map={glow} color={color} opacity={0.38} {...additive} />
-      </mesh>
-      <pointLight position={[0, 0.55, 0]} color={color} intensity={1.1} distance={2.6} decay={2} />
+      {/* A dark contact shadow anchors the solid striker; never paint a luminous halo under it. */}
     </group>
   );
 });
@@ -651,9 +653,9 @@ const Impacts = React.forwardRef<ImpactsHandle>(function Impacts(_, ref) {
       if (t >= 1) continue;
       const power = pool.power[i];
       ring.scale.setScalar(0.18 + (1 - (1 - t) * (1 - t)) * (0.5 + power * 0.9));
-      (ring.material as THREE.MeshBasicMaterial).opacity = (1 - t) * (1 - t) * (0.4 + power * 0.6);
+      (ring.material as THREE.MeshBasicMaterial).opacity = (1 - t) * (1 - t) * (0.25 + power * 0.3);
       flash.scale.setScalar((0.5 + power) * (1 - t * 0.6));
-      flash.material.opacity = Math.pow(1 - t, 3) * (0.5 + power * 0.5);
+      flash.material.opacity = Math.pow(1 - t, 3) * (0.12 + power * 0.2);
     }
   });
   return (
@@ -688,15 +690,16 @@ function Arch({ effects }: { effects: Effects }) {
       if (!mesh.isMesh) return;
       const material = mesh.material as THREE.MeshStandardMaterial;
       sharpen(material);
-      material.envMapIntensity = 1.1;
+      material.envMapIntensity = 0.4;
+      material.roughness = Math.max(material.roughness, 0.5);
       // Mirrored lettering reads as broken text on the ice, so only the main camera (layer 1) sees it.
       if (material.name === "ArchSign") mesh.layers.set(1);
       if (material.name === "ArchLEDA") {
         material.emissive.set("#12b4ff");
-        material.emissiveIntensity = 2.1;
+        material.emissiveIntensity = 0.45;
       } else if (material.name === "ArchLEDB") {
         material.emissive.set("#ff1a45");
-        material.emissiveIntensity = 2.4;
+        material.emissiveIntensity = 0.5;
       } else if (material.name === "ArchSign") {
         material.emissive.set("#bfeaff");
         sign.current = material;
@@ -705,7 +708,7 @@ function Arch({ effects }: { effects: Effects }) {
     return model;
   }, [model]);
   useFrame(({ clock }) => {
-    if (sign.current) sign.current.emissiveIntensity = 1.15 + Math.sin(clock.elapsedTime * 2.2) * 0.07 + (effects.flashAi + effects.flashPlayer) * 2.4;
+    if (sign.current) sign.current.emissiveIntensity = 0.62 + Math.sin(clock.elapsedTime * 2.2) * 0.02 + (effects.flashAi + effects.flashPlayer) * 0.35;
   });
   return prepared ? <primitive object={prepared} /> : null;
 }
@@ -729,13 +732,18 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
       mesh.castShadow = true;
       if (name === "PuckCollar") {
         sharpen(source);
-        source.emissive.set("#ff5a00");
-        source.emissiveIntensity = 0.18;
-        source.envMapIntensity = 1.5;
+        const collar = source.clone();
+        collar.color.set("#503727");
+        collar.emissive.set("#ff5a00");
+        collar.emissiveIntensity = 0.04;
+        collar.roughness = Math.max(collar.roughness, 0.55);
+        collar.metalness = Math.min(collar.metalness, 0.25);
+        collar.envMapIntensity = 0.3;
+        mesh.material = collar;
         return;
       }
-      const glow = name === "PuckRingGlow" ? ["#ffa81f", 1.45] as const : name === "PuckEdgeGlow" ? [ORANGE, 1.35] as const : ["#ff4a00", 0.55] as const;
-      mesh.material = new THREE.MeshStandardMaterial({ color: "#9a3c00", emissive: glow[0], emissiveIntensity: glow[1], roughness: 0.2, metalness: 0.2 });
+      const color = name === "PuckRingGlow" ? "#ffd28c" : name === "PuckEdgeGlow" ? ORANGE : "#d88b32";
+      mesh.material = new THREE.MeshStandardMaterial({ color, emissive: ORANGE, emissiveIntensity: 0.17, roughness: 0.65, metalness: 0.08, envMapIntensity: 0.3 });
     });
     return clone;
   }, [puckSource]);
@@ -836,8 +844,8 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     effects.shake = Math.max(0, effects.shake - dt * 1.8);
     effects.flashAi = Math.max(0, effects.flashAi - dt * 0.9);
     effects.flashPlayer = Math.max(0, effects.flashPlayer - dt * 0.9);
-    if (flashAi.current) flashAi.current.intensity = effects.flashAi * 40;
-    if (flashPlayer.current) flashPlayer.current.intensity = effects.flashPlayer * 40;
+    if (flashAi.current) flashAi.current.intensity = effects.flashAi * 6;
+    if (flashPlayer.current) flashPlayer.current.intensity = effects.flashPlayer * 6;
 
     playerRef.current?.position.set(game.player.x, 0, game.player.z);
     aiRef.current?.position.set(game.ai.x, 0, game.ai.z);
@@ -858,7 +866,7 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     const heat = clamp01((speed - 1.2) / 7);
     puckRef.current?.position.set(px, py, pz);
     if (spin.current) spin.current.rotation.y += dt * (1 + speed * 1.6);
-    if (puckLight.current) puckLight.current.intensity = game.phase === "goal" ? 0.5 : 1.5 + heat * 2.4 + Math.sin(clock.elapsedTime * 9) * 0.15;
+    if (puckLight.current) puckLight.current.intensity = game.phase === "goal" ? 0.1 : 0.25 + heat * 0.2;
     if (shadowRef.current) {
       // The shadow stays on the ice and tightens as the puck drops onto it.
       shadowRef.current.visible = game.phase !== "goal";
@@ -878,7 +886,7 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
     if (game.phase !== "play") trail.length = 0;
     else if (!paused) trail.unshift({ x: puck.x, z: puck.z, t: now });
     while (trail.length && (now - trail[trail.length - 1].t > 0.46 || trail.length > TRAIL_POINTS)) trail.pop();
-    for (const [geometry, width, strength] of [[ribbon, 0.95, 1.7], [aura, 2.3, 0.45]] as const) {
+    for (const [geometry, width, strength] of [[ribbon, 0.78, 0.68], [aura, 1.45, 0.12]] as const) {
       const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
       const col = geometry.getAttribute("color") as THREE.BufferAttribute;
       for (let i = 0; i < TRAIL_POINTS; i += 1) {
@@ -940,10 +948,10 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
       const [x, y, z] = [sparks.p[k], f > 0 ? sparks.p[k + 1] : -50, sparks.p[k + 2]];
       line.setXYZ(i * 2, x, y, z);
       line.setXYZ(i * 2 + 1, x - sparks.v[k] * 0.045, y - sparks.v[k + 1] * 0.045, z - sparks.v[k + 2] * 0.045);
-      lineColor.setXYZ(i * 2, 4 * f, 2.1 * f * f + 0.2 * f, 0.5 * f * f);
+      lineColor.setXYZ(i * 2, 0.9 * f, 0.5 * f * f + 0.1 * f, 0.15 * f * f);
       lineColor.setXYZ(i * 2 + 1, 0.9 * f, 0.15 * f, 0);
       dot.setXYZ(i, x, y, z);
-      dotColor.setXYZ(i, 3 * f, 1.6 * f * f, 0.35 * f * f);
+      dotColor.setXYZ(i, 0.75 * f, 0.35 * f * f, 0.12 * f * f);
     }
     line.needsUpdate = lineColor.needsUpdate = dot.needsUpdate = dotColor.needsUpdate = true;
     onFrame();
@@ -951,8 +959,8 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
 
   return (
     <group>
-      <Mallet ref={playerRef} model={malletSource} color={mirror ? "#ff1440" : "#0090ff"} />
-      <Mallet ref={aiRef} model={malletSource} color={mirror ? "#0090ff" : "#ff1440"} />
+      <Mallet ref={playerRef} model={malletSource} color={mirror ? "#da4a59" : "#299de4"} />
+      <Mallet ref={aiRef} model={malletSource} color={mirror ? "#299de4" : "#da4a59"} />
       <group ref={puckRef}>
         <group ref={spin}>
           {puckMesh ? (
@@ -960,7 +968,7 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
           ) : (
             <mesh position={[0, 0.038, 0]}>
               <cylinderGeometry args={[PUCK_RADIUS, PUCK_RADIUS, 0.075, 40]} />
-              <meshStandardMaterial color={ORANGE} emissive={ORANGE} emissiveIntensity={2} />
+              <meshStandardMaterial color={ORANGE} emissive={ORANGE} emissiveIntensity={0.17} roughness={0.65} />
             </mesh>
           )}
         </group>
@@ -970,8 +978,8 @@ function Play({ game, input, pointer, paused, onEvents, onFrame, effects, onLoad
         <ContactShadow radius={PUCK_RADIUS} />
       </group>
       <mesh ref={haloRef} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.25, 1.25]} />
-        <meshBasicMaterial map={glow} color={ORANGE} opacity={0.75} {...additive} />
+        <planeGeometry args={[0.8, 0.8]} />
+        <meshBasicMaterial map={glow} color={ORANGE} opacity={0.12} {...additive} />
       </mesh>
       <Impacts ref={impacts} />
       <mesh geometry={aura} frustumCulled={false}>
@@ -1016,11 +1024,11 @@ export function HyperPuckWorld({ onReady, ...props }: WorldProps) {
       {/* Fades the floor into the dark before its far edge can show as a line. */}
       <fog attach="fog" args={["#04060d", 13, 27]} />
       <Rig effects={effects} />
-      <hemisphereLight args={["#8fb4ff", "#12040c", 0.55]} />
+      <hemisphereLight args={["#c7ddff", "#201926", 0.8]} />
       <directionalLight
         position={[-2.6, 7, 2.2]}
-        intensity={1.35}
-        color="#cfe0ff"
+        intensity={1.5}
+        color="#e0ecff"
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-radius={5}
@@ -1033,8 +1041,8 @@ export function HyperPuckWorld({ onReady, ...props }: WorldProps) {
         shadow-camera-near={2}
         shadow-camera-far={14}
       />
-      <pointLight position={[-3.6, 1.8, 1.2]} color={BLUE} intensity={7} distance={9} />
-      <pointLight position={[3.6, 1.8, -2.4]} color={RED} intensity={9} distance={9} />
+      <pointLight position={[-3.6, 1.8, 1.2]} color={BLUE} intensity={2.5} distance={9} />
+      <pointLight position={[3.6, 1.8, -2.4]} color={RED} intensity={3} distance={9} />
       <Atmosphere effects={effects} />
       <Floor />
       <Arch effects={effects} />
