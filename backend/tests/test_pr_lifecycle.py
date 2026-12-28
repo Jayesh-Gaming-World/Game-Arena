@@ -5,7 +5,7 @@ from threading import Barrier
 
 import pytest
 
-from app import db
+from app import db, pr_lifecycle
 from app.pr_lifecycle import LifecycleError, dispatch
 from tools.feedback import FeedbackClose, FeedbackMcpCreate, FeedbackUpdate, apply_close, apply_triage, create_report
 from test_feedback_mcp import call, client, github, rpc, sign_in  # noqa: F401 - shared OAuth fixtures
@@ -72,7 +72,7 @@ def attempt(params, login=LOGIN):
 
 
 def proof(params, result):
-    return {key: params[key] for key in ("actor", "pr_number", "job_type", "worker_id", "invocation_id")} | {
+    return {key: params[key] for key in ("actor", "pr_number", "job_type", "worker_id", "invocation_id", "head_sha")} | {
         "generation": result["job"]["generation"],
     }
 
@@ -96,6 +96,31 @@ def expire(pr, job_type=READY):
         )
 
 
+@pytest.fixture
+def clock(monkeypatch):
+    """Freeze the database-derived clock while preserving the real PostgreSQL lock."""
+    original = pr_lifecycle._lock
+    now = [datetime.now(timezone.utc)]
+
+    def frozen(connection):
+        original(connection)
+        return now[0]
+
+    monkeypatch.setattr(pr_lifecycle, "_lock", frozen)
+    return now
+
+
+def test_cloud_priority_boundary_is_exactly_five_minutes(claim_db, clock):
+    feedback = report(1030)
+    ready_at = clock[0]
+    params = args(1030, feedback, worker=CLOUD, invocation="cloud-boundary",
+                  eligible_at=ready_at.isoformat())
+    clock[0] = ready_at + timedelta(seconds=299, microseconds=999999)
+    assert attempt(params)["reason"] == "too_soon"
+    clock[0] = ready_at + timedelta(seconds=300)
+    assert attempt(params)["acquired"] is True
+
+
 def test_local_claims_immediately_and_cloud_waits_five_minutes(claim_db):
     local_report = report(1001)
     cloud_report = report(1002)
@@ -108,8 +133,8 @@ def test_local_claims_immediately_and_cloud_waits_five_minutes(claim_db):
 
 
 @pytest.mark.parametrize("job_type,status,seconds", [
-    (READY, "in_progress", 600),
-    (POST_MERGE, "fixed", 1200),
+    (READY, "in_progress", 300),
+    (POST_MERGE, "fixed", 900),
 ])
 def test_job_specific_lease_duration_on_claim_and_renewal(claim_db, job_type, status, seconds):
     params = args(1017, report(1017, status=status), job_type=job_type)
@@ -161,6 +186,7 @@ def test_expiry_allows_recovery_but_old_claim_cannot_mutate(claim_db):
     assert recovered["acquired"] is True
     current = proof(next_params, recovered)
     assert current["generation"] > previous["generation"]
+    assert attempt(original)["reason"] == "busy"
     for operation in ("renew_pr_claim", "release_pr_claim", "complete_pr_job"):
         with pytest.raises(LifecycleError):
             dispatch(operation, previous, LOGIN)
@@ -205,6 +231,207 @@ def test_expired_action_can_only_be_cleared_by_verified_original_invocation(clai
     assert attempt(cloud)["acquired"] is True
 
 
+@pytest.mark.parametrize("job_type,status,action,grace", [
+    (READY, "in_progress", "mark_ready", 300),
+    (POST_MERGE, "fixed", "sync_fork", 900),
+])
+def test_stale_action_recovery_requires_both_expiry_and_elapsed_grace(
+        claim_db, clock, job_type, status, action, grace):
+    pr = 1031
+    feedback = report(pr, status=status)
+    original = args(pr, feedback, job_type=job_type)
+    current = proof(original, attempt(original))
+    start = clock[0]
+    checkpoint = f"reconcile {action}"
+    dispatch("begin_pr_action", current | {"action": action, "checkpoint": checkpoint}, LOGIN)
+    cloud = args(pr, feedback, worker=CLOUD, invocation="recovery", job_type=job_type)
+
+    # Even if the lease is already expired, the action's grace period must elapse.
+    expire(pr, job_type)
+    clock[0] = start + timedelta(seconds=grace - 1, microseconds=999999)
+    denied(cloud)
+    # At the exact boundary, claim the action for reconciliation without replay.
+    clock[0] = start + timedelta(seconds=grace)
+    recovered = attempt(cloud)
+    assert recovered["acquired"] is True
+    assert recovered["reason"] == "reconcile_action"
+    job = recovered["job"]
+    assert job["active_action"] == action
+    assert job["checkpoint"] == checkpoint
+    assert job["generation"] > current["generation"]
+    assert job["action_started_generation"] == current["generation"]
+    active = proof(cloud, recovered)
+
+    for name in ("renew_pr_claim", "release_pr_claim", "complete_pr_job"):
+        with pytest.raises(LifecycleError):
+            dispatch(name, current, LOGIN)
+    for name, extra in (
+        ("begin_pr_action", {"action": action}),
+        ("finish_pr_action", {"action": action, "verified": True}),
+        ("retry_pr_action", {"action": action, "verified_not_applied": True}),
+    ):
+        with pytest.raises(LifecycleError):
+            dispatch(name, current | extra, LOGIN)
+    for name in ("release_pr_claim", "complete_pr_job"):
+        with pytest.raises(LifecycleError):
+            dispatch(name, active, LOGIN)
+    with pytest.raises(LifecycleError):
+        dispatch("begin_pr_action", active | {"action": action}, LOGIN)
+    # Reacquiring with the old invocation cannot displace the new active generation.
+    denied(original)
+    dispatch("finish_pr_action", active | {"action": action, "verified": True}, LOGIN)
+    dispatch("release_pr_claim", active, LOGIN)
+
+
+def test_elapsed_action_grace_does_not_displace_renewed_lease(claim_db, clock):
+    pr = 1032
+    feedback = report(pr)
+    original = args(pr, feedback)
+    current = proof(original, attempt(original))
+    start = clock[0]
+    dispatch("begin_pr_action", current | {"action": "mark_ready"}, LOGIN)
+    clock[0] = start + timedelta(seconds=60)
+    dispatch("renew_pr_claim", current, LOGIN)
+    cloud = args(pr, feedback, worker=CLOUD, invocation="cloud-renewed")
+    clock[0] = start + timedelta(seconds=300)
+    denied(cloud)
+    clock[0] = start + timedelta(seconds=359, microseconds=999999)
+    denied(cloud)
+    clock[0] = start + timedelta(seconds=360)
+    assert attempt(cloud)["reason"] == "reconcile_action"
+
+
+def test_retry_permit_is_one_time_across_takeovers(claim_db, clock):
+    pr = 1033
+    feedback = report(pr)
+    original = args(pr, feedback)
+    current = proof(original, attempt(original))
+    dispatch("begin_pr_action", current | {"action": "mark_ready"}, LOGIN)
+    clock[0] += timedelta(seconds=300)
+    cloud = args(pr, feedback, worker=CLOUD, invocation="first-recovery")
+    recovered = attempt(cloud)
+    assert recovered["reason"] == "reconcile_action"
+    active = proof(cloud, recovered)
+    with pytest.raises(LifecycleError):
+        dispatch("retry_pr_action", active | {"action": "mark_ready", "verified_not_applied": False}, LOGIN)
+    retried = dispatch("retry_pr_action", active | {
+        "action": "mark_ready", "verified_not_applied": True,
+    }, LOGIN)["job"]
+    assert retried["action_retry_granted"] is True
+    assert datetime.fromisoformat(retried["action_started_at"]) == clock[0]
+    assert datetime.fromisoformat(retried["lease_expires_at"]) == clock[0] + timedelta(seconds=300)
+    with pytest.raises(LifecycleError):
+        dispatch("retry_pr_action", active | {"action": "mark_ready", "verified_not_applied": True}, LOGIN)
+    clock[0] += timedelta(seconds=300)
+    replacement = args(pr, feedback, invocation="second-recovery")
+    second = attempt(replacement)
+    assert second["reason"] == "reconcile_action"
+    assert second["job"]["action_retry_granted"] is True
+    second_proof = proof(replacement, second)
+    with pytest.raises(LifecycleError):
+        dispatch("retry_pr_action", second_proof | {"action": "mark_ready", "verified_not_applied": True}, LOGIN)
+    with pytest.raises(LifecycleError):
+        dispatch("finish_pr_action", active | {"action": "mark_ready", "verified": True}, LOGIN)
+    dispatch("finish_pr_action", second_proof | {"action": "mark_ready", "verified": True}, LOGIN)
+    dispatch("complete_pr_job", second_proof, LOGIN)
+
+
+def test_closed_feedback_recovery_finishes_without_retrying_close(claim_db, clock):
+    pr = 1034
+    feedback = report(pr, status="fixed")
+    original = args(pr, feedback, job_type=POST_MERGE)
+    current = proof(original, attempt(original))
+    dispatch("begin_pr_action", current | {"action": "close_feedback"}, LOGIN)
+    apply_close(
+        feedback,
+        FeedbackClose(
+            status="closed",
+            pr_details=f"https://github.com/Jayesh-Gaming-World/Game-Arena/pull/{pr}",
+            fixer_actor=ACTOR,
+        ),
+        f"{LOGIN} (GitHub)",
+    )
+    clock[0] += timedelta(seconds=900)
+    cloud = args(pr, feedback, worker=CLOUD, invocation="closed-reconciliation", job_type=POST_MERGE)
+    denied(cloud | {"head_sha": OTHER_HEAD})
+    recovered = attempt(cloud)
+    assert recovered["reason"] == "reconcile_action"
+    active = proof(cloud, recovered)
+    with pytest.raises(LifecycleError):
+        dispatch("retry_pr_action", active | {"action": "close_feedback", "verified_not_applied": True}, LOGIN)
+    dispatch("finish_pr_action", active | {"action": "close_feedback", "verified": True}, LOGIN)
+    # A crash after verified finish but before complete needs only bookkeeping.
+    clock[0] += timedelta(seconds=900)
+    finalizer = cloud | {"invocation_id": "closed-bookkeeping"}
+    final_claim = attempt(finalizer)
+    assert final_claim["reason"] == "acquired"
+    assert final_claim["job"]["active_action"] is None
+    assert final_claim["job"]["last_verified_action"] == "close_feedback"
+    final_proof = proof(finalizer, final_claim)
+    assert final_proof["generation"] > active["generation"]
+    with pytest.raises(LifecycleError):
+        dispatch("complete_pr_job", active, LOGIN)
+    with pytest.raises(LifecycleError):
+        dispatch("begin_pr_action", final_proof | {"action": "close_feedback"}, LOGIN)
+    dispatch("complete_pr_job", final_proof, LOGIN)
+    assert attempt(cloud | {"invocation_id": "do-not-repeat"})["reason"] == "completed"
+
+
+def test_same_invocation_can_supersede_ready_head_without_inflight_action(claim_db, clock):
+    pr = 1035
+    feedback = report(pr)
+    original = args(pr, feedback)
+    current = proof(original, attempt(original))
+    dispatch("begin_pr_action", current | {"action": "mark_ready", "checkpoint": "old evidence"}, LOGIN)
+    changed = original | {"head_sha": OTHER_HEAD, "eligible_at": clock[0].isoformat()}
+    denied(changed)
+    dispatch("finish_pr_action", current | {"action": "mark_ready", "verified": True}, LOGIN)
+    clock[0] += timedelta(seconds=1)
+    changed["eligible_at"] = clock[0].isoformat()
+    denied(changed | {"invocation_id": "different"})
+    superseded = attempt(changed)
+    assert superseded["acquired"] is True
+    fresh = proof(changed, superseded)
+    assert fresh["generation"] > current["generation"]
+    assert superseded["job"]["last_verified_action"] is None
+    assert superseded["job"]["checkpoint"] is None
+    for old in (current, fresh | {"head_sha": HEAD}):
+        with pytest.raises(LifecycleError):
+            dispatch("renew_pr_claim", old, LOGIN)
+    with pytest.raises(LifecycleError):
+        dispatch("complete_pr_job", fresh, LOGIN)
+    dispatch("begin_pr_action", fresh | {"action": "mark_ready"}, LOGIN)
+    dispatch("finish_pr_action", fresh | {"action": "mark_ready", "verified": True}, LOGIN)
+    dispatch("complete_pr_job", fresh, LOGIN)
+
+
+@pytest.mark.parametrize("invalid", [
+    {"pr_number": True}, {"pr_number": 0}, {"feedback_id": True},
+    {"head_sha": "abc"}, {"head_sha": "g" * 40},
+    {"job_type": "merge"}, {"worker_id": "other"},
+    {"invocation_id": ""}, {"invocation_id": "x" * 129},
+    {"eligible_at": "not-a-date"}, {"eligible_at": "2026-01-01T00:00:00"},
+    {"eligible_at": "9999-01-01T00:00:00+00:00"},
+    {"actor": "!"}, {"unexpected": 1},
+])
+def test_invalid_claim_input_is_rejected(claim_db, invalid):
+    params = args(1036, report(1036))
+    with pytest.raises(LifecycleError):
+        attempt(params | invalid)
+
+
+def test_invalid_mutation_proof_is_rejected(claim_db):
+    params = args(1037, report(1037))
+    current = proof(params, attempt(params))
+    missing_head = {k: v for k, v in current.items() if k != "head_sha"}
+    for bad in (missing_head, current | {"head_sha": OTHER_HEAD},
+                current | {"generation": True}, current | {"generation": 0},
+                current | {"checkpoint": "x" * 1001}, current | {"checkpoint": None}):
+        with pytest.raises(LifecycleError):
+            dispatch("renew_pr_claim", bad, LOGIN)
+    dispatch("renew_pr_claim", current, LOGIN)
+
+
 def test_post_merge_completion_requires_actual_closed_feedback(claim_db):
     feedback = report(1016, status="fixed")
     params = args(1016, feedback, job_type=POST_MERGE)
@@ -234,7 +461,7 @@ def test_same_pr_cannot_claim_both_job_types(claim_db):
     denied(args(1008, feedback, worker=CLOUD, invocation="cloud-post", job_type=POST_MERGE))
 
 
-def test_fork_sync_action_lock_is_shared_by_contributors_jobs(claim_db):
+def test_fork_sync_action_lock_is_shared_by_contributors_jobs(claim_db, clock):
     p1 = args(1009, report(1009, status="fixed"), job_type=POST_MERGE)
     p2 = args(1010, report(1010, status="fixed", actor="claude"), worker=CLOUD,
               invocation="cloud-run-1", job_type=POST_MERGE, actor="claude")
@@ -243,12 +470,22 @@ def test_fork_sync_action_lock_is_shared_by_contributors_jobs(claim_db):
     dispatch("begin_pr_action", first | {"action": "sync_fork"}, LOGIN)
     with pytest.raises(LifecycleError):
         dispatch("begin_pr_action", second | {"action": "sync_fork"}, LOGIN)
-    # The fork lock is shared even across actors and survives lease expiry.
-    expire(1009, POST_MERGE)
+    # Let the fork lock go stale while the other job remains actively claimed.
+    clock[0] += timedelta(seconds=600)
+    dispatch("renew_pr_claim", second, LOGIN)
+    clock[0] += timedelta(seconds=300)
     with pytest.raises(LifecycleError):
         dispatch("begin_pr_action", second | {"action": "sync_fork"}, LOGIN)
-    # A verified finish, rather than lease expiry, unlocks this shared resource.
-    dispatch("finish_pr_action", first | {"action": "sync_fork", "verified": True}, LOGIN)
+    takeover = p1 | {"worker_id": CLOUD, "invocation_id": "recover-fork"}
+    recovered = attempt(takeover)
+    assert recovered["reason"] == "reconcile_action"
+    recovery_proof = proof(takeover, recovered)
+    with pytest.raises(LifecycleError):
+        dispatch("finish_pr_action", first | {"action": "sync_fork", "verified": True}, LOGIN)
+    with pytest.raises(LifecycleError):
+        dispatch("begin_pr_action", second | {"action": "sync_fork"}, LOGIN)
+    # Recovery preserves the shared reservation until verified finish.
+    dispatch("finish_pr_action", recovery_proof | {"action": "sync_fork", "verified": True}, LOGIN)
     dispatch("begin_pr_action", second | {"action": "sync_fork"}, LOGIN)
     dispatch("finish_pr_action", second | {"action": "sync_fork", "verified": True}, LOGIN)
 
@@ -307,7 +544,7 @@ def test_mcp_tools_enforce_auth_and_writer_scope(client, github):
     _, owner = sign_in(client, github, LOGIN)
     token = owner["access_token"]
     tools = {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
-    assert {"claim_pr_job", "begin_pr_action", "finish_pr_action", "complete_pr_job"} <= tools
+    assert {"claim_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action", "complete_pr_job"} <= tools
     response = call(client, token, "claim_pr_job", **claim)
     assert response["isError"] is False and response["structuredContent"]["acquired"] is True
     denied_response = call(client, token, "claim_pr_job", **(claim | {"worker_id": CLOUD, "invocation_id": "second"}))

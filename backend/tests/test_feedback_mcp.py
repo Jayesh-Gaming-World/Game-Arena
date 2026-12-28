@@ -441,7 +441,7 @@ def test_tools_end_to_end(client, github):
     assert set(tools) == {"who_am_i", "list_feedback", "create_feedback", "triage_feedback",
                          "close_feedback", "list_pr_jobs", "get_pr_job", "claim_pr_job",
                          "renew_pr_claim", "release_pr_claim", "complete_pr_job",
-                         "begin_pr_action", "finish_pr_action"}
+                         "begin_pr_action", "finish_pr_action", "retry_pr_action"}
     assert tools["who_am_i"]["_meta"]["openai/profile"] is True
 
     me = call(client, token, "who_am_i")["structuredContent"]
