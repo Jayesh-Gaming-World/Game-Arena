@@ -321,15 +321,26 @@ async def presence_leave(request: Request) -> PresenceOk:
 
 
 PLAYER_COLUMNS = """
-    session_id, user_id, display_name, account_type, provider_label,
-    activity_state, activity_label, game_slug, game_mode,
-    device_type, os_name, browser_name,
-    viewport_width, viewport_height, screen_width, screen_height, pixel_ratio,
-    cpu_cores, memory_gb, touch_points, network_type, gpu_renderer,
-    session_started_at, activity_started_at, last_seen_at,
-    GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - session_started_at))))::INTEGER AS session_duration_seconds,
-    GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - activity_started_at))))::INTEGER AS activity_duration_seconds,
-    GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - last_seen_at))))::INTEGER AS last_seen_seconds_ago
+    s.session_id, s.user_id, s.display_name, s.account_type, s.provider_label,
+    s.activity_state, s.activity_label, s.game_slug, s.game_mode,
+    s.device_type, s.os_name, s.browser_name,
+    s.viewport_width, s.viewport_height, s.screen_width, s.screen_height, s.pixel_ratio,
+    s.cpu_cores, s.memory_gb, s.touch_points, s.network_type, s.gpu_renderer,
+    s.session_started_at, s.activity_started_at, s.last_seen_at,
+    GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - s.session_started_at))))::INTEGER AS session_duration_seconds,
+    GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - s.activity_started_at))))::INTEGER AS activity_duration_seconds,
+    GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - s.last_seen_at))))::INTEGER AS last_seen_seconds_ago,
+    -- Private OAuth identity, returned only by this developer-only endpoint. Guests have none.
+    CASE WHEN s.user_id IS NULL OR s.account_type = 'guest' THEN NULL
+         ELSE NULLIF(BTRIM(u.oauth_name), '') END AS oauth_name,
+    CASE WHEN s.user_id IS NULL OR s.account_type = 'guest' THEN NULL
+         ELSE (
+             SELECT NULLIF(BTRIM(i.email), '')
+             FROM user_identities i
+             WHERE i.user_id = s.user_id AND NULLIF(BTRIM(i.email), '') IS NOT NULL
+             ORDER BY (i.provider = s.account_type) DESC, i.id
+             LIMIT 1
+         ) END AS email
 """
 
 
@@ -347,9 +358,10 @@ def dev_active_players(authorization: str | None = Header(default=None)) -> dict
         rows = connection.execute(
             f"""
             SELECT {PLAYER_COLUMNS}
-            FROM active_player_sessions
-            WHERE last_seen_at >= NOW() - make_interval(secs => %s)
-            ORDER BY (activity_state = 'playing') DESC, last_seen_at DESC
+            FROM active_player_sessions s
+            LEFT JOIN users u ON u.id = s.user_id
+            WHERE s.last_seen_at >= NOW() - make_interval(secs => %s)
+            ORDER BY (s.activity_state = 'playing') DESC, s.last_seen_at DESC
             LIMIT 500
             """,
             (ACTIVE_WINDOW_SECONDS,),

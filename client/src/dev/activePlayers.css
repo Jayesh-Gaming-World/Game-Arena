@@ -54,7 +54,25 @@ button.devap-stat:hover { border-color: var(--line-strong); filter: brightness(1
 .devap-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 12px; border: 1px solid #ffd9a0; background: linear-gradient(180deg, #ffb45e, #d9651f); color: #1b0f06; font-weight: 900; font-size: 14px; }
 .devap-avatar[data-guest="true"] { border-color: rgba(240, 195, 106, 0.5); background: linear-gradient(180deg, #4a3019, #26170a); color: var(--gold); }
 .devap-who-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.devap-name { color: #fff1d6; font-weight: 900; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.devap-name { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; row-gap: 1px; min-width: 0; max-width: 100%; color: #fff1d6; font-weight: 900; font-size: 15px; }
+.devap-game-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* OAuth identity: "game name (actual name)". Wraps under the game name instead of being cut off. */
+.devap-actual { min-width: 0; max-width: 100%; color: #e9c98f; font-weight: 700; font-size: 13.5px; overflow-wrap: anywhere; border-radius: 6px; }
+.devap-actual[data-email="true"] { cursor: help; text-decoration: underline dotted rgba(233, 201, 143, 0.75); text-underline-offset: 3px; transition: color 120ms ease-out, background 120ms ease-out; }
+.devap-actual[data-email="true"]:hover { color: #ffe6b8; background: rgba(255, 214, 140, 0.12); }
+.devap-actual[data-email="true"]:focus-visible { outline: 2px solid #ffd9a0; outline-offset: 2px; color: #ffe6b8; }
+.devap-email-tip {
+  position: fixed; z-index: 2147483000; display: inline-flex; align-items: baseline; gap: 7px;
+  max-width: min(340px, calc(100vw - 16px)); padding: 6px 11px; border-radius: 9px;
+  border: 1px solid rgba(255, 217, 160, 0.75); background: linear-gradient(180deg, #3d2612, #241509);
+  color: #fff4e0; font-size: 12.5px; font-weight: 700; line-height: 1.35; letter-spacing: 0.1px;
+  overflow-wrap: anywhere; pointer-events: none; text-decoration: none;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 236, 190, 0.25);
+  animation: devap-tip-in 110ms ease-out;
+}
+.devap-email-tip small { flex: none; color: #f0c36a; font-size: 10px; font-weight: 900; letter-spacing: 0.6px; text-transform: uppercase; }
+@keyframes devap-tip-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .devap-email-tip { animation: none; } }
 .devap-account { align-self: flex-start; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(124, 200, 255, 0.5); background: rgba(124, 200, 255, 0.12); color: #b9e2ff; font-size: 11px; font-weight: 800; }
 .devap-account[data-guest="true"] { border-color: var(--line); background: rgba(255, 226, 170, 0.07); color: var(--muted); }
 

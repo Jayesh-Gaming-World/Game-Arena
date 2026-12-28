@@ -97,3 +97,34 @@ test("player badges, specs and filters read clearly", () => {
   assert.deepEqual(filterPlayers(players, "all", "safari").map((p) => p.session_id), ["b"]);
   assert.deepEqual(filterPlayers(players, "all", "strike").map((p) => p.session_id), ["c"]);
 });
+
+test("#193 player identity shows the OAuth name, falls back to email, and leaves guests alone", async () => {
+  const { playerIdentity } = await import("../client/src/presence/presenceModel.ts");
+  const signedIn = { ...base, user_id: 7, account_type: "google", provider_label: "Google", display_name: "NeonLynx" };
+  assert.deepEqual(playerIdentity({ ...signedIn, oauth_name: "Jordan Realname", email: "jordan@example.com" }),
+    { gameName: "NeonLynx", actualName: "Jordan Realname", email: "jordan@example.com" });
+  assert.deepEqual(playerIdentity({ ...signedIn, oauth_name: null, email: "legacy@example.com" }),
+    { gameName: "NeonLynx", actualName: "legacy@example.com", email: "legacy@example.com" });
+  assert.deepEqual(playerIdentity({ ...signedIn, oauth_name: "  ", email: "legacy@example.com" }).actualName, "legacy@example.com");
+  assert.deepEqual(playerIdentity({ ...signedIn, oauth_name: "Only Name", email: null }),
+    { gameName: "NeonLynx", actualName: "Only Name", email: null });
+  assert.deepEqual(playerIdentity({ ...signedIn, oauth_name: null, email: null }),
+    { gameName: "NeonLynx", actualName: null, email: null });
+  // Older servers omit the fields entirely.
+  assert.equal(playerIdentity(signedIn).actualName, null);
+  assert.deepEqual(playerIdentity({ ...base, oauth_name: "Nope", email: "nope@example.com" }),
+    { gameName: "Guest Ace", actualName: null, email: null });
+  assert.equal(playerIdentity({ ...signedIn, account_type: "guest", oauth_name: "Nope" }).actualName, null);
+});
+
+test("#193 Active Players search matches OAuth name and email", () => {
+  const players = [
+    { ...base, session_id: "a", user_id: 7, account_type: "google", provider_label: "Google", display_name: "NeonLynx", oauth_name: "Jordan Realname", email: "jordan@example.com" },
+    { ...base, session_id: "b", user_id: 8, account_type: "facebook", provider_label: "Facebook", display_name: "PixelFox", oauth_name: null, email: "legacy@example.org" },
+    { ...base, session_id: "c", display_name: "Guest Ace" },
+  ];
+  assert.deepEqual(filterPlayers(players, "all", "realname").map((p) => p.session_id), ["a"]);
+  assert.deepEqual(filterPlayers(players, "all", "JORDAN@example").map((p) => p.session_id), ["a"]);
+  assert.deepEqual(filterPlayers(players, "all", "legacy@").map((p) => p.session_id), ["b"]);
+  assert.deepEqual(filterPlayers(players, "all", "pixelfox").map((p) => p.session_id), ["b"]);
+});
