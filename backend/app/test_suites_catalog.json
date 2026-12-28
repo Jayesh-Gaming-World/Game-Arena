@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1427,
+  "total_tests": 1433,
   "suites": [
     {
       "suite_name": "security",
@@ -4686,7 +4686,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 729,
+      "test_count": 735,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5471,6 +5471,54 @@
           "file_path": "tools/bowling.test.mjs",
           "line_number": 96,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/bowling.test.mjs#L96"
+        },
+        {
+          "test_id": "tools/browser-suite-pool.test.mjs::concurrency defaults to 2 and honours BROWSER_SUITE_CONCURRENCY",
+          "test_name": "concurrency defaults to 2 and honours BROWSER_SUITE_CONCURRENCY",
+          "description": "Concurrency defaults to 2 and honours BROWSER_SUITE_CONCURRENCY.",
+          "file_path": "tools/browser-suite-pool.test.mjs",
+          "line_number": 8,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/browser-suite-pool.test.mjs#L8"
+        },
+        {
+          "test_id": "tools/browser-suite-pool.test.mjs::never runs more scenarios at once than the concurrency limit",
+          "test_name": "never runs more scenarios at once than the concurrency limit",
+          "description": "Never runs more scenarios at once than the concurrency limit.",
+          "file_path": "tools/browser-suite-pool.test.mjs",
+          "line_number": 21,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/browser-suite-pool.test.mjs#L21"
+        },
+        {
+          "test_id": "tools/browser-suite-pool.test.mjs::concurrency 1 keeps the original sequential order",
+          "test_name": "concurrency 1 keeps the original sequential order",
+          "description": "Concurrency 1 keeps the original sequential order.",
+          "file_path": "tools/browser-suite-pool.test.mjs",
+          "line_number": 35,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/browser-suite-pool.test.mjs#L35"
+        },
+        {
+          "test_id": "tools/browser-suite-pool.test.mjs::runs every scenario even after a failure, then rethrows the first failure",
+          "test_name": "runs every scenario even after a failure, then rethrows the first failure",
+          "description": "Runs every scenario even after a failure, then rethrows the first failure.",
+          "file_path": "tools/browser-suite-pool.test.mjs",
+          "line_number": 45,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/browser-suite-pool.test.mjs#L45"
+        },
+        {
+          "test_id": "tools/browser-suite-pool.test.mjs::runs scenarios concurrently",
+          "test_name": "runs scenarios concurrently",
+          "description": "Runs scenarios concurrently.",
+          "file_path": "tools/browser-suite-pool.test.mjs",
+          "line_number": 59,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/browser-suite-pool.test.mjs#L59"
+        },
+        {
+          "test_id": "tools/browser-suite-pool.test.mjs::handles an empty scenario list",
+          "test_name": "handles an empty scenario list",
+          "description": "Handles an empty scenario list.",
+          "file_path": "tools/browser-suite-pool.test.mjs",
+          "line_number": 66,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/browser-suite-pool.test.mjs#L66"
         },
         {
           "test_id": "tools/campaign-progress.test.mjs::each chapter unlocks only the adjacent chapter and finishing final chapter ends story",
@@ -10855,8 +10903,8 @@
           "test_name": "checkView",
           "description": "Verifies check view. (turbo tracks)",
           "file_path": "tools/turbo-tracks.browser.mjs",
-          "line_number": 57,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/turbo-tracks.browser.mjs#L57"
+          "line_number": 58,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/turbo-tracks.browser.mjs#L58"
         }
       ]
     },
@@ -10909,24 +10957,24 @@
           "test_name": "checkLayout",
           "description": "The bar fits the width, its chips are reachable and nothing else on screen sits under it.",
           "file_path": "tools/boosts.browser.mjs",
-          "line_number": 57,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/boosts.browser.mjs#L57"
+          "line_number": 58,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/boosts.browser.mjs#L58"
         },
         {
           "test_id": "tools/boosts.browser.mjs::checkPenaltyScoreboard",
           "test_name": "checkPenaltyScoreboard",
           "description": "Verifies check penalty scoreboard. (boosts)",
           "file_path": "tools/boosts.browser.mjs",
-          "line_number": 119,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/boosts.browser.mjs#L119"
+          "line_number": 120,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/boosts.browser.mjs#L120"
         },
         {
           "test_id": "tools/boosts.browser.mjs::checkClubRewardRetry",
           "test_name": "checkClubRewardRetry",
           "description": "Verifies check club reward retry. (boosts)",
           "file_path": "tools/boosts.browser.mjs",
-          "line_number": 156,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/boosts.browser.mjs#L156"
+          "line_number": 157,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/boosts.browser.mjs#L157"
         },
         {
           "test_id": "tools/arena-boost.browser.mjs::arena-boost",
@@ -10949,16 +10997,16 @@
           "test_name": "checkDialog",
           "description": "The card and every control sit inside the screen without scrolling the page sideways or overlapping.",
           "file_path": "tools/gamer-id.browser.mjs",
-          "line_number": 86,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/gamer-id.browser.mjs#L86"
+          "line_number": 87,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/gamer-id.browser.mjs#L87"
         },
         {
           "test_id": "tools/gamer-id.browser.mjs::checkDock",
           "test_name": "checkDock",
           "description": "Verifies check dock. (gamer id)",
           "file_path": "tools/gamer-id.browser.mjs",
-          "line_number": 117,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/gamer-id.browser.mjs#L117"
+          "line_number": 118,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/gamer-id.browser.mjs#L118"
         },
         {
           "test_id": "tools/ac-economy.browser.mjs::ac-economy",
