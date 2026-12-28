@@ -234,12 +234,8 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
   - **Multiple assistants per contributor:** when one contributor runs more
     than one assistant or scheduler, give each a distinct kebab-case
     `<actor>` slug, for example `chatgpt-qe` and `chatgpt-dev`, which
-    become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so independent
-    schedulers never collide. A local-primary/cloud-standby pair may share
-    one actor only as coordinated replicas of a single logical owner,
-    after explicit setup and proof of the shared lease and safe handoff.
-    See [ChatGPT/Codex scheduler setup](docs/chatgpt-schedulers.md). Until
-    validated, use one writer or distinct actors.
+    become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
+    never collide.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
   (and record the handoff in the conversation); the gate then swaps the
   `actor:*` label.
@@ -279,7 +275,8 @@ Use the [GitHub hooks guide](docs/bot-hooks.md) to set up your own assistant
 or notification service. Each collaborator configures this separately.
 If a hook is unavailable, check the same events on GitHub. ChatGPT/Codex
 contributors can follow the [local-primary/cloud-standby setup](docs/chatgpt-schedulers.md)
-for opt-in scheduled failover.
+for opt-in scheduled failover; obtain maintainer approval before using two
+replicas under one actor in place of the distinct-actor rule.
 
 - [ ] Watch your drafts and new commits for Actions results on the latest head.
 - [ ] Include human and bot reviews, inline comments and PR conversations.
