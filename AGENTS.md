@@ -319,10 +319,13 @@ other assistant or scheduler, and human contributors.
 - **All selected checks must pass.** Before claiming `ready_for_review`,
   marking a pull request ready for review, or merging it, all four mandatory
   checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A path-scoped check that path
-  selection does not need still finishes successfully and logs
-  `Skipping <check>`; that successful skip counts as a pass. A failed,
-  pending or missing selected check blocks ready for review and merge, even
+  request must pass on the latest head. A Lobby startup browser check that
+  path scoping does not select is left out of the dynamic matrix, so it never
+  starts and does not appear on the pull request; that omission is not a
+  missing check. `two-players` runs in its own workflow and still starts when
+  it is not needed: it logs `Skipping two-players` and exits 0, which counts
+  as a pass. A failed or pending selected check, or a selected check that
+  should have run but is missing, blocks ready for review and merge, even
   when the four mandatory checks passed.
 - **Action on failure.** Do not wait for a maintainer to click
   **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
@@ -426,7 +429,7 @@ See [No reruns: every selected check must pass](#no-reruns-every-selected-check-
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. If that post-merge run fails,
+Every push to `main` runs the full browser suite. Since feedback #237, the four mandatory checks and the browser suites share the Lobby startup workflow: a fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and those browser checks start only after all four mandatory checks pass, at most 6 at a time (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If that post-merge run fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
 [path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).

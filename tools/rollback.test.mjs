@@ -45,7 +45,7 @@ function fixture(repository = fork) {
 
 test("the lobby browser job includes both production repositories on main", () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
-  const gate = workflow.match(/\n  browser:\s+if: >-([\s\S]*?)\n    runs-on:/)?.[1];
+  const gate = workflow.match(/\n  browser:\n(?:\s*#[^\n]*\n)*\s+if: >-([\s\S]*?)\n    (?:needs:|runs-on:)/)?.[1];
   assert.ok(gate, "Missing browser job condition");
   assert.match(gate, /github\.ref == 'refs\/heads\/main'/);
   const repos = [...gate.matchAll(/github\.repository == '([^']+)'/g)].map(match => match[1]);
