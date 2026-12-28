@@ -16,6 +16,7 @@ const ReloadAcPage = lazy(() => import("./ReloadAcPage").then((module) => ({ def
 const GameManagementPage = lazy(() => import("./GameManagementPage").then((module) => ({ default: module.GameManagementPage })));
 const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").then((module) => ({ default: module.PrivateContributorsPage })));
 const TestSuitesPage = lazy(() => import("./TestSuitesPage").then((module) => ({ default: module.TestSuitesPage })));
+const AgentSkillsetPage = lazy(() => import("./AgentSkillsetPage").then((module) => ({ default: module.AgentSkillsetPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
@@ -57,6 +58,10 @@ function TestSuitesIcon() {
   return <Text aria-hidden style={styles.glyph}>✓</Text>;
 }
 
+function AgentSkillsetIcon() {
+  return <Text aria-hidden style={styles.glyph}>◆</Text>;
+}
+
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
@@ -68,6 +73,7 @@ const TOOLS = [
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
   { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
+  { id: "agent-skillset", label: "Agent Skillset", description: "Bot skill assignments and access readiness", Icon: AgentSkillsetIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -178,6 +184,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "agent-skillset") {
+    return (
+      <Suspense fallback={null}>
+        <AgentSkillsetPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
   if (tool === "test-suites") {
     return (
       <Suspense fallback={null}>
@@ -200,7 +214,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "startup") && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "startup" || id === "agent-skillset") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
               return (
