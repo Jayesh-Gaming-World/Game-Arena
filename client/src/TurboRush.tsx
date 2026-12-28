@@ -355,7 +355,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
       }}
     >
       <View style={[styles.garageSwatch, { backgroundColor: garage.car.swatch }]} />
-      <Text style={styles.garageLabel} numberOfLines={1}>GARAGE · {garage.car.name} x{garage.car.multiplier}</Text>
+      <Text style={styles.garageLabel} numberOfLines={1}>{short && width < 800 ? "GARAGE" : `GARAGE · ${garage.car.name} x${garage.car.multiplier}`}</Text>
     </Pressable>
   );
 
@@ -518,18 +518,22 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
           ) : null}
           {!duel && hud.phase === "over" ? (
             <View nativeID="turbo-gameover" style={[styles.overlay, (small || short) && styles.overlaySmall]}>
-              <Text style={[styles.title, small && styles.titleSmall]}>WRECKED</Text>
-              {hud.hardcore ? <View style={styles.badgeRow}><HardcoreBadge id="turbo-result-badge" /></View> : null}
-              <Text style={[styles.finalScore, short && styles.finalScoreShort]}>{hud.score}</Text>
+              <View style={[styles.setup, short && styles.setupRow]}>
+                <Text style={[styles.title, (small || short) && styles.titleSmall]}>WRECKED</Text>
+                {hud.hardcore ? <View style={styles.badgeRow}><HardcoreBadge id="turbo-result-badge" /></View> : null}
+                <Text style={[styles.finalScore, short && styles.finalScoreShort]}>{hud.score}</Text>
+              </View>
               <Text style={styles.copy}>
                 {hud.km} km · top speed {hud.topKmh} km/h · {hud.near} near {hud.near === 1 ? "miss" : "misses"}
               </Text>
               <Text style={styles.best}>{newBest ? "New best score!" : `Best score ${best}`}</Text>
-              {trackButton}
+              <View style={[styles.setup, short && styles.setupRow]}>
+                {trackButton}
                 <Pressable accessibilityRole="button" disabled={garagePending} style={({ pressed }) => [styles.button, (pressed || garagePending) && styles.buttonPressed]} onPress={start}>
-                <View style={styles.buttonShine} pointerEvents="none" />
-                <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
-              </Pressable>
+                  <View style={styles.buttonShine} pointerEvents="none" />
+                  <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
+                </Pressable>
+              </View>
               {setup}
             </View>
           ) : null}

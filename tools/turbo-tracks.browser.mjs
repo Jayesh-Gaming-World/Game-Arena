@@ -14,6 +14,7 @@ const tracks = ["Sunset Coast", "Alpine Pass", "Desert Canyon", "Neon City"];
 const views = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false },
   { name: "portrait", viewport: { width: 390, height: 844 }, touch: true },
+  { name: "small-landscape", viewport: { width: 667, height: 375 }, touch: true },
   { name: "landscape", viewport: { width: 844, height: 390 }, touch: true },
 ];
 
@@ -125,10 +126,41 @@ async function checkView({ name, viewport, touch }) {
       }
     }
     // The last theme is kept when the same solo race is started.
+    const landscape = touch && viewport.width > viewport.height;
+    if (landscape) {
+      await press(page.locator("#hardcore-toggle"));
+      // Same first-lane collision fixture as the Hardcore browser suite.
+      await page.evaluate(() => { Math.random = () => 0; });
+    }
     await press(start);
     await page.locator("#turbo-hull").waitFor();
     await page.waitForFunction(() => document.getElementById("turbo-current-track")?.textContent?.includes("Neon City"));
     assert.equal(await select.count(), 0, "track selector must not alter the running race");
+    if (landscape) {
+      // Leave the car unsteered. A first hit ends a real one-life race.
+      const over = page.locator("#turbo-gameover");
+      await over.waitFor({ timeout: 300000 });
+      await page.screenshot({ path: "turbo-track-" + name + "-wrecked.png" });
+      const stage = await page.locator("#turbo-stage").boundingBox();
+      assert.ok(stage);
+      // Leave clearance for the stage border and rounded corners.
+      const inset = 6;
+      for (const control of [
+        over.getByText("WRECKED", { exact: true }),
+        over.locator("#turbo-result-badge"),
+        over.getByText("New best score!", { exact: true }),
+        select,
+        over.getByRole("button", { name: "PLAY AGAIN", exact: true }),
+        over.locator("#hardcore-toggle"),
+        over.locator("#turbo-garage-open"),
+      ]) {
+        await contained(control);
+        const box = await control.boundingBox();
+        assert.ok(box && box.x >= stage.x + inset && box.y >= stage.y + inset &&
+          box.x + box.width <= stage.x + stage.width - inset && box.y + box.height <= stage.y + stage.height - inset,
+          name + ": outside Turbo Rush stage " + control + " " + JSON.stringify({ box, stage }));
+      }
+    }
     assert.deepEqual(errors, []);
     console.log("QE_TURBO_TRACKS", JSON.stringify({ name, revision: build.revision, tracks }));
   } catch (error) {

@@ -347,3 +347,27 @@ for (const [file, ...surfaces] of [
     }
   });
 }
+
+test("Turbo Rush results share a track and replay row only on short screens", () => {
+  for (const [width, height, horizontal] of [[667, 375, true], [844, 390, true], [390, 844, false], [1280, 800, false]]) {
+    const { TurboRush } = load("TurboRush.tsx", {
+      "./club/arenaDuel": { useDuel: () => null },
+      "./turboTracks": turboTracks,
+      "./turbo": { newGame: () => ({ phase: "over", hardcore: true }), streakMultiplier: () => 1 },
+      "./hardcore": load("hardcore.ts"),
+      "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },
+      "react-native": { Platform: { OS: "web" }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({ width, height }) },
+    });
+    function find(node, id) {
+      if (Array.isArray(node)) return node.map(child => find(child, id)).find(Boolean);
+      if (!node?.props) return;
+      return node.props.nativeID === id ? node : find(node.props.children, id);
+    }
+    const result = find(TurboRush({ blocked: false }), "turbo-gameover");
+    const actions = result.props.children.find(child => find(child, "turbo-track-select"));
+    const [track, replay] = actions.props.children;
+    assert.equal(track.props.nativeID, "turbo-track-select");
+    assert.equal(replay.props.children[1].props.children, "PLAY AGAIN");
+    assert.equal(actions.props.style.some(style => style?.flexDirection === "row"), horizontal);
+  }
+});
