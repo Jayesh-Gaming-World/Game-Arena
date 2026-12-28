@@ -2,7 +2,9 @@
 import pytest
 
 from app import db
-from test_feedback_mcp import ORIGIN, add_report, call, client, github, rpc, sign_in  # noqa: F401
+from test_feedback_mcp import (  # noqa: F401
+    ORIGIN, add_report, call, client, github, record_post_merge_job, rpc, sign_in,
+)
 
 
 def writer(client, github):
@@ -48,6 +50,7 @@ def test_schema_migration_is_idempotent_and_keeps_rows(client, github):
 def test_triage_sets_learning_metadata_on_closed_reports(client, github):
     report = add_report(client, "Hyper Puck queue pill covers the lobby header", "ui")
     token = writer(client, github)
+    record_post_merge_job(report, 120, actor="grok-bot", state="completed")
     closed = call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #120", fixer_actor="grok-bot",
                   implementation="Moved the pill into its own row.")["structuredContent"]
     assert closed["status"] == "closed"

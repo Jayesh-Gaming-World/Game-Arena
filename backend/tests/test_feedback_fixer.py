@@ -2,7 +2,9 @@
 import pytest
 
 from app import db
-from test_feedback_mcp import ORIGIN, add_report, call, client, github, rpc, sign_in  # noqa: F401
+from test_feedback_mcp import (  # noqa: F401
+    ORIGIN, add_report, call, client, github, record_post_merge_job, rpc, sign_in,
+)
 from tools.feedback import actor_label, init_feedback
 
 
@@ -61,6 +63,7 @@ def test_fixed_and_closed_keep_the_fixer_and_fill_it_only_when_missing(client, g
     other = writer(client, github, "second-writer")
     fixed = ok(call(client, other, "close_feedback", id=taken, status="fixed", pr_details="PR #1"))
     assert fixed["fixer"] == "jayeshvenkat (GitHub)"
+    record_post_merge_job(taken, 1, owner="second-writer", actor="grok-bot", state="completed")
     closed = ok(call(client, other, "close_feedback", id=taken, status="closed", pr_details="PR #1"))
     assert closed["fixer"] == "jayeshvenkat (GitHub)" and closed["in_progress_at"] is not None
 
@@ -73,6 +76,7 @@ def test_fixed_and_closed_keep_the_fixer_and_fill_it_only_when_missing(client, g
 def test_explicit_fixer_overrides_and_clears_for_backfill(client, github):
     token = writer(client, github)
     report = add_report(client)
+    record_post_merge_job(report, 3, actor="grok-bot", state="completed")
     ok(call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #3", fixer_actor="grok-bot"))
     # Backfill a historical report without recording the caller.
     row = triage(client, token, report, fixer="vsundramurthy (GitHub)")

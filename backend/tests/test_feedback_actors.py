@@ -2,7 +2,9 @@
 import pytest
 
 from app import db
-from test_feedback_mcp import ORIGIN, add_report, call, client, github, rpc, sign_in  # noqa: F401
+from test_feedback_mcp import (  # noqa: F401
+    ORIGIN, add_report, call, client, github, record_post_merge_job, rpc, sign_in,
+)
 from tools.feedback import normalize_actor_slug
 
 
@@ -138,6 +140,7 @@ def test_close_preserves_existing_fixer_actor_or_requires_it(client, github):
     ok(call(client, token, "triage_feedback", id=claimed, status="in_progress", fixer_actor="chatgpt"))
     fixed = ok(call(client, token, "close_feedback", id=claimed, status="fixed", pr_details="PR #1"))
     assert fixed["status"] == "fixed" and fixed["fixer_actor"] == "chatgpt"
+    record_post_merge_job(claimed, 1, actor="chatgpt", state="completed")
     closed = ok(call(client, token, "close_feedback", id=claimed, status="closed", pr_details="PR #1"))
     assert closed["status"] == "closed" and closed["fixer_actor"] == "chatgpt"
 
@@ -145,6 +148,7 @@ def test_close_preserves_existing_fixer_actor_or_requires_it(client, github):
     missing = error_text(call(client, token, "close_feedback", id=direct, status="fixed", pr_details="PR #2"))
     assert "fixer_actor is required" in missing
     assert row_of(client, token, direct)["status"] == "open"
+    record_post_merge_job(direct, 2, actor="grok-bot", state="completed")
     fixed = ok(call(client, token, "close_feedback", id=direct, status="closed", pr_details="PR #2",
                     fixer_actor="grok bot"))
     assert fixed["fixer_actor"] == "grok-bot"
