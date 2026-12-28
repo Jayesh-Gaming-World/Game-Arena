@@ -864,3 +864,73 @@ def test_rows_carry_feedback_status_when_pr_state_is_unknown(client, dev, monito
     row = read(client, dev, feedback_id=item)["rows"][0]
     assert row["pr_state"] == "unknown"
     assert row["feedback_status"] == "fixed"
+
+
+def test_not_modified_does_not_consume_rolling_hour_attempt(client, workflow_cache, monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("if-none-match"))
+        if request.headers.get("if-none-match") == 'W/"inventory-1"':
+            return httpx.Response(304)
+        return httpx.Response(200, json=[pull(2601, 1, "ready")], headers={"etag": 'W/"inventory-1"'})
+
+    mock_github(monkeypatch, handler)
+    first = workflow.github_snapshot()
+    assert first.status == "ok" and len(cache_row()["attempts"]) == 1
+    with get_connection() as conn:
+        conn.execute("""
+            UPDATE workflow_github_cache SET event_version = observed_version + 1,
+                last_event_at = clock_timestamp() - interval '16 seconds',
+                next_allowed_at = clock_timestamp()
+        """)
+    second = workflow.github_snapshot()
+    assert seen == [None, 'W/"inventory-1"']
+    assert second.status == "ok" and second.pulls == first.pulls
+    row = cache_row()
+    # The 304 is refunded, so only the original full refresh still occupies a slot.
+    assert len(row["attempts"]) == 1
+    # Backoff stays in place so a 304 cannot tight-loop the next refresh.
+    assert row["next_allowed_at"] is not None and row["next_periodic_at"] is not None
+    assert row["next_periodic_at"] > row["next_allowed_at"]
+
+    # Fill the budget except the slot the refunded 304 would have taken, then
+    # prove a later real change can still refresh.
+    with get_connection() as conn:
+        conn.execute("""
+            UPDATE workflow_github_cache SET
+                attempts = array_fill(clock_timestamp(), ARRAY[%s]),
+                event_version = observed_version + 1,
+                last_event_at = clock_timestamp() - interval '16 seconds',
+                next_allowed_at = clock_timestamp(),
+                etag = NULL
+        """, (workflow.GITHUB_REFRESHES_PER_HOUR - 1,))
+    third = workflow.github_snapshot()
+    assert third.status == "ok"
+    assert len(seen) == 3 and seen[-1] is None
+    assert len(cache_row()["attempts"]) == workflow.GITHUB_REFRESHES_PER_HOUR
+
+
+def test_synchronize_webhook_does_not_dirty_cache(client, workflow_cache):
+    before = cache_row()
+    assert send_webhook(client, webhook_payload(NOW, action="synchronize")).status_code == 204
+    after = cache_row()
+    assert after["event_version"] == before["event_version"] == 0
+    assert after["last_event_at"] is None
+    assert "synchronize" not in workflow.WEBHOOK_ACTIONS
+    for action in ("opened", "reopened", "edited", "ready_for_review", "converted_to_draft", "closed"):
+        assert action in workflow.WEBHOOK_ACTIONS
+
+
+def test_shared_webhook_periodic_fallback_is_fifteen_minutes(client, workflow_cache, monkeypatch):
+    fetched = snapshot(pull(2601, 1, "draft"))
+    monkeypatch.setattr(workflow, "_fetch_pulls", lambda: fetched)
+    assert workflow.GITHUB_WEBHOOK_PERIODIC_SECONDS == 900
+    assert workflow.GITHUB_CACHE_SECONDS == 300
+    assert workflow.github_snapshot() == fetched
+    row = cache_row()
+    gap = (row["next_periodic_at"] - row["next_allowed_at"]).total_seconds()
+    # next_allowed_at is the 15s coalesce window; next_periodic_at is 900s out.
+    assert 870 <= gap <= 900
+    periodic = (row["next_periodic_at"] - row["attempts"][-1]).total_seconds()
+    assert 890 <= periodic <= 910

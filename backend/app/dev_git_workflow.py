@@ -32,6 +32,10 @@ GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
 GITHUB_PAGE_LIMIT = 4
 GITHUB_PAGE_SIZE = 100
 GITHUB_CACHE_SECONDS = 300
+# The shared webhook-backed cache reconciles every 15 minutes (4/hour) so the
+# 12/hour refresh budget keeps headroom for real PR state transitions.
+# Local fallback without a webhook keeps the five-minute window above.
+GITHUB_WEBHOOK_PERIODIC_SECONDS = 900
 EVENT_COALESCE_SECONDS = 15
 WEBHOOK_MAX_BYTES = 512 * 1024
 # Reserve the worst case (four requests) per refresh in a rolling hour.
@@ -42,8 +46,10 @@ GITHUB_REFRESHES_PER_HOUR = 12
 GITHUB_RESERVED_CATCH_UP_REFRESHES = 1
 logger = logging.getLogger(__name__)
 GITHUB_FETCH_LEASE_SECONDS = 45
+# synchronize (a commit push to an already-open PR) does not change open/draft/
+# merged state or the PR body headers the monitor reads, so it is not a hint.
 WEBHOOK_ACTIONS = frozenset({
-    "opened", "reopened", "edited", "synchronize", "ready_for_review",
+    "opened", "reopened", "edited", "ready_for_review",
     "converted_to_draft", "closed",
 })
 webhook_router = APIRouter()
@@ -456,7 +462,7 @@ def _shared_github_snapshot() -> PullSnapshot:
             WHERE singleton
         """, (attempt, recent + [now], now + timedelta(seconds=GITHUB_FETCH_LEASE_SECONDS),
               now + timedelta(seconds=EVENT_COALESCE_SECONDS),
-              now + timedelta(seconds=GITHUB_CACHE_SECONDS)))
+              now + timedelta(seconds=GITHUB_WEBHOOK_PERIODIC_SECONDS)))
     token = _conditional.set(_Conditional(row.get("etag"), cached))
     try:
         snapshot = _fetch_pulls()
@@ -476,6 +482,7 @@ def _shared_github_snapshot() -> PullSnapshot:
         # A delivery during this fetch remains dirty for the next reservation.
         memo = _conditional.get()
         fresh_etag = memo.fresh_etag if memo is not None else None
+        not_modified = memo is not None and memo.not_modified
         with get_connection() as conn:
             conn.execute("""
                 UPDATE workflow_github_cache SET observed_version = %s,
@@ -484,6 +491,22 @@ def _shared_github_snapshot() -> PullSnapshot:
                 WHERE singleton AND attempt = %s
             """, (version, snapshot.observed_at, snapshot.status, snapshot.complete,
                   Jsonb([asdict(pull) for pull in snapshot.pulls]), fresh_etag, attempt))
+            if not_modified:
+                # A conditional 304 costs no GitHub API quota. Drop only this
+                # reservation from the rolling-hour budget. next_allowed_at and
+                # next_periodic_at stay in place so the next check cannot tight-loop.
+                conn.execute("""
+                    UPDATE workflow_github_cache SET attempts = COALESCE((
+                        SELECT array_agg(slot.at ORDER BY slot.ord)
+                        FROM unnest(attempts) WITH ORDINALITY AS slot(at, ord)
+                        WHERE slot.ord IS DISTINCT FROM (
+                            SELECT max(candidate.ord)
+                            FROM unnest(attempts) WITH ORDINALITY AS candidate(at, ord)
+                            WHERE candidate.at = %s
+                        )
+                    ), '{}')
+                    WHERE singleton AND attempt = %s
+                """, (now, attempt))
     finally:
         _conditional.reset(token)
     with get_connection() as conn:
