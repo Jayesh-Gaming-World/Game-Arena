@@ -269,24 +269,28 @@ def _checks(conn, pulls, now, github_status):
 
 
 def _rules(conn, pulls, cached):
-    heads = {(p.number, r["review_id"]): r["reviewed_head_sha"] for p in pulls
+    heads = {(p.number, r["review_id"]): (r["reviewed_head_sha"], r["reviewer"]) for p in pulls
              for r in cached.get(p.number, {}).get("payload", {}).get("reviews", [])}
     if not heads or not all(conn.execute("SELECT to_regclass(%s) AS name", (table,)).fetchone()["name"]
                              for table in ("review_knowledge_rules", "review_knowledge_rounds", "review_knowledge_round_hits")):
         return {}
     rows = conn.execute("""
-        SELECT h.pr_number, h.review_id, r.id AS rule_id, r.rule, rounds.reviewed_sha
-        FROM review_knowledge_round_hits h
-        JOIN review_knowledge_rules r ON r.id=h.rule_id
-        JOIN review_knowledge_rounds rounds ON rounds.pr_number=h.pr_number AND rounds.review_id=h.review_id
-        WHERE h.pr_number=ANY(%s)
-        ORDER BY h.pr_number, h.review_id, r.id
+        SELECT rounds.pr_number, rounds.review_id, rounds.reviewer_actor, rounds.reviewer_login,
+               r.id AS rule_id, r.rule, rounds.reviewed_sha
+        FROM review_knowledge_rounds rounds
+        LEFT JOIN review_knowledge_round_hits h ON rounds.pr_number=h.pr_number AND rounds.review_id=h.review_id
+        LEFT JOIN review_knowledge_rules r ON r.id=h.rule_id
+        WHERE rounds.pr_number=ANY(%s)
+        ORDER BY rounds.pr_number, rounds.review_id, r.id
     """, ([p.number for p in pulls],)).fetchall()
     found = {}
     for row in rows:
         key = (row["pr_number"], row["review_id"])
-        if heads.get(key) and row["reviewed_sha"] == heads[key]:
-            found.setdefault(key, []).append({"rule_id": row["rule_id"], "rule": _plain(row["rule"]),
+        if key not in heads or not heads[key][0] or row["reviewed_sha"] != heads[key][0] or row["reviewer_login"].casefold() != heads[key][1].casefold():
+            continue
+        detail = found.setdefault(key, {"reviewer_actor": row["reviewer_actor"], "rules_applied": []})
+        if row["rule_id"] is not None:
+            detail["rules_applied"].append({"rule_id": row["rule_id"], "rule": _plain(row["rule"]),
                 "source_url": f"{WEB}{row['pr_number']}#pullrequestreview-{row['review_id']}"})
     return found
 
@@ -320,7 +324,8 @@ def _row(pull, cache, now, github_status, checks, cited):
              or cache["failed"] or now - observed > ENTRY_TTL)
     complete = payload.get("reviews_complete", False)
     raw_reviews = payload.get("reviews", [])
-    reviews = [{**r, "rules_applied": cited.get((pull.number, r["review_id"]), [])} for r in raw_reviews]
+    reviews = [{**r, "reviewer_actor": None, "rules_applied": [],
+                **cited.get((pull.number, r["review_id"]), {})} for r in raw_reviews]
     events = payload.get("events", [])
     converted = any(event["event"] == "converted_to_draft" for event in events)
     return {

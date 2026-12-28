@@ -8,7 +8,7 @@ import "./feedbacks.css";
 import "./codeReview.css";
 
 type Review = {
-  review_id: number; reviewer: string | null; reviewer_type: string | null; review_state: string;
+  review_id: number; reviewer: string | null; reviewer_type: string | null; reviewer_actor?: string | null; review_state: string;
   review_url: string | null; summary: string | null; reviewed_head_sha: string | null; submitted_at: string | null; rules_applied?: AppliedRule[];
 };
 type AppliedRule = { rule_id: number | string; rule: string; source_url: string | null };
@@ -81,7 +81,7 @@ function ReviewDetail({ review, current, number }: { review: Review; current: st
   const exact = current && review.reviewed_head_sha ? current === review.reviewed_head_sha : null;
   return <div className="devcr-review">
     <div className="devcr-inline"><Pill value={review.review_state} />
-      <strong>{review.reviewer || "Unknown reviewer"}{review.reviewer_type ? " · " + review.reviewer_type : ""}</strong>
+      <strong>{review.reviewer || "Unknown reviewer"}{review.reviewer_actor ? " · " + review.reviewer_actor + " (recorded actor)" : review.reviewer_type ? " · " + review.reviewer_type : ""}</strong>
       <small>{stamp(review.submitted_at)}</small>
     </div>
     <p>{review.summary || "No review summary provided."}</p>

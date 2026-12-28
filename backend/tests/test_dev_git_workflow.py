@@ -1018,6 +1018,23 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
         assert data["latest_review"]["review_id"] == 43
         assert data["rounds"][0]["review_url"] == url
         assert data["rounds"][0]["reviewed_head_sha"] == head
+        assert data["rounds"][0]["reviewer_actor"] is None
+        # Optional knowledge evidence includes actor even when an approval cites no rule.
+        from types import SimpleNamespace
+        cached = {2301: {"payload": {"reviews": [normalized]}}}
+        evidence = {"pr_number":2301, "review_id":42, "reviewed_sha":head,
+                    "reviewer_login":"jayeshvenkat", "reviewer_actor":"grok-bot", "rule_id":None, "rule":None}
+        class KnowledgeConnection:
+            def execute(self, sql, params):
+                if "to_regclass" in sql:
+                    return SimpleNamespace(fetchone=lambda: {"name":"table"})
+                assert "LEFT JOIN review_knowledge_round_hits" in sql
+                return SimpleNamespace(fetchall=lambda: [evidence])
+        pulls = [workflow._parse_pull(candidate)]
+        assert dev_code_review._rules(KnowledgeConnection(), pulls, cached) == {
+            (2301,42): {"reviewer_actor":"grok-bot", "rules_applied":[]}}
+        evidence["reviewed_sha"] = "b" * 40
+        assert dev_code_review._rules(KnowledgeConnection(), pulls, cached) == {}
         assert data["rounds"][0]["summary"] == "<script>danger</script>"  # plain text payload, not markup
         assert data["checks"]["expected"] is None and data["checks"]["completed"] is None
         approved = dict(normalized, review_state="approved")
