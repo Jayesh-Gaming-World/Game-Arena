@@ -268,6 +268,7 @@ from `web/` and answer API requests with synthetic data.
 | Turbo Rush UI | `node tools/turbo-idle.browser.mjs`<br>`node tools/garage.browser.mjs` |
 | Turbo Tracks UI | `node tools/turbo-tracks.browser.mjs` |
 | Hardcore UI | `node tools/hardcore.browser.mjs` |
+| Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
 
 The **browser** check runs `node tools/startup.browser.mjs`, which needs
 neither a server nor the export.

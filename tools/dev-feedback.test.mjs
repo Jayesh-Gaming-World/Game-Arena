@@ -280,10 +280,12 @@ test("triage drawer edits Reported from separately from the learning Game (#148)
   assert.deepEqual(plain(model.DEV_REPORTED_GAMES), [
     "basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings", "strike-zone",
     "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise",
+    "sunken-signal", "ember-circuit", "skybound-courier", "echoes-archive",
   ]);
   assert.deepEqual(plain(model.DEV_REPORTED_GAMES.map(model.gameLabel)), [
     "Fast Hoops", "Bullseye", "Galaxy Blitz", "Turbo Rush", "Penalty Kings", "Strike Zone",
     "Cricket Smash", "Hyper Puck", "Pool Masters", "Spin Clash", "Arrow Legends", "Mini Golf Paradise",
+    "Sunken Signal", "Ember Circuit", "Skybound Courier", "Echoes of the Archive",
   ]);
   assert.ok(model.EDITABLE_FIELDS.includes("reported_game"));
 

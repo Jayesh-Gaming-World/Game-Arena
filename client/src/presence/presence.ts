@@ -26,6 +26,10 @@ const SCREEN_GAME: Record<string, [string, string]> = {
   cricket: ["cricket_smash", "Cricket Smash"],
   penalty: ["penalty_kings", "Penalty Kings"],
   hyperpuck: ["hyper_puck", "Hyper Puck"],
+  sunken: ["sunken_signal", "Sunken Signal"],
+  ember: ["ember_circuit", "Ember Circuit"],
+  skybound: ["skybound_courier", "Skybound Courier"],
+  archive: ["echoes_archive", "Echoes of the Archive"],
 };
 
 const QUEUE_GAME: Record<string, string> = {
@@ -64,6 +68,9 @@ export function observeGame(
   let playing = true;
   let mode: GameMode = duel ? "1v1" : "solo";
   switch (screen) {
+    case "sunken": case "ember": case "skybound": case "archive":
+      playing = has("#story-active-stage");
+      break;
     case "bowling": {
       const twoPlayers = textHas("#bowling-board", "Player 2");
       if (!duel && twoPlayers) mode = "dual";

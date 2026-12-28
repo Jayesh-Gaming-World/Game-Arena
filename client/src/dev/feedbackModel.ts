@@ -13,12 +13,14 @@ export const DEV_SCOPES = ["all_games", "multiplayer", "arena_shell", "single_ga
 export const DEV_GAMES = [
   "fast_hoops", "hyper_puck", "bullseye", "galaxy_blitz", "turbo_rush", "cricket_smash",
   "penalty_kings", "strike_zone", "pool_masters", "spin_clash", "mini_golf_paradise", "arrow_legends",
+  "sunken_signal", "ember_circuit", "skybound_courier", "echoes_archive",
 ] as const;
 
 /** Public Arena catalog slugs, as stored in reported_game (hyphenated, Fast Hoops is "basketball"). */
 export const DEV_REPORTED_GAMES = [
   "basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings", "strike-zone",
   "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise",
+  "sunken-signal", "ember-circuit", "skybound-courier", "echoes-archive",
 ] as const;
 
 export type DevFeedback = {
@@ -125,6 +127,7 @@ export function scopeLabel(value: string): string {
 }
 
 export function gameLabel(value: string): string {
+  if (feedbackGameKey(value) === "echoes_archive") return "Echoes of the Archive";
   return feedbackGameKey(value).split("_").filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
 }
 

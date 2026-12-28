@@ -32,6 +32,10 @@ export const GAME_LABELS: Record<string, string> = {
   spin_clash: "Spin Clash",
   arrow_legends: "Arrow Legends",
   mini_golf_paradise: "Mini Golf Paradise",
+  sunken_signal: "Sunken Signal",
+  ember_circuit: "Ember Circuit",
+  skybound_courier: "Skybound Courier",
+  echoes_archive: "Echoes of the Archive",
 };
 
 export const MODE_LABELS: Record<GameMode, string> = { none: "", solo: "Solo", dual: "Dual", "1v1": "1v1" };
@@ -54,6 +58,10 @@ const SCREEN_GAMES: Record<string, [string, string]> = {
   galaxy: ["galaxy_blitz", "Galaxy Blitz"],
   turbo: ["turbo_rush", "Turbo Rush"],
   bowling: ["strike_zone", "Strike Zone"],
+  sunken: ["sunken_signal", "Sunken Signal"],
+  ember: ["ember_circuit", "Ember Circuit"],
+  skybound: ["skybound_courier", "Skybound Courier"],
+  archive: ["echoes_archive", "Echoes of the Archive"],
   cricket: ["cricket_smash", "Cricket Smash"],
   penalty: ["penalty_kings", "Penalty Kings"],
   hyperpuck: ["hyper_puck", "Hyper Puck"],
