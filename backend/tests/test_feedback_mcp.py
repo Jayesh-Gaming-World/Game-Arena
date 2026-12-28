@@ -392,6 +392,13 @@ def test_refresh_rotates_and_reuse_revokes_the_sign_in(client, github):
     assert rpc(client, second["access_token"], "ping").status_code == 401
 
 
+def assert_ci_failure_instructions(instructions):
+    for term in ("AGENTS.md", "all reruns remain prohibited", "never rerun test assertions or flakes",
+                 "once per commit SHA", "failed job only", "rerun-request:", "grok-bot",
+                 "run ID", "priority:high", "empty commits", "do not request or execute"):
+        assert term in instructions
+
+
 def test_legacy_protocol_handshake(client, github):
     _, tokens = sign_in(client, github)
     token = tokens["access_token"]
@@ -400,6 +407,7 @@ def test_legacy_protocol_handshake(client, github):
         assert result["protocolVersion"] == version
         assert result["serverInfo"] == {"name": "game-arena-feedback", "version": "1.0.0"}
         assert result["capabilities"] == {"tools": {}}
+        assert_ci_failure_instructions(result["instructions"])
     assert rpc(client, token, "initialize",
                {"protocolVersion": "1999-01-01"}).json()["result"]["protocolVersion"] == "2025-11-25"
     notified = client.post("/mcp", headers={"Authorization": f"Bearer {token}"},
@@ -428,6 +436,7 @@ def test_stateless_2026_protocol(client, github):
 
     discovered = modern("server/discover").json()["result"]
     assert "2026-07-28" in discovered["supportedVersions"]
+    assert_ci_failure_instructions(discovered["instructions"])
     assert discovered["resultType"] == "complete" and discovered["cacheScope"] == "private"
     tools = modern("tools/list").json()["result"]["tools"]
     assert sorted(tool["name"] for tool in tools) == sorted(EXPECTED_WRITER_TOOLS)

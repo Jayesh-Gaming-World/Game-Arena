@@ -27,6 +27,17 @@ test("docs/ci.md lists each Lobby startup check by name with the commands CI run
     return guide.split("\n").includes(row) ? [] : [row];
   });
   assert.deepEqual(missing, [], "Add these rows to \"Every browser check\" in docs/ci.md");
+  const contributing = read("CONTRIBUTING.md");
+  assert.match(guide, /infra-only rerun policy \(staged; not active\)/i);
+  assert.match(guide, /AGENTS\.md.*all-reruns ban/s);
+  for (const term of ["once per commit SHA", "failed job only", "rerun-request:", "grok-bot",
+    "priority:high", "runner timeout before tests ran", "empty commits", "all four mandatory"]) {
+    assert.ok(guide.toLowerCase().includes(term.toLowerCase()), "CI guide is missing rerun policy term: " + term);
+  }
+  assert.match(contributing, /infra-only rerun policy.*staged/i);
+  assert.ok(contributing.includes("docs/ci.md#infra-only-rerun-policy-staged-not-active"));
+  assert.match(contributing, /empty commits/i);
+
 });
 
 test("docs/ci.md lists every two-players command with the local server address", () => {

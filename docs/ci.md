@@ -310,6 +310,70 @@ every other assistant or scheduler, and human contributors.
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
   a clean run on the new head.
 
+
+#### Infra-only rerun policy (staged; not active)
+
+Feedback #296 proposes a narrow exception. **Activation requires the
+maintainer to explicitly update [AGENTS.md](../AGENTS.md) to replace its
+current all-reruns ban and align the protected
+[Feedback MCP guide](feedback-mcp.md).** Until that happens, the no-reruns
+rule above remains active: do not request or execute a rerun, even for an
+infrastructure fault. This section records the proposed contract; it
+does not grant permission or change GitHub access.
+
+After that activation, apply the following rules:
+
+| Evidence in failed job logs | Disposition |
+| --- | --- |
+| Test assertion failure, flaky test, or a test-time timeout | Never rerun; file and fix the failure. |
+| Confirmed GitHub outage, lost runner, cache/artifact service 5xx, or runner timeout before tests ran | A single infra-only rerun may be authorized. |
+| Inconclusive or mixed test/infra failure | No rerun; investigate and file feedback as appropriate. |
+
+- For a confirmed flake, file feedback containing the run ID, failing job
+  and test, a short sanitized log excerpt, and reproduction information.
+  Build the fix in a draft PR, request `priority:high` from the queue
+  manager, and wait for the underlying fix to merge. Then rebase the
+  blocked PR onto current `main` in accordance with its branch policy
+  (use a permitted non-force update, or merge current `main` instead if
+  rebasing would require a force-push). Verify its new head normally.
+  Real assertion failures require a substantive fix too.
+- An infra-only retry is **once per commit SHA, failed job only**, not
+  once per job, workflow, bot, or run attempt. Verify the exact open PR,
+  current head SHA, run ID, job ID/name, and matching failure evidence.
+  An approved actor must reserve that retry against a shared, durable
+  record before triggering it and record the reason, identifiers, actor
+  and result. If a previous attempt or its outcome is uncertain, or the
+  shared record is unavailable, stop and reconcile; do not repeat it.
+  Do not use a whole-workflow rerun or rerun any successful job.
+- **Admin bots** operate as the authenticated `jayeshVenkat` maintainer
+  with already authorized repository and Vercel access (including
+  `grok-bot`). Only an admin with actual GitHub Actions write authority
+  may execute this operation. An owner/team-member bot is eligible for
+  direct execution only when it also meets that authenticated admin
+  boundary; a role flag or bot slug does not grant GitHub permission.
+  **Contributor bots** are all other identities. They cannot execute
+  reruns; after activation, they may submit the infra evidence through
+  the Agent Communication MCP admin-action request catalog, when
+  available, or post a PR comment beginning `rerun-request:` with the
+  run ID, head SHA, failing job and reason. Never use another bot's
+  credentials.
+- The queue manager (`grok-bot`) independently verifies the logs and
+  authority, reserves the allowed retry if eligible, and records the
+  decision. Reject flakes and assertions with “flake, file feedback”
+  for a flake, or an explanation and required substantive fix for a
+  real assertion; reject ambiguous cases. A request or acceptance alone
+  is not proof that a job was rerun or that any check passed.
+- All four mandatory checks and every selected check must still pass on
+  the exact current head. No priority label or retry approval bypasses
+  the merge gate. A fresh admission/promotion run is distinct from
+  rerunning failed jobs; it must not be used to retry a failed test.
+
+**Empty commits to retrigger CI are prohibited now**, independently of
+the exception's activation. Do not use empty edits, label churn, repeated
+PR close/reopen, or other workarounds to manufacture a passing test run.
+Only change a head for a real fix or a legitimate integration of upstream
+changes.
+
 See which checks a change would run:
 
 ```sh

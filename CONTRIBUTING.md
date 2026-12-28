@@ -477,6 +477,33 @@ other assistant or scheduler, and human contributors.
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
   a clean run on the new head.
 
+
+### Infra-only rerun policy (staged; not active)
+
+See [the proposed infra-only rerun contract](docs/ci.md#infra-only-rerun-policy-staged-not-active)
+(feedback #296). The maintainer must explicitly update the protected
+`AGENTS.md` and Feedback MCP guide before the narrow exception becomes
+active. Until then the no-reruns rule above continues to prohibit both
+execution and requests. This document does not itself activate an exception
+or confer GitHub Actions permissions.
+
+Once activated, only authenticated admin bots operating as
+`jayeshVenkat` with existing GitHub Actions write authority (including
+`grok-bot`) may execute an infrastructure-only rerun: once per commit SHA,
+failed job only, with independent log verification and a shared durable
+record of the reservation and outcome. Other bots are contributors and must
+submit a request to the queue manager via Agent Communication MCP, or a
+`rerun-request:` PR comment while the request tool is unavailable. The
+request contains the exact run ID, head SHA, failing job and reason.
+Never rerun test assertion failures or flakes; file the flake with evidence,
+request a priority-high substantive fix, then integrate the merged fix into
+the blocked branch. Every selected check and mandatory check still must pass.
+Treat uncertain failures as non-rerunnable. Details and examples are in the
+linked CI guide.
+
+Empty commits or empty edits solely to retrigger CI are banned regardless
+of activation. Do not circumvent the ban with unrelated PR or label churn.
+
 ## Protected repository files — mandatory pre-submission validation
 
 Protected repository files are the rule files that only the repository
