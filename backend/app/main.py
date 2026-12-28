@@ -20,6 +20,7 @@ from app.auth import user_from_authorization
 from app.auth import session_cookie_token
 from app.dev_ac_reload import router as dev_ac_reload_router
 from app.dev_feedback import router as dev_feedback_router
+from app.dev_test_suites import router as dev_test_suites_router
 from app.dev_git_workflow import webhook_router as workflow_webhook_router
 from app.game_control import require_game_available, router as game_control_router
 from app.game_metrics import router as game_metrics_router
@@ -171,6 +172,7 @@ app.include_router(feedback_router)
 app.include_router(mcp_oauth_router)
 app.include_router(feedback_mcp_router)
 app.include_router(dev_feedback_router)
+app.include_router(dev_test_suites_router)
 app.include_router(workflow_webhook_router)
 app.include_router(game_control_router)
 app.include_router(game_metrics_router)

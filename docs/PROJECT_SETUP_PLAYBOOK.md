@@ -210,14 +210,16 @@ run the full suite, and superseded runs are never canceled. See
 
 **Fail-fast cancellation on mandatory failure (feedback #260).** Each of the
 four mandatory jobs ends with a step that runs only when
-`if: failure() && github.event_name == 'pull_request'`. It logs which
+`if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'`. It logs which
 mandatory check failed and schedules
 `tools/cancel-pr-run-on-mandatory-failure.mjs`, which waits for the failed job
 to record its `failure` conclusion and then cancels the rest of that pull
 request's Lobby startup run plus the sibling `two-players` and `preview` runs
 for the same head, freeing runners so the failure can be fixed immediately.
-The workflow grants `actions: write` for this. Pushes to `main` are never
-cancelled, `enforce-rules` is unchanged, and fork pull requests (read-only
+The workflow grants `actions: write` for this. Title or body edits
+(`edited`) never cancel anything, because an edit re-runs only
+`enforce-rules` and cancelling could stop an earlier run for the same head.
+Pushes to `main` are never cancelled, `enforce-rules` is unchanged, and fork pull requests (read-only
 token, HTTP 403) log a clear message and exit 0 with `continue-on-error: true`.
 To reuse it, copy that step into each required job and copy the helper. See
 [fail-fast cancellation](ci.md#fail-fast-cancellation-when-a-mandatory-check-fails).
@@ -237,6 +239,18 @@ Every push to `main` runs the full browser suite. If that post-merge run fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
 [path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+
+**Parallel browser suites (feedback #254).** When a browser check spends most
+of its time looping over independent viewports or scenarios, run those
+scenarios concurrently inside the same job instead of adding jobs (which would
+use more of the account's concurrent runners). Give each scenario its own
+isolated browser context and its own mocked backend/session state, keep every
+assertion and viewport, and use a small bounded pool (Game Arena uses
+`tools/browser-suite-pool.mjs`, default 2 workers, configurable with
+`BROWSER_SUITE_CONCURRENCY`, capped at 4). Keep concurrency low on 4-vCPU
+runners when scenarios measure animation or rendering timing with software
+WebGL, make the pool run every scenario after a failure, and unit-test the
+pool. See [Parallel browser suites](ci.md#parallel-browser-suites).
 
 The contributor gate is not a GitHub Actions check: the maintainer's webhook review/gate routine enforces it
 before merge (see below).
@@ -528,3 +542,7 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
     web, then mark it `closed`.
 14. Copy this playbook into the new repository and adjust project-specific
     names (checks, URLs, ports).
+
+## Test Suites Dashboard (CI Telemetry)
+
+To reuse Game Arena's **Developer → Test Suites** dashboard (static test catalog, Postgres suite/test-case telemetry, non-blocking JUnit/Node CI reporters, and GitHub Actions sync), follow the [CI Test Suites Dashboard guide](ci-test-suites-dashboard.md).

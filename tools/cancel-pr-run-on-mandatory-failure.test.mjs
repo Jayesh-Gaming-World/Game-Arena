@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import {
   MANDATORY_CHECKS,
   shouldCancel,
+  eventAction,
   scheduleWorker,
   runWorker,
   cancelPullRequestRuns,
@@ -38,7 +39,7 @@ test("all four mandatory jobs cancel the pull request run only after a failure o
   assert.deepEqual(MANDATORY_CHECKS, ["enforce-rules", "security", "game-performance", "watchdog"]);
   for (const name of MANDATORY_CHECKS) {
     const step = cancelStep(name);
-    assert.match(step, /^        if: failure\(\) && github\.event_name == 'pull_request'$/m, name);
+    assert.match(step, /^        if: failure\(\) && github\.event_name == 'pull_request' && github\.event\.action != 'edited'$/m, name);
     assert.match(step, /^        continue-on-error: true$/m, name);
     assert.match(step, new RegExp("^          MANDATORY_CHECK: " + name + "$", "m"), name);
     assert.match(step, /node tools\/cancel-pr-run-on-mandatory-failure\.mjs --schedule/, name);
@@ -46,7 +47,9 @@ test("all four mandatory jobs cancel the pull request run only after a failure o
     assert.match(step, new RegExp("Mandatory check " + name + " failed on this pull request; cancelling the remaining sibling jobs"), name);
     // The cancel step is the last step, so nothing runs after it in that job.
     const body = job(name);
-    assert.ok(body.trimEnd().endsWith("exit 0"), name + " cancel step should be last");
+    // Trailing comment lines introduce the next job (for example the manual-browser-build note).
+    const tail = body.replace(/(\n  #[^\n]*)+\s*$/, "").trimEnd();
+    assert.ok(tail.endsWith("exit 0"), name + " cancel step should be last");
   }
 });
 
@@ -178,4 +181,68 @@ test("if the failed job cannot be confirmed complete, nothing is cancelled", asy
   });
   const result = await cancelPullRequestRuns({ GITHUB_EVENT_NAME: "push", GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "1" }, { fetchImpl: async () => { throw new Error("must not call"); } });
   assert.equal(result.skipped, true);
+});
+
+test("a failed enforce-rules on a pull_request edited event never schedules cancellation", () => {
+  for (const name of MANDATORY_CHECKS) {
+    const step = cancelStep(name);
+    const cond = /^        if: (.*)$/m.exec(step)[1];
+    assert.ok(cond.includes("github.event.action != 'edited'"), name + " must skip edited events");
+    assert.match(step, /^          PR_EVENT_ACTION: \$\{\{ github\.event\.action \}\}$/m, name + " passes the event action to the helper");
+  }
+  assert.equal(shouldCancel({ GITHUB_EVENT_NAME: "pull_request", PR_EVENT_ACTION: "edited" }), false);
+  for (const action of ["opened", "synchronize", "reopened"]) {
+    assert.equal(shouldCancel({ GITHUB_EVENT_NAME: "pull_request", PR_EVENT_ACTION: action }), true, action);
+  }
+  let spawned = 0;
+  const spawnImpl = () => { spawned++; return { unref() {} }; };
+  assert.equal(scheduleWorker({ GITHUB_EVENT_NAME: "pull_request", PR_EVENT_ACTION: "edited", MANDATORY_CHECK: "enforce-rules" }, { spawnImpl }), false);
+  assert.equal(spawned, 0);
+  assert.equal(scheduleWorker({ GITHUB_EVENT_NAME: "pull_request", PR_EVENT_ACTION: "synchronize", MANDATORY_CHECK: "enforce-rules" }, { spawnImpl }), true);
+  assert.equal(spawned, 1);
+});
+
+test("an edited event reads its action from the event payload and cancels nothing for the same head", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "cancel-pr-edited-"));
+  const edited = join(dir, "edited.json");
+  const sync = join(dir, "sync.json");
+  writeFileSync(edited, JSON.stringify({ action: "edited", pull_request: { head: { sha: "abc" } } }));
+  writeFileSync(sync, JSON.stringify({ action: "synchronize", pull_request: { head: { sha: "abc" } } }));
+  assert.equal(eventAction({ GITHUB_EVENT_PATH: edited }), "edited");
+  assert.equal(shouldCancel({ GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: edited }), false);
+  assert.equal(shouldCancel({ GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: sync }), true);
+  // An unreadable payload does not disable cancellation for real synchronize runs.
+  assert.equal(shouldCancel({ GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: join(dir, "missing.json") }), true);
+
+  await withServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.method === "GET" && req.url.includes("/jobs")) {
+      res.end(JSON.stringify({ jobs: [{ name: "enforce-rules", status: "completed", conclusion: "failure" }] }));
+      return;
+    }
+    if (req.method === "GET" && req.url.includes("/actions/runs?")) {
+      res.end(JSON.stringify({ workflow_runs: [
+        { id: 11, name: "Lobby startup", status: "in_progress" },
+        { id: 12, name: "Multiplayer", status: "in_progress" },
+        { id: 13, name: "Isolated preview", status: "queued" },
+      ] }));
+      return;
+    }
+    res.statusCode = 202; res.end("{}");
+  }, async (url, calls) => {
+    for (const mode of ["--now", "--worker", "--schedule"]) {
+      const result = await runCli([mode], { GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: edited, PR_EVENT_ACTION: "", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "21", PR_HEAD_SHA: "abc", MANDATORY_CHECK: "enforce-rules", RUNNER_TEMP: dir });
+      assert.equal(result.status, 0, mode + " " + result.stderr);
+      if (mode !== "--schedule") assert.match(result.stdout, /edited \(title or body change\); nothing is cancelled/, mode);
+    }
+    const direct = await cancelPullRequestRuns({ GITHUB_EVENT_NAME: "pull_request", PR_EVENT_ACTION: "edited", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "21", PR_HEAD_SHA: "abc", MANDATORY_CHECK: "enforce-rules" }, { fetchImpl: async () => { throw new Error("must not call"); } });
+    assert.equal(direct.skipped, true);
+    assert.deepEqual(direct.cancelled, []);
+    await new Promise(r => setTimeout(r, 300));
+    assert.equal(calls.filter(c => c.startsWith("POST")).length, 0, "no run is cancelled on edited");
+    assert.equal(calls.length, 0, "edited events do not even list runs");
+  });
 });

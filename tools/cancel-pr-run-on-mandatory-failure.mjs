@@ -15,20 +15,48 @@
 // two-players / preview runs for the same pull request head.
 //
 // It never cancels anything unless GITHUB_EVENT_NAME is "pull_request", so
-// pushes to main are never cancelled. It always exits 0: a read-only
+// pushes to main are never cancelled. It also never cancels on a pull_request
+// "edited" event (title or body change), which only re-runs enforce-rules. It always exits 0: a read-only
 // GITHUB_TOKEN on a fork pull request (HTTP 403) or any other API error is
 // logged and never changes the job result.
 
 import { spawn } from "node:child_process";
-import { appendFileSync, openSync } from "node:fs";
+import { appendFileSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const MANDATORY_CHECKS = ["enforce-rules", "security", "game-performance", "watchdog"];
 const ACTIVE = new Set(["queued", "in_progress", "waiting", "pending", "requested"]);
 
+// The pull_request action (opened, synchronize, reopened, edited). The workflow
+// passes PR_EVENT_ACTION; fall back to the event payload GitHub writes.
+export function eventAction(env) {
+  if (env.PR_EVENT_ACTION) return env.PR_EVENT_ACTION;
+  if (env.GITHUB_EVENT_PATH) {
+    try {
+      const payload = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+      return (payload && payload.action) || "";
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+// Title/body edits (pull_request "edited") re-run only enforce-rules. If that
+// fails, cancelling would stop an earlier opened/synchronize/reopened Lobby
+// startup run and its sibling two-players and preview runs for the same head,
+// and fixing the title or body would not rerun them. So "edited" never cancels.
 export function shouldCancel(env) {
-  return env.GITHUB_EVENT_NAME === "pull_request";
+  if (env.GITHUB_EVENT_NAME !== "pull_request") return false;
+  return eventAction(env) !== "edited";
+}
+
+function skipReason(env) {
+  if (env.GITHUB_EVENT_NAME !== "pull_request") {
+    return "Event is " + (env.GITHUB_EVENT_NAME || "unknown") + ", not pull_request; nothing is cancelled (pushes to main are never cancelled).";
+  }
+  return "Pull request event is edited (title or body change); nothing is cancelled, so an earlier run for the same head and its sibling two-players and preview runs keep going.";
 }
 
 function log(message) {
@@ -101,7 +129,7 @@ async function listActivePullRequestRuns(env, fetchImpl) {
 export async function cancelPullRequestRuns(env, { fetchImpl = fetch } = {}) {
   const check = env.MANDATORY_CHECK || "a mandatory check";
   if (!shouldCancel(env)) {
-    log("Event is " + (env.GITHUB_EVENT_NAME || "unknown") + ", not pull_request; nothing is cancelled (pushes to main are never cancelled).");
+    log(skipReason(env));
     return { cancelled: [], skipped: true };
   }
   const repo = env.GITHUB_REPOSITORY;
@@ -137,7 +165,7 @@ export async function cancelPullRequestRuns(env, { fetchImpl = fetch } = {}) {
 
 export async function runWorker(env, opts = {}) {
   if (!shouldCancel(env)) {
-    log("Event is " + (env.GITHUB_EVENT_NAME || "unknown") + ", not pull_request; nothing is cancelled.");
+    log(skipReason(env));
     return;
   }
   const wait = await waitForJobCompletion(env, opts);
@@ -152,7 +180,7 @@ export async function runWorker(env, opts = {}) {
 export function scheduleWorker(env, { spawnImpl = spawn, logPath } = {}) {
   const check = env.MANDATORY_CHECK || "a mandatory check";
   if (!shouldCancel(env)) {
-    log("Event is " + (env.GITHUB_EVENT_NAME || "unknown") + ", not pull_request; nothing is cancelled (pushes to main are never cancelled).");
+    log(skipReason(env));
     return false;
   }
   log("Mandatory check " + check + " failed on this pull request. Scheduling cancellation of the remaining sibling jobs in the pull request run once this job has recorded its failure, so the failure can be fixed immediately.");
