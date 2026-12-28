@@ -18,6 +18,8 @@ jobs:
         include:
           - check: Lobby smoke
             args: --smoke
+          - check: Lobby startup performance
+            args: --startup-performance
           - check: Dialog regressions
             args: ""
           - check: Active Players UI
@@ -67,13 +69,15 @@ jobs:
       - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - run: node --experimental-strip-types tools/build-web.ts
       - name: Prepare in-game assets
-        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI'
+        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI' && matrix.check != 'Lobby startup performance'
         run: npm run build:models
       - name: Exercise the exported app
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
-          if [ "${{ matrix.args }}" = "--active-players" ]; then
+          if [ "${{ matrix.args }}" = "--startup-performance" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-startup.browser.mjs
+          elif [ "${{ matrix.args }}" = "--active-players" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
           elif [ "${{ matrix.args }}" = "--git-workflow" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/git-workflow.browser.mjs
@@ -103,6 +107,13 @@ jobs:
           else
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/dialogs.browser.mjs ${{ matrix.args }}
           fi
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'Lobby startup performance'
+        with:
+          name: Lobby startup performance screenshots
+          path: startup-performance-*.png
+          if-no-files-found: ignore
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         if: always() && matrix.check == 'Git Workflow UI'
         with:
@@ -198,4 +209,3 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
-
