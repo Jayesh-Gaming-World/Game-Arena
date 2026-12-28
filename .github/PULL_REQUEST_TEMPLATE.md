@@ -1,6 +1,7 @@
 ## Summary
 
 <!-- What changed and why. Keep the PR focused on one feedback item. -->
+<!-- The pull request title must end with (#<id>) matching Feedback: #<id> below, for example: Fix lobby layout (#220). -->
 
 ## Checklist
 
