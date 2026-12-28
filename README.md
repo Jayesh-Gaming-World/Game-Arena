@@ -231,6 +231,9 @@ export TEST_DATABASE_URL=postgres://arena_ci:local_ci_only@127.0.0.1:5432/arena_
 npm test
 ```
 
+GitHub Actions runs path-scoped browser checks on pull requests and the full
+browser suite after every merge to `main`. See [docs/ci.md](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+
 ## Android
 
 ```bash

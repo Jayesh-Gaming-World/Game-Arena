@@ -18,6 +18,64 @@ To gate only on smoke, require **Lobby smoke** in the main branch ruleset
 after the first run. Required checks are configured in GitHub settings.
 Neither local check deploys the app or initiates a rollback.
 
+## Path-scoped pull request CI and full post-merge CI on main
+
+Pull requests run only the browser checks that cover the files they change.
+Every push to `main` and every manual (`workflow_dispatch`) run executes the
+**full** browser suite: every Lobby startup check, the `browser` startup check
+and the `two-players` Multiplayer browser check.
+
+On a pull request, each browser job checks out the full history and runs
+`tools/ci-affected-checks.mjs` with the pull request base and head
+(`git diff --name-only --no-renames <base>...<head>`). The helper decides
+whether that check is needed:
+
+- **Game-only changes** (for example `client/src/Court*.tsx` for Fast Hoops,
+  `client/src/bowling/`, `client/src/club/`, `client/src/hyperpuck*/`, a game's
+  models or lobby card, or that game's dedicated browser test) run that game's
+  browser checks, plus the cross-game checks that exercise it (Arena Boosts,
+  Hardcore, Arena Shop, lobby dialogs or two-players where relevant).
+- **Documentation-only changes** (`docs/**`, `*.md`) and Node unit test changes
+  (`tools/*.test.mjs`) skip the browser suites. `security` still runs
+  `node --test tools/*.test.mjs`, including `tools/ci-guide.test.mjs`.
+- **Backend changes** to developer, feedback or PR lifecycle endpoints run the
+  Active Players and Git Workflow checks. Game backend changes (Club, Hyper
+  Puck, garage, penalty, boosts, account) run the matching checks. Shared
+  gameplay, auth, lobby or database backend files run the full suite. The
+  `security` job runs the backend tests on every pull request.
+- **Developer pages, account info, shop, boosts and lobby art** run their own
+  checks.
+- **Shared or core changes** (`client/App.tsx`, `client/src/GameFrame.tsx`,
+  shared components, hooks, styles and utilities, `package.json`,
+  `client/package.json`, lockfiles, `.github/workflows/**`, shared `tools/**`
+  build or browser harness files, `tools/ci-affected-checks.mjs`) run the full
+  browser suite before merge. Any path the helper does not recognise, and any
+  error while listing changed files, also runs the full suite.
+
+The four mandatory checks (`enforce-rules`, `security`, `game-performance`
+and `watchdog`) always run in full on every pull request. A browser check that
+path scoping does not need still starts and finishes with success: it logs
+`Skipping <check>: ...` with the reason and exits 0, so no check is left
+skipped or pending. Its log names the selected checks.
+
+See which checks a change would run:
+
+```sh
+printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --event pull_request --files-from -
+node --test tools/ci-affected-checks.test.mjs
+```
+
+### When post-merge CI on main fails
+
+Because a pull request may run only some browser checks, the full suite on
+`main` is the final gate. If a post-merge run on `main` fails, confirm whether
+it is a flake or a real regression, then either open a high-priority fix pull
+request (with its own feedback item, as a draft, following the usual rules) or
+revert the merge that broke `main`. The related feedback stays `fixed` and is
+not closed until merged `main` passes the full suite and post-merge
+verification. This applies to every contributor: Claude, ChatGPT, Gemini,
+Grok Bot and human contributors.
+
 ## Checks for pull requests from forks
 
 For a [PR from a personal fork](../CONTRIBUTING.md), open the upstream PR's

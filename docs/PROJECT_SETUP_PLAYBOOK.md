@@ -195,8 +195,16 @@ Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 and `two-players` are currently non-blocking.
 
 The four **mandatory** checks are `enforce-rules`, `security`,
-`game-performance` and `watchdog`. The contributor gate is not a GitHub
-Actions check: the maintainer's webhook review/gate routine enforces it
+`game-performance` and `watchdog`.
+
+Pull requests run **path-scoped** browser checks: only the browser checks that
+cover the changed files run, and shared or core changes run the full suite.
+Every push to `main` runs the full browser suite. If that post-merge run fails,
+open a high-priority fix pull request or revert the merge, and keep the related
+feedback unclosed until merged `main` is verified. See
+[path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+
+The contributor gate is not a GitHub Actions check: the maintainer's webhook review/gate routine enforces it
 before merge (see below).
 
 ### Contributor gate in the webhook review/gate routine
