@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, unquote, urlencode, urlsplit, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from app.db import get_connection
@@ -385,6 +386,17 @@ def authorization_server(request: Request):
     }
 
 
+def _register_client(request: Request, name: str, uris: list[str]) -> str:
+    _limit(request, "register", 30)
+    client_id = "mcp_" + secrets.token_urlsafe(24)
+    with get_connection() as connection:
+        connection.execute(
+            "INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris) VALUES (%s, %s, %s)",
+            (client_id, name, json.dumps(uris)),
+        )
+    return client_id
+
+
 @router.post("/oauth/register")
 async def register(request: Request):
     try:
@@ -397,14 +409,8 @@ async def register(request: Request):
         uris = data.get("redirect_uris") if isinstance(data, dict) else None
         if not isinstance(uris, list) or not 1 <= len(uris) <= 10 or not all(map(valid_redirect_uri, uris)):
             raise OAuthError("invalid_redirect_uri", "redirect_uris must be HTTPS or loopback HTTP URLs.")
-        _limit(request, "register", 30)
         name = " ".join(str(data.get("client_name") or "Unnamed app").split())[:100]
-        client_id = "mcp_" + secrets.token_urlsafe(24)
-        with get_connection() as connection:
-            connection.execute(
-                "INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris) VALUES (%s, %s, %s)",
-                (client_id, name, json.dumps(uris)),
-            )
+        client_id = await run_in_threadpool(_register_client, request, name, uris)
     except OAuthError as error:
         return error.response()
     return JSONResponse(
@@ -598,10 +604,17 @@ def github_callback(request: Request):
 
 @router.post("/oauth/consent")
 async def consent(request: Request):
-    origin = public_origin(request)
     try:
         _require_configured()
         form = await _parameters(request)
+    except OAuthError as error:
+        return _problem(error)
+    return await run_in_threadpool(_decide_consent, request, form)
+
+
+def _decide_consent(request: Request, form: dict[str, str]) -> Response:
+    origin = public_origin(request)
+    try:
         pending = _take_state("consent", form.get("consent", ""), request.cookies.get(BROWSER_COOKIE, ""))
     except OAuthError as error:
         return _problem(error)
@@ -786,7 +799,7 @@ async def token(request: Request):
             if client_id and client_id != basic:
                 raise OAuthError("invalid_request", "Conflicting client_id.")
             client_id = basic
-        issued = _token_grant(form, client_id, public_origin(request))
+        issued = await run_in_threadpool(_token_grant, form, client_id, public_origin(request))
     except OAuthError as error:
         return error.response()
     return JSONResponse(issued, headers=NO_STORE)
