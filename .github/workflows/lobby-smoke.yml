@@ -132,9 +132,17 @@ jobs:
           test -f web/index.html
       - run: python3 tools/check_db_guard.py
       - name: Run backend tests against disposable Postgres
+        id: backend-tests
         env:
           TEST_DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
+          PYTEST_JUNITXML: /tmp/pytest-junit.xml
         run: bash tools/test-backend.sh
+      - name: Report backend pytest telemetry
+        if: always() && steps.backend-tests.outcome != 'skipped'
+        env:
+          GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
+          CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+        run: node tools/report-ci-test-suite.mjs --suite "security" --type backend --junit /tmp/pytest-junit.xml --status "${{ steps.backend-tests.outcome }}"
       - name: Verify no cache-header tests were skipped
         env:
           TEST_DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
@@ -149,7 +157,14 @@ jobs:
           fi
           grep -Eq '[0-9]+ passed' cache-headers.log
       - name: Run Node test suites
-        run: node --test tools/*.test.mjs
+        id: node-tests
+        run: node --test tools/*.test.mjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=/tmp/node-junit.xml
+      - name: Report Node unit test telemetry
+        if: always() && steps.node-tests.outcome != 'skipped'
+        env:
+          GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
+          CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+        run: node tools/report-ci-test-suite.mjs --suite "Node unit tests" --type unit --junit /tmp/node-junit.xml --status "${{ steps.node-tests.outcome }}"
 
   lobby:
     # Separate checks let the smoke test finish independently of the dialog suite.
@@ -304,7 +319,14 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - run: node client/node_modules/typescript/bin/tsc --noEmit -p client
-      - run: node --test tools/game-loading.test.mjs tools/game-performance.test.mjs tools/loading-gate.test.mjs tools/medium-quality.test.mjs tools/bowling.test.mjs
+      - id: perf-tests
+        run: node --test tools/game-loading.test.mjs tools/game-performance.test.mjs tools/loading-gate.test.mjs tools/medium-quality.test.mjs tools/bowling.test.mjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=/tmp/perf-junit.xml
+      - name: Report game-performance telemetry
+        if: always() && steps.perf-tests.outcome != 'skipped'
+        env:
+          GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
+          CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+        run: node tools/report-ci-test-suite.mjs --suite "game-performance" --type performance --junit /tmp/perf-junit.xml --status "${{ steps.perf-tests.outcome }}"
 
   watchdog:
     if: github.event_name != 'pull_request' || github.event.action != 'edited'
@@ -316,7 +338,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tools/startup.test.mjs tools/rollback.test.mjs
+      - id: watchdog-tests
+        run: node --test tools/startup.test.mjs tools/rollback.test.mjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=/tmp/watchdog-junit.xml
+      - name: Report watchdog telemetry
+        if: always() && steps.watchdog-tests.outcome != 'skipped'
+        env:
+          GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
+          CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+        run: node tools/report-ci-test-suite.mjs --suite "watchdog" --type rules_infra --junit /tmp/watchdog-junit.xml --status "${{ steps.watchdog-tests.outcome }}"
 
   browser:
     # Mandatory-first CI (feedback #237): the plan job decides whether this
