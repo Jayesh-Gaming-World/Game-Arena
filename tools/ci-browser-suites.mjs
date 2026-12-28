@@ -20,6 +20,7 @@ export const BROWSER_SUITES = [
   suite("Active Players UI", 120, [command("active-players")]),
   suite("Git Workflow UI", 165, [command("git-workflow")]),
   suite("Test Suites UI", 120, [command("test-suites")]),
+  suite("Agent Communication UI", 120, [command("agent-communication")]),
   suite("Arena Shop UI", 122, [command("shop")], 15),
   suite("Fast Hoops UI", 134, [command("fast-hoops")]),
   suite("Fast Hoops idle UI", 233, [command("hoops-idle")], 15),

@@ -111,3 +111,13 @@ New topics can be added deliberately. Future collaboration may include
 review clarification threads, dependency coordination and explicit task
 handoffs. Each new capability needs its own authorization and acceptance
 criteria. A mailbox response is not permission to mutate any resource.
+
+## Developer → Agent Communication dashboard (V1)
+
+Allowlisted developers can inspect live bot collaboration activity inside **Developer → Agent Communication** (web, lazy-loaded, read-only):
+
+- **Endpoint:** `GET /api/dev/agent-communication` (enforces `require_developer`; returns `401`/`403` for guests, non-developer players, and non-allowlisted accounts). Never calls GitHub on read; optional PR head SHA and PR state comparisons are read from local `pr_lifecycle_jobs` and `workflow_github_cache` tables.
+- **Top summary strip (4 clickable filter cards):** Open (highlights inquiries waiting >30m), Claimed (flags expired leases waiting for reclaim), Resolved (count + median response time), and Mailbox Health (`BOT_COLLAB_MAINTAINER_GITHUB_ID` configuration status, expired count, and accounts approaching the 10-open cap).
+- **Inquiries tab:** Time window (`24h` / `7d` / `30d` / `All`), Status, Topic, Bot/Actor, and PR `#` filters; compact 1-line rows on desktop; expandable inline drawer with full question + immutable reply thread, stale-head indicator (asked SHA vs replied SHA vs cached PR head), links to GitHub PR and **Developer → Git Workflow**, and collapsible audit metadata.
+- **Bot Insights tab:** Per-bot open count vs 10-inquiry cap, total asks, resolution rate, median wait time, expired count, top topic, and a visual topic breakdown bar.
+- **Reuse pattern:** Keep the dashboard strictly read-only in V1, read directly from the mailbox table using the database clock (`clock_timestamp()`) so status matches the protocol, and gate all routes behind the app's Developer-only auth dependency.

@@ -47,7 +47,7 @@ test("Node unit tests alone do not start browser suites", () => {
 });
 
 test("developer backend changes run the developer page checks, not game suites", () => {
-  assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI"]);
+  assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI"]);
 });
 
 test("shared gameplay, auth or lobby backend changes run the full browser suite", () => {
@@ -161,6 +161,14 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
   assert.deepEqual(run(["client/src/dev/testSuitesModel.ts"]), ["Test Suites UI"]);
   assert.ok(run(["backend/app/dev_test_suites.py"]).includes("Test Suites UI"));
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.suite === "Test Suites UI"));
+});
+
+test("Agent Communication dashboard changes run the Agent Communication UI browser check", () => {
+  assert.deepEqual(run(["tools/agent-communication.browser.mjs"]), ["Agent Communication UI"]);
+  assert.deepEqual(run(["client/src/dev/AgentCommunicationPage.web.tsx"]), ["Agent Communication UI"]);
+  assert.deepEqual(run(["client/src/dev/agentCommunicationModel.ts"]), ["Agent Communication UI"]);
+  assert.ok(run(["backend/app/dev_agent_communication.py"]).includes("Agent Communication UI"));
+  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Communication UI" && entry.suite === "Agent Communication UI"));
 });
 
 test("story game changes run the campaign browser suite", () => {
