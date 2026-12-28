@@ -49,7 +49,7 @@ import { LeaveGameDialog, ResumeGames, RESUME_ROW_HEIGHT, type PausedGame } from
 import { PAUSED_TRAY_PADDING, pausedTray } from "./src/pausedTray";
 import { OnlinePauseDialog, ParkedMatchNotice, type OnlinePauseAction, type OnlinePauseState } from "./src/OnlinePauseControls";
 import { useOnlineSession, getOnlineSession, setOnlinePause, leaveMatch as leaveHyperPuck } from "./src/hyperpuck/onlineStore";
-import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, HyperPuckV2, StrikeZone, Club } from "./src/gameScreens";
+import { Court, Bullseye, GalaxyBlitz, TurboRush, CricketSmash, PenaltyKings, HyperPuck, HyperPuckV2, StrikeZone, Club, SunkenSignal, EmberCircuit, SkyboundCourier, EchoesArchive } from "./src/gameScreens";
 import { GameFrame } from "./src/GameFrame";
 import { useSpacebarStartReplay } from "./src/useSpacebarStartReplay";
 import { GameTabs, MobileMenuContext } from "./src/GameTabs";
@@ -217,7 +217,11 @@ type LeaderboardEntry = {
   created_at: string;
 };
 
-type Screen = "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "hyperpuckv2" | "club";
+type StoryScreen = "sunken" | "ember" | "skybound" | "archive";
+function isStoryScreen(screen: string): screen is StoryScreen { return screen === "sunken" || screen === "ember" || screen === "skybound" || screen === "archive"; }
+const STORY_SCREENS = {sunken: SunkenSignal, ember: EmberCircuit, skybound: SkyboundCourier, archive: EchoesArchive};
+const STORY_HOW_TO = ["Choose Start story or Continue story. Each chapter explains its mission and controls.", "Finish the objective to unlock the next chapter. Failed attempts can be retried without losing earlier progress.", "Completed chapters can be replayed. Your checkpoints are saved on this device for the current player, not shared between devices."];
+type Screen = StoryScreen | "arena" | "name" | "game" | "bullseye" | "galaxy" | "turbo" | "bowling" | "cricket" | "penalty" | "hyperpuck" | "hyperpuckv2" | "club";
 type GameScreen = Exclude<Screen, "arena" | "name">;
 const EMPTY_FEEDBACK_MESSAGE = "Please enter a message.";
 
@@ -272,6 +276,10 @@ const ARENA_CARDS = [
   { club: "spin" as const, title: "Spin Clash", slug: "spin-clash", tag: "TABLE TENNIS", image: require("./assets/arena/spin-clash.webp"), thumb: require("./assets/arena/medium/spin-clash.webp") },
   { club: "arrow" as const, title: "Arrow Legends", slug: "arrow-legends", tag: "ARCHERY", image: require("./assets/arena/arrow-legends.webp"), thumb: require("./assets/arena/medium/arrow-legends.webp") },
   { club: "golf" as const, title: "Mini Golf Paradise", slug: "mini-golf-paradise", tag: "MINI GOLF", image: require("./assets/arena/mini-golf-paradise.webp"), thumb: require("./assets/arena/medium/mini-golf-paradise.webp") },
+  { story: "sunken" as const, title: "Sunken Signal", slug: "sunken-signal", tag: "DEEP SEA STORY", image: require("./assets/arena/sunken-signal.webp"), thumb: require("./assets/arena/medium/sunken-signal.webp") },
+  { story: "ember" as const, title: "Ember Circuit", slug: "ember-circuit", tag: "CITY RESCUE", image: require("./assets/arena/ember-circuit.webp"), thumb: require("./assets/arena/medium/ember-circuit.webp") },
+  { story: "skybound" as const, title: "Skybound Courier", slug: "skybound-courier", tag: "FLIGHT STORY", image: require("./assets/arena/skybound-courier.webp"), thumb: require("./assets/arena/medium/skybound-courier.webp") },
+  { story: "archive" as const, title: "Echoes of the Archive", slug: "echoes-archive", tag: "MYSTERY STORY", image: require("./assets/arena/echoes-archive.webp"), thumb: require("./assets/arena/medium/echoes-archive.webp") },
 ];
 
 const ARENA_GAME_SLUGS = ARENA_CARDS.map(card => card.slug);
@@ -434,7 +442,7 @@ function renderArenaCard(
 const GAME_ROUTES = ARENA_CARDS.map((card, index) => ({
   card,
   index,
-  screen: (card.club ? "club" : card.slug === "hyper-puck" ? "hyperpuck" : card.slug === "hyper-puck-v2" ? "hyperpuckv2" : SCREENS[gameId(card.slug) as OriginalGame]) as GameScreen,
+  screen: (card.story ?? (card.club ? "club" : card.slug === "hyper-puck" ? "hyperpuck" : card.slug === "hyper-puck-v2" ? "hyperpuckv2" : SCREENS[gameId(card.slug) as OriginalGame])) as GameScreen,
 }));
 type GameRoute = typeof GAME_ROUTES[number];
 type OnlineMatch = {
@@ -905,9 +913,9 @@ function Arena({ signOut }: { signOut: () => void }) {
   // Bullseye, Galaxy Blitz, Turbo Rush and Strike Zone each keep their own daily challenges.
   const ownChallenges = screen === "bullseye" ? bullseyeChallenges : screen === "galaxy" ? galaxyChallenges : screen === "turbo" ? turboChallenges : screen === "bowling" ? bowlingChallenges : null;
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
-  const titledScreen = screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "hyperpuckv2" ? "game" : screen;
-  const gameTitle = GAME_TITLES[titledScreen];
-  const howTo = HOW_TO[titledScreen];
+  const titledScreen = isStoryScreen(screen) || screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "hyperpuckv2" ? "game" : screen;
+  const gameTitle = isStoryScreen(screen) ? currentGame?.card.title ?? "Story campaign" : GAME_TITLES[titledScreen];
+  const howTo = isStoryScreen(screen) ? STORY_HOW_TO : HOW_TO[titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
   const crowded = bars.height > 0 && windowWidth < (bars.beside ? 1120 : 800);
   const scrollDock = Platform.OS === "web" && screen !== "arena" && (windowWidth <= 640 || windowHeight <= 500 || crowded);
@@ -1696,7 +1704,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   function openLeaderboard() {
-    if (screen === "arena" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" || screen === "hyperpuckv2" || screen === "club") return;
+    if (isStoryScreen(screen) || screen === "arena" || screen === "cricket" || screen === "penalty" || screen === "hyperpuck" || screen === "hyperpuckv2" || screen === "club") return;
     boardReturn.current = screen;
     setLeaderboard([]);
     setMenuOpen(false);
@@ -2230,6 +2238,8 @@ function Arena({ signOut }: { signOut: () => void }) {
       ? visible ? active?.room : parked.find(saved => saved.id === game.card.slug)?.onlineRoom
       : undefined;
     const clubCard = game?.card ?? ARENA_CARDS[clubIndex];
+    const story = game && isStoryScreen(game.screen) ? game.screen : null;
+    const Story = story ? STORY_SCREENS[story] : null;
     return (
       <OpponentAction.Provider value={!visible || !original || active ? null : {
         label: entry ? "Cancel queue" : "Find opponent",
@@ -2302,6 +2312,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         ) : visible && !pickingGuestName ? (
           <GameTabs
             title={gameTitle}
+            story={!!story}
             onArena={openArena}
             onLeaderboard={openLeaderboard}
             onFeedback={() => openFeedback("game")}
@@ -2309,6 +2320,12 @@ function Arena({ signOut }: { signOut: () => void }) {
             onSettings={() => setSettingsOpen(true)}
             onHowToPlay={() => setHowToOpen(true)}
           />
+        ) : null}
+
+        {story && Story ? (
+          <GameGate key={story} game={story} active={visible} onExit={openArena}>
+            {(loading) => <Story blocked={loading || blocked || !authReady} saveKey={owner ?? null} />}
+          </GameGate>
         ) : null}
 
         {!game ? (

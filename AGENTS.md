@@ -71,12 +71,16 @@ user to run commands.
    - Always create the pull request as a **draft** (`draft: true`).
    - While the pull request is still a draft, wait until all four mandatory
      GitHub Actions checks (`enforce-rules`, `security`,
-     `game-performance` and `watchdog`) pass on the latest head, and
+     `game-performance` and `watchdog`) and every selected path-scoped
+     check that runs on the pull request pass on the latest head, and
      finish any applicable verification. After a new push, wait for the
      checks on the new head again.
-   - Only once all four mandatory checks are green, mark the pull request
+   - Only once all four mandatory checks and every selected path-scoped
+     check are green, mark the pull request
      **ready for review** (`ready_for_review`). Never mark it ready while
-     a mandatory check is pending, failing or missing.
+     a mandatory or selected path-scoped check is pending, failing or
+     missing. Failed jobs are never rerun; see
+     [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
    - Before marking it ready for review, atomically claim the
      `ready_for_review` lifecycle job with `claim_pr_job`. See
      [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
@@ -192,7 +196,7 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
     `is:pr is:open author:<login> label:actor:<actor>` to find the pull
     requests you still own, then fix failed checks, resolve merge
     conflicts, address review feedback and mark each one ready for review
-    once the mandatory checks pass.
+    once the mandatory checks and every selected path-scoped check pass.
   - **Merged pull requests:** search
     `is:pr is:merged author:<login> label:actor:<actor>` to catch recently
     merged pull requests whose linked `Feedback: #<id>` is still
@@ -252,10 +256,13 @@ Full lease, fencing, generation and reconciliation semantics are in
 
 - **Claim `ready_for_review` before marking a pull request ready.** Keep the
   pull request a draft until all four mandatory GitHub Actions checks
-  (`enforce-rules`, `security`, `game-performance` and `watchdog`) pass on
+  (`enforce-rules`, `security`, `game-performance` and `watchdog`) and
+  every selected path-scoped check that runs on the pull request pass on
   the current head and any applicable verification is finished. Then, before
   marking it ready for review, the worker MUST atomically claim the
-  `ready_for_review` job with `claim_pr_job`, using the exact head SHA. If the
+  `ready_for_review` job with `claim_pr_job`, using the exact head SHA.
+  Failed GitHub Actions jobs are never rerun (see
+  [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass)). If the
   claim is not acquired (for example busy, too early, blocked or already
   completed), do not mark the pull request ready; skip it or reconcile as
   the protocol describes. While holding the claim, renew it with
@@ -297,6 +304,34 @@ Full lease, fencing, generation and reconciliation semantics are in
   They do not grant GitHub write access, and the GitHub connector and the
   other Feedback MCP tools do not check the claim themselves, so every
   participant must follow this protocol.
+
+## No reruns: every selected check must pass
+
+These rules apply to every contributor on
+`Jayesh-Gaming-World/Game-Arena`: Claude, ChatGPT, Gemini, Grok Bot, every
+other assistant or scheduler, and human contributors.
+
+- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
+  rerun. This covers the four mandatory checks (`enforce-rules`,
+  `security`, `game-performance` and `watchdog`) and every path-scoped
+  browser check. Do not use **Re-run jobs**, **Re-run failed jobs** or
+  **Re-run all jobs**, and do not ask anyone to.
+- **All selected checks must pass.** Before claiming `ready_for_review`,
+  marking a pull request ready for review, or merging it, all four mandatory
+  checks **and** every selected path-scoped check that runs on that pull
+  request must pass on the latest head. A Lobby startup browser check that
+  path scoping does not select is left out of the dynamic matrix, so it never
+  starts and does not appear on the pull request; that omission is not a
+  missing check. `two-players` runs in its own workflow and still starts when
+  it is not needed: it logs `Skipping two-players` and exits 0, which counts
+  as a pass. A failed or pending selected check, or a selected check that
+  should have run but is missing, blocks ready for review and merge, even
+  when the four mandatory checks passed.
+- **Action on failure.** Do not wait for a maintainer to click
+  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+  pull request, or merge current `main` into the branch once an unrelated
+  fix has landed on `main`. Then push a new commit so GitHub Actions starts
+  a clean run on the new head.
 
 ## Protected repository files — mandatory pre-submission validation
 
@@ -387,17 +422,17 @@ preview checks are not required: collaborators do not have Vercel access
 
 Every pull request, from every bot (including `jayeshVenkat`'s own bots)
 and every collaborator, is opened as a draft and marked ready for review
-only after the four mandatory checks pass (see step 5). The always-on
+only after the four mandatory checks and every selected path-scoped check
+that runs on the pull request pass (see step 5). The always-on
 maintainer review, started by the `ready_for_review` webhook, then reviews
 it and merges it into `main` only when the review is satisfactory. New
 commits pushed after review comments are re-reviewed automatically.
 
-The auto-merge policy blocks a merge when `enforce-rules`, `security`,
-`game-performance` or `watchdog` fails. `Dialog regressions` and
-`two-players` are currently non-blocking because they have pre-existing
-failures on `main`. Still run and investigate them as described in
-[browser CI](docs/ci.md); once their failures on `main` are fixed, they can
-become blocking again.
+A merge is blocked when `enforce-rules`, `security`, `game-performance`
+or `watchdog` fails, and also when any selected path-scoped check that runs
+on the pull request fails, including `Dialog regressions` or `two-players`
+when path selection runs them. Failed GitHub Actions jobs are never rerun.
+See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.

@@ -1,16 +1,20 @@
 """Game lifecycle and official game access against disposable PostgreSQL."""
 
 import uuid
+from typing import get_args
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
 from app import auth
 from app.db import get_connection, init_db
-from app.game_control import GAME_SLUGS
+from app.game_control import ARCHIVED_AT_LAUNCH, GAME_SLUGS, STORY_GAME_SLUGS
 from app.hyper_puck_online import hub
 from app.main import app
+from app.schemas import Game
+from tools.feedback import FeedbackCreate, clean_reported_game
 
 
 DEV_EMAIL = "game-control@example.test"
@@ -18,7 +22,7 @@ DEV_EMAIL = "game-control@example.test"
 
 def _clear_game_status():
     with get_connection() as db:
-        db.execute("UPDATE game_control SET status=CASE WHEN game='hyper_puck_v2' THEN 'archived' ELSE 'active' END")
+        db.execute("UPDATE game_control SET status=CASE WHEN game = ANY(%s::text[]) THEN 'archived' ELSE 'active' END", (list(ARCHIVED_AT_LAUNCH),))
         db.execute("TRUNCATE club_queue, club_live, login_limits, score_posts RESTART IDENTITY")
         db.execute("DELETE FROM scores WHERE player_name='GameControlTest'")
     hub.reset_for_tests()
@@ -71,7 +75,10 @@ def test_default_catalog_and_developer_permissions(client, monkeypatch):
     # This first request may wait for startup. The next real catalog read is warm.
     assert catalog.headers["Server-Timing"].startswith("arena-service-wait;dur=")
     assert client.get("/api/games/status").headers["Server-Timing"] == "arena-service-wait;dur=0.0"
-    assert {g["slug"]: g["status"] for g in catalog.json()["games"]} == {**dict.fromkeys(GAME_SLUGS.values(), "active"), "hyper-puck-v2": "archived"}
+    assert {g["slug"]: g["status"] for g in catalog.json()["games"]} == {
+        slug: "archived" if game in ARCHIVED_AT_LAUNCH else "active"
+        for game, slug in GAME_SLUGS.items()
+    }
     path = "/api/dev/games/cricket-smash"
     assert client.patch(path, json={"status": "archived"}).status_code == 401
     player = _login(client, monkeypatch, email="regular-player@example.test")
@@ -85,6 +92,69 @@ def test_default_catalog_and_developer_permissions(client, monkeypatch):
     client.cookies.set("mb_session", developer["Authorization"].split()[1])
     assert client.patch(path, json={"status": "suspended"}, headers={"Origin": "https://elsewhere.test"}).status_code == 403
     assert client.patch(path, json={"status": "archived"}, headers={"Origin": "https://testserver"}).status_code == 200
+
+
+def test_story_catalog_activates_only_with_developer_and_never_accepts_scores(client, monkeypatch, developer):
+    assert STORY_GAME_SLUGS == {
+        "sunken_signal": "sunken-signal", "ember_circuit": "ember-circuit",
+        "skybound_courier": "skybound-courier", "echoes_archive": "echoes-archive",
+    }
+    assert not set(STORY_GAME_SLUGS) & set(get_args(Game))
+    player = _login(client, monkeypatch, email="story-player@example.test")
+    client.cookies.clear()
+    for game, slug in STORY_GAME_SLUGS.items():
+        path = f"/api/dev/games/{slug}"
+        assert client.patch(path, json={"status": "active"}).status_code == 401
+        assert client.patch(path, json={"status": "active"}, headers=player).status_code == 403
+        _update(client, developer, slug, "active")
+        # Re-initializing on a new instance must not overwrite developer decisions.
+        init_db()
+        catalog = {g["slug"]: g["status"] for g in client.get("/api/games/status").json()["games"]}
+        assert catalog[slug] == "active"
+        for supplied_game in (game, slug):
+            score = {"player_name": "GameControlTest", "platform": "web", "score": 13, "game": supplied_game}
+            assert client.post("/api/scores", json=score).status_code == 422
+        feedback = FeedbackCreate(kind="gameplay", message="Story checkpoint", platform="web", reported_game=slug)
+        assert feedback.reported_game == slug
+        assert clean_reported_game(slug) == slug
+        _update(client, developer, slug, "suspended")
+        catalog = {g["slug"]: g["status"] for g in client.get("/api/games/status").json()["games"]}
+        assert catalog[slug] == "suspended"
+    with pytest.raises(ValidationError):
+        FeedbackCreate(kind="gameplay", message="Unknown story", platform="web", reported_game="unknown-story")
+
+
+def test_story_presence_metrics_and_suspension(client, developer):
+    client.cookies.clear()
+    tab, run = str(uuid.uuid4()), str(uuid.uuid4())
+    guest = _guest()
+    data = {"session_id": tab, "activity_state": "playing", "game_slug": "sunken_signal",
+            "game_mode": "solo", "play_active": True, "play_session_id": run}
+    try:
+        _update(client, developer, "sunken-signal", "active")
+        reply = client.post("/api/presence/heartbeat", headers=guest, json=data)
+        assert reply.status_code == 200, reply.text
+        with get_connection() as db:
+            presence = db.execute("SELECT game_slug, game_mode FROM active_player_sessions WHERE session_id=%s", (tab,)).fetchone()
+            assert presence == {"game_slug": "sunken_signal", "game_mode": "solo"}
+            segment = db.execute("SELECT game, is_open FROM game_play_segments WHERE tab_id=%s", (tab,)).fetchone()
+            assert segment == {"game": "sunken_signal", "is_open": True}
+        stats = client.get("/api/dev/games/stats", params={"period":"all"}, headers=developer)
+        assert stats.status_code == 200, stats.text
+        assert next(row for row in stats.json()["games"] if row["slug"] == "sunken-signal")["active_players"] == 1
+        _update(client, developer, "sunken-signal", "suspended")
+        # A stale heartbeat cannot reopen suspended play, nor count as an active player.
+        assert client.post("/api/presence/heartbeat", headers=guest, json=data).status_code == 200
+        with get_connection() as db:
+            assert db.execute("SELECT COUNT(*) AS total FROM game_play_segments WHERE tab_id=%s AND is_open", (tab,)).fetchone()["total"] == 0
+        stats = client.get("/api/dev/games/stats", params={"period":"all"}, headers=developer)
+        assert stats.status_code == 200, stats.text
+        assert next(row for row in stats.json()["games"] if row["slug"] == "sunken-signal")["active_players"] == 0
+    finally:
+        with get_connection() as db:
+            db.execute("DELETE FROM game_play_segments WHERE tab_id=%s", (tab,))
+            db.execute("DELETE FROM active_player_sessions WHERE session_id=%s", (tab,))
+            db.execute("DELETE FROM wallets WHERE guest_id=%s", (guest["X-Guest-Id"],))
 
 
 def test_scores_and_challenges_are_playable_archived_and_blocked_when_suspended(client, developer):

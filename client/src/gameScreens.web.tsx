@@ -53,6 +53,10 @@ const loaders = {
   hyperpuck: once(() => import("./hyperpuck/HyperPuck").then(module => module.HyperPuck)),
   hyperpuckv2: once(() => import("./hyperpuck2/HyperPuckV2").then(module => module.HyperPuckV2)),
   bowling: once(() => import("./bowling/StrikeZone").then(module => module.StrikeZone)),
+  sunken: once(() => import("./story/SunkenSignal").then(module => module.SunkenSignal)),
+  ember: once(() => import("./story/EmberCircuit").then(module => module.EmberCircuit)),
+  skybound: once(() => import("./story/SkyboundCourier").then(module => module.SkyboundCourier)),
+  archive: once(() => import("./story/EchoesArchive").then(module => module.EchoesArchive)),
 };
 
 export function warmGameCode(key: PreloadGame) {
@@ -70,3 +74,8 @@ export const HyperPuck = game(loaders.hyperpuck);
 export const HyperPuckV2 = game(loaders.hyperpuckv2);
 export const StrikeZone = game(loaders.bowling);
 export const Club = game(club);
+
+export const SunkenSignal = game(loaders.sunken);
+export const EmberCircuit = game(loaders.ember);
+export const SkyboundCourier = game(loaders.skybound);
+export const EchoesArchive = game(loaders.archive);

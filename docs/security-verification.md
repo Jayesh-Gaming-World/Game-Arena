@@ -1,12 +1,12 @@
 # Security verification matrix
 
-This matrix maps the security areas named in feedback #14 to the isolated tests and CI jobs that cover them, as of `main` `64dfdd6`. Tests run against a disposable local `arena_test` Postgres database only (`backend/tests/conftest.py` rejects any other database).
+This matrix maps the security areas named in feedback #14 to the isolated tests and CI jobs that cover them, as of `main` `64dfdd6`. Tests run against a disposable local `arena_test` Postgres database only (`backend/tests/conftest.py` rejects any other database). Since feedback #250, `tools/test-backend.sh` runs the suite in parallel with `pytest-xdist` (`-n auto`) on the same single `security` runner; each worker uses its own disposable database `arena_test_<worker>` on the same server, created from the validated `arena_test` URL by `backend/tests/conftest.py`, and single-process runs still use `arena_test` (see [Parallel backend tests in `security`](ci.md#parallel-backend-tests-in-security)).
 
 ## CI jobs
 
 | Workflow | Job | What it runs |
 | --- | --- | --- |
-| `.github/workflows/lobby-smoke.yml` | `security` | `npm ci`, `npm run build`, `tools/check_db_guard.py`, `tools/test-backend.sh` (all `backend/tests`), a check that no cache-header tests were skipped, and `node --test tools/*.test.mjs`. Runs on every pull request and on pushes to `main`. |
+| `.github/workflows/lobby-smoke.yml` | `security` | `npm ci`, `npm run build`, `tools/check_db_guard.py`, `tools/test-backend.sh` (all `backend/tests`, in parallel with `pytest-xdist` and one `arena_test_<worker>` database per worker), a check that no cache-header tests were skipped, and `node --test tools/*.test.mjs`. Runs on every pull request and on pushes to `main`. |
 | `.github/workflows/lobby-smoke.yml` | `lobby`, `game-performance`, `watchdog`, `browser` | Startup, performance and production lobby checks; guarded rollback after repeated production startup failures. A fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and the browser checks start only after the four mandatory checks pass, at most 6 at a time; pushes to `main` run the full suite. |
 | `.github/workflows/multiplayer-browser.yml` | `two-players` | Two-player multiplayer browser checks. Pull requests run them only when the changed files affect multiplayer or shared code; pushes to `main` always run them. |
 

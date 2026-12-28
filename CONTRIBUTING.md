@@ -7,8 +7,10 @@ branches live in the upstream repository, skip the fork setup steps and
 follow the [repository workflow](AGENTS.md). Either way, every pull request, from
 every bot (including `jayeshVenkat`'s own bots) and every collaborator,
 is opened as a draft and marked ready for review only after the four
-mandatory GitHub Actions checks pass, as described in
-[AGENTS.md](AGENTS.md).
+mandatory GitHub Actions checks and every selected path-scoped check that
+runs on the pull request pass, as described in [AGENTS.md](AGENTS.md).
+Failed GitHub Actions jobs are never rerun; see
+[No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
 
 To replicate this repository's feedback, contributor, CI and merge setup on a
 new project, follow the
@@ -32,7 +34,8 @@ and the maintainer's bots:
   Draft pull requests are not reviewed.
 - **Checks first.** The reviewer waits until the four mandatory GitHub
   Actions checks (`enforce-rules`, `security`, `game-performance` and
-  `watchdog`) finish on the latest head commit.
+  `watchdog`) and every selected path-scoped check that runs on the pull
+  request finish on the latest head commit.
 - **Full review.** The reviewer reads the whole diff, the tests and the
   quality of the change, including visual quality for UI and game changes,
   and checks that the pull request follows the shared rules below. For UI
@@ -43,7 +46,8 @@ and the maintainer's bots:
   that explain what to fix. When the author pushes new commits, the
   reviewer re-reviews the updated head automatically.
 - **Merge only when satisfied.** The reviewer merges a pull request only
-  when the mandatory checks pass and the review is satisfactory, and
+  when the four mandatory checks and every selected path-scoped check that
+  runs on the pull request pass and the review is satisfactory, and
   resolves merge conflicts onto `main` when needed. After the merge, the
   linked feedback item is marked `fixed`.
 - **Upstream access and operations.** The maintainer's bots push branches
@@ -75,8 +79,13 @@ collaborator and every AI assistant a collaborator uses.
   its own branch and its own pull request, with clean, meaningful commits.
   - Always open the pull request as a draft (`draft: true`).
   - Keep it a draft until `enforce-rules`, `security`,
-    `game-performance` and `watchdog` pass on the latest head commit.
+    `game-performance` and `watchdog`, and every selected path-scoped
+    check that runs on the pull request, pass on the latest head commit.
   - Only then mark it ready for review.
+  - Never rerun a failed GitHub Actions job. Inspect the failed log, fix the
+    pull request or merge current `main` once an unrelated fix lands there,
+    and push a new commit. See
+    [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
   - If the maintainer review requests changes, push the fixes to the same
     pull request branch. The checks run again on the new head, and the
     reviewer re-reviews automatically.
@@ -197,9 +206,13 @@ On every scheduled run:
    tests, and push without force using the expected tip. Preserve upstream
    changes and unrelated work. Recheck latest-head CI after each push and
    follow the same repair loop until green. Never bypass a gate, weaken
-   assertions, submit dummy tests or change maintainer-only files. Retry a
-   genuinely transient failure in a bounded manner; do not rerun an
-   unchanged deterministic failure indefinitely. Compare apparent baseline
+   assertions, submit dummy tests or change maintainer-only files. Never
+   rerun a failed GitHub Actions job, including a failure that looks
+   transient. Inspect the failed job log, fix any pull request issue (or
+   merge current `main` once an unrelated fix lands there), and push a new
+   commit so a clean run starts on the new head. Do not wait for a
+   maintainer to click **Re-run failed jobs**. See
+   [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass). Compare apparent baseline
    failures with comparable upstream or independent PR evidence and report
    them separately; do not expand the change beyond its assigned scope. A
    baseline failure is not permission to skip a mandatory gate, and a
@@ -266,7 +279,8 @@ minutes per the [worker eligibility rules](docs/pr-lifecycle-claims.md#worker-id
 2. Work on a separate branch and open the pull request as a **draft** with
    exactly one `Feedback: #<id>` reference and a `Lifecycle-Owner: <github_login> (<actor>)` line.
 3. While it is a draft, wait until all four mandatory GitHub Actions checks
-   pass on the latest head, then mark it **ready for review**.
+   and every selected path-scoped check that runs on the pull request pass
+   on the latest head, then mark it **ready for review**.
 4. The always-on maintainer review waits for the checks, then reviews the
    diff, tests and quality.
 5. If changes are requested, push fixes to the same branch. The checks and
@@ -326,7 +340,7 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
     `is:pr is:open author:<login> label:actor:<actor>` to find the pull
     requests you still own, then fix failed checks, resolve merge
     conflicts, address review feedback and mark each one ready for review
-    once the mandatory checks pass.
+    once the mandatory checks and every selected path-scoped check pass.
   - **Merged pull requests:** search
     `is:pr is:merged author:<login> label:actor:<actor>` to catch recently
     merged pull requests whose linked `Feedback: #<id>` is still
@@ -386,10 +400,13 @@ Full lease, fencing, generation and reconciliation semantics are in
 
 - **Claim `ready_for_review` before marking a pull request ready.** Keep the
   pull request a draft until all four mandatory GitHub Actions checks
-  (`enforce-rules`, `security`, `game-performance` and `watchdog`) pass on
+  (`enforce-rules`, `security`, `game-performance` and `watchdog`) and
+  every selected path-scoped check that runs on the pull request pass on
   the current head and any applicable verification is finished. Then, before
   marking it ready for review, the worker MUST atomically claim the
-  `ready_for_review` job with `claim_pr_job`, using the exact head SHA. If the
+  `ready_for_review` job with `claim_pr_job`, using the exact head SHA.
+  Failed GitHub Actions jobs are never rerun (see
+  [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass)). If the
   claim is not acquired (for example busy, too early, blocked or already
   completed), do not mark the pull request ready; skip it or reconcile as
   the protocol describes. While holding the claim, renew it with
@@ -431,6 +448,34 @@ Full lease, fencing, generation and reconciliation semantics are in
   They do not grant GitHub write access, and the GitHub connector and the
   other Feedback MCP tools do not check the claim themselves, so every
   participant must follow this protocol.
+
+## No reruns: every selected check must pass
+
+These rules apply to every contributor on
+`Jayesh-Gaming-World/Game-Arena`: Claude, ChatGPT, Gemini, Grok Bot, every
+other assistant or scheduler, and human contributors.
+
+- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
+  rerun. This covers the four mandatory checks (`enforce-rules`,
+  `security`, `game-performance` and `watchdog`) and every path-scoped
+  browser check. Do not use **Re-run jobs**, **Re-run failed jobs** or
+  **Re-run all jobs**, and do not ask anyone to.
+- **All selected checks must pass.** Before claiming `ready_for_review`,
+  marking a pull request ready for review, or merging it, all four mandatory
+  checks **and** every selected path-scoped check that runs on that pull
+  request must pass on the latest head. A Lobby startup browser check that
+  path scoping does not select is left out of the dynamic matrix, so it never
+  starts and does not appear on the pull request; that omission is not a
+  missing check. `two-players` runs in its own workflow and still starts when
+  it is not needed: it logs `Skipping two-players` and exits 0, which counts
+  as a pass. A failed or pending selected check, or a selected check that
+  should have run but is missing, blocks ready for review and merge, even
+  when the four mandatory checks passed.
+- **Action on failure.** Do not wait for a maintainer to click
+  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+  pull request, or merge current `main` into the branch once an unrelated
+  fix has landed on `main`. Then push a new commit so GitHub Actions starts
+  a clean run on the new head.
 
 ## Protected repository files — mandatory pre-submission validation
 
@@ -568,7 +613,8 @@ feedback unclosed until merged `main` is verified. See
 
 - Follow the [fork PR checks](docs/ci.md#checks-for-pull-requests-from-forks)
   on the latest head. Post the results on the PR. Fix failures on the same
-  branch, verify the new head and mark the draft ready for review, after
+  branch and push a new commit; never rerun the failed jobs. Verify the new
+  head and mark the draft ready for review, after
   atomically claiming the `ready_for_review` lifecycle job (see
   [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims)).
 - Keep feedback `in_progress` until GitHub confirms a maintainer merged the
