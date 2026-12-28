@@ -26,9 +26,12 @@ Missing labels are not authority to advance a PR. A verified owner may
 continue permissible read-only reconciliation and report the blocker.
 Independent AI workers that own different work use distinct actor slugs,
 such as `chatgpt-dev` and `chatgpt-qe`; the same-actor two-replica exception
-below is allowed only when the contributor explicitly configures and tests
-the coordination protocol, including explicit authorization for the standby
-replica to resume safely. An actor slug is not a ChatGPT account ID.
+below is a **proposed opt-in pattern**: obtain maintainer approval for an
+exception to the repository's distinct-actor scheduler rule and explicit
+contributor authorization for the standby replica to resume safely. Configure
+and test the coordination protocol before using it. Until that approval
+and verification, follow the existing distinct-actor rule or use only one
+scheduler for the actor at a time. An actor slug is not a ChatGPT account ID.
 
 | Setting | Local primary | Cloud standby |
 | --- | --- | --- |
@@ -49,8 +52,9 @@ models and tools depend on the app and plan. Ordinary cloud condition
 monitoring is hourly, not a one-minute daemon. Neither task needs the
 contributor's normal checkout or port 8000.
 
-Begin with only one writer enabled. Configure and verify the shared mechanism
-below **before** allowing both tasks to write. If the UI or tools cannot
+Begin with only one writer enabled. Obtain the maintainer's approval for
+same-actor failover, then configure and verify the shared mechanism below
+**before** allowing both tasks to write. If the UI or tools cannot
 configure the environment or coordination, pause the old schedule, wait for
 its in-flight execution to stop, and enable the other manually. A paused
 schedule does not necessarily cancel an existing execution.
