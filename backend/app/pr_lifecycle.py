@@ -12,7 +12,7 @@ from app.db import get_connection
 from tools.feedback import normalize_actor_slug
 
 REPOSITORY = "Jayesh-Gaming-World/Game-Arena"
-LEASE_SECONDS = 600
+LEASE_SECONDS = {"ready_for_review": 600, "post_merge_verification": 1200}
 CLOUD_DELAY_SECONDS = 300
 JOB_TYPES = ("ready_for_review", "post_merge_verification")
 WORKER_IDS = ("local-primary", "cloud-standby")
@@ -107,7 +107,8 @@ TOOL_DEFINITIONS = [
           "Read your own PR coordination record; it is not proof of GitHub state.",
           IDENTITY, IDENTITY, True),
     _tool("claim_pr_job", "Claim PR lifecycle job",
-          "Atomically claim a verified eligible PR for 10 minutes. Reconcile GitHub state before "
+          "Atomically claim a verified eligible PR for 10 minutes (ready) or 20 minutes (post-merge). "
+          "Reconcile GitHub state before "
           "mutations. A Cloud claim needs five minutes of eligibility. An unresolved action blocks takeover.",
           {**IDENTITY, "feedback_id": PR_NUMBER,
            "head_sha": _field("string", pattern="^[0-9a-fA-F]{40}$"),
@@ -116,7 +117,8 @@ TOOL_DEFINITIONS = [
                                  description="UTC eligibility time verified from GitHub, not a hint to bypass CI.")},
           (*IDENTITY, "feedback_id", "head_sha", "worker_id", "invocation_id", "eligible_at")),
     _tool("renew_pr_claim", "Renew PR claim",
-          "Renew an unexpired claim for 10 minutes using the exact claim proof.",
+          "Renew an unexpired claim for its job duration (10 minutes ready; 20 minutes post-merge) "
+          "using the exact claim proof.",
           {**PROOF, "checkpoint": CHECKPOINT}, PROOF),
     _tool("release_pr_claim", "Release PR claim",
           "Release an unexpired claim with no unresolved action. Other workers can resume after reconciliation.",
@@ -290,7 +292,7 @@ def _claim(connection, login, actor, pr_number, job_type, args):
             eligible = row["eligible_at"]
     if worker == "cloud-standby" and now - eligible < timedelta(seconds=CLOUD_DELAY_SECONDS):
         return _denied("too_soon", row)
-    expires = now + timedelta(seconds=LEASE_SECONDS)
+    expires = now + timedelta(seconds=LEASE_SECONDS[job_type])
     if row is None:
         row = connection.execute("""
             INSERT INTO pr_lifecycle_jobs
@@ -370,7 +372,7 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args):
             UPDATE pr_lifecycle_jobs SET lease_expires_at = %s,
                 checkpoint = COALESCE(%s, checkpoint), updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
-        """, (now + timedelta(seconds=LEASE_SECONDS), checkpoint, now, pr_number, job_type)).fetchone()
+        """, (now + timedelta(seconds=LEASE_SECONDS[job_type]), checkpoint, now, pr_number, job_type)).fetchone()
     else:
         if row["active_action"]:
             raise LifecycleError("Cannot release or complete an unresolved action.")
