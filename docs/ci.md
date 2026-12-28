@@ -299,6 +299,37 @@ from `web/` and answer API requests with synthetic data.
 | Turbo Tracks UI | `node tools/turbo-tracks.browser.mjs` |
 | Hardcore UI | `node tools/hardcore.browser.mjs` |
 
+### Parallel browser suites
+
+Feedback #254 runs the independent scenarios inside the slowest browser
+checks concurrently instead of one after another. `tools/browser-suite-pool.mjs`
+exports `runScenarios(items, worker, concurrency)`, a bounded worker pool that
+starts scenarios in order, keeps at most `concurrency` in flight, runs every
+scenario even after one fails (so no coverage is lost) and rethrows the first
+failure so the script still exits non-zero.
+
+These scripts use it: `fast-hoops.browser.mjs`, `boosts.browser.mjs`,
+`reload-ac.browser.mjs`, `gamer-id.browser.mjs`,
+`ac-economy.browser.mjs`, `turbo-idle.browser.mjs`, `garage.browser.mjs`,
+`turbo-tracks.browser.mjs`, `hyperpuck-idle.browser.mjs`,
+`hyperpuck-comfort.browser.mjs` and `hoops-idle.browser.mjs`. `arena-boost.browser.mjs` stays sequential:
+under heavy CPU load its desktop view intermittently failed to close the
+Arena Boost panel with Escape while another view ran beside it, so it keeps
+the original one-view-at-a-time order. Each scenario
+(a viewport, or a viewport and game pair) still opens its own Playwright
+browser context with its own mocked wallet, session and API routes, and every
+assertion and viewport check is unchanged. Scripts that one check runs in
+sequence (for example the five Arena Boosts UI scripts) stay in sequence, so
+at most one browser process runs per job.
+
+**Concurrency guidance.** The default is 2 workers, which suits GitHub's
+4-vCPU `ubuntu-latest` runner: the games draw with software WebGL
+(SwiftShader), so too many simultaneous pages compete for CPU and can slow
+animations that timing checks observe. Set `BROWSER_SUITE_CONCURRENCY=1` to
+restore sequential execution when investigating a failure, or `3` on a larger
+machine. Values are capped at 4, and invalid values fall back to 2. Unit tests
+for the pool live in `tools/browser-suite-pool.test.mjs`.
+
 The **browser** check runs `node tools/startup.browser.mjs`, which needs
 neither a server nor the export.
 
