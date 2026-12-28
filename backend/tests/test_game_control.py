@@ -68,6 +68,9 @@ def _guest():
 def test_default_catalog_and_developer_permissions(client, monkeypatch):
     catalog = client.get("/api/games/status")
     assert catalog.headers["Cache-Control"] == "no-store"
+    # This first request may wait for startup. The next real catalog read is warm.
+    assert catalog.headers["Server-Timing"].startswith("arena-service-wait;dur=")
+    assert client.get("/api/games/status").headers["Server-Timing"] == "arena-service-wait;dur=0.0"
     assert {g["slug"]: g["status"] for g in catalog.json()["games"]} == {**dict.fromkeys(GAME_SLUGS.values(), "active"), "hyper-puck-v2": "archived"}
     path = "/api/dev/games/cricket-smash"
     assert client.patch(path, json={"status": "archived"}).status_code == 401

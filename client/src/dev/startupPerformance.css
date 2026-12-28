@@ -1,0 +1,19 @@
+.devstartup-content {
+  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  width: 100%; max-width: 1150px; margin: 0 auto; padding: 4px 0 12px;
+}
+.devstartup-content > p { color: var(--muted); margin: 8px 0 16px; }
+.devstartup-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px; margin: 0;
+}
+.devstartup-metric {
+  min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: rgba(255, 226, 170, 0.05); overflow-wrap: anywhere;
+}
+.devstartup-metric dt { color: var(--muted); font-weight: 800; }
+.devstartup-metric dd {
+  color: var(--gold); font-size: 24px; font-weight: 900;
+  font-variant-numeric: tabular-nums; margin: 5px 0;
+}
+.devstartup-metric small { color: var(--muted); }
