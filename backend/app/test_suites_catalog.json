@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1479,
+  "total_tests": 1481,
   "suites": [
     {
       "suite_name": "security",
@@ -4910,7 +4910,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 752,
+      "test_count": 753,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -10433,6 +10433,14 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L187"
         },
         {
+          "test_id": "tools/test-suites-catalog.test.mjs::Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape",
+          "test_name": "Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape",
+          "description": "Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape.",
+          "file_path": "tools/test-suites-catalog.test.mjs",
+          "line_number": 198,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L198"
+        },
+        {
           "test_id": "tools/turbo-live.test.mjs::two players see the same traffic at the same moment, however they drive",
           "test_name": "two players see the same traffic at the same moment, however they drive",
           "description": "Two players see the same traffic at the same moment, however they drive.",
@@ -11462,23 +11470,31 @@
       "type_label": "UI",
       "workflow_name": "Lobby startup",
       "description": "Playwright verification for the Developer Test Suites dashboard on desktop, mobile, and landscape.",
-      "test_count": 2,
+      "test_count": 3,
       "tests": [
+        {
+          "test_id": "tools/test-suites.browser.mjs::assertHeaderNoOverlap",
+          "test_name": "assertHeaderNoOverlap",
+          "description": "Verifies assert header no overlap. (test suites)",
+          "file_path": "tools/test-suites.browser.mjs",
+          "line_number": 175,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L175"
+        },
         {
           "test_id": "tools/test-suites.browser.mjs::assertNoHorizontalOverflow",
           "test_name": "assertNoHorizontalOverflow",
           "description": "Verifies assert no horizontal overflow. (test suites)",
           "file_path": "tools/test-suites.browser.mjs",
-          "line_number": 175,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L175"
+          "line_number": 226,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L226"
         },
         {
           "test_id": "tools/test-suites.browser.mjs::exerciseViewport",
           "test_name": "exerciseViewport",
           "description": "Verifies exercise viewport. (test suites)",
           "file_path": "tools/test-suites.browser.mjs",
-          "line_number": 191,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L191"
+          "line_number": 242,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L242"
         }
       ]
     },
