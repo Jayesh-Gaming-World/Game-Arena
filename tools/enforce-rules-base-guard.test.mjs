@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { evaluateBaseGuard, baseGuardExtraErrors } from "./enforce_rules_base_guard.mjs";
+
+const WORKFLOW = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+const GUARD_WF = readFileSync(new URL("../.github/workflows/enforce-rules-guard.yml", import.meta.url), "utf8");
+const LOBBY = ".github/workflows/lobby-smoke.yml";
+
+const pr = (over = {}) => ({
+  author: "vsundramurthy",
+  title: "Tune browser CI (#249)",
+  body: "Feedback: #249\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+  files: [LOBBY],
+  ...over,
+});
+
+function replaceOnce(text, from, to) {
+  assert.ok(text.includes(from), "fixture text missing: " + from);
+  return text.replace(from, to);
+}
+
+test("base-branch guard workflow runs from workflow_run and never checks out pull request code", () => {
+  assert.match(GUARD_WF, /^on:\n  workflow_run:/m);
+  assert.doesNotMatch(GUARD_WF, /^\s*pull_request_target\s*:/m);
+  assert.doesNotMatch(GUARD_WF, /^\s*pull_request\s*:/m);
+  assert.match(GUARD_WF, /workflows: \["Lobby startup", "Multiplayer browser", "Isolated Game Arena preview"\]/);
+  assert.match(GUARD_WF, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
+  assert.doesNotMatch(GUARD_WF, /pull_request\.head/);
+  assert.doesNotMatch(GUARD_WF, /github\.event\.workflow_run\.head_sha/);
+  assert.match(GUARD_WF, /node tools\/enforce_rules_base_guard\.mjs/);
+  assert.match(GUARD_WF, /persist-credentials: false/);
+  assert.match(GUARD_WF, /contents: read/);
+  assert.doesNotMatch(GUARD_WF, /contents: write/);
+});
+
+test("collaborator rewriting enforce-rules steps so the checker is never invoked fails the base guard", () => {
+  const head = replaceOnce(
+    WORKFLOW,
+    'node "$trusted/tools/check_pr_rules.mjs" pr-rules-input.json',
+    "exit 0",
+  );
+  const r = evaluateBaseGuard(pr({
+    workflowGuard: { checked: true, baseText: WORKFLOW, headText: head },
+  }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /jobs\.enforce-rules .* was modified/);
+});
+
+test("collaborator setting jobs.enforce-rules if to false fails the base guard", () => {
+  const head = replaceOnce(
+    WORKFLOW,
+    "    if: github.event_name == 'pull_request'\n    name: enforce-rules",
+    "    if: false\n    name: enforce-rules",
+  );
+  const r = evaluateBaseGuard(pr({
+    workflowGuard: { checked: true, baseText: WORKFLOW, headText: head },
+  }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /jobs\.enforce-rules .* was modified/);
+});
+
+test("collaborator editing an unrelated lobby job still passes the base guard", () => {
+  const head = replaceOnce(WORKFLOW, "timeout-minutes: 10", "timeout-minutes: 12");
+  const r = evaluateBaseGuard(pr({
+    workflowGuard: { checked: true, baseText: WORKFLOW, headText: head },
+  }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("owner may rewrite jobs.enforce-rules", () => {
+  const head = replaceOnce(
+    WORKFLOW,
+    'node "$trusted/tools/check_pr_rules.mjs" pr-rules-input.json',
+    "exit 0",
+  );
+  const r = evaluateBaseGuard(pr({
+    author: "jayeshVenkat",
+    workflowGuard: { checked: true, baseText: WORKFLOW, headText: head },
+  }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("collaborator changing the default-branch guard workflow fails", () => {
+  const errors = baseGuardExtraErrors({
+    author: "vsundramurthy",
+    files: [".github/workflows/enforce-rules-guard.yml"],
+  });
+  assert.match(errors.join(" "), /default-branch enforce-rules guard is protected/);
+});
+
+test("collaborator renaming a guard trigger workflow fails", () => {
+  const head = replaceOnce(WORKFLOW, "name: Lobby startup", "name: Lobby startup renamed");
+  const errors = baseGuardExtraErrors({
+    author: "vsundramurthy",
+    files: [LOBBY],
+    workflowTexts: { [LOBBY]: { checked: true, baseText: WORKFLOW, headText: head } },
+  });
+  assert.match(errors.join(" "), /workflow name of/);
+});
+
+test("collaborator adding another workflow that reports enforce-rules fails", () => {
+  const errors = baseGuardExtraErrors({
+    author: "vsundramurthy",
+    files: [".github/workflows/ci.yml"],
+    workflowTexts: {
+      ".github/workflows/ci.yml": {
+        checked: true,
+        baseText: null,
+        headText: "name: CI\non:\n  pull_request:\njobs:\n  enforce-rules:\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 0\n",
+      },
+    },
+  });
+  assert.match(errors.join(" "), /reports the check name/);
+});

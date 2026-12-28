@@ -156,9 +156,37 @@ could report success in place of the guarded job.
 `tools/check_pr_rules.mjs` from the pull request's base commit
 (`git archive` of the base `tools/` directory), not from the pull request.
 Editing the checker or the guard in a pull request therefore does not switch
-the guard off. The workflow definition itself still comes from the pull
-request merge commit, as with every `pull_request` workflow, so this guard
-is a backstop alongside branch protection rather than a replacement for it.
+that copy off. The workflow definition itself still comes from the pull
+request merge commit, as with every `pull_request` workflow, so a
+collaborator could rewrite `jobs.enforce-rules` so those steps never run
+(`exit 0`, or `if: false`).
+
+**Default-branch guard.** `.github/workflows/enforce-rules-guard.yml` closes
+that gap. It runs on `workflow_run` after `Lobby startup`, `Multiplayer
+browser`, or `Isolated Game Arena preview` completes for a pull request.
+GitHub loads `workflow_run` workflows from the default branch, so the pull
+request cannot replace this workflow or the checker it runs. The job checks
+out the default branch only, reads the pull request files and the base and
+head versions of `lobby-smoke.yml` through the GitHub API, and runs
+`tools/enforce_rules_base_guard.mjs` from that default-branch checkout. It
+does not check out or execute pull request code.
+
+`pull_request_target` is not used. This public repository rejects that event
+with a startup failure, which is why the earlier contributor-gate workflow
+was removed.
+
+The default-branch guard applies the same pull request rules and the
+structural `enforce-rules` comparison. It also fails a collaborator pull
+request that changes the guard workflow or its scripts, renames one of the
+workflows that starts the guard, or adds another workflow that reports the
+check name `enforce-rules`. The guard publishes a check named `enforce-rules-guard` on the pull
+request head SHA, because a `workflow_run` job is attached to the default
+branch rather than the pull request. That check must pass before the pull
+request is marked ready or merged. A rule violation does not fail the
+default-branch workflow run itself.
+
+The guard starts only after this workflow exists on `main`. Until then, the
+in-workflow checker remains the backstop.
 
 **Reuse on another project.** Keep the protected job in the shared workflow,
 copy `tools/enforce_rules_job_guard.mjs`, call it from the rule checker with

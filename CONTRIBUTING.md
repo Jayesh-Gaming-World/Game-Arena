@@ -494,7 +494,7 @@ The `enforce-rules` job inside `.github/workflows/lobby-smoke.yml` is
 protected the same way, but narrowly: collaborators may edit the other jobs
 in that file, and `enforce-rules` fails if they change, delete or rename
 `jobs.enforce-rules`, drop a `pull_request` activity type that runs it, or
-bring back `.github/workflows/enforce-rules.yml`. See
+bring back `.github/workflows/enforce-rules.yml`. The same protection is also enforced by the default-branch `enforce-rules-guard` workflow (`workflow_run`), which a pull request cannot replace. `pull_request_target` is not used, because this public repository rejects it at startup. See
 [docs/ci.md](docs/ci.md#protected-enforce-rules-job-feedback-249).
 
 - **Maintainer-only edits.** Only the repository maintainer
