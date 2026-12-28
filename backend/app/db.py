@@ -233,6 +233,9 @@ def init_db() -> None:
             from app.pr_lifecycle import init_pr_lifecycle
 
             init_pr_lifecycle()
+            from app.bot_collaboration import init_bot_collaboration
+
+            init_bot_collaboration()
             from app.dev_git_workflow import init_workflow_monitor
 
             init_workflow_monitor()
@@ -243,3 +246,4 @@ def init_db() -> None:
                 break
             sleep(1)
     raise RuntimeError("Postgres is not ready") from last_error
+
