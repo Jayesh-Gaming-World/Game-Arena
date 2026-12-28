@@ -110,6 +110,7 @@ async function exercise(browser, mobile) {
   let step = "lobby startup";
   let navigations = 0;
   let interruptCricket = !smoke;
+  let deployedBuild = build;
   let gameStatuses = {};
   let healthRequests = 0;
   let catalogRequests = 0;
@@ -133,7 +134,7 @@ async function exercise(browser, mobile) {
     // Block the selected screen, including any speculative hover download.
     if (interruptCricket && /\/CricketSmash-[^/]+\.js$/.test(path)) return route.abort();
     if (path.startsWith("/api/")) {
-      if (path === "/api/version") return route.fulfill({ json: build });
+      if (path === "/api/version") return route.fulfill({ json: deployedBuild });
       if (path === "/api/games/status") {
         catalogRequests++;
         if (stallCatalog) return; // Leave the request pending until the app aborts it.
@@ -636,14 +637,22 @@ async function exercise(browser, mobile) {
         await dismiss("Close feedback", method, method === "button");
         await visible(resume);
       }
-      step = "back to the lobby and retry a failed screen download without reloading";
+      step = "a retired game chunk in a stale tab offers deliberate refresh without navigation";
       const cricket = page.locator("#arena-tile-cricket-smash");
+      deployedBuild = { ...build, id: "new-deployment" };
       await press(cricket);
       await visible(button("Retry"));
+      await visible(button("Refresh Game Arena"));
+      await visible(page.getByText(/Refreshing ends unfinished games and access to guest reports/));
+      assert.equal(navigations, 1, "Download failure reloaded a live session automatically");
       await press(button("Back to lobby"));
       await visible(resume);
+      step = "retry a failed screen download in a current tab without reloading";
+      deployedBuild = build;
       await press(cricket);
       await visible(button("Retry"));
+      await visible(page.getByText("The game could not finish downloading. Check your connection and try again."));
+      assert.equal(await button("Refresh Game Arena").count(), 0);
       interruptCricket = false;
       await press(button("Retry"));
       await visible(button("4 overs"));

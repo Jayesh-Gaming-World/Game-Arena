@@ -61,3 +61,19 @@ export function updateStatusLabel(status: string, pending: number | null) {
     ? `Update available (${pending})`
     : status;
 }
+
+// Document metadata names the build that supplied the active browser bundle.
+// The same-origin public version endpoint identifies the current deployment.
+// Unknown versions or a failed check must leave ordinary Retry available.
+export async function checkGameDownloadUpdate(documentBuild: string | null, signal: AbortSignal, request = fetch) {
+  if (!documentBuild || signal.aborted) return false;
+  try {
+    const loaded = decodeURIComponent(documentBuild);
+    const response = await request("/api/version", { cache: "no-store", mode: "same-origin", credentials: "omit", redirect: "error", signal });
+    if (!response.ok || signal.aborted) return false;
+    const server = await response.json();
+    return !signal.aborted && typeof server?.id === "string" && server.id.trim() !== "" && server.id !== loaded;
+  } catch {
+    return false;
+  }
+}
