@@ -84,8 +84,8 @@ export interface WorkflowFilters {
 export const EMPTY_WORKFLOW_FILTERS: WorkflowFilters = { stage: "active", actor: "", worker: "", claim: "" };
 
 export const CLAIM_LABELS: Record<ClaimState, string> = {
-  active: "Active", recovery_needed: "Recovery needed", expired: "Expired",
-  unclaimed: "Unclaimed", completed: "Completed", unknown: "Unknown",
+  active: "In progress", recovery_needed: "Recovery needed", expired: "Claim expired",
+  unclaimed: "Waiting for a worker", completed: "Completed", unknown: "Unknown",
 };
 
 export function workflowStageLabel(stage: string) {
@@ -95,13 +95,21 @@ export function workflowStageLabel(stage: string) {
 export function workerLabel(worker: string | null) {
   if (worker === "local-primary") return "Local primary";
   if (worker === "cloud-standby") return "Cloud standby";
-  if (!worker || worker === "unclaimed") return "Unclaimed";
+  if (!worker || worker === "unclaimed") return "No worker";
   return worker;
 }
 
 export function workflowActionLabel(value: string | null) {
   if (!value) return "—";
   return value.split("_").map((word, i) => i === 0 ? word.slice(0, 1).toUpperCase() + word.slice(1) : word).join(" ");
+}
+
+const JOB_LABELS: Record<string, string> = {
+  ready_for_review: "Mark ready for review", post_merge_verification: "Post-merge check",
+};
+
+export function workflowJobLabel(jobType: string) {
+  return JOB_LABELS[jobType] ?? workflowActionLabel(jobType);
 }
 
 export function parsedTime(value: string | null | undefined): number | null {
@@ -120,6 +128,20 @@ export function effectiveClaimState(claim: WorkflowClaim, now: number | null): C
   if (now === null || expiry === null) return "unknown";
   if (expiry <= now) return claim.active_action ? "recovery_needed" : "expired";
   return claim.status === "active" ? "active" : "unknown";
+}
+
+/** What happened to a job. Completing one clears its worker, so a result never relies on the worker alone. */
+export function claimResultLabel(claim: WorkflowClaim, now: number | null, formatTime: (value: string) => string) {
+  const state = effectiveClaimState(claim, now);
+  if (state === "completed") return claim.completed_at ? `${CLAIM_LABELS.completed} ${formatTime(claim.completed_at)}` : CLAIM_LABELS.completed;
+  return claim.worker_id ? `${CLAIM_LABELS[state]} (${workerLabel(claim.worker_id)})` : CLAIM_LABELS[state];
+}
+
+/** Unfinished jobs in server order, then completed ones, newest first. */
+export function orderedClaims(claims: readonly WorkflowClaim[], now: number | null): WorkflowClaim[] {
+  const done = (claim: WorkflowClaim) => effectiveClaimState(claim, now) === "completed";
+  return [...claims.filter(claim => !done(claim)),
+    ...claims.filter(done).sort((a, b) => (parsedTime(b.completed_at) ?? 0) - (parsedTime(a.completed_at) ?? 0))];
 }
 
 export function durationLabel(seconds: number) {
@@ -224,7 +246,8 @@ export function filterWorkflowRows(rows: readonly WorkflowRow[], filters: Workfl
     // All claim-level filters must match the SAME claim, not different jobs.
     return row.claims.some((claim) =>
       (!filters.actor || (claim.actor ?? row.actor) === filters.actor) &&
-      (!filters.worker || (claim.worker_id ?? "unclaimed") === filters.worker) &&
+      // A completed job has no worker because it is finished, not because it needs one.
+      (!filters.worker || (claim.worker_id ?? (effectiveClaimState(claim, now) === "completed" ? "" : "unclaimed")) === filters.worker) &&
       (!filters.claim || effectiveClaimState(claim, now) === filters.claim));
   });
 }

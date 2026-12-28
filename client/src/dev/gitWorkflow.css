@@ -38,7 +38,10 @@
 .devgw .devgw-claim-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; font-size: 13px; }
 .devgw .devgw-claim-row > div { min-width: 0; overflow-wrap: anywhere; }
 .devgw .devgw-claim-row + .devgw-claim-row { border-top: 1px solid var(--line); padding-top: 8px; }
+.devgw .devgw-claim-row strong { display: block; }
 .devgw .devgw-claim-row .devfb-status { margin-top: 4px; }
+.devgw .devgw-row-main .devgw-job { color: var(--text); font-weight: 700; }
+.devgw .devgw-row-main .devgw-claim-row[data-claim-status=completed] :is(strong,.devgw-job) { color: var(--muted); font-weight: 500; }
 .devgw .devgw-lease { color: var(--tone,var(--muted)); font-variant-numeric: tabular-nums; }
 .devgw .devgw-mobile-label { display: none; }
 .devgw .devgw-empty { text-align: center; padding: 25px 12px; color: var(--muted); }
