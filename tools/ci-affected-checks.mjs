@@ -45,17 +45,30 @@ const uniq = lists => [...new Set(lists.flat())];
 
 // Boosts, Hardcore and the shop appear inside several games, so a game change
 // also runs the cross-game checks that exercise that game.
+// Each game lists its own browser checks plus every cross-game check that opens it:
+// Arena Boosts UI starts every game except Hyper Puck V2; Hardcore UI plays Galaxy
+// Blitz, Turbo Rush and Cricket Smash and opens Fast Hoops, Bullseye and Penalty
+// Kings; two-players checks the frame of every game except Hyper Puck V2 and plays
+// the Club games, the Hyper Puck online queue and Turbo Rush live; the lobby dialog
+// checks play the Club games and Cricket Smash.
 const GAMES = {
-  "fast-hoops": uniq([FAST_HOOPS, BOOSTS]),
-  bullseye: uniq([LOBBY, BOOSTS, HARDCORE]),
-  galaxy: uniq([HARDCORE, BOOSTS]),
-  cricket: uniq([HARDCORE, LOBBY]),
-  "hyper-puck": uniq([HYPER_PUCK, BOOSTS]),
-  "strike-zone": ["Strike Zone UI"],
-  "turbo-rush": uniq([TURBO, HARDCORE, SHOP, MULTIPLAYER]),
-  "penalty-kings": uniq([BOOSTS, MULTIPLAYER]),
-  "pool-masters": uniq([MULTIPLAYER, LOBBY]),
+  "fast-hoops": uniq([FAST_HOOPS, BOOSTS, HARDCORE, MULTIPLAYER]),
+  bullseye: uniq([LOBBY, BOOSTS, HARDCORE, MULTIPLAYER]),
+  galaxy: uniq([HARDCORE, BOOSTS, MULTIPLAYER]),
+  cricket: uniq([HARDCORE, LOBBY, BOOSTS, MULTIPLAYER]),
+  "hyper-puck": uniq([HYPER_PUCK, BOOSTS, MULTIPLAYER]),
+  // Hyper Puck V2 is archived by default, so only its own check switches it on.
+  "hyper-puck-v2": ["Hyper Puck V2 UI"],
+  "strike-zone": uniq([["Strike Zone UI"], BOOSTS, MULTIPLAYER]),
+  "turbo-rush": uniq([TURBO, HARDCORE, SHOP, MULTIPLAYER, BOOSTS]),
+  "penalty-kings": uniq([BOOSTS, MULTIPLAYER, HARDCORE]),
+  "pool-masters": uniq([MULTIPLAYER, LOBBY, BOOSTS]),
 };
+
+// client/src/club/ also holds the duel and queue code that Fast Hoops, Bullseye,
+// Galaxy Blitz, Turbo Rush, Strike Zone, Penalty Kings, Cricket Smash and Hyper Puck
+// import, so a Club change runs every check those games run.
+const SHARED_CLUB = uniq(["fast-hoops", "bullseye", "galaxy", "cricket", "hyper-puck", "strike-zone", "turbo-rush", "penalty-kings", "pool-masters"].map(name => GAMES[name]));
 
 const game = (...names) => ({ kind: "scoped", checks: uniq(names.map(name => GAMES[name])), label: names.join(", ") });
 const scoped = (label, checks) => ({ kind: "scoped", checks, label });
@@ -134,7 +147,7 @@ const RULES = [
 
   // Backend: developer tooling pages, game servers, then shared gameplay/auth/lobby code.
   [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
-  [/^backend\/.*club/, scoped("club backend", MULTIPLAYER)],
+  [/^backend\/.*club/, game("pool-masters")],
   [/^backend\/.*hyper_puck/, game("hyper-puck")],
   [/^backend\/.*garage/, game("turbo-rush")],
   [/^backend\/.*penalty/, game("penalty-kings")],
@@ -144,13 +157,14 @@ const RULES = [
   [/^backend\//, full("shared backend")],
 
   // Game folders and files.
+  [/^client\/src\/club\/(arenaDuel|duel|live|table)\.ts$/, scoped("club duel code shared by the arena games", SHARED_CLUB)],
   [/^client\/src\/club\//, game("pool-masters")],
   [/^client\/src\/cricket\//, game("cricket")],
-  [/^client\/src\/hyperpuck2\//, scoped("hyper puck v2", ["Hyper Puck V2 UI"])],
-  [/^client\/src\/hyperpuck\//, scoped("hyper puck", ["Hyper Puck UI"])],
+  [/^client\/src\/hyperpuck2\//, game("hyper-puck-v2")],
+  [/^client\/src\/hyperpuck\//, game("hyper-puck")],
   [/^client\/src\/penalty\//, game("penalty-kings")],
   [/^client\/src\/bowling\//, game("strike-zone")],
-  [/^client\/src\/garage\//, scoped("turbo garage", uniq([["Turbo Rush UI"], SHOP]))],
+  [/^client\/src\/garage\//, game("turbo-rush")],
   [/^client\/src\/boosts\//, scoped("arena boosts", BOOSTS)],
   [/^client\/src\/shop\//, scoped("arena shop", SHOP)],
   [/^client\/src\/(Bullseye|bullseye)/, game("bullseye")],

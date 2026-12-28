@@ -24,7 +24,7 @@ test("pushes to main and manual runs always run the full browser suite", () => {
 test("a Fast Hoops-only change runs the Fast Hoops suites and the boosts check that covers it", () => {
   const result = pr(["client/src/Court.tsx", "client/src/hoopsHands.ts"]);
   assert.equal(result.full, false);
-  assert.deepEqual(run(["client/src/Court.tsx"]), ["Fast Hoops UI", "Fast Hoops idle UI", "Arena Boosts UI"]);
+  assert.deepEqual(run(["client/src/Court.tsx"]), ["Fast Hoops UI", "Fast Hoops idle UI", "Arena Boosts UI", "Hardcore UI", "two-players"]);
 });
 
 test("a dedicated browser test file runs the check that executes it", () => {
@@ -84,7 +84,7 @@ test("an empty change list runs the full browser suite", () => {
 
 test("a docs change plus a game change runs that game's checks only", () => {
   assert.equal(pr(["docs/ci.md", "client/src/bowling/Lane.tsx"]).full, false);
-  assert.deepEqual(run(["docs/ci.md", "client/src/bowling/Lane.tsx"]), ["Strike Zone UI"]);
+  assert.deepEqual(run(["docs/ci.md", "client/src/bowling/Lane.tsx"]), ["Arena Boosts UI", "Strike Zone UI", "two-players"]);
 });
 
 test("a game change plus a shared change runs the full browser suite", () => {
@@ -93,4 +93,61 @@ test("a game change plus a shared change runs the full browser suite", () => {
 
 test("lobby art changes run the lobby checks", () => {
   assert.deepEqual(run(["client/src/WinterArena.tsx"]), ["Lobby smoke", "Lobby startup performance", "Dialog regressions"]);
+});
+
+// Review of PR #260: every game source folder runs each cross-game check that exercises it.
+const includesAll = (files, checks) => {
+  const selected = run(files);
+  for (const check of checks) assert.ok(selected.includes(check), files.join(", ") + " should run " + check + "; selected: " + (selected.join(", ") || "none"));
+};
+
+test("Hyper Puck source runs Arena Boosts UI and two-players as well as its own checks", () => {
+  for (const file of ["client/src/hyperpuck/HyperPuck.tsx", "client/src/hyperpuck/online.ts", "client/src/hyperpuck/onlineStore.ts", "backend/app/hyper_puck_online.py", "client/assets/arena/hyper-puck.webp"]) {
+    assert.equal(pr([file]).full, false, file);
+    includesAll([file], ["Hyper Puck UI", "Arena Boosts UI", "two-players"]);
+  }
+});
+
+test("Hyper Puck V2 source runs its own check; no cross-game suite opens the archived V2 game", () => {
+  assert.deepEqual(run(["client/src/hyperpuck2/HyperPuckV2.tsx", "client/src/hyperpuck2/engine.ts"]), ["Hyper Puck V2 UI"]);
+});
+
+test("Strike Zone source runs Arena Boosts UI, which buys a boost in strike-zone", () => {
+  includesAll(["client/src/bowling/Lane.tsx"], ["Strike Zone UI", "Arena Boosts UI", "two-players"]);
+  includesAll(["client/assets/arena/strike-zone.webp"], ["Strike Zone UI", "Arena Boosts UI"]);
+});
+
+test("Cricket source runs Arena Boosts UI and two-players, which both open cricket-smash", () => {
+  includesAll(["client/src/cricket/World.tsx"], ["Lobby smoke", "Dialog regressions", "Hardcore UI", "Arena Boosts UI", "two-players"]);
+});
+
+test("Club source runs Arena Boosts UI, which plays pool-masters and the Club reward retry", () => {
+  includesAll(["client/src/club/Club.tsx"], ["Lobby smoke", "Dialog regressions", "two-players", "Arena Boosts UI"]);
+  includesAll(["backend/app/club.py"], ["two-players", "Arena Boosts UI"]);
+});
+
+test("Club duel code shared with the other arena games runs those games' checks", () => {
+  for (const file of ["client/src/club/arenaDuel.ts", "client/src/club/duel.ts"]) {
+    includesAll([file], ["Fast Hoops UI", "Fast Hoops idle UI", "Arena Boosts UI", "Hyper Puck UI", "Strike Zone UI", "Turbo Rush UI", "Hardcore UI", "two-players"]);
+  }
+});
+
+test("every game source folder runs the cross-game checks that open that game", () => {
+  const expected = {
+    "client/src/Court.tsx": ["Fast Hoops UI", "Fast Hoops idle UI", "Arena Boosts UI", "Hardcore UI", "two-players"],
+    "client/src/Bullseye.tsx": ["Arena Boosts UI", "Hardcore UI", "two-players"],
+    "client/src/GalaxyBlitz.tsx": ["Arena Boosts UI", "Hardcore UI", "two-players"],
+    "client/src/cricket/CricketSmash.tsx": ["Arena Boosts UI", "Hardcore UI", "two-players", "Dialog regressions"],
+    "client/src/hyperpuck/Stage.web.tsx": ["Hyper Puck UI", "Arena Boosts UI", "two-players"],
+    "client/src/hyperpuck2/render.ts": ["Hyper Puck V2 UI"],
+    "client/src/bowling/StrikeZone.tsx": ["Strike Zone UI", "Arena Boosts UI", "two-players"],
+    "client/src/TurboRush.tsx": ["Turbo Rush UI", "Turbo Tracks UI", "Arena Boosts UI", "Hardcore UI", "Arena Shop UI", "two-players"],
+    "client/src/garage/GaragePanel.tsx": ["Turbo Rush UI", "Arena Shop UI", "Arena Boosts UI", "two-players"],
+    "client/src/penalty/PenaltyKings.tsx": ["Arena Boosts UI", "Hardcore UI", "two-players"],
+    "client/src/club/Field.tsx": ["two-players", "Arena Boosts UI", "Dialog regressions"],
+  };
+  for (const [file, checks] of Object.entries(expected)) {
+    assert.equal(pr([file]).full, false, file);
+    includesAll([file], checks);
+  }
 });
