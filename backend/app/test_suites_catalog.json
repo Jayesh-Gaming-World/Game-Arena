@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1433,
+  "total_tests": 1439,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 580,
+      "test_count": 583,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1959,180 +1959,204 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L938"
         },
         {
+          "test_id": "backend/tests/test_dev_git_workflow.py::test_pre_ready_optional_author_phase_and_triage_validation",
+          "test_name": "test_pre_ready_optional_author_phase_and_triage_validation",
+          "description": "Verifies pre ready optional author phase and triage validation. (dev git workflow)",
+          "file_path": "backend/tests/test_dev_git_workflow.py",
+          "line_number": 970,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L970"
+        },
+        {
+          "test_id": "backend/tests/test_dev_git_workflow.py::test_pre_ready_draft_ci_check_runs_and_rate_limit_fallback",
+          "test_name": "test_pre_ready_draft_ci_check_runs_and_rate_limit_fallback",
+          "description": "Verifies pre ready draft ci check runs and rate limit fallback. (dev git workflow)",
+          "file_path": "backend/tests/test_dev_git_workflow.py",
+          "line_number": 1014,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1014"
+        },
+        {
+          "test_id": "backend/tests/test_dev_git_workflow.py::test_pre_ready_tracks_draft_ci_and_fix_iterations",
+          "test_name": "test_pre_ready_tracks_draft_ci_and_fix_iterations",
+          "description": "Verifies pre ready tracks draft ci and fix iterations. (dev git workflow)",
+          "file_path": "backend/tests/test_dev_git_workflow.py",
+          "line_number": 1049,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1049"
+        },
+        {
           "test_id": "backend/tests/test_dev_mode.py::test_verified_whitelisted_google_login_is_dev",
           "test_name": "test_verified_whitelisted_google_login_is_dev",
           "description": "Verifies verified whitelisted google login is dev. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 82,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L82"
+          "line_number": 83,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L83"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_other_logins_are_not_dev",
           "test_name": "test_other_logins_are_not_dev",
           "description": "Verifies other logins are not dev. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 99,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L99"
+          "line_number": 100,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L100"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_empty_whitelist_turns_developer_mode_off",
           "test_name": "test_empty_whitelist_turns_developer_mode_off",
           "description": "Verifies empty whitelist turns developer mode off. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 108,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L108"
+          "line_number": 109,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L109"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_removing_an_email_revokes_existing_sessions",
           "test_name": "test_removing_an_email_revokes_existing_sessions",
           "description": "Verifies removing an email revokes existing sessions. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 115,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L115"
+          "line_number": 116,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L116"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_signed_out_and_guest_requests_get_401",
           "test_name": "test_signed_out_and_guest_requests_get_401",
           "description": "Verifies signed out and guest requests get 401. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 123,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L123"
+          "line_number": 124,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L124"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_list_returns_private_and_legacy_reports_newest_first",
           "test_name": "test_list_returns_private_and_legacy_reports_newest_first",
           "description": "Verifies list returns private and legacy reports newest first. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 131,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L131"
+          "line_number": 132,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L132"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_feedback_preserves_the_game_where_it_was_filed",
           "test_name": "test_feedback_preserves_the_game_where_it_was_filed",
           "description": "Verifies feedback preserves the game where it was filed. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 151,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L151"
+          "line_number": 152,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L152"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_feedback_rejects_an_unknown_reported_game",
           "test_name": "test_feedback_rejects_an_unknown_reported_game",
           "description": "Verifies feedback rejects an unknown reported game. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 187,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L187"
+          "line_number": 188,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L188"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_list_filters_search_and_limit",
           "test_name": "test_list_filters_search_and_limit",
           "description": "Verifies list filters search and limit. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 195,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L195"
+          "line_number": 196,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L196"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_list_rejects_bad_filters",
           "test_name": "test_list_rejects_bad_filters",
           "description": "Verifies list rejects bad filters. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 221,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L221"
+          "line_number": 222,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L222"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_persists_every_editable_field",
           "test_name": "test_edit_persists_every_editable_field",
           "description": "Verifies edit persists every editable field. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 225,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L225"
+          "line_number": 226,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L226"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_updates_legacy_reports",
           "test_name": "test_edit_updates_legacy_reports",
           "description": "Verifies edit updates legacy reports. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 245,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L245"
+          "line_number": 246,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L246"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_rejects_invalid_changes",
           "test_name": "test_edit_rejects_invalid_changes",
           "description": "Verifies edit rejects invalid changes. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 263,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L263"
+          "line_number": 264,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L264"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_missing_report_is_404",
           "test_name": "test_edit_missing_report_is_404",
           "description": "Verifies edit missing report is 404. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 270,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L270"
+          "line_number": 271,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L271"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_cookie_edits_need_a_trusted_origin",
           "test_name": "test_cookie_edits_need_a_trusted_origin",
           "description": "Verifies cookie edits need a trusted origin. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 274,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L274"
+          "line_number": 275,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L275"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_saves_and_clears_learning_metadata",
           "test_name": "test_edit_saves_and_clears_learning_metadata",
           "description": "Verifies edit saves and clears learning metadata. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 284,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L284"
+          "line_number": 285,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L285"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_ui_records_the_developer_as_fixer",
           "test_name": "test_developer_ui_records_the_developer_as_fixer",
           "description": "Verifies developer ui records the developer as fixer. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 303,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L303"
+          "line_number": 304,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L304"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_ui_filters_by_fixer_and_searches_it",
           "test_name": "test_developer_ui_filters_by_fixer_and_searches_it",
           "description": "Verifies developer ui filters by fixer and searches it. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 327,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L327"
+          "line_number": 328,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L328"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_ui_fixer_on_legacy_reports",
           "test_name": "test_developer_ui_fixer_on_legacy_reports",
           "description": "Verifies developer ui fixer on legacy reports. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 346,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L346"
+          "line_number": 347,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L347"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_can_set_update_and_clear_reported_game",
           "test_name": "test_developer_can_set_update_and_clear_reported_game",
           "description": "#148: the triage drawer can backfill, change and clear the game a report was filed from.",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 357,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L357"
+          "line_number": 358,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L358"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_reported_game_updates_legacy_public_reports",
           "test_name": "test_developer_reported_game_updates_legacy_public_reports",
           "description": "Verifies developer reported game updates legacy public reports. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 387,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L387"
+          "line_number": 388,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L388"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_reported_game_rejects_unknown_games",
           "test_name": "test_developer_reported_game_rejects_unknown_games",
           "description": "Verifies developer reported game rejects unknown games. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 404,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L404"
+          "line_number": 405,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L405"
         },
         {
           "test_id": "backend/tests/test_dev_test_suites.py::test_dev_auth_enforced_on_all_read_and_sync_routes",
@@ -4686,7 +4710,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 735,
+      "test_count": 738,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -7967,6 +7991,30 @@
           "file_path": "tools/git-workflow-model.test.mjs",
           "line_number": 269,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L269"
+        },
+        {
+          "test_id": "tools/git-workflow-model.test.mjs::pre-ready fallback derives compact summary, quiet optional step, and pass badge only when > 1",
+          "test_name": "pre-ready fallback derives compact summary, quiet optional step, and pass badge only when > 1",
+          "description": "Pre-ready fallback derives compact summary, quiet optional step, and pass badge only when > 1.",
+          "file_path": "tools/git-workflow-model.test.mjs",
+          "line_number": 288,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L288"
+        },
+        {
+          "test_id": "tools/git-workflow-model.test.mjs::post-ready stepper separates Review, Merge, Verify and Closed cleanly",
+          "test_name": "post-ready stepper separates Review, Merge, Verify and Closed cleanly",
+          "description": "Post-ready stepper separates Review, Merge, Verify and Closed cleanly.",
+          "file_path": "tools/git-workflow-model.test.mjs",
+          "line_number": 311,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L311"
+        },
+        {
+          "test_id": "tools/git-workflow-model.test.mjs::workflowRowChanged detects pre-ready phase and draft CI progress transitions",
+          "test_name": "workflowRowChanged detects pre-ready phase and draft CI progress transitions",
+          "description": "WorkflowRowChanged detects pre-ready phase and draft CI progress transitions.",
+          "file_path": "tools/git-workflow-model.test.mjs",
+          "line_number": 323,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L323"
         },
         {
           "test_id": "tools/github-preview.test.mjs::preview matches the checked out revision and the HTML build",
