@@ -71,18 +71,24 @@ def ensure_retention_schema() -> None:
         exists = connection.execute("SELECT to_regclass('private_feedback') IS NOT NULL AS present").fetchone()
         if not exists["present"]:
             return
-        has_closed_at = connection.execute(
-            """
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = current_schema()
-              AND table_name = 'private_feedback' AND column_name = 'closed_at'
-            """
-        ).fetchone()
-        connection.execute("ALTER TABLE private_feedback ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ")
-        connection.execute(
-            "ALTER TABLE private_feedback ADD COLUMN IF NOT EXISTS retention_hold BOOLEAN NOT NULL DEFAULT FALSE"
-        )
-        if not has_closed_at:
+        # No-op ALTER TABLE still takes AccessExclusiveLock and can deadlock a
+        # feedback close that holds the row with SELECT ... FOR UPDATE.
+        columns = {
+            row["column_name"]
+            for row in connection.execute(
+                """
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = 'private_feedback'
+                """
+            ).fetchall()
+        }
+        if "closed_at" not in columns:
+            connection.execute("ALTER TABLE private_feedback ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ")
+        if "retention_hold" not in columns:
+            connection.execute(
+                "ALTER TABLE private_feedback ADD COLUMN IF NOT EXISTS retention_hold BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+        if "closed_at" not in columns:
             connection.execute("UPDATE private_feedback SET closed_at = NOW() WHERE status = 'closed'")
         connection.execute(
             """
@@ -102,18 +108,44 @@ def ensure_retention_schema() -> None:
             $$ LANGUAGE plpgsql
             """
         )
-        connection.execute("DROP TRIGGER IF EXISTS trg_private_feedback_closed_at ON private_feedback")
-        connection.execute(
+        trigger = connection.execute(
             """
-            CREATE TRIGGER trg_private_feedback_closed_at
-            BEFORE INSERT OR UPDATE OF status ON private_feedback
-            FOR EACH ROW EXECUTE FUNCTION private_feedback_track_closed_at()
+            SELECT pg_get_triggerdef(t.oid) AS definition
+            FROM pg_trigger t
+            JOIN pg_class c ON c.oid = t.tgrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = current_schema()
+              AND c.relname = 'private_feedback'
+              AND t.tgname = 'trg_private_feedback_closed_at'
+              AND NOT t.tgisinternal
             """
+        ).fetchone()
+        schema = connection.execute("SELECT current_schema() AS schema").fetchone()["schema"]
+        quoted = '"' + schema.replace('"', '""') + '"'
+        qualified = f"{quoted}.private_feedback"
+        expected_trigger = (
+            "CREATE TRIGGER trg_private_feedback_closed_at BEFORE INSERT OR UPDATE OF status "
+            f"ON {qualified} FOR EACH ROW EXECUTE FUNCTION private_feedback_track_closed_at()"
         )
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_private_feedback_closed ON private_feedback (status, closed_at)"
-        )
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at)")
+        if trigger is None or trigger["definition"] != expected_trigger:
+            connection.execute("DROP TRIGGER IF EXISTS trg_private_feedback_closed_at ON private_feedback")
+            connection.execute(
+                """
+                CREATE TRIGGER trg_private_feedback_closed_at
+                BEFORE INSERT OR UPDATE OF status ON private_feedback
+                FOR EACH ROW EXECUTE FUNCTION private_feedback_track_closed_at()
+                """
+            )
+        if connection.execute(
+            "SELECT to_regclass('idx_private_feedback_closed') IS NULL AS missing"
+        ).fetchone()["missing"]:
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_private_feedback_closed ON private_feedback (status, closed_at)"
+            )
+        if connection.execute(
+            "SELECT to_regclass('idx_sessions_expires') IS NULL AS missing"
+        ).fetchone()["missing"]:
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at)")
         connection.commit()
 
 
