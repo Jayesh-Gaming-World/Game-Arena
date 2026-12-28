@@ -29,7 +29,7 @@ concurrency:
           || contains(github.event.pull_request.labels.*.name, 'priority:critical')
           || contains(github.event.pull_request.labels.*.name, 'priority:high'))
       && format('{0}-fast-pr-{1}', github.workflow, github.event.pull_request.number)
-      || format('{0}-draft-slot-{1}', github.workflow, github.event.pull_request.number % 2)
+      || format('{0}-draft-slot-{1}', github.workflow, ((endsWith(format('{0}', github.event.pull_request.number), '0') || endsWith(format('{0}', github.event.pull_request.number), '2') || endsWith(format('{0}', github.event.pull_request.number), '4') || endsWith(format('{0}', github.event.pull_request.number), '6') || endsWith(format('{0}', github.event.pull_request.number), '8')) && 0 || 1))
     }}
   cancel-in-progress: false
   queue: max
