@@ -207,6 +207,10 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
   In-app player feedback records `reporter_actor` as `human` automatically.
   `list_feedback` returns both fields and can filter by `reporter_actor` or
   `fixer_actor`.
+- **Local primary and cloud standby schedulers.** A contributor who runs a
+  local primary scheduler and an hourly cloud standby scheduler for the same
+  logical owner can follow the
+  [ChatGPT/Codex scheduler setup and failover guide](docs/CHATGPT_SCHEDULER_SETUP.md).
 - **Handoff lifecycle.**
   1. **Draft:** the lifecycle owner fixes failed checks, resolves merge
      conflicts and addresses review comments on the same branch, then marks
