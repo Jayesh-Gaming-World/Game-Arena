@@ -3,14 +3,47 @@ name: Isolated Game Arena preview
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
   push:
     branches: [main]
 
+run-name: >-
+  ${{
+    github.event_name == 'pull_request' && github.event.action == 'labeled'
+    && format('{0} [priority-promotion:{1}]', github.event.pull_request.title, github.event.label.name)
+    || github.event.pull_request.title
+    || github.workflow
+  }}
+
+
+# Priority lanes (feedback #272): see docs/ci.md.
+concurrency:
+  group: >-
+    ${{
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+       github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
+      && format('{0}-ignored-label-{1}', github.workflow, github.run_id)
+      || github.event_name != 'pull_request'
+      && format('{0}-fast-{1}', github.workflow, github.run_id)
+      || (github.event.pull_request.draft != true
+          || contains(github.event.pull_request.labels.*.name, 'priority:critical')
+          || contains(github.event.pull_request.labels.*.name, 'priority:high'))
+      && format('{0}-fast-pr-{1}', github.workflow, github.event.pull_request.number)
+      || format('{0}-draft-slot-{1}', github.workflow, github.event.pull_request.number % 2)
+    }}
+  cancel-in-progress: false
+  queue: max
+
 permissions:
   contents: read
+  pull-requests: read
+  actions: write
+  issues: write
 
 jobs:
   preview:
+    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'preview' }}
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -31,6 +64,16 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
+      - name: Yield while a priority:critical pull request is active
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: node tools/ci-priority-lane.mjs gate
       # Other PR checks exercise the merge ref. Provide preview evidence for the actual branch tip.
       - uses: actions/checkout@v4
         with:
