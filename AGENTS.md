@@ -254,6 +254,10 @@ human contributor, including Claude, ChatGPT, Gemini, Grok Bot,
 Full lease, fencing, generation and reconciliation semantics are in
 [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md).
 
+Bot action catalog: admin and contributor bots publish the actions they offer, and
+contributor bots request admin actions (including infra-only CI reruns) through the
+Feedback MCP. See [bot action catalog](docs/bot-actions.md).
+
 - **Claim `ready_for_review` before marking a pull request ready.** Keep the
   pull request a draft until all four mandatory GitHub Actions checks
   (`enforce-rules`, `security`, `game-performance` and `watchdog`) and
