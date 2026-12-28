@@ -22,6 +22,8 @@ jobs:
             args: ""
           - check: Active Players UI
             args: --active-players
+          - check: Git Workflow UI
+            args: --git-workflow
           - check: Fast Hoops UI
             args: --fast-hoops
           - check: Fast Hoops idle UI
@@ -56,7 +58,7 @@ jobs:
       - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - run: node --experimental-strip-types tools/build-web.ts
       - name: Prepare in-game assets
-        if: matrix.check != 'Lobby smoke'
+        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI'
         run: npm run build:models
       - name: Exercise the exported app
         run: |
@@ -64,6 +66,8 @@ jobs:
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
           if [ "${{ matrix.args }}" = "--active-players" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
+          elif [ "${{ matrix.args }}" = "--git-workflow" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/git-workflow.browser.mjs
           elif [ "${{ matrix.args }}" = "--fast-hoops" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/fast-hoops.browser.mjs
           elif [ "${{ matrix.args }}" = "--hoops-idle" ]; then
@@ -84,6 +88,13 @@ jobs:
           else
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/dialogs.browser.mjs ${{ matrix.args }}
           fi
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'Git Workflow UI'
+        with:
+          name: Git Workflow UI review screenshots
+          path: git-workflow-*.png
+          if-no-files-found: ignore
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -158,3 +169,4 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
+

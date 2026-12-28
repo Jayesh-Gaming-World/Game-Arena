@@ -48,6 +48,8 @@ def init_pr_lifecycle() -> None:
                 worker_id TEXT CHECK (worker_id IN ('local-primary', 'cloud-standby')),
                 invocation_id TEXT,
                 lease_expires_at TIMESTAMPTZ,
+                claimed_at TIMESTAMPTZ,
+                last_renewed_at TIMESTAMPTZ,
                 active_action TEXT CHECK (active_action IN ('mark_ready', 'mark_fixed', 'sync_fork', 'close_feedback')),
                 action_started_at TIMESTAMPTZ,
                 action_started_generation BIGINT,
@@ -67,6 +69,13 @@ def init_pr_lifecycle() -> None:
         # Additive, idempotent migration for an existing coordination table.
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS action_started_generation BIGINT")
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS action_retry_granted BOOLEAN NOT NULL DEFAULT FALSE")
+        # Older checkpoints may contain a proof that has already been discarded.
+        # Keep them for owner reconciliation but withhold them from the monitor.
+        connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS checkpoint_redacted BOOLEAN NOT NULL DEFAULT FALSE")
+        # Do not infer the start of a pre-existing lease from updated_at: action
+        # reservations, retries and checkpoint writes also modify that timestamp.
+        connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ")
+        connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS last_renewed_at TIMESTAMPTZ")
         connection.execute("""
             UPDATE pr_lifecycle_jobs SET action_started_generation = generation
             WHERE active_action IS NOT NULL AND action_started_generation IS NULL
@@ -79,6 +88,10 @@ def init_pr_lifecycle() -> None:
         connection.execute("""
             CREATE INDEX IF NOT EXISTS pr_lifecycle_owner_jobs
             ON pr_lifecycle_jobs (owner_login, actor, updated_at DESC)
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS pr_lifecycle_feedback_jobs
+            ON pr_lifecycle_jobs (feedback_id)
         """)
 
 
@@ -218,6 +231,8 @@ def _serialize(row, *, own_proof=False):
         return None
     value = {"repository": REPOSITORY}
     for key, item in row.items():
+        if key == "checkpoint_redacted":
+            continue
         if key == "invocation_id" and not own_proof:
             continue  # Other workers do not receive the original invocation proof.
         value[key] = item.isoformat() if isinstance(item, datetime) else item
@@ -329,11 +344,12 @@ def _claim(connection, login, actor, pr_number, job_type, args):
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET generation = generation + 1,
                 worker_id = %s, invocation_id = %s, lease_expires_at = %s,
+                claimed_at = %s, last_renewed_at = NULL,
                 action_started_generation = COALESCE(action_started_generation, generation),
                 updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
         """, (worker, invocation, now + timedelta(seconds=LEASE_SECONDS[job_type]),
-              now, pr_number, job_type)).fetchone()
+              now, now, pr_number, job_type)).fetchone()
         return {"acquired": True, "reason": "reconcile_action", "job": _serialize(row, own_proof=True)}
 
     if status not in eligible_statuses:
@@ -371,11 +387,11 @@ def _claim(connection, login, actor, pr_number, job_type, args):
         row = connection.execute("""
             INSERT INTO pr_lifecycle_jobs
                 (pr_number, job_type, feedback_id, owner_login, actor, head_sha, eligible_at,
-                 generation, worker_id, invocation_id, lease_expires_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s)
+                 generation, worker_id, invocation_id, lease_expires_at, claimed_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s, %s, %s)
             RETURNING *
         """, (pr_number, job_type, feedback_id, login, actor, head_sha, eligible,
-              worker, invocation, expires, now)).fetchone()
+              worker, invocation, expires, now, now)).fetchone()
     else:
         checkpoint = None if changed_revision else row["checkpoint"]
         verified = None if changed_revision else row["last_verified_action"]
@@ -383,11 +399,12 @@ def _claim(connection, login, actor, pr_number, job_type, args):
             UPDATE pr_lifecycle_jobs
                SET head_sha = %s, eligible_at = %s, generation = generation + 1,
                    worker_id = %s, invocation_id = %s, lease_expires_at = %s,
+                   claimed_at = %s, last_renewed_at = NULL,
                    completed_at = NULL, checkpoint = %s, last_verified_action = %s,
                    action_retry_granted = %s, updated_at = %s
              WHERE pr_number = %s AND job_type = %s
              RETURNING *
-        """, (head_sha, eligible, worker, invocation, expires, checkpoint, verified,
+        """, (head_sha, eligible, worker, invocation, expires, now, checkpoint, verified,
               False if changed_revision else row["action_retry_granted"], now,
               pr_number, job_type)).fetchone()
     return {"acquired": True, "reason": "acquired", "job": _serialize(row, own_proof=True)}
@@ -398,6 +415,10 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args):
     generation = _positive_int(args["generation"], "generation", 9_223_372_036_854_775_807)
     head_sha = _sha(args["head_sha"])
     checkpoint = _checkpoint(args)
+    # Sanitize once while the writer's proof is known, including final writes
+    # during release/completion. A takeover can then retain the note safely.
+    if checkpoint is not None:
+        checkpoint = checkpoint.replace(invocation, "[redacted]")
     now = _lock(connection)
     row = _get(connection, pr_number, job_type)
     _owned(row, login, actor)
@@ -426,9 +447,10 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args):
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET active_action = %s, action_started_at = %s,
                 action_started_generation = generation, action_retry_granted = FALSE,
-                checkpoint = COALESCE(%s, checkpoint), updated_at = %s
+                checkpoint = COALESCE(%s, checkpoint),
+                checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
-        """, (action, now, checkpoint, now, pr_number, job_type)).fetchone()
+        """, (action, now, checkpoint, checkpoint is not None, now, pr_number, job_type)).fetchone()
     elif name == "retry_pr_action":
         action = _choice(args["action"], "action", ACTIONS[job_type])
         if args["verified_not_applied"] is not True:
@@ -443,9 +465,10 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args):
             raise LifecycleError("Feedback status does not permit retry; reconcile the external outcome.")
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET action_retry_granted = TRUE, action_started_at = %s,
-                lease_expires_at = %s, checkpoint = COALESCE(%s, checkpoint), updated_at = %s
+                lease_expires_at = %s, last_renewed_at = %s, checkpoint = COALESCE(%s, checkpoint),
+                checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
-        """, (now, now + timedelta(seconds=LEASE_SECONDS[job_type]), checkpoint, now,
+        """, (now, now + timedelta(seconds=LEASE_SECONDS[job_type]), now, checkpoint, checkpoint is not None, now,
               pr_number, job_type)).fetchone()
     elif name == "finish_pr_action":
         action = _choice(args["action"], "action", ACTIONS[job_type])
@@ -458,17 +481,19 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args):
             raise LifecycleError("Feedback outcome has not been verified; action remains locked.")
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET active_action = NULL, action_started_at = NULL,
-                action_started_generation = NULL, last_verified_action = %s, checkpoint = COALESCE(%s, checkpoint), updated_at = %s
+                action_started_generation = NULL, last_verified_action = %s, checkpoint = COALESCE(%s, checkpoint),
+                checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
-        """, (action, checkpoint, now, pr_number, job_type)).fetchone()
+        """, (action, checkpoint, checkpoint is not None, now, pr_number, job_type)).fetchone()
     elif name == "renew_pr_claim":
         if status not in ("in_progress", "fixed", "closed"):
             raise LifecycleError("Feedback status is not eligible to renew.")
         row = connection.execute("""
-            UPDATE pr_lifecycle_jobs SET lease_expires_at = %s,
-                checkpoint = COALESCE(%s, checkpoint), updated_at = %s
+            UPDATE pr_lifecycle_jobs SET lease_expires_at = %s, last_renewed_at = %s,
+                checkpoint = COALESCE(%s, checkpoint),
+                checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
-        """, (now + timedelta(seconds=LEASE_SECONDS[job_type]), checkpoint, now, pr_number, job_type)).fetchone()
+        """, (now + timedelta(seconds=LEASE_SECONDS[job_type]), now, checkpoint, checkpoint is not None, now, pr_number, job_type)).fetchone()
     else:
         if row["active_action"]:
             raise LifecycleError("Cannot release or complete an unresolved action.")
@@ -482,10 +507,11 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args):
                     raise LifecycleError("Ready completion requires a verified mark_ready action.")
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET worker_id = NULL, invocation_id = NULL,
-                lease_expires_at = NULL, completed_at = %s,
-                checkpoint = COALESCE(%s, checkpoint), updated_at = %s
+                lease_expires_at = NULL, claimed_at = NULL, last_renewed_at = NULL, completed_at = %s,
+                checkpoint = COALESCE(%s, checkpoint),
+                checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
-        """, (now if name == "complete_pr_job" else None, checkpoint, now,
+        """, (now if name == "complete_pr_job" else None, checkpoint, checkpoint is not None, now,
               pr_number, job_type)).fetchone()
     return {"job": _serialize(row, own_proof=True)}
 

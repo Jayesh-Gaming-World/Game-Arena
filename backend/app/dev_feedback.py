@@ -174,6 +174,19 @@ def list_dev_feedback(
     return DevFeedbackList(feedback=[FeedbackOut(**row) for row in rows], total=int(total["count"]))
 
 
+@router.get("/git-workflow")
+def list_dev_git_workflow(
+    feedback_id: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 200,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    require_developer(authorization)
+    from app.dev_git_workflow import list_workflow
+
+    return list_workflow(feedback_id, limit, offset)
+
+
 @router.patch("/feedback/{feedback_id}", response_model=DevFeedbackItem)
 def edit_dev_feedback(
     feedback_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
