@@ -8,7 +8,7 @@ from fastapi import APIRouter, Header, HTTPException, Response
 from psycopg import Connection
 
 from app.auth import require_developer
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from app.game_control import GAME_SLUGS, SLUG_GAMES, game_available
 
 router = APIRouter()
@@ -19,7 +19,7 @@ PERIOD_HOURS = {"24h": 24, "7d": 168, "30d": 720}
 
 
 def init_game_metrics() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS game_metrics_coverage (
                 singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),

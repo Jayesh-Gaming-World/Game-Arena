@@ -26,6 +26,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.db import database_url
+from app.startup_ddl import run_ddl
 
 LOCK_KEY = 0x4850_4F4E  # "HPON"
 
@@ -111,7 +112,10 @@ class Store:
             self._conn = psycopg.connect(database_url(), row_factory=dict_row, autocommit=True)
             self._schema_ready = False
         if not self._schema_ready:
-            self._conn.execute(SCHEMA)
+            with self._conn.transaction():
+                for statement in SCHEMA.split(";"):
+                    if statement.strip():
+                        run_ddl(self._conn, statement)
             self._schema_ready = True
         return self._conn
 

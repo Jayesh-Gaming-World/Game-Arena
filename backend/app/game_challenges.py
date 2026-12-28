@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from app.club import Club
 from app.schemas import CLUB_LIMITS
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from app.game_control import require_game_available
 from app.wallet import (
     BADGES,
@@ -216,7 +216,7 @@ class BowlingRollReport(QueuedReport):
 
 
 def init_game_challenges() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS game_challenge_progress (

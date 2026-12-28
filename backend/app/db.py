@@ -5,6 +5,8 @@ from time import sleep
 import psycopg
 from psycopg.rows import dict_row
 
+from app.startup_ddl import SchemaConnection
+
 
 def database_url() -> str:
     url = os.environ.get("DATABASE_URL", "").strip()
@@ -15,6 +17,11 @@ def database_url() -> str:
 
 def get_connection() -> psycopg.Connection:
     return psycopg.connect(database_url(), row_factory=dict_row)
+
+
+def get_schema_connection() -> SchemaConnection:
+    """For init functions: skips DDL that is already applied, without locking the table."""
+    return SchemaConnection.connect(database_url(), row_factory=dict_row)
 
 
 # Readiness probes must answer quickly even when Postgres is down or hung.
@@ -55,7 +62,7 @@ def init_db() -> None:
     last_error: Exception | None = None
     for attempt in range(1, 21):
         try:
-            with get_connection() as connection:
+            with get_schema_connection() as connection:
                 init_game_control(connection)
                 init_test_suites_schema(connection)
                 connection.execute("""
@@ -107,30 +114,28 @@ def init_db() -> None:
                 )
                 # The public name a player picked (display_name mirrors it) and the private
                 # provider profile name. gamer_id_set_at stays NULL until the player chooses.
-                # Run once: even "IF NOT EXISTS" DDL locks users, which can deadlock live requests.
-                if connection.execute("SELECT to_regclass('idx_gamer_id_changes_user') AS done").fetchone()["done"] is None:
-                    connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS oauth_name TEXT")
-                    connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id TEXT")
-                    connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id_set_at TIMESTAMPTZ")
-                    connection.execute(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS users_gamer_id_lower_uidx "
-                        "ON users (LOWER(gamer_id)) WHERE gamer_id IS NOT NULL"
+                connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS oauth_name TEXT")
+                connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id TEXT")
+                connection.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id_set_at TIMESTAMPTZ")
+                connection.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS users_gamer_id_lower_uidx "
+                    "ON users (LOWER(gamer_id)) WHERE gamer_id IS NOT NULL"
+                )
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS gamer_id_changes (
+                        id SERIAL PRIMARY KEY,
+                        user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                        old_gamer_id TEXT NOT NULL,
+                        new_gamer_id TEXT NOT NULL,
+                        changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
-                    connection.execute(
-                        """
-                        CREATE TABLE IF NOT EXISTS gamer_id_changes (
-                            id SERIAL PRIMARY KEY,
-                            user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-                            old_gamer_id TEXT NOT NULL,
-                            new_gamer_id TEXT NOT NULL,
-                            changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                        )
-                        """
-                    )
-                    connection.execute(
-                        "CREATE INDEX IF NOT EXISTS idx_gamer_id_changes_user "
-                        "ON gamer_id_changes (user_id, changed_at)"
-                    )
+                    """
+                )
+                connection.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_gamer_id_changes_user "
+                    "ON gamer_id_changes (user_id, changed_at)"
+                )
                 # OAuth email kept privately on each provider identity (google, facebook, apple).
                 # Never returned by public endpoints; used later for server-side dev whitelisting.
                 connection.execute("ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email TEXT")

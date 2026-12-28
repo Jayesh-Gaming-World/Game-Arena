@@ -11,7 +11,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from app.game_control import require_game_available
 from app.wallet import _ensure_wallet, require_wallet_owner
 
@@ -53,7 +53,7 @@ class GarageOut(BaseModel):
 
 
 def init_garage() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS turbo_garage_cars (

@@ -9,7 +9,7 @@ after checking that the external mutation definitely did not apply.
 from datetime import datetime, timedelta, timezone
 import re
 
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from tools.feedback import normalize_actor_slug
 
 REPOSITORY = "Jayesh-Gaming-World/Game-Arena"
@@ -52,7 +52,7 @@ class LifecycleError(Exception):
 
 
 def init_pr_lifecycle() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS pr_lifecycle_jobs (
                 pr_number INTEGER NOT NULL CHECK (pr_number > 0),

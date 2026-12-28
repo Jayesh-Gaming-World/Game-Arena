@@ -24,7 +24,7 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 
 router = APIRouter()
 log = logging.getLogger("uvicorn.error")
@@ -116,7 +116,7 @@ def resource_url(origin: str) -> str:
 
 
 def init_mcp_oauth() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS mcp_oauth_clients (

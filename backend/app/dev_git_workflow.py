@@ -25,7 +25,7 @@ from fastapi.responses import Response
 from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY, LifecycleError, _review_url
 
 GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
@@ -303,7 +303,7 @@ def invalidate_github_pr_cache() -> None:
 
 def init_workflow_monitor() -> None:
     """One shared public-PR cache row; no player data, event payload or proof."""
-    with get_connection() as conn:
+    with get_schema_connection() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS workflow_github_cache (
                 singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),

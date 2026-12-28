@@ -11,7 +11,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from app.auth import require_ac_reload_developer
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 
 router = APIRouter()
 
@@ -21,7 +21,7 @@ MAX_ID = 2_147_483_647
 
 
 def init_dev_ac_reload() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         # The rows outlive either account: deleting one only unlinks it. The keys are deferred because one
         # account deletion nulls several of them on the same row, and Postgres rechecks a row it has just
         # changed while the other referenced rows are already gone.

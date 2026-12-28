@@ -4,7 +4,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app.auth import progress_scope, user_from_authorization
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from app.game_control import require_game_available
 
 CURRENCY_CODE = "AC"
@@ -199,7 +199,7 @@ class StreakReport(BaseModel):
 
 
 def init_wallet() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS wallets (

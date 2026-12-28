@@ -16,7 +16,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from app.auth import require_developer, user_from_authorization
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from app.game_control import STORY_GAME_SLUGS
 from app.game_metrics import close_game_play, finish_game_play, observe_game_play
 
@@ -94,7 +94,7 @@ def clean_session_id(value: Any) -> str:
 
 
 def init_presence() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS active_player_sessions (

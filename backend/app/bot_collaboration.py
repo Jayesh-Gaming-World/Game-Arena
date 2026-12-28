@@ -6,7 +6,7 @@ import re
 
 import httpx
 
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from app.mcp_oauth import READ, WRITE, Identity
 
 REPOSITORY = "Jayesh-Gaming-World/Game-Arena"
@@ -55,7 +55,7 @@ def _lock(connection):
 
 
 def init_bot_collaboration() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         _lock(connection)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS bot_collaboration_requests (

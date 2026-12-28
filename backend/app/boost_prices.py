@@ -10,7 +10,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from app.auth import require_developer
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 
 router = APIRouter()
 
@@ -38,7 +38,7 @@ class PriceChanges(BaseModel):
 
 
 def init_boost_prices() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         # Servers can start together. Take turns, so tables are created and data changes run once.
         connection.execute("SELECT pg_advisory_xact_lock(4, 1)")
         connection.execute(

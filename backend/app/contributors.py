@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.auth import require_developer
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 
 router = APIRouter()
 
@@ -32,7 +32,7 @@ SEED_CONTRIBUTORS: tuple[tuple[str, Literal["owner", "contributor"], bool], ...]
 
 def init_contributors() -> None:
     """Create the approved_contributors table and seed initial contributors idempotently."""
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS approved_contributors (

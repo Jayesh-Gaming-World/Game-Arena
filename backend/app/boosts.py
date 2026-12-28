@@ -13,7 +13,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.boost_prices import effective_prices
-from app.db import get_connection
+from app.db import get_connection, get_schema_connection
 from app.wallet import _ensure_wallet, require_wallet_owner
 
 router = APIRouter()
@@ -92,7 +92,7 @@ def default_prices() -> dict[tuple[str, str], int]:
 
 
 def init_boosts() -> None:
-    with get_connection() as connection:
+    with get_schema_connection() as connection:
         # The AC spend ledger: one row for each charge.
         connection.execute(
             """
