@@ -155,7 +155,7 @@ test("every game source folder runs the cross-game checks that open that game", 
 });
 
 test("story game changes run the campaign browser suite", () => {
-  assert.deepEqual(run(["client/src/story/EmberCircuit.tsx"]), ["Story campaigns UI"]);
-  assert.deepEqual(run(["tools/story-campaigns.browser.mjs"]), ["Story campaigns UI"]);
-  assert.deepEqual(run(["client/assets/arena/sunken-signal.webp"]), ["Story campaigns UI"]);
+  assert.deepEqual(run(["client/src/story/EmberCircuit.tsx"]), ["Story campaigns UI (desktop)","Story campaigns UI (phone)","Story campaigns UI (landscape)"]);
+  assert.deepEqual(run(["tools/story-campaigns.browser.mjs"]), ["Story campaigns UI (desktop)","Story campaigns UI (phone)","Story campaigns UI (landscape)"]);
+  assert.deepEqual(run(["client/assets/arena/sunken-signal.webp"]), ["Story campaigns UI (desktop)","Story campaigns UI (phone)","Story campaigns UI (landscape)"]);
 });

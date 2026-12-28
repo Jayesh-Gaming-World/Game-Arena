@@ -46,7 +46,7 @@ jobs:
           if ! grep -q '^matrix=' "$GITHUB_OUTPUT" 2>/dev/null; then
             echo "Planning failed; running the full browser suite."
             node --input-type=module -e 'import { appendFileSync } from "node:fs"; import { fullPlan } from "./tools/ci-affected-checks.mjs"; const p = fullPlan(); appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + p.matrix + "\nhas_suites=true\nbrowser=true\n");' || {
-              echo 'matrix={"include":[{"check":"Lobby smoke","args":"--smoke"},{"check":"Lobby startup performance","args":"--startup-performance"},{"check":"Dialog regressions","args":""},{"check":"Account Info UI","args":"--account-info"},{"check":"Active Players UI","args":"--active-players"},{"check":"Git Workflow UI","args":"--git-workflow"},{"check":"Arena Shop UI","args":"--arena-shop","minutes":15},{"check":"Fast Hoops UI","args":"--fast-hoops"},{"check":"Fast Hoops idle UI","args":"--hoops-idle","minutes":15},{"check":"Arena Boosts UI","args":"--boosts","minutes":20},{"check":"Hyper Puck UI","args":"--hyper-puck-idle","minutes":15},{"check":"Hyper Puck V2 UI","args":"--hyper-puck-v2","minutes":15},{"check":"Strike Zone UI","args":"--strike-camera","minutes":15},{"check":"Turbo Rush UI","args":"--turbo-idle","minutes":15},{"check":"Turbo Tracks UI","args":"--turbo-tracks","minutes":15},{"check":"Hardcore UI","args":"--hardcore","minutes":25},{"check":"Story campaigns UI","args":"--story-campaigns","minutes":15}]}' >> "$GITHUB_OUTPUT"
+              echo 'matrix={"include":[{"check":"Lobby smoke","args":"--smoke"},{"check":"Lobby startup performance","args":"--startup-performance"},{"check":"Dialog regressions","args":""},{"check":"Account Info UI","args":"--account-info"},{"check":"Active Players UI","args":"--active-players"},{"check":"Git Workflow UI","args":"--git-workflow"},{"check":"Arena Shop UI","args":"--arena-shop","minutes":15},{"check":"Fast Hoops UI","args":"--fast-hoops"},{"check":"Fast Hoops idle UI","args":"--hoops-idle","minutes":15},{"check":"Arena Boosts UI","args":"--boosts","minutes":20},{"check":"Hyper Puck UI","args":"--hyper-puck-idle","minutes":15},{"check":"Hyper Puck V2 UI","args":"--hyper-puck-v2","minutes":15},{"check":"Strike Zone UI","args":"--strike-camera","minutes":15},{"check":"Turbo Rush UI","args":"--turbo-idle","minutes":15},{"check":"Turbo Tracks UI","args":"--turbo-tracks","minutes":15},{"check":"Hardcore UI","args":"--hardcore","minutes":25},{"check":"Story campaigns UI (desktop)","args":"--story-campaigns","minutes":15,"storyView":"desktop"},{"check":"Story campaigns UI (phone)","args":"--story-campaigns","minutes":15,"storyView":"phone"},{"check":"Story campaigns UI (landscape)","args":"--story-campaigns","minutes":15,"storyView":"landscape"}]}' >> "$GITHUB_OUTPUT"
               echo "has_suites=true" >> "$GITHUB_OUTPUT"
               echo "browser=true" >> "$GITHUB_OUTPUT"
             }
@@ -189,9 +189,11 @@ jobs:
       - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - run: node --experimental-strip-types tools/build-web.ts
       - name: Prepare in-game assets
-        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI' && matrix.check != 'Lobby startup performance' && matrix.check != 'Account Info UI' && matrix.check != 'Story campaigns UI'
+        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI' && matrix.check != 'Lobby startup performance' && matrix.check != 'Account Info UI' && matrix.args != '--story-campaigns'
         run: npm run build:models
       - name: Exercise the exported app
+        env:
+          STORY_VIEWS: ${{ matrix.storyView }}
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
@@ -284,9 +286,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Story campaigns UI'
+        if: always() && matrix.args == '--story-campaigns'
         with:
-          name: Story campaign screenshots
+          name: Story campaign screenshots (${{ matrix.storyView }})
           path: story-*.png
           if-no-files-found: ignore
           retention-days: 5
