@@ -4,6 +4,7 @@ import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from ".
 import {
   CLAIM_LABELS, claimResultLabel, orderedClaims, workflowJobLabel, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
   elapsedLabel, filterWorkflowRows, leaseLabel, ownerActorLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
+  githubObservationLagsLifecycle, reconcileWorkflowSnapshot,
   workflowActionLabel, workflowRowKey, workflowStageLabel, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_STALE_MS,
   type ClaimState, type WorkflowClaim, type WorkflowFilters, type WorkflowFilterStage, type WorkflowRow, type WorkflowSnapshot,
 } from "./gitWorkflowModel";
@@ -121,6 +122,7 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
       <Metric label="GitHub PR state" value={row.pr_state ? workflowActionLabel(row.pr_state) : "Not known"} />
       <Metric label="Lifecycle owner" value={ownerActorLabel(row.owner_login, row.actor)} />
     </dl>
+    {githubObservationLagsLifecycle(row) ? <p className="devgw-muted" data-github-observation="lagging">GitHub observation still shows {row.pr_state === "ready" ? "ready" : "draft"}. The stage follows the feedback lifecycle until that observation refreshes.</p> : null}
     {row.claims.length ? orderedClaims(row.claims, now).map((claim, index) => {
       const state = claimStatus(claim, now);
       const done = state === "completed";
@@ -194,7 +196,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose }
     inFlight.current = controller;
     if (showLoading) setLoading(true);
     try {
-      const data = await listGitWorkflow(apiBase, token, feedbackId, offset, controller.signal, scope);
+      const data = reconcileWorkflowSnapshot(await listGitWorkflow(apiBase, token, feedbackId, offset, controller.signal, scope));
       if (controller.signal.aborted) return;
       // A report may close while we are viewing the last active page.
       if (offset > 0 && offset >= data.total) {

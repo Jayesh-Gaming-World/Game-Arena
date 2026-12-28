@@ -627,3 +627,112 @@ def test_shared_cache_budget_backoff_and_periodic_recovery(client, workflow_cach
         conn.execute("UPDATE workflow_github_cache SET next_allowed_at = clock_timestamp(), next_periodic_at = clock_timestamp()")
     assert workflow.github_snapshot() == fetched
     assert cache_row()["observed_version"] == 1 and len(calls) == 3
+
+
+def test_fixed_feedback_does_not_regress_to_cached_pr_draft(client, dev, monitor_db, monkeypatch):
+    merged_waiting = report(2901, status="fixed")
+    verifying = report(2902, status="fixed")
+    still_draft = report(2903)
+    claimed_early = report(2904)
+    assert attempt(args(2902, verifying, job_type=POST_MERGE))["acquired"]
+    assert attempt(args(2904, claimed_early, job_type=POST_MERGE))["acquired"]
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(
+        pull(2901, merged_waiting, "draft"),
+        pull(2902, verifying, "draft"),
+        pull(2903, still_draft, "draft"),
+        pull(2904, claimed_early, "ready"),
+    ))
+    rows = {row["feedback_id"]: row for row in read(client, dev)["rows"]}
+    assert rows[merged_waiting]["stage"] == "merged"
+    assert rows[merged_waiting]["pr_state"] == "draft"
+    assert rows[verifying]["stage"] == "post_merge"
+    assert rows[verifying]["pr_state"] == "draft"
+    assert rows[still_draft]["stage"] == "pr_draft"
+    assert rows[claimed_early]["feedback_status"] == "in_progress"
+    assert rows[claimed_early]["stage"] == "post_merge"
+    assert rows[claimed_early]["pr_state"] == "ready"
+
+
+def test_stale_cached_draft_does_not_hide_fixed_lifecycle(client, dev, monitor_db, monkeypatch):
+    fixed = report(2911, status="fixed")
+    verifying = report(2912, status="fixed")
+    assert attempt(args(2912, verifying, job_type=POST_MERGE))["acquired"]
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(
+        pull(2911, fixed, "draft"), pull(2912, verifying, "ready"), status="stale",
+    ))
+    body = read(client, dev)
+    rows = {row["feedback_id"]: row for row in body["rows"]}
+    assert body["github_status"] == "stale"
+    assert rows[fixed]["stage"] == "merged"
+    assert rows[fixed]["pr_state"] == "draft"
+    assert rows[verifying]["stage"] == "post_merge"
+    assert rows[verifying]["pr_state"] == "ready"
+
+
+def test_close_feedback_marks_github_pr_cache_dirty(client, workflow_cache):
+    item = report(2921)
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET observed_version = event_version WHERE singleton")
+    before = cache_row()["event_version"]
+    apply_close(item, FeedbackClose(status="fixed", pr_details=f"https://github.com/{REPO}/pull/2921"),
+                f"{LOGIN} (GitHub)")
+    after_fixed = cache_row()["event_version"]
+    assert after_fixed == before + 1
+    apply_close(item, FeedbackClose(status="closed", pr_details=f"https://github.com/{REPO}/pull/2921"),
+                f"{LOGIN} (GitHub)")
+    # Already dirty: do not keep bumping the shared observation version.
+    assert cache_row()["event_version"] == after_fixed
+    assert workflow._local_dirty is True
+
+
+def test_monitor_refreshes_lagging_cached_draft_when_allowed(client, dev, monitor_db, monkeypatch):
+    fixed = report(2931, status="fixed")
+    calls = []
+    def fake_snapshot():
+        calls.append(1)
+        if len(calls) == 1:
+            return snapshot(pull(2931, fixed, "draft"))
+        return snapshot(pull(2931, fixed, "merged"))
+    monkeypatch.setattr(workflow, "github_snapshot", fake_snapshot)
+    row = read(client, dev, feedback_id=fixed)["rows"][0]
+    assert len(calls) == 2
+    assert row["stage"] == "merged"
+    assert row["pr_state"] == "merged"
+
+
+def test_local_invalidation_refreshes_after_coalesce_not_during_backoff(monkeypatch):
+    now = [100.0]
+    draft = snapshot(pull(2941, 1, "draft"))
+    merged = snapshot(pull(2941, 1, "merged"))
+    calls = []
+    def fetch():
+        calls.append(1)
+        if len(calls) == 1:
+            return draft
+        if len(calls) == 3:
+            raise httpx.ConnectError("private upstream details")
+        return merged
+    monkeypatch.delenv("GIT_WORKFLOW_WEBHOOK_SECRET", raising=False)
+    monkeypatch.setattr(workflow, "_snapshot", workflow.PullSnapshot("unavailable", None, False, ()))
+    monkeypatch.setattr(workflow, "_next_fetch", 0.0)
+    monkeypatch.setattr(workflow, "_local_dirty", False)
+    monkeypatch.setattr(workflow, "_local_failed", False)
+    monkeypatch.setattr(workflow, "_local_last_attempt", 0.0)
+    monkeypatch.setattr(workflow, "monotonic", lambda: now[0])
+    monkeypatch.setattr(workflow, "_fetch_pulls", fetch)
+    assert workflow.github_snapshot() == draft
+    workflow._local_dirty = True
+    now[0] += workflow.EVENT_COALESCE_SECONDS - 1
+    waiting = workflow.github_snapshot()
+    assert waiting.status == "stale" and waiting.pulls == draft.pulls and len(calls) == 1
+    now[0] += 1
+    refreshed = workflow.github_snapshot()
+    assert refreshed == merged and len(calls) == 2
+    assert workflow._local_dirty is False
+    workflow._local_dirty = True
+    now[0] += workflow.EVENT_COALESCE_SECONDS
+    failed = workflow.github_snapshot()
+    assert failed.status == "stale" and len(calls) == 3
+    now[0] += workflow.EVENT_COALESCE_SECONDS
+    still = workflow.github_snapshot()
+    assert still.status == "stale" and len(calls) == 3

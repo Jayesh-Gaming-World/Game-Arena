@@ -89,6 +89,12 @@ class PullSnapshot:
 _snapshot = PullSnapshot("unavailable", None, False, ())
 _next_fetch = 0.0
 _refresh_lock = Lock()
+# Set when feedback reaches fixed/closed, or when a monitor read sees a cached
+# open/draft PR behind that lifecycle. The next allowed refresh may run early,
+# but a failed fetch still waits out the normal cache window.
+_local_dirty = False
+_local_failed = False
+_local_last_attempt = 0.0
 
 
 def _parse_pull(raw: object) -> Pull | None:
@@ -164,29 +170,76 @@ def _fetch_pulls() -> PullSnapshot:
     return PullSnapshot("ok", datetime.now(timezone.utc), complete, tuple(unique.values()))
 
 
+def _local_refresh_due(now: float) -> bool:
+    if now >= _next_fetch:
+        return True
+    # A post-merge invalidation may refresh before the five-minute window,
+    # but not sooner than the shared event coalesce interval, and never
+    # during a failure backoff.
+    if not _local_dirty or _local_failed:
+        return False
+    return now >= _local_last_attempt + EVENT_COALESCE_SECONDS
+
+
+def _local_cached_view() -> PullSnapshot:
+    if _local_dirty and _snapshot.observed_at:
+        return PullSnapshot("stale", _snapshot.observed_at, _snapshot.complete, _snapshot.pulls)
+    if _local_dirty:
+        return PullSnapshot("unavailable", None, _snapshot.complete, _snapshot.pulls)
+    return _snapshot
+
+
 def _local_github_snapshot() -> PullSnapshot:
-    global _snapshot, _next_fetch
-    if monotonic() < _next_fetch:
-        return _snapshot
+    global _snapshot, _next_fetch, _local_dirty, _local_failed, _local_last_attempt
+    if not _local_refresh_due(monotonic()):
+        return _local_cached_view()
     if not _refresh_lock.acquire(blocking=False):
         # Another request is refreshing; keep DB polling responsive.
-        return PullSnapshot("stale" if _snapshot.observed_at else "unavailable",
-                            _snapshot.observed_at, _snapshot.complete, _snapshot.pulls)
+        view = _local_cached_view()
+        if view.status == "ok":
+            return PullSnapshot("stale" if view.observed_at else "unavailable",
+                                view.observed_at, view.complete, view.pulls)
+        return view
     try:
-        if monotonic() < _next_fetch:
-            return _snapshot
+        if not _local_refresh_due(monotonic()):
+            return _local_cached_view()
+        _local_last_attempt = monotonic()
         try:
             _snapshot = _fetch_pulls()
+            _local_failed = False
+            _local_dirty = False
         except (httpx.HTTPError, ValueError, TypeError):
             # Never expose upstream exception content, credentials or response bodies.
+            _local_failed = True
             _snapshot = PullSnapshot("stale" if _snapshot.observed_at else "unavailable",
                                     _snapshot.observed_at, _snapshot.complete, _snapshot.pulls)
         finally:
             # Negative cache failures (including rate limiting), not just success.
             _next_fetch = monotonic() + GITHUB_CACHE_SECONDS
-        return _snapshot
+        return _local_cached_view() if _local_dirty else _snapshot
     finally:
         _refresh_lock.release()
+
+
+def invalidate_github_pr_cache() -> None:
+    """Mark the shared and process-local PR observations dirty.
+
+    Called after feedback becomes fixed or closed. It never fetches GitHub and
+    never bypasses the existing coalesce window, failure backoff, or hourly budget.
+    A missing cache table must not fail the feedback write.
+    """
+    global _local_dirty
+    _local_dirty = True
+    try:
+        with get_connection() as conn:
+            conn.execute("""
+                UPDATE workflow_github_cache
+                SET event_version = event_version + 1,
+                    last_event_at = clock_timestamp()
+                WHERE singleton AND event_version <= observed_version
+            """)
+    except Exception:
+        return
 
 def init_workflow_monitor() -> None:
     """One shared public-PR cache row; no player data, event payload or proof."""
@@ -547,6 +600,35 @@ def _match_pull(report: dict, jobs: list[dict], snapshot: PullSnapshot) -> tuple
     return None, True
 
 
+
+def _merged_lifecycle_stage(pull: Pull, claims: list[dict]) -> str:
+    unfinished = any(claim["pr_number"] == pull.number
+                     and claim["job_type"] == "post_merge_verification"
+                     and claim["status"] != "completed" for claim in claims)
+    return "post_merge" if unfinished else "merged"
+
+
+def _lifecycle_past_open_pr(status: str, claims: list[dict]) -> bool:
+    # Fixed means the PR already merged. A post-merge claim is the same signal
+    # even if the feedback row has not been marked fixed yet.
+    return status == "fixed" or any(claim["job_type"] == "post_merge_verification" for claim in claims)
+
+
+def _guard_stale_open_pr_stage(status: str, stage: str, pull: Pull | None, claims: list[dict]) -> str:
+    """Do not let a cached open/draft PR pull a post-merge row back to PR draft.
+
+    The observed pr_state stays whatever GitHub last reported. Only the lifecycle
+    stage badge is kept consistent with fixed feedback or a post-merge claim.
+    """
+    if status == "closed" or pull is None or pull.state not in ("draft", "ready"):
+        return stage
+    if not _lifecycle_past_open_pr(status, claims):
+        return stage
+    if stage not in ("pr_draft", "pr_ready", "unknown"):
+        return stage
+    return _merged_lifecycle_stage(pull, claims)
+
+
 def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: datetime) -> dict:
     status = report.get("status") or "unknown"
     pull, association_unknown = _match_pull(report, jobs, snapshot)
@@ -556,10 +638,7 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
         stage = "closed"
     elif pull is not None and snapshot.status == "ok":
         if pull.state == "merged":
-            unfinished = any(claim["pr_number"] == pull.number
-                             and claim["job_type"] == "post_merge_verification"
-                             and claim["status"] != "completed" for claim in claims)
-            stage = "post_merge" if unfinished else "merged"
+            stage = _merged_lifecycle_stage(pull, claims)
         elif pull.state in ("draft", "ready"):
             stage = "pr_" + pull.state
         else:
@@ -572,6 +651,7 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
         stage = "in_progress"
     else:
         stage = "unknown"
+    stage = _guard_stale_open_pr_stage(status, stage, pull, claims)
     # Show a stored claim number as a claim-derived reference even when
     # GitHub is unavailable, but don't turn it into a verified PR URL/state.
     fallback = jobs[0] if jobs else None
@@ -590,6 +670,25 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
     }
 
 
+
+def _cached_pr_lags_post_merge(reports: list[dict], grouped: dict, snapshot: PullSnapshot) -> bool:
+    seen = set()
+    for report in reports:
+        if report["id"] in seen:
+            continue
+        seen.add(report["id"])
+        status = report.get("status") or "unknown"
+        if status == "closed":
+            continue
+        jobs = grouped[report["id"]]
+        if not _lifecycle_past_open_pr(status, jobs):
+            continue
+        pull, _unknown = _match_pull(report, jobs, snapshot)
+        if pull is not None and pull.state in ("draft", "ready"):
+            return True
+    return False
+
+
 def list_workflow(feedback_id: int | None, limit: int, offset: int,
                   active_only: bool = False, feedback_status: str | None = None) -> dict:
     # Resolve bounded remote reads outside the DB transaction; claims and time
@@ -597,6 +696,12 @@ def list_workflow(feedback_id: int | None, limit: int, offset: int,
     snapshot = github_snapshot()
     now, total, counts, reports, reference, jobs = _database_snapshot(
         feedback_id, limit, offset, active_only, feedback_status)
+    grouped_for_refresh = defaultdict(list)
+    for job in jobs:
+        grouped_for_refresh[job["feedback_id"]].append(job)
+    if _cached_pr_lags_post_merge(reference + reports, grouped_for_refresh, snapshot):
+        invalidate_github_pr_cache()
+        snapshot = github_snapshot()
     grouped = defaultdict(list)
     for job in jobs:
         grouped[job["feedback_id"]].append(job)

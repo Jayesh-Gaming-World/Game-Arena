@@ -427,6 +427,39 @@ async function exercise(browser, mobile) {
     await assertLayout(page, monitor, label + " workflow");
     await page.screenshot({ path: "git-workflow-" + label + "-overview.png", animations: "disabled", caret: "hide" });
 
+    // A cached GitHub draft must not pull a fixed or post-merge row back to "PR draft".
+    const baseline = state;
+    state = { ...snapshot(), rows: [
+      report(218, "Stale cached draft beside fixed feedback", "pr_draft", 253, { feedback_status: "fixed", pr_state: "draft" }),
+      report(219, "Stale cached draft during post-merge check", "pr_draft", 254, { feedback_status: "fixed", pr_state: "draft",
+        claims: [claim({ pr_number: 254 })] }),
+      report(207, "Mobile controls improvement", "pr_draft", 245),
+    ] };
+    await refresh();
+    await count(3);
+    assert.equal(await row(218).getAttribute("data-stage"), "merged", label + " fixed feedback stays Merged when GitHub cache still says draft");
+    assert.match(await row(218).innerText(), /Feedback: Fixed/);
+    assert.doesNotMatch(await row(218).locator(".devfb-status").first().innerText(), /PR draft/);
+    assert.equal(await row(219).getAttribute("data-stage"), "post_merge", label + " post-merge claim stays Post merge when GitHub cache still says draft");
+    assert.equal(await row(207).getAttribute("data-stage"), "pr_draft", label + " an in-progress draft stays PR draft");
+    await expand(218);
+    await details.locator('[data-github-observation="lagging"]').waitFor();
+    assert.match(await details.innerText(), /GitHub observation still shows draft/);
+    assert.match(await details.locator(".devgw-metrics").innerText(), /Draft/);
+    await assertLayout(page, monitor, label + " stale draft guard");
+    await page.screenshot({ path: "git-workflow-" + label + "-stale-draft.png", animations: "disabled", caret: "hide" });
+    if (mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(() => innerWidth === 844 && innerHeight === 390);
+      await assertLayout(page, monitor, "landscape stale draft guard");
+      await page.screenshot({ path: "git-workflow-landscape-stale-draft.png", animations: "disabled", caret: "hide" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => innerWidth === 390 && innerHeight === 844);
+    }
+    state = baseline;
+    await refresh();
+    await count(reports.length);
+
     // Feedback / PR rows start collapsed; the developer clicks to expand or collapse.
     const assertAllCollapsed = async why => {
       assert.equal(await details.count(), 0, label + " no row expanded " + why);
