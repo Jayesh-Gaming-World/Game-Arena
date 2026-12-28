@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { CARS } from "../client/src/garage/catalog.ts";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { runScenarios } from "./browser-suite-pool.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -211,7 +212,7 @@ async function check(browser, { name, viewport, touch }) {
 
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
 try {
-  for (const view of views.filter(view => !only || only.includes(view.name))) await check(browser, view);
+  await runScenarios(views.filter(view => !only || only.includes(view.name)), view => check(browser, view));
 } finally {
   await browser.close();
 }
