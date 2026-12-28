@@ -215,7 +215,9 @@ mandatory check failed and schedules
 `tools/cancel-pr-run-on-mandatory-failure.mjs`, which waits for the failed job
 to record its `failure` conclusion and then cancels the rest of that pull
 request's Lobby startup run plus the sibling `two-players` and `preview` runs
-for the same head, freeing runners so the failure can be fixed immediately.
+of the same pull request and head, freeing runners so the failure can be fixed
+immediately. The helper matches workflow file paths and the pull request number,
+and leaves Priority lane, `workflow_run`, and other pull requests' runs alone.
 The workflow grants `actions: write` for this. Title or body edits
 (`edited`) never cancel anything, because an edit re-runs only
 `enforce-rules` and cancelling could stop an earlier run for the same head.

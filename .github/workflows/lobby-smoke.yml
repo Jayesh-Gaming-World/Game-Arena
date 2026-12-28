@@ -157,6 +157,7 @@ jobs:
           MANDATORY_CHECK: enforce-rules
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           echo "Mandatory check enforce-rules failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
           if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
@@ -263,6 +264,7 @@ jobs:
           MANDATORY_CHECK: security
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           echo "Mandatory check security failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
           if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
@@ -471,6 +473,7 @@ jobs:
           MANDATORY_CHECK: game-performance
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           echo "Mandatory check game-performance failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
           if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
@@ -515,6 +518,7 @@ jobs:
           MANDATORY_CHECK: watchdog
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           echo "Mandatory check watchdog failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
           if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then

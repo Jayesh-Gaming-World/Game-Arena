@@ -27,6 +27,13 @@ import { pathToFileURL } from "node:url";
 
 export const MANDATORY_CHECKS = ["enforce-rules", "security", "game-performance", "watchdog"];
 const ACTIVE = new Set(["queued", "in_progress", "waiting", "pending", "requested"]);
+// Allowlist by workflow file. Every other workflow, including Priority lane,
+// is left alone.
+const LOBBY_WORKFLOW = ".github/workflows/lobby-smoke.yml";
+const SIBLING_WORKFLOWS = new Map([
+  [".github/workflows/multiplayer-browser.yml", "Multiplayer browser"],
+  [".github/workflows/isolated-preview.yml", "Isolated Game Arena preview"],
+]);
 
 // The pull_request action (opened, synchronize, reopened, edited). The workflow
 // passes PR_EVENT_ACTION; fall back to the event payload GitHub writes.
@@ -57,6 +64,43 @@ function skipReason(env) {
     return "Event is " + (env.GITHUB_EVENT_NAME || "unknown") + ", not pull_request; nothing is cancelled (pushes to main are never cancelled).";
   }
   return "Pull request event is edited (title or body change); nothing is cancelled, so an earlier run for the same head and its sibling two-players and preview runs keep going.";
+}
+
+function positiveNumber(value) {
+  const text = String(value ?? "");
+  return /^[1-9]\d*$/.test(text) ? text : "";
+}
+
+// The pull request that started this run. The workflow passes PR_NUMBER;
+// fall back to the event payload or the pull request ref GitHub provides.
+export function pullRequestNumber(env) {
+  if (env.PR_NUMBER) return positiveNumber(env.PR_NUMBER);
+  if (env.GITHUB_EVENT_PATH) {
+    try {
+      const payload = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+      const number = positiveNumber(payload && (payload.pull_request?.number ?? payload.number));
+      if (number) return number;
+    } catch {
+      // Fall through to the ref.
+    }
+  }
+  const ref = /^refs\/pull\/([1-9]\d*)\/(?:merge|head)$/.exec(env.GITHUB_REF || "");
+  return ref ? ref[1] : "";
+}
+
+function workflowPath(run) {
+  return typeof run.path === "string" ? run.path.split("@")[0] : "";
+}
+
+// GitHub does not list pull requests for fork runs. Without an explicit
+// association, leave the run alone rather than matching only the head SHA.
+function belongsToThisPullRequest(run, env, prNumber) {
+  return Boolean(run) &&
+    run.event === "pull_request" &&
+    Boolean(env.PR_HEAD_SHA) &&
+    run.head_sha === env.PR_HEAD_SHA &&
+    Array.isArray(run.pull_requests) &&
+    run.pull_requests.some(pr => pr && String(pr.number) === prNumber);
 }
 
 function log(message) {
@@ -125,7 +169,7 @@ async function listActivePullRequestRuns(env, fetchImpl) {
   return { ok: true, runs: runs.filter(r => ACTIVE.has(r.status)) };
 }
 
-/** Cancel the current run and sibling pull request runs for the same head. Never throws; always reports. */
+/** Cancel the current run and sibling runs for the same pull request. Never throws; always reports. */
 export async function cancelPullRequestRuns(env, { fetchImpl = fetch } = {}) {
   const check = env.MANDATORY_CHECK || "a mandatory check";
   if (!shouldCancel(env)) {
@@ -133,23 +177,43 @@ export async function cancelPullRequestRuns(env, { fetchImpl = fetch } = {}) {
     return { cancelled: [], skipped: true };
   }
   const repo = env.GITHUB_REPOSITORY;
-  const runId = String(env.GITHUB_RUN_ID || "");
+  const runId = positiveNumber(env.GITHUB_RUN_ID);
+  const prNumber = pullRequestNumber(env);
   log("Mandatory check " + check + " failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately.");
+
+  if (!runId || !prNumber || !env.PR_HEAD_SHA) {
+    log("Could not identify this run and its pull request; nothing is cancelled.");
+    return { cancelled: [], skipped: true };
+  }
+
+  const current = await api(env, "GET", "/repos/" + repo + "/actions/runs/" + runId, fetchImpl);
+  if (!current.ok) {
+    log("Could not verify this workflow run (" + describeFailure(current) + "); nothing is cancelled.");
+    return { cancelled: [], skipped: true };
+  }
+  if (!current.body || String(current.body.id) !== runId ||
+      workflowPath(current.body) !== LOBBY_WORKFLOW ||
+      !belongsToThisPullRequest(current.body, env, prNumber)) {
+    log("Run " + runId + " is not a Lobby startup run for pull request #" + prNumber + " at this head; nothing is cancelled.");
+    return { cancelled: [], skipped: true };
+  }
 
   const targets = new Map();
   targets.set(runId, "Lobby startup");
-  if (env.PR_HEAD_SHA) {
-    const listed = await listActivePullRequestRuns(env, fetchImpl);
-    if (listed.ok) {
-      for (const r of listed.runs) targets.set(String(r.id), r.name || "workflow run");
-    } else {
-      log("Could not list sibling pull request runs (" + describeFailure(listed.res) + "); cancelling only this workflow run.");
+  const listed = await listActivePullRequestRuns(env, fetchImpl);
+  if (listed.ok) {
+    for (const r of listed.runs) {
+      if (!r || !belongsToThisPullRequest(r, env, prNumber)) continue;
+      const name = SIBLING_WORKFLOWS.get(workflowPath(r));
+      const id = positiveNumber(r.id);
+      if (name && id) targets.set(id, name);
     }
+  } else {
+    log("Could not list sibling pull request runs (" + describeFailure(listed.res) + "); cancelling only this workflow run.");
   }
 
   const cancelled = [];
   for (const [id, name] of targets) {
-    if (!id) continue;
     const res = await api(env, "POST", "/repos/" + repo + "/actions/runs/" + id + "/cancel", fetchImpl);
     if (res.ok) {
       cancelled.push(id);

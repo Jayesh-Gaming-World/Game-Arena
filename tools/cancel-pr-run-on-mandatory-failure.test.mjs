@@ -1,7 +1,10 @@
 // Feedback #260: cancel the rest of a pull request run when a mandatory check fails.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as helper from "./cancel-pr-run-on-mandatory-failure.mjs";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import {
@@ -123,10 +126,10 @@ test("a push event never calls the cancel API", async () => {
 test("fork pull requests that answer 403 are logged and do not fail the step", async () => {
   await withServer((req, res) => { res.statusCode = 403; res.end(JSON.stringify({ message: "Resource not accessible by integration" })); }, async (url) => {
     for (const mode of ["--now", "--worker", "--schedule"]) {
-      const result = await runCli([mode], { GITHUB_EVENT_NAME: "pull_request", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "77", PR_HEAD_SHA: "abc", MANDATORY_CHECK: "watchdog", RUNNER_TEMP: "/tmp" });
+      const result = await runCli([mode], { GITHUB_EVENT_NAME: "pull_request", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "77", PR_NUMBER: "287", PR_HEAD_SHA: "abc", MANDATORY_CHECK: "watchdog", RUNNER_TEMP: "/tmp" });
       assert.equal(result.status, 0, mode + " " + result.stderr);
     }
-    const direct = await runCli(["--now"], { GITHUB_EVENT_NAME: "pull_request", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "77", PR_HEAD_SHA: "abc", MANDATORY_CHECK: "watchdog" });
+    const direct = await runCli(["--now"], { GITHUB_EVENT_NAME: "pull_request", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "77", PR_NUMBER: "287", PR_HEAD_SHA: "abc", MANDATORY_CHECK: "watchdog" });
     assert.match(direct.stdout, /Mandatory check watchdog failed/);
     assert.match(direct.stdout, /HTTP 403/);
     assert.match(direct.stdout, /read-only token/);
@@ -142,11 +145,15 @@ test("the worker waits for the failed job to complete, then cancels this run and
       res.end(JSON.stringify({ jobs: [{ name: "security", status: polls < 2 ? "in_progress" : "completed", conclusion: "failure" }] }));
       return;
     }
+    if (req.method === "GET" && req.url === "/repos/o/r/actions/runs/77") {
+      res.end(JSON.stringify(scopedRun(77, "lobby-smoke")));
+      return;
+    }
     if (req.method === "GET" && req.url.includes("/actions/runs?")) {
       res.end(JSON.stringify({ workflow_runs: [
-        { id: 77, name: "Lobby startup", status: "in_progress" },
-        { id: 88, name: "Multiplayer browser", status: "in_progress" },
-        { id: 99, name: "Isolated Game Arena preview", status: "queued" },
+        scopedRun(77, "lobby-smoke"),
+        scopedRun(88, "multiplayer-browser"),
+        scopedRun(99, "isolated-preview", { status: "queued" }),
         { id: 55, name: "Old", status: "completed" },
       ] }));
       return;
@@ -158,7 +165,7 @@ test("the worker waits for the failed job to complete, then cancels this run and
     const orig = console.log;
     console.log = m => logs.push(String(m));
     try {
-      await runWorker({ GITHUB_EVENT_NAME: "pull_request", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "77", PR_HEAD_SHA: "abc", MANDATORY_CHECK: "security" }, { sleep: async () => {}, intervalMs: 1 });
+      await runWorker({ GITHUB_EVENT_NAME: "pull_request", PR_NUMBER: "287", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "77", PR_NUMBER: "287", PR_HEAD_SHA: "abc", MANDATORY_CHECK: "security" }, { sleep: async () => {}, intervalMs: 1 });
     } finally { console.log = orig; }
     assert.ok(polls >= 2, "waited until the failed job completed");
     const cancels = calls.filter(c => c.startsWith("POST"));
@@ -176,7 +183,7 @@ test("the worker waits for the failed job to complete, then cancels this run and
 
 test("if the failed job cannot be confirmed complete, nothing is cancelled", async () => {
   await withServer((req, res) => { res.statusCode = 403; res.end("{}"); }, async (url, calls) => {
-    await runWorker({ GITHUB_EVENT_NAME: "pull_request", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "77", MANDATORY_CHECK: "security" }, { sleep: async () => {} });
+    await runWorker({ GITHUB_EVENT_NAME: "pull_request", PR_NUMBER: "287", GITHUB_API_URL: url, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "77", MANDATORY_CHECK: "security" }, { sleep: async () => {} });
     assert.equal(calls.filter(c => c.startsWith("POST")).length, 0);
   });
   const result = await cancelPullRequestRuns({ GITHUB_EVENT_NAME: "push", GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "1" }, { fetchImpl: async () => { throw new Error("must not call"); } });
@@ -245,4 +252,147 @@ test("an edited event reads its action from the event payload and cancels nothin
     assert.equal(calls.filter(c => c.startsWith("POST")).length, 0, "no run is cancelled on edited");
     assert.equal(calls.length, 0, "edited events do not even list runs");
   });
+});
+
+function scopedRun(id, file, overrides = {}) {
+  const names = {
+    "lobby-smoke": "Lobby startup",
+    "multiplayer-browser": "Multiplayer browser",
+    "isolated-preview": "Isolated Game Arena preview",
+    "priority-lane": "Priority lane",
+  };
+  return {
+    id,
+    name: names[file] || file,
+    path: ".github/workflows/" + file + ".yml",
+    event: "pull_request",
+    head_sha: "abc",
+    head_branch: "feature",
+    status: "in_progress",
+    pull_requests: [{ number: 287 }],
+    ...overrides,
+  };
+}
+
+function scopedFetch(runs, { listStatus = 200, pages } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    const u = new URL(url);
+    const method = options.method || "GET";
+    calls.push(method + " " + u.pathname + u.search);
+    const respond = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (method === "GET" && u.pathname.endsWith("/jobs")) {
+      return respond({ jobs: [{ name: "security", status: "completed", conclusion: "failure" }] });
+    }
+    if (method === "GET" && u.pathname === "/repos/o/r/actions/runs") {
+      if (listStatus !== 200) return respond({}, listStatus);
+      const page = Number(u.searchParams.get("page") || 1);
+      return respond({ workflow_runs: pages ? (pages[page - 1] || []) : runs });
+    }
+    const single = /^\/repos\/o\/r\/actions\/runs\/(\d+)$/.exec(u.pathname);
+    if (method === "GET" && single) {
+      const run = runs.find(r => String(r.id) === single[1]);
+      return run ? respond(run) : respond({}, 404);
+    }
+    if (method === "POST" && u.pathname.endsWith("/cancel")) return respond({}, 202);
+    return respond({}, 404);
+  };
+  const posted = () => calls.filter(c => c.startsWith("POST")).map(c => Number(c.split("/").at(-2))).sort((a, b) => a - b);
+  return { calls, fetchImpl, posted };
+}
+
+const scopedEnv = {
+  GITHUB_EVENT_NAME: "pull_request",
+  PR_EVENT_ACTION: "synchronize",
+  GITHUB_API_URL: "http://mock.invalid",
+  GITHUB_REPOSITORY: "o/r",
+  GITHUB_RUN_ID: "77",
+  PR_NUMBER: "287",
+  PR_HEAD_SHA: "abc",
+  MANDATORY_CHECK: "security",
+};
+
+test("cancels only this pull request's current Lobby startup run and its two-players and preview runs", async () => {
+  const other = [{ number: 288 }];
+  const runs = [
+    scopedRun(77, "lobby-smoke"),
+    scopedRun(88, "multiplayer-browser"),
+    scopedRun(99, "isolated-preview", { status: "queued" }),
+    // Priority lane promote closes and reopens a PR; interrupting it can leave the PR closed.
+    scopedRun(100, "priority-lane", { status: "queued" }),
+    scopedRun(101, "priority-lane", { event: "workflow_run" }),
+    scopedRun(102, "priority-lane", { name: "Lobby startup" }),
+    scopedRun(103, "unrelated", { name: "Multiplayer browser" }),
+    // Another pull request on the same branch and head SHA.
+    scopedRun(110, "lobby-smoke", { pull_requests: other }),
+    scopedRun(111, "multiplayer-browser", { pull_requests: other }),
+    scopedRun(112, "isolated-preview", { pull_requests: other }),
+    // No pull request association: never fall back to matching only the head SHA.
+    scopedRun(114, "multiplayer-browser", { pull_requests: [] }),
+    scopedRun(115, "isolated-preview", { pull_requests: undefined }),
+    // Other events never get cancelled.
+    ...["push", "workflow_run", "workflow_dispatch", "pull_request_target"].flatMap((event, i) => [
+      scopedRun(120 + i * 3, "lobby-smoke", { event, head_branch: "main" }),
+      scopedRun(121 + i * 3, "multiplayer-browser", { event, head_branch: "main" }),
+      scopedRun(122 + i * 3, "isolated-preview", { event, head_branch: "main" }),
+    ]),
+    scopedRun(140, "multiplayer-browser", { head_sha: "different" }),
+    scopedRun(141, "isolated-preview", { status: "completed" }),
+    // Earlier or edit-triggered Lobby startup runs are not the current run.
+    scopedRun(142, "lobby-smoke"),
+  ];
+  const mock = scopedFetch(runs);
+  await runWorker(scopedEnv, { fetchImpl: mock.fetchImpl, sleep: async () => {} });
+  assert.deepEqual(mock.posted(), [77, 88, 99]);
+  for (const name of MANDATORY_CHECKS) {
+    assert.match(cancelStep(name), /^          PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}$/m, name);
+  }
+});
+
+test("nothing is cancelled when the current run or pull request cannot be verified", async () => {
+  const invalidCurrent = [
+    scopedRun(77, "priority-lane"),
+    scopedRun(77, "lobby-smoke", { event: "push", head_branch: "main" }),
+    scopedRun(77, "lobby-smoke", { event: "workflow_run" }),
+    scopedRun(77, "lobby-smoke", { pull_requests: [{ number: 288 }] }),
+    scopedRun(77, "lobby-smoke", { pull_requests: [] }),
+    scopedRun(77, "lobby-smoke", { head_sha: "different" }),
+  ];
+  for (const current of invalidCurrent) {
+    const mock = scopedFetch([current, scopedRun(88, "multiplayer-browser")]);
+    const result = await cancelPullRequestRuns(scopedEnv, { fetchImpl: mock.fetchImpl });
+    assert.deepEqual(mock.posted(), [], JSON.stringify(current));
+    assert.deepEqual(result.cancelled, []);
+  }
+  for (const overrides of [{ PR_NUMBER: "" }, { PR_NUMBER: "invalid" }, { PR_HEAD_SHA: "" }, { GITHUB_RUN_ID: "" }]) {
+    const mock = scopedFetch([scopedRun(77, "lobby-smoke"), scopedRun(88, "multiplayer-browser")]);
+    await cancelPullRequestRuns({ ...scopedEnv, ...overrides }, { fetchImpl: mock.fetchImpl });
+    assert.deepEqual(mock.posted(), [], JSON.stringify(overrides));
+  }
+});
+
+test("pull request number can come from the event payload or pull request ref", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cancel-pr-number-"));
+  try {
+    const file = join(dir, "event.json");
+    writeFileSync(file, JSON.stringify({ action: "synchronize", pull_request: { number: 287 } }));
+    assert.equal(helper.pullRequestNumber({ GITHUB_EVENT_PATH: file }), "287");
+    assert.equal(helper.pullRequestNumber({ GITHUB_REF: "refs/pull/288/merge" }), "288");
+    assert.equal(helper.pullRequestNumber({ PR_NUMBER: "289", GITHUB_EVENT_PATH: file }), "289");
+    assert.equal(helper.pullRequestNumber({}), "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("later pages are filtered and a failed listing cancels only the verified current run", async () => {
+  const first = Array.from({ length: 100 }, (_, i) => scopedRun(1000 + i, "priority-lane"));
+  const second = [scopedRun(88, "multiplayer-browser"), scopedRun(89, "multiplayer-browser", { pull_requests: [{ number: 288 }] })];
+  const paged = scopedFetch([scopedRun(77, "lobby-smoke")], { pages: [first, second] });
+  await cancelPullRequestRuns(scopedEnv, { fetchImpl: paged.fetchImpl });
+  assert.deepEqual(paged.posted(), [77, 88]);
+
+  const failed = scopedFetch([scopedRun(77, "lobby-smoke"), scopedRun(88, "multiplayer-browser")], { listStatus: 500 });
+  await cancelPullRequestRuns(scopedEnv, { fetchImpl: failed.fetchImpl });
+  assert.deepEqual(failed.posted(), [77]);
 });

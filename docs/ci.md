@@ -302,6 +302,7 @@ ends with the same step:
           MANDATORY_CHECK: security
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
 ```
 
@@ -320,6 +321,17 @@ ends with the same step:
    browser jobs still running, and for the sibling `two-players`
    (`multiplayer-browser.yml`) and `preview` (`isolated-preview.yml`) runs
    that are still queued or in progress for the same pull request head.
+
+   The helper verifies the current run is a Lobby startup run and cancels only
+   that Lobby startup run. It identifies sibling workflows by their file paths
+   and selects runs whose `event` is `pull_request`, whose head SHA matches,
+   and whose `pull_requests` list contains this pull request's number
+   (`PR_NUMBER`). It never cancels Priority lane runs (including `promote`,
+   which can close and reopen a pull request), `workflow_run` runs, pushes to
+   `main`, manual runs, or runs for a different pull request sharing the same
+   head SHA. A run with no associated pull request is left alone. GitHub does
+   not list associated pull requests for fork runs, so those runs finish on
+   their own.
 4. The workflow grants `actions: write` (alongside `contents: read` and
    `pull-requests: read`) so `GITHUB_TOKEN` can cancel runs.
 
@@ -354,7 +366,9 @@ the last step of each required job, grant `actions: write`, and copy
 `tools/cancel-pr-run-on-mandatory-failure.mjs`. Keep the wait for the failed
 job to complete before cancelling, keep the event check inside the helper so
 pushes to the default branch are never cancelled, and keep the helper exiting
-0 on 401/403 so fork pull requests are not affected.
+0 on 401/403 so fork pull requests are not affected. Adapt `LOBBY_WORKFLOW`
+and `SIBLING_WORKFLOWS` to that project's workflow files, and keep matching
+runs by pull request number.
 
 ### No reruns: every selected check must pass
 
