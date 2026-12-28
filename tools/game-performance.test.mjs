@@ -182,3 +182,28 @@ test("club visits capture the lazy load and count only visible, moving board pai
   }
   assert.equal(stats.history.length, 4);
 });
+
+// Match the High-only MSAA policy already used by Fast Hoops. Exercise the
+// rendered Canvas props for each quality; the browser additionally checks the
+// actual WebGL context, not a machine-specific frame-rate threshold.
+test("Turbo Rush reserves web stage MSAA for High at every quality", () => {
+  for (const quality of ["medium", "low", "high"]) {
+    const Canvas = () => null;
+    const jsx = (type, props) => ({ type, props });
+    const { TurboStage } = load("TurboStage.web.tsx", {
+      require: id => {
+        if (id === "./ArenaCanvas") return { Canvas };
+        if (id === "./graphicsQuality") return { useCanvasQuality: () => ({}), useGraphicsQuality: () => ({ high: quality === "high" }) };
+        if (id === "./club/arenaDuel") return { useDuel: () => null };
+        if (id === "./gameSessionContext") return { useGameSessionVisible: () => true };
+        if (id === "react") return { useContext: () => null, useEffect() {}, useState: v => [v, () => {}] };
+        if (id === "react-native") return { StyleSheet: { create: styles => styles } };
+        if (id === "react/jsx-runtime") return { jsx, jsxs: jsx };
+        return {};
+      },
+    });
+    const canvas = TurboStage({ game: { phase: "ready" }, input: {}, paused: false });
+    assert.equal(canvas.type, Canvas);
+    assert.equal(canvas.props.gl.antialias, quality === "high", quality);
+  }
+});

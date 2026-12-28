@@ -119,6 +119,16 @@ async function test(view) {
     await start.waitFor();
     await canvas.waitFor();
     await visibleScene();
+    // The loaded, real racing context must avoid MSAA outside High.
+    const attributes = await canvas.evaluate(el => {
+      const gl = el.getContext("webgl2") ?? el.getContext("webgl");
+      return gl?.getContextAttributes() ?? null;
+    });
+    assert.ok(attributes, name + ": expected actual race WebGL context");
+    console.log("QE_TURBO_CONTEXT", JSON.stringify({ name, revision: build.revision, antialias: attributes.antialias }));
+    if (expected !== "high") {
+      assert.equal(attributes.antialias, false, name + ": non-High race should not request multisampled rendering");
+    }
     const readyMs = Date.now() - at;
     await checkStart();
     await page.waitForTimeout(7500);
