@@ -1,0 +1,59 @@
+name: Priority lane coordinator
+
+# This workflow is sourced from the default branch, independently of the PR.
+# Never check out the triggering head, load its artifacts, or execute its code.
+on:
+  workflow_run:
+    workflows: ["Priority lane", "Lobby startup", "Multiplayer browser", "Isolated Game Arena preview"]
+    types: [requested, in_progress, completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: priority-lane-coordinator
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  coordinate:
+    name: coordinate
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.repository == 'Jayesh-Gaming-World/Game-Arena' &&
+      (github.event.workflow_run.name != 'Priority lane' ||
+        (github.event.action == 'completed' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Configure this environment with a main-only deployment branch restriction.
+    # If its App credentials are absent, the coordinator does not restart drafts.
+    environment: priority-lane-restart
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create repository-scoped restart credential
+        id: restart-app
+        if: vars.PRIORITY_LANE_APP_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.PRIORITY_LANE_APP_ID }}
+          private-key: ${{ secrets.PRIORITY_LANE_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - name: Coordinate checked priority changes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESTART_APP_TOKEN: ${{ steps.restart-app.outputs.token }}
+          REPO: ${{ github.repository }}
+          RUN_ACTION: ${{ github.event.action }}
+          SIGNAL_RUN_ID: ${{ github.event.workflow_run.id }}
+          SIGNAL_WORKFLOW: ${{ github.event.workflow_run.name }}
+        run: node tools/ci-priority-lane.mjs coordinate

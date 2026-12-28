@@ -3,7 +3,7 @@
 //
 // GitHub-hosted runners have no native priority queue, so Game Arena builds
 // three lanes from workflow concurrency groups, matrix max-parallel caps and a
-// small promoter/resume workflow (.github/workflows/priority-lane.yml):
+// trusted coordinator workflow (.github/workflows/priority-lane-coordinate.yml):
 //
 //   Tier 1  priority:critical draft  -> own per-PR group, Lobby max-parallel 20,
 //           preempts healthy in-flight tier 2 drafts and tier 3 drafts.
@@ -13,10 +13,10 @@
 //   Tier 3  standard draft (no priority label) -> 2 shared draft slots with
 //           queue: max, Lobby max-parallel 4. Yields while tier 1 is active.
 //
-// Subcommands (all use the GitHub REST API with GITHUB_TOKEN):
+// Subcommands use GITHUB_TOKEN for reads/cancellation only. A separate App token is required to restart PRs:
 //   node tools/ci-priority-lane.mjs check-labels   enforce-rules: priority labels must be applied by jayeshVenkat
-//   node tools/ci-priority-lane.mjs gate           tier 2/3 runs cancel themselves while a tier 1 run is active
-//   node tools/ci-priority-lane.mjs promote        priority label added: verify maintainer, cancel older runs of this PR, preempt for tier 1
+//   node tools/ci-priority-lane.mjs gate           legacy PR-side hook (cancellation belongs to trusted coordinator)
+//   node tools/ci-priority-lane.mjs coordinate     trusted workflow_run: verify signal, promote, preempt or resume
 //   node tools/ci-priority-lane.mjs preempt        a tier 1 pull request started: preempt lower-tier drafts
 //   node tools/ci-priority-lane.mjs resume         a run completed: restart preempted drafts once no tier 1 run is active
 //
@@ -38,6 +38,8 @@ export const ACTIVE_STATUSES = ["queued", "in_progress", "pending", "waiting", "
 export const YIELD_MARKER = "[yielded-to-priority:critical]";
 export const RESUME_MARKER = "[priority-lane-resume]";
 
+const RESTART_BLOCKED = "restart unavailable: a trusted GitHub App credential is required; no draft was closed or cancelled";
+const FAILED_JOB = new Set(["failure", "timed_out", "startup_failure", "action_required", "stale", "neutral"]);
 const labelNames = (pr) => (pr?.labels ?? []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
 
 /** Lane of a pull request from its draft flag and labels. */
@@ -155,7 +157,7 @@ async function markYielded(client, prNumber, runId, sha) {
 /** A completed run is healthy when no job failed (cancelled or successful jobs only). */
 export function isHealthyCancelledRun(run, jobs) {
   if (!run || run.status !== "completed" || run.conclusion !== "cancelled") return false;
-  return !(jobs ?? []).some((j) => ["failure", "timed_out", "startup_failure", "action_required"].includes(j?.conclusion));
+  return Array.isArray(jobs) && !jobs.some((j) => FAILED_JOB.has(j?.conclusion));
 }
 
 // ---------------------------------------------------------------------------
@@ -241,7 +243,7 @@ async function cancelRun(client, run, reason) {
 
 async function runJobs(client, run) {
   const res = await client.request("GET", `/actions/runs/${run.id}/jobs?per_page=100&filter=all`);
-  return res.ok ? res.data?.jobs ?? [] : [];
+  return res.ok && Array.isArray(res.data?.jobs) && res.data.total_count === res.data.jobs.length ? res.data.jobs : null;
 }
 
 function summary(line) {
@@ -265,20 +267,9 @@ export async function checkLabels(client, prNumber) {
   return evaluatePriorityLabels({ labels, events });
 }
 
-/** Tier 2/3 gate: returns true when this run yielded (cancelled itself). */
-export async function gate(client, env) {
-  if (env.EVENT_NAME !== "pull_request") return { yielded: false, reason: "not a pull request" };
-  const prRes = await client.request("GET", `/pulls/${env.PR_NUMBER}`);
-  if (!prRes.ok) return { yielded: false, reason: `could not read PR: HTTP ${prRes.status}` };
-  const lane = laneForPullRequest(prRes.data);
-  if (lane === "critical" || lane === "fast" && prRes.data.draft !== true) return { yielded: false, reason: `lane ${lane} never yields` };
-  if (prRes.data.draft !== true) return { yielded: false, reason: "ready-for-review pull requests never yield" };
-  const pulls = await listOpenPulls(client);
-  const critical = await activeCriticalRuns(client, pulls, { excludePr: Number(env.PR_NUMBER) });
-  if (!critical.length) return { yielded: false, reason: `lane ${lane}; no priority:critical run active` };
-  await markYielded(client, Number(env.PR_NUMBER), env.RUN_ID, env.HEAD_SHA);
-  const ok = await cancelRun(client, { id: env.RUN_ID, name: env.WORKFLOW_NAME ?? "this workflow", status: "in_progress" }, `yielding to active priority:critical run ${critical[0].id}`);
-  return { yielded: ok, reason: "priority:critical active" };
+/** Compatibility hook: PR-controlled jobs may not cancel CI. */
+export async function gate() {
+  return { yielded: false, reason: "the trusted priority coordinator owns cancellation" };
 }
 
 /** Lower-tier draft runs that tier 1 may preempt. */
@@ -303,7 +294,10 @@ export async function preempt(client, { criticalPr }) {
   const targets = preemptableRuns(runs, pulls, { criticalPrNumbers: [Number(criticalPr)] });
   const cancelled = [];
   for (const { run, pr, lane } of targets) {
-    await markYielded(client, pr.number, run.id, run.head_sha);
+    // Do not cancel a run with a failed job or when the job inventory is incomplete.
+    const jobs = await runJobs(client, run);
+    if (!jobs || jobs.some((job) => FAILED_JOB.has(job.conclusion))) continue;
+    if (!await markYielded(client, pr.number, run.id, run.head_sha)) continue;
     if (await cancelRun(client, run, `preempted by priority:critical PR #${criticalPr} (PR #${pr.number}, lane ${lane})`)) cancelled.push(run.id);
   }
   return { cancelled, candidates: targets.length };
@@ -345,7 +339,76 @@ async function promoteRunCreatedAt(client, runId) {
   return res.ok ? res.data?.created_at ?? null : null;
 }
 
-export async function promote(client, env) {
+/** Only a verified, non-workflow App client may mutate PR state. */
+async function restartDraft(client, restartClient, expected) {
+  if (!restartClient || restartClient === client) return { restarted: false, reason: RESTART_BLOCKED };
+  const path = `/pulls/${expected.number}`;
+  const current = await client.request("GET", path);
+  if (!current.ok || !sameDraftHead(current.data, expected)) {
+    return { restarted: false, reason: "draft or head changed before restart" };
+  }
+  let closed;
+  try { closed = await restartClient.request("PATCH", path, { state: "closed" }); }
+  catch {
+    client.log(`::error::PR #${expected.number} close outcome is uncertain. Reconcile GitHub state manually before retrying.`);
+    return { restarted: false, reason: "close outcome uncertain; do not retry blindly" };
+  }
+  // On an uncertain close outcome, inspect the current state. Never blindly
+  // close again. A successful close must be followed by an attempt to reopen.
+  if (!closed.ok) return { restarted: false, reason: `close failed: HTTP ${closed.status}` };
+  let reopened;
+  try { reopened = await restartClient.request("PATCH", path, { state: "open" }); }
+  catch {
+    client.log(`::error::PR #${expected.number} reopen outcome is uncertain; the maintainer must reconcile GitHub state before retrying.`);
+    return { restarted: false, reason: "reopen outcome uncertain; reconcile" };
+  }
+  if (!reopened.ok) {
+    client.log(`::error::PR #${expected.number} was closed for restart but could not be reopened: HTTP ${reopened.status}. Notify the maintainer; reconcile state before another attempt.`);
+    return { restarted: false, reason: "close succeeded; reopen needs reconciliation" };
+  }
+  if (!sameDraftHead(reopened.data, expected)) {
+    return { restarted: false, reason: "reopened, but the head changed; verify the new head separately" };
+  }
+  client.log(`Reopened PR #${expected.number} using the GitHub App on ${expected.head.sha}; check the new pull_request runs for the expected head.`);
+  return { restarted: true };
+}
+
+function sameDraftHead(current, expected) {
+  return current?.state === "open" && current.draft === true &&
+    current.number === expected.number &&
+    Boolean(expected.head?.sha && expected.head?.ref && expected.head?.repo?.full_name) &&
+    current.head?.sha === expected.head.sha &&
+    current.head?.ref === expected.head.ref &&
+    current.head?.repo?.full_name === expected.head.repo.full_name;
+}
+
+/** Inspect every latest main CI workflow on this head, not only the yielded one. */
+async function headRuns(client, pr) {
+  const runs = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await client.request("GET", `/actions/runs?head_sha=${pr.head.sha}&per_page=100&page=${page}`);
+    if (!res.ok || !Array.isArray(res.data?.workflow_runs)) return null;
+    runs.push(...res.data.workflow_runs);
+    if (res.data.workflow_runs.length < 100) return runs.filter((r) => isCiRun(r) && runBelongsToPullRequest(r, pr));
+  }
+  return null; // incomplete inventory, no destructive action
+}
+async function latestHeadHasFailure(client, runs) {
+  if (!runs) return true;
+  const latest = new Map();
+  for (const run of runs) {
+    const key = workflowFile(run);
+    if (!latest.has(key) || Number(latest.get(key).id) < Number(run.id)) latest.set(key, run);
+  }
+  for (const run of latest.values()) {
+    if (FAILED_JOB.has(run.conclusion) || run.status === "action_required") return true;
+    const jobs = await runJobs(client, run);
+    if (!jobs || jobs.some((job) => FAILED_JOB.has(job.conclusion))) return true;
+  }
+  return false;
+}
+
+export async function promote(client, env, { restartClient = null } = {}) {
   const ready = env.ACTION === "ready_for_review";
   const label = ready ? "ready_for_review" : env.LABEL_NAME;
   if (!ready && !PRIORITY_LABELS.includes(label)) return { promoted: false, reason: `label ${label} is not a priority label` };
@@ -358,20 +421,38 @@ export async function promote(client, env) {
   if (!prRes.ok || prRes.data.state !== "open") return { promoted: false, reason: "pull request is not open" };
   const pr = prRes.data;
   const headSha = pr.head?.sha;
+  if (env.HEAD_SHA && env.HEAD_SHA !== headSha) return { promoted: false, reason: "signal head is stale" };
+  if (!ready) {
+    if (!pr.draft || !labelNames(pr).includes(label)) return { promoted: false, reason: "draft/priority label no longer present" };
+    if (!restartClient || restartClient === client) return { promoted: false, reason: RESTART_BLOCKED };
+    if (await latestHeadHasFailure(client, await headRuns(client, pr))) {
+      return { promoted: false, reason: "head CI failed or its inventory is incomplete; fix the failure, do not restart" };
+    }
+    // Verify the exact draft head and authenticate the distinct credential
+    // before touching older runs. A missing/unusable App must leave them alone.
+    const check = await restartClient.request("GET", `/pulls/${prNumber}`);
+    if (!check.ok || !sameDraftHead(check.data, pr)) return { promoted: false, reason: "App cannot verify this exact draft head" };
+  }
   // Cancel older queued/in-progress runs of this PR for the same head SHA so the
   // throttled run does not keep runner slots next to the new priority run.
-  // The main CI workflows do not listen to labeled, so a label cannot start a
-  // second copy of their checks. Cancel the older throttled runs first, then
-  // close and reopen a draft so GitHub starts a fresh pull_request run whose
-  // event payload has the new labels. ready_for_review already starts that run.
+  // The main CI workflows do not listen to labeled. Capture old runs before
+  // App-driven close/reopen, cancel them only after success. The new event
+  // payload has the current labels. ready_for_review already starts that run.
   const active = (await listActiveRuns(client)).filter(isCiRun);
   // ready_for_review already started the fast-lane CI runs. Cancel only older
   // draft-lane runs of this head, never those fresh runs. A label promotion
-  // does not start CI, so it still cancels every active run of this head
-  // before the draft is closed and reopened.
+  // does not start CI, so it cancels old runs of this head only after a
+  // successful App-driven restart.
   const transitionMs = ready
     ? readyForReviewTransitionMs(env.EVENT_TIME, await promoteRunCreatedAt(client, env.RUN_ID))
     : null;
+  let restarted = false;
+  if (!ready) {
+    const result = await restartDraft(client, restartClient, pr);
+    if (!result.restarted) return { promoted: false, ...result, cancelled: [] };
+    restarted = true;
+  }
+  // Cancel only the former runs captured before restart, never a new run.
   const cancelled = [];
   for (const run of active) {
     if (!runBelongsToPullRequest(run, pr) || run.head_sha !== headSha) continue;
@@ -379,24 +460,8 @@ export async function promote(client, env) {
     if (ready && !isOlderDraftLaneRun(run, transitionMs)) continue;
     if (await cancelRun(client, run, `superseded by ${label} promotion of PR #${prNumber}`)) cancelled.push(run.id);
   }
-  let preempted = { cancelled: [] };
-  if (!ready && label === CRITICAL_LABEL && pr.draft === true) {
-    preempted = await preempt(client, { criticalPr: prNumber });
-  }
-  let restarted = false;
-  if (!ready && pr.draft === true) {
-    const closed = await client.request("PATCH", `/pulls/${prNumber}`, { state: "closed" });
-    if (!closed.ok) {
-      client.log(`Could not close PR #${prNumber} to start its priority run: HTTP ${closed.status}`);
-    } else {
-      const reopened = await client.request("PATCH", `/pulls/${prNumber}`, { state: "open" });
-      if (!reopened.ok) client.log(`::error::PR #${prNumber} was closed for priority promotion but could not be reopened: HTTP ${reopened.status}. Reopen it manually.`);
-      else {
-        restarted = true;
-        client.log(`Started a fresh pull_request run for PR #${prNumber} in the ${laneForPullRequest(pr)} lane by reopening it.`);
-      }
-    }
-  }
+  // Critical preemption is handled by the trusted coordinator on CI startup.
+  const preempted = { cancelled: [] };
   return { promoted: true, lane: laneForPullRequest(pr), cancelled, preempted: preempted.cancelled, restarted };
 }
 
@@ -407,7 +472,8 @@ export async function promote(client, env) {
  * head. Resume closes and reopens the draft PR, which starts a fresh
  * pull_request run (never the rerun API).
  */
-export async function resume(client, { dryRun = false } = {}) {
+export async function resume(client, { dryRun = false, restartClient = null } = {}) {
+  if (!dryRun && (!restartClient || restartClient === client)) return { resumed: [], reason: RESTART_BLOCKED };
   const pulls = await listOpenPulls(client);
   const critical = await activeCriticalRuns(client, pulls);
   if (critical.length) return { resumed: [], reason: `priority:critical run ${critical[0].id} still active` };
@@ -415,13 +481,14 @@ export async function resume(client, { dryRun = false } = {}) {
   const seenPr = new Set();
   for (const pr of pulls) {
     if (pr.draft !== true) continue;
-    const res = await client.request("GET", `/actions/runs?head_sha=${pr.head.sha}&per_page=100`);
-    const runs = (res.ok ? res.data?.workflow_runs ?? [] : []).filter((r) => isCiRun(r) && runBelongsToPullRequest(r, pr));
+    const runs = await headRuns(client, pr);
+    if (!runs || await latestHeadHasFailure(client, runs)) continue;
     const comments = await client.paginate(`/issues/${pr.number}/comments`);
-    const ids = yieldedRunIds(comments, pr.head.sha);
+    const ids = yieldedRunIds(comments.filter((c) => c.user?.login === "github-actions[bot]"), pr.head.sha);
     const yielded = runs.filter((r) => ids.has(r.id));
     if (!yielded.length || seenPr.has(pr.number)) continue;
-    const resumedAlready = (comments ?? []).some((c) => String(c?.body ?? "").includes(`${RESUME_MARKER} resumed sha=${pr.head.sha}`));
+    const resumedAlready = (comments ?? []).some((c) => c.user?.login === "github-actions[bot]" &&
+      ["reserved", "resumed"].some((state) => String(c?.body ?? "").includes(`${RESUME_MARKER} ${state} sha=${pr.head.sha}`)));
     if (resumedAlready) continue;
     let eligible = false;
     for (const run of yielded) {
@@ -435,10 +502,14 @@ export async function resume(client, { dryRun = false } = {}) {
     if (!eligible) continue;
     seenPr.add(pr.number);
     if (dryRun) { resumed.push(pr.number); continue; }
-    const closed = await client.request("PATCH", `/pulls/${pr.number}`, { state: "closed" });
-    if (!closed.ok) { client.log(`Could not close PR #${pr.number} to resume it: HTTP ${closed.status}`); continue; }
-    const reopened = await client.request("PATCH", `/pulls/${pr.number}`, { state: "open" });
-    if (!reopened.ok) { client.log(`::error::PR #${pr.number} was closed for resume but could not be reopened: HTTP ${reopened.status}. Reopen it manually.`); continue; }
+    const check = await restartClient.request("GET", `/pulls/${pr.number}`);
+    if (!check.ok || !sameDraftHead(check.data, pr)) continue;
+    const reserved = await client.request("POST", `/issues/${pr.number}/comments`, {
+      body: `${RESUME_MARKER} reserved sha=${pr.head.sha}\nTrusted restart requested. Reconcile current GitHub state before another attempt.`,
+    });
+    if (!reserved.ok) continue;
+    const result = await restartDraft(client, restartClient, pr);
+    if (!result.restarted) { client.log(result.reason); continue; }
     await client.request("POST", `/issues/${pr.number}/comments`, { body: `${RESUME_MARKER} resumed sha=${pr.head.sha}\nResumed this draft after the priority:critical run finished. A fresh pull_request run starts on this head.` });
     client.log(`Resumed PR #${pr.number} by reopening it; a fresh pull_request run starts on ${pr.head.sha}.`);
     resumed.push(pr.number);
@@ -456,6 +527,9 @@ export async function preemptActive(client) {
   if (!active.length) return { cancelled: [], reason: "no priority:critical run is active" };
   const cancelled = [];
   for (const pr of critical) {
+    if (!active.some((run) => runBelongsToPullRequest(run, pr))) continue;
+    const provenance = await checkLabels(client, pr.number);
+    if (!provenance.ok || provenance.skipped) continue;
     const r = await preempt(client, { criticalPr: pr.number });
     cancelled.push(...r.cancelled);
   }
@@ -510,11 +584,108 @@ export async function cancelSupersededPriorityRuns(client) {
   return cancelled;
 }
 
+const PROMOTION_MARKER = "[priority-lane-promotion]";
+/** Identify the PR from immutable workflow-run metadata. Empty fork PR
+ * associations are allowed only when repository, branch and SHA uniquely match. */
+export function pullForSignal(run, pulls) {
+  if (run?.event !== "pull_request" || !run.head_repository?.full_name || !run.head_branch || !run.head_sha) return null;
+  const matches = pulls.filter((pr) => runBelongsToPullRequest(run, pr));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export async function coordinateSignal(client, runId, restartClient) {
+  const info = await client.request("GET", `/actions/runs/${runId}`);
+  const run = info.data;
+  if (!info.ok || run?.name !== "Priority lane" || workflowFile(run) !== "priority-lane.yml" ||
+      run.status !== "completed" || run.conclusion !== "success" || run.run_attempt !== 1) {
+    return { promoted: false, reason: "not an initial completed priority signal" };
+  }
+  const jobs = await runJobs(client, run);
+  if (!jobs?.some((job) => job.name === "promote" && job.conclusion === "success")) {
+    return { promoted: false, reason: "no successful priority signal job (unrelated label)" };
+  }
+  const pr = pullForSignal(run, await listOpenPulls(client));
+  if (!pr) return { promoted: false, reason: "priority signal does not uniquely match a current PR head" };
+  const events = await client.paginate(`/issues/${pr.number}/events`);
+  const signalTime = Date.parse(run.created_at);
+  const recent = (event) => Number.isFinite(signalTime) &&
+    Math.abs(Date.parse(event.created_at) - signalTime) <= 60_000;
+  // A ready event starts new CI on its own. Require independently confirmed
+  // ready transition; a later unrelated label on a ready PR is not a transition.
+  if (!pr.draft) {
+    const readyEvent = events.filter((e) => ["ready_for_review", "convert_to_draft"].includes(e.event))
+      .sort((a,b) => Number(b.id)-Number(a.id))[0];
+    if (readyEvent?.event !== "ready_for_review" || !recent(readyEvent) ||
+        readyEvent.actor?.login !== run.actor?.login) {
+      return { promoted: false, reason: "no matching ready-for-review transition" };
+    }
+    return promote(client, { ACTION: "ready_for_review", PR_NUMBER: pr.number,
+      RUN_ID: run.id, EVENT_TIME: readyEvent.created_at, HEAD_SHA: run.head_sha });
+  }
+  if (String(run.actor?.login ?? "").toLowerCase() !== MAINTAINER) {
+    return { promoted: false, reason: "signal was not initiated by the maintainer" };
+  }
+  // The PR workflow itself is untrusted. A recent real maintainer label event
+  // and current label state must independently corroborate the signal.
+  const labels = labelNames(pr).filter((label) => PRIORITY_LABELS.includes(label));
+  if (!evaluatePriorityLabels({ labels, events }).ok) return { promoted: false, reason: "priority label provenance is invalid" };
+  const candidate = events.filter((e) => e.event === "labeled" && labels.includes(e.label?.name) &&
+    String(e.actor?.login ?? "").toLowerCase() === MAINTAINER &&
+    recent(e) &&
+    Number.isSafeInteger(e.id))
+    .sort((a, b) => Number(b.id) - Number(a.id))[0];
+  if (!candidate) return { promoted: false, reason: "no current maintainer priority-label event matches the signal" };
+  const marker = `${PROMOTION_MARKER} event=${candidate.id} sha=${pr.head.sha}`;
+  const comments = await client.paginate(`/issues/${pr.number}/comments`);
+  if (comments.some((c) => c.user?.login === "github-actions[bot]" && c.body?.includes(marker))) {
+    return { promoted: false, reason: "priority label event already handled" };
+  }
+  // Recheck that the actual signal's matching label has not been removed and
+  // reapplied. Never use a stale label event as a new restart operation.
+  const latest = events.filter((e) => e.label?.name === candidate.label.name &&
+    ["labeled", "unlabeled"].includes(e.event)).sort((a,b) => Number(b.id)-Number(a.id))[0];
+  if (latest?.id !== candidate.id) return { promoted: false, reason: "priority label event is stale" };
+  if (!restartClient || restartClient === client) return { promoted: false, reason: RESTART_BLOCKED };
+  // Reserve before the external mutation. An interrupted or uncertain attempt
+  // needs maintainer reconciliation instead of a duplicate close/reopen.
+  // Do not consume the event if the App credential cannot even read the draft.
+  const verify = await restartClient.request("GET", `/pulls/${pr.number}`);
+  if (!verify.ok || !sameDraftHead(verify.data, pr)) return { promoted: false, reason: "App cannot verify the current draft" };
+  const reserved = await client.request("POST", `/issues/${pr.number}/comments`, { body: `${marker} reserved. Trusted restart requested; reconcile GitHub before another attempt.` });
+  if (!reserved.ok) return { promoted: false, reason: "could not reserve priority event" };
+  return promote(client, {
+    ACTION: "labeled", LABEL_NAME: candidate.label.name, SENDER: MAINTAINER,
+    PR_NUMBER: pr.number, RUN_ID: run.id, HEAD_SHA: run.head_sha,
+  }, { restartClient });
+}
+
+export async function coordinate(client, env, restartClient = null) {
+  if (env.SIGNAL_WORKFLOW === "Priority lane") {
+    if (env.RUN_ACTION !== "completed") return { promoted: false, reason: "priority signal still running" };
+    return coordinateSignal(client, env.SIGNAL_RUN_ID, restartClient);
+  }
+  // No preemption if restart capability is unavailable: otherwise a lower
+  // tier draft could be stranded. Ready/main and existing checks remain valid.
+  if (env.RUN_ACTION === "completed") return resume(client, { restartClient });
+  const superseded = await cancelSupersededPriorityRuns(client);
+  const r = restartClient ? await preemptActive(client) : { cancelled: [], reason: RESTART_BLOCKED };
+  return { ...r, superseded };
+}
+
 async function main() {
   const cmd = process.argv[2];
   const env = process.env;
   const client = createClient({ token: env.GITHUB_TOKEN || env.GH_TOKEN, repo: env.REPO || env.GITHUB_REPOSITORY });
+  const restartClient = env.RESTART_APP_TOKEN && env.RESTART_APP_TOKEN !== (env.GITHUB_TOKEN || env.GH_TOKEN)
+    ? createClient({ token: env.RESTART_APP_TOKEN, repo: env.REPO || env.GITHUB_REPOSITORY })
+    : null;
   try {
+    if (cmd === "coordinate") {
+      const result = await coordinate(client, env, restartClient);
+      console.log(`priority coordinate: ${JSON.stringify(result)}`);
+      summary(`Priority coordination: ${JSON.stringify(result)}`);
+      return;
+    }
     if (cmd === "check-labels") {
       const result = await checkLabels(client, env.PR_NUMBER);
       if (result.skipped) console.log("priority labels: none on this pull request.");
@@ -532,33 +703,27 @@ async function main() {
       return;
     }
     if (cmd === "promote") {
-      const r = await promote(client, env);
+      const r = await promote(client, env, { restartClient });
       console.log(`priority promote: ${JSON.stringify(r)}`);
       summary(`Priority promotion: \`${JSON.stringify(r)}\``);
       return;
     }
     if (cmd === "preempt") {
-      const prRes = await client.request("GET", `/pulls/${env.PR_NUMBER}`);
-      if (!prRes.ok || laneForPullRequest(prRes.data) !== "critical") {
-        console.log("priority preempt: this pull request is not an active priority:critical draft; nothing to preempt.");
-        return;
-      }
-      const r = await preempt(client, { criticalPr: env.PR_NUMBER });
-      console.log(`priority preempt: ${JSON.stringify(r)}`);
+      console.log("priority preempt: deferred to trusted coordinator");
       return;
     }
     if (cmd === "preempt-active") {
       const superseded = await cancelSupersededPriorityRuns(client);
-      const r = await preemptActive(client);
+      const r = restartClient ? await preemptActive(client) : { cancelled: [], reason: RESTART_BLOCKED };
       console.log(`priority preempt-active: ${JSON.stringify({ ...r, superseded })}`);
       return;
     }
     if (cmd === "resume") {
-      const r = await resume(client, { dryRun: env.DRY_RUN === "1" });
+      const r = await resume(client, { dryRun: env.DRY_RUN === "1", restartClient });
       console.log(`priority resume: ${JSON.stringify(r)}`);
       return;
     }
-    console.error("usage: ci-priority-lane.mjs check-labels|gate|promote|preempt|preempt-active|resume");
+    console.error("usage: ci-priority-lane.mjs check-labels|gate|coordinate|promote|preempt|preempt-active|resume");
     process.exit(2);
   } catch (err) {
     if (cmd === "check-labels") {
@@ -570,3 +735,4 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+

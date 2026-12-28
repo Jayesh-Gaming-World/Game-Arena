@@ -11,6 +11,9 @@ import {
   isOlderDraftLaneRun,
   laneForPullRequest,
   promote,
+  resume,
+  coordinateSignal,
+  pullForSignal,
   readyForReviewTransitionMs,
   lastLabelAppliers,
   preemptableRuns,
@@ -94,7 +97,7 @@ test("preemption targets only healthy lower-tier draft pull request runs", () =>
   assert.equal(runBelongsToPullRequest(run(15, "mainsha", "main", { event: "push" }), prs[2]), false);
 });
 
-test("resume only considers cancelled runs with no failed job", () => {
+test("resume only considers cancelled runs with no failed job", async () => {
   assert.equal(isHealthyCancelledRun({ status: "completed", conclusion: "cancelled" }, [{ conclusion: "cancelled" }, { conclusion: "success" }]), true);
   assert.equal(isHealthyCancelledRun({ status: "completed", conclusion: "cancelled" }, [{ conclusion: "failure" }]), false);
   assert.equal(isHealthyCancelledRun({ status: "completed", conclusion: "failure" }, []), false);
@@ -103,6 +106,45 @@ test("resume only considers cancelled runs with no failed job", () => {
     { body: "[yielded-to-priority:critical] run=45 sha=other [priority-lane-resume]" },
   ], "abc123");
   assert.deepEqual([...ids], [44]);
+  assert.equal(isHealthyCancelledRun({ status: "completed", conclusion: "cancelled" }, null), false);
+  const pr = { ...readyPr, draft: true };
+  const run = { ...ciRun(44, "lobby-smoke.yml", "2026-12-28T21:01:35Z"), status: "completed", conclusion: "cancelled" };
+  const patches = [], comments = [];
+  const makeClient = (markerAuthor = "github-actions[bot]", jobs = [{ conclusion: "cancelled" }]) => ({
+    log() {},
+    async paginate(path) {
+      if (path === "/pulls?state=open") return [pr];
+      if (path.endsWith("/comments")) return [{ user: { login: markerAuthor },
+        body: `[yielded-to-priority:critical] run=44 sha=${pr.head.sha}` }, ...comments];
+      throw new Error(path);
+    },
+    async request(method, path, body) {
+      if (method === "GET" && path.startsWith("/actions/runs?head_sha=")) return { ok: true, data: { workflow_runs: [run] } };
+      if (method === "GET" && path.endsWith("filter=all")) return { ok: true, data: { total_count: jobs.length, jobs } };
+      if (method === "GET" && path === `/pulls/${pr.number}`) return { ok: true, data: pr };
+      if (method === "GET" && path.startsWith("/actions/runs?status=")) return { ok: true, data: { workflow_runs: [] } };
+      if (method === "POST" && path.endsWith("/comments")) {
+        comments.push({ user: { login: "github-actions[bot]" }, body: body.body });
+        return { ok: true };
+      }
+      throw new Error(`workflow token must not PATCH PR: ${path}`);
+    },
+  });
+  const app = { async request(method, path, body) {
+    if (method === "GET") return { ok: true, data: pr };
+    assert.equal(method, "PATCH");
+    assert.equal(path, `/pulls/${pr.number}`);
+    patches.push(body.state);
+    return { ok: true, data: { ...pr, state: body.state } };
+  } };
+  assert.deepEqual((await resume(makeClient("user"), { restartClient: app })).resumed, []);
+  assert.deepEqual((await resume(makeClient("github-actions[bot]", [{ conclusion: "failure" }]), { restartClient: app })).resumed, []);
+  assert.deepEqual(patches, []);
+  assert.deepEqual((await resume(makeClient(), { restartClient: app })).resumed, [pr.number]);
+  assert.deepEqual(patches, ["closed", "open"]);
+  assert.match(comments[0].body, /reserved sha=/);
+  assert.deepEqual((await resume(makeClient(), { restartClient: app })).resumed, []);
+  assert.deepEqual(patches, ["closed", "open"]);
 });
 
 test("workflow lanes, labeled gating, and queue rules", () => {
@@ -110,6 +152,7 @@ test("workflow lanes, labeled gating, and queue rules", () => {
   const multi = read(".github/workflows/multiplayer-browser.yml");
   const preview = read(".github/workflows/isolated-preview.yml");
   const promoter = read(".github/workflows/priority-lane.yml");
+  const coordinator = read(".github/workflows/priority-lane-coordinate.yml");
   for (const text of [lobby, multi, preview]) {
     assert.match(text, /queue: max/);
     assert.match(text, /cancel-in-progress: false/);
@@ -132,8 +175,18 @@ test("workflow lanes, labeled gating, and queue rules", () => {
   assert.match(promoter, /github\.event\.label\.name == 'priority:high'/);
   assert.doesNotMatch(promoter, /^\s*pull_request_target\s*:/m);
   assert.doesNotMatch(promoter, /rerun/);
+  assert.doesNotMatch(promoter, /checkout|secrets\.|RESTART_APP_TOKEN|GITHUB_TOKEN|workflow_run:/);
+  assert.match(promoter, /permissions: \{\}/);
+  assert.match(coordinator, /workflow_run:/);
+  assert.match(coordinator, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(coordinator, /environment: priority-lane-restart/);
+  assert.match(coordinator, /permission-pull-requests: write/);
+  assert.match(coordinator, /RESTART_APP_TOKEN: \$\{\{ steps\.restart-app\.outputs\.token \}\}/);
+  assert.doesNotMatch(coordinator, /pull_request_target|workflow_run\.head_sha|download-artifact|actions\/cache|pull_request:/);
+  assert.doesNotMatch(coordinator, /rerun/);
   const files = readdirSync(new URL(".github/workflows/", root));
   assert.ok(files.includes("priority-lane.yml"));
+  assert.ok(files.includes("priority-lane-coordinate.yml"));
   void yaml;
 });
 
@@ -149,11 +202,13 @@ test("superseded priority runs are older duplicates of the same workflow", () =>
   assert.doesNotMatch(read("tools/ci-priority-lane.mjs"), /priority-promotion/);
 });
 
-function promotionClient({ pr, runs, promoteCreatedAt }) {
+function promotionClient({ pr, runs, promoteCreatedAt, jobs = [], forceCloseFailure = false }) {
   const cancelled = [];
   const patches = [];
+  const mutations = [];
   const client = {
     log() {},
+    async paginate() { return []; },
     async request(method, path, body) {
       if (method === "GET" && path === `/pulls/${pr.number}`) return { ok: true, status: 200, data: pr };
       if (method === "GET" && path === "/actions/runs/900") {
@@ -163,19 +218,36 @@ function promotionClient({ pr, runs, promoteCreatedAt }) {
         const status = new URL(`https://api.github.com${path}`).searchParams.get("status");
         return { ok: true, status: 200, data: { workflow_runs: runs.filter((run) => run.status === status) } };
       }
+      if (method === "GET" && path.startsWith("/actions/runs?head_sha=")) {
+        return { ok: true, status: 200, data: { workflow_runs: runs } };
+      }
+      if (method === "GET" && /\/actions\/runs\/\d+\/jobs/.test(path)) {
+        return { ok: true, status: 200, data: { total_count: jobs.length, jobs } };
+      }
       const cancel = path.match(/^\/actions\/runs\/(\d+)\/cancel$/);
       if (method === "POST" && cancel) {
         cancelled.push(Number(cancel[1]));
+        mutations.push("cancel");
         return { ok: true, status: 202, data: null };
       }
       if (method === "PATCH" && path === `/pulls/${pr.number}`) {
-        patches.push(body);
-        return { ok: true, status: 200, data: pr };
+        throw new Error("GITHUB_TOKEN must never close or reopen a pull request");
       }
       return { ok: false, status: 404, data: null };
     },
   };
-  return { client, cancelled, patches };
+  const restartClient = {
+    async request(method, path, body) {
+      if (method === "GET") return client.request(method, path, body);
+      assert.equal(method, "PATCH");
+      assert.equal(path, `/pulls/${pr.number}`);
+      mutations.push(body.state);
+      patches.push(body);
+      if (forceCloseFailure && body.state === "closed") return { ok: false, status: 403 };
+      return { ok: true, status: 200, data: { ...pr, state: body.state } };
+    },
+  };
+  return { client, restartClient, cancelled, patches, mutations };
 }
 
 const readyPr = {
@@ -263,20 +335,59 @@ test("ready_for_review transition uses the earlier timestamp and spares unknown 
 });
 
 test("priority label promotion still cancels active runs of that draft before reopening it", async () => {
+  // Updated protocol: only snapshot and cancel the superseded old runs after a
+  // successful App-authenticated restart, never via GITHUB_TOKEN.
   const draft = { ...readyPr, draft: true };
-  const { client, cancelled, patches } = promotionClient({
+  const { client, restartClient, cancelled, patches, mutations } = promotionClient({
     pr: draft,
     promoteCreatedAt: "2026-12-28T21:24:23Z",
     runs: [ciRun(100, "lobby-smoke.yml", "2026-12-28T21:01:35Z")],
   });
-  const result = await promote(client, {
-    ACTION: "labeled",
-    LABEL_NAME: HIGH_LABEL,
-    PR_NUMBER: "297",
-    RUN_ID: "900",
-    SENDER: "jayeshVenkat",
-  });
+  const event = { ACTION: "labeled", LABEL_NAME: HIGH_LABEL,
+    PR_NUMBER: "297", RUN_ID: "900", SENDER: "jayeshVenkat", HEAD_SHA: draft.head.sha };
+  const noCredential = await promote(client, event);
+  assert.equal(noCredential.promoted, false);
+  assert.match(noCredential.reason, /GitHub App credential/);
+  assert.deepEqual(cancelled, []);
+  assert.deepEqual(patches, []);
+  assert.equal((await promote(client, event, { restartClient: client })).promoted, false);
+  assert.equal((await promote(client, { ...event, HEAD_SHA: "stale" }, { restartClient })).promoted, false);
+  const deny = promotionClient({ pr: draft, runs: [ciRun(100, "lobby-smoke.yml", "2026-12-28T21:01:35Z")], forceCloseFailure: true });
+  assert.equal((await promote(deny.client, event, { restartClient: deny.restartClient })).promoted, false);
+  assert.deepEqual(deny.cancelled, []);
+  const failing = promotionClient({ pr: draft, runs: [ciRun(100, "lobby-smoke.yml", "2026-12-28T21:01:35Z")], jobs: [{ conclusion: "failure" }] });
+  assert.equal((await promote(failing.client, event, { restartClient: failing.restartClient })).promoted, false);
+  assert.deepEqual(failing.mutations, []);
+  const result = await promote(client, event, { restartClient });
   assert.deepEqual(cancelled, [100]);
   assert.equal(result.restarted, true);
   assert.deepEqual(patches, [{ state: "closed" }, { state: "open" }]);
+  assert.deepEqual(mutations, ["closed", "open", "cancel"]);
+
+  const resumed = await resume(client);
+  assert.deepEqual(resumed.resumed, []);
+  assert.match(resumed.reason, /GitHub App credential/);
+  const signal = { ...ciRun(99, "priority-lane.yml", "2026-12-28T21:24:23Z"), name: "Priority lane",
+    status: "completed", conclusion: "success", run_attempt: 1, actor: { login: "jayeshVenkat" } };
+  assert.equal(pullForSignal(signal, [draft]), draft);
+  assert.equal(pullForSignal({ ...signal, head_sha: "stale" }, [draft]), null);
+  assert.equal(pullForSignal({ ...signal, head_repository: null }, [draft]), null);
+  assert.equal(pullForSignal({ ...signal, pull_requests: [] }, [draft, { ...draft, number: 3 }]), null);
+  const signalClient = {
+    log() {},
+    request: async (method, path) => {
+      assert.equal(method, "GET"); // absent credential cannot reserve, close, or cancel
+      if (path === "/actions/runs/99") return { ok: true, data: signal };
+      if (path.includes("/jobs")) return { ok: true, data: { total_count: 1, jobs: [{ name: "promote", conclusion: "success" }] } };
+      throw new Error(path);
+    },
+    paginate: async (path) => {
+      if (path === "/pulls?state=open") return [draft];
+      if (path.endsWith("/events")) return [{ id: 1, event: "labeled", label: { name: HIGH_LABEL }, actor: { login: "jayeshVenkat" }, created_at: signal.created_at }];
+      if (path.endsWith("/comments")) return [];
+      throw new Error(path);
+    },
+  };
+  assert.match((await coordinateSignal(signalClient, 99, null)).reason, /GitHub App credential/);
 });
+

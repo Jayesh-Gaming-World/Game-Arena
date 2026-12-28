@@ -149,36 +149,28 @@ another lane. The main CI workflows (`lobby-smoke.yml`,
 `documentation`, `actor:*` or any other label therefore never starts those
 workflows and never creates skipped checks that replace the real check list.
 
-Only `priority-lane.yml` listens to `labeled`. Its jobs are named `promote`
-and `coordinate`, which are not required checks. The `promote` job runs only
-when the added label is `priority:critical` or `priority:high`. If
-`jayeshVenkat` applied the label to a draft, it cancels older queued or
-in-progress CI runs of that same pull request and head SHA, then closes and
-reopens the draft. The `reopened` event starts a fresh `pull_request` run
-whose payload includes the new labels, so that run uses the priority lane.
-Marking a draft ready for review already starts a fast-lane run, so that
-event only cancels the older draft-lane runs of the same pull request.
-Those older runs are the active runs created before the `ready_for_review`
-transition. The Lobby startup, Multiplayer browser and Isolated Game Arena
-preview runs started by that same event are created together with the
-`promote` run, so promotion leaves them alone and does not restart them.
-Promotion never uses the rerun API.
+Only `priority-lane.yml` listens to `labeled`. Its `promote` job is a
+credential-free signal, not a mandatory check. The default-branch
+`priority-lane-coordinate.yml` workflow verifies the signal against current
+GitHub PR and label-event data. A maintainer-approved GitHub App installation
+token is required to restart an open draft at the same head SHA; the built-in
+workflow token cannot start reopened PR checks without approval. The
+coordinator cancels captured older runs only after the App-driven restart
+succeeds. Marking a draft ready for review already starts fast-lane checks:
+a verified ready transition cancels only older draft-lane runs of the same
+PR and leaves fresh checks alone. See
+[authenticated priority restart](ci-priority-restart.md) for maintainer
+configuration and smoke verification.
 
-**Preemption and resume.** When a `priority:critical` draft starts, it
-cancels healthy in-flight runs of `priority:high` drafts and standard
-drafts. It never cancels `main`, ready-for-review pull requests, or another
-`priority:critical` pull request. Each cancelled run is recorded with a
-pull request comment containing `[yielded-to-priority:critical]`. A draft
-that starts while tier 1 is active cancels itself in `plan` after recording
-the same marker, so it does not take a runner.
-
-When a CI workflow run completes, `Priority lane` resumes yielded drafts if
-no `priority:critical` run is still active. It resumes a draft only when the
-yielded run was cancelled, none of its jobs failed, the pull request is
-still an open draft at the same head SHA, and no newer run exists for that
-head. Resume closes and reopens the draft, which starts a fresh
-`pull_request` run. Failed jobs are never rerun. A run that failed is left
-failed.
+**Preemption and resume.** When a `priority:critical` draft starts and the
+trusted restart capability is available, the coordinator can cancel healthy
+in-flight lower-tier draft runs. It never cancels `main`, ready-for-review
+PRs or other critical PRs. It records each yield in an authenticated
+`[yielded-to-priority:critical]` comment. When CI completes and no critical
+run remains active, resume verifies that a cancelled run yielded, no latest
+CI job failed, the current draft head matches and no newer run superseded
+it. The App—not the workflow token—reopens the draft. Missing credentials
+disable automatic restart and preemption, leaving existing checks alone.
 
 `queue: max` lets several standard drafts wait in a slot instead of
 cancelling the previously pending run. It cannot be combined with
@@ -186,14 +178,13 @@ cancelling the previously pending run. It cannot be combined with
 and pushes to `main` use a unique group per run, so `main` is never
 cancelled by a newer run.
 
-Fork pull requests receive a read-only `GITHUB_TOKEN` on `pull_request`, so
-their own jobs cannot cancel runs. After this workflow is on `main`, the
-`workflow_run` job in `Priority lane` uses the default-branch token to
-cancel superseded runs and to preempt lower-tier drafts for a fork
-`priority:critical` pull request. A superseded run is an older active run
-of the same CI workflow for the same pull request and head SHA; promotion
-does not rename runs, so unrelated labels cannot create skipped checks and
-the newer run is identified by workflow and run id.
+Fork pull requests receive a read-only `GITHUB_TOKEN` on `pull_request`.
+All coordinated cancellation is therefore performed by the default-branch
+`workflow_run` workflow. PR-side gate/preempt hooks defer to that trusted
+coordinator and never receive App credentials. A superseded run is an
+older active run of the same CI workflow for the same PR and head SHA;
+unrelated labels never create skipped checks that replace the real check
+list.
 
 To reuse this on another project, add the two labels, put the lane
 expression in workflow-level `concurrency` with `queue: max` and
@@ -568,3 +559,4 @@ Test any affected game or interaction separately.
 ## Test Suites telemetry dashboard
 
 Developer tools includes a **Test Suites** dashboard tracking per-suite and per-test pass/fail rates, queue and run durations, plain-English descriptions, and GitHub line links. See the [CI Test Suites Dashboard guide](ci-test-suites-dashboard.md) for the schema, ingest secret setup (`CI_TEST_METRICS_SECRET`), and reusable architecture.
+
