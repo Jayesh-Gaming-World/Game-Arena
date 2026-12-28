@@ -161,3 +161,9 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
   assert.ok(run(["backend/app/dev_test_suites.py"]).includes("Test Suites UI"));
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.args === "--test-suites"));
 });
+
+test("story game changes run the campaign browser suite", () => {
+  assert.deepEqual(run(["client/src/story/EmberCircuit.tsx"]), ["Story campaigns UI"]);
+  assert.deepEqual(run(["tools/story-campaigns.browser.mjs"]), ["Story campaigns UI"]);
+  assert.deepEqual(run(["client/assets/arena/sunken-signal.webp"]), ["Story campaigns UI"]);
+});

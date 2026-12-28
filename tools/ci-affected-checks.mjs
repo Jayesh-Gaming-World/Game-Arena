@@ -27,6 +27,7 @@ export const BROWSER_CHECKS = [
   "Turbo Rush UI",
   "Turbo Tracks UI",
   "Hardcore UI",
+  "Story campaigns UI",
   "browser",
   "two-players",
 ];
@@ -56,6 +57,7 @@ export const LOBBY_MATRIX = [
   { check: "Turbo Rush UI", args: "--turbo-idle", minutes: 15 },
   { check: "Turbo Tracks UI", args: "--turbo-tracks", minutes: 15 },
   { check: "Hardcore UI", args: "--hardcore", minutes: 25 },
+  { check: "Story campaigns UI", args: "--story-campaigns", minutes: 15 },
 ];
 
 /**
@@ -110,6 +112,7 @@ const GAMES = {
   "hyper-puck": uniq([HYPER_PUCK, BOOSTS, MULTIPLAYER]),
   // Hyper Puck V2 is archived by default, so only its own check switches it on.
   "hyper-puck-v2": ["Hyper Puck V2 UI"],
+  "story": ["Story campaigns UI"],
   "strike-zone": uniq([["Strike Zone UI"], BOOSTS, MULTIPLAYER]),
   "turbo-rush": uniq([TURBO, HARDCORE, SHOP, MULTIPLAYER, BOOSTS]),
   "penalty-kings": uniq([BOOSTS, MULTIPLAYER, HARDCORE]),
@@ -135,6 +138,7 @@ const ASSET_GAMES = [
   [/^cricket/, "cricket"],
   [/^hyper-puck|^hyper/, "hyper-puck"],
   [/^strike/, "strike-zone"],
+  [/^(sunken-signal|ember-circuit|skybound-courier|echoes-archive)/, "story"],
   [/^turbo/, "turbo-rush"],
   [/^penalty/, "penalty-kings"],
   [/^pool|^mini-golf|^spin-clash|^arrow-legends/, "pool-masters"],
@@ -190,6 +194,7 @@ const RULES = [
   [/^tools\/(turbo-idle|garage)\.browser\.mjs$/, scoped("turbo rush", ["Turbo Rush UI"])],
   [/^tools\/turbo-tracks\.browser\.mjs$/, scoped("turbo rush", ["Turbo Tracks UI"])],
   [/^tools\/hardcore\.browser\.mjs$/, scoped("hardcore", HARDCORE)],
+  [/^tools\/story-campaigns\.browser\.mjs$/, scoped("story campaigns", ["Story campaigns UI"])],
   [/^tools\/(multiplayer|club-join-notice|club-duel-final)\.browser\.mjs$/, scoped("multiplayer club", MULTIPLAYER)],
   [/^tools\/turbo-live\.browser\.mjs$/, scoped("multiplayer turbo", MULTIPLAYER)],
 
@@ -225,6 +230,7 @@ const RULES = [
   [/^client\/src\/(WinterArena|winterArt)/, scoped("lobby art", uniq([LOBBY, ["Lobby startup performance"]]))],
   [/^client\/src\/(Court|court|HoopsControls|hoopsHands|Stadium|freeThrow|aimGuide|loadCourtModel|netRest)/, game("fast-hoops")],
   [/^client\/src\/HardcoreControls\.tsx$|^client\/src\/hardcore\.ts$/, scoped("hardcore", HARDCORE)],
+  [/^client\/src\/story\//, scoped("story campaigns", ["Story campaigns UI"])],
 
   // Developer pages.
   [/^client\/src\/dev\/.*([Aa]ctive[Pp]layers)/, scoped("active players", ["Active Players UI"])],

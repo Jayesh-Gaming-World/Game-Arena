@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1380,
+  "total_tests": 1411,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 578,
+      "test_count": 580,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -2939,32 +2939,48 @@
           "test_name": "test_default_catalog_and_developer_permissions",
           "description": "Verifies default catalog and developer permissions. (game control)",
           "file_path": "backend/tests/test_game_control.py",
-          "line_number": 68,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L68"
+          "line_number": 72,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L72"
+        },
+        {
+          "test_id": "backend/tests/test_game_control.py::test_story_catalog_activates_only_with_developer_and_never_accepts_scores",
+          "test_name": "test_story_catalog_activates_only_with_developer_and_never_accepts_scores",
+          "description": "Verifies story catalog activates only with developer and never accepts scores. (game control)",
+          "file_path": "backend/tests/test_game_control.py",
+          "line_number": 97,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L97"
+        },
+        {
+          "test_id": "backend/tests/test_game_control.py::test_story_presence_metrics_and_suspension",
+          "test_name": "test_story_presence_metrics_and_suspension",
+          "description": "Verifies story presence metrics and suspension. (game control)",
+          "file_path": "backend/tests/test_game_control.py",
+          "line_number": 127,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L127"
         },
         {
           "test_id": "backend/tests/test_game_control.py::test_scores_and_challenges_are_playable_archived_and_blocked_when_suspended",
           "test_name": "test_scores_and_challenges_are_playable_archived_and_blocked_when_suspended",
           "description": "Verifies scores and challenges are playable archived and blocked when suspended. (game control)",
           "file_path": "backend/tests/test_game_control.py",
-          "line_number": 90,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L90"
+          "line_number": 160,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L160"
         },
         {
           "test_id": "backend/tests/test_game_control.py::test_suspending_a_club_game_blocks_established_http_and_socket_play",
           "test_name": "test_suspending_a_club_game_blocks_established_http_and_socket_play",
           "description": "Verifies suspending a club game blocks established http and socket play. (game control)",
           "file_path": "backend/tests/test_game_control.py",
-          "line_number": 118,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L118"
+          "line_number": 188,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L188"
         },
         {
           "test_id": "backend/tests/test_game_control.py::test_suspending_hyper_puck_blocks_state_and_rewards_but_allows_cleanup",
           "test_name": "test_suspending_hyper_puck_blocks_state_and_rewards_but_allows_cleanup",
           "description": "Verifies suspending hyper puck blocks state and rewards but allows cleanup. (game control)",
           "file_path": "backend/tests/test_game_control.py",
-          "line_number": 144,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L144"
+          "line_number": 214,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_game_control.py#L214"
         },
         {
           "test_id": "backend/tests/test_game_metrics.py::test_developer_only_stats_have_all_games",
@@ -4670,7 +4686,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 684,
+      "test_count": 713,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5457,6 +5473,22 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/bowling.test.mjs#L96"
         },
         {
+          "test_id": "tools/campaign-progress.test.mjs::each chapter unlocks only the adjacent chapter and finishing final chapter ends story",
+          "test_name": "each chapter unlocks only the adjacent chapter and finishing final chapter ends story",
+          "description": "Each chapter unlocks only the adjacent chapter and finishing final chapter ends story.",
+          "file_path": "tools/campaign-progress.test.mjs",
+          "line_number": 4,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/campaign-progress.test.mjs#L4"
+        },
+        {
+          "test_id": "tools/campaign-progress.test.mjs::bad saves and separate players cannot unlock or share progress",
+          "test_name": "bad saves and separate players cannot unlock or share progress",
+          "description": "Bad saves and separate players cannot unlock or share progress.",
+          "file_path": "tools/campaign-progress.test.mjs",
+          "line_number": 15,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/campaign-progress.test.mjs#L15"
+        },
+        {
           "test_id": "tools/challengeQueue.test.mjs::a lost acknowledgement survives reload and replays the same ID only to its owner and API",
           "test_name": "a lost acknowledgement survives reload and replays the same ID only to its owner and API",
           "description": "A lost acknowledgement survives reload and replays the same ID only to its owner and API.",
@@ -6031,6 +6063,14 @@
           "file_path": "tools/ci-affected-checks.test.mjs",
           "line_number": 157,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L157"
+        },
+        {
+          "test_id": "tools/ci-affected-checks.test.mjs::story game changes run the campaign browser suite",
+          "test_name": "story game changes run the campaign browser suite",
+          "description": "Story game changes run the campaign browser suite.",
+          "file_path": "tools/ci-affected-checks.test.mjs",
+          "line_number": 165,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L165"
         },
         {
           "test_id": "tools/ci-guide.test.mjs::docs/ci.md gives the local command for every browser test in",
@@ -7029,32 +7069,32 @@
           "test_name": "Message column keeps triage tags collapsed behind a Tags (N) toggle (#150)",
           "description": "Message column keeps triage tags collapsed behind a Tags (N) toggle (#150).",
           "file_path": "tools/dev-feedback.test.mjs",
-          "line_number": 327,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L327"
+          "line_number": 329,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L329"
         },
         {
           "test_id": "tools/dev-feedback.test.mjs::reporter and fixer actor filters and badges (#186)",
           "test_name": "reporter and fixer actor filters and badges (#186)",
           "description": "Reporter and fixer actor filters and badges (#186).",
           "file_path": "tools/dev-feedback.test.mjs",
-          "line_number": 341,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L341"
+          "line_number": 343,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L343"
         },
         {
           "test_id": "tools/dev-feedback.test.mjs::Feedbacks and Git Workflow switch directly while Back and Close remain independent",
           "test_name": "Feedbacks and Git Workflow switch directly while Back and Close remain independent",
           "description": "Feedbacks and Git Workflow switch directly while Back and Close remain independent.",
           "file_path": "tools/dev-feedback.test.mjs",
-          "line_number": 365,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L365"
+          "line_number": 367,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L367"
         },
         {
           "test_id": "tools/dev-feedback.test.mjs::developer feedback opens on In progress and can still show every report (#215)",
           "test_name": "developer feedback opens on In progress and can still show every report (#215)",
           "description": "Developer feedback opens on In progress and can still show every report (#215).",
           "file_path": "tools/dev-feedback.test.mjs",
-          "line_number": 400,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L400"
+          "line_number": 402,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L402"
         },
         {
           "test_id": "tools/duel-bar.test.mjs::a finished match reads Final, not Waiting for rival",
@@ -7071,6 +7111,78 @@
           "file_path": "tools/duel-bar.test.mjs",
           "line_number": 73,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/duel-bar.test.mjs#L73"
+        },
+        {
+          "test_id": "tools/echoes-archive.test.mjs::all five real-time exploration levels are finishable via movement and interaction",
+          "test_name": "all five real-time exploration levels are finishable via movement and interaction",
+          "description": "All five real-time exploration levels are finishable via movement and interaction.",
+          "file_path": "tools/echoes-archive.test.mjs",
+          "line_number": 17,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/echoes-archive.test.mjs#L17"
+        },
+        {
+          "test_id": "tools/echoes-archive.test.mjs::no collection from a distance or repeated held inspection",
+          "test_name": "no collection from a distance or repeated held inspection",
+          "description": "No collection from a distance or repeated held inspection.",
+          "file_path": "tools/echoes-archive.test.mjs",
+          "line_number": 24,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/echoes-archive.test.mjs#L24"
+        },
+        {
+          "test_id": "tools/echoes-archive.test.mjs::terminal stays locked until evidence collected and movement respects world bounds",
+          "test_name": "terminal stays locked until evidence collected and movement respects world bounds",
+          "description": "Terminal stays locked until evidence collected and movement respects world bounds.",
+          "file_path": "tools/echoes-archive.test.mjs",
+          "line_number": 25,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/echoes-archive.test.mjs#L25"
+        },
+        {
+          "test_id": "tools/echoes-archive.test.mjs::simulation ignores unsafe dt and caps background-frame advancement",
+          "test_name": "simulation ignores unsafe dt and caps background-frame advancement",
+          "description": "Simulation ignores unsafe dt and caps background-frame advancement.",
+          "file_path": "tools/echoes-archive.test.mjs",
+          "line_number": 26,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/echoes-archive.test.mjs#L26"
+        },
+        {
+          "test_id": "tools/ember-circuit.test.mjs::Ember Circuit chapter ${i+1}: continuously navigate collision-checked 3D routes, recharge and complete each repair",
+          "test_name": "Ember Circuit chapter ${i+1}: continuously navigate collision-checked 3D routes, recharge and complete each repair",
+          "description": "Ember Circuit chapter ${i+1}: continuously navigate collision-checked 3D routes, recharge and complete each repair.",
+          "file_path": "tools/ember-circuit.test.mjs",
+          "line_number": 56,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ember-circuit.test.mjs#L56"
+        },
+        {
+          "test_id": "tools/ember-circuit.test.mjs::real-time motion is distance-based, clamps elapsed, and diagonal sprint is normalized",
+          "test_name": "real-time motion is distance-based, clamps elapsed, and diagonal sprint is normalized",
+          "description": "Real-time motion is distance-based, clamps elapsed, and diagonal sprint is normalized.",
+          "file_path": "tools/ember-circuit.test.mjs",
+          "line_number": 89,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ember-circuit.test.mjs#L89"
+        },
+        {
+          "test_id": "tools/ember-circuit.test.mjs::obstacles and outer boundary stop sustained movement; repair machines cannot be walked through",
+          "test_name": "obstacles and outer boundary stop sustained movement; repair machines cannot be walked through",
+          "description": "Obstacles and outer boundary stop sustained movement; repair machines cannot be walked through.",
+          "file_path": "tools/ember-circuit.test.mjs",
+          "line_number": 108,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ember-circuit.test.mjs#L108"
+        },
+        {
+          "test_id": "tools/ember-circuit.test.mjs::repair requires proximity, uninterrupted hold, and available tool charge",
+          "test_name": "repair requires proximity, uninterrupted hold, and available tool charge",
+          "description": "Repair requires proximity, uninterrupted hold, and available tool charge.",
+          "file_path": "tools/ember-circuit.test.mjs",
+          "line_number": 120,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ember-circuit.test.mjs#L120"
+        },
+        {
+          "test_id": "tools/ember-circuit.test.mjs::live-water exposure drains suit and tool, failure locks simulation, and route guides avoid hazards",
+          "test_name": "live-water exposure drains suit and tool, failure locks simulation, and route guides avoid hazards",
+          "description": "Live-water exposure drains suit and tool, failure locks simulation, and route guides avoid hazards.",
+          "file_path": "tools/ember-circuit.test.mjs",
+          "line_number": 135,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ember-circuit.test.mjs#L135"
         },
         {
           "test_id": "tools/fast-hoops-hands.test.mjs::hands are compact and built from finite, outward-facing geometry",
@@ -7285,104 +7397,104 @@
           "test_name": "tile previews warm code only and leave model downloads to GameGate",
           "description": "Tile previews warm code only and leave model downloads to GameGate.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 64,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L64"
+          "line_number": 68,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L68"
         },
         {
           "test_id": "tools/game-loading.test.mjs::Data Saver caps resolution and shadows, then restores game settings",
           "test_name": "Data Saver caps resolution and shadows, then restores game settings",
           "description": "Data Saver caps resolution and shadows, then restores game settings.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 93,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L93"
+          "line_number": 97,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L97"
         },
         {
           "test_id": "tools/game-loading.test.mjs::music checks steady playback four times per second and stops when muted",
           "test_name": "music checks steady playback four times per second and stops when muted",
           "description": "Music checks steady playback four times per second and stops when muted.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 112,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L112"
+          "line_number": 116,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L116"
         },
         {
           "test_id": "tools/game-loading.test.mjs::scene readiness waits for assets and stable rendered frames, and stops on exit",
           "test_name": "scene readiness waits for assets and stable rendered frames, and stops on exit",
           "description": "Scene readiness waits for assets and stable rendered frames, and stops on exit.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 155,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L155"
+          "line_number": 159,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L159"
         },
         {
           "test_id": "tools/game-loading.test.mjs::only the Galaxy boss and bowling alley wait for play, never the ball or pins",
           "test_name": "only the Galaxy boss and bowling alley wait for play, never the ball or pins",
           "description": "Only the Galaxy boss and bowling alley wait for play, never the ball or pins.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 206,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L206"
+          "line_number": 210,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L210"
         },
         {
           "test_id": "tools/game-loading.test.mjs::worker failure and missing packs fall back to the original model",
           "test_name": "worker failure and missing packs fall back to the original model",
           "description": "Worker failure and missing packs fall back to the original model.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 217,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L217"
+          "line_number": 221,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L221"
         },
         {
           "test_id": "tools/game-loading.test.mjs::all eight game selections hand off each essential pack once, never deferred packs",
           "test_name": "all eight game selections hand off each essential pack once, never deferred packs",
           "description": "All eight game selections hand off each essential pack once, never deferred packs.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 243,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L243"
+          "line_number": 247,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L247"
         },
         {
           "test_id": "tools/game-loading.test.mjs::neighbor racks preserve every transform and share the original geometry",
           "test_name": "neighbor racks preserve every transform and share the original geometry",
           "description": "Neighbor racks preserve every transform and share the original geometry.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 269,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L269"
+          "line_number": 273,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L273"
         },
         {
           "test_id": "tools/game-loading.test.mjs::abandoned worker requests cannot replace a retry or retain a stale model",
           "test_name": "abandoned worker requests cannot replace a retry or retain a stale model",
           "description": "Abandoned worker requests cannot replace a retry or retain a stale model.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 297,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L297"
+          "line_number": 301,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L301"
         },
         {
           "test_id": "tools/game-loading.test.mjs::Hyper Puck only demand-renders a fully ready Medium/Low menu without an online driver",
           "test_name": "Hyper Puck only demand-renders a fully ready Medium/Low menu without an online driver",
           "description": "Hyper Puck only demand-renders a fully ready Medium/Low menu without an online driver.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 322,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L322"
+          "line_number": 326,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L326"
         },
         {
           "test_id": "tools/game-loading.test.mjs::WarmShaders reports intentionally suspended demand-menu frames as non-moving",
           "test_name": "WarmShaders reports intentionally suspended demand-menu frames as non-moving",
           "description": "WarmShaders reports intentionally suspended demand-menu frames as non-moving.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 381,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L381"
+          "line_number": 385,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L385"
         },
         {
           "test_id": "tools/game-loading.test.mjs::Turbo Rush only demand-renders its fully drawn Medium/Low solo ready card",
           "test_name": "Turbo Rush only demand-renders its fully drawn Medium/Low solo ready card",
           "description": "Turbo Rush only demand-renders its fully drawn Medium/Low solo ready card.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 399,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L399"
+          "line_number": 403,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L403"
         },
         {
           "test_id": "tools/game-loading.test.mjs::Fast Hoops only demand-renders its fully drawn Medium/Low solo ready court",
           "test_name": "Fast Hoops only demand-renders its fully drawn Medium/Low solo ready court",
           "description": "Fast Hoops only demand-renders its fully drawn Medium/Low solo ready court.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 462,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L462"
+          "line_number": 466,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L466"
         },
         {
           "test_id": "tools/game-performance.test.mjs::developer game section renders every game with first and repeat times",
@@ -7397,56 +7509,56 @@
           "test_name": "Settings never loads a dashboard and only a server-authorized developer opens Performance",
           "description": "Settings never loads a dashboard and only a server-authorized developer opens Performance.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 40,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L40"
+          "line_number": 41,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L41"
         },
         {
           "test_id": "tools/game-performance.test.mjs::one developer export contains startup and current game visits; clearing visits keeps startup",
           "test_name": "one developer export contains startup and current game visits; clearing visits keeps startup",
           "description": "One developer export contains startup and current game visits; clearing visits keeps startup.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 50,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L50"
+          "line_number": 51,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L51"
         },
         {
           "test_id": "tools/game-performance.test.mjs::first visits survive bounded history, duplicate readiness and late match starts",
           "test_name": "first visits survive bounded history, duplicate readiness and late match starts",
           "description": "First visits survive bounded history, duplicate readiness and late match starts.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 108,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L108"
+          "line_number": 109,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L109"
         },
         {
           "test_id": "tools/game-performance.test.mjs::frame sample excludes hidden intervals and ends after ten seconds",
           "test_name": "frame sample excludes hidden intervals and ends after ten seconds",
           "description": "Frame sample excludes hidden intervals and ends after ten seconds.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 126,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L126"
+          "line_number": 127,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L127"
         },
         {
           "test_id": "tools/game-performance.test.mjs::static and worker transfer counts exclude APIs, older requests and late completions",
           "test_name": "static and worker transfer counts exclude APIs, older requests and late completions",
           "description": "Static and worker transfer counts exclude APIs, older requests and late completions.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 143,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L143"
+          "line_number": 144,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L144"
         },
         {
           "test_id": "tools/game-performance.test.mjs::club visits capture the lazy load and count only visible, moving board paints",
           "test_name": "club visits capture the lazy load and count only visible, moving board paints",
           "description": "Club visits capture the lazy load and count only visible, moving board paints.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 169,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L169"
+          "line_number": 170,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L170"
         },
         {
           "test_id": "tools/game-performance.test.mjs::Turbo Rush reserves web stage MSAA for High at every quality",
           "test_name": "Turbo Rush reserves web stage MSAA for High at every quality",
           "description": "Turbo Rush reserves web stage MSAA for High at every quality.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 256,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L256"
+          "line_number": 258,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L258"
         },
         {
           "test_id": "tools/gamer-id.test.mjs::Gamer ID format matches the server rules",
@@ -8109,8 +8221,8 @@
           "test_name": "CI runs the Hyper Puck V2 browser check (#212)",
           "description": "CI runs the Hyper Puck V2 browser check (#212).",
           "file_path": "tools/hyper-puck-v2.test.mjs",
-          "line_number": 236,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/hyper-puck-v2.test.mjs#L236"
+          "line_number": 239,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/hyper-puck-v2.test.mjs#L239"
         },
         {
           "test_id": "tools/hyperPuck.test.mjs::table dimensions match the 3D models",
@@ -9129,6 +9241,14 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/presence.test.mjs#L120"
         },
         {
+          "test_id": "tools/presence.test.mjs::story campaigns report solo play with distinct names",
+          "test_name": "story campaigns report solo play with distinct names",
+          "description": "Story campaigns report solo play with distinct names.",
+          "file_path": "tools/presence.test.mjs",
+          "line_number": 132,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/presence.test.mjs#L132"
+        },
+        {
           "test_id": "tools/private-contributors.test.mjs::normalizeGithubLogin strips whitespace and optional leading @",
           "test_name": "normalizeGithubLogin strips whitespace and optional leading @",
           "description": "NormalizeGithubLogin strips whitespace and optional leading @.",
@@ -9327,6 +9447,54 @@
           "file_path": "tools/signOut.test.mjs",
           "line_number": 39,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/signOut.test.mjs#L39"
+        },
+        {
+          "test_id": "tools/skybound-courier.test.mjs::five authored realtime routes are finishable by steering, pitching, braking and landing",
+          "test_name": "five authored realtime routes are finishable by steering, pitching, braking and landing",
+          "description": "Five authored realtime routes are finishable by steering, pitching, braking and landing.",
+          "file_path": "tools/skybound-courier.test.mjs",
+          "line_number": 19,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/skybound-courier.test.mjs#L19"
+        },
+        {
+          "test_id": "tools/skybound-courier.test.mjs::real-time throttle, input axes, wind and charge affect the flight model",
+          "test_name": "real-time throttle, input axes, wind and charge affect the flight model",
+          "description": "Real-time throttle, input axes, wind and charge affect the flight model.",
+          "file_path": "tools/skybound-courier.test.mjs",
+          "line_number": 30,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/skybound-courier.test.mjs#L30"
+        },
+        {
+          "test_id": "tools/skybound-courier.test.mjs::checkpoints cannot be bypassed and boundary / landing collision outcomes are terminal",
+          "test_name": "checkpoints cannot be bypassed and boundary / landing collision outcomes are terminal",
+          "description": "Checkpoints cannot be bypassed and boundary / landing collision outcomes are terminal.",
+          "file_path": "tools/skybound-courier.test.mjs",
+          "line_number": 40,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/skybound-courier.test.mjs#L40"
+        },
+        {
+          "test_id": "tools/skybound-courier.test.mjs::delta is bounded and invalid deltas are a no-op",
+          "test_name": "delta is bounded and invalid deltas are a no-op",
+          "description": "Delta is bounded and invalid deltas are a no-op.",
+          "file_path": "tools/skybound-courier.test.mjs",
+          "line_number": 54,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/skybound-courier.test.mjs#L54"
+        },
+        {
+          "test_id": "tools/skybound-courier.test.mjs::first mission accepts straightforward desktop or touch landing; brake + dive engages gentle approach flaps",
+          "test_name": "first mission accepts straightforward desktop or touch landing; brake + dive engages gentle approach flaps",
+          "description": "First mission accepts straightforward desktop or touch landing; brake + dive engages gentle approach flaps.",
+          "file_path": "tools/skybound-courier.test.mjs",
+          "line_number": 62,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/skybound-courier.test.mjs#L62"
+        },
+        {
+          "test_id": "tools/skybound-courier.test.mjs::visible route obstacles have shared physics collision volumes",
+          "test_name": "visible route obstacles have shared physics collision volumes",
+          "description": "Visible route obstacles have shared physics collision volumes.",
+          "file_path": "tools/skybound-courier.test.mjs",
+          "line_number": 72,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/skybound-courier.test.mjs#L72"
         },
         {
           "test_id": "tools/spacebar-start-replay.test.mjs::recognises Space by code or key",
@@ -9567,6 +9735,86 @@
           "file_path": "tools/startup.test.mjs",
           "line_number": 115,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/startup.test.mjs#L115"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::Sunken Signal is a 5-chapter authored 3D real-time rescue with increasing scope",
+          "test_name": "Sunken Signal is a 5-chapter authored 3D real-time rescue with increasing scope",
+          "description": "Sunken Signal is a 5-chapter authored 3D real-time rescue with increasing scope.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 10,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L10"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::first chapter finishes by physically traveling through beacon and extraction",
+          "test_name": "first chapter finishes by physically traveling through beacon and extraction",
+          "description": "First chapter finishes by physically traveling through beacon and extraction.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 21,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L21"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::movement is continuous, not a tile step; yaw and vertical controls change pose",
+          "test_name": "movement is continuous, not a tile step; yaw and vertical controls change pose",
+          "description": "Movement is continuous, not a tile step; yaw and vertical controls change pose.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 29,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L29"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::simulation is consistent across display frame rates",
+          "test_name": "simulation is consistent across display frame rates",
+          "description": "Simulation is consistent across display frame rates.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 39,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L39"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::all later missions have navigable beacon routes and real extraction",
+          "test_name": "all later missions have navigable beacon routes and real extraction",
+          "description": "All later missions have navigable beacon routes and real extraction.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 45,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L45"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::rocks and world bounds collide instead of tunneling; repeat impacts eventually fail",
+          "test_name": "rocks and world bounds collide instead of tunneling; repeat impacts eventually fail",
+          "description": "Rocks and world bounds collide instead of tunneling; repeat impacts eventually fail.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 67,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L67"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::oxygen is a time-based resource, boost drains faster, cache refills once",
+          "test_name": "oxygen is a time-based resource, boost drains faster, cache refills once",
+          "description": "Oxygen is a time-based resource, boost drains faster, cache refills once.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 78,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L78"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::extraction remains locked until rescued and terminal simulation is frozen",
+          "test_name": "extraction remains locked until rescued and terminal simulation is frozen",
+          "description": "Extraction remains locked until rescued and terminal simulation is frozen.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 89,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L89"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::waypoint compass points to actual mission object and stays finite",
+          "test_name": "waypoint compass points to actual mission object and stays finite",
+          "description": "Waypoint compass points to actual mission object and stays finite.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 99,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L99"
+        },
+        {
+          "test_id": "tools/sunken-signal.test.mjs::final extraction requires oxygen and an actual rescued capsule",
+          "test_name": "final extraction requires oxygen and an actual rescued capsule",
+          "description": "Final extraction requires oxygen and an actual rescued capsule.",
+          "file_path": "tools/sunken-signal.test.mjs",
+          "line_number": 105,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/sunken-signal.test.mjs#L105"
         },
         {
           "test_id": "tools/test-suites-catalog.test.mjs::extractPytestTests reads docstrings, class methods, line numbers, and humanized fallbacks",
@@ -10835,104 +11083,104 @@
           "test_name": "tile previews warm code only and leave model downloads to GameGate",
           "description": "Tile previews warm code only and leave model downloads to GameGate.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 64,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L64"
+          "line_number": 68,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L68"
         },
         {
           "test_id": "tools/game-loading.test.mjs::Data Saver caps resolution and shadows, then restores game settings",
           "test_name": "Data Saver caps resolution and shadows, then restores game settings",
           "description": "Data Saver caps resolution and shadows, then restores game settings.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 93,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L93"
+          "line_number": 97,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L97"
         },
         {
           "test_id": "tools/game-loading.test.mjs::music checks steady playback four times per second and stops when muted",
           "test_name": "music checks steady playback four times per second and stops when muted",
           "description": "Music checks steady playback four times per second and stops when muted.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 112,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L112"
+          "line_number": 116,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L116"
         },
         {
           "test_id": "tools/game-loading.test.mjs::scene readiness waits for assets and stable rendered frames, and stops on exit",
           "test_name": "scene readiness waits for assets and stable rendered frames, and stops on exit",
           "description": "Scene readiness waits for assets and stable rendered frames, and stops on exit.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 155,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L155"
+          "line_number": 159,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L159"
         },
         {
           "test_id": "tools/game-loading.test.mjs::only the Galaxy boss and bowling alley wait for play, never the ball or pins",
           "test_name": "only the Galaxy boss and bowling alley wait for play, never the ball or pins",
           "description": "Only the Galaxy boss and bowling alley wait for play, never the ball or pins.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 206,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L206"
+          "line_number": 210,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L210"
         },
         {
           "test_id": "tools/game-loading.test.mjs::worker failure and missing packs fall back to the original model",
           "test_name": "worker failure and missing packs fall back to the original model",
           "description": "Worker failure and missing packs fall back to the original model.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 217,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L217"
+          "line_number": 221,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L221"
         },
         {
           "test_id": "tools/game-loading.test.mjs::all eight game selections hand off each essential pack once, never deferred packs",
           "test_name": "all eight game selections hand off each essential pack once, never deferred packs",
           "description": "All eight game selections hand off each essential pack once, never deferred packs.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 243,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L243"
+          "line_number": 247,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L247"
         },
         {
           "test_id": "tools/game-loading.test.mjs::neighbor racks preserve every transform and share the original geometry",
           "test_name": "neighbor racks preserve every transform and share the original geometry",
           "description": "Neighbor racks preserve every transform and share the original geometry.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 269,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L269"
+          "line_number": 273,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L273"
         },
         {
           "test_id": "tools/game-loading.test.mjs::abandoned worker requests cannot replace a retry or retain a stale model",
           "test_name": "abandoned worker requests cannot replace a retry or retain a stale model",
           "description": "Abandoned worker requests cannot replace a retry or retain a stale model.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 297,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L297"
+          "line_number": 301,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L301"
         },
         {
           "test_id": "tools/game-loading.test.mjs::Hyper Puck only demand-renders a fully ready Medium/Low menu without an online driver",
           "test_name": "Hyper Puck only demand-renders a fully ready Medium/Low menu without an online driver",
           "description": "Hyper Puck only demand-renders a fully ready Medium/Low menu without an online driver.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 322,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L322"
+          "line_number": 326,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L326"
         },
         {
           "test_id": "tools/game-loading.test.mjs::WarmShaders reports intentionally suspended demand-menu frames as non-moving",
           "test_name": "WarmShaders reports intentionally suspended demand-menu frames as non-moving",
           "description": "WarmShaders reports intentionally suspended demand-menu frames as non-moving.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 381,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L381"
+          "line_number": 385,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L385"
         },
         {
           "test_id": "tools/game-loading.test.mjs::Turbo Rush only demand-renders its fully drawn Medium/Low solo ready card",
           "test_name": "Turbo Rush only demand-renders its fully drawn Medium/Low solo ready card",
           "description": "Turbo Rush only demand-renders its fully drawn Medium/Low solo ready card.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 399,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L399"
+          "line_number": 403,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L403"
         },
         {
           "test_id": "tools/game-loading.test.mjs::Fast Hoops only demand-renders its fully drawn Medium/Low solo ready court",
           "test_name": "Fast Hoops only demand-renders its fully drawn Medium/Low solo ready court",
           "description": "Fast Hoops only demand-renders its fully drawn Medium/Low solo ready court.",
           "file_path": "tools/game-loading.test.mjs",
-          "line_number": 462,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L462"
+          "line_number": 466,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-loading.test.mjs#L466"
         },
         {
           "test_id": "tools/game-performance.test.mjs::developer game section renders every game with first and repeat times",
@@ -10947,56 +11195,56 @@
           "test_name": "Settings never loads a dashboard and only a server-authorized developer opens Performance",
           "description": "Settings never loads a dashboard and only a server-authorized developer opens Performance.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 40,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L40"
+          "line_number": 41,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L41"
         },
         {
           "test_id": "tools/game-performance.test.mjs::one developer export contains startup and current game visits; clearing visits keeps startup",
           "test_name": "one developer export contains startup and current game visits; clearing visits keeps startup",
           "description": "One developer export contains startup and current game visits; clearing visits keeps startup.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 50,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L50"
+          "line_number": 51,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L51"
         },
         {
           "test_id": "tools/game-performance.test.mjs::first visits survive bounded history, duplicate readiness and late match starts",
           "test_name": "first visits survive bounded history, duplicate readiness and late match starts",
           "description": "First visits survive bounded history, duplicate readiness and late match starts.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 108,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L108"
+          "line_number": 109,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L109"
         },
         {
           "test_id": "tools/game-performance.test.mjs::frame sample excludes hidden intervals and ends after ten seconds",
           "test_name": "frame sample excludes hidden intervals and ends after ten seconds",
           "description": "Frame sample excludes hidden intervals and ends after ten seconds.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 126,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L126"
+          "line_number": 127,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L127"
         },
         {
           "test_id": "tools/game-performance.test.mjs::static and worker transfer counts exclude APIs, older requests and late completions",
           "test_name": "static and worker transfer counts exclude APIs, older requests and late completions",
           "description": "Static and worker transfer counts exclude APIs, older requests and late completions.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 143,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L143"
+          "line_number": 144,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L144"
         },
         {
           "test_id": "tools/game-performance.test.mjs::club visits capture the lazy load and count only visible, moving board paints",
           "test_name": "club visits capture the lazy load and count only visible, moving board paints",
           "description": "Club visits capture the lazy load and count only visible, moving board paints.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 169,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L169"
+          "line_number": 170,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L170"
         },
         {
           "test_id": "tools/game-performance.test.mjs::Turbo Rush reserves web stage MSAA for High at every quality",
           "test_name": "Turbo Rush reserves web stage MSAA for High at every quality",
           "description": "Turbo Rush reserves web stage MSAA for High at every quality.",
           "file_path": "tools/game-performance.test.mjs",
-          "line_number": 256,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L256"
+          "line_number": 258,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-performance.test.mjs#L258"
         },
         {
           "test_id": "tools/loading-gate.test.mjs::High mode awaits every model; Low mode skips only the ones with a fallback",

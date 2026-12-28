@@ -15,6 +15,10 @@ const TILES: Record<string, { accent: string; back: string; icon: string; dots?:
   "arrow-legends": { accent: "#ffcc61", back: "#122038", icon: "M8 6Q50 24 8 42L18 24ZM10 24h33l-6-6M43 24l-6 6" },
   "mini-golf-paradise": { accent: "#9eed59", back: "#122038", icon: "M20 35V6l19 8-19 6M15 31a15 6 0 1 0 11 0" },
   "hyper-puck": { accent: "#3fe6ff", back: "#0d2c36", icon: "M7 30c0-5 7-8 15-8s15 3 15 8-7 8-15 8-15-3-15-8zM16 23v-9c0-4 12-4 12 0v9", dots: [[39, 12, 5]] },
+  "sunken-signal": {accent:"#62d6df",back:"#10323d",icon:"M7 27c0-8 10-13 21-10l12 5v9l-12 5C17 39 7 35 7 27zM22 17V10h9M40 24l5-5v16l-5-5",dots:[[21,27,4]]},
+  "ember-circuit": {accent:"#ffcb75",back:"#3a2320",icon:"M8 8h13v12h19v20H27V29H8zM21 8v12M27 29v11",dots:[[8,8,3],[40,20,3],[8,29,3]]},
+  "skybound-courier": {accent:"#9be2f2",back:"#192b41",icon:"M5 24l19-15 19 15-19 5-19-5zM24 29v10M16 39h16M24 9v20"},
+  "echoes-archive": {accent:"#dec083",back:"#332832",icon:"M6 11h14l4 4 4-4h14v27H28l-4 4-4-4H6zM24 15v27M11 20h8M29 20h8M11 27h8M29 27h8"},
   "hyper-puck-v2": { accent: "#8dbcf2", back: "#1a2638", icon: "M5 13h38v22H5zM24 13v22M12 24a4 4 0 1 0 0.01 0M36 24a4 4 0 1 0 0.01 0", dots: [[29, 20, 3]] },
 };
 
