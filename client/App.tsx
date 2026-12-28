@@ -1,10 +1,7 @@
-import { BOWLING_HOW_TO, bowlingProgress } from "./src/gameFeatures/strike-zone";
-import { TURBO_HOW_TO, turboProgress } from "./src/gameFeatures/turbo-rush";
-import { GALAXY_HOW_TO, galaxyProgress } from "./src/gameFeatures/galaxy";
-import { BULLSEYE_HOW_TO, bullseyeProgress } from "./src/gameFeatures/bullseye";
-import { BASKETBALL_HOW_TO } from "./src/gameFeatures/fast-hoops";
-import { PENALTY_HOW_TO } from "./src/gameFeatures/penalty-kings";
-import { STORY_HOW_TO } from "./src/gameFeatures/story";
+import { bowlingProgress } from "./src/gameFeatures/strike-zone.progress";
+import { turboProgress } from "./src/gameFeatures/turbo-rush.progress";
+import { galaxyProgress } from "./src/gameFeatures/galaxy.progress";
+import { bullseyeProgress } from "./src/gameFeatures/bullseye.progress";
 import { ARENA_CARDS, ARENA_GAME_SLUGS, GAME_ROUTES, GAME_TITLES, LEADERBOARDS, MULTIPLAYER, gameId, isStoryScreen, type Screen, type GameRoute } from "./src/gameCatalog";
 import { BuildBadge, BuildDetails, clientBuild, useBuildInfo } from "./src/BuildInfo";
 import { HoopsControls } from "./src/HoopsControls";
@@ -123,9 +120,6 @@ import { matchBars } from "./src/club/layout";
 import { join, useQueues, pending, clearQueues, resumeTable, resumeQueues } from "./src/club/duel";
 import { HyperPuckQueueOverlay, HyperPuckQueuePill, QUEUE_PILL_ROW, useQueuePillActive } from "./src/hyperpuck/QueueOverlay";
 import type { BowlingReport, BowlingResult } from "./src/bowling/StrikeZone";
-
-// Game-specific help is composed here for the shared dialog.
-const HOW_TO = { game: BASKETBALL_HOW_TO, name: BASKETBALL_HOW_TO, bullseye: BULLSEYE_HOW_TO, galaxy: GALAXY_HOW_TO, turbo: TURBO_HOW_TO, bowling: BOWLING_HOW_TO, penalty: PENALTY_HOW_TO } as const;
 
 type LeaderboardEntry = {
   rank: number;
@@ -785,7 +779,19 @@ function Arena({ signOut }: { signOut: () => void }) {
   const ownName = screen === "bowling" ? "Strike Zone" : screen === "galaxy" ? "Galaxy Blitz" : screen === "turbo" ? "Turbo Rush" : "Bullseye";
   const titledScreen = isStoryScreen(screen) || screen === "club" || screen === "arena" || screen === "cricket" || screen === "hyperpuck" || screen === "hyperpuckv2" ? "game" : screen;
   const gameTitle = isStoryScreen(screen) ? currentGame?.card.title ?? "Story campaign" : GAME_TITLES[titledScreen];
-  const howTo = isStoryScreen(screen) ? STORY_HOW_TO : HOW_TO[titledScreen];
+  const [instructions, setInstructions] = useState<typeof import("./src/gameInstructions").HOW_TO>();
+  const [helpFailed, setHelpFailed] = useState(false);
+  useEffect(() => {
+    if (!howToOpen || instructions) return;
+    let current = true;
+    setHelpFailed(false);
+    void import("./src/gameInstructions").then(
+      ({ HOW_TO }) => { if (current) setInstructions(HOW_TO); },
+      () => { if (current) setHelpFailed(true); },
+    );
+    return () => { current = false; };
+  }, [howToOpen, instructions]);
+  const howTo = instructions?.[isStoryScreen(screen) ? "story" : titledScreen];
   const board = LEADERBOARDS[boardReturn.current];
   const crowded = bars.height > 0 && windowWidth < (bars.beside ? 1120 : 800);
   const scrollDock = Platform.OS === "web" && screen !== "arena" && (windowWidth <= 640 || windowHeight <= 500 || crowded);
@@ -2798,7 +2804,10 @@ function Arena({ signOut }: { signOut: () => void }) {
               <Text style={styles.cardTitle}>How to play {gameTitle}</Text>
             </PanelHeader>
             <ScrollView contentContainerStyle={styles.feedbackModalBody}>
-              {howTo.map((line) => (
+              {!howTo && <Text style={styles.copy}>{helpFailed
+                ? "Instructions could not load. Close and reopen to try again."
+                : "Loading instructions…"}</Text>}
+              {howTo?.map((line) => (
                 <Text key={line} style={styles.copy}>
                   • {line}
                 </Text>

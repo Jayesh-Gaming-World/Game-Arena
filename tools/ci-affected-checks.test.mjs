@@ -173,10 +173,13 @@ test("localized shell game features run their game and dependent cross-game chec
   };
   for (const [name, checks] of Object.entries(expected)) {
     const file = "client/src/gameFeatures/" + name + ".ts";
+    if (["bullseye", "galaxy", "turbo-rush", "strike-zone"].includes(name)) {
+      assert.deepEqual(run([file.replace(".ts", ".progress.ts")]).sort(), [...new Set([...lobby, ...checks])].sort(), file);
+    }
     assert.equal(pr([file]).full, false, file);
     assert.deepEqual(run([file]).sort(), [...new Set([...lobby, ...checks])].sort(), file);
   }
-  for (const file of ["client/src/gameCatalog.ts", "client/src/gameFeatures/new-game.ts", "client/src/gameFeatures/shared.ts"]) {
+  for (const file of ["client/src/gameCatalog.ts", "client/src/gameInstructions.ts", "client/src/gameFeatures/story.progress.ts", "client/src/gameFeatures/new-game.ts", "client/src/gameFeatures/shared.ts"]) {
     assert.equal(pr([file]).full, true, file);
   }
   const mixed = ["client/src/gameFeatures/fast-hoops.ts", "client/src/gameFeatures/story.ts"];

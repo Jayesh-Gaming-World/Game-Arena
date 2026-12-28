@@ -15,7 +15,7 @@ function feature(name) {
 const plain = value => JSON.parse(JSON.stringify(value));
 
 test("Bullseye challenge events keep score, completion, and bullseye semantics", () => {
-  const { bullseyeProgress } = feature("bullseye");
+  const { bullseyeProgress } = feature("bullseye.progress");
   assert.deepEqual(plain(bullseyeProgress({ score: 50, label: "Bullseye" }, true, 137, "event-a")), {
     game: "bullseye", data: { event_id: "event-a", score: 50, bullseye: true, game_finished: true, game_score: 137 },
   });
@@ -25,9 +25,9 @@ test("Bullseye challenge events keep score, completion, and bullseye semantics",
 });
 
 test("game-specific challenge reports preserve the queue's wire protocol", () => {
-  const { galaxyProgress } = feature("galaxy");
-  const { turboProgress } = feature("turbo-rush");
-  const { bowlingProgress } = feature("strike-zone");
+  const { galaxyProgress } = feature("galaxy.progress");
+  const { turboProgress } = feature("turbo-rush.progress");
+  const { bowlingProgress } = feature("strike-zone.progress");
   assert.deepEqual(plain(galaxyProgress({ kills: 8, bosses: 1, gameFinished: false, score: 1600 }, "galaxy")), {
     game: "galaxy", data: { event_id: "galaxy", kills: 8, bosses: 1, game_finished: false, game_score: 1600 },
   });

@@ -1,6 +1,3 @@
-// galaxy player instructions and challenge event mapping. Keep game-specific presentation and progress here, not in App.
-import type { Progress } from "../challengeQueue";
-
 export const GALAXY_HOW_TO = [
   "You fly a starfighter and blast asteroids and alien fighters as they come at you. Press Launch to start.",
   "Fly with the mouse, or with the arrow keys or WASD. On a phone, drag your finger and the ship flies just above it.",
@@ -15,17 +12,3 @@ export const GALAXY_HOW_TO = [
   "Press P to pause. The game also pauses when you open Challenges, How to play or Feedback.",
   "Open Challenges to see today's Galaxy Blitz challenges, which earn Arena Currency (AC). They are separate from the other games' challenges.",
 ];
-
-/** Convert a game callback into the persisted challenge-protocol event. */
-export function galaxyProgress(report: { kills: number; bosses: number; gameFinished: boolean; score: number }, eventId: string): Extract<Progress, { game: "galaxy" }> {
-  return {
-    game: "galaxy",
-    data: {
-      event_id: eventId,
-      kills: report.kills,
-      bosses: report.bosses,
-      game_finished: report.gameFinished,
-      game_score: report.score,
-    },
-  };
-}

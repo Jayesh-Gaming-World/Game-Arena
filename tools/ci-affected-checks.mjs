@@ -220,6 +220,10 @@ const RULES = [
     ["strike-zone", "strike-zone"],
     ["penalty-kings", "penalty-kings"],
     ["story", "story"],
+    ["bullseye\\.progress", "bullseye"],
+    ["galaxy\\.progress", "galaxy"],
+    ["turbo-rush\\.progress", "turbo-rush"],
+    ["strike-zone\\.progress", "strike-zone"],
   ].map(([file, name]) => [
     new RegExp("^client/src/gameFeatures/" + file + "\\.ts$"),
     scoped(name + " shell feature", uniq([LOBBY, ["Lobby startup performance"], GAMES[name]])),

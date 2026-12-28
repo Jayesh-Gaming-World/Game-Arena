@@ -1,6 +1,3 @@
-// bullseye player instructions and challenge event mapping. Keep game-specific presentation and progress here, not in App.
-import type { Progress } from "../challengeQueue";
-
 export const BULLSEYE_HOW_TO = [
   "You throw darts in 3D from a first-person view, with an overhand throw.",
   "Tap the board to throw, or move the mouse to aim. Your hand sways a little, and a red laser runs from the dart to the spot you are aiming at. The mouse cursor is hidden while it is over the play area.",
@@ -13,17 +10,3 @@ export const BULLSEYE_HOW_TO = [
   "You get 5 darts per game. The goal is the highest total score.",
   "Open Challenges to see today's Bullseye challenges, which earn Arena Currency (AC). They are separate from the Fast Hoops challenges.",
 ];
-
-/** Convert a game callback into the persisted challenge-protocol event. */
-export function bullseyeProgress(dart: { score: number; label: string }, gameFinished: boolean, gameScore: number, eventId: string): Extract<Progress, { game: "bullseye" }> {
-  return {
-    game: "bullseye",
-    data: {
-      event_id: eventId,
-      score: dart.score,
-      bullseye: dart.label === "Bullseye",
-      game_finished: gameFinished,
-      game_score: gameScore,
-    },
-  };
-}
