@@ -219,7 +219,9 @@ test("the side HUD column stays on screen on narrow wide windows and clear of th
 test("V2 ships archived, registered beside V1, and needs no 3D code", async () => {
   assert.match(read("backend/app/game_control.py"), /ARCHIVED_AT_LAUNCH = \("hyper_puck_v2", \*STORY_GAME_SLUGS\)/);
   const app = read("client/App.tsx");
-  assert.ok(app.includes('slug: "hyper-puck", tag') && app.includes('slug: "hyper-puck-v2", tag'));
+  assert.match(app, /import \{ ARENA_CARDS, .* from "\.\/src\/gameCatalog"/);
+  const catalogSource = read("client/src/gameCatalog.ts");
+  assert.ok(catalogSource.includes('slug: "hyper-puck", tag') && catalogSource.includes('slug: "hyper-puck-v2", tag'));
   assert.match(read("client/src/gameScreens.web.tsx"), /hyperpuck2\/HyperPuckV2/);
   for (const file of ["engine.ts", "render.ts", "sound.ts", "api.ts", "HyperPuckV2.web.tsx"]) {
     assert.doesNotMatch(read("client/src/hyperpuck2/" + file), /from "(three|@react-three)/, file);
