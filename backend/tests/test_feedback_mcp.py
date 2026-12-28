@@ -421,7 +421,7 @@ def test_stateless_2026_protocol(client, github):
     discovered = modern("server/discover").json()["result"]
     assert "2026-07-28" in discovered["supportedVersions"]
     assert discovered["resultType"] == "complete" and discovered["cacheScope"] == "private"
-    assert len(modern("tools/list").json()["result"]["tools"]) == 5
+    assert len(modern("tools/list").json()["result"]["tools"]) == 13
     called = modern("tools/call", {"name": "who_am_i"}, "who_am_i").json()["result"]
     assert called["structuredContent"]["github_user"] == "jayeshvenkat"
     mismatch = modern("tools/call", {"name": "who_am_i"}, "list_feedback")
@@ -439,7 +439,9 @@ def test_tools_end_to_end(client, github):
 
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
     assert set(tools) == {"who_am_i", "list_feedback", "create_feedback", "triage_feedback",
-                         "close_feedback"}
+                         "close_feedback", "list_pr_jobs", "get_pr_job", "claim_pr_job",
+                         "renew_pr_claim", "release_pr_claim", "complete_pr_job",
+                         "begin_pr_action", "finish_pr_action"}
     assert tools["who_am_i"]["_meta"]["openai/profile"] is True
 
     me = call(client, token, "who_am_i")["structuredContent"]
