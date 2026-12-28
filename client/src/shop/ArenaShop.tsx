@@ -145,8 +145,10 @@ function ShopModal({ apiBase, headers, balance, onBalance, onClose, purchasesEna
   const cars = state?.cars.filter(car => tab === "shop" || state.owned.includes(car.id)) ?? [];
   const shownBalance = state?.balance ?? balance;
 
+  // Web registers the Escape handler only after the modal animation finishes.
+  // A cached inventory can already be interactive before a fade completes.
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={close}
+    <Modal visible transparent animationType={Platform.OS === "web" ? "none" : "fade"} onRequestClose={close}
       onShow={() => {
         if (Platform.OS === "web") document.getElementById("arena-shop-close")?.focus({ preventScroll: true });
       }}>

@@ -220,6 +220,7 @@ async function check(browser, { name, viewport, touch, account }) {
     await press(inventory);
     await button("Dune GT: Driving").waitFor();
     assert.equal(await card("solar_one").count(), 0);
+    // Escape must work immediately on reopen, even with a cached inventory.
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     await press(open);
@@ -248,6 +249,32 @@ async function check(browser, { name, viewport, touch, account }) {
       await garage.getByRole("button", { name: "Midnight RS: Drive", exact: true }).waitFor();
       await shot("garage-shared-inventory");
       await press(garage.getByRole("button", { name: "Close garage", exact: true }));
+
+      // Equipment chosen in the lobby must not change a parked race's bonus.
+      const gameButton = name => page.getByRole("button", { name, exact: true });
+      await press(gameButton("START RACE"));
+      const bonus = page.locator("#turbo-car-bonus");
+      await bonus.getByText("CAR x1.1").waitFor();
+      await page.locator("#arena-boosts").waitFor();
+      await press(gameButton("Game Arena"));
+      await press(gameButton("Pause game"));
+      const resume = gameButton("Resume Turbo Rush");
+      await resume.waitFor();
+      await press(open);
+      await press(inventory);
+      await press(button("Midnight RS: Drive"));
+      await button("Midnight RS: Driving").waitFor();
+      await press(close);
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(wallet.equipped, "midnight_rs");
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === garageUrl
+          && response.request().method() === "GET" && response.ok()),
+        press(resume),
+      ]);
+      await bonus.getByText("CAR x1.1").waitFor();
+      assert.equal(await bonus.innerText(), "CAR x1.1");
+      await shot("parked-race");
     }
     assert.equal(wallet.unauthorized, 0);
     assert.deepEqual(errors, []);
