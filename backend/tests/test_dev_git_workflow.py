@@ -8,7 +8,8 @@ from time import monotonic
 import httpx
 import pytest
 
-from app import dev_git_workflow as workflow, pr_lifecycle
+from app import dev_code_review, dev_git_workflow as workflow, pr_lifecycle
+from psycopg.types.json import Jsonb
 from app.db import get_connection
 from app.retention import ensure_retention_schema
 from tools.feedback import FeedbackClose, apply_close, init_feedback
@@ -62,9 +63,11 @@ def test_monitor_auth_checked_before_db_or_github(client, dev, monkeypatch, moni
         pytest.fail("Unauthorized request attempted GitHub read.")
     monkeypatch.setattr(workflow, "github_snapshot", forbidden)
     assert client.get(PATH).status_code == 401
+    assert client.get("/api/dev/code-review").status_code == 401
     assert client.get(PATH, params={"active_only": True}).status_code == 401
     other = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
     assert client.get(PATH, headers=other).status_code == 403
+    assert client.get("/api/dev/code-review", headers=other).status_code == 403
     assert client.get(PATH, headers=other, params={"feedback_status": "fixed"}).status_code == 403
     # This also verifies existing sessions lose access on allowlist removal.
     monkeypatch.setenv("DEV_MODE_EMAILS", "different@example.test")
@@ -969,6 +972,73 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     assert next(c for c in view["claims"] if c["job_type"] == "pr_review")["review_url"] is None
 
+    # Developer Code Review read-only route: exact-head GitHub observation,
+    # review URL normalized from numeric PR/review IDs, conversion evidence,
+    # comments that do not change decisions, then stale/superseded approvals.
+    path = "/api/dev/code-review"
+    head = "a" * 40
+    now = datetime.now(timezone.utc)
+    candidate = pull(2301, feedback, "draft") | {
+        "title": "Review candidate", "head": {"sha": head}, "labels": [{"name": "priority:high"}]}
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(candidate))
+    monkeypatch.setattr(dev_code_review, "_refresh", lambda _: None)
+    normalized = dev_code_review._review({"id": 42, "state": "CHANGES_REQUESTED", "commit_id": head,
+        "submitted_at": now.isoformat(), "user": {"login": "jayeshVenkat", "type": "User"},
+        "html_url": "javascript:alert(1)", "body": "<script>danger</script>"}, 2301)
+    comment = dev_code_review._review({"id": 43, "state": "COMMENTED", "commit_id": head,
+        "submitted_at": now.isoformat(), "user": {"login": "jayeshVenkat", "type": "User"},
+        "body": "Additional comment"}, 2301)
+    # GitHub responses are bounded; a provider's next link is never followed.
+    requests = []
+    def upstream(request):
+        requests.append(str(request.url))
+        if request.url.path.endswith("/reviews"):
+            return httpx.Response(200, request=request, headers={"Link": '<https://evil.test/page2>; rel="next"'},
+                                  json=[{"id": 42, "state": "APPROVED", "commit_id": head,
+                                         "submitted_at": now.isoformat(), "user": {"login": "jayeshVenkat"}}])
+        return httpx.Response(200, request=request, json=[{"event": "ready_for_review", "created_at": now.isoformat()}])
+    with httpx.Client(transport=httpx.MockTransport(upstream), follow_redirects=False) as github:
+        fetched = dev_code_review._fetch_detail(github, workflow._parse_pull(candidate), "")
+    assert len(requests) == 2 and all(request.startswith(dev_code_review.API + "/") for request in requests)
+    assert not fetched["reviews_complete"] and fetched["timeline_complete"]
+    assert fetched["events"][0]["event"] == "ready_for_review"
+    payload = {"reviews": [normalized, comment], "reviews_complete": True, "timeline_complete": True,
+               "events": [{"event": "converted_to_draft", "occurred_at": now.isoformat()}]}
+    with get_connection() as conn:
+        conn.execute("DELETE FROM code_review_cache WHERE pr_number=2301")
+        conn.execute("INSERT INTO code_review_cache(pr_number, head_sha, observed_at, payload) VALUES (%s,%s,%s,%s)",
+                     (2301, head, now, Jsonb(payload)))
+    try:
+        response = client.get(path, headers=dev)
+        assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+        data = response.json()["rows"][0]
+        assert data["review_state"] == "changes_requested" and data["converted_to_draft"] is True
+        assert data["current_head_sha"] == head and data["title"] == "Review candidate"
+        assert data["priority"] == "high" and data["actor"] == ACTOR
+        assert data["latest_review"]["review_id"] == 43
+        assert data["rounds"][0]["review_url"] == url
+        assert data["rounds"][0]["reviewed_head_sha"] == head
+        assert data["rounds"][0]["summary"] == "<script>danger</script>"  # plain text payload, not markup
+        assert data["checks"]["expected"] is None and data["checks"]["completed"] is None
+        approved = dict(normalized, review_state="approved")
+        with get_connection() as conn:
+            conn.execute("UPDATE code_review_cache SET payload=%s WHERE pr_number=2301",
+                         (Jsonb(dict(payload, reviews=[approved])),))
+        assert client.get(path, headers=dev).json()["rows"][0]["review_state"] == "approved"
+        candidate["head"]["sha"] = "b" * 40
+        data = client.get(path, headers=dev).json()["rows"][0]
+        assert data["review_stale"] and data["review_state"] == "unknown"
+        assert data["latest_review"]["reviewed_head_sha"] == head
+        with get_connection() as conn:
+            conn.execute("UPDATE code_review_cache SET payload=%s,head_sha=%s WHERE pr_number=2301",
+                         (Jsonb(dict(payload, reviews_complete=False, events=[], timeline_complete=False)), "b" * 40))
+        data = client.get(path, headers=dev).json()["rows"][0]
+        assert not data["review_complete"] and data["review_state"] == "unknown"
+        assert data["latest_review"] is None and data["converted_to_draft"] is None
+    finally:
+        with get_connection() as conn:
+            conn.execute("DELETE FROM code_review_cache WHERE pr_number=2301")
+
 
 def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):
     """Repeated startup DDL must not deadlock a close that locks the row, then updates it.
@@ -1048,3 +1118,4 @@ def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):
         FeedbackClose(status="closed", pr_details=f"https://github.com/{REPO}/pull/2922"),
         f"{LOGIN} (GitHub)",
     )
+
