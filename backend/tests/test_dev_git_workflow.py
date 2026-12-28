@@ -1,6 +1,7 @@
 """Developer-only workflow monitor: real DB/API plus deterministic GitHub fixtures."""
 from datetime import datetime, timedelta, timezone
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -310,6 +311,76 @@ def test_parser_rejects_ambiguous_headers_and_wrong_repo():
     conflict = workflow._parse_pull(pull(2502, 42, body="Feedback: #42\nLifecycle-Owner: different (chatgpt)"))
     assert conflict.has_owner_header and conflict.actor is None
     assert workflow._parse_pull(pull(2503, 42, body="Feedback:\n#42")).feedback_id is None
+
+
+def template_body(feedback_id, login=LOGIN, actor=ACTOR):
+    """The repository's own PR template, filled in with its hidden guidance left in place."""
+    text = (Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
+    for placeholder, value in (("- Feedback: #<id>", f"- Feedback: #{feedback_id}"),
+                               ("- Lifecycle-Owner: <github_login> (<actor>)", f"- Lifecycle-Owner: {login} ({actor})")):
+        assert text.count(placeholder) == 1
+        text = text.replace(placeholder, value)
+    return text
+
+
+@pytest.mark.parametrize("body", [
+    "- Feedback: #42\n- Lifecycle-Owner: {login} ({actor})",
+    "* Feedback: #42\r\n* Lifecycle-Owner: {login} ({actor})\r\n",
+    "  + Feedback: #42\n  + Lifecycle owner: {login} ({actor})",
+    "- Feedback: #42\nLifecycle-Owner: {login} ({actor})\n<!-- Lifecycle-Owner: other (human) -->",
+    None,
+])
+def test_parser_accepts_template_list_headers(body):
+    body = template_body(42) if body is None else body.format(login=LOGIN, actor=ACTOR)
+    parsed = workflow._parse_pull(pull(2504, 42, body=body))
+    assert (parsed.feedback_id, parsed.actor) == (42, ACTOR)
+    assert parsed.has_feedback_header and parsed.has_owner_header
+
+
+@pytest.mark.parametrize("body", [
+    "- Feedback: #42\n- Feedback: #43", "- Feedback: #42\nFeedback: #43", "- Feedback: #42 and #43",
+    "- Feedback: #<id>", "- Feedback:\n  #42",
+])
+def test_parser_still_rejects_ambiguous_list_headers(body):
+    parsed = workflow._parse_pull(pull(2505, 42, body=body))
+    assert parsed.has_feedback_header and parsed.feedback_id is None
+
+
+def test_parser_accepts_repeated_headers_only_when_they_agree():
+    # Some PRs state the ID plainly at the top and again in the template checklist.
+    owner = f"Lifecycle-Owner: {LOGIN} ({ACTOR})"
+    parsed = workflow._parse_pull(pull(2508, 42, body=f"Feedback: #42\n{owner}\n\n- Feedback: #42\n- {owner}"))
+    assert (parsed.feedback_id, parsed.actor) == (42, ACTOR)
+    malformed = workflow._parse_pull(pull(2509, 42, body=f"Feedback: #42\n- Feedback: #<id>\n{owner}\n- Lifecycle-Owner: me"))
+    assert malformed.has_feedback_header and malformed.feedback_id is None
+    assert malformed.has_owner_header and malformed.actor is None
+
+
+def test_parser_ignores_quoted_hidden_and_inline_headers():
+    for body in ("See - Feedback: #42", "`- Feedback: #42`", "> Feedback: #42", "-Feedback: #42",
+                 "<!-- \n- Feedback: #42\n-->", "<!-- unfinished\n- Feedback: #42"):
+        parsed = workflow._parse_pull(pull(2506, 42, body=body))
+        assert not parsed.has_feedback_header and parsed.feedback_id is None, body
+    for owner in ("- Lifecycle-Owner: different (chatgpt)", "- Lifecycle-Owner: <github_login> (<actor>)",
+                  f"- Lifecycle-Owner: {LOGIN} ({ACTOR})\n- Lifecycle-Owner: {LOGIN} (human)"):
+        parsed = workflow._parse_pull(pull(2507, 42, body="- Feedback: #42\n" + owner))
+        assert parsed.has_owner_header and parsed.actor is None, owner
+
+
+def test_template_pr_keeps_its_stage_once_claimed(client, dev, monitor_db, monkeypatch):
+    # A claim names the PR, so an unreadable header used to turn the report's stage to unknown.
+    ready, draft, unreadable = report(2510), report(2511), report(2512)
+    for number, feedback_id in ((2510, ready), (2511, draft), (2512, unreadable)):
+        assert attempt(args(number, feedback_id, job_type=READY))["acquired"]
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(
+        pull(2510, ready, "ready", body=template_body(ready)),
+        pull(2511, draft, "draft", body=template_body(draft)),
+        pull(2512, unreadable, "ready", body=template_body(unreadable) + "\n- Feedback: #1"),
+    ))
+    rows = {row["feedback_id"]: row for row in read(client, dev)["rows"]}
+    assert (rows[ready]["stage"], rows[ready]["pr_state"], rows[ready]["pr_number"]) == ("pr_ready", "ready", 2510)
+    assert rows[draft]["stage"] == "pr_draft"
+    assert rows[unreadable]["stage"] == "unknown" and rows[unreadable]["pr_url"] is None
 
 
 def test_github_fixed_pagination_is_bounded_and_never_follows_remote_links(monkeypatch):
