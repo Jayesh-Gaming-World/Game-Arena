@@ -106,3 +106,30 @@
 .devgw a.devgw-comments:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .devgw .devgw-review-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 0; font-weight: 700; }
 .devgw .devgw-review-summary a.devgw-comments { margin-top: 0; }
+
+/* Compact pre-ready summary pill on collapsed rows and two-track stepper in expanded details. */
+.devgw .devgw-stage-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.devgw .devgw-pre-pill { font-size: 11px; padding: 2px 8px; }
+.devgw .devgw-tracks { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
+.devgw .devgw-track { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(8, 5, 3, 0.35); min-width: 0; }
+.devgw .devgw-track-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.devgw .devgw-track-title { color: var(--gold); font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; }
+.devgw .devgw-stepper { margin: 2px 0; gap: 6px 4px; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
+.devgw .devgw-stepper li { gap: 4px; }
+.devgw .devgw-stepper li[data-step-status="completed"] { color: var(--gold); }
+.devgw .devgw-stepper li[data-step-status="completed"] .devgw-timeline-dot { border-color: rgba(159, 226, 167, 0.75); background: rgba(46, 110, 62, 0.35); color: #b9f0bf; }
+.devgw .devgw-stepper li[data-step-status="failed"] { color: #ffc9c2; font-weight: 800; }
+.devgw .devgw-stepper li[data-step-status="failed"] .devgw-timeline-dot { border-color: rgba(255, 148, 134, 0.75); background: rgba(138, 42, 32, 0.45); color: #ffc9c2; }
+.devgw .devgw-stepper li[data-step-status="optional"] { opacity: 0.62; color: var(--muted); }
+.devgw .devgw-stepper li[data-step-status="optional"] .devgw-timeline-dot { border-style: dashed; border-color: var(--line); background: transparent; color: var(--muted); }
+.devgw .devgw-step-label { display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; line-height: 1.2; }
+.devgw .devgw-step-badge { display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 999px; background: #4e2a10; color: var(--gold); font-size: 10px; font-weight: 900; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.devgw .devgw-step-detail { font-size: 10px; color: var(--muted); line-height: 1.2; font-weight: 500; }
+.devgw .devgw-track-meta { margin: 0; padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .devgw .devgw-tracks { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .devgw .devgw-track { padding: 8px 10px; }
+  .devgw .devgw-stepper { grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); }
+}
