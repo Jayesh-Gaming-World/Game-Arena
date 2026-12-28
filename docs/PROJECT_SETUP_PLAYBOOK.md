@@ -208,6 +208,20 @@ at most 6 browser checks at once (`max-parallel: 6`). Pushes to `main` still
 run the full suite, and superseded runs are never canceled. See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
+**Fail-fast cancellation on mandatory failure (feedback #260).** Each of the
+four mandatory jobs ends with a step that runs only when
+`if: failure() && github.event_name == 'pull_request'`. It logs which
+mandatory check failed and schedules
+`tools/cancel-pr-run-on-mandatory-failure.mjs`, which waits for the failed job
+to record its `failure` conclusion and then cancels the rest of that pull
+request's Lobby startup run plus the sibling `two-players` and `preview` runs
+for the same head, freeing runners so the failure can be fixed immediately.
+The workflow grants `actions: write` for this. Pushes to `main` are never
+cancelled, `enforce-rules` is unchanged, and fork pull requests (read-only
+token, HTTP 403) log a clear message and exit 0 with `continue-on-error: true`.
+To reuse it, copy that step into each required job and copy the helper. See
+[fail-fast cancellation](ci.md#fail-fast-cancellation-when-a-mandatory-check-fails).
+
 **No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the
 mandatory checks or on the path-scoped browser checks. Do not wait for a
 maintainer to click **Re-run failed jobs**. Inspect the failed job log, fix
