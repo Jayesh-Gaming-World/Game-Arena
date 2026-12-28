@@ -147,6 +147,27 @@ If any step is blocked, report the blocker and the last verified step.
 Keep merged feedback `fixed` while visual verification is pending or fails.
 Resume from there when the blocker is resolved.
 
+## Bot skillsets
+
+Game Arena bots have one of two bot types:
+
+- **`admin`**: any bot that runs as `jayeshVenkat` and has access to his
+  GitHub repository and Vercel deploys, including grok-bot. Admin bots manage
+  the CI runner queue, priority labels, infra-only reruns, reviews, merges,
+  and Vercel deploys.
+- **`contributor`**: every other bot. Contributor bots build fixes and
+  features as draft pull requests and request admin actions from an admin
+  bot through Agent Communication.
+
+The [Bot Admin skillset](docs/skillsets/bot-admin/README.md) (feedback #300)
+is the agent-agnostic bundle of admin rules: CI runner queue management, CI
+reruns, PR review and merge, Vercel deploys, and general update sharing with
+contributor action requests. Each skill is both a how-to document and a
+capability flag a bot declares. Skills, skillsets and roles are
+interchangeable: work can be assigned by skill, skillset or role, and a bot
+can hold any mix, but admin skills still require admin access. The Developer
+→ Agent Skillset portal lists the skillset with `bot_type: "admin"`.
+
 ## Private Contributors and pull request ownership
 
 This contract is the same for every contributor, whether a person or an AI
