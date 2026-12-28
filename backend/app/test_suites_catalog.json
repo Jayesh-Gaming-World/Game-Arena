@@ -3529,7 +3529,7 @@
         {
           "test_id": "backend/tests/test_hyper_puck_lag.py::test_physics_keeps_ticking_while_database_sync_is_slow",
           "test_name": "test_physics_keeps_ticking_while_database_sync_is_slow",
-          "description": "Verifies physics keeps ticking while database sync is slow. (hyper puck lag)",
+          "description": "advance() must finish while a database sync is still blocked in flight. The sync waits on an event instead of a short sleep, so CI scheduler jitter cannot fail the test, and a regression that makes advance() wait on t...",
           "file_path": "backend/tests/test_hyper_puck_lag.py",
           "line_number": 80,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_lag.py#L80"
@@ -3539,24 +3539,24 @@
           "test_name": "test_repeated_dead_match_requests_do_not_hit_the_database",
           "description": "Verifies repeated dead match requests do not hit the database. (hyper puck lag)",
           "file_path": "backend/tests/test_hyper_puck_lag.py",
-          "line_number": 104,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_lag.py#L104"
+          "line_number": 149,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_lag.py#L149"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_lag.py::test_later_hits_and_power_smashes_stay_in_the_event_list",
           "test_name": "test_later_hits_and_power_smashes_stay_in_the_event_list",
           "description": "Verifies later hits and power smashes stay in the event list. (hyper puck lag)",
           "file_path": "backend/tests/test_hyper_puck_lag.py",
-          "line_number": 136,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_lag.py#L136"
+          "line_number": 181,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_lag.py#L181"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_lag.py::test_fast_mallet_sweep_does_not_tunnel_through_the_puck",
           "test_name": "test_fast_mallet_sweep_does_not_tunnel_through_the_puck",
           "description": "Verifies fast mallet sweep does not tunnel through the puck. (hyper puck lag)",
           "file_path": "backend/tests/test_hyper_puck_lag.py",
-          "line_number": 162,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_lag.py#L162"
+          "line_number": 207,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_lag.py#L207"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_first_player_waits_and_second_is_paired",
