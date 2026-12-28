@@ -1,3 +1,4 @@
+import * as turboTracks from "../client/src/turboTracks.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -52,6 +53,7 @@ function player(game, seat, events=[]) {
     },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { Platform: { OS: "ios" }, StyleSheet: { create: x => x }, useWindowDimensions: () => ({width:390,height:844}) },
+    "./turboTracks": turboTracks,
     "./turbo": turbo, "./galaxy": galaxy, "./hardcore": hardcore,
     "./TurboStage": { TurboStage: "stage" }, "./GalaxyStage": { GalaxyStage: "stage" },
     "./turboSound": { createTurboSounds: () => ({ unlock: noop }) },

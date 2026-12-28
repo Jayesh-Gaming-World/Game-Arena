@@ -214,6 +214,8 @@
   .devfb-heading { gap: 6px; }
   #dev-feedbacks .devfb-heading h1 { white-space: normal; line-height: 1.2; overflow: visible; overflow-wrap: anywhere; }
   .devfb-heading .devfb-count { padding-inline: 6px; }
+  /* The Total tile shows this number; leave the room to the title. */
+  .devfb-count-total { display: none; }
   .devfb-heading .devfb-btn { width: 40px; padding: 0; }
   .devfb-heading em { display: none; }
   .devfb-heading .devfb-btn > span { font-size: 19px; line-height: 1; }

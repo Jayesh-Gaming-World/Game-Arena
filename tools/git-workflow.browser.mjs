@@ -50,7 +50,7 @@ const reports = [
       recovery_eligible_at: time(-62), updated_at: time(-962), status: "recovery_needed",
       checkpoint: "Action remains locked. Verify fork state before any retry.", last_verified_action: "mark_fixed",
     })] }),
-  report(203, "Improve scoreboard layout", "merged", 241, { feedback_status: "fixed" }),
+  report(203, "Improve scoreboard layout", "merged", 241, { feedback_status: "fixed", owner_login: null }),
   report(208, "Practice mode improvements", "pr_ready", 246, { owner_login: "jayeshVenkat", actor: "claude" }),
   report(209, "Controller accessibility", "in_progress", null),
   report(210, "Improve game instructions", "open", null, { feedback_status: "open", owner_login: null, actor: null }),
@@ -66,7 +66,7 @@ const reports = [
       action_started_at: time(-960), active_action: "close_feedback", recovery_eligible_at: time(-60),
       checkpoint: "Closure may have succeeded. Read back before finishing.", status: "recovery_needed",
     })] }),
-  report(211, "Unverified PR association", "unknown", null, { pr_state: "unknown" }),
+  report(211, "Unverified PR association", "unknown", null, { pr_state: "unknown", actor: null }),
   report(212, "Fixed item awaiting verified PR association", "unknown", null, { feedback_status: "fixed", pr_state: "unknown" }),
 ];
 const activeReports = reports.filter(r => ["in_progress", "fixed"].includes(r.feedback_status));
@@ -286,6 +286,31 @@ async function exercise(browser, mobile) {
     const feedbacks = page.locator("#dev-feedbacks");
     await feedbacks.waitFor();
     await monitor.waitFor({ state: "hidden" });
+    // #215: the page opens on In progress and every other status stays one choice away.
+    const statusFilter = feedbacks.locator(".devfb-toolbar").getByRole("combobox", { name: "Status", exact: true });
+    const shownStatuses = () => feedbacks.locator("tbody .devfb-status").evaluateAll(nodes => nodes.map(n => n.dataset.status));
+    const countOf = status => feedback.filter(item => !status || item.status === status).length;
+    await feedbacks.locator("tbody tr").first().waitFor();
+    assert.deepEqual(await shownStatuses(), Array(countOf("in_progress")).fill("in_progress"),
+      label + " Production Feedbacks opens on In progress");
+    const filtersToggle = feedbacks.locator(".devfb-toggle");
+    if (await filtersToggle.isVisible()) await press(filtersToggle);
+    assert.equal(await statusFilter.inputValue(), "in_progress", label + " Status filter shows the default");
+    for (const status of ["closed", "", "in_progress"]) {
+      await statusFilter.selectOption(status);
+      assert.equal((await shownStatuses()).length, countOf(status), label + " Status filter can show " + (status || "all statuses"));
+    }
+    if (await filtersToggle.isVisible()) await press(filtersToggle);
+    const brokenWords = await feedbacks.locator("h1").evaluate(node => {
+      const text = node.firstChild;
+      return [...text.data.matchAll(/\S+/g)].filter(({ 0: word, index }) => {
+        const range = document.createRange();
+        range.setStart(text, index);
+        range.setEnd(text, index + word.length);
+        return range.getClientRects().length > 1;
+      }).map(match => match[0]);
+    });
+    assert.deepEqual(brokenWords, [], label + " Production Feedbacks title keeps its words whole");
     const feedbackShortcut = () => assertHeaderShortcut(page, feedbacks, "Git Workflow", "Refresh",
       "Close production feedbacks", label + " Production Feedbacks");
     const workflowShortcut = () => assertHeaderShortcut(page, monitor, "Feedbacks", "Refresh workflow",
@@ -371,6 +396,16 @@ async function exercise(browser, mobile) {
     await status(201, "recovery_needed").first().waitFor(); // even when report already closed
     await status(202, "completed").first().waitFor();
     assert.match(await row(206).innerText(), /chatgpt/i);
+    // Owner and bot actor share one inline label: login(actor).
+    const ownerText = async (id) => (await row(id).locator(".devgw-owner").allInnerTexts()).map(t => t.trim());
+    assert.deepEqual(await ownerText(206), ["vsundramurthy(chatgpt)", "vsundramurthy(chatgpt)"], label + " claim rows show login(actor)");
+    assert.deepEqual(await ownerText(204), ["jayeshVenkat(grok-bot)"], label + " recovery row shows login(actor)");
+    assert.deepEqual(await ownerText(208), ["jayeshVenkat(claude)"], label + " unclaimed row shows login(actor)");
+    assert.deepEqual(await ownerText(203), ["chatgpt"], label + " actor-only row has no empty parentheses");
+    assert.deepEqual(await ownerText(211), ["vsundramurthy"], label + " login-only row has no empty parentheses");
+    assert.deepEqual(await ownerText(210), ["Unassigned"], label + " unknown owner stays Unassigned");
+    const stackedOwner = await monitor.locator(".devgw-claim-row small").filter({ hasText: /^\s*(vsundramurthy|jayeshVenkat)\s*$/ }).count();
+    assert.equal(stackedOwner, 0, label + " owner login is not stacked under the actor");
     assert.match(await row(206).innerText(), /local[ -]primary/i);
     assert.match(await row(207).innerText(), /cloud[ -]standby/i);
     assert.match(await row(204).innerText(), /sync[ _-]fork/i);
@@ -391,6 +426,39 @@ async function exercise(browser, mobile) {
     assert.equal(await safeLink.getAttribute("href"), "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244");
     await assertLayout(page, monitor, label + " workflow");
     await page.screenshot({ path: "git-workflow-" + label + "-overview.png", animations: "disabled", caret: "hide" });
+
+    // A cached GitHub draft must not pull a fixed or post-merge row back to "PR draft".
+    const baseline = state;
+    state = { ...snapshot(), rows: [
+      report(218, "Stale cached draft beside fixed feedback", "pr_draft", 253, { feedback_status: "fixed", pr_state: "draft" }),
+      report(219, "Stale cached draft during post-merge check", "pr_draft", 254, { feedback_status: "fixed", pr_state: "draft",
+        claims: [claim({ pr_number: 254 })] }),
+      report(207, "Mobile controls improvement", "pr_draft", 245),
+    ] };
+    await refresh();
+    await count(3);
+    assert.equal(await row(218).getAttribute("data-stage"), "merged", label + " fixed feedback stays Merged when GitHub cache still says draft");
+    assert.match(await row(218).innerText(), /Feedback: Fixed/);
+    assert.doesNotMatch(await row(218).locator(".devfb-status").first().innerText(), /PR draft/);
+    assert.equal(await row(219).getAttribute("data-stage"), "post_merge", label + " post-merge claim stays Post merge when GitHub cache still says draft");
+    assert.equal(await row(207).getAttribute("data-stage"), "pr_draft", label + " an in-progress draft stays PR draft");
+    await expand(218);
+    await details.locator('[data-github-observation="lagging"]').waitFor();
+    assert.match(await details.innerText(), /GitHub observation still shows draft/);
+    assert.match(await details.locator(".devgw-metrics").innerText(), /Draft/);
+    await assertLayout(page, monitor, label + " stale draft guard");
+    await page.screenshot({ path: "git-workflow-" + label + "-stale-draft.png", animations: "disabled", caret: "hide" });
+    if (mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(() => innerWidth === 844 && innerHeight === 390);
+      await assertLayout(page, monitor, "landscape stale draft guard");
+      await page.screenshot({ path: "git-workflow-landscape-stale-draft.png", animations: "disabled", caret: "hide" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => innerWidth === 390 && innerHeight === 844);
+    }
+    state = baseline;
+    await refresh();
+    await count(reports.length);
 
     // Feedback / PR rows start collapsed; the developer clicks to expand or collapse.
     const assertAllCollapsed = async why => {
@@ -511,6 +579,12 @@ async function exercise(browser, mobile) {
     }
     assert.match(detailText, /(?:6m\s+(4[0-9]|5[0-9])s|7m\s+[0-9]s)/i, label + " claim age derived from server snapshot");
     assert.match(detailText, /(?:12m\s+[0-2]?[0-9]s|11m\s+5[0-9]s)/i, label + " lease countdown derived from server snapshot");
+    const ownerMetric = details.locator(".devgw-metrics > div").filter({ has: page.getByText("Lifecycle owner", { exact: true }) });
+    assert.match(await ownerMetric.innerText(), /vsundramurthy\(chatgpt\)/, label + " detail lifecycle owner is login(actor)");
+    const holderMetric = details.locator(".devgw-metrics > div").filter({ has: page.getByText("Claim holder", { exact: true }) }).first();
+    const holderText = await holderMetric.innerText();
+    assert.match(holderText, /vsundramurthy\(chatgpt\) · Local primary/, label + " claim holder is login(actor) plus worker: " + holderText);
+    assert.equal((holderText.match(/vsundramurthy/g) || []).length, 1, label + " claim holder does not repeat the owner login");
     const doneDetail = await details.locator('.devgw-claim-detail[data-claim-status="completed"]').innerText();
     assert.match(doneDetail, /^Mark ready for review/);
     assert.doesNotMatch(doneDetail, /Lease expires|Current action|Claim held for|Last renewal/i, label + " finished job details stay relevant");

@@ -1,13 +1,21 @@
 // Turbo Rush scenery painted on the GPU: the sunset sky, the sea, the road and the cliffs.
 import * as THREE from "three";
+import type { TurboTrackId } from "./turboTracks";
 import { surfaceMaps } from "./turboTextures";
 
 export const SUN_DIR = new THREE.Vector3(0.26, 0.11, -0.96).normalize();
 export const HAZE = new THREE.Color("#e2766a");
 
 /** Values every shader reads: how far the car has travelled, the bend of the road and time. */
+export const TRACK_ATMOSPHERE = {
+  coast: { index: 0, haze: "#e2766a", ground: "#60364b", sky: "#3a1442", light: "#ffac55", fill: "#ffc9a8", rim: "#c58cff", ambient: "#ffb0a8" },
+  alpine: { index: 1, haze: "#b2c8d8", ground: "#b6d0dc", sky: "#567c9b", light: "#f4faff", fill: "#d6eeff", rim: "#9dcafa", ambient: "#e7f4ff" },
+  desert: { index: 2, haze: "#d9a066", ground: "#c08a55", sky: "#8bc4df", light: "#ffe0a1", fill: "#ffe4bd", rim: "#ff9756", ambient: "#ffdbaf" },
+  neon: { index: 3, haze: "#25224d", ground: "#17172b", sky: "#100a2f", light: "#619fff", fill: "#a9c6ff", rim: "#f45aff", ambient: "#8599ea" },
+} satisfies Record<TurboTrackId, { index: number; haze: string; ground: string; sky: string; light: string; fill: string; rim: string; ambient: string }>;
+
 export function sharedUniforms() {
-  return { uTravel: { value: 0 }, uBend: { value: 0 }, uTime: { value: 0 }, uSun: { value: SUN_DIR }, uHaze: { value: HAZE } };
+  return { uTravel: { value: 0 }, uBend: { value: 0 }, uTime: { value: 0 }, uSun: { value: SUN_DIR }, uHaze: { value: HAZE.clone() }, uTrack: { value: 0 } };
 }
 export type Shared = ReturnType<typeof sharedUniforms>;
 
@@ -55,11 +63,33 @@ export function skyMaterial(shared: Shared): THREE.ShaderMaterial {
       void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
     `,
     fragmentShader: `
-      uniform vec3 uSun; uniform float uTime; varying vec3 vDir;
+      uniform vec3 uSun; uniform float uTime; uniform float uTrack; varying vec3 vDir;
       ${NOISE}
       ${SKY_COLOR}
       void main() {
         vec3 d = normalize(vDir);
+        // The coast retains its original sky; other climates have distinct skies.
+        if (uTrack > 0.5) {
+          float h = max(d.y, 0.0);
+          vec3 c;
+          float cloud = smoothstep(0.46, 0.76, fbm(d.xz / (h + 0.22) * vec2(1.8, 3.6))) * smoothstep(0.015, 0.12, h);
+          if (uTrack < 1.5) {
+            c = mix(vec3(0.66, 0.81, 0.93), vec3(0.12, 0.35, 0.70), smoothstep(0.0, 0.65, h));
+            c = mix(c, vec3(1.05, 1.10, 1.20), cloud * 0.82);
+          } else if (uTrack < 2.5) {
+            c = mix(vec3(0.98, 0.72, 0.42), vec3(0.21, 0.56, 0.87), smoothstep(0.0, 0.52, h));
+            c = mix(c, vec3(1.05, 0.92, 0.72), cloud * 0.23);
+            c += vec3(1.8, 1.2, 0.55) * pow(max(dot(d, normalize(vec3(0.36, 0.32, -0.88))), 0.0), 150.0);
+          } else {
+            c = mix(vec3(0.14, 0.025, 0.23), vec3(0.006, 0.009, 0.055), smoothstep(0.0, 0.45, h));
+            c += vec3(0.14, 0.015, 0.23) * pow(max(dot(d, normalize(vec3(-0.65, 0.02, -0.75))), 0.0), 12.0);
+            float stars = step(0.997, hash(floor(d.xz / (h + 0.12) * 420.0))) * smoothstep(0.07, 0.2, h);
+            c += stars * vec3(0.67, 0.86, 1.0);
+          }
+          gl_FragColor = vec4(c, 1.0);
+          ${OUTPUT}
+          return;
+        }
         vec3 c = skyColor(d, uSun);
         float disc = smoothstep(0.99925, 0.99955, dot(d, uSun));
         c = mix(c, vec3(2.3, 1.7, 0.95), disc);
@@ -226,11 +256,20 @@ export function landMaterial(shared: Shared, side: -1 | 1): THREE.ShaderMaterial
     vertexShader: `
       ${BENT}
       ${NOISE}
-      uniform float uTravel; uniform float uSide;
+      uniform float uTravel; uniform float uSide; uniform float uTrack;
       varying vec3 vWorld; varying vec3 vNormalW; varying float vHeight; varying float vAcross;
       vec3 land(float a, float z) {
         float s = uTravel - z;
         float x, y;
+        if (uTrack > 0.5) {
+          x = uSide * (8.05 + a * a * 100.0);
+          float rise = smoothstep(0.16, 0.90, a);
+          float rolling = fbm(vec2(s * 0.025, a * 3.5));
+          y = -0.06;
+          if (uTrack < 1.5) y += rise * (rolling * 15.0 - 2.0);
+          else if (uTrack < 2.5) y += rise * rolling * 8.0;
+          return vec3(x, y, z);
+        }
         if (uSide < 0.0) {
           float wall = smoothstep(0.06, 0.34, a);
           float n = fbm(vec2(s * 0.022, a * 3.0));
@@ -262,7 +301,7 @@ export function landMaterial(shared: Shared, side: -1 | 1): THREE.ShaderMaterial
       }
     `,
     fragmentShader: `
-      uniform float uTravel; uniform vec3 uSun; uniform float uSide; uniform sampler2D uRock;
+      uniform float uTravel; uniform vec3 uSun; uniform float uSide; uniform float uTrack; uniform sampler2D uRock;
       varying vec3 vWorld; varying vec3 vNormalW; varying float vHeight; varying float vAcross;
       ${NOISE}
       ${HAZE_FRAG}
@@ -273,6 +312,26 @@ export function landMaterial(shared: Shared, side: -1 | 1): THREE.ShaderMaterial
         vec4 tx = texture2D(uRock, p.zy / 9.0), ty = texture2D(uRock, p.xz / 7.0), tz = texture2D(uRock, p.xy / 9.0);
         vec4 fine = texture2D(uRock, (p.zy + p.xz) / 2.3);
         float tone = dot(vec3(tx.a, ty.a, tz.a), w);
+        if (uTrack > 0.5) {
+          float patch = fbm(p.xz * 0.35);
+          vec3 c;
+          if (uTrack < 1.5) {
+            c = mix(vec3(0.27, 0.39, 0.43), vec3(0.78, 0.90, 0.97), smoothstep(0.27, 0.59, patch));
+            c *= 0.87 + 0.22 * tone;
+          } else if (uTrack < 2.5) {
+            c = mix(vec3(0.42, 0.17, 0.058), vec3(0.81, 0.50, 0.22), patch);
+            c *= 0.80 + 0.35 * tone;
+          } else {
+            c = mix(vec3(0.018, 0.025, 0.046), vec3(0.043, 0.06, 0.10), smoothstep(0.025, 0.045, vAcross));
+            float tile = step(0.97, fract(p.x / 3.0)) + step(0.985, fract(p.z / 4.0));
+            c *= 1.0 - min(1.0, tile) * 0.25;
+            c += vec3(0.04, 0.44, 0.72) * (1.0 - smoothstep(0.08, 0.30, abs(vAcross - 0.087) * 17.4));
+            c += vec3(0.66, 0.035, 0.36) * (1.0 - smoothstep(0.06, 0.23, abs(vAcross - 0.140) * 28.0));
+          }
+          gl_FragColor = vec4(haze(c, length(vWorld - cameraPosition)), 1.0);
+          ${OUTPUT}
+          return;
+        }
         vec3 bump = vec3(0.0, tx.y * 2.0 - 1.0, tx.x * 2.0 - 1.0) * w.x
                   + vec3(ty.x * 2.0 - 1.0, 0.0, ty.y * 2.0 - 1.0) * w.y
                   + vec3(tz.x * 2.0 - 1.0, tz.y * 2.0 - 1.0, 0.0) * w.z;

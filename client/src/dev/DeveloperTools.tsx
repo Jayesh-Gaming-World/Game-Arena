@@ -6,6 +6,7 @@ import { TerminalIcon } from "./DeveloperButton";
 import { listActivePlayers } from "./activePlayersApi";
 
 // Loaded on demand, so players never download the developer workspace.
+const StartupPerformancePage = lazy(() => import("./StartupPerformancePage").then((module) => ({ default: module.StartupPerformancePage })));
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
 const GitWorkflowTool = lazy(() => import("./GitWorkflowTool").then((module) => ({ default: module.GitWorkflowTool })));
 const ArenaBoostPage = lazy(() => import("./ArenaBoostPage").then((module) => ({ default: module.ArenaBoostPage })));
@@ -43,6 +44,10 @@ function ReloadIcon() {
   return <Text aria-hidden style={styles.glyph}>＋</Text>;
 }
 
+function StartupIcon() {
+  return <Text aria-hidden style={styles.glyph}>⏱</Text>;
+}
+
 function ContributorsIcon() {
   return <Text aria-hidden style={styles.glyph}>✦</Text>;
 }
@@ -57,6 +62,7 @@ const TOOLS = [
   { id: "reload", label: "Reload AC", description: "Add AC for testing", Icon: ReloadIcon },
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
+  { id: "startup", label: "Startup Performance", description: "Lobby and backend load timings", Icon: StartupIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];
@@ -150,6 +156,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "startup") {
+    return (
+      <Suspense fallback={null}>
+        <StartupPerformancePage onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
   if (tool === "contributors") {
     return (
       <Suspense fallback={null}>
@@ -172,7 +186,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if (id === "git-workflow" && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
               return (

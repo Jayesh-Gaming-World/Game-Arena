@@ -4,7 +4,7 @@ import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import { DEV_FEEDBACK_LIMIT, devFeedbackErrorMessage, listDevFeedback, updateDevFeedback } from "./devFeedbackApi";
 import {
   changedFields, DEV_GAMES, DEV_KINDS, DEV_REPORTED_GAMES, DEV_PLATFORMS, DEV_PRIORITIES, DEV_SCOPES, DEV_SOURCES, DEV_STATUSES, draftProblem,
-  FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFeedbackGames, knownFixers, reportedFromOptions, labelFor, NO_FILTERS, optionsWith, parseServerTime,
+  DEFAULT_FILTERS, FIELD_LIMITS, filterFeedback, gameLabel, hasActiveFilters, hasLearning, inProgressFor, knownFeedbackGames, knownFixers, reportedFromOptions, labelFor, NO_FILTERS, optionsWith, parseServerTime,
   knownFixerActors, knownReporterActors, parsePrDetails, prDetailLinks, reporterOf, rowFixer, rowFixerActor, rowReporterActor, rowTags, scopeLabel, sortFeedback, summarize, toApiPatch, toDraft,
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
@@ -207,7 +207,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
-  const [filters, setFilters] = useState<FeedbackFilters>(NO_FILTERS);
+  const [filters, setFilters] = useState<FeedbackFilters>(DEFAULT_FILTERS);
   const [sort, setSort] = useState<SortKey>("newest");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -253,6 +253,7 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
 
   const set = (key: keyof FeedbackFilters, value: string) => setFilters((current) => ({ ...current, [key]: value }));
   const visible = sortFeedback(filterFeedback(rows, filters), sort);
+  const onlyDefaultFilters = Object.entries(DEFAULT_FILTERS).every(([key, value]) => filters[key as keyof FeedbackFilters] === value);
   const counts = summarize(rows);
   const editing = rows.find((row) => row.id === editingId) ?? null;
   const dropdowns = [filters.status, filters.priority, filters.kind, filters.platform, filters.source,
@@ -283,7 +284,8 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
               </button>
               <h1>Production Feedbacks</h1>
               <span className="devfb-count" aria-live="polite">
-                {loaded ? (visible.length === rows.length ? rows.length : visible.length + " of " + rows.length) : "…"}
+                {loaded ? visible.length : "…"}
+                {loaded && visible.length !== rows.length ? <span className="devfb-count-total"> of {rows.length}</span> : null}
               </span>
               <button type="button" className="devfb-btn devfb-switch" onClick={onGitWorkflow} aria-label="Git Workflow" title="Git Workflow">
                 <span aria-hidden="true">⇄</span><em>Git Workflow</em>
@@ -428,9 +430,10 @@ export function FeedbacksPage({ apiBase, token, onBack, onGitWorkflow, onClose }
           </table>
           {!visible.length && !error ? (
             <div className="devfb-empty" role="status">
-              {loading && !loaded ? "Loading feedback…" : rows.length ? "No reports match these filters." : "No feedback yet."}
+              {loading && !loaded ? "Loading feedback…" : !rows.length ? "No feedback yet."
+                : onlyDefaultFilters ? "No reports are in progress." : "No reports match these filters."}
               {loaded && rows.length ? (
-                <button type="button" className="devfb-btn" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>
+                <button type="button" className="devfb-btn" onClick={() => setFilters(NO_FILTERS)}>{onlyDefaultFilters ? "Show all reports" : "Clear filters"}</button>
               ) : null}
             </div>
           ) : null}

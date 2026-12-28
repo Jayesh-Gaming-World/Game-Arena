@@ -134,6 +134,7 @@ from `web/` and answer API requests with synthetic data.
 | Check | Command |
 | --- | --- |
 | Lobby smoke | `node tools/dialogs.browser.mjs --smoke` |
+| Lobby startup performance | `node tools/lobby-startup.browser.mjs` |
 | Dialog regressions | `node tools/dialogs.browser.mjs` |
 | Active Players UI | `node tools/active-players.browser.mjs` |
 | Git Workflow UI | `node tools/git-workflow.browser.mjs` |
@@ -142,8 +143,10 @@ from `web/` and answer API requests with synthetic data.
 | Fast Hoops idle UI | `node tools/hoops-idle.browser.mjs` |
 | Arena Boosts UI | `node tools/boosts.browser.mjs`<br>`node tools/arena-boost.browser.mjs`<br>`node tools/reload-ac.browser.mjs`<br>`node tools/gamer-id.browser.mjs`<br>`node tools/ac-economy.browser.mjs` |
 | Hyper Puck UI | `node tools/hyperpuck-idle.browser.mjs` |
+| Hyper Puck V2 UI | `node tools/hyper-puck-v2.browser.mjs` |
 | Strike Zone UI | `node tools/strike-camera.browser.mjs` |
 | Turbo Rush UI | `node tools/turbo-idle.browser.mjs`<br>`node tools/garage.browser.mjs` |
+| Turbo Tracks UI | `node tools/turbo-tracks.browser.mjs` |
 | Hardcore UI | `node tools/hardcore.browser.mjs` |
 
 The **browser** check runs `node tools/startup.browser.mjs`, which needs
@@ -168,12 +171,9 @@ server. They refuse port 8000 and any address that is not loopback.
 ```sh
 node tools/multiplayer.browser.mjs http://127.0.0.1:8046
 node tools/club-join-notice.browser.mjs http://127.0.0.1:8046
+node tools/club-duel-final.browser.mjs http://127.0.0.1:8046
 node tools/turbo-live.browser.mjs http://127.0.0.1:8046
 ```
-
-`node tools/hyper-puck-v2.browser.mjs` (no server) and
-`node tools/club-duel-final.browser.mjs http://127.0.0.1:8046` (local server)
-cover Hyper Puck V2 and the end of a Club duel in the same way.
 
 On failure, inspect the reported viewport and step and the matching
 `failure-*.png` files. GitHub Actions retains these images for five days.

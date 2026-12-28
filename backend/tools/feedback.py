@@ -867,7 +867,11 @@ def apply_close(feedback_id: int, payload: FeedbackClose, actor: str | None = No
     # A blank implementation keeps its old meaning of "leave unchanged".
     if changes.get("implementation", "") is None:
         del changes["implementation"]
-    return _update(feedback_id, changes, actor, require_fixer_actor=require_fixer_actor)
+    result = _update(feedback_id, changes, actor, require_fixer_actor=require_fixer_actor)
+    if result.status in ("fixed", "closed"):
+        from app.dev_git_workflow import invalidate_github_pr_cache
+        invalidate_github_pr_cache()
+    return result
 
 
 @router.get("/api/version/upstream")

@@ -173,6 +173,8 @@ async function check(browser, { name, viewport, touch }) {
 
     // One life, so that the first crash reaches the results screen.
     await press(page.locator("#hardcore-toggle"));
+    // Match the Hardcore fixture so traffic hits the starting lane on the first row.
+    await page.evaluate(() => { Math.random = () => 0; });
     if (touch) await press(button("START RACE"));
     else await page.keyboard.press("Space");
     await page.locator("#turbo-car-bonus").getByText("CAR x1.1").waitFor();
@@ -182,6 +184,7 @@ async function check(browser, { name, viewport, touch }) {
 
     // The results screen offers the garage too, with everything in view.
     await page.locator("#turbo-gameover").waitFor({ timeout: 150000 });
+    await reachable(page.locator("#turbo-track-select"), "Track selector on results");
     for (const [target, label] of [[button("PLAY AGAIN"), "Play again"], [page.locator("#hardcore-toggle"), "Hardcore lever"], [open, "Garage on results"]]) await reachable(target, label);
     const over = await page.locator("#turbo-gameover").evaluate(node => {
       const stage = document.getElementById("turbo-stage").getBoundingClientRect();

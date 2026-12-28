@@ -81,8 +81,10 @@ async function inReach(page, name) {
 }
 
 async function checkQueueRefresh(width, height) {
-  const page = await lobby(width, height);
   const tap = width < 640;
+  // This flow checks queue persistence. Use the phone's low graphics preset
+  // so cold WebGL startup on software renderers does not starve touch input.
+  const page = await lobby(width, height, { lowGraphics: tap });
   const press = locator => tap ? locator.tap() : locator.click();
   const queues = (count) => `Queues, ${count} waiting, 0 ready`;
   const traffic = [];
@@ -119,6 +121,8 @@ async function checkQueueRefresh(width, height) {
     await page.locator("#club-queue-badge").waitFor({ state: "hidden" });
     if (tap) {
       await press(page.locator("#arena-tile-hyper-puck"));
+      // Wait for the loading gate and verify the touch target before tapping.
+      await inReach(page, "Play Online 1v1");
       await press(button(page, "Play Online 1v1"));
       // The response to join can reach Playwright before the app stores the
       // ticket. A poll confirms the page can release that ticket on reload.

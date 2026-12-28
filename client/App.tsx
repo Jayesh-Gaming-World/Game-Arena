@@ -43,6 +43,7 @@ import { selectGame } from "./src/gamePerformance";
 import { GameGate } from "./src/GameGate";
 import { initialGameLink, rememberGameLink, replaceGameLink, useGameAvailability } from "./src/gameAvailability";
 import { isPlayableGame } from "./src/gameAvailabilityModel";
+import { afterPaint, createStartupRequestCache, markStartup } from "./src/startupTiming";
 import { GameSessionSlot, type GameSessionStatus } from "./src/gameSessionContext";
 import { LeaveGameDialog, ResumeGames, RESUME_ROW_HEIGHT, type PausedGame } from "./src/GameSessionControls";
 import { PAUSED_TRAY_PADDING, pausedTray } from "./src/pausedTray";
@@ -563,6 +564,13 @@ function Arena({ signOut }: { signOut: () => void }) {
   const [nameError, setNameError] = useState("");
   const [apiBase, setApiBase] = useState(defaultApiBase());
   const { games: availableGames, error: availabilityError, refresh: refreshAvailability, onGameStatusChange } = useGameAvailability(apiBase, ARENA_GAME_SLUGS);
+  // Give the catalogue the first network/paint opportunity. Never wait for
+  // background wallet/presence work to render the actual games.
+  const [backgroundStartup, setBackgroundStartup] = useState(Platform.OS !== "web");
+  useEffect(() => {
+    if (backgroundStartup || (!availableGames && !availabilityError)) return;
+    return afterPaint(() => setBackgroundStartup(true));
+  }, [backgroundStartup, availableGames, availabilityError]);
   const [pendingGameLink, setPendingGameLink] = useState(initialGameLink);
   const [unavailableGame, setUnavailableGame] = useState<string | null>(null);
   const build = useBuildInfo(apiBase);
@@ -638,13 +646,14 @@ function Arena({ signOut }: { signOut: () => void }) {
   // True only after "My reports" has loaded successfully at least once for this session.
   const [feedbackLoaded, setFeedbackLoaded] = useState(false);
   const [authReady, setAuthReady] = useState(false);
+  useEffect(() => { if (authReady) markStartup("auth-settled"); }, [authReady]);
   const [sessionToken, setSessionToken] = useState("");
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   // The server decides who is a developer and checks it again on every developer request.
   const isDeveloper = Platform.OS === "web" && Boolean(profile?.is_dev);
   const [developerOpen, setDeveloperOpen] = useState(false);
   useEffect(() => { if (!isDeveloper) setDeveloperOpen(false); }, [isDeveloper]);
-  const [providers, setProviders] = useState<AuthProviders | null>(null);
+  const providerRequests = useRef(createStartupRequestCache<AuthProviders>()).current;
   const [loginOpen, setLoginOpen] = useState(false);
   const [accountDeletedNotice, setAccountDeletedNotice] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
@@ -707,6 +716,24 @@ function Arena({ signOut }: { signOut: () => void }) {
   const clubCard = ARENA_CARDS[clubIndex];
   const currentGame = GAME_ROUTES.find(game => game.screen === screen && (screen !== "club" || game.index === clubIndex));
   const visibleCards = ARENA_CARDS.filter(card => availableGames?.[card.slug] === "active");
+  const lobbyHasCards = visibleCards.length > 0 && screen === "arena" && pendingGameLink === null;
+  useEffect(() => {
+    if (Platform.OS !== "web" || !lobbyHasCards || typeof document === "undefined") return;
+    let cancel: (() => void) | undefined;
+    const observePaint = () => {
+      cancel?.();
+      if (document.visibilityState !== "visible") return;
+      cancel = afterPaint(() => {
+        if (document.visibilityState === "visible") markStartup("lobby-painted");
+      }, null);
+    };
+    observePaint();
+    document.addEventListener("visibilitychange", observePaint);
+    return () => {
+      cancel?.();
+      document.removeEventListener("visibilitychange", observePaint);
+    };
+  }, [lobbyHasCards]);
   const visibleParked = parked.filter(saved => availableGames?.[saved.id] === "active");
   function canShowQueue(id: string) {
     const game = GAME_ROUTES.find(route => gameId(route.card.slug) === id);
@@ -1091,14 +1118,14 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, [badgeNotice]);
 
   useEffect(() => {
-    if (!authReady || loginOpen) {
+    if (!authReady || loginOpen || !backgroundStartup) {
       return;
     }
     if (!sessionToken && !guestVisit) {
       return;
     }
     void refreshWallet();
-  }, [apiBase, authReady, loginOpen, sessionToken, guestVisit, guestId]);
+  }, [apiBase, authReady, loginOpen, sessionToken, guestVisit, guestId, backgroundStartup]);
 
   useEffect(() => {
     if (!walletReady) {
@@ -1113,10 +1140,9 @@ function Arena({ signOut }: { signOut: () => void }) {
   }, [walletReady, apiBase]);
 
   useEffect(() => {
-    void loadProviders(apiBase)
-      .then(setProviders)
-      .catch(() => setProviders(null));
-  }, [apiBase]);
+    if (!authReady || !loginOpen) return;
+    void providerRequests.get(apiBase, () => loadProviders(apiBase)).catch(() => {});
+  }, [apiBase, authReady, loginOpen, providerRequests]);
 
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") {
@@ -1655,11 +1681,13 @@ function Arena({ signOut }: { signOut: () => void }) {
     if (!sessionTokenRef.current && !guestIdRef.current) {
       return;
     }
-    await flushShotQueue();
     try {
+      await flushShotQueue();
       applyWallet(await loadWallet(apiBase, sessionTokenRef.current, guestIdRef.current));
     } catch {
       // Keep the last Arena Currency total if the wallet request fails.
+    } finally {
+      markStartup("wallet-settled");
     }
   }
 
@@ -1813,7 +1841,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     setLoginBusy(true);
     setLoginError("");
     try {
-      const config = providers?.[provider] ?? { enabled: false, client_id: "" };
+      const config = (await providerRequests.get(apiBase, () => loadProviders(apiBase)))[provider];
       rememberGameLink(pendingGameLink);
       const result = await signInWithProvider(apiBase, provider, config, guestIdRef.current);
       await saveSessionToken(result.token);
@@ -2709,7 +2737,8 @@ function Arena({ signOut }: { signOut: () => void }) {
           style={styles.modalBackdrop}
           onPress={() => setAcInfoOpen(false)}
           accessible={false}
-          focusable={false}
+          // null omits tabindex: Pressable ignores the focusable prop and would add a tab stop.
+          tabIndex={null as unknown as undefined}
         >
           <Pressable
             nativeID="arena-ac-dialog"
@@ -3065,7 +3094,7 @@ function Arena({ signOut }: { signOut: () => void }) {
             hoopsOnline: !!hoops,
           }}
           identity={{ displayName: profile?.display_name || savedName || "", token: sessionToken, guestId: guestVisit ? guestId : undefined }}
-          enabled={authReady}
+          enabled={authReady && backgroundStartup}
           getPlaySession={observedPlaySession}
           club={screen === "club" ? { slug: clubCard.slug.replace(/-/g, "_"), title: clubCard.title } : null}
         />

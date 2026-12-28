@@ -235,7 +235,7 @@ async function run(browser, mobile) {
   // #188: keep every developer action visible and reachable in the responsive menu.
   async function checkDeveloperMenu(label, columns, mustFit) {
     const selector = '[id^="developer-tool-"]';
-    const ids = ["feedbacks", "git-workflow", "players", "games", "boosts", "reload", "economy", "contributors"];
+    const ids = ["feedbacks", "git-workflow", "players", "games", "boosts", "reload", "economy", "contributors", "startup"];
     const menu = page.locator(selector);
     assert.deepEqual(await menu.evaluateAll(nodes => nodes.map(node => node.id)),
       ids.map(id => "developer-tool-" + id), label + " all developer actions remain in order");
@@ -582,6 +582,14 @@ async function run(browser, mobile) {
   // Reported game stays visible separately from developer learning metadata.
   await page.locator("#developer-tool-feedbacks").click();
   const feedbackRow = page.getByRole("row").filter({ hasText: "Add a replay option" });
+  // #215: the page opens on In progress. These fixtures are all Open, so it says so and offers every report.
+  const showAllReports = page.locator("#dev-feedbacks").getByRole("button", { name: "Show all reports", exact: true });
+  await showAllReports.waitFor();
+  await page.locator("#dev-feedbacks").getByText("No reports are in progress.").waitFor();
+  assert.equal(await feedbackRow.count(), 0, tag + " open reports are hidden by the In progress default");
+  await noClipOrOverlap(page, "#dev-feedbacks .devfb-empty .devfb-btn", tag + " empty In progress list");
+  await capture(page, tag + "-feedback-none-in-progress");
+  await (mobile ? showAllReports.tap() : showAllReports.click());
   await feedbackRow.waitFor();
   // #150: triage tags (scope, game, tags) start collapsed behind a "Tags (N)" toggle in the Message column.
   const tagsToggle = feedbackRow.locator("td.devfb-message button.devfb-tagstoggle");
@@ -726,6 +734,7 @@ async function run(browser, mobile) {
   await page.reload({ waitUntil: "networkidle" });
   await page.locator("#arena-developer").click();
   await page.locator("#developer-tool-feedbacks").click();
+  await (mobile ? showAllReports.tap() : showAllReports.click());
   await feedbackRow.waitFor();
   assert.equal((await reportedCell.innerText()).trim(), "Turbo Rush", tag + " saved Reported from persists across reload");
 

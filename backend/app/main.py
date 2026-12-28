@@ -3,10 +3,12 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware
 
 from app.static_assets import ArenaStaticFiles
@@ -54,6 +56,7 @@ from tools import feedback_router
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 RATE_LIMIT = 20
 RATE_WINDOW_SECONDS = 60
+SERVICE_GATE_WAIT_SECONDS = 10
 CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 
 
@@ -99,6 +102,21 @@ class ServiceGate:
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        timed_catalog = (
+            scope["type"] == "http" and scope.get("method") == "GET"
+            and scope["path"] == "/api/games/status"
+        )
+        wait_ms = 0.0
+        response_send = send
+        if timed_catalog:
+            # Same-origin browser Resource Timing can separate gate wait from
+            # catalog query/network time; never include database or user details.
+            async def send_timing(message):
+                if message["type"] == "http.response.start":
+                    MutableHeaders(scope=message).append("Server-Timing", f"arena-service-wait;dur={wait_ms:.1f}")
+                await send(message)
+
+            response_send = send_timing
         if scope["type"] in {"http", "websocket"}:
             path = scope["path"]
             public = scope.get("method") in {"GET", "HEAD"} and (
@@ -109,17 +127,22 @@ class ServiceGate:
             if not public:
                 ready = scope["app"].state.services_ready
                 if not ready.is_set():
+                    started = monotonic() if timed_catalog else None
                     try:
-                        await asyncio.wait_for(ready.wait(), timeout=10)
+                        await asyncio.wait_for(ready.wait(), timeout=SERVICE_GATE_WAIT_SECONDS)
                     except asyncio.TimeoutError:
+                        if started is not None:
+                            wait_ms = (monotonic() - started) * 1000
                         if scope["type"] == "websocket":
                             await send({"type": "websocket.close", "code": 1013})
                         else:
                             response = JSONResponse({"detail": "Services starting"}, status_code=503,
                                                     headers={"Retry-After": "2", "Cache-Control": "no-store"})
-                            await response(scope, receive, send)
+                            await response(scope, receive, response_send)
                         return
-        await self.app(scope, receive, send)
+                    if started is not None:
+                        wait_ms = (monotonic() - started) * 1000
+        await self.app(scope, receive, response_send)
 
 
 app = FastAPI(

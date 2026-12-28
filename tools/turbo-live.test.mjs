@@ -278,4 +278,8 @@ test("the gap reads from this player's side", () => {
   assert.equal(rivalGap(-233), "Rival 230 m behind ▼");
   assert.equal(rivalGap(-233, true), "Rival ▼ 230 m");
   assert.equal(rivalGap(0, true), "Rival level");
+  assert.equal(rivalGap(1847), "Rival 1850 m ahead ▲");
+  assert.equal(rivalGap(-1847), "Rival 1850 m behind ▼");
+  assert.equal(rivalGap(1847, true), "Rival ▲ 1850 m");
+  assert.equal(rivalGap(-1847, true), "Rival ▼ 1850 m");
 });

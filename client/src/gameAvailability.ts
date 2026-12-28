@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "./api";
+import { markStartup } from "./startupTiming";
 import { gameLinkFromUrl, parseGameAvailability, type GameAvailability, type GameStatus } from "./gameAvailabilityModel";
 
 export type { GameStatus } from "./gameAvailabilityModel";
@@ -46,14 +47,20 @@ export function useGameAvailability(apiBase: string, slugs: readonly string[]) {
     request.current = controller;
     const deadline = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
+      markStartup("catalog-request");
       const data = await apiRequest<unknown>(apiBase, "/api/games/status", { signal: controller.signal });
       const games = parseGameAvailability(data, slugs);
       if (request.current !== controller) return;
+      markStartup("catalog-settled");
+      markStartup("catalog-ready");
       setSnapshot(current => current?.apiBase === apiBase && slugs.every(slug => games[slug] === current.games[slug])
         ? current : { apiBase, games });
       setError(false);
     } catch {
-      if (request.current === controller) setError(true);
+      if (request.current === controller) {
+        markStartup("catalog-settled");
+        setError(true);
+      }
     } finally {
       clearTimeout(deadline);
       if (request.current === controller) request.current = null;

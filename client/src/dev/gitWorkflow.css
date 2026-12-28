@@ -39,6 +39,7 @@
 .devgw .devgw-claim-row > div { min-width: 0; overflow-wrap: anywhere; }
 .devgw .devgw-claim-row + .devgw-claim-row { border-top: 1px solid var(--line); padding-top: 8px; }
 .devgw .devgw-claim-row strong { display: block; }
+.devgw .devgw-owner { overflow-wrap: anywhere; }
 .devgw .devgw-claim-row .devfb-status { margin-top: 4px; }
 .devgw .devgw-row-main .devgw-job { color: var(--text); font-weight: 700; }
 .devgw .devgw-row-main .devgw-claim-row[data-claim-status=completed] :is(strong,.devgw-job) { color: var(--muted); font-weight: 500; }

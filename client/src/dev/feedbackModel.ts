@@ -182,6 +182,9 @@ export const NO_FILTERS: FeedbackFilters = {
   fixer: "", reportedFrom: "", reporterActor: "", fixerActor: "",
 };
 
+/** Filters when the page opens: the reports being worked on now. Clearing filters still shows every report. */
+export const DEFAULT_FILTERS: FeedbackFilters = { ...NO_FILTERS, status: "in_progress" };
+
 /** The stored fixer, or "" when the report has none. */
 export function rowFixer(row: DevFeedback): string {
   return typeof row.fixer === "string" ? row.fixer.trim() : "";
