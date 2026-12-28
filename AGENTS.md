@@ -392,6 +392,13 @@ failures on `main`. Still run and investigate them as described in
 [browser CI](docs/ci.md); once their failures on `main` are fixed, they can
 become blocking again.
 
+Pull requests run **path-scoped** browser checks: only the browser checks that
+cover the changed files run, and shared or core changes run the full suite.
+Every push to `main` runs the full browser suite. If that post-merge run fails,
+open a high-priority fix pull request or revert the merge, and keep the related
+feedback unclosed until merged `main` is verified. See
+[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+
 Use synthetic test data and isolated services. Never send test feedback to
 production. Run applicable tests and type checks locally and report the commands,
 results and any gaps. See [browser CI](docs/ci.md) for the local dialog checks.

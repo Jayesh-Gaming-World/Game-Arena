@@ -548,6 +548,15 @@ per AGENTS.md.
 4. Verify the source fork, branch, head SHA, target branch and changed
    files on GitHub. Save the PR URL and feedback ID in your work log.
 
+## Pull request CI and post-merge CI on main
+
+Pull requests run **path-scoped** browser checks: only the browser checks that
+cover the changed files run, and shared or core changes run the full suite.
+Every push to `main` runs the full browser suite. If that post-merge run fails,
+open a high-priority fix pull request or revert the merge, and keep the related
+feedback unclosed until merged `main` is verified. See
+[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+
 ## Verify and finish
 
 - Follow the [fork PR checks](docs/ci.md#checks-for-pull-requests-from-forks)
