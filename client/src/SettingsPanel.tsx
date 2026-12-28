@@ -1,5 +1,5 @@
 import { CloseIcon, PanelBackdrop, PanelHeader } from "./PanelHeader";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Modal,
   Platform,
@@ -25,9 +25,7 @@ import {
   type GraphicsQualityPreference,
 } from "./graphicsQuality";
 import { AccountDataSection } from "./AccountDataSection";
-import { apiRequest } from "./api";
-import { authHeaders } from "./auth";
-import { formatAccountDate, formatAccountProvider, formatRemainingChanges, matchesAccountGamerId, maskAccountEmail, validAccountEmail, watchAccountInfo, type AccountInfo, type AccountInfoResult } from "./accountInfo";
+import { AccountInfoRow } from "./AccountInfoRow";
 
 export const PLAYER_NAME_MAX = 24;
 
@@ -399,108 +397,10 @@ function GraphicsIcon({ size = 18, color = GOLD_LIGHT }: IconProps) {
   );
 }
 
-function AccountInfoRow({ label, value, id, action }: { label: string; value: string; id: string; action?: ReactNode }) {
-  return (
-    <View style={styles.accountInfoRow}>
-      <Text style={styles.accountInfoLabel}>{label}</Text>
-      <View style={styles.accountInfoValueGroup}>
-        <Text nativeID={id} style={[styles.accountInfoValue, Platform.OS === "web" && styles.accountInfoWrap]}>{value}</Text>
-        {action}
-      </View>
-    </View>
-  );
-}
-
-/** Mounted only while full Settings is visible for this signed-in account. */
-function AccountInfoDetails({ apiBase, sessionToken, accountOwnerKey, currentName }: {
-  apiBase: string;
-  sessionToken: string;
-  accountOwnerKey: string;
-  currentName: string;
-}) {
-  const [attempt, setAttempt] = useState(0);
-  // The cookie-session sentinel is identical for different accounts. Include the
-  // profile owner and API base, not just the token, when invalidating private state.
-  const request = useMemo(() => ({}), [apiBase, sessionToken, accountOwnerKey, currentName, attempt]);
-  const [result, setResult] = useState<{ request: object; result: AccountInfoResult } | null>(null);
-  const [revealedFor, setRevealedFor] = useState<object | null>(null);
-
-  useEffect(() => {
-    setResult(null);
-    setRevealedFor(null);
-    return watchAccountInfo(
-      signal => apiRequest<AccountInfo>(apiBase, "/api/account/info", {
-        headers: authHeaders(sessionToken),
-        cache: "no-store",
-        signal,
-      }),
-      result => setResult({ request, result }),
-    );
-  }, [request, apiBase, sessionToken]);
-
-  // Even before effect cleanup runs, no result (or reveal permission) from
-  // another account, endpoint or attempt may be rendered.
-  const current = result?.request === request ? result.result : null;
-  if (!current) {
-    return <Text style={styles.rowHint} nativeID="account-info-loading" accessibilityLiveRegion="polite">Loading account info…</Text>;
-  }
-  if (current.status === "error") {
-    return (
-      <>
-        <Text style={styles.error} nativeID="account-info-error" accessibilityLiveRegion="polite">Could not load account info. Try again.</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Retry account info"
-          nativeID="account-info-retry"
-          onPress={() => setAttempt(n => n + 1)}
-          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-            styles.accountInfoAction, hovered && styles.iconButtonHover, pressed && styles.triggerPressed,
-          ]}
-        >
-          <Text style={styles.testLabel}>Retry</Text>
-        </Pressable>
-      </>
-    );
-  }
-
-  const info = current.info;
-  // Another tab can replace the HttpOnly session cookie without updating this
-  // tab's local profile. Gamer IDs are unique; fail closed unless it still matches.
-  if (!matchesAccountGamerId(info.gamer_id, currentName)) {
-    return <Text style={styles.error} nativeID="account-info-mismatch" accessibilityRole="alert">Account info changed. Reload the page or sign in again.</Text>;
-  }
-  const email = validAccountEmail(info.email);
-  const revealed = email !== null && revealedFor === request;
-  return (
-    <>
-      <AccountInfoRow label="Signed in with" value={formatAccountProvider(info.provider)} id="account-info-provider" />
-      <AccountInfoRow
-        label="Email"
-        value={email ? (revealed ? email : maskAccountEmail(email)) : "Not shared"}
-        id="account-info-email"
-        action={email ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={revealed ? "Hide email" : "Show email"}
-            nativeID="account-info-email-toggle"
-            onPress={() => setRevealedFor(revealed ? null : request)}
-            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-              styles.accountInfoAction, hovered && styles.iconButtonHover, pressed && styles.triggerPressed,
-            ]}
-          >
-            <Text style={styles.testLabel}>{revealed ? "Hide email" : "Show email"}</Text>
-          </Pressable>
-        ) : null}
-      />
-      <AccountInfoRow label="Member since" value={formatAccountDate(info.member_since)} id="account-info-member-since" />
-      <AccountInfoRow label="Current sign-in" value={formatAccountDate(info.session_started_at)} id="account-info-session-started" />
-      <AccountInfoRow label="Gamer ID changes remaining" value={formatRemainingChanges(info.gamer_id_changes_remaining)} id="account-info-changes" />
-      {info.gamer_id_changes_remaining === 0 && info.gamer_id_next_change_at ? (
-        <AccountInfoRow label="Next change available" value={formatAccountDate(info.gamer_id_next_change_at)} id="account-info-next-change" />
-      ) : null}
-    </>
-  );
-}
+// Keep private account UI and formatting off the initial lobby path.
+const AccountInfoDetails = lazy(() => import("./AccountInfoDetails").catch(() => ({
+  default: () => <Text style={styles.error} accessibilityRole="alert">Could not load account info. Reload to try again.</Text>,
+})));
 
 export type NameSaveResult = { ok: boolean; message: string };
 
@@ -825,13 +725,15 @@ export function SettingsPanel({
                 ) : nameForm}
                 <AccountInfoRow label="Account type" value={signedIn ? "Registered player" : "Guest player"} id="account-info-type" />
                 {visible && signedIn && sessionToken && accountOwnerKey ? (
-                  <AccountInfoDetails
-                    key={accountOwnerKey}
-                    apiBase={apiBase}
-                    sessionToken={sessionToken}
-                    accountOwnerKey={accountOwnerKey}
-                    currentName={currentName}
-                  />
+                  <Suspense fallback={<Text style={styles.rowHint}>Loading account info…</Text>}>
+                    <AccountInfoDetails
+                      key={accountOwnerKey}
+                      apiBase={apiBase}
+                      sessionToken={sessionToken}
+                      accountOwnerKey={accountOwnerKey}
+                      currentName={currentName}
+                    />
+                  </Suspense>
                 ) : null}
               </View>
               <AccountDataSection
@@ -1122,22 +1024,6 @@ const styles = StyleSheet.create({
   saveLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 15 },
   accountInfoBlock: { gap: 10 },
   accountInfoHeading: { color: GOLD, fontSize: 13, fontWeight: "800", letterSpacing: 0.4 },
-  accountInfoRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
-  accountInfoLabel: { color: "#cbb8a4", fontSize: 12, flexShrink: 1, maxWidth: "45%" },
-  accountInfoValueGroup: { flex: 1, minWidth: 0, alignItems: "flex-end", gap: 4 },
-  accountInfoValue: { color: CREAM, fontSize: 13, fontWeight: "700", textAlign: "right", maxWidth: "100%" },
-  accountInfoWrap: { overflowWrap: "anywhere" } as object,
-  accountInfoAction: {
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "flex-end",
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(240, 195, 106, 0.45)",
-    backgroundColor: "rgba(0, 0, 0, 0.22)",
-  },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   success: { color: "#9be7b0", fontWeight: "700" },
   error: { color: "#f0a8a0" },

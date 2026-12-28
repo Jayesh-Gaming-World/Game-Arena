@@ -42,6 +42,7 @@ async function run(browser, { tag, viewport, mobile }, signedIn) {
   if (signedIn) await context.addCookies([{ name: "mb_session", value: "account-info-fixture", url: site, httpOnly: true }]);
 
   let infoRequests = 0;
+  let detailChunks = 0;
   let response = "success";
   let releaseHeld;
   let held;
@@ -53,6 +54,7 @@ async function run(browser, { tag, viewport, mobile }, signedIn) {
   let step = "lobby";
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname;
+    if (path.includes("/AccountInfoDetails-")) detailChunks++;
     if (url.origin !== site) return route.abort();
     if (path.startsWith("/api/")) {
       if (path === "/api/version") return route.fulfill({ json: build });
@@ -178,6 +180,7 @@ async function run(browser, { tag, viewport, mobile }, signedIn) {
     await page.getByText("125 AC", { exact: true }).waitFor();
     await afterFrames();
     assert.equal(infoRequests, 0, "Account Info must not load during lobby startup");
+    assert.equal(detailChunks, 0, "Keep private account code out of lobby startup");
     await absent();
 
     step = "open settings";
@@ -185,6 +188,7 @@ async function run(browser, { tag, viewport, mobile }, signedIn) {
     if (!signedIn) {
       await waitText(row("type"), "Guest player");
       await reachable(row("type"));
+      assert.equal(detailChunks, 0, "Guests do not need private account code");
       assert.equal(infoRequests, 0, "Guests must not request private account info");
       assert.equal(await button("Show email").count(), 0);
       await absent();
@@ -201,6 +205,7 @@ async function run(browser, { tag, viewport, mobile }, signedIn) {
     await waitText(row("session-started"), "Dec 27, 2026");
     await waitText(row("changes"), /\b3\b/);
     await waitText(email, "pl••••@example.com");
+    assert.equal(detailChunks, 1, "Load a separate details chunk for signed-in Settings");
     assert.equal(infoRequests, 1, "One on-demand account request per open");
     for (const id of ["type", "gamer-id", "provider", "member-since", "session-started", "changes", "email"]) {
       await reachable(row(id));
