@@ -83,7 +83,8 @@ export function HyperPuckStage(props: WorldProps) {
       {...quality}
       frameloop={idle ? "demand" : "always"}
       camera={{ fov: 50, near: 0.3, far: 80, position: [0, 4.6, 6.8] }}
-      gl={{ antialias: true, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1 }}
+      // Reserve multisampling for High; Medium keeps its geometry and resolution.
+      gl={{ antialias: high, alpha: false, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1 }}
       style={styles.canvas}
     >
       <HyperPuckWorld {...props} onReady={onReady} />

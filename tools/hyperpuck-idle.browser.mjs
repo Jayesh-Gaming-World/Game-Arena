@@ -97,6 +97,17 @@ async function test(view) {
     // The world can dismiss its poster a few frames after the gate. Allow that to settle
     // before observing idle activity, without changing any app timing or simulated clock.
     await page.waitForTimeout(7500);
+    // Check the loaded rink context rather than requesting a new context or
+    // asserting hardware-dependent timing. Medium/Low must avoid MSAA.
+    const canvas = page.locator("#hyperpuck-stage canvas");
+    await canvas.waitFor();
+    const attributes = await canvas.evaluate(el => {
+      const gl = el.getContext("webgl2") ?? el.getContext("webgl");
+      return gl?.getContextAttributes() ?? null;
+    });
+    assert.ok(attributes, name + ": expected actual rink WebGL context");
+    console.log("QE_PUCK_CONTEXT", JSON.stringify({ name, revision: build.revision, antialias: attributes.antialias }));
+    assert.equal(attributes.antialias, false, name + ": non-High rink should not request multisampled rendering");
     const idle = await sample(page);
     const transition = Date.now();
     await press(online);
