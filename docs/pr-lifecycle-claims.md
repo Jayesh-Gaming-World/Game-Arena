@@ -32,11 +32,11 @@ priority:
 
 Verify ownership with GitHub and the linked report through Feedback MCP
 before claiming. Both workers must use the same actor as the stored fixer
-actor. Use the exact PR head SHA. For ready-for-review jobs, validate all
+actor. For ready-for-review jobs, use the exact PR head SHA and validate all
 four mandatory checks (`enforce-rules`, `security`, `game-performance`
 and `watchdog`) and applicable verification on that SHA. For post-merge
-jobs, confirm the merge into upstream `main` and identify the linked
-feedback. Supply `eligible_at` as the verified UTC time at which all the
+jobs, confirm the merge into upstream `main`, use the actual merge commit SHA
+as `head_sha`, and identify the linked feedback. Supply `eligible_at` as the verified UTC time at which all the
 job prerequisites were met. Never estimate an earlier timestamp to bypass
 the standby delay; if exact timestamps cannot be verified, use the time
 the worker first independently observed eligibility.
@@ -78,7 +78,11 @@ are not acquired. Use `actor` and optional `limit` for listing and `actor`,
 other job reads and updates return `{job: ...}`. The original eligibility
 time for a recorded revision is retained. A completed ready job can be
 claimed for a new verified head, but not the same head; a completed
-post-merge job is not automatically reopened.
+post-merge job is not automatically reopened. A ready job completes only
+after a verified `mark_ready` action (including read-back if already ready).
+Jobs retain their original login, actor and feedback association. A changed
+Lifecycle-Owner must stop work; an ownership transfer requires maintainer
+reconciliation rather than silently adopting an old claim.
 
 For every following claim mutation, use the original `actor`,
 `pr_number`, `job_type`, `worker_id`, `invocation_id` and returned
