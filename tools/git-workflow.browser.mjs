@@ -174,6 +174,39 @@ async function assertHeaderShortcut(page, panel, targetName, refreshName, closeN
   }
   return shortcut;
 }
+async function checkQueueView(page, queue, mobile, expanded) {
+  const original = page.viewportSize();
+  const views = mobile
+    ? [["phone", original], ["landscape", { width: 844, height: 390 }]]
+    : [["desktop", original]];
+  const rotate = async size => {
+    await page.setViewportSize(size);
+    await page.waitForFunction(({ width, height }) =>
+      innerWidth === width && innerHeight === height, size, { timeout: 3000 });
+  };
+  const actions = ["Override PR #245"];
+  if (expanded) actions.push("Set tier", "Move up", "Move down", "Reset");
+  for (const [view, size] of views) {
+    if (view === "landscape") await rotate(size);
+    const label = view + "-queue-" + (expanded ? "override" : "collapsed");
+    await assertLayout(page, queue, label);
+    for (const name of actions) {
+      const control = queue.getByRole("button", { name, exact: true });
+      assert.ok(await control.isVisible(), label + " missing " + name);
+      // Trial input checks scrolling, stability and hit testing without submitting.
+      if (mobile) await control.tap({ trial: true });
+      else await control.click({ trial: true });
+    }
+    const focus = queue.locator(expanded ? ".devcq-actions" : ".devcq-entry").last();
+    await focus.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await assertLayout(page, queue, label + " after scrolling");
+    const options = { animations: "disabled", caret: "hide" };
+    const capture = await page.screenshot({ ...options, path: "git-workflow-" + label + ".png" });
+    assert.ok(capture.equals(await page.screenshot(options)), label + " must render consistently");
+  }
+  if (mobile) await rotate(original);
+}
+
 async function exercise(browser, mobile) {
   const size = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
   const label = mobile ? "phone" : "desktop";
@@ -879,6 +912,7 @@ async function exercise(browser, mobile) {
     queueState.entries[1].completed_checks = 5;
     await queue.getByText("5 / 12 checks completed · 2 active").waitFor({ timeout: 10000 });
     assert.ok(queueRequests > initialReads, label + " CI Queue auto-refreshes");
+    await checkQueueView(page, queue, mobile, false);
     await press(queue.getByRole("button", { name: "Override PR #245" }));
     assert.equal(await queue.getByRole("button", { name: "Set tier" }).isEnabled(), false);
     assert.equal(await queue.getByRole("button", { name: "Move up" }).isEnabled(), false);
@@ -886,6 +920,7 @@ async function exercise(browser, mobile) {
     assert.equal(await queue.getByRole("button", { name: "Reset", exact: true }).isEnabled(), false);
     await queue.getByLabel("Reason (required)").fill("Fixture dependency validated");
     await queue.getByLabel("Priority tier").selectOption("critical");
+    await checkQueueView(page, queue, mobile, true);
     await press(queue.getByRole("button", { name: "Set tier" }));
     await queue.getByText("Override for PR #245 recorded.", { exact: false }).waitFor();
     await queue.getByText("pending", { exact: true }).waitFor();

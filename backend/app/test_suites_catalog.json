@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1477,
+  "total_tests": 1478,
   "suites": [
     {
       "suite_name": "security",
@@ -11428,7 +11428,7 @@
       "type_label": "UI",
       "workflow_name": "Lobby startup",
       "description": "Playwright verification for Developer Git Workflow monitor UI.",
-      "test_count": 2,
+      "test_count": 3,
       "tests": [
         {
           "test_id": "tools/git-workflow.browser.mjs::assertLayout",
@@ -11445,6 +11445,14 @@
           "file_path": "tools/git-workflow.browser.mjs",
           "line_number": 145,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow.browser.mjs#L145"
+        },
+        {
+          "test_id": "tools/git-workflow.browser.mjs::checkQueueView",
+          "test_name": "checkQueueView",
+          "description": "Verifies check queue view. (git workflow)",
+          "file_path": "tools/git-workflow.browser.mjs",
+          "line_number": 177,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow.browser.mjs#L177"
         }
       ]
     },
