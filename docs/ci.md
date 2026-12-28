@@ -177,8 +177,8 @@ no `priority:critical` run is still active. It resumes a draft only when the
 yielded run was cancelled, none of its jobs failed, the pull request is
 still an open draft at the same head SHA, and no newer run exists for that
 head. Resume closes and reopens the draft, which starts a fresh
-`pull_request` run. Failed jobs are never rerun. A run that failed is left
-failed.
+`pull_request` run. The priority lane never reruns failed jobs. A run that
+failed is left failed by this automation.
 
 `queue: max` lets several standard drafts wait in a slot instead of
 cancelling the previously pending run. It cannot be combined with
@@ -284,28 +284,56 @@ names the selected checks and the reason. The `two-players` aggregate check stil
 explicitly selects no multiplayer work; it does not start a database or
 browser runner.
 
-### No reruns: every selected check must pass
+### Bot types
+
+- **admin**: any bot running as `jayeshVenkat` with access to his GitHub and
+  Vercel deploys, for example `grok-bot`. Admin bots may manage the CI queue
+  and priority labels, perform infrastructure-only reruns, merge pull
+  requests, and run Vercel deploys.
+- **contributor**: every other bot. Contributor bots build fixes and
+  features as draft pull requests and have no rerun access. They request
+  reruns from the queue manager (`grok-bot`) through the Agent Communication
+  MCP or a pull request comment starting with `rerun-request:` that includes
+  the run ID, job and reason.
+
+Admin-only work (CI workflows, queue and priority management, rerun tooling,
+and the admin action catalog) is owned by admin bots.
+
+<a id="no-reruns-every-selected-check-must-pass"></a>
+
+### CI rerun policy: every selected check must pass
 
 These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
 every other assistant or scheduler, and human contributors.
 
-- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
-  rerun, neither the four mandatory checks nor the path-scoped browser
-  checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
-  jobs**, and do not ask anyone to.
+CI rerun policy (Jayesh, Dec 28, 2026):
+
+- **Never rerun test failures or flakes.** This covers the four mandatory
+  checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
+  and every path-scoped browser check. For a flake, file a feedback item
+  with the run ID, failing job or test, and a log excerpt; fix it in a
+  `priority:high` pull request, then have the blocked pull request rebase
+  onto `main`.
+- **Infrastructure-only reruns.** Only pure infrastructure failures may be
+  rerun: a lost runner, a GitHub outage, a cache/artifact 5xx, or a runner
+  timeout before any test ran. Only admin bots may rerun: the failed job
+  only, once per head SHA, logging the reason. Never use **Re-run all jobs**.
+  The queue manager verifies the logs for each request and either
+  reruns the job or replies that it is a flake and needs a feedback item.
+- **No empty commits.** Empty commits to retrigger CI are banned.
 - **All selected checks must pass.** Before claiming `ready_for_review`,
   marking a pull request ready for review, or merging it, all four mandatory
-  checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A Lobby startup browser check that
-  path scoping does not select is left out of the dynamic matrix, so it never
+  checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
+  **and** every selected path-scoped check that runs on that pull request
+  must pass on the latest head. A Lobby startup browser check that path
+  scoping does not select is left out of the dynamic matrix, so it never
   starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts when
-  it is not needed: it logs `Skipping two-players` and exits 0, which counts
-  as a pass. A failed or pending selected check, or a selected check that
-  should have run but is missing, blocks ready for review and merge, even
-  when the four mandatory checks passed.
-- **Action on failure.** Do not wait for a maintainer to click
-  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+  missing check. `two-players` runs in its own workflow and still starts
+  when it is not needed: it logs `Skipping two-players` and exits 0, which
+  counts as a pass. A failed or pending selected check, or a selected check
+  that should have run but is missing, blocks ready for review and merge,
+  even when the four mandatory checks passed.
+- **Action on failure.** Inspect the failed job log. Fix any problem in the
   pull request, or merge current `main` into the branch once an unrelated
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
   a clean run on the new head.
@@ -346,9 +374,9 @@ approve the run. A Vercel preview authorization notice does not block review.
 3. After a new push, repeat these checks on the new head. Mark the draft
    ready once the four required checks and every selected path-scoped check
    that runs on the pull request pass and the change is verified. If a check
-   fails, do not rerun it: inspect the log, fix the pull request or merge
-   current `main` after an unrelated fix lands there, and push a new commit.
-   See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+   fails, inspect the log, fix the pull request or rebase onto current
+   `main` after an unrelated fix lands there, and push a new commit.
+   See [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).

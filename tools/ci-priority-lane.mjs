@@ -22,7 +22,7 @@
 //
 // Every subcommand exits 0 unless check-labels finds a violation (exit 1) or
 // bad input (exit 2). Promotion, preemption and resume never call the rerun
-// API: failed jobs are never rerun.
+// API: this automation never reruns failed jobs.
 
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";

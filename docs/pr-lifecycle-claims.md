@@ -35,11 +35,11 @@ before claiming. Both workers must use the same actor as the stored fixer
 actor. For ready-for-review jobs, use the exact PR head SHA and validate all
 four mandatory checks (`enforce-rules`, `security`, `game-performance`
 and `watchdog`), every selected path-scoped check that runs on the pull
-request, and applicable verification on that SHA. Failed GitHub Actions jobs
-are never rerun; a failed check is resolved by inspecting its log, fixing the
-pull request or merging current `main` after an unrelated fix lands there,
+request, and applicable verification on that SHA. A failed check is resolved
+by inspecting its log, fixing the
+pull request or rebasing onto current `main` after an unrelated fix lands there,
 and pushing a new commit. See
-[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass). For post-merge
+[CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass). For post-merge
 jobs, confirm the merge into upstream `main`, use the actual merge commit SHA
 as `head_sha`, and identify the linked feedback. Supply `eligible_at` as
 the verified UTC time at which all the job prerequisites were met. Never estimate an earlier timestamp to bypass

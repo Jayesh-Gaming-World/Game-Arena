@@ -9,8 +9,8 @@ every bot (including `jayeshVenkat`'s own bots) and every collaborator,
 is opened as a draft and marked ready for review only after the four
 mandatory GitHub Actions checks and every selected path-scoped check that
 runs on the pull request pass, as described in [AGENTS.md](AGENTS.md).
-Failed GitHub Actions jobs are never rerun; see
-[No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+For failed GitHub Actions jobs, see
+[CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 
 To replicate this repository's feedback, contributor, CI and merge setup on a
 new project, follow the
@@ -57,6 +57,11 @@ and the maintainer's bots:
   the maintainer's local development environment. Collaborators do not need
   Vercel access; GitHub Actions is the required pull request verification.
 
+### Bot types
+
+Bots are either **admin** or **contributor** bots, as defined in
+[AGENTS.md](AGENTS.md#bot-types).
+
 ### Shared rules for everyone
 
 These rules apply to the maintainer, the maintainer's bots, every
@@ -82,10 +87,8 @@ collaborator and every AI assistant a collaborator uses.
     `game-performance` and `watchdog`, and every selected path-scoped
     check that runs on the pull request, pass on the latest head commit.
   - Only then mark it ready for review.
-  - Never rerun a failed GitHub Actions job. Inspect the failed log, fix the
-    pull request or merge current `main` once an unrelated fix lands there,
-    and push a new commit. See
-    [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+  - For a failed GitHub Actions job, follow the
+    [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
   - If the maintainer review requests changes, push the fixes to the same
     pull request branch. The checks run again on the new head, and the
     reviewer re-reviews automatically.
@@ -207,12 +210,10 @@ On every scheduled run:
    changes and unrelated work. Recheck latest-head CI after each push and
    follow the same repair loop until green. Never bypass a gate, weaken
    assertions, submit dummy tests or change maintainer-only files. Never
-   rerun a failed GitHub Actions job, including a failure that looks
-   transient. Inspect the failed job log, fix any pull request issue (or
-   merge current `main` once an unrelated fix lands there), and push a new
-   commit so a clean run starts on the new head. Do not wait for a
-   maintainer to click **Re-run failed jobs**. See
-   [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass). Compare apparent baseline
+   rerun a test failure or flake. Inspect the failed job log, fix any pull
+   request issue (or rebase onto current `main` once an unrelated fix lands
+   there), and push a new commit so a clean run starts on the new head. See
+   [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). Compare apparent baseline
    failures with comparable upstream or independent PR evidence and report
    them separately; do not expand the change beyond its assigned scope. A
    baseline failure is not permission to skip a mandatory gate, and a
@@ -405,8 +406,8 @@ Full lease, fencing, generation and reconciliation semantics are in
   the current head and any applicable verification is finished. Then, before
   marking it ready for review, the worker MUST atomically claim the
   `ready_for_review` job with `claim_pr_job`, using the exact head SHA.
-  Failed GitHub Actions jobs are never rerun (see
-  [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass)). If the
+  For failed GitHub Actions jobs, see
+  [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass). If the
   claim is not acquired (for example busy, too early, blocked or already
   completed), do not mark the pull request ready; skip it or reconcile as
   the protocol describes. While holding the claim, renew it with
@@ -449,33 +450,16 @@ Full lease, fencing, generation and reconciliation semantics are in
   other Feedback MCP tools do not check the claim themselves, so every
   participant must follow this protocol.
 
-## No reruns: every selected check must pass
+## CI rerun policy: every selected check must pass
 
-These rules apply to every contributor on
-`Jayesh-Gaming-World/Game-Arena`: Claude, ChatGPT, Gemini, Grok Bot, every
-other assistant or scheduler, and human contributors.
+<a id="no-reruns-every-selected-check-must-pass"></a>
 
-- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
-  rerun. This covers the four mandatory checks (`enforce-rules`,
-  `security`, `game-performance` and `watchdog`) and every path-scoped
-  browser check. Do not use **Re-run jobs**, **Re-run failed jobs** or
-  **Re-run all jobs**, and do not ask anyone to.
-- **All selected checks must pass.** Before claiming `ready_for_review`,
-  marking a pull request ready for review, or merging it, all four mandatory
-  checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A Lobby startup browser check that
-  path scoping does not select is left out of the dynamic matrix, so it never
-  starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts when
-  it is not needed: it logs `Skipping two-players` and exits 0, which counts
-  as a pass. A failed or pending selected check, or a selected check that
-  should have run but is missing, blocks ready for review and merge, even
-  when the four mandatory checks passed.
-- **Action on failure.** Do not wait for a maintainer to click
-  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
-  pull request, or merge current `main` into the branch once an unrelated
-  fix has landed on `main`. Then push a new commit so GitHub Actions starts
-  a clean run on the new head.
+Follow the [bot types](AGENTS.md#bot-types) and the
+[CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) in AGENTS.md.
+All four mandatory checks (`enforce-rules`, `security`,
+`game-performance` and `watchdog`) and every selected path-scoped
+check that runs on the pull request must pass on the latest head before
+it is marked ready for review or merged.
 
 ## Protected repository files — mandatory pre-submission validation
 
@@ -606,7 +590,8 @@ feedback unclosed until merged `main` is verified. See
 
 - Follow the [fork PR checks](docs/ci.md#checks-for-pull-requests-from-forks)
   on the latest head. Post the results on the PR. Fix failures on the same
-  branch and push a new commit; never rerun the failed jobs. Verify the new
+  branch and push a new commit, following the
+  [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). Verify the new
   head and mark the draft ready for review, after
   atomically claiming the `ready_for_review` lifecycle job (see
   [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims)).
