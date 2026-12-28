@@ -14,6 +14,7 @@ const tracks = ["Sunset Coast", "Alpine Pass", "Desert Canyon", "Neon City"];
 const views = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false },
   { name: "portrait", viewport: { width: 390, height: 844 }, touch: true },
+  { name: "small-portrait", viewport: { width: 320, height: 568 }, touch: true },
   { name: "small-landscape", viewport: { width: 667, height: 375 }, touch: true },
   { name: "landscape", viewport: { width: 844, height: 390 }, touch: true },
 ];
@@ -126,8 +127,8 @@ async function checkView({ name, viewport, touch }) {
       }
     }
     // The last theme is kept when the same solo race is started.
-    const landscape = touch && viewport.width > viewport.height;
-    if (landscape) {
+    const checkResults = touch && (viewport.width > viewport.height || viewport.width === 320);
+    if (checkResults) {
       await press(page.locator("#hardcore-toggle"));
       // Same first-lane collision fixture as the Hardcore browser suite.
       await page.evaluate(() => { Math.random = () => 0; });
@@ -136,7 +137,7 @@ async function checkView({ name, viewport, touch }) {
     await page.locator("#turbo-hull").waitFor();
     await page.waitForFunction(() => document.getElementById("turbo-current-track")?.textContent?.includes("Neon City"));
     assert.equal(await select.count(), 0, "track selector must not alter the running race");
-    if (landscape) {
+    if (checkResults) {
       // Leave the car unsteered. A first hit ends a real one-life race.
       const over = page.locator("#turbo-gameover");
       await over.waitFor({ timeout: 300000 });

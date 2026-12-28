@@ -349,7 +349,7 @@ for (const [file, ...surfaces] of [
 }
 
 test("Turbo Rush results share a track and replay row only on short screens", () => {
-  for (const [width, height, horizontal] of [[667, 375, true], [844, 390, true], [390, 844, false], [1280, 800, false]]) {
+  for (const [width, height, horizontal] of [[667, 375, true], [844, 390, true], [320, 568, false], [390, 844, false], [1280, 800, false]]) {
     const { TurboRush } = load("TurboRush.tsx", {
       "./club/arenaDuel": { useDuel: () => null },
       "./turboTracks": turboTracks,
@@ -364,6 +364,9 @@ test("Turbo Rush results share a track and replay row only on short screens", ()
       return node.props.nativeID === id ? node : find(node.props.children, id);
     }
     const result = find(TurboRush({ blocked: false }), "turbo-gameover");
+    const [title, summary] = result.props.children[0].props.children;
+    assert.equal(title.props.children, "WRECKED");
+    assert.equal(summary.props.style.some(style => style?.flexDirection === "row"), horizontal || width === 320);
     const actions = result.props.children.find(child => find(child, "turbo-track-select"));
     const [track, replay] = actions.props.children;
     assert.equal(track.props.nativeID, "turbo-track-select");

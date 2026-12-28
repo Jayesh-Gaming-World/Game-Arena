@@ -320,6 +320,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const touch = Platform.OS === "web" && typeof window !== "undefined" && window.matchMedia?.("(any-pointer: coarse)").matches;
   const small = width < 600 || !!touch;
   const short = width >= 600 && height < 520;
+  const narrowResults = width < 380;
   const track = turboTrackById(duel ? onlineTurboTrack(duel.room) : onRoad ? runTrack : selectedTrack);
   const cycleTrack = () => {
     // The selector is only mounted before or after a Solo run.
@@ -361,7 +362,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
   // Side by side on a short, wide phone, where the stage is not tall enough for both.
   const setup = (
-    <View style={[styles.setup, ((small && width >= 600) || short) && styles.setupRow]}>
+    <View style={[styles.setup, ((small && width >= 600) || short) && styles.setupRow, narrowResults && hud.phase === "over" && styles.tightResults]}>
       <HardcoreToggle value={armed} onChange={setArmed} />
       {garageButton}
     </View>
@@ -517,17 +518,19 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
             </View>
           ) : null}
           {!duel && hud.phase === "over" ? (
-            <View nativeID="turbo-gameover" style={[styles.overlay, (small || short) && styles.overlaySmall]}>
-              <View style={[styles.setup, short && styles.setupRow]}>
+            <View nativeID="turbo-gameover" style={[styles.overlay, (small || short) && styles.overlaySmall, narrowResults && styles.tightResults]}>
+              <View style={[styles.setup, short && styles.setupRow, narrowResults && styles.tightResults]}>
                 <Text style={[styles.title, (small || short) && styles.titleSmall]}>WRECKED</Text>
-                {hud.hardcore ? <View style={styles.badgeRow}><HardcoreBadge id="turbo-result-badge" /></View> : null}
-                <Text style={[styles.finalScore, short && styles.finalScoreShort]}>{hud.score}</Text>
+                <View style={[styles.setup, (short || narrowResults) && styles.setupRow]}>
+                  {hud.hardcore ? <View style={styles.badgeRow}><HardcoreBadge id="turbo-result-badge" /></View> : null}
+                  <Text style={[styles.finalScore, (short || narrowResults) && styles.finalScoreShort]}>{hud.score}</Text>
+                </View>
               </View>
               <Text style={styles.copy}>
                 {hud.km} km · top speed {hud.topKmh} km/h · {hud.near} near {hud.near === 1 ? "miss" : "misses"}
               </Text>
               <Text style={styles.best}>{newBest ? "New best score!" : `Best score ${best}`}</Text>
-              <View style={[styles.setup, short && styles.setupRow]}>
+              <View style={[styles.setup, short && styles.setupRow, narrowResults && styles.tightResults]}>
                 {trackButton}
                 <Pressable accessibilityRole="button" disabled={garagePending} style={({ pressed }) => [styles.button, (pressed || garagePending) && styles.buttonPressed]} onPress={start}>
                   <View style={styles.buttonShine} pointerEvents="none" />
@@ -689,6 +692,7 @@ const styles = StyleSheet.create({
   garageLabel: { color: "#fff6ea", fontSize: 13, fontWeight: "900", letterSpacing: 1, flexShrink: 1 },
   badgeRow: { flexDirection: "row", justifyContent: "center" },
   overlaySmall: { gap: 6, padding: 10 },
+  tightResults: { gap: 4 },
   card: { maxWidth: 360, gap: 8, padding: 18, paddingTop: 20, borderRadius: 18, alignItems: "center", overflow: "hidden", backgroundColor: "rgba(28, 8, 32, 0.78)", borderWidth: 1, borderColor: "rgba(255, 180, 120, 0.6)", boxShadow: "inset 0 1px 0 rgba(255, 220, 190, 0.22), 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 40px rgba(255, 110, 70, 0.25)" },
   cardShort: { maxWidth: 540 },
   setup: { alignItems: "center", gap: 8, maxWidth: "100%" },
