@@ -31,11 +31,11 @@ const report = (id, title, stage, pr, overrides = {}) => ({
 });
 const reports = [
   report(206, "Responsive lobby verification", "post_merge", 244, { feedback_status: "fixed",
-    owner_login: "vsundramurthy", claims: [claim({}), claim({
+    owner_login: "vsundramurthy", claims: [claim({
       job_type: "ready_for_review", worker_id: null, generation: 1, claimed_at: null,
       last_renewed_at: null, lease_expires_at: null, completed_at: time(-800),
       last_verified_action: "mark_ready", checkpoint: "Verified PR is ready.", status: "completed",
-    })] }),
+    }), claim({})] }),
   report(207, "Mobile controls improvement", "pr_draft", 245, { owner_login: "vsundramurthy", claims: [claim({
     pr_number: 245, job_type: "ready_for_review", worker_id: "cloud-standby", generation: 1,
     claimed_at: time(-78), last_renewed_at: time(-48), lease_expires_at: time(252), active_action: "mark_ready",
@@ -312,6 +312,18 @@ async function exercise(browser, mobile) {
     assert.match(await row(207).innerText(), /cloud[ -]standby/i);
     assert.match(await row(204).innerText(), /sync[ _-]fork/i);
     assert.match(await row(204).innerText(), /recover|expired/i);
+    // The server listed the completed job first; the row leads with the current one.
+    const jobs = await row(206).locator(".devgw-claim-row").evaluateAll(nodes => nodes.map(n => ({
+      type: n.dataset.jobType, line: n.querySelector(".devgw-job").textContent, text: n.innerText })));
+    assert.deepEqual(jobs.map(j => j.type), ["post_merge_verification", "ready_for_review"], label + " current job first");
+    assert.equal(jobs[0].line, "Post-merge check · In progress (Local primary)");
+    assert.match(jobs[1].line, /^Mark ready for review · Completed \S/);
+    assert.doesNotMatch(jobs[1].text, /unclaimed|no action locked|lease remaining|—/i, label + " finished job hides empty fields");
+    assert.match(await row(204).locator(".devgw-job").innerText(), /^Post-merge check · Recovery needed \(Cloud standby\)$/);
+    const gap = await row(206).locator(".devgw-claim-row").first().evaluate(n =>
+      n.querySelector(".devfb-status").getBoundingClientRect().top - n.children[1].querySelector("strong").getBoundingClientRect().bottom);
+    assert.ok(gap >= 0, label + " status badge sits below the current action: " + gap);
+    assert.doesNotMatch(await monitor.innerText(), /unclaimed/i, label + " no unclaimed wording");
     const safeLink = row(206).getByRole("link", { name: "Open PR #244 on GitHub" }).first();
     assert.equal(await safeLink.getAttribute("href"), "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244");
     await assertLayout(page, monitor, label + " workflow");
@@ -436,12 +448,17 @@ async function exercise(browser, mobile) {
     }
     assert.match(detailText, /(?:6m\s+(4[0-9]|5[0-9])s|7m\s+[0-9]s)/i, label + " claim age derived from server snapshot");
     assert.match(detailText, /(?:12m\s+[0-2]?[0-9]s|11m\s+5[0-9]s)/i, label + " lease countdown derived from server snapshot");
+    const doneDetail = await details.locator('.devgw-claim-detail[data-claim-status="completed"]').innerText();
+    assert.match(doneDetail, /^Mark ready for review/);
+    assert.doesNotMatch(doneDetail, /Lease expires|Current action|Claim held for|Last renewal/i, label + " finished job details stay relevant");
     assert.ok(!detailText.includes("invocation_id"), label + " no proof secret shown");
     await assertLayout(page, monitor, label + " workflow detail");
     await details.getByText("Claim held for", { exact: true }).first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: "git-workflow-" + label + "-claim.png", animations: "disabled", caret: "hide" });
 
     if (mobile) {
+      await row(206).locator(".devgw-claims").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "git-workflow-phone-jobs.png", animations: "disabled", caret: "hide" });
       // Playwright updates viewportSize before mobile Chrome finishes rotating.
       // Measure only once the document matches the requested orientation.
       const rotate = async viewport => {
@@ -451,6 +468,8 @@ async function exercise(browser, mobile) {
       };
       await rotate({ width: 844, height: 390 });
       await assertLayout(page, monitor, "landscape workflow");
+      await row(206).locator(".devgw-claims").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: "git-workflow-landscape-jobs.png", animations: "disabled", caret: "hide" });
       await details.getByText("Claim held for", { exact: true }).first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: "git-workflow-landscape-claim.png", animations: "disabled", caret: "hide" });
       await rotate(size);
