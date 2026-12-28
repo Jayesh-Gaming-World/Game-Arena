@@ -134,6 +134,16 @@ async function check(browser, { name, viewport, touch, account }) {
   page.on("pageerror", error => errors.push(error.message));
   await context.routeWebSocket("**/*", socket => socket.close());
   await page.route("**/*", serve(wallet, account));
+  // Hold the actual split bundle so even a fast runner exercises Suspense.
+  const checkLoading = name === "desktop" || name === "phone";
+  let releaseShop;
+  const pendingShop = new Promise(resolve => { releaseShop = resolve; });
+  if (checkLoading) {
+    await page.route("**/ArenaShop-*.js", async route => {
+      await pendingShop;
+      await route.fallback();
+    });
+  }
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "ShopTester");
     localStorage.setItem("arena-continue-as-guest", "1");
@@ -158,6 +168,27 @@ async function check(browser, { name, viewport, touch, account }) {
     await page.goto(site);
     await lobbyBalance(300).waitFor();
     await reachable(open, name + ": lobby shop button");
+    if (checkLoading) {
+      for (const method of ["Escape", "close", "outside"]) {
+        await press(open);
+        await dialog.getByText("Loading shop…", { exact: true }).waitFor();
+        assert.equal(await dialog.getAttribute("role"), "dialog");
+        assert.equal(await dialog.getAttribute("aria-modal"), "true");
+        if (method === "Escape") await page.keyboard.press("Escape");
+        else if (method === "close") {
+          await shot("loading");
+          await press(close);
+        } else {
+          const backdrop = page.locator("#arena-shop-backdrop");
+          const corner = { position: { x: 4, y: 4 } };
+          if (touch) await backdrop.tap(corner);
+          else await backdrop.click(corner);
+        }
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(wallet.reads, 0, name + ": inventory requested before shop code loaded");
+      }
+      releaseShop();
+    }
     await press(open);
     await dialog.waitFor();
     await retry.waitFor();
@@ -316,6 +347,7 @@ async function check(browser, { name, viewport, touch, account }) {
     console.error(name + ": " + error.message, errors);
     process.exitCode = 1;
   } finally {
+    releaseShop();
     await context.close();
   }
 }

@@ -13,7 +13,11 @@ test("lobby loads Shop & Inventory on demand only when visible", () => {
   assert.match(loader, /import type \{ ArenaShop \}/);
   assert.match(loader, /lazy<ComponentType<DeferredProps>>\(\(\) => import\("\.\/ArenaShop"\)/);
   assert.match(loader, /Suspense fallback=\{<ShopStatus onClose=/);
-  assert.match(loader, /onRequestClose=\{onClose\}/);
+  assert.ok(loader.includes("<ShopDialog onClose={onClose}"));
+  assert.ok(read("client/src/shop/ArenaShop.tsx").includes("<ShopDialog onClose={close}"));
+  const dialog = read("client/src/shop/ShopDialog.tsx");
+  assert.ok(dialog.includes('animationType={Platform.OS === "web" ? "none" : "fade"}'));
+  assert.match(dialog, /onRequestClose=\{onClose\}/);
   assert.match(loader, /\.catch\(\(\) =>/);
   assert.match(loader, /retry=\{\(\) => setScreen\(createScreen\(\)\)\}/);
 });

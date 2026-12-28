@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 
 const read = path => readFileSync(new URL("../client/" + path, import.meta.url), "utf8");
 
-for (const [file, id] of [["src/shop/ArenaShop.tsx", "arena-shop-backdrop"], ["App.tsx", "arena-ac-backdrop"]]) {
+for (const [file, id] of [["src/shop/ShopDialog.tsx", "arena-shop-backdrop"], ["App.tsx", "arena-ac-backdrop"]]) {
   test(id + " stays out of the Tab order", () => {
     const source = read(file);
     const start = source.indexOf('nativeID="' + id + '"');

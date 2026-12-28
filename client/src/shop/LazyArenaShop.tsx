@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type ComponentProps, type ComponentType } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { PanelBackdrop, PanelHeader } from "../PanelHeader";
+import { Pressable, StyleSheet, Text } from "react-native";
+import { ShopDialog } from "./ShopDialog";
 import type { ArenaShop } from "./ArenaShop";
 
 type Props = ComponentProps<typeof ArenaShop>;
@@ -8,23 +8,14 @@ type DeferredProps = Props & { retry: () => void };
 
 function ShopStatus({ onClose, retry }: { onClose: () => void; retry?: () => void }) {
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}
-      accessibilityLabel="Shop & Inventory">
-      <View style={styles.backdrop}>
-        <PanelBackdrop onClose={onClose} />
-        <View style={styles.panel}>
-          <PanelHeader label="Close Arena Shop" onClose={onClose}>
-            <Text style={styles.title}>Shop &amp; Inventory</Text>
-          </PanelHeader>
-          <Text accessibilityLiveRegion="polite" accessibilityRole={retry ? "alert" : undefined} style={styles.message}>
-            {retry ? "Shop could not load. Check your connection and try again." : "Loading shop…"}
-          </Text>
-          {retry && <Pressable accessibilityRole="button" onPress={retry} style={styles.button}>
-            <Text style={styles.buttonText}>Retry</Text>
-          </Pressable>}
-        </View>
-      </View>
-    </Modal>
+    <ShopDialog onClose={onClose}>
+      <Text accessibilityLiveRegion="polite" accessibilityRole={retry ? "alert" : undefined} style={styles.message}>
+        {retry ? "Shop could not load. Check your connection and try again." : "Loading shop…"}
+      </Text>
+      {retry && <Pressable accessibilityRole="button" onPress={retry} style={styles.button}>
+        <Text style={styles.buttonText}>Retry</Text>
+      </Pressable>}
+    </ShopDialog>
   );
 }
 
@@ -48,10 +39,7 @@ export function LazyArenaShop(props: Props) {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: "center", alignItems: "center", padding: 16, backgroundColor: "rgba(5,8,15,0.78)" },
-  panel: { width: "100%", maxWidth: 480, backgroundColor: "#151c34", borderRadius: 16, borderWidth: 1, borderColor: "#59442d", padding: 18, gap: 16 },
-  title: { color: "#ffe1b6", fontSize: 20, fontWeight: "700" },
   message: { color: "#f6efe6", fontSize: 15 },
-  button: { alignSelf: "flex-start", backgroundColor: "#ffca74", borderRadius: 10, paddingVertical: 10, paddingHorizontal: 16 },
+  button: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", backgroundColor: "#ffca74", borderRadius: 10, paddingVertical: 10, paddingHorizontal: 16 },
   buttonText: { color: "#39220d", fontWeight: "700" },
 });
