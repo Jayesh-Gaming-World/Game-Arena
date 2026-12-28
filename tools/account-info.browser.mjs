@@ -156,7 +156,11 @@ async function run(browser, { tag, viewport, mobile }, signedIn) {
     const box = await closeButton.boundingBox();
     assert(box && box.y >= 0 && box.y + box.height <= viewport.height, "Close control must remain reachable");
     if (method === "escape") await page.keyboard.press("Escape");
-    else if (method === "outside") await page.touchscreen.tap(4, Math.floor(viewport.height / 2));
+    else if (method === "outside") {
+      // Aim beyond the rounded corner so touch target adjustment cannot select a row.
+      const backdrop = page.locator("#settings-backdrop");
+      await backdrop.tap({ position: { x: 3, y: 3 } });
+    }
     else await press(closeButton);
     await panel.waitFor({ state: "hidden" });
     await absent();
@@ -165,7 +169,12 @@ async function run(browser, { tag, viewport, mobile }, signedIn) {
   try {
     await page.goto(site + "/", { waitUntil: "domcontentloaded" });
     await page.locator("#arena-tile-basketball").waitFor();
-    await page.locator("#arena-player-name").waitFor();
+    // Only signed-in players have a Gamer ID. Guest badges are hidden on narrow phones.
+    if (signedIn) await waitText(page.locator("#arena-player-name"), gamerId);
+    else {
+      await button("Sign in").waitFor();
+      assert.equal(await page.locator("#arena-player-name").count(), 0);
+    }
     await page.getByText("125 AC", { exact: true }).waitFor();
     await afterFrames();
     assert.equal(infoRequests, 0, "Account Info must not load during lobby startup");

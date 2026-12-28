@@ -231,6 +231,7 @@ test("opening queues blocks play and accepting a new match closes them across al
         useCallback: (fn) => fn,
         lazy: noop,
       },
+      "./src/startupTiming": { ...load("src/startupTiming.ts"), afterPaint: noop, markStartup: noop },
       "./src/graphicsQuality": { useGraphicsQuality: () => ({}) },
       "./src/freeThrow": {
         createPractice: () => ({}),
