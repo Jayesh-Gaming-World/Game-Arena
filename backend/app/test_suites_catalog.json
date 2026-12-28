@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1477,
+  "total_tests": 1480,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 608,
+      "test_count": 611,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -4861,6 +4861,30 @@
           "file_path": "backend/tests/test_static_assets.py",
           "line_number": 9,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_static_assets.py#L9"
+        },
+        {
+          "test_id": "backend/tests/test_validation_errors.py::test_values_json_cannot_repeat_are_refused_with_422",
+          "test_name": "test_values_json_cannot_repeat_are_refused_with_422",
+          "description": "Verifies values json cannot repeat are refused with 422. (validation errors)",
+          "file_path": "backend/tests/test_validation_errors.py",
+          "line_number": 29,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_validation_errors.py#L29"
+        },
+        {
+          "test_id": "backend/tests/test_validation_errors.py::test_an_unknown_field_name_that_cannot_be_encoded_is_refused_with_422",
+          "test_name": "test_an_unknown_field_name_that_cannot_be_encoded_is_refused_with_422",
+          "description": "Verifies an unknown field name that cannot be encoded is refused with 422. (validation errors)",
+          "file_path": "backend/tests/test_validation_errors.py",
+          "line_number": 38,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_validation_errors.py#L38"
+        },
+        {
+          "test_id": "backend/tests/test_validation_errors.py::test_ordinary_validation_errors_are_unchanged",
+          "test_name": "test_ordinary_validation_errors_are_unchanged",
+          "description": "Verifies ordinary validation errors are unchanged.",
+          "file_path": "backend/tests/test_validation_errors.py",
+          "line_number": 45,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_validation_errors.py#L45"
         },
         {
           "test_id": "backend/tests/test_verify_restore.py::test_reports_expected_aggregates",
