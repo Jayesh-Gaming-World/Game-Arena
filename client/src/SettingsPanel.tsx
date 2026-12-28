@@ -25,6 +25,7 @@ import {
   type GraphicsQualityPreference,
 } from "./graphicsQuality";
 import { AccountDataSection } from "./AccountDataSection";
+import type { AccountDataIdentity } from "./accountData";
 import { AccountInfoRow } from "./AccountInfoRow";
 
 export const PLAYER_NAME_MAX = 24;
@@ -433,7 +434,7 @@ export function SettingsPanel({
   sessionToken?: string;
   /** Profile progress scope, stable across a cookie-session account switch. */
   accountOwnerKey?: string;
-  onAccountDeleted?: () => void;
+  onAccountDeleted?: (identity: AccountDataIdentity) => void;
 }) {
   const audio = useAudioSettings();
   const { width, height } = useWindowDimensions();
@@ -736,13 +737,15 @@ export function SettingsPanel({
                   </Suspense>
                 ) : null}
               </View>
-              <AccountDataSection
+              {visible ? <AccountDataSection
+                key={JSON.stringify([apiBase, accountOwnerKey, signedIn])}
                 visible={visible}
                 signedIn={signedIn}
                 apiBase={apiBase}
                 sessionToken={sessionToken}
-                onDeleted={() => onAccountDeleted?.()}
-              />
+                accountOwnerKey={accountOwnerKey}
+                onDeleted={(identity) => onAccountDeleted?.(identity)}
+              /> : null}
             </View>
             <View style={styles.section} nativeID="settings-age-guidance">
               <Text style={styles.sectionLabel} accessibilityRole="header">AGE &amp; PARENTS</Text>

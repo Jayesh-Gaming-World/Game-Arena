@@ -17,7 +17,7 @@ function loadHelpers() {
   }).outputText;
   const rewritten = compiled
     .replace('from "react-native"', 'from "data:text/javascript,export const Platform={OS:\\"web\\"}"')
-    .replace('from "./api"', 'from "data:text/javascript,export async function apiRequest(){}"')
+    .replace('from "./api"', 'from "data:text/javascript,export async function apiRequest(base,path,options){return {base,path,options}}"')
     .replace('from "./auth"', 'from "data:text/javascript,export function authHeaders(){return {}}"');
   return rewritten;
 }
@@ -70,7 +70,7 @@ test("successful deletion clears client auth state and shows confirmation", () =
   assert.match(app, /setSettingsOpen\(false\)/);
   assert.match(app, /setAccountDeletedNotice\(true\)/);
   assert.match(app, /Your Game Arena account was deleted/);
-  assert.match(app, /onAccountDeleted=\{\(\) => void handleAccountDeleted\(\)\}/);
+  assert.match(app, /onAccountDeleted=\{\(identity\) => void handleAccountDeleted\(identity\)\}/);
 });
 
 test("export uses the authenticated account data endpoint and downloads JSON on web", () => {
@@ -80,4 +80,35 @@ test("export uses the authenticated account data endpoint and downloads JSON on 
   assert.match(section, /downloadAccountExport/);
   assert.match(section, /settings-export-status/);
   assert.match(section, /accessibilityLiveRegion="polite"/);
+});
+
+test("account requests carry the displayed profile precondition", async () => {
+  const loaded = await import("data:text/javascript," + encodeURIComponent(loadHelpers()));
+  const exported = await loaded.exportAccountData("http://test", "cookie-session", "owner-first");
+  const deleted = await loaded.deleteAccount("http://test", "cookie-session", "DELETE", "owner-first");
+  for (const request of [exported, deleted]) {
+    assert.equal(request.options.headers["X-Expected-Account"], "owner-first");
+  }
+  assert.deepEqual(JSON.parse(deleted.options.body), { confirm: "DELETE" });
+});
+
+test("stale account requests and deletion callbacks cannot affect the new view", async () => {
+  const loaded = await import("data:text/javascript," + encodeURIComponent(loadHelpers()));
+  const first = { apiBase: "http://test", ownerKey: "first", sessionToken: "cookie-session" };
+  const second = { ...first, ownerKey: "second" };
+  assert.equal(loaded.sameAccountDataIdentity(first, first), true);
+  assert.equal(loaded.sameAccountDataIdentity(first, second), false);
+  assert.equal(loaded.sameAccountDataIdentity(first, { ...first, sessionToken: "new-session" }), false);
+  assert.equal(loaded.sameAccountDataIdentity(first, { ...first, apiBase: "http://other" }), false);
+  const guard = loaded.createAccountDataGuard();
+  const pending = guard.capture();
+  assert.equal(guard.isCurrent(pending), true);
+  guard.invalidate();
+  assert.equal(guard.isCurrent(pending), false);
+  assert.equal(guard.isCurrent(guard.capture()), true);
+  // Verify the actual Settings and App wiring, not just the helper.
+  assert.match(panel, /accountOwnerKey=\{accountOwnerKey\}/);
+  assert.match(section, /return \(\) => guard.invalidate\(\)/);
+  assert.match(section, /if \(!guard.isCurrent\(request\)\) return;\s+const result = downloadAccountExport/);
+  assert.match(app, /if \(!sameAccountDataIdentity\(identity, accountIdentityRef.current\)/);
 });

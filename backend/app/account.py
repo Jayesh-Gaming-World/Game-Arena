@@ -9,7 +9,10 @@ from fastapi import APIRouter, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app import gamer_id as gamer_ids
-from app.auth import SESSION_COOKIE, Provider, _profile_for_user, choose_gamer_id, require_user
+from app.auth import (
+    SESSION_COOKIE, Provider, _profile_for_user, _token_from_authorization,
+    choose_gamer_id, progress_scope, require_user,
+)
 from app.db import get_connection
 from app.retention import (
     account_owner_key,
@@ -476,9 +479,24 @@ def get_account_info(
     )
 
 
+def _require_expected_account(user_id: int, authorization: str | None, expected_account: str | None) -> None:
+    # The profile scope is a non-secret precondition, never an authorization
+    # credential. Cookie sessions can change across tabs; require explicit consent
+    # bound to the displayed profile. Legacy explicit bearer callers are pinned
+    # to their token, but an optional precondition must still match.
+    if expected_account is None and _token_from_authorization(authorization):
+        return
+    if expected_account != progress_scope(user_id):
+        raise HTTPException(status_code=409, detail="Your account changed or is not confirmed. Reload or sign in again.")
+
+
 @router.get("/api/account/data")
-def get_account_data(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+def get_account_data(
+    authorization: str | None = Header(default=None),
+    expected_account: str | None = Header(default=None, alias="X-Expected-Account"),
+) -> dict[str, Any]:
     user = require_user(authorization)
+    _require_expected_account(int(user["id"]), authorization, expected_account)
     return export_account_data(int(user["id"]))
 
 
@@ -487,8 +505,10 @@ def delete_account(
     payload: AccountDeleteRequest,
     response: Response,
     authorization: str | None = Header(default=None),
+    expected_account: str | None = Header(default=None, alias="X-Expected-Account"),
 ) -> dict[str, str]:
     user = require_user(authorization)
+    _require_expected_account(int(user["id"]), authorization, expected_account)
     if payload.confirm != DELETE_CONFIRMATION:
         raise HTTPException(status_code=400, detail="Type DELETE to confirm account deletion.")
     delete_account_data(int(user["id"]))

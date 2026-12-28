@@ -75,6 +75,7 @@ import {
   saveSessionToken,
   type CookieChoice,
 } from "./src/session";
+import { sameAccountDataIdentity, type AccountDataIdentity } from "./src/accountData";
 import { clearPlayerPreferences, rememberGuestChoice, loadPendingShots, loadPreferences, savePendingShots, savePreferences } from "./src/storage";
 import {
   CURRENCY_CODE,
@@ -649,6 +650,8 @@ function Arena({ signOut }: { signOut: () => void }) {
   useEffect(() => { if (authReady) markStartup("auth-settled"); }, [authReady]);
   const [sessionToken, setSessionToken] = useState("");
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const accountIdentityRef = useRef<AccountDataIdentity>({ apiBase, ownerKey: "", sessionToken });
+  accountIdentityRef.current = { apiBase, ownerKey: profile?.progress_scope ?? "", sessionToken };
   // The server decides who is a developer and checks it again on every developer request.
   const isDeveloper = Platform.OS === "web" && Boolean(profile?.is_dev);
   const [developerOpen, setDeveloperOpen] = useState(false);
@@ -1826,15 +1829,18 @@ function Arena({ signOut }: { signOut: () => void }) {
     void refreshLeaderboard();
   }
 
-  async function handleAccountDeleted() {
+  async function handleAccountDeleted(identity: AccountDataIdentity) {
+    if (!sameAccountDataIdentity(identity, accountIdentityRef.current) || sessionTokenRef.current !== identity.sessionToken) return;
+    accountIdentityRef.current = { apiBase, ownerKey: "", sessionToken: "" };
     setSettingsOpen(false);
-    await clearSessionToken();
+    const clearing = clearSessionToken();
     setSessionToken("");
     sessionTokenRef.current = "";
     setProfile(null);
     setGuestVisit(false);
     setLoginOpen(true);
     setAccountDeletedNotice(true);
+    await clearing;
   }
 
   async function finishLogin(provider: AuthProvider) {
@@ -3042,7 +3048,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         apiBase={apiBase}
         sessionToken={sessionToken}
         accountOwnerKey={profile?.progress_scope}
-        onAccountDeleted={() => void handleAccountDeleted()}
+        onAccountDeleted={(identity) => void handleAccountDeleted(identity)}
       />
 
       {gamerIdMode && profile ? (
