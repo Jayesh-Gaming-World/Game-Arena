@@ -107,6 +107,22 @@ def test_local_claims_immediately_and_cloud_waits_five_minutes(claim_db):
     assert attempt(args(1014, older_report, worker=CLOUD, invocation="cloud-run-2", eligible_at=eligible(6)))["acquired"] is True
 
 
+@pytest.mark.parametrize("job_type,status,seconds", [
+    (READY, "in_progress", 600),
+    (POST_MERGE, "fixed", 1200),
+])
+def test_job_specific_lease_duration_on_claim_and_renewal(claim_db, job_type, status, seconds):
+    params = args(1017, report(1017, status=status), job_type=job_type)
+    result = attempt(params)
+    assert result["acquired"] is True
+    claim = proof(params, result)
+    renewed = dispatch("renew_pr_claim", claim, LOGIN)
+    for job in (result["job"], renewed["job"]):
+        expiry = datetime.fromisoformat(job["lease_expires_at"])
+        updated = datetime.fromisoformat(job["updated_at"])
+        assert (expiry - updated).total_seconds() == seconds
+
+
 def test_simultaneous_workers_acquire_exactly_one_claim(claim_db):
     feedback = report(1003)
     requests = [
