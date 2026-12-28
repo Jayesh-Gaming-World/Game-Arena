@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
 import { assertNavUnchanged } from "./nav-screenshot.mjs";
+import { selectMultiplayerCases } from "./multiplayer-ci-plan.mjs";
 
 const site = new URL(process.argv[2]);
 assert.ok(
@@ -838,37 +839,19 @@ async function playSharedPause(slug, title, table) {
   }
 }
 
-const sharedPauseOnly = process.argv.includes("--shared-pause");
-const queueReloadOnly = process.argv.includes("--queue-reload");
 try {
-  if (!sharedPauseOnly) {
-    await checkQueueRefresh(1280, 800);
-    await checkQueueRefresh(390, 844);
-  }
-  if (!queueReloadOnly) {
-    await playSharedPause("pool-masters", "Pool Masters", true);
-    await playSharedPause("arrow-legends", "Arrow Legends", false);
-  }
-  if (!sharedPauseOnly && !queueReloadOnly) {
-    for (const slug of ["pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise"]) {
-      await checkClubLayout(slug);
+  const cases = selectMultiplayerCases(process.argv.slice(3));
+  for (const { kind, args } of cases) {
+    switch (kind) {
+      case "queue": await checkQueueRefresh(...args); break;
+      case "pause": await playSharedPause(...args); break;
+      case "club-layout": await checkClubLayout(...args); break;
+      case "stage-layout": await checkStageLayout(...args); break;
+      case "play": await play(...args); break;
+      default: throw new Error("Unknown multiplayer test kind: " + kind);
     }
-    for (const [slug, selector] of Object.entries({
-      basketball: "#game-frame-basketball #game-body > :first-child",
-      bullseye: "#bullseye-stage",
-      "galaxy-blitz": "#galaxy-stage",
-      "turbo-rush": "#turbo-stage",
-      "penalty-kings": "#penalty-stage",
-      "strike-zone": "#bowling-stage",
-      "cricket-smash": "#cricket-ground",
-      "hyper-puck": "#hyperpuck-stage",
-    })) await checkStageLayout(slug, selector);
-    await play(844, 390, false);
-    await play(568, 320, true);
-    console.log(
-      "Passed 12 game frames, two-window Pool Masters, turn exchange, fullscreen, controls and leave.",
-    );
   }
+  console.log(`Passed ${cases.length} multiplayer cases: ${cases.map(({ id }) => id).join(", ")}.`);
 } finally {
   await browser.close();
 }
