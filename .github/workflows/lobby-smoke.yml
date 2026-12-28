@@ -38,6 +38,9 @@ jobs:
           - check: Hyper Puck UI
             args: --hyper-puck-idle
             minutes: 15
+          - check: Hyper Puck V2 UI
+            args: --hyper-puck-v2
+            minutes: 15
           - check: Strike Zone UI
             args: --strike-camera
             minutes: 15
@@ -88,6 +91,8 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ac-economy.browser.mjs
           elif [ "${{ matrix.args }}" = "--hyper-puck-idle" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyperpuck-idle.browser.mjs
+          elif [ "${{ matrix.args }}" = "--hyper-puck-v2" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyper-puck-v2.browser.mjs
           elif [ "${{ matrix.args }}" = "--strike-camera" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/strike-camera.browser.mjs
           elif [ "${{ matrix.args }}" = "--turbo-idle" ]; then

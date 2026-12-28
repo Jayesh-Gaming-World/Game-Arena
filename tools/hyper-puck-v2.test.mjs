@@ -231,3 +231,9 @@ test("V2 ships archived, registered beside V1, and needs no 3D code", async () =
   const older = { games: gameCatalog().games.filter(g => g.slug !== "hyper-puck-v2") };
   assert.equal((await readLobbyCatalog(Response.json(older))).activeSlugs.length, 12);
 });
+
+test("CI runs the Hyper Puck V2 browser check (#212)", () => {
+  const workflow = read(".github/workflows/lobby-smoke.yml");
+  assert.match(workflow, /- check: Hyper Puck V2 UI\n +args: --hyper-puck-v2\n/);
+  assert.match(workflow, /= "--hyper-puck-v2" \]; then\n +NODE_PATH=\S+ node tools\/hyper-puck-v2\.browser\.mjs\n/);
+});
