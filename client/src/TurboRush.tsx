@@ -9,6 +9,7 @@ import { useBoosts } from "./boosts/useBoosts";
 import { GaragePanel } from "./garage/GaragePanel";
 import { useGarage } from "./garage/useGarage";
 import { rivalGap } from "./turboRival";
+import { DEFAULT_TURBO_TRACK, onlineTurboTrack, TURBO_TRACKS, turboTrackById, type TurboTrackId } from "./turboTracks";
 import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { createTurboSounds } from "./turboSound";
@@ -60,7 +61,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
   const [hud, setHud] = useState(() => snapshot(gameRef.current));
-  const [gap, setGap] = useState({ text: "", short: "" });
+  const [gap, setGap] = useState({ text: "", short: "", marker: 50 });
   const [paused, setPaused] = useState(false);
   const [banner, setBanner] = useState<{ text: string; id: number } | null>(null);
   const [best, setBest] = useState(0);
@@ -76,11 +77,14 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const garage = useGarage(useGameSessionVisible());
   // Like the score multiplier, paint belongs to the run already in progress.
   const [runPaint, setRunPaint] = useState<string | null>(null);
+  // Select the next Solo track in setup; a live race cannot change its theme.
+  const [selectedTrack, setSelectedTrack] = useState<TurboTrackId>(DEFAULT_TURBO_TRACK);
+  const [runTrack, setRunTrack] = useState<TurboTrackId>(DEFAULT_TURBO_TRACK);
   const [garageOpen, setGarageOpen] = useState(false);
   blockedRef.current = blocked || onlineHeld || !!boosts.pending;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
 
   const game = gameRef.current;
   const input = inputRef.current;
@@ -130,6 +134,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   function start() {
     if (!duel && (garage.loading || garage.busy)) return;
     setRunPaint(garage.car.paint);
+    setRunTrack(duel ? onlineTurboTrack(duel.room) : selectedTrack);
+    setGap({ text: "", short: "", marker: 50 });
     sounds.current?.unlock();
     wasBoosting.current = false;
     report(false);
@@ -224,7 +230,10 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
       const rival = online?.race?.rival.view;
       const ahead = rival && rival.alpha > 0 ? rival.s - gameRef.current.distance : null;
       const text = ahead === null ? "" : rivalGap(ahead);
-      setGap((old) => (old.text === text ? old : { text, short: ahead === null ? "" : rivalGap(ahead, true) }));
+      // The rail spans +/- 200 m, but the label always shows the actual gap.
+      // Quantize the marker to 2% steps to avoid needless frame-by-frame updates.
+      const marker = ahead === null ? 50 : Math.round((50 + 46 * Math.max(-1, Math.min(1, ahead / 200))) / 2) * 2;
+      setGap((old) => (old.text === text && old.marker === marker ? old : { text, short: ahead === null ? "" : rivalGap(ahead, true), marker }));
       if (next.phase !== "ready") online?.progress(next.score, next.phase === "over");
     }, 80);
     // Nitro boost has no game event of its own, so watch for it switching on.
@@ -310,6 +319,29 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const onRoad = hud.phase !== "ready" && hud.phase !== "over";
   const touch = Platform.OS === "web" && typeof window !== "undefined" && window.matchMedia?.("(any-pointer: coarse)").matches;
   const small = width < 600 || !!touch;
+  const short = width >= 600 && height < 520;
+  const track = turboTrackById(duel ? onlineTurboTrack(duel.room) : onRoad ? runTrack : selectedTrack);
+  const cycleTrack = () => {
+    // The selector is only mounted before or after a Solo run.
+    setSelectedTrack(id => TURBO_TRACKS[(TURBO_TRACKS.findIndex(item => item.id === id) + 1) % TURBO_TRACKS.length].id);
+  };
+  const trackButton = (
+    <Pressable
+      nativeID="turbo-track-select"
+      accessibilityRole="button"
+      accessibilityLabel={`Track: ${track.name}. ${track.description}. Select next track`}
+      accessibilityHint="Cycles through four tracks"
+      style={({ pressed }) => [styles.trackButton, pressed && styles.garagePressed]}
+      onPress={cycleTrack}
+    >
+      <View style={[styles.trackSwatch, { backgroundColor: track.color }]} />
+      <View style={styles.trackNameColumn}>
+        <Text style={styles.trackEyebrow}>TRACK</Text>
+        <Text nativeID="turbo-current-track" style={styles.trackName} numberOfLines={1}>{track.name}</Text>
+      </View>
+      <Text style={styles.trackCount}>{TURBO_TRACKS.findIndex(item => item.id === track.id) + 1}/{TURBO_TRACKS.length} ›</Text>
+    </Pressable>
+  );
 
   const garageButton = (
     <Pressable
@@ -329,7 +361,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
   // Side by side on a short, wide phone, where the stage is not tall enough for both.
   const setup = (
-    <View style={[styles.setup, small && width >= 600 && styles.setupRow]}>
+    <View style={[styles.setup, ((small && width >= 600) || short) && styles.setupRow]}>
       <HardcoreToggle value={armed} onChange={setArmed} />
       {garageButton}
     </View>
@@ -368,14 +400,14 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
-            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} rival={duel?.race?.rival} paint={onRoad ? runPaint : garage.car.paint} onEvents={onEvents} />
+            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} rival={duel?.race?.rival} paint={onRoad ? runPaint : garage.car.paint} track={track.id} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />
 
           {onRoad ? (
             <View style={styles.hud} pointerEvents="none">
               <View style={styles.scoreColumn}>
-                <View style={styles.panel}>
+                <View style={[styles.panel, small && styles.panelSmall]}>
                   <Text style={styles.hudLabel}>SCORE</Text>
                   <Text style={[styles.score, small && styles.scoreSmall]}>{hud.score}</Text>
                   {hud.multiplier > 1 ? (
@@ -387,14 +419,22 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                 {hud.carBonus > 1 ? <Text nativeID="turbo-car-bonus" accessibilityLabel={`Car bonus, score times ${hud.carBonus}`} style={styles.carBonus}>CAR x{hud.carBonus}</Text> : null}
                 {hud.hardcore ? <HardcoreBadge id="turbo-hardcore-badge" /> : null}
               </View>
-              <View style={[styles.panel, styles.center]}>
+              <View style={[styles.panel, styles.center, small && styles.panelSmall]}>
+                <Text nativeID="turbo-current-track" numberOfLines={1} style={[styles.hudTrack, { color: track.color }]}>{track.name}</Text>
                 <Text style={styles.hudLabel}>DISTANCE</Text>
                 <Text style={[styles.distance, small && styles.scoreSmall]}>{hud.km} km</Text>
                 {duel?.live && gap.text ? (
-                  <Text nativeID="turbo-rival-gap" accessibilityLabel={gap.text} numberOfLines={1} style={[styles.gap, small && styles.gapSmall]}>{small ? gap.short : gap.text}</Text>
+                  <>
+                    <Text nativeID="turbo-rival-gap" accessibilityLabel={gap.text} numberOfLines={1} style={[styles.gap, small && styles.gapSmall]}>{small ? gap.short : gap.text}</Text>
+                    <View nativeID="turbo-rival-dial" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.gapDial, small && styles.gapDialSmall]}>
+                      <View style={styles.gapRail} />
+                      <View style={styles.gapCenter} />
+                      <View nativeID="turbo-rival-marker" style={[styles.gapMarker, { left: `${gap.marker}%` }]} />
+                    </View>
+                  </>
                 ) : null}
               </View>
-              <View style={[styles.panel, styles.right]}>
+              <View style={[styles.panel, styles.right, small && styles.panelSmall]}>
                 <Text style={styles.hudLabel}>CAR</Text>
                 <View nativeID="turbo-hull" style={styles.hull}>
                   {Array.from({ length: maxLives(MAX_HULL, hud.hardcore) }, (_, index) => (
@@ -402,6 +442,12 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                   ))}
                 </View>
               </View>
+            </View>
+          ) : null}
+
+          {duel && !onRoad ? (
+            <View style={styles.onlineTrack} pointerEvents="none">
+              <Text nativeID="turbo-current-track" style={[styles.hudTrack, { color: track.color }]}>{track.name}</Text>
             </View>
           ) : null}
 
@@ -451,16 +497,16 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
 
           {!duel && hud.phase === "ready" ? (
             <View style={styles.startDock} pointerEvents="box-none">
-              <View style={[styles.card, small && styles.cardSmall, small && width >= 600 && styles.cardShort]}>
+              <View style={[styles.card, (small || short) && styles.cardSmall, ((small && width >= 600) || short) && styles.cardShort]}>
                 <View style={styles.stripe} pointerEvents="none">
                   <View style={styles.stripeA} />
                   <View style={styles.stripeB} />
                 </View>
-                <Text style={styles.eyebrow}>COASTAL SUNSET CIRCUIT</Text>
+                {trackButton}
                 <Text style={[styles.title, small && styles.titleSmall]}>TURBO RUSH</Text>
-                <Text style={styles.copy}>Race the coast at sunset. Dodge the traffic, skim past cars for nitro, and boost.</Text>
+                <Text style={styles.copy}>Dodge the traffic, skim past cars for nitro, and boost.</Text>
                 {/* A phone has no room for this, and the hint under the stage says the same. */}
-                {small ? null : <Text style={styles.copy}>Arrows or A and D steer. Space or Up boosts. Down brakes.</Text>}
+                {small || short ? null : <Text style={styles.copy}>Arrows or A and D steer. Space or Up boosts. Down brakes.</Text>}
                 <Pressable accessibilityRole="button" disabled={garagePending} style={({ pressed }) => [styles.button, (pressed || garagePending) && styles.buttonPressed]} onPress={start}>
                   <View style={styles.buttonShine} pointerEvents="none" />
                   <Text style={styles.buttonLabel}>START RACE</Text>
@@ -471,14 +517,15 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
             </View>
           ) : null}
           {!duel && hud.phase === "over" ? (
-            <View nativeID="turbo-gameover" style={[styles.overlay, small && styles.overlaySmall]}>
+            <View nativeID="turbo-gameover" style={[styles.overlay, (small || short) && styles.overlaySmall]}>
               <Text style={[styles.title, small && styles.titleSmall]}>WRECKED</Text>
               {hud.hardcore ? <View style={styles.badgeRow}><HardcoreBadge id="turbo-result-badge" /></View> : null}
-              <Text style={styles.finalScore}>{hud.score}</Text>
+              <Text style={[styles.finalScore, short && styles.finalScoreShort]}>{hud.score}</Text>
               <Text style={styles.copy}>
                 {hud.km} km · top speed {hud.topKmh} km/h · {hud.near} near {hud.near === 1 ? "miss" : "misses"}
               </Text>
               <Text style={styles.best}>{newBest ? "New best score!" : `Best score ${best}`}</Text>
+              {trackButton}
                 <Pressable accessibilityRole="button" disabled={garagePending} style={({ pressed }) => [styles.button, (pressed || garagePending) && styles.buttonPressed]} onPress={start}>
                 <View style={styles.buttonShine} pointerEvents="none" />
                 <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
@@ -564,7 +611,12 @@ const styles = StyleSheet.create({
   stripe: { position: "absolute", top: 0, left: 0, right: 0, height: 6, flexDirection: "row", overflow: "hidden", borderTopLeftRadius: 18, borderTopRightRadius: 18 },
   stripeA: { flex: 1, backgroundColor: "#ff4d3d" },
   stripeB: { flex: 1, backgroundColor: "#ffb347" },
-  eyebrow: { color: "#ffb27a", fontSize: 11, fontWeight: "900", letterSpacing: 4, marginTop: 4 },
+  trackButton: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 44, maxWidth: "100%", paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: "rgba(255, 200, 140, 0.8)", backgroundColor: "rgba(60, 20, 56, 0.85)" },
+  trackSwatch: { width: 9, height: 24, borderRadius: 4 },
+  trackNameColumn: { flexShrink: 1 },
+  trackEyebrow: { color: "#ffb27a", fontSize: 9, fontWeight: "900", letterSpacing: 2 },
+  trackName: { color: "#fff6ea", fontSize: 14, fontWeight: "900" },
+  trackCount: { color: "#ffd0a0", fontSize: 13, fontWeight: "800" },
   stage: {
     ...gameStageFrame,
     width: "100%",
@@ -575,9 +627,17 @@ const styles = StyleSheet.create({
   },
   stageTall: { aspectRatio: 4 / 5 },
   // The right padding leaves the corner free for the maximize button.
-  hud: { position: "absolute", top: 10, left: 10, right: 58, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  hud: { position: "absolute", top: 10, left: 10, right: 58, flexDirection: "row", gap: 4, justifyContent: "space-between", alignItems: "flex-start" },
   panel: { backgroundColor: "rgba(22, 6, 26, 0.64)", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1, borderColor: "rgba(255, 190, 120, 0.45)", borderTopWidth: 2, borderTopColor: "rgba(255, 120, 80, 0.8)", boxShadow: "inset 0 1px 0 rgba(255, 220, 180, 0.18), 0 8px 20px rgba(0, 0, 0, 0.35)" },
-  center: { alignItems: "center" },
+  panelSmall: { paddingHorizontal: 6 },
+  center: { alignItems: "center", flexShrink: 1, minWidth: 0 },
+  hudTrack: { fontSize: 10, fontWeight: "900", letterSpacing: 0.5, ...shadow },
+  onlineTrack: { position: "absolute", top: 12, left: 10, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: "rgba(22, 6, 26, 0.76)", borderRadius: 8 },
+  gapDial: { width: 120, maxWidth: "100%", height: 12, marginTop: 2, justifyContent: "center" },
+  gapDialSmall: { width: 76 },
+  gapRail: { height: 4, borderRadius: 2, backgroundColor: "rgba(127, 227, 255, 0.36)" },
+  gapCenter: { position: "absolute", left: "50%", width: 2, height: 10, backgroundColor: "#f5e5cd" },
+  gapMarker: { position: "absolute", width: 8, height: 8, borderRadius: 4, backgroundColor: "#7fe3ff", transform: [{ translateX: -4 }] },
   right: { alignItems: "flex-end", gap: 5 },
   hudLabel: { color: "#ffc59a", fontSize: 11, fontWeight: "900", letterSpacing: 2 },
   score: { color: "#ffffff", fontSize: 28, fontWeight: "900", ...shadow },
@@ -589,7 +649,7 @@ const styles = StyleSheet.create({
   scoreSmall: { fontSize: 17 },
   hull: { flexDirection: "row", gap: 5, paddingVertical: 4 },
   pip: { width: 24, height: 11, borderRadius: 3, borderWidth: 1, borderColor: "#a2606a", transform: [{ skewX: "-20deg" }] },
-  pipSmall: { width: 15 },
+  pipSmall: { width: 12 },
   pipFull: { backgroundColor: "#ff3b30", borderColor: "#ffd0c8" },
   dash: { position: "absolute", left: 12, right: 12, bottom: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
   // Above the thumb buttons on a phone.
@@ -635,6 +695,7 @@ const styles = StyleSheet.create({
   titleSmall: { fontSize: 26, letterSpacing: 2 },
   copy: { color: "#ffe9dc", fontSize: 14, textAlign: "center", maxWidth: 520 },
   finalScore: { color: "#ffe2a8", fontSize: 44, fontWeight: "900" },
+  finalScoreShort: { fontSize: 30 },
   best: { color: "#f0c36a", fontSize: 15, fontWeight: "800" },
   button: {
     marginTop: 4,

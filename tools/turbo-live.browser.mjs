@@ -1,3 +1,4 @@
+// Feedback #141: the common scenic track and distance dial remain correct even off-camera.
 // Feedback #139: the near-miss streak fits the HUD on every screen.
 // Feedback #127: two real players race on the same Turbo Rush road and see each other's car.
 // Run against a disposable local server: node tools/turbo-live.browser.mjs http://127.0.0.1:8122
@@ -70,6 +71,14 @@ async function race(label, sizes, toTheEnd) {
     await Promise.all(pages.map(page => button(page, "Join Turbo Rush").click()));
     await Promise.all(pages.map(page => page.locator("#turbo-rival-gap").waitFor({ timeout: 60000 })));
 
+    const trackNames = await Promise.all(pages.map(page => page.locator("#turbo-current-track").innerText()));
+    assert.ok(["Sunset Coast", "Alpine Pass", "Desert Canyon", "Neon City"].includes(trackNames[0]), "No online scenic track");
+    assert.equal(trackNames[0], trackNames[1], "The two players raced on different tracks");
+    for (const page of pages) {
+      assert.equal(await page.locator("#turbo-track-select").count(), 0, "Solo track selector available during an online race");
+      await page.locator("#turbo-rival-dial").waitFor();
+    }
+
     // The gap must fit inside the stage without covering other HUD panels.
     for (const page of pages) {
       const { width, height } = page.viewportSize();
@@ -113,6 +122,46 @@ async function race(label, sizes, toTheEnd) {
       return a < 0 && b > 0 && Math.abs(a + b) <= 30;
     }, "The two screens disagree about the gap");
 
+    // Keep the full unmodified desktop race for score/results verification.
+    // On the shorter mobile run, apply a large position offset *only* to each
+    // client's receipt of the actual remote pose. The server, clock, scores and
+    // real drivers remain untouched; this removes the risk of waiting for a huge
+    // genuine gap while one driver crashes or the match times out.
+    if (!toTheEnd) {
+      let omitRival = false;
+      const offsets = [-1500, 1500];
+      await Promise.all(pages.map((page, i) => page.route("**/api/club/turbo_rush/queue", async route => {
+        const response = await route.fetch();
+        if (!response.ok()) return route.fulfill({ response });
+        const body = await response.json();
+        if (body.rivalCar) {
+          if (omitRival) body.rivalCar = null;
+          else body.rivalCar.s += offsets[i];
+        }
+        return route.fulfill({ response, json: body });
+      })));
+      for (const [i, page] of pages.entries()) {
+        await until(async () => {
+          const value = await gap(page);
+          if (i === 0 ? value > -1000 : value < 1000) return false;
+          const marker = await page.locator("#turbo-rival-marker").evaluate(el => {
+            const marker = el.getBoundingClientRect(), rail = el.parentElement.getBoundingClientRect();
+            return { ratio: (marker.left + marker.width / 2 - rail.left) / rail.width,
+              contained: marker.left >= rail.left - 1 && marker.right <= rail.right + 1 };
+          });
+          return marker.contained && (i === 0 ? marker.ratio < 0.1 : marker.ratio > 0.9);
+        }, "Off-camera gap/marker missing or pointing in the wrong direction");
+      }
+      if (shots) await Promise.all(pages.map((page, i) => page.screenshot({ path: `${shots}/far-gap-${i + 1}.png` })));
+      omitRival = true;
+      // Wait for the stale pose to stop displaying; race itself should be live.
+      await Promise.all(pages.map(async page => {
+        await page.locator("#turbo-rival-gap").waitFor({ state: "hidden", timeout: 20000 });
+        assert.equal(await page.locator("#turbo-rival-dial").count(), 0, "Stale rival left a dial visible");
+        assert.ok(await page.locator("#turbo-hull").isVisible(), "Race ended before stale pose verification");
+      }));
+    }
+
     if (toTheEnd) {
       // Both cars last until time runs out. The two results must mirror each other.
       const results = await Promise.all(pages.map(async page => {
@@ -123,7 +172,10 @@ async function race(label, sizes, toTheEnd) {
       }));
       assert.deepEqual(results[0], [...results[1]].reverse(), "The two results differ");
       assert.ok(results[0].every(score => score > 0));
-      for (const page of pages) assert.equal(await page.locator("#turbo-rival-gap").count(), 0, "The gap outlived the race");
+      for (const page of pages) {
+        assert.equal(await page.locator("#turbo-rival-gap").count(), 0, "The gap outlived the race");
+        assert.equal(await page.locator("#turbo-rival-dial").count(), 0, "The dial outlived the race");
+      }
     }
     console.log(label + ": passed");
   } catch (error) {

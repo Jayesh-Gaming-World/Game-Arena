@@ -9,10 +9,11 @@ import * as THREE from "three";
 import type { Game, GameEvent, Input } from "./turbo";
 import { TurboEffects } from "./turboEffects";
 import type { RivalTrack } from "./turboRival";
+import type { TurboTrackId } from "./turboTracks";
 import { TurboWorld } from "./TurboWorld";
 import { WarmShaders } from "./warmShaders";
 
-export function TurboStage(props: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; paint?: string | null; onEvents: (events: GameEvent[]) => void }) {
+export function TurboStage(props: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; paint?: string | null; track?: TurboTrackId; onEvents: (events: GameEvent[]) => void }) {
   const webSessionActive = useGameSessionVisible();
   const quality = useCanvasQuality("percentage");
   const { high } = useGraphicsQuality();

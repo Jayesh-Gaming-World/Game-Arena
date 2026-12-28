@@ -41,6 +41,9 @@ jobs:
           - check: Turbo Rush UI
             args: --turbo-idle
             minutes: 15
+          - check: Turbo Tracks UI
+            args: --turbo-tracks
+            minutes: 15
           - check: Hardcore UI
             args: --hardcore
             minutes: 25
@@ -88,6 +91,8 @@ jobs:
           elif [ "${{ matrix.args }}" = "--turbo-idle" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/turbo-idle.browser.mjs
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/garage.browser.mjs
+          elif [ "${{ matrix.args }}" = "--turbo-tracks" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/turbo-tracks.browser.mjs
           elif [ "${{ matrix.args }}" = "--hardcore" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hardcore.browser.mjs
           else
@@ -105,6 +110,13 @@ jobs:
         with:
           name: Arena Shop UI review screenshots
           path: arena-shop-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'Turbo Tracks UI'
+        with:
+          name: Turbo Tracks UI review screenshots
+          path: turbo-track-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
