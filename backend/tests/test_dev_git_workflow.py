@@ -123,8 +123,9 @@ def test_active_work_filters_before_pagination_and_keeps_exact_search(client, de
     older_fixed = report(2802, status="fixed")
     newest_open = report(2803, status="open")
     closed_ids = [report(pr, status="open") for pr in (2804, 2805, 2806)]
-    for closed in closed_ids:
-        apply_close(closed, FeedbackClose(status="closed"), f"{LOGIN} (GitHub)")
+    for pr, closed in enumerate(closed_ids, start=2804):
+        apply_close(closed, FeedbackClose(status="closed", pr_details=f"https://github.com/{REPO}/pull/{pr}"),
+                    f"{LOGIN} (GitHub)")
     monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(
         pull(2801, older_work, "draft"), pull(2802, older_fixed, "merged"),
     ))
