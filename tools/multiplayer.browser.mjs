@@ -472,9 +472,35 @@ async function play(width, height, keepQueue) {
   if (keepQueue) {
     await a.getByRole("button", { name: /^Queues,/ }).tap();
     await button(a, "Close queues").waitFor();
+    // The queues dialog focuses Close queues when it opens. Space on that
+    // focused button activates it and removes the panel, so the following tap
+    // races the unmount ("element was detached from the DOM"). Move focus to
+    // the dialog itself so Space checks that an open queue panel blocks the
+    // shot, without pressing Close queues.
+    await a.getByRole("dialog").evaluate((dialog) => {
+      if (!(dialog instanceof HTMLElement)) throw new Error("Queues dialog is missing");
+      dialog.tabIndex = -1;
+      dialog.focus();
+    });
+    assert.equal(
+      await a.evaluate(() => document.activeElement?.getAttribute("role")),
+      "dialog",
+      "Focus stayed on a control, so Space could activate it",
+    );
     await a.keyboard.press("Space");
+    await button(a, "Close queues").waitFor();
+    assert.equal(
+      await a.getByText("Shot in motion").count(),
+      0,
+      "Space shot while the queues panel was open",
+    );
     await button(a, "Close queues").tap();
     await button(a, "Shoot").waitFor();
+    assert.equal(
+      await a.getByText("Shot in motion").count(),
+      0,
+      "Space shot while the queues panel was open",
+    );
   }
   for (const page of [a, b]) {
     assert.equal(await page.locator("#club-field #maximize-button").count(), 0);
