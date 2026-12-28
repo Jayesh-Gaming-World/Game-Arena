@@ -2,17 +2,26 @@
 
 Live workflow stages use a bounded, unauthenticated read of the *fixed* public
 upstream's pull request inventory. DB claims are independent cooperative
-coordination evidence, not GitHub state. This module never performs writes,
-accepts no GitHub credential and exposes no invocation proof.
+coordination evidence, not GitHub state. An optional signed webhook invalidates
+a shared observation cache only; it never writes feedback, claims or PRs.
+This module accepts no GitHub API credential and exposes no invocation proof.
 """
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import json
+import os
 import re
 from threading import Lock
 from time import monotonic
 
 import httpx
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
+from psycopg.types.json import Jsonb
+from starlette.concurrency import run_in_threadpool
 
 from app.db import get_connection
 from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY
@@ -21,14 +30,29 @@ GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
 GITHUB_PAGE_LIMIT = 4
 GITHUB_PAGE_SIZE = 100
 GITHUB_CACHE_SECONDS = 300
+EVENT_COALESCE_SECONDS = 15
+WEBHOOK_MAX_BYTES = 512 * 1024
+# Reserve the worst case (four requests) per refresh in a rolling hour.
+# Keep headroom below the public unauthenticated API limit, even on failures.
+GITHUB_REFRESHES_PER_HOUR = 12
+GITHUB_FETCH_LEASE_SECONDS = 45
+WEBHOOK_ACTIONS = frozenset({
+    "opened", "reopened", "edited", "synchronize", "ready_for_review",
+    "converted_to_draft", "closed",
+})
+webhook_router = APIRouter()
 # Fixed page URL only: never follow provider-supplied pagination/redirect URLs.
-_FEEDBACK_HEADER = re.compile(r"^[ \t]*Feedback[ \t]*:[ \t]*#([1-9][0-9]{0,9})[ \t]*\r?$", re.I | re.M)
-_FEEDBACK_PREFIX = re.compile(r"^[ \t]*Feedback[ \t]*:", re.I | re.M)
+# A header is its own line, plain or as a list item like the PR template writes it.
+_HEADER = r"^[ \t]*(?:[-*+][ \t]+)?"
+_FEEDBACK_HEADER = re.compile(_HEADER + r"Feedback[ \t]*:[ \t]*#([1-9][0-9]{0,9})[ \t]*\r?$", re.I | re.M)
+_FEEDBACK_PREFIX = re.compile(_HEADER + r"Feedback[ \t]*:", re.I | re.M)
 _OWNER_HEADER = re.compile(
-    r"^[ \t]*Lifecycle[- ]Owner[ \t]*:[ \t]*([a-z0-9][a-z0-9-]{0,38})[ \t]+\(([a-z0-9][a-z0-9-]{0,79})\)[ \t]*\r?$",
+    _HEADER + r"Lifecycle[- ]Owner[ \t]*:[ \t]*([a-z0-9][a-z0-9-]{0,38})[ \t]+\(([a-z0-9][a-z0-9-]{0,79})\)[ \t]*\r?$",
     re.I | re.M,
 )
-_OWNER_PREFIX = re.compile(r"^[ \t]*Lifecycle[- ]Owner[ \t]*:", re.I | re.M)
+_OWNER_PREFIX = re.compile(_HEADER + r"Lifecycle[- ]Owner[ \t]*:", re.I | re.M)
+# GitHub hides these, and the template's hidden guidance contains example owner lines.
+_HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 _PR_LINK = re.compile(
     rf"https://github\.com/{re.escape(REPOSITORY)}/pull/([1-9][0-9]{{0,9}})(?![0-9a-zA-Z/])", re.I
 )
@@ -86,13 +110,15 @@ def _parse_pull(raw: object) -> Pull | None:
     else:
         return None
     body = raw.get("body") if isinstance(raw.get("body"), str) else ""
+    body = _HTML_COMMENT.sub("", body)
+    # Repeated headers are fine when every one is well formed and they all agree.
     matches = _FEEDBACK_HEADER.findall(body)
     headers = _FEEDBACK_PREFIX.findall(body)
-    feedback_id = int(matches[0]) if len(matches) == len(headers) == 1 else None
-    owners = _OWNER_HEADER.findall(body)
+    feedback_id = int(matches[0]) if len(matches) == len(headers) and len(set(matches)) == 1 else None
+    owners = [(owner.casefold(), name.casefold()) for owner, name in _OWNER_HEADER.findall(body)]
     owner_headers = _OWNER_PREFIX.findall(body)
-    actor = (owners[0][1].casefold() if len(owners) == len(owner_headers) == 1
-             and owners[0][0].casefold() == login else None)
+    actor = (owners[0][1] if len(owners) == len(owner_headers) and len(set(owners)) == 1
+             and owners[0][0] == login else None)
     return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers))
 
 
@@ -130,7 +156,7 @@ def _fetch_pulls() -> PullSnapshot:
     return PullSnapshot("ok", datetime.now(timezone.utc), complete, tuple(unique.values()))
 
 
-def github_snapshot() -> PullSnapshot:
+def _local_github_snapshot() -> PullSnapshot:
     global _snapshot, _next_fetch
     if monotonic() < _next_fetch:
         return _snapshot
@@ -153,6 +179,173 @@ def github_snapshot() -> PullSnapshot:
         return _snapshot
     finally:
         _refresh_lock.release()
+
+def init_workflow_monitor() -> None:
+    """One shared public-PR cache row; no player data, event payload or proof."""
+    with get_connection() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS workflow_github_cache (
+                singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+                event_version BIGINT NOT NULL DEFAULT 0,
+                observed_version BIGINT NOT NULL DEFAULT -1,
+                last_event_at TIMESTAMPTZ,
+                attempt BIGINT NOT NULL DEFAULT 0,
+                attempt_until TIMESTAMPTZ,
+                attempts TIMESTAMPTZ[] NOT NULL DEFAULT '{}',
+                next_periodic_at TIMESTAMPTZ,
+                next_allowed_at TIMESTAMPTZ,
+                observed_at TIMESTAMPTZ,
+                complete BOOLEAN NOT NULL DEFAULT FALSE,
+                pulls JSONB NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'unavailable'
+                    CHECK (status IN ('ok', 'stale', 'unavailable'))
+            )
+        """)
+        conn.execute("INSERT INTO workflow_github_cache (singleton) VALUES (TRUE) ON CONFLICT DO NOTHING")
+
+
+def _webhook_secret() -> str:
+    return os.environ.get("GIT_WORKFLOW_WEBHOOK_SECRET", "")
+
+
+def _record_webhook_hint(event_at: datetime) -> None:
+    # Duplicate or out-of-order deliveries cannot roll the cache backwards.
+    # Equal-timestamp events are coalesced; periodic reconciliation covers gaps.
+    with get_connection() as conn:
+        conn.execute("""
+            UPDATE workflow_github_cache
+            SET event_version = event_version + 1, last_event_at = %s
+            WHERE singleton AND (last_event_at IS NULL OR last_event_at < %s)
+        """, (event_at, event_at))
+
+
+def _event_time(payload: object) -> datetime | None:
+    if not isinstance(payload, dict):
+        return None
+    action = payload.get("action")
+    if not isinstance(action, str) or action not in WEBHOOK_ACTIONS:
+        return None
+    repository, pull = payload.get("repository"), payload.get("pull_request")
+    if not isinstance(repository, dict) or not isinstance(pull, dict):
+        return None
+    name = repository.get("full_name")
+    if not isinstance(name, str) or name.casefold() != REPOSITORY.casefold():
+        return None
+    if _parse_pull(pull) is None:  # fixed upstream, main, valid PR number/state
+        return None
+    updated = pull.get("updated_at")
+    if not isinstance(updated, str):
+        return None
+    try:
+        event_at = datetime.fromisoformat(updated.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if event_at.tzinfo is None or event_at > datetime.now(timezone.utc) + timedelta(minutes=5):
+        return None
+    return event_at
+
+
+@webhook_router.post("/api/github/workflow-webhook", status_code=204, include_in_schema=False)
+async def receive_workflow_webhook(request: Request) -> Response:
+    # Disabled by default. Only a maintainer-configured, separately signed
+    # GitHub delivery can affect cache freshness; no browser token is accepted.
+    secret = _webhook_secret()
+    if not secret:
+        raise HTTPException(404, "Not found.")
+    signature = request.headers.get("x-hub-signature-256", "")
+    if not re.fullmatch(r"sha256=[0-9a-f]{64}", signature):
+        raise HTTPException(403, "Invalid webhook signature.")
+    length = request.headers.get("content-length")
+    if length is not None and (len(length) > 8 or not length.isdecimal() or int(length) > WEBHOOK_MAX_BYTES):
+        raise HTTPException(413, "Webhook payload too large.")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > WEBHOOK_MAX_BYTES:
+            raise HTTPException(413, "Webhook payload too large.")
+        raw.extend(chunk)
+    expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(signature, expected):
+        raise HTTPException(403, "Invalid webhook signature.")
+    if request.headers.get("x-github-event") == "pull_request":
+        try:
+            payload = json.loads(raw)
+        except (ValueError, UnicodeError, RecursionError):
+            raise HTTPException(400, "Invalid webhook payload.") from None
+        event_at = _event_time(payload)
+        if event_at is not None:
+            # A signed event is only a hint. Do not trust its draft/merge state,
+            # owner, feedback ID, URLs or any other payload as monitor state.
+            await run_in_threadpool(_record_webhook_hint, event_at)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+def _cached_snapshot(row: dict, *, stale: bool = False) -> PullSnapshot:
+    status = row["status"]
+    if stale:
+        status = "stale" if row["observed_at"] else "unavailable"
+    return PullSnapshot(status, row["observed_at"], row["complete"],
+                        tuple(Pull(**pull) for pull in row["pulls"]))
+
+
+def _shared_github_snapshot() -> PullSnapshot:
+    # This lock/reservation is shared by server instances, including cold
+    # starts. Release it before remote HTTP calls so other requests can read
+    # the last snapshot and refresh their DB claims independently.
+    with get_connection() as conn:
+        row = conn.execute("""
+            SELECT *, clock_timestamp() AS now
+            FROM workflow_github_cache WHERE singleton FOR UPDATE
+        """).fetchone()
+        now = row["now"]
+        dirty = row["event_version"] > row["observed_version"]
+        periodic = row["next_periodic_at"] is None or now >= row["next_periodic_at"]
+        pending = dirty or periodic
+        recent = [at for at in row["attempts"] if at > now - timedelta(hours=1)]
+        allowed = row["next_allowed_at"] is None or now >= row["next_allowed_at"]
+        idle = row["attempt_until"] is None or now >= row["attempt_until"]
+        if not (pending and allowed and idle and len(recent) < GITHUB_REFRESHES_PER_HOUR):
+            return _cached_snapshot(row, stale=pending or not idle)
+        attempt, version = row["attempt"] + 1, row["event_version"]
+        conn.execute("""
+            UPDATE workflow_github_cache SET attempt = %s, attempts = %s,
+                attempt_until = %s, next_allowed_at = %s, next_periodic_at = %s
+            WHERE singleton
+        """, (attempt, recent + [now], now + timedelta(seconds=GITHUB_FETCH_LEASE_SECONDS),
+              now + timedelta(seconds=EVENT_COALESCE_SECONDS),
+              now + timedelta(seconds=GITHUB_CACHE_SECONDS)))
+    try:
+        snapshot = _fetch_pulls()
+    except (httpx.HTTPError, ValueError, TypeError):
+        # Negative caching keeps rate-limit and transport failures isolated.
+        with get_connection() as conn:
+            conn.execute("""
+                UPDATE workflow_github_cache SET
+                    status = CASE WHEN observed_at IS NULL THEN 'unavailable' ELSE 'stale' END,
+                    attempt_until = NULL,
+                    next_allowed_at = clock_timestamp() + %s * interval '1 second'
+                WHERE singleton AND attempt = %s
+            """, (GITHUB_CACHE_SECONDS, attempt))
+    else:
+        # A takeover after expiry cannot be overwritten by an older fetch.
+        # A delivery during this fetch remains dirty for the next reservation.
+        with get_connection() as conn:
+            conn.execute("""
+                UPDATE workflow_github_cache SET observed_version = %s,
+                    observed_at = %s, status = %s, complete = %s, pulls = %s,
+                    attempt_until = NULL
+                WHERE singleton AND attempt = %s
+            """, (version, snapshot.observed_at, snapshot.status, snapshot.complete,
+                  Jsonb([asdict(pull) for pull in snapshot.pulls]), attempt))
+    with get_connection() as conn:
+        current = conn.execute("SELECT * FROM workflow_github_cache WHERE singleton").fetchone()
+        return _cached_snapshot(current, stale=current["event_version"] > current["observed_version"])
+
+
+def github_snapshot() -> PullSnapshot:
+    # Without an explicitly wired, signed webhook retain the existing bounded
+    # five-minute reconciliation behavior; no new configuration is required.
+    return _shared_github_snapshot() if _webhook_secret() else _local_github_snapshot()
+
 
 
 # Keep a single repeatable-read snapshot of feedback, claim records and DB

@@ -1,6 +1,7 @@
 """Developer-only workflow monitor: real DB/API plus deterministic GitHub fixtures."""
 from datetime import datetime, timedelta, timezone
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -312,6 +313,76 @@ def test_parser_rejects_ambiguous_headers_and_wrong_repo():
     assert workflow._parse_pull(pull(2503, 42, body="Feedback:\n#42")).feedback_id is None
 
 
+def template_body(feedback_id, login=LOGIN, actor=ACTOR):
+    """The repository's own PR template, filled in with its hidden guidance left in place."""
+    text = (Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
+    for placeholder, value in (("- Feedback: #<id>", f"- Feedback: #{feedback_id}"),
+                               ("- Lifecycle-Owner: <github_login> (<actor>)", f"- Lifecycle-Owner: {login} ({actor})")):
+        assert text.count(placeholder) == 1
+        text = text.replace(placeholder, value)
+    return text
+
+
+@pytest.mark.parametrize("body", [
+    "- Feedback: #42\n- Lifecycle-Owner: {login} ({actor})",
+    "* Feedback: #42\r\n* Lifecycle-Owner: {login} ({actor})\r\n",
+    "  + Feedback: #42\n  + Lifecycle owner: {login} ({actor})",
+    "- Feedback: #42\nLifecycle-Owner: {login} ({actor})\n<!-- Lifecycle-Owner: other (human) -->",
+    None,
+])
+def test_parser_accepts_template_list_headers(body):
+    body = template_body(42) if body is None else body.format(login=LOGIN, actor=ACTOR)
+    parsed = workflow._parse_pull(pull(2504, 42, body=body))
+    assert (parsed.feedback_id, parsed.actor) == (42, ACTOR)
+    assert parsed.has_feedback_header and parsed.has_owner_header
+
+
+@pytest.mark.parametrize("body", [
+    "- Feedback: #42\n- Feedback: #43", "- Feedback: #42\nFeedback: #43", "- Feedback: #42 and #43",
+    "- Feedback: #<id>", "- Feedback:\n  #42",
+])
+def test_parser_still_rejects_ambiguous_list_headers(body):
+    parsed = workflow._parse_pull(pull(2505, 42, body=body))
+    assert parsed.has_feedback_header and parsed.feedback_id is None
+
+
+def test_parser_accepts_repeated_headers_only_when_they_agree():
+    # Some PRs state the ID plainly at the top and again in the template checklist.
+    owner = f"Lifecycle-Owner: {LOGIN} ({ACTOR})"
+    parsed = workflow._parse_pull(pull(2508, 42, body=f"Feedback: #42\n{owner}\n\n- Feedback: #42\n- {owner}"))
+    assert (parsed.feedback_id, parsed.actor) == (42, ACTOR)
+    malformed = workflow._parse_pull(pull(2509, 42, body=f"Feedback: #42\n- Feedback: #<id>\n{owner}\n- Lifecycle-Owner: me"))
+    assert malformed.has_feedback_header and malformed.feedback_id is None
+    assert malformed.has_owner_header and malformed.actor is None
+
+
+def test_parser_ignores_quoted_hidden_and_inline_headers():
+    for body in ("See - Feedback: #42", "`- Feedback: #42`", "> Feedback: #42", "-Feedback: #42",
+                 "<!-- \n- Feedback: #42\n-->", "<!-- unfinished\n- Feedback: #42"):
+        parsed = workflow._parse_pull(pull(2506, 42, body=body))
+        assert not parsed.has_feedback_header and parsed.feedback_id is None, body
+    for owner in ("- Lifecycle-Owner: different (chatgpt)", "- Lifecycle-Owner: <github_login> (<actor>)",
+                  f"- Lifecycle-Owner: {LOGIN} ({ACTOR})\n- Lifecycle-Owner: {LOGIN} (human)"):
+        parsed = workflow._parse_pull(pull(2507, 42, body="- Feedback: #42\n" + owner))
+        assert parsed.has_owner_header and parsed.actor is None, owner
+
+
+def test_template_pr_keeps_its_stage_once_claimed(client, dev, monitor_db, monkeypatch):
+    # A claim names the PR, so an unreadable header used to turn the report's stage to unknown.
+    ready, draft, unreadable = report(2510), report(2511), report(2512)
+    for number, feedback_id in ((2510, ready), (2511, draft), (2512, unreadable)):
+        assert attempt(args(number, feedback_id, job_type=READY))["acquired"]
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(
+        pull(2510, ready, "ready", body=template_body(ready)),
+        pull(2511, draft, "draft", body=template_body(draft)),
+        pull(2512, unreadable, "ready", body=template_body(unreadable) + "\n- Feedback: #1"),
+    ))
+    rows = {row["feedback_id"]: row for row in read(client, dev)["rows"]}
+    assert (rows[ready]["stage"], rows[ready]["pr_state"], rows[ready]["pr_number"]) == ("pr_ready", "ready", 2510)
+    assert rows[draft]["stage"] == "pr_draft"
+    assert rows[unreadable]["stage"] == "unknown" and rows[unreadable]["pr_url"] is None
+
+
 def test_github_fixed_pagination_is_bounded_and_never_follows_remote_links(monkeypatch):
     seen = []
     def handler(request):
@@ -392,3 +463,120 @@ def test_monitor_withholds_legacy_checkpoint_without_original_proof(client, dev,
     body = read(client, dev, feedback_id=feedback)
     assert "lost-proof" not in json.dumps(body)
     assert body["rows"][0]["claims"][0]["checkpoint"] == "[redacted]"
+
+
+@pytest.fixture
+def workflow_cache(client, monkeypatch):
+    """Shared cache is isolated from every test and only enabled explicitly."""
+    monkeypatch.setenv("GIT_WORKFLOW_WEBHOOK_SECRET", "test-only-workflow-secret")
+    def reset():
+        with get_connection() as conn:
+            conn.execute("DELETE FROM workflow_github_cache")
+            conn.execute("INSERT INTO workflow_github_cache (singleton) VALUES (TRUE)")
+    reset()
+    yield
+    reset()
+
+
+WEBHOOK_PATH = "/api/github/workflow-webhook"
+
+
+def webhook_payload(at=NOW, action="ready_for_review"):
+    return {"repository": {"full_name": REPO}, "action": action,
+            "pull_request": pull(2601, 1, "ready") | {"updated_at": at.isoformat()}}
+
+
+def send_webhook(client, payload, *, event="pull_request", secret="test-only-workflow-secret"):
+    import hashlib
+    import hmac
+    body = json.dumps(payload).encode()
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return client.post(WEBHOOK_PATH, content=body, headers={
+        "X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + signature,
+        "Content-Type": "application/json",
+    })
+
+
+def cache_row():
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM workflow_github_cache WHERE singleton").fetchone()
+
+
+def test_signed_webhook_is_only_an_invalidation_hint(client, workflow_cache, monkeypatch):
+    payload = webhook_payload()
+    monkeypatch.delenv("GIT_WORKFLOW_WEBHOOK_SECRET")
+    assert send_webhook(client, payload).status_code == 404
+    monkeypatch.setenv("GIT_WORKFLOW_WEBHOOK_SECRET", "test-only-workflow-secret")
+    assert client.post(WEBHOOK_PATH, json=payload).status_code == 403
+    assert send_webhook(client, payload, secret="incorrect").status_code == 403
+    assert send_webhook(client, payload, event="issue_comment").status_code == 204
+    assert send_webhook(client, payload | {"repository": {"full_name": "another/repo"}}).status_code == 204
+    assert send_webhook(client, payload | {"action": ["ready_for_review"]}).status_code == 204
+    assert send_webhook(client, webhook_payload(datetime.now(timezone.utc) + timedelta(days=1))).status_code == 204
+    assert client.post(WEBHOOK_PATH, content=b"x" * (workflow.WEBHOOK_MAX_BYTES + 1), headers={
+        "X-Hub-Signature-256": "sha256=" + "0" * 64,
+    }).status_code == 413
+    assert cache_row()["event_version"] == 0
+    assert send_webhook(client, payload).status_code == 204
+    assert send_webhook(client, payload).status_code == 204  # replay
+    assert send_webhook(client, webhook_payload(NOW - timedelta(seconds=1))).status_code == 204
+    assert send_webhook(client, webhook_payload(NOW + timedelta(seconds=1))).status_code == 204
+    row = cache_row()
+    assert row["event_version"] == 2
+    assert row["pulls"] == [] and row["observed_at"] is None and row["observed_version"] == -1
+
+
+def test_shared_cache_event_refresh_coalesces_and_fences_observation(client, workflow_cache, monkeypatch):
+    first = snapshot(pull(2601, 1, "draft"))
+    second = snapshot(pull(2601, 1, "ready"))
+    calls = []
+    def fetch():
+        calls.append(1)
+        # Another request sees last observation without duplicate HTTP calls.
+        concurrent = workflow.github_snapshot()
+        assert concurrent.status in ("stale", "unavailable")
+        if len(calls) == 2:
+            workflow._record_webhook_hint(NOW + timedelta(seconds=2))
+            return second
+        return first
+    monkeypatch.setattr(workflow, "_fetch_pulls", fetch)
+    assert workflow.github_snapshot() == first
+    assert workflow.github_snapshot() == first and len(calls) == 1
+    assert send_webhook(client, webhook_payload()).status_code == 204
+    assert workflow.github_snapshot().status == "stale" and len(calls) == 1
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET next_allowed_at = clock_timestamp()")
+    pending = workflow.github_snapshot()
+    assert pending.status == "stale" and pending.pulls == second.pulls
+    row = cache_row()
+    assert row["event_version"] == 2 and row["observed_version"] == 1
+    assert len(row["attempts"]) == 2 and len(calls) == 2
+
+
+def test_shared_cache_budget_backoff_and_periodic_recovery(client, workflow_cache, monkeypatch):
+    fetched = snapshot(pull(2601, 1, "draft"))
+    calls = []
+    def fetch():
+        calls.append(1)
+        if len(calls) == 2:
+            raise httpx.ConnectError("private upstream details")
+        return fetched
+    monkeypatch.setattr(workflow, "_fetch_pulls", fetch)
+    assert workflow.github_snapshot() == fetched
+    # Global rolling budget cannot be bypassed by another event/process.
+    with get_connection() as conn:
+        conn.execute("""
+            UPDATE workflow_github_cache SET event_version = 1,
+            next_allowed_at = clock_timestamp(),
+            attempts = array_fill(clock_timestamp(), ARRAY[%s])
+        """, (workflow.GITHUB_REFRESHES_PER_HOUR,))
+    assert workflow.github_snapshot().status == "stale" and len(calls) == 1
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET attempts = ARRAY[clock_timestamp() - interval '61 minutes']")
+    stale = workflow.github_snapshot()
+    assert stale.status == "stale" and stale.pulls == fetched.pulls
+    assert workflow.github_snapshot() == stale and len(calls) == 2
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET next_allowed_at = clock_timestamp(), next_periodic_at = clock_timestamp()")
+    assert workflow.github_snapshot() == fetched
+    assert cache_row()["observed_version"] == 1 and len(calls) == 3

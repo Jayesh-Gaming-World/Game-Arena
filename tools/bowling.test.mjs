@@ -60,7 +60,7 @@ test("mirrored power hooks and the head-pin spare demonstration",()=>{
   assert.deepEqual(simulate(straight,leave).left,[]);
 });
 
-import { angles, blend, viewFor } from "../client/src/bowling/camera.ts";
+import { angles, blend, menuColumns, viewFor } from "../client/src/bowling/camera.ts";
 
 test("camera poses stay within the room, pointing forward, for rolls and replays",()=>{
   for(const angle of angles) for(const replay of [false,true]) {
@@ -91,4 +91,15 @@ test("Classic keeps the original chase and swings right only on replay",()=>{
   assert.equal(replay.tx,0);
   assert.equal(normal.z,replay.z);
   assert.deepEqual(viewFor("Classic",0,1,36,true),viewFor("Classic",0,1,36,false));
+});
+
+test("the camera menu fits every lane size without clipping an angle",()=>{
+  const bottom=(columns)=>58+Math.ceil(angles.length/columns)*42+10;
+  assert.equal(menuColumns(700,440),1);
+  assert.equal(menuColumns(340,274),2);
+  assert.equal(menuColumns(270,199),4);
+  assert.equal(menuColumns(480,160),4);
+  // The tallest list needs exactly 370 px and the two-column one 244 px, with 8 px to spare below.
+  for(const [height,columns] of [[370,1],[369,2],[244,2],[243,4]]) assert.equal(menuColumns(480,height),columns);
+  for(let height=160;height<=620;height++) assert.ok(bottom(menuColumns(480,height))+8<=height,String(height));
 });

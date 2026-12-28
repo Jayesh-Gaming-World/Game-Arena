@@ -1,3 +1,4 @@
+import * as turboTracks from "../client/src/turboTracks.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -190,6 +191,7 @@ test("Penalty Kings ignores unrelated fingers and discards cancelled strokes", (
 test("landscape Turbo Rush can steer and boost with independent fingers", () => {
   const { TurboRush } = load("TurboRush.tsx", {
     "./club/arenaDuel": { useDuel: () => null },
+    "./turboTracks": turboTracks,
     "./turbo": { newGame: () => ({phase:"playing"}), MAX_HULL:3, streakMultiplier: () => 1 },
     "./hardcore": load("hardcore.ts"),
     "./useSpacebarStartReplay": { useSpacebarStartReplay: noop },

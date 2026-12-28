@@ -233,6 +233,9 @@ def init_db() -> None:
             from app.pr_lifecycle import init_pr_lifecycle
 
             init_pr_lifecycle()
+            from app.dev_git_workflow import init_workflow_monitor
+
+            init_workflow_monitor()
             return
         except Exception as error:  # noqa: BLE001 - startup retry until Postgres accepts connections
             last_error = error
