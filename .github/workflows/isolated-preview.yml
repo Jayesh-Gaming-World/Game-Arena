@@ -64,6 +64,11 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
+      # Other PR checks exercise the merge ref. Provide preview evidence for the actual branch tip.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.EXPECTED_SHA }}
+          persist-credentials: false
       - name: Yield while a priority:critical pull request is active
         if: github.event_name == 'pull_request' && github.event.pull_request.draft == true
         env:
@@ -74,11 +79,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
         run: node tools/ci-priority-lane.mjs gate
-      # Other PR checks exercise the merge ref. Provide preview evidence for the actual branch tip.
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.EXPECTED_SHA }}
-          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
