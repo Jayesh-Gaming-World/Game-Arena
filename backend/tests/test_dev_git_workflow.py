@@ -934,3 +934,34 @@ def test_shared_webhook_periodic_fallback_is_fifteen_minutes(client, workflow_ca
     assert 870 <= gap <= 900
     periodic = (row["next_periodic_at"] - row["attempts"][-1]).total_seconds()
     assert 890 <= periodic <= 910
+
+def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, dev, monitor_db, monkeypatch):
+    feedback = report(2301)
+    ready = args(2301, feedback)
+    ready_proof = proof(ready, attempt(ready))
+    pr_lifecycle.dispatch("begin_pr_action", ready_proof | {"action": "mark_ready"}, LOGIN)
+    pr_lifecycle.dispatch("finish_pr_action", ready_proof | {"action": "mark_ready", "verified": True}, LOGIN)
+    pr_lifecycle.dispatch("complete_pr_job", ready_proof, LOGIN)
+    review = args(2301, feedback, job_type="pr_review", actor="grok-bot", invocation="review-run-1")
+    review_proof = proof(review, attempt(review))
+    url = f"https://github.com/{REPO}/pull/2301#pullrequestreview-42"
+    pr_lifecycle.dispatch("complete_pr_job", review_proof | {
+        "outcome": "changes_requested", "review_url": url}, LOGIN)
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(pull(2301, feedback, "draft")))
+    view = read(client, dev, feedback_id=feedback)["rows"][0]
+    claims = {claim["job_type"]: claim for claim in view["claims"]}
+    assert set(claims) == {"ready_for_review", "pr_review"}
+    seen = claims["pr_review"]
+    assert seen["actor"] == "grok-bot"
+    assert seen["status"] == "completed"
+    assert seen["review_outcome"] == "changes_requested"
+    assert seen["review_send_backs"] == 1
+    assert seen["generation"] == 1
+    assert seen["review_url"] == url
+    assert view["actor"] == ACTOR
+    assert view["stage"] == "pr_draft"
+    # A stored unsafe URL is withheld from the monitor.
+    with get_connection() as conn:
+        conn.execute("UPDATE pr_lifecycle_jobs SET review_url = 'javascript:alert(1)' WHERE job_type = 'pr_review'")
+    view = read(client, dev, feedback_id=feedback)["rows"][0]
+    assert next(c for c in view["claims"] if c["job_type"] == "pr_review")["review_url"] is None

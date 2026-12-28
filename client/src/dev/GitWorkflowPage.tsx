@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PanelHeader } from "../PanelHeader";
 import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from "./gitWorkflowApi";
 import {
-  CLAIM_LABELS, claimResultLabel, orderedClaims, workflowJobLabel, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
+  CLAIM_LABELS, claimResultLabel, claimShowsTick, orderedClaims, reviewCommentsUrl, workflowJobLabel, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
   elapsedLabel, filterWorkflowRows, leaseLabel, ownerActorLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
   githubObservationLagsLifecycle, reconcileWorkflowSnapshot,
   workflowActionLabel, workflowRowKey, workflowStageLabel, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_STALE_MS,
@@ -33,8 +33,28 @@ function StagePill({ stage }: { stage: WorkflowRow["stage"] }) {
   return <span className="devfb-status" data-tone={stageTone(stage)}>{workflowStageLabel(stage)}</span>;
 }
 
-function ClaimPill({ status }: { status: ClaimState }) {
+function DoneTick() {
+  return <span className="devgw-done-tick" role="img" aria-label="Completed" title="Completed">✓</span>;
+}
+
+function ClaimPill({ status, tick = false, claim }: { status: ClaimState; tick?: boolean; claim?: WorkflowClaim }) {
+  if (status === "completed" && tick) return <span className="devfb-status devgw-done-pill" data-tone="completed"><DoneTick /></span>;
+  if (status === "completed" && claim?.job_type === "pr_review" && claim.review_outcome === "changes_requested")
+    return <span className="devfb-status" data-tone="urgent">Changes requested</span>;
   return <span className="devfb-status" data-tone={claimTone(status)}>{CLAIM_LABELS[status]}</span>;
+}
+
+function JobLine({ claim, now }: { claim: WorkflowClaim; now: number | null }) {
+  return <small className="devgw-job">{claimShowsTick(claim, now) ? <><DoneTick />{" "}</> : null}{`${workflowJobLabel(claim.job_type)} · ${claimResultLabel(claim, now, displayTime)}`}</small>;
+}
+
+function ReviewCommentsLink({ claim, row }: { claim: WorkflowClaim; row: WorkflowRow }) {
+  if (claim.job_type !== "pr_review") return null;
+  const href = reviewCommentsUrl(claim, row);
+  if (!href) return null;
+  const pr = claim.pr_number ?? row.pr_number;
+  return <a className="devfb-btn devgw-comments" href={href} target="_blank" rel="noopener noreferrer"
+    aria-label={`PR comments for PR #${pr} (opens in a new tab)`}>PR comments <span aria-hidden="true">↗</span></a>;
 }
 
 function PrLink({ row }: { row: WorkflowRow }) {
@@ -67,14 +87,15 @@ function ClaimGroup({ claim, row, now }: { claim: WorkflowClaim; row: WorkflowRo
     <div>
       <span className="devgw-mobile-label">Bot / worker</span>
       <strong className="devgw-owner">{ownerActorLabel(owner, actor)}</strong>
-      <small className="devgw-job">{`${workflowJobLabel(claim.job_type)} · ${claimResultLabel(claim, now, displayTime)}`}</small>
+      <JobLine claim={claim} now={now} />
+      <ReviewCommentsLink claim={claim} row={row} />
       {claim.worker_id ? <small>Held {elapsedLabel(claim.claimed_at, now)}</small> : null}
     </div>
     <div>
       <span className="devgw-mobile-label">{done ? "Result" : "Current action"}</span>
       {done ? null : <strong>{claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"}</strong>}
       {claim.active_action ? <small>Elapsed {elapsedLabel(claim.action_started_at, now)}</small> : null}
-      <ClaimPill status={state} />
+      <ClaimPill status={state} tick={claimShowsTick(claim, now)} claim={claim} />
     </div>
     {done ? null : <div>
       <span className="devgw-mobile-label">Lease remaining</span>
@@ -128,9 +149,10 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
       const done = state === "completed";
       return <div className="devgw-claim-detail" data-claim-status={state} key={`${claim.pr_number ?? row.pr_number}:${claim.job_type}:${index}`}>
         <div className="devgw-detail-heading">
-          <h3>{workflowJobLabel(claim.job_type)}{claim.pr_number && claim.pr_number !== row.pr_number ? ` · PR #${claim.pr_number}` : ""}</h3>
-          <ClaimPill status={state} />
+          <h3>{claimShowsTick(claim, now) ? <><DoneTick />{" "}</> : null}{workflowJobLabel(claim.job_type)}{claim.pr_number && claim.pr_number !== row.pr_number ? ` · PR #${claim.pr_number}` : ""}</h3>
+          <ClaimPill status={state} tick={claimShowsTick(claim, now)} claim={claim} />
         </div>
+        {claim.job_type === "pr_review" ? <p className="devgw-review-summary">{claimResultLabel(claim, now, displayTime)} <ReviewCommentsLink claim={claim} row={row} /></p> : null}
         <dl className="devgw-metrics">
           {done ? null : <>
           <Metric label="Claim holder" value={claim.worker_id ? [ownerActorLabel(claim.owner_login ?? row.owner_login, claim.actor ?? row.actor), workerLabel(claim.worker_id)].join(" · ") : "None"} />

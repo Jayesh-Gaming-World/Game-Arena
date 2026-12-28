@@ -86,8 +86,10 @@ The lifecycle coordination tools are `list_pr_jobs`, `get_pr_job`,
 coordination tool requires the MCP write scope.
 
 The Feedback MCP stores atomic PostgreSQL PR lifecycle jobs
-(`pr_lifecycle_jobs`) for two steps: `ready_for_review` and
-`post_merge_verification`. Every bot, AI assistant, automated scheduler and
+(`pr_lifecycle_jobs`) for two coordinated steps, `ready_for_review` and
+`post_merge_verification`, plus `pr_review`, which records each maintainer review
+round (`changes_requested` or `approved_merged`, with an optional safe `review_url`)
+between them. See [PR review rounds](pr-lifecycle-claims.md#pr-review-rounds-pr_review). Every bot, AI assistant, automated scheduler and
 human contributor, including Claude, ChatGPT, Gemini, Grok Bot,
 `jayeshVenkat`'s own bots and every collaborator, MUST use these claims.
 Full lease, fencing, generation and reconciliation semantics are in
