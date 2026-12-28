@@ -10,6 +10,8 @@ import { pathToFileURL } from "node:url";
 import { STORY_VIEWS } from "./story-campaign-views.mjs";
 
 const STORY_CHECKS = STORY_VIEWS.map(view => "Story campaigns UI (" + view.name + ")");
+import { LOBBY_MATRIX } from "./ci-browser-suites.mjs";
+export { LOBBY_MATRIX };
 
 /** Every browser check CI runs, by its GitHub Actions check name. */
 export const BROWSER_CHECKS = [
@@ -19,6 +21,7 @@ export const BROWSER_CHECKS = [
   "Account Info UI",
   "Active Players UI",
   "Git Workflow UI",
+  "Test Suites UI",
   "Arena Shop UI",
   "Fast Hoops UI",
   "Fast Hoops idle UI",
@@ -35,33 +38,6 @@ export const BROWSER_CHECKS = [
 ];
 
 /**
- * The Lobby startup browser matrix (feedback #237). The plan job builds the
- * dynamic matrix from this list, so a browser check that a pull request does
- * not need is never queued and never boots a runner. Keep it in the same order
- * as the checks in .github/workflows/lobby-smoke.yml; the args pick the
- * commands that check runs, and minutes overrides its 10 minute timeout.
- */
-export const LOBBY_MATRIX = [
-  { check: "Lobby smoke", args: "--smoke" },
-  { check: "Lobby startup performance", args: "--startup-performance" },
-  { check: "Dialog regressions", args: "" },
-  { check: "Account Info UI", args: "--account-info" },
-  { check: "Active Players UI", args: "--active-players" },
-  { check: "Git Workflow UI", args: "--git-workflow" },
-  { check: "Arena Shop UI", args: "--arena-shop", minutes: 15 },
-  { check: "Fast Hoops UI", args: "--fast-hoops" },
-  { check: "Fast Hoops idle UI", args: "--hoops-idle", minutes: 15 },
-  { check: "Arena Boosts UI", args: "--boosts", minutes: 20 },
-  { check: "Hyper Puck UI", args: "--hyper-puck-idle", minutes: 15 },
-  { check: "Hyper Puck V2 UI", args: "--hyper-puck-v2", minutes: 15 },
-  { check: "Strike Zone UI", args: "--strike-camera", minutes: 15 },
-  { check: "Turbo Rush UI", args: "--turbo-idle", minutes: 15 },
-  { check: "Turbo Tracks UI", args: "--turbo-tracks", minutes: 15 },
-  { check: "Hardcore UI", args: "--hardcore", minutes: 25 },
-  ...STORY_VIEWS.map((view, i) => ({ check: STORY_CHECKS[i], args: "--story-campaigns", minutes: 15, storyView: view.name })),
-];
-
-/**
  * Plan outputs for the CI workflow (feedback #237).
  * matrix: JSON { include: [...] } with only the Lobby startup checks to run.
  * has_suites: "true" when the matrix is not empty, so an empty matrix never
@@ -69,7 +45,7 @@ export const LOBBY_MATRIX = [
  * browser / two_players: "true" when that separate browser check is needed.
  */
 export function planOutputs(result) {
-  const include = LOBBY_MATRIX.filter(entry => result.checks[entry.check]);
+  const include = LOBBY_MATRIX.filter(entry => result.checks[entry.suite]);
   return {
     matrix: JSON.stringify({ include }),
     has_suites: include.length ? "true" : "false",
@@ -92,7 +68,7 @@ const BOOSTS = ["Arena Boosts UI"];
 const HARDCORE = ["Hardcore UI"];
 const SHOP = ["Arena Shop UI"];
 const ACCOUNT = ["Account Info UI"];
-const DEV_PAGES = ["Active Players UI", "Git Workflow UI"];
+const DEV_PAGES = ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
 const MULTIPLAYER = ["two-players"];
 
 const uniq = lists => [...new Set(lists.flat())];
@@ -173,7 +149,7 @@ const RULES = [
   [/^client\/(android|ios)\//, none("native-only project file")],
 
   // The selector itself and shared browser harnesses.
-  [/^tools\/ci-affected-checks(\.test)?\.mjs$/, full("path-scoping helper")],
+  [/^tools\/(ci-affected-checks|ci-browser-suites)(\.test)?\.mjs$/, full("path-scoping helper")],
   [/^tools\/(build-web\.ts|pack-models\.mjs|check-packed-models\.mjs|check-web-chunks\.mjs|precompress\.mjs|startup-document\.mjs|startup\.mjs|startup\.html|game-catalog-fixture\.mjs|lobby-catalog\.mjs|nav-screenshot\.mjs|nav-screenshot\.test\.mjs|lobby-smoke\.mjs|github-preview\.mjs)$/, full("shared build or browser harness")],
 
   // Dedicated browser test scripts select the check that runs them.
@@ -184,6 +160,7 @@ const RULES = [
   [/^tools\/account-info\.browser\.mjs$/, scoped("account info", ACCOUNT)],
   [/^tools\/active-players\.browser\.mjs$/, scoped("active players", ["Active Players UI"])],
   [/^tools\/git-workflow\.browser\.mjs$/, scoped("git workflow", ["Git Workflow UI"])],
+  [/^tools\/test-suites\.browser\.mjs$/, scoped("test suites", ["Test Suites UI"])],
   [/^tools\/shop\.browser\.mjs$/, scoped("arena shop", SHOP)],
   [/^tools\/fast-hoops\.browser\.mjs$/, scoped("fast hoops", ["Fast Hoops UI"])],
   [/^tools\/hoops-idle\.browser\.mjs$/, scoped("fast hoops", ["Fast Hoops idle UI"])],
@@ -197,6 +174,7 @@ const RULES = [
   [/^tools\/story-campaigns\.browser\.mjs$|^tools\/story-campaign-views\.mjs$/, scoped("story campaigns", STORY_CHECKS)],
   [/^tools\/(multiplayer|club-join-notice|club-duel-final)\.browser\.mjs$/, scoped("multiplayer club", MULTIPLAYER)],
   [/^tools\/turbo-live\.browser\.mjs$/, scoped("multiplayer turbo", MULTIPLAYER)],
+  [/^tools\/multiplayer-ci-plan\.mjs$/, scoped("multiplayer shard plan", MULTIPLAYER)],
 
   // Node unit tests run in the security job on every PR; they do not need a browser.
   [/^tools\/.*\.test\.mjs$/, none("Node unit test")],
@@ -235,6 +213,7 @@ const RULES = [
   // Developer pages.
   [/^client\/src\/dev\/.*([Aa]ctive[Pp]layers)/, scoped("active players", ["Active Players UI"])],
   [/^client\/src\/dev\/.*([Gg]it[Ww]orkflow)/, scoped("git workflow", ["Git Workflow UI"])],
+  [/^client\/src\/dev\/.*([Tt]est[Ss]uites)/, scoped("test suites", ["Test Suites UI"])],
   [/^client\/src\/dev\/.*(Boost|AcEconomy|ReloadAc|reloadAc|acEconomy|arenaBoost)/, scoped("developer boosts", BOOSTS)],
   [/^client\/src\/dev\//, scoped("developer pages", DEV_PAGES)],
   [/^client\/src\/(AccountInfo|AccountData|accountInfo|accountData|GamerIdDialog)/, scoped("account info", ACCOUNT)],

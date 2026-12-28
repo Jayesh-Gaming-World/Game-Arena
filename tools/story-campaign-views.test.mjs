@@ -6,7 +6,7 @@ import { LOBBY_MATRIX, affectedChecks, fullPlan, planOutputs } from "./ci-affect
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const viewNames = ["desktop", "phone", "landscape"];
-const storyRows = rows => rows.filter(row => row.args === "--story-campaigns");
+const storyRows = rows => rows.filter(row => row.storyView);
 
 test("story shards partition every original view exactly once, preserving viewport/input and layout-only coverage", () => {
   assert.deepEqual(STORY_VIEWS, [
@@ -35,13 +35,12 @@ test("selection fails on an empty, unknown or duplicate shard rather than skippi
   assert.deepEqual(selectStoryViews("desktop,phone"), STORY_VIEWS.slice(0, 2));
 });
 
-test("fail-open matrix and named screenshot artifacts still include all story shards", () => {
+test("full fallback matrix and named screenshot artifacts still include all story shards", () => {
   const workflow = read(".github/workflows/lobby-smoke.yml");
-  const fallback = workflow.match(/echo 'matrix=([^']+)' >>/);
-  assert.ok(fallback, "hardcoded planner fallback missing");
-  assert.deepEqual(JSON.parse(fallback[1]).include, LOBBY_MATRIX);
+  assert.match(workflow, /const p = fullPlan\(\)/);
+  assert.deepEqual(JSON.parse(fullPlan().matrix).include, LOBBY_MATRIX);
   assert.match(workflow, /STORY_VIEWS: \$\{\{ matrix\.storyView \}\}/);
-  assert.match(workflow, /if: always\(\) && matrix\.args == '--story-campaigns'/);
+  assert.match(workflow, /if: always\(\) && matrix\.storyView != ''/);
   assert.match(workflow, /name: Story campaign screenshots \(\$\{\{ matrix\.storyView \}\}\)/);
   const browser = read("tools/story-campaigns.browser.mjs");
   assert.match(browser, /for \(const view of views\) await exercise\(view\)/);
