@@ -246,3 +246,22 @@ actually deployed, discoverable and independently verified by both
 workers, the applicable tests have passed, and every participant has
 switched to this protocol. Deployment and changing scheduler settings
 are separate operational steps requiring authorization.
+
+## Developer Git Workflow monitor
+
+Developer mode's Feedbacks page links to the read-only Git Workflow monitor.
+It combines feedback and lifecycle jobs with a bounded, cached lookup of
+public upstream pull requests. GitHub observations are labeled with their
+freshness; missing, ambiguous or unavailable observations are never proof
+that a PR is in a particular state. Feedback, observed PR state and claim
+state are separate sources of evidence.
+
+The monitor is for developer-authorized users only. It does not grant
+contributor or GitHub write access, claim or release a job, or expose the
+private invocation proof. A displayed worker is the recorded claim holder,
+not a machine heartbeat or evidence that a scheduler is online. Claim age is
+measured from the recorded acquisition time, not the eligibility or update
+time; old claims without telemetry show an unknown age. Lease renewals do
+not restart the acquisition timer. An expired action lock remains visible
+and requires reconciliation under the protocol above, not a manual retry
+from the monitor.

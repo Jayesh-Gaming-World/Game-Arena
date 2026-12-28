@@ -1,0 +1,376 @@
+"""Read-only Developer feedback/PR/claim monitor.
+
+Live workflow stages use a bounded, unauthenticated read of the *fixed* public
+upstream's pull request inventory. DB claims are independent cooperative
+coordination evidence, not GitHub state. This module never performs writes,
+accepts no GitHub credential and exposes no invocation proof.
+"""
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import re
+from threading import Lock
+from time import monotonic
+
+import httpx
+
+from app.db import get_connection
+from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY
+
+GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
+GITHUB_PAGE_LIMIT = 4
+GITHUB_PAGE_SIZE = 100
+GITHUB_CACHE_SECONDS = 300
+# Fixed page URL only: never follow provider-supplied pagination/redirect URLs.
+_FEEDBACK_HEADER = re.compile(r"^[ \t]*Feedback[ \t]*:[ \t]*#([1-9][0-9]{0,9})[ \t]*\r?$", re.I | re.M)
+_FEEDBACK_PREFIX = re.compile(r"^[ \t]*Feedback[ \t]*:", re.I | re.M)
+_OWNER_HEADER = re.compile(
+    r"^[ \t]*Lifecycle[- ]Owner[ \t]*:[ \t]*([a-z0-9][a-z0-9-]{0,38})[ \t]+\(([a-z0-9][a-z0-9-]{0,79})\)[ \t]*\r?$",
+    re.I | re.M,
+)
+_OWNER_PREFIX = re.compile(r"^[ \t]*Lifecycle[- ]Owner[ \t]*:", re.I | re.M)
+_PR_LINK = re.compile(
+    rf"https://github\.com/{re.escape(REPOSITORY)}/pull/([1-9][0-9]{{0,9}})(?![0-9a-zA-Z/])", re.I
+)
+_GITHUB_FIXER = re.compile(r"^([a-z0-9][a-z0-9-]{0,38})\s+\(GitHub\)$", re.I)
+
+
+@dataclass(frozen=True)
+class Pull:
+    number: int
+    feedback_id: int | None
+    has_feedback_header: bool
+    state: str
+    login: str
+    actor: str | None
+    has_owner_header: bool = False
+
+
+@dataclass(frozen=True)
+class PullSnapshot:
+    status: str
+    observed_at: datetime | None
+    complete: bool
+    pulls: tuple[Pull, ...]
+
+
+_snapshot = PullSnapshot("unavailable", None, False, ())
+_next_fetch = 0.0
+_refresh_lock = Lock()
+
+
+def _parse_pull(raw: object) -> Pull | None:
+    if not isinstance(raw, dict):
+        return None
+    base, user = raw.get("base"), raw.get("user")
+    repo = base.get("repo") if isinstance(base, dict) else None
+    if not isinstance(repo, dict) or not isinstance(repo.get("full_name"), str):
+        return None
+    if repo["full_name"].casefold() != REPOSITORY.casefold() or base.get("ref") != "main":
+        return None
+    number = raw.get("number")
+    login = user.get("login") if isinstance(user, dict) else None
+    if type(number) is not int or not 0 < number <= 2_147_483_647 or not isinstance(login, str):
+        return None
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,38}", login, re.I):
+        return None
+    login = login.casefold()
+    state = raw.get("state")
+    if state == "open" and isinstance(raw.get("draft"), bool):
+        pr_state = "draft" if raw["draft"] else "ready"
+    elif state == "closed" and "merged_at" in raw:
+        merged = raw["merged_at"]
+        if merged is not None and (not isinstance(merged, str) or not merged):
+            return None
+        pr_state = "merged" if merged else "closed"
+    else:
+        return None
+    body = raw.get("body") if isinstance(raw.get("body"), str) else ""
+    matches = _FEEDBACK_HEADER.findall(body)
+    headers = _FEEDBACK_PREFIX.findall(body)
+    feedback_id = int(matches[0]) if len(matches) == len(headers) == 1 else None
+    owners = _OWNER_HEADER.findall(body)
+    owner_headers = _OWNER_PREFIX.findall(body)
+    actor = (owners[0][1].casefold() if len(owners) == len(owner_headers) == 1
+             and owners[0][0].casefold() == login else None)
+    return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers))
+
+
+def _fetch_pulls() -> PullSnapshot:
+    pulls = []
+    complete = False
+    # Bound the inventory to at most four HTTP calls per five minutes per
+    # process; cold starts can still hit public rate limits, handled below.
+    with httpx.Client(timeout=httpx.Timeout(2.0, connect=1.5), follow_redirects=False) as client:
+        for page in range(1, GITHUB_PAGE_LIMIT + 1):
+            response = client.get(
+                GITHUB_URL,
+                params={"state": "all", "per_page": GITHUB_PAGE_SIZE, "page": page,
+                        "sort": "updated", "direction": "desc"},
+                headers={"Accept": "application/vnd.github+json",
+                         "X-GitHub-Api-Version": "2022-11-28",
+                         "User-Agent": "Game-Arena-workflow-monitor"},
+            )
+            response.raise_for_status()
+            data = response.json()
+            if not isinstance(data, list) or len(data) > GITHUB_PAGE_SIZE:
+                raise ValueError("Invalid GitHub pull inventory.")
+            for item in data:
+                pull = _parse_pull(item)
+                if pull is not None:
+                    pulls.append(pull)
+            if "next" not in response.links:
+                complete = True
+                break
+    # Duplicates can occur if GitHub updates its pagination during the read.
+    # Keep the first observation and explicitly treat a shifted inventory as
+    # incomplete so absence is never presented as a verified lack of PR.
+    unique = {pull.number: pull for pull in reversed(pulls)}
+    complete = complete and len(unique) == len(pulls)
+    return PullSnapshot("ok", datetime.now(timezone.utc), complete, tuple(unique.values()))
+
+
+def github_snapshot() -> PullSnapshot:
+    global _snapshot, _next_fetch
+    if monotonic() < _next_fetch:
+        return _snapshot
+    if not _refresh_lock.acquire(blocking=False):
+        # Another request is refreshing; keep DB polling responsive.
+        return PullSnapshot("stale" if _snapshot.observed_at else "unavailable",
+                            _snapshot.observed_at, _snapshot.complete, _snapshot.pulls)
+    try:
+        if monotonic() < _next_fetch:
+            return _snapshot
+        try:
+            _snapshot = _fetch_pulls()
+        except (httpx.HTTPError, ValueError, TypeError):
+            # Never expose upstream exception content, credentials or response bodies.
+            _snapshot = PullSnapshot("stale" if _snapshot.observed_at else "unavailable",
+                                    _snapshot.observed_at, _snapshot.complete, _snapshot.pulls)
+        finally:
+            # Negative cache failures (including rate limiting), not just success.
+            _next_fetch = monotonic() + GITHUB_CACHE_SECONDS
+        return _snapshot
+    finally:
+        _refresh_lock.release()
+
+
+# Keep a single repeatable-read snapshot of feedback, claim records and DB
+# time. Active locks and leases sort ahead of ordinary rows; ID searches are
+# exact and orphaned claim records stay visible even if their report is absent.
+_REPORT_CTE = """
+WITH reports AS (
+    SELECT DISTINCT ON (id) id, message, status, pr_details, fixer, fixer_actor
+    FROM (
+        SELECT id, message, status, pr_details, fixer, fixer_actor, 0 AS source_order FROM private_feedback
+        UNION ALL
+        SELECT id, message, status, pr_details, fixer, fixer_actor, 1 AS source_order FROM feedback
+    ) AS all_reports
+    ORDER BY id, source_order
+), ids AS (
+    SELECT id FROM reports
+    UNION SELECT feedback_id FROM pr_lifecycle_jobs
+), priority AS (
+    SELECT feedback_id, MAX(CASE WHEN active_action IS NOT NULL THEN 3
+        WHEN lease_expires_at > CURRENT_TIMESTAMP THEN 2
+        WHEN worker_id IS NOT NULL THEN 1 ELSE 0 END) AS active_priority
+    FROM pr_lifecycle_jobs GROUP BY feedback_id
+)
+"""
+
+_CLAIMS_SQL = """
+SELECT feedback_id, pr_number, owner_login, actor, job_type, worker_id,
+       generation, head_sha, eligible_at, claimed_at, last_renewed_at,
+       lease_expires_at, active_action, action_started_at,
+       action_started_generation, action_retry_granted, completed_at,
+       updated_at, last_verified_action,
+       CASE WHEN invocation_id IS NOT NULL AND invocation_id <> ''
+            THEN replace(checkpoint, invocation_id, '[redacted]')
+            ELSE checkpoint END AS checkpoint
+FROM pr_lifecycle_jobs WHERE feedback_id = ANY(%s)
+ORDER BY feedback_id, updated_at DESC, pr_number, job_type
+"""
+
+
+def _database_snapshot(feedback_id: int | None, limit: int, offset: int):
+    where = "WHERE ids.id = %s" if feedback_id is not None else ""
+    params = (feedback_id,) if feedback_id is not None else ()
+    with get_connection() as connection:
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        now = connection.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+        total = connection.execute(
+            _REPORT_CTE + f"SELECT COUNT(*) AS count FROM ids {where}", params
+        ).fetchone()["count"]
+        rows = connection.execute(
+            _REPORT_CTE + f"""
+            SELECT ids.id, reports.message, reports.status, reports.pr_details,
+                   reports.fixer, reports.fixer_actor
+            FROM ids LEFT JOIN reports ON reports.id = ids.id
+            LEFT JOIN priority ON priority.feedback_id = ids.id
+            {where}
+            ORDER BY COALESCE(priority.active_priority, 0) DESC, ids.id DESC
+            LIMIT %s OFFSET %s
+            """, (*params, limit, offset)
+        ).fetchall()
+        jobs = connection.execute(_CLAIMS_SQL, ([row["id"] for row in rows],)).fetchall() if rows else []
+    return now, total, rows, jobs
+
+
+_CLAIM_FIELDS = (
+    "pr_number", "owner_login", "actor", "job_type", "worker_id", "generation", "head_sha",
+    "eligible_at", "claimed_at", "last_renewed_at", "lease_expires_at",
+    "active_action", "action_started_at", "action_started_generation", "action_retry_granted",
+    "completed_at", "updated_at", "checkpoint", "last_verified_action",
+)
+
+
+def _claim_view(job: dict, now: datetime) -> dict:
+    expiry = job.get("lease_expires_at")
+    expired = expiry is not None and expiry <= now
+    inherited = (job.get("active_action") is not None
+                 and job.get("action_started_generation") is not None
+                 and job["generation"] > job["action_started_generation"])
+    recovery = job.get("active_action") and (expired or inherited)
+    if recovery:
+        status = "recovery_needed"
+    elif job.get("completed_at") is not None:
+        status = "completed"
+    elif job.get("worker_id") is None:
+        status = "unclaimed"
+    elif expired or expiry is None:
+        status = "expired"
+    else:
+        status = "active"
+    recovery_at = None
+    if job.get("active_action") and expiry is not None and job.get("action_started_at"):
+        # Informational only: local takeover requires both lease expiry and
+        # grace; cloud additionally waits for the worker-attested eligibility.
+        recovery_at = max(expiry, job["action_started_at"] +
+                          timedelta(seconds=ACTION_GRACE_SECONDS[job["job_type"]]))
+    safe = {field: job.get(field) for field in _CLAIM_FIELDS}
+    if safe["checkpoint"] and job.get("invocation_id"):
+        safe["checkpoint"] = safe["checkpoint"].replace(job["invocation_id"], "[redacted]")
+    safe["status"] = status
+    safe["recovery_eligible_at"] = recovery_at
+    safe["cloud_eligible_at"] = job["eligible_at"] + timedelta(seconds=CLOUD_DELAY_SECONDS)
+    return {key: value.isoformat() if isinstance(value, datetime) else value
+            for key, value in safe.items()}
+
+
+def _match_pull(report: dict, jobs: list[dict], snapshot: PullSnapshot) -> tuple[Pull | None, bool]:
+    # A current PR with one unambiguous Feedback header is primary, but an
+    # unrelated PR must not hijack an already assigned feedback by mentioning
+    # its ID. A legacy PR with no header needs an exact saved upstream URL
+    # plus a known matching owner. Never override a conflicting/malformed
+    # header with a worker claim or stored free text.
+    feedback_id = report["id"]
+    linked = {int(number) for number in _PR_LINK.findall(report.get("pr_details") or "")}
+    fixer = _GITHUB_FIXER.fullmatch(report.get("fixer") or "")
+    owner = fixer[1].casefold() if fixer else None
+    assigned_actor = (report.get("fixer_actor") or "").casefold()
+    by_number = defaultdict(list)
+    for job in jobs:
+        by_number[job["pr_number"]].append(job)
+    referenced = [pull for pull in snapshot.pulls
+                  if pull.feedback_id == feedback_id or pull.number in linked or pull.number in by_number]
+    candidates = []
+    for pull in referenced:
+        job_matches = [job for job in by_number[pull.number]
+                       if pull.login == job["owner_login"].casefold()
+                       and (not pull.actor or pull.actor == job["actor"].casefold())]
+        if owner and pull.login != owner:
+            continue
+        if assigned_actor and pull.actor and pull.actor != assigned_actor:
+            continue
+        if pull.has_owner_header and not pull.actor:
+            continue
+        if by_number[pull.number] and not job_matches:
+            continue
+        corroborated = bool(owner or job_matches)
+        header = pull.feedback_id == feedback_id
+        legacy = not pull.has_feedback_header and pull.number in linked
+        if ((header and (corroborated or pull.number in linked))
+                or (legacy and corroborated)):
+            candidates.append(pull)
+
+    if not candidates:
+        return None, bool(referenced)
+    # Choose an exact active claim if uniquely associated. Otherwise prefer
+    # the current open PR rather than old merged work. Never choose between
+    # multiple unresolved PRs solely by their numeric ordering.
+    active_numbers = {job["pr_number"] for job in jobs
+                      if job.get("worker_id") or job.get("active_action")}
+    active = [pull for pull in candidates if pull.number in active_numbers]
+    if len(active) == 1:
+        return active[0], False
+    if len(active) > 1:
+        return None, True
+    opened = [pull for pull in candidates if pull.state in ("draft", "ready")]
+    relevant = opened or [pull for pull in candidates if pull.state == "merged"] or candidates
+    if len(relevant) == 1:
+        return relevant[0], False
+    linked_candidates = [pull for pull in relevant if pull.number in linked]
+    if len(linked_candidates) == 1:
+        return linked_candidates[0], False
+    return None, True
+
+
+def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: datetime) -> dict:
+    status = report.get("status") or "unknown"
+    pull, association_unknown = _match_pull(report, jobs, snapshot)
+    claims = [_claim_view(job, now) for job in jobs]
+    # State of a feedback item and observed GitHub state remain separate.
+    if status == "closed":
+        stage = "closed"
+    elif pull is not None and snapshot.status == "ok":
+        if pull.state == "merged":
+            unfinished = any(claim["pr_number"] == pull.number
+                             and claim["job_type"] == "post_merge_verification"
+                             and claim["status"] != "completed" for claim in claims)
+            stage = "post_merge" if unfinished else "merged"
+        elif pull.state in ("draft", "ready"):
+            stage = "pr_" + pull.state
+        else:
+            stage = "unknown"  # A closed but unmerged PR is not a successful merge.
+    elif pull or association_unknown or jobs or report.get("pr_details") or status in ("fixed", "deployed", "unknown"):
+        stage = "unknown"
+    elif status == "open":
+        stage = "open"
+    elif status == "in_progress" and snapshot.status == "ok" and snapshot.complete:
+        stage = "in_progress"
+    else:
+        stage = "unknown"
+    # Show a stored claim number as a claim-derived reference even when
+    # GitHub is unavailable, but don't turn it into a verified PR URL/state.
+    fallback = jobs[0] if jobs else None
+    fixer = _GITHUB_FIXER.fullmatch(report.get("fixer") or "")
+    return {
+        "feedback_id": report["id"],
+        "message": report.get("message") or "Feedback record unavailable",
+        "feedback_status": status,
+        "stage": stage,
+        "pr_number": pull.number if pull else fallback["pr_number"] if fallback else None,
+        "pr_state": pull.state if pull else "unknown" if fallback or association_unknown or report.get("pr_details") else None,
+        "pr_url": f"https://github.com/{REPOSITORY}/pull/{pull.number}" if pull else None,
+        "owner_login": pull.login if pull else fallback["owner_login"] if fallback else fixer[1] if fixer else None,
+        "actor": (pull.actor if pull else None) or (fallback["actor"] if fallback else report.get("fixer_actor")),
+        "claims": claims,
+    }
+
+
+def list_workflow(feedback_id: int | None, limit: int, offset: int) -> dict:
+    # Resolve bounded remote reads outside the DB transaction; claims and time
+    # are then sampled together, after any network wait.
+    snapshot = github_snapshot()
+    now, total, reports, jobs = _database_snapshot(feedback_id, limit, offset)
+    grouped = defaultdict(list)
+    for job in jobs:
+        grouped[job["feedback_id"]].append(job)
+    return {
+        "server_time": now.isoformat(),
+        "github_status": snapshot.status,
+        "github_complete": snapshot.complete,
+        "github_observed_at": snapshot.observed_at.isoformat() if snapshot.observed_at else None,
+        "rows": [_report_view(report, grouped[report["id"]], snapshot, now) for report in reports],
+        "total": int(total),
+    }

@@ -1,0 +1,80 @@
+/* Git Workflow reuses Developer Feedbacks wood, gold, field, chip and button styles. */
+.devfb .devgw-entry { white-space: nowrap; }
+.devgw .devgw-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
+.devgw .devgw-body > * { flex: none; min-width: 0; }
+.devgw-muted { color: var(--muted); font-size: 12px; }
+.devgw .devgw-summary, .devgw .devgw-stages { display: grid; gap: 8px; }
+.devgw .devgw-summary { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.devgw .devgw-stages { grid-template-columns: repeat(9,minmax(0,1fr)); }
+.devgw .devgw-summary .devfb-stat { cursor: default; }
+.devgw .devgw-stages .devfb-stat { justify-content: flex-start; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px; }
+.devgw .devgw-stages .devfb-stat span, .devgw .devgw-summary .devfb-stat span { white-space: normal; }
+.devgw .devgw-filters { display: grid; grid-template-columns: minmax(130px,1.2fr) repeat(3,minmax(110px,1fr)) auto; align-items: end; gap: 8px; }
+.devgw .devgw-filters .devfb-btn { min-height: 40px; }
+.devgw .devgw-list-info { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font-weight: 700; color: var(--gold); }
+.devgw .devgw-list { border: 1.5px solid var(--line-strong); border-radius: 16px; background: rgba(8,5,3,0.45); box-shadow: inset 0 1px 0 rgba(255,240,200,0.18),0 10px 26px rgba(0,0,0,0.38); overflow: hidden; }
+.devgw .devgw-tablehead, .devgw .devgw-row-main { display: grid; gap: 12px; align-items: start; grid-template-columns: minmax(0,1.45fr) minmax(0,1fr) repeat(3,minmax(0,1.1fr)); padding: 10px 12px; }
+.devgw .devgw-tablehead { background: #35210f; color: var(--gold); font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
+.devgw .devgw-row { border-top: 1px solid var(--line); min-width: 0; }
+.devgw .devgw-row[data-selected="true"] { background: rgba(255,184,84,.08); }
+.devgw .devgw-row-main > div { min-width: 0; overflow-wrap: anywhere; }
+.devgw .devgw-row-main .devfb-status { white-space: normal; max-width: 100%; }
+.devgw .devgw-row-main .devfb-status::before { flex: none; }
+.devgw .devgw-row-main small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
+.devgw .devgw-inspect { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 6px; align-items: start; text-align: left; background: transparent; border: 0; color: var(--text); font: inherit; width: 100%; padding: 4px 0 8px; }
+.devgw .devgw-inspect:hover { color: var(--gold); }
+.devgw .devgw-inspect > span:nth-child(2) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
+.devgw .devgw-claims { grid-column: span 3; display: flex; flex-direction: column; gap: 8px; }
+.devgw .devgw-claim-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; font-size: 13px; }
+.devgw .devgw-claim-row > div { min-width: 0; overflow-wrap: anywhere; }
+.devgw .devgw-claim-row + .devgw-claim-row { border-top: 1px solid var(--line); padding-top: 8px; }
+.devgw .devgw-claim-row .devfb-status { margin-top: 4px; }
+.devgw .devgw-lease { color: var(--tone,var(--muted)); font-variant-numeric: tabular-nums; }
+.devgw .devgw-mobile-label { display: none; }
+.devgw .devgw-empty { text-align: center; padding: 25px 12px; color: var(--muted); }
+.devgw .devgw-detail { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(255,226,170,0.05); padding: 12px; margin: 0 12px 12px; min-width: 0; overflow-wrap: anywhere; }
+.devgw .devgw-detail p { margin: 0; }
+.devgw .devgw-detail h3 { color: var(--gold); margin: 0; font-size: 14px; }
+.devgw .devgw-detail-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.devgw .devgw-detail-heading h2 { font-size: 19px; }
+.devgw .devgw-timeline { display: grid; grid-template-columns: repeat(auto-fit,minmax(75px,1fr)); gap: 6px; list-style: none; padding: 0; margin: 4px 0; }
+.devgw .devgw-timeline li { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; gap: 5px; position: relative; font-size: 11px; color: var(--muted); min-width: 0; }
+.devgw .devgw-timeline-dot { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--muted); background: #302012; }
+.devgw .devgw-timeline li[data-current="true"] { color: var(--gold); font-weight: 800; }
+.devgw .devgw-timeline li[data-current="true"] .devgw-timeline-dot { color: var(--gold); background: #775122; border-color: var(--gold-strong); box-shadow: 0 0 10px rgba(255,196,100,0.25); }
+.devgw .devgw-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 0; }
+.devgw .devgw-metrics > div { min-width: 0; border: 1px solid var(--line); padding: 8px 10px; background: var(--field); border-radius: 9px; overflow-wrap: anywhere; }
+.devgw .devgw-metrics dt { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
+.devgw .devgw-metrics dd { margin: 4px 0 0; color: var(--gold); font-variant-numeric: tabular-nums; font-weight: 700; }
+.devgw .devgw-metrics dd.devgw-muted { color: var(--muted); font-weight: 400; }
+.devgw .devgw-claim-detail { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.devgw .devgw-checkpoint { border-left: 3px solid #d3a65c; padding: 7px 10px; background: rgba(255,196,100,.07); color: #e2cfb6; border-radius: 0 8px 8px 0; white-space: pre-wrap; }
+.devgw .devgw-checkpoint b { color: var(--gold); }
+.devgw .devgw-warning { color: #ffc9c2; font-size: 12px; margin: 0; }
+.devgw .devgw-pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--muted); }
+.devgw .devgw-note { margin: 0; }
+@media (max-width: 980px) {
+  .devgw .devgw-stages { grid-template-columns: repeat(5,minmax(0,1fr)); }
+}
+@media (max-width: 720px) {
+  .devgw .devgw-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .devgw .devgw-stages { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+  .devgw .devgw-filters { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+  .devgw .devgw-filters .devfb-btn { grid-column: 1 / -1; }
+  .devgw .devgw-tablehead { display: none; }
+  .devgw .devgw-row:first-of-type { border-top: 0; }
+  .devgw .devgw-row-main { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; padding: 10px; }
+  .devgw .devgw-claims { grid-column: 1 / -1; }
+  .devgw .devgw-claim-row { background: rgba(255,226,170,.04); border: 1px solid var(--line); padding: 8px; border-radius: 8px; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .devgw .devgw-claim-row > div:last-child { grid-column: 1 / -1; }
+  .devgw .devgw-mobile-label { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; font-weight: 750; margin-bottom: 3px; }
+  .devgw .devgw-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .devgw .devgw-detail { padding: 10px; margin: 0 10px 10px; }
+  .devgw .devgw-inspect { min-height: 40px; }
+  .devfb .devgw-entry { min-height: 40px; padding: 5px 10px; }
+}
+@media (max-width: 380px) {
+  .devfb .devgw-entry { font-size: 12px; padding: 5px 8px; }
+  .devgw .devgw-stages { gap: 4px; }
+  .devgw .devgw-stages .devfb-stat { min-width: 0; padding: 6px; }
+}
