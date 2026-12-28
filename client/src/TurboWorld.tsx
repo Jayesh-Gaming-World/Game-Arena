@@ -7,7 +7,9 @@ import trafficModel from "../assets/models/turbo-traffic.glb";
 import { loadCourtModel } from "./loadCourtModel";
 import { frameSteps, INTRO_ROAD_SPEED, isContinuousVisibleSoloTimer, playFrame, WHEEL_RADIUS, wheelGroundSpeed, type Game, type GameEvent, type Input, type Phase, type Vehicle, type VehicleKind } from "./turbo";
 import { rivalOpacity, type RivalTrack } from "./turboRival";
-import { flameMaterial, glowMaterial, HAZE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
+import { flameMaterial, glowMaterial, TRACK_ATMOSPHERE, landMaterial, roadMaterial, seaMaterial, shadowMaterial, sharedUniforms, skyMaterial, smokeMaterial, SUN_DIR, type Shared } from "./turboShaders";
+
+import { DEFAULT_TURBO_TRACK, type TurboTrackId } from "./turboTracks";
 
 const PAINTS = ["#d9dde6", "#14171f", "#1b4f9c", "#f2a511", "#0f6b5c", "#7a2a86"];
 const KINDS: Record<VehicleKind, string> = { sedan: "TrafficSedan", suv: "TrafficSuv", truck: "TrafficTruck", coupe: "TrafficCoupe" };
@@ -60,6 +62,9 @@ function Roadside({ source, props, length, game, shared, geometry, material, sha
     });
     return found;
   }, [source, geometry, material]);
+  useEffect(() => () => {
+    if (source) parts.forEach((part) => part.geometry.dispose());
+  }, [parts, source]);
   const meshes = useRef<(THREE.InstancedMesh | null)[]>([]);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
@@ -105,10 +110,11 @@ function Roadside({ source, props, length, game, shared, geometry, material, sha
 }
 
 /** Layered far mountains. They sit on the horizon and never get closer. */
-function Mountains({ material }: { material: THREE.Material }) {
+function Mountains({ material, track }: { material: THREE.Material; track: TurboTrackId }) {
   const layers = useMemo(() => {
     const build = (tint: string, seed: number, radius: number, from: number, to: number, height: number, base: number) => {
       const r = rand(seed);
+      const haze = new THREE.Color(TRACK_ATMOSPHERE[track].haze);
       const peaks = Array.from({ length: 24 }, () => r());
       const steps = 140;
       const positions: number[] = [];
@@ -119,7 +125,9 @@ function Mountains({ material }: { material: THREE.Material }) {
         const k = u * 22;
         const a = Math.floor(k);
         const t = k - a;
-        const rough = peaks[a % 24] * (1 - t) + peaks[(a + 1) % 24] * t + Math.sin(u * 97 + seed) * 0.06 + Math.sin(u * 231) * 0.03;
+        let rough = peaks[a % 24] * (1 - t) + peaks[(a + 1) % 24] * t + Math.sin(u * 97 + seed) * 0.06 + Math.sin(u * 231) * 0.03;
+        if (track === "desert") rough = Math.round(rough * 5) / 5;
+        if (track === "neon") rough = peaks[Math.floor(k) % 24];
         const edge = Math.min(1, u * 5, (1 - u) * 5);
         const x = Math.sin(angle) * radius;
         const z = -Math.cos(angle) * radius;
@@ -132,20 +140,40 @@ function Mountains({ material }: { material: THREE.Material }) {
       const colors: number[] = [];
       for (let i = 0; i <= steps; i += 1) {
         const shade = 0.82 + 0.34 * Math.abs(Math.sin(i * 0.9 + seed) * Math.sin(i * 0.31));
-        for (const c of [HAZE, rock.clone().lerp(HAZE, 0.38), rock.clone().multiplyScalar(shade)]) colors.push(c.r, c.g, c.b);
+        const crest = track === "alpine" ? new THREE.Color("#f4faff").multiplyScalar(shade) : rock.clone().multiplyScalar(shade);
+        for (const c of [haze, rock.clone().lerp(haze, 0.38), crest]) colors.push(c.r, c.g, c.b);
       }
       geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
       geometry.setIndex(index);
       return geometry;
     };
+    if (track === "alpine") return [
+      build("#68849e", 3, 520, -1.7, 0.4, 180, 19),
+      build("#536c86", 11, 470, -1.8, -0.2, 110, 8),
+      build("#536c86", 29, 540, 0.14, 1.7, 175, 13),
+      build("#536a7f", 47, 430, 0.5, 1.6, 87, 5),
+    ];
+    if (track === "desert") return [
+      build("#c17c50", 3, 520, -1.7, 0.0, 130, 6),
+      build("#a95b3c", 11, 470, -1.8, -0.2, 84, 5),
+      build("#c48754", 29, 540, 0.2, 1.7, 110, 8),
+      build("#9a5035", 47, 430, 0.4, 1.6, 65, 2),
+    ];
+    if (track === "neon") return [
+      build("#393a69", 3, 520, -1.8, 0.15, 140, 5),
+      build("#17192e", 11, 470, -1.8, 0.0, 90, 8),
+      build("#413157", 29, 540, 0.1, 1.7, 130, 10),
+      build("#1c1c38", 47, 430, 0.05, 1.8, 86, 5),
+    ];
     return [
       build("#6e2b5c", 3, 520, -1.7, -0.02, 92, 6),
       build("#48193f", 11, 470, -1.8, -0.2, 62, 2),
       build("#7a2c55", 29, 540, 0.34, 1.7, 46, 1),
       build("#451a3c", 47, 430, 0.5, 1.6, 26, -4),
     ];
-  }, []);
+  }, [track]);
+  useEffect(() => () => layers.forEach((geometry) => geometry.dispose()), [layers]);
   return (
     <>
       {layers.map((geometry, i) => (
@@ -153,6 +181,84 @@ function Mountains({ material }: { material: THREE.Material }) {
       ))}
     </>
   );
+}
+
+/** Procedural roadside silhouettes. Geometry is generated once per track, not per
+ * frame or copy. All roadside elements follow the same bend/wrap as coastal props. */
+function ScenicRoadside({ track, game, shared }: { track: Exclude<TurboTrackId, "coast">; game: Game; shared: Shared }) {
+  const parts = useMemo(() => {
+    const parts: { geometry: THREE.BufferGeometry; material: THREE.Material; props: Prop[] }[] = [];
+    const solid = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true });
+    const shape = (points: number[][], segments = 8) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), segments);
+    const sides = (seed: number, count: number, distance: number, spread: number, minScale: number, maxScale: number) =>
+      scatter(seed, count, 360, (r) => ({ x: (r() < 0.5 ? -1 : 1) * (distance + r() * spread), y: -0.1, scale: minScale + r() * (maxScale - minScale), turn: r() * Math.PI * 2 }));
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, props: Prop[]) => parts.push({ geometry, material, props });
+    if (track === "alpine") {
+      const trees = sides(81, 56, 11.0, 15.0, 0.85, 1.65);
+      add(new THREE.CylinderGeometry(0.14, 0.24, 2.7, 6).translate(0, 1.35, 0), solid("#6e5146"), trees);
+      add(shape([[0, 1.0], [1.5, 1.0], [0.45, 2.6], [1.15, 2.55], [0.32, 3.95], [0.80, 3.9], [0, 5.9]]), solid("#174a48"), trees);
+      add(shape([[0, 3.92], [0.79, 3.92], [0, 5.93]]).translate(0, 0.035, 0), solid("#e1f1ff"), trees);
+      add(new THREE.DodecahedronGeometry(1.8, 0).scale(1.3, 0.7, 1).translate(0, 0.1, 0), solid("#bfced6"), sides(91, 26, 10, 22, 0.55, 1.35));
+    } else if (track === "desert") {
+      const mesas = sides(27, 27, 20, 35, 0.9, 1.8);
+      const mesa = shape([[0, -4], [5.4, -4], [4, 2], [2.8, 4], [2.4, 7.5], [2.1, 8], [0, 8]], 7).scale(1, 1.25, 1);
+      const position = mesa.getAttribute("position");
+      const colors: number[] = [];
+      for (let i = 0; i < position.count; i++) {
+        const color = new THREE.Color(position.getY(i) > 7 ? "#eab16f" : position.getY(i) > 4 ? "#9b5035" : "#c47743");
+        colors.push(color.r, color.g, color.b);
+      }
+      mesa.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      add(mesa, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }), mesas);
+      const cactus = sides(53, 28, 10.3, 6, 0.65, 1.35);
+      add(new THREE.CapsuleGeometry(0.27, 2.4, 3, 8).translate(0, 1.5, 0), solid("#477749"), cactus);
+      add(new THREE.CapsuleGeometry(0.16, 0.95, 3, 8).rotateZ(Math.PI / 2).translate(0.42, 1.35, 0), solid("#477749"), cactus);
+      add(new THREE.CapsuleGeometry(0.17, 1.1, 3, 8).translate(0.85, 1.8, 0), solid("#477749"), cactus);
+      add(new THREE.DodecahedronGeometry(1.4, 0).scale(1.3, 0.55, 1).translate(0, 0.2, 0), solid("#a95d36"), sides(65, 23, 11, 15, 0.7, 1.3));
+    } else {
+      const blocks = sides(119, 34, 19, 35, 0.8, 1.45).map((prop) => ({ ...prop, turn: 0 }));
+      const towers = sides(159, 24, 38, 44, 1.0, 1.8).map((prop) => ({ ...prop, turn: 0 }));
+      // Tiny deterministic window grid texture; DataTexture works on web and native
+      // without a DOM canvas or additional downloaded assets.
+      const width = 32, height = 64;
+      const pixels = new Uint8Array(width * height * 4);
+      const r = rand(51);
+      const hit = Array.from({ length: 8 * 16 }, () => r());
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        const cell = hit[Math.floor(y / 4) * 8 + Math.floor(x / 4)];
+        const lit = x % 4 !== 0 && y % 4 < 2 && cell > 0.32;
+        const tint = cell > 0.78 ? [235, 105, 218] : [102, 201, 255];
+        pixels.set(lit ? [...tint, 255] : [12, 18, 38, 255], i);
+      }
+      const windows = new THREE.DataTexture(pixels, width, height);
+      windows.colorSpace = THREE.SRGBColorSpace;
+      windows.magFilter = THREE.NearestFilter;
+      windows.minFilter = THREE.NearestMipmapNearestFilter;
+      windows.generateMipmaps = true;
+      windows.needsUpdate = true;
+      const facade = new THREE.MeshStandardMaterial({ map: windows, emissiveMap: windows, emissive: "#a1beff", emissiveIntensity: 0.95, color: "#a4b5cc", roughness: 0.75 });
+      add(new THREE.BoxGeometry(7.5, 18, 7).translate(0, 9, 0), facade, blocks);
+      add(new THREE.BoxGeometry(5.5, 32, 5.5).translate(0, 16, 0), facade, towers);
+      add(new THREE.BoxGeometry(7.7, 0.22, 7.2).translate(0, 18, 0), new THREE.MeshBasicMaterial({ color: "#ff4dc9" }), blocks);
+      add(new THREE.BoxGeometry(5.65, 0.3, 5.65).translate(0, 32, 0), new THREE.MeshBasicMaterial({ color: "#38dbff" }), towers);
+      const signs = sides(31, 16, 12.5, 2, 0.9, 1.1).map((p) => ({ ...p, turn: 0 }));
+      add(new THREE.BoxGeometry(0.18, 4.4, 0.35).translate(0, 2.2, 0), solid("#242539"), signs);
+      add(new THREE.BoxGeometry(0.28, 2.5, 1.5).translate(0, 4.2, 0), new THREE.MeshBasicMaterial({ color: "#f754d5" }), signs);
+      add(new THREE.BoxGeometry(0.3, 1.8, 0.98).translate(0, 4.2, 0), new THREE.MeshBasicMaterial({ color: "#342b66" }), signs);
+    }
+    return parts;
+  }, [track]);
+  useEffect(() => () => {
+    const materials = new Set(parts.map((part) => part.material));
+    parts.forEach((part) => part.geometry.dispose());
+    materials.forEach((material) => {
+      const map = (material as THREE.MeshStandardMaterial).map;
+      map?.dispose();
+      material.dispose();
+    });
+  }, [parts]);
+  return <>{parts.map((part, i) => <Roadside key={i} {...part} length={360} game={game} shared={shared} />)}</>;
 }
 
 function prepare(model: THREE.Group, envIntensity: number) {
@@ -318,7 +424,7 @@ function buildRival(source: THREE.Group, shadowMaterial: THREE.Material, glow: T
   };
 }
 
-export function TurboWorld({ game, input, paused, rival, paint = null, onEvents, webSessionActive, onReady }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; paint?: string | null; onEvents: (events: GameEvent[]) => void; webSessionActive?: boolean; onReady?: () => void }) {
+export function TurboWorld({ game, input, paused, rival, paint = null, track = DEFAULT_TURBO_TRACK, onEvents, webSessionActive, onReady }: { game: Game; input: Input; paused: boolean; rival?: RivalTrack; paint?: string | null; track?: TurboTrackId; onEvents: (events: GameEvent[]) => void; webSessionActive?: boolean; onReady?: () => void }) {
   // Park, pause and visibility transitions invalidate the preceding frame even if
   // the tab went hidden and visible again before the next animation callback.
   const previousWebPhase = useRef<Phase | null>(null);
@@ -336,6 +442,15 @@ export function TurboWorld({ game, input, paused, rival, paint = null, onEvents,
   const [models, setModels] = useState<Models | null>(null);
   const readyFrames = useRef(0);
   const shared = useMemo(sharedUniforms, []);
+  const atmosphere = TRACK_ATMOSPHERE[track];
+  const invalidate = useThree((state) => state.invalidate);
+  useLayoutEffect(() => {
+    shared.uTrack.value = atmosphere.index;
+    shared.uHaze.value.set(atmosphere.haze);
+    // Redraw the demand-rendered Medium/Low ready screen without remounting or
+    // restarting its simulation. Changing scenery never changes game state.
+    invalidate();
+  }, [atmosphere, shared, invalidate]);
 
   const materials = useMemo(
     () => ({
@@ -444,7 +559,6 @@ export function TurboWorld({ game, input, paused, rival, paint = null, onEvents,
     };
   }, [models, rival, materials, geometries]);
 
-  const invalidate = useThree((state) => state.invalidate);
   useEffect(() => {
     if (!models) return;
     paintCar(models.car, paint);
@@ -826,14 +940,14 @@ export function TurboWorld({ game, input, paused, rival, paint = null, onEvents,
 
   return (
     <>
-      <color attach="background" args={["#3a1442"]} />
-      <fog attach="fog" args={[HAZE, 80, 360]} />
-      <hemisphereLight args={["#ffb0a8", "#3a1626", 0.95]} />
+      <color attach="background" args={[atmosphere.sky]} />
+      <fog attach="fog" args={[atmosphere.haze, 80, 360]} />
+      <hemisphereLight args={[atmosphere.ambient, track === "coast" ? "#3a1626" : atmosphere.ground, 0.95]} />
       <directionalLight
         ref={sun}
         position={[26, 26, -52]}
         intensity={2.9}
-        color="#ffac55"
+        color={atmosphere.light}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-24}
@@ -846,22 +960,29 @@ export function TurboWorld({ game, input, paused, rival, paint = null, onEvents,
         shadow-normalBias={0.035}
         shadow-radius={3}
       />
-      <directionalLight position={[-6, 8, 10]} intensity={1.2} color="#ffc9a8" />
-      <directionalLight position={[10, 4, 2]} intensity={0.9} color="#c58cff" />
-      <directionalLight position={[0, 3, -14]} intensity={0.55} color="#ff7a4a" />
+      <directionalLight position={[-6, 8, 10]} intensity={1.2} color={atmosphere.fill} />
+      <directionalLight position={[10, 4, 2]} intensity={0.9} color={atmosphere.rim} />
+      <directionalLight position={[0, 3, -14]} intensity={0.55} color={track === "coast" ? "#ff7a4a" : atmosphere.rim} />
 
       <mesh ref={skyRef} material={materials.sky} renderOrder={-2} frustumCulled={false}>
         <sphereGeometry args={[700, 48, 32]} />
       </mesh>
       <group ref={horizonRef}>
-        <Mountains material={materials.mountain} />
-        <mesh material={materials.sun} position={[SUN_DIR.x * 400, SUN_DIR.y * 400, SUN_DIR.z * 400]} scale={[150, 120, 1]} frustumCulled={false}>
+        <Mountains material={materials.mountain} track={track} />
+        {track === "coast" ? <mesh material={materials.sun} position={[SUN_DIR.x * 400, SUN_DIR.y * 400, SUN_DIR.z * 400]} scale={[150, 120, 1]} frustumCulled={false}>
           <planeGeometry args={[1, 1]} />
-        </mesh>
+        </mesh> : null}
       </group>
-      <mesh material={materials.sea} rotation={[-Math.PI / 2, 0, 0]} position={[0, -6, -250]}>
-        <planeGeometry args={[1100, 760]} />
-      </mesh>
+      {track === "coast" ? (
+        <mesh key="sea" rotation={[-Math.PI / 2, 0, 0]} position={[0, -6, -250]} material={materials.sea}>
+          <planeGeometry args={[1100, 760]} />
+        </mesh>
+      ) : (
+        <mesh key="ground" rotation={[-Math.PI / 2, 0, 0]} position={[0, -6, -250]}>
+          <planeGeometry args={[1100, 760]} />
+          <meshBasicMaterial color={atmosphere.ground} />
+        </mesh>
+      )}
       <mesh geometry={geometries.road} material={materials.road} frustumCulled={false} receiveShadow />
       <mesh geometry={geometries.cliffs} material={materials.cliffs} frustumCulled={false} />
       <mesh geometry={geometries.shore} material={materials.shore} frustumCulled={false} />
@@ -877,7 +998,7 @@ export function TurboWorld({ game, input, paused, rival, paint = null, onEvents,
       {part("Gantry") ? <Roadside source={part("Gantry")} props={props.gantries} length={360} game={game} shared={shared} shadows /> : null}
       {part("StreetLamp") ? <Roadside source={part("StreetLamp")} props={props.lamps} length={336} game={game} shared={shared} shadows /> : null}
       <Roadside geometry={geometries.glow} material={materials.lamp} props={props.lampGlow} length={336} game={game} shared={shared} />
-      {models ? (
+      {track !== "coast" ? <ScenicRoadside key={track} track={track} game={game} shared={shared} /> : models ? (
         <>
           <Roadside source={part("Palm")} props={props.palmsLeft} length={360} game={game} shared={shared} shadows />
           <Roadside source={part("Palm")} props={props.palmsRight} length={360} game={game} shared={shared} shadows />
