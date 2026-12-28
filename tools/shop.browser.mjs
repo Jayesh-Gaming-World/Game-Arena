@@ -111,6 +111,18 @@ async function stableCard(card, label) {
   assert.ok(changed / (a.width * a.height) < 0.01, label + ": card rendering is unstable");
 }
 
+// Backdrops are pointer-only: neither Tab nor the dialog's initial focus may land on them.
+async function checkBackdropFocus(page, id, label) {
+  const report = await page.locator("#" + id).evaluate(node => ({
+    tabStop: node.tabIndex >= 0, focused: node === document.activeElement,
+  }));
+  assert.deepEqual(report, { tabStop: false, focused: false }, label + ": the backdrop can receive keyboard focus");
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab");
+    assert.notEqual(await page.evaluate(() => document.activeElement?.id), id, label + ": Tab reached the backdrop");
+  }
+}
+
 async function check(browser, { name, viewport, touch, account }) {
   const wallet = { balance: 300, equipped: "coaster", owned: ["coaster"], buys: [], charges: [], equips: [], reads: 0, unauthorized: 0,
     cars: CARS.map(({ id, cost, multiplier }) => ({ id, cost, multiplier })) };
@@ -226,14 +238,34 @@ async function check(browser, { name, viewport, touch, account }) {
     await press(open);
     await dialog.waitFor();
     const backdrop = page.locator("#arena-shop-backdrop");
-    const point = await backdrop.evaluate(element => {
-      const r = element.getBoundingClientRect();
-      const positions = [[r.left + 2, r.top + 2], [r.right - 2, r.top + 2], [r.left + 2, r.bottom - 2]];
-      return positions.find(([x, y]) => element.contains(document.elementFromPoint(x, y)));
-    });
-    assert.ok(point, name + ": no reachable backdrop");
-    await (touch ? page.touchscreen.tap(...point) : page.mouse.click(...point));
+    const pressOutside = async (backdrop, dialogId) => {
+      const point = await backdrop.evaluate((element, dialogId) => {
+        const r = element.getBoundingClientRect();
+        const positions = [[r.left + 2, r.top + 2], [r.right - 2, r.top + 2], [r.left + 2, r.bottom - 2]];
+        return positions.find(([x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          return element.contains(hit) && !document.getElementById(dialogId).contains(hit);
+        });
+      }, dialogId);
+      assert.ok(point, name + ": no reachable backdrop");
+      await (touch ? page.touchscreen.tap(...point) : page.mouse.click(...point));
+    };
+    await checkBackdropFocus(page, "arena-shop-backdrop", name + " Arena Shop");
+    await pressOutside(backdrop, "arena-shop-dialog");
     await dialog.waitFor({ state: "hidden" });
+
+    // The Arena Coins dialog has its own backdrop with the same rule (#211).
+    const coins = page.locator("#arena-ac-dialog");
+    for (const method of ["outside", "Escape", "button"]) {
+      await press(lobbyBalance(20));
+      // The outer modal gains its role once it has opened and starts handling Escape.
+      await page.locator('[aria-modal="true"][role="dialog"]').filter({ has: coins }).waitFor();
+      await checkBackdropFocus(page, "arena-ac-backdrop", name + " Arena Coins");
+      if (method === "outside") await pressOutside(page.locator("#arena-ac-backdrop"), "arena-ac-dialog");
+      else if (method === "Escape") await page.keyboard.press("Escape");
+      else await press(coins.locator("#arena-modal-close"));
+      await coins.waitFor({ state: "hidden" });
+    }
     // The shop and Turbo Rush garage must be views of the very same inventory.
     // Verify the actual game consumes the chosen car; the garage regression
     // separately verifies that car's score bonus throughout a run.

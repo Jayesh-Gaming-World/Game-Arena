@@ -153,7 +153,9 @@ function ShopModal({ apiBase, headers, balance, onBalance, onClose, purchasesEna
         if (Platform.OS === "web") document.getElementById("arena-shop-close")?.focus({ preventScroll: true });
       }}>
       <View style={[styles.backdrop, (width < 440 || height < 500) && styles.backdropCompact]}>
-        <Pressable nativeID="arena-shop-backdrop" accessible={false} focusable={false} aria-hidden
+        <Pressable nativeID="arena-shop-backdrop" accessible={false} aria-hidden
+          // null omits tabindex: Pressable ignores the focusable prop and would add a tab stop.
+          tabIndex={null as unknown as undefined}
           style={StyleSheet.absoluteFill} onPress={close} />
         <View nativeID="arena-shop-dialog" role="dialog" aria-modal aria-label="Arena Shop"
           style={[styles.panel, (width < 440 || height < 500) && styles.panelCompact]}>
