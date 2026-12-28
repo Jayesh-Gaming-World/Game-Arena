@@ -12,45 +12,17 @@ const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
 const site = "https://arena.test";
 
 const games = [
-  {
-    slug: "sunken-signal", stage: "#sunken-signal-stage",
-    paths: [
-      "rrrrrddddd", "ddddrrrrruuuuddddd", "dddduurrrruuddddd",
-      "ddrrdd luru ru rr uu lr dd ldrd".replaceAll(" ", ""),
-      "rdllddrrruuruddd",
-    ].map(path => Array.from(path, move => "Move " + ({ u:"up", d:"down", l:"left", r:"right" })[move])),
-  },
-  {
-    slug: "ember-circuit", stage: "#ember-circuit-stage",
-    paths: [
-      "22 23 23 23 33 33", "22 22 23 32 32 32 42 42 42 43",
-      "22 22 23 23 23 32 34 43 43 44 44 44",
-      "21 23 31 31 32 32 32 33 33 33 34 42 42 43 44 44 52 52 52 54 54 54",
-      "21 22 22 23 23 23 24 25 25 25 32 32 34 34 34 41 42 42 42 43 43 43 44 44 44 45 45 45",
-    ].map(path => path.split(" ").map(tile => "#ember-tile-" + tile[0] + "-" + tile[1])),
-  },
-  {
-    slug: "skybound-courier", stage: "#skybound-stage",
-    paths: [
-      "Glide Climb Glide Dive", "Glide Glide Glide Climb Glide Dive",
-      "Glide Climb Glide Boost Glide Glide Dive",
-      "Glide Dive Climb Boost Glide Dive Glide Glide",
-      "Glide Climb Glide Glide Glide Climb Glide Climb Glide Glide",
-    ].map(path => path.split(" ")),
-  },
-  {
-    slug: "echoes-archive", stage: "#archive-evidence",
-    paths: [
-      "Bell Ink Letter", "Lantern Gate Key Footprint", "Stamp Receipt Map Clock Thread",
-      "Ribbon Compass Ticket Mirror Photograph Seal", "Chime Parcel Pass Ledger Cipher Beacon Journal",
-    ].map(path => [...path.split(" ").map(item => "Add " + item), "Submit chronology"]),
-  },
+  {slug:"sunken-signal",stage:"#sunken-signal-stage"},
+  {slug:"ember-circuit",stage:"#ember-circuit-stage"},
+  {slug:"skybound-courier",stage:"#skybound-stage"},
+  {slug:"echoes-archive",stage:"#archive-evidence"},
 ];
 
 const statuses = Object.fromEntries(games.map(({ slug }) => [slug, "active"]));
 const views = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false },
   { name: "phone", viewport: { width: 390, height: 844 }, touch: true },
+  { name: "landscape", viewport: { width: 844, height: 390 }, touch: true, layoutOnly:true },
 ];
 const only = process.env.STORY_VIEWS?.split(",");
 const browser = await chromium.launch();
@@ -73,32 +45,64 @@ async function routeRequest(route, catalog) {
 const overlaps = (a,b) => a.x < b.x+b.width-1 && b.x < a.x+a.width-1
   && a.y < b.y+b.height-1 && b.y < a.y+a.height-1;
 
-async function exercise({ name, viewport, touch }) {
+async function exercise({ name, viewport, touch, layoutOnly }) {
   const context = await browser.newContext({
     viewport, hasTouch: touch, isMobile: touch, serviceWorkers: "block", reducedMotion: "reduce",
   });
   const page = await context.newPage();
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(45000);
   const errors = [];
   let catalog = {};
   let step = "archived titles hidden";
   page.on("pageerror", error => errors.push(error.message));
   await context.routeWebSocket("**/*", ws => ws.close());
   await page.route("**/*", route => routeRequest(route, catalog));
-  await page.addInitScript(() => {
+  await page.addInitScript(quality => {
     localStorage.setItem("mini-basketball-name", "StoryTester");
     localStorage.setItem("arena-continue-as-guest", "1");
     localStorage.setItem("mini-basketball-cookie-choice", "declined");
-    localStorage.setItem("arena_graphics_quality", "low");
+    localStorage.setItem("arena_graphics_quality", quality);
     // Fixed synthetic guest identity, not an existing account; preserves ownership across reloads.
     localStorage.setItem("arena-guest-id", "af4da7e5-db1f-4a83-9c11-23f1be829100");
-  });
+  }, touch ? "low" : "medium");
   const press = target => touch ? target.tap() : target.click();
   const named = label => page.getByRole("button", { name: label, exact: true });
   const text = value => page.getByText(value, { exact: true });
   const tile = slug => page.locator("#arena-tile-" + slug);
   const frame = slug => page.locator("#story-" + slug);
-  const action = value => value.startsWith("#") ? page.locator(value) : named(value);
+  const client=touch?await context.newCDPSession(page):null;
+  const control=(game,id)=>page.locator(game.stage+"-control-"+id);
+  const complete=()=>text("Chapter complete").waitFor({timeout:90000});
+  async function numberAt(id,condition){
+    await page.waitForFunction(({id,condition})=>{
+      const n=Number.parseFloat(document.getElementById(id)?.textContent??"");
+      return Number.isFinite(n)&&(condition.op==="gte"?n>=condition.value:n<=condition.value);
+    },{id,condition},{timeout:90000});
+  }
+  // Send actual held keyboard events or real Chromium touch contacts. Two simultaneous
+  // fingers exercise pointer capture and release without injecting game state.
+  async function hold(game,ids,keys,until){
+    if(touch){
+      const touchPoints=[];
+      for(const [i,id] of ids.entries()){
+        const target=control(game,id);await target.scrollIntoViewIfNeeded();
+        const b=await target.boundingBox();assert(b,"missing touch control "+id);
+        touchPoints.push({x:b.x+b.width/2,y:b.y+b.height/2,id:i+1});
+      }
+      await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints});
+      try{await until();}finally{await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});}
+    }else{
+      // The stage may have been opened by a focused button. Aim at the scene so
+      // key events are reserved for gameplay rather than an interactive control.
+      const canvas=page.locator(game.stage+"-viewport canvas");
+      await canvas.scrollIntoViewIfNeeded();await canvas.click({position:{x:15,y:Math.max(5,(await canvas.boundingBox()).height-10)}});
+      for(const key of keys)await page.keyboard.down(key);
+      try{await until();}finally{for(const key of [...keys].reverse())await page.keyboard.up(key);}
+    }
+  }
+  async function pulse(game,id,key,condition){
+    await hold(game,[id],[key],condition);
+  }
 
   async function openGame(game) {
     await page.goto(site, { waitUntil: "domcontentloaded" });
@@ -117,7 +121,10 @@ async function exercise({ name, viewport, touch }) {
     const stageBox = await stage.boundingBox();
     assert(stageBox && stageBox.width > 100 && stageBox.height > 100, "gameplay area collapsed");
     assert(stageBox.x >= -1 && stageBox.x + stageBox.width <= viewport.width + 1, "playfield horizontally clipped");
-    const buttons = await stage.getByRole("button").all();
+    const canvas=page.locator(game.stage+"-viewport canvas");
+    await canvas.waitFor({state:"visible"});
+    const scene=await canvas.boundingBox();assert(scene&&scene.width>100&&scene.height>150,"3D canvas collapsed");
+    const buttons = await stage.locator('[id*="-control-"]').all();
     assert(buttons.length >= 3, "missing gameplay controls");
     const boxes = [];
     for (const button of buttons) {
@@ -154,71 +161,60 @@ async function exercise({ name, viewport, touch }) {
       await press(named("Start story"));
       await text("CHAPTER 1 / 5").waitFor();
       await checkStage(game);
-      await page.screenshot({ path: `story-${name}-${game.slug}-first.png`, animations: "disabled" });
-
-      if (game.slug === "skybound-courier") {
-        step = game.slug + " invalid flight crashes then retry starts clean";
-        await press(named("Boost"));
-        await text("Try again").waitFor();
-        assert.equal(await page.getByText(/Too high at Harbor mouth/).count(), 1);
-        await press(named("Retry chapter"));
-        await text("CHAPTER 1 / 5").waitFor();
-        await checkStage(game);
+      await page.locator(game.stage+"-viewport").screenshot({ path: `story-${name}-${game.slug}-first.png`, animations: "disabled" });
+      if(layoutOnly){
+        await named("Chapter map").scrollIntoViewIfNeeded();
+        await press(named("Chapter map"));
+        await named("Start story").waitFor();
+        continue;
       }
-      if (game.slug === "sunken-signal") {
-        assert(await named("Move up").isDisabled(), "boundary movement should be disabled");
-      }
-      if (game.slug === "echoes-archive") {
-        assert(await named("Submit chronology").isDisabled(), "incomplete chronology should be disabled");
-        await press(named("Add Bell"));
-        await press(named("Undo evidence"));
-        assert(await named("Submit chronology").isDisabled());
-      }
-
-      const limit = touch ? 1 : game.paths.length;
-      for (let chapter = 0; chapter < limit; chapter++) {
-        step = game.slug + " plays chapter " + (chapter + 1);
-        await text(`CHAPTER ${chapter + 1} / 5`).waitFor();
-        for (const [index, move] of game.paths[chapter].entries()) {
-          const target = action(move);
-          // Real keyboard activation of the first enabled control in every desktop campaign.
-          // Native focus semantics, not a window shortcut or injected state.
-          if (!touch && chapter === 0 && index === 0) await target.press("Enter");
-          else await press(target);
+      step = game.slug+" real-time first chapter";
+      if(game.slug==="sunken-signal"){
+        // Straight beginner dive; collect beacon and extract through physical motion.
+        await hold(game,["forward"],["w"],complete);
+      }else if(game.slug==="ember-circuit"){
+        // Hold W only until HUD near repair, then interact. Use visual HUD rather
+        // than assuming wall-clock equals simulation time on software WebGL.
+        await hold(game,["forward"],["w"],()=>page.getByText("Hold Repair / E beside the power station.",{exact:true}).waitFor());
+        await hold(game,["repair"],["e"],complete);
+      }else if(game.slug==="skybound-courier"){
+        assert.equal((await page.locator("#skybound-distance").innerText()).trim(),"0 m");
+        await press(named("Launch flight"));
+        await numberAt("skybound-distance",{op:"gte",value:20});
+        await press(named("Pause flight"));
+        const paused=(await page.locator("#skybound-distance").innerText()).trim();
+        await page.waitForTimeout(350);
+        assert.equal((await page.locator("#skybound-distance").innerText()).trim(),paused,"flight advanced while paused");
+        await press(named("Resume flight"));
+        await numberAt("skybound-distance",{op:"gte",value:275});
+        assert.equal((await page.locator("#skybound-checkpoints").innerText()).trim(),"4 / 4");
+        await hold(game,["land"],["l"],complete);
+      }else{
+        for(const [i,clue] of ["Bell","Ink","Letter"].entries()){
+          await hold(game,["forward"],["w"],()=>page.getByText("INSPECT · "+clue,{exact:true}).waitFor());
+          await pulse(game,"inspect","e",()=>page.getByText("EVIDENCE "+(i+1)+"/3",{exact:true}).waitFor());
+          // Wait for the next target rather than retaining a held inspect action.
+          await page.waitForTimeout(120);
         }
-        const last = chapter === game.paths.length - 1;
-        await text(last ? "Story complete" : "Chapter complete").waitFor();
-        await text(`${chapter + 1} of 5 chapters completed`).waitFor();
-        if (chapter + 1 < limit) {
-          await press(named("Next chapter"));
-          await page.locator(game.stage).waitFor();
-          await checkStage(game);
-        }
+        await hold(game,["forward"],["w"],()=>page.getByText(/Chronicle terminal · [012] m/).waitFor());
+        await pulse(game,"inspect","e",complete);
       }
-
-      step = game.slug + " checkpoint survives fresh navigation";
-      // Current account stays fixed; no storage injection of progress. Return to
-      // the lobby through a fresh document to ensure the save actually reloads.
+      await text("1 of 5 chapters completed").waitFor();
+      await page.screenshot({path:`story-${name}-${game.slug}-complete.png`,animations:"disabled"});
+      step = game.slug+" checkpoint survives fresh navigation";
       await openGame(game);
-      await text(`${limit} of 5 chapters completed`).waitFor();
-      if (touch) {
-        await named("Continue story").waitFor();
-        await press(named("Continue story"));
-        await text("CHAPTER 2 / 5").waitFor();
-        await checkStage(game);
-        await press(named("Chapter map"));
-        await named("Continue story").waitFor();
-        await text("1 of 5 chapters completed").waitFor();
-      } else {
-        await named("Replay story").waitFor();
-        await press(named("Replay story"));
-        await text("CHAPTER 1 / 5").waitFor();
-        await press(named("Chapter map"));
-        await named("Replay story").waitFor();
-        await text("5 of 5 chapters completed").waitFor();
-      }
+      await text("1 of 5 chapters completed").waitFor();
+      await named("Continue story").waitFor();
+      await press(named("Continue story"));
+      await text("CHAPTER 2 / 5").waitFor();
+      await checkStage(game);
+      await page.locator(game.stage+"-viewport").screenshot({path:`story-${name}-${game.slug}-chapter2.png`,animations:"disabled"});
+      await press(named("Restart chapter"));
+      await checkStage(game);
+      await press(named("Chapter map"));
+      await named("Continue story").waitFor();
       assert.deepEqual(errors, [], "uncaught browser error");
-      console.log(`${name}: ${game.slug} — ${limit} chapters, checkpoint, layout and controls passed`);
+      console.log(`${name}: ${game.slug} — 3D rendering, real input, playable first chapter, checkpoint and touch layout passed`);
     }
     assert.deepEqual(errors, []);
   } catch (error) {

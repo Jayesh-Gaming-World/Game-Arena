@@ -1,129 +1,219 @@
-// A conductor is a four-bit mask (N, E, S, W), rotated clockwise by one button press.
-export const N = 1, E = 2, S = 4, W = 8;
-const directions = [
-  { port: N, opposite: S, dx: 0, dy: -1, label: "north" },
-  { port: E, opposite: W, dx: 1, dy: 0, label: "east" },
-  { port: S, opposite: N, dx: 0, dy: 1, label: "south" },
-  { port: W, opposite: E, dx: -1, dy: 0, label: "west" },
-] as const;
-export function rotate(mask: number) {
-  return ((mask << 1) | (mask >> 3)) & 15;
-}
-export function portNames(mask: number) {
-  return directions.filter(d => mask & d.port).map(d => d.label).join(", ");
-}
-export type CircuitLevel = Readonly<{
-  size: number;
-  source: number;
-  districts: readonly number[];
-  initial: readonly number[];
-  solution: readonly number[];
-  budget: number;
+// Lumen Bay: deterministic, real-time third-person navigation and repair rules.
+// One authored map cell is four world metres; the same map drives collision and art.
+export const EMBER_CELL = 4;
+const RADIUS = 0.38;
+export const REPAIR_RANGE = 2.8;
+const CHARGE_RANGE = 2.6;
+export const WALK_SPEED = 4.6;
+export const SPRINT_SPEED = 7.2;
+export type EmberPoint = Readonly<{x:number;z:number}>;
+export type EmberRepair = EmberPoint & Readonly<{id:number; name:string; energy:number; duration:number}>;
+export type EmberLevel = Readonly<{
+  name:string; theme:"harbor"|"tram"|"hospital"|"pumps"|"grid";
+  rows:readonly string[]; start:EmberPoint; repairs:readonly EmberRepair[];
+  chargers:readonly EmberPoint[]; hazards:readonly EmberPoint[]; initialPower:number;
 }>;
-
-// Each chapter has a sculpted network of connected routes, not a randomly generated
-// puzzle. Paths may cross/merge to make splitters and loops. Scrambles are explicit.
-function authored(
-  size: number, paths: number[][], districts: number[], scramble: [number, number][], slack: number,
-): CircuitLevel {
-  const solution = Array<number>(size * size).fill(0);
-  for (const path of paths) {
-    for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1], b = path[i];
-      const dx = b % size - a % size, dy = Math.floor(b / size) - Math.floor(a / size);
-      const step = directions.find(d => d.dx === dx && d.dy === dy);
-      if (!step) throw new Error("Non-adjacent circuit route");
-      solution[a] |= step.port;
-      solution[b] |= step.opposite;
+export type EmberInput = Readonly<{x:number;z:number;sprint:boolean;interact:boolean}>;
+export type EmberState = Readonly<{
+  x:number;z:number;heading:number; health:number;power:number;stamina:number;
+  repaired:readonly number[];repairing:number|null;repairProgress:number;
+  moving:boolean; sprinting:boolean; elapsed:number;status:"playing"|"won"|"lost";notice:string
+}>;
+export const EMBER_IDLE:EmberInput = {x:0,z:0,sprint:false,interact:false};
+export function cellPoint(rows:readonly string[],col:number,row:number): EmberPoint {
+  return {x:(col-(rows[0].length-1)/2)*EMBER_CELL,z:(row-(rows.length-1)/2)*EMBER_CELL};
+}
+function authored(name:string,theme:EmberLevel["theme"],rows:readonly string[],names:readonly string[],initialPower:number):EmberLevel {
+  const repairs:EmberRepair[]=[], chargers:EmberPoint[]=[],hazards:EmberPoint[]=[];
+  let start:EmberPoint|null=null;
+  for (let row=0;row<rows.length;row++) {
+    if(rows[row].length!==rows[0].length) throw new Error("Ember map rows must have equal length");
+    for(let col=0;col<rows[row].length;col++){
+      const p=cellPoint(rows,col,row), symbol=rows[row][col];
+      if(symbol==="R"){
+        const id=repairs.length;
+        repairs.push({...p,id,name:names[id],energy:12+Math.min(5,id),duration:.8+Math.min(.5,id*.12)});
+      }else if(symbol==="S"){
+        if(start) throw new Error("Duplicate Ember start");
+        start=p;
+      }else if(symbol==="C") chargers.push(p);
+      else if(symbol==="!") hazards.push(p);
+      else if(symbol!=="."&&symbol!=="#") throw new Error("Unknown Ember map tile");
     }
   }
-  const source = paths[0][0];
-  const initial = [...solution];
-  for (const [tile, turns] of scramble) {
-    if (tile === source || districts.includes(tile) || !solution[tile] || solution[tile] === 15) throw new Error("Cannot scramble a fixed terminal");
-    for (let i = 0; i < turns; i++) initial[tile] = rotate(initial[tile]);
-  }
-  // Compute the actual shortest clockwise solution (straight conductors have two
-  // unique rotations); leave ample room to experiment before a fuse fails.
-  const required = solution.reduce((sum, mask, tile) => {
-    let rotated = initial[tile], turns = 0;
-    while (rotated !== mask && turns < 4) { rotated = rotate(rotated); turns++; }
-    return sum + turns;
-  }, 0);
-  return { size, districts, source, initial, solution, budget: required + slack };
+  if(!start||repairs.length!==names.length||!repairs.length||!chargers.length) throw new Error("Incomplete Ember mission");
+  return {name,theme,rows,start,repairs,chargers,hazards,initialPower};
 }
-export const CIRCUITS = [
-  // A single feeder to the harbor beacon: 6 deliberate turns.
-  authored(4, [[4, 5, 6, 10, 11]], [11], [[5, 1], [6, 1], [10, 2]], 8),
-  // Two spurs meet at a T-junction; power both ends.
-  authored(4, [[8, 9, 5, 6, 7], [8, 9, 13, 14, 15]], [7, 15],
-    [[9, 1], [5, 2], [6, 1], [13, 1], [14, 1]], 12),
-  // Three districts share the central locked four-way junction.
-  authored(5, [[10, 11, 12, 13, 14], [10, 11, 12, 7, 6, 1], [10, 11, 12, 17, 18, 23]], [1, 14, 23],
-    [[11, 1], [13, 1], [7, 1], [6, 2], [17, 2], [18, 1]], 14),
-  // Four branches make a more intricate network with several splitters.
-  authored(5, [[20, 21, 16, 11, 12, 7, 2], [20, 21, 16, 11, 10, 5, 0],
-    [20, 21, 16, 11, 12, 13, 14], [20, 21, 16, 17, 18, 23, 24]], [0, 2, 14, 24],
-    [[21, 1], [16, 2], [11, 1], [12, 1], [7, 1], [10, 2], [5, 1], [13, 1], [17, 1], [18, 2], [23, 1]], 18),
-  // Two loops and five districts around the city core.
-  authored(5, [[22, 17, 12, 7, 6, 5, 0], [22, 17, 12, 7, 8, 9, 4], [22, 17, 12, 11, 6],
-    [22, 17, 12, 11, 16, 15, 20], [22, 17, 12, 13, 18, 19, 24], [22, 17, 18, 13, 14]], [0, 4, 14, 20, 24],
-    [[17, 1], [7, 1], [6, 2], [5, 3], [8, 1], [9, 1], [11, 2], [16, 1],
-      [15, 3], [13, 1], [18, 1], [19, 1]], 20),
+export const EMBER_LEVELS = [
+  authored("The silent harbor","harbor",[
+    "#############",
+    "#...#...#...#",
+    "#...#...#...#",
+    "#...........#",
+    "#.#.......#.#",
+    "#.#.......#.#",
+    "#...#...#...#",
+    "#....R......#",
+    "#..C........#",
+    "#....S......#",
+    "#############",
+  ],["Harbor beacon"],85),
+  authored("Last tram home","tram",[
+    "#############",
+    "#..R..#.....#",
+    "#.....#..R..#",
+    "#.#...#.....#",
+    "#.#...#.....#",
+    "#.....!.....#",
+    "#.##.....##.#",
+    "#.....C.....#",
+    "#..#.....#..#",
+    "#.....S.....#",
+    "#############",
+  ],["West tram platform","East tram platform"],75),
+  authored("Lights of Mercy","hospital",[
+    "#############",
+    "#R....#....R#",
+    "#.##..#..##.#",
+    "#.....#.....#",
+    "#...!....C..#",
+    "###..#.#..###",
+    "#...........#",
+    "#..R..#.....#",
+    "#.##.....##.#",
+    "#.....S.....#",
+    "#############",
+  ],["Pharmacy","Rooftop relay","Emergency ward"],65),
+  authored("River of brass","pumps",[
+    "#############",
+    "#..R.....R..#",
+    "#..#..!..#..#",
+    "#..#.....#..#",
+    "#...##.##...#",
+    "#.!....C..!.#",
+    "#...##.##...#",
+    "#..#.....#..#",
+    "#..R.....R..#",
+    "#.....S.....#",
+    "#############",
+  ],["North pump","East pump","Lower pump","Canal relay"],55),
+  authored("The heart of Lumen Bay","grid",[
+    "#############",
+    "#R.........R#",
+    "#..#..!..#..#",
+    "#..#.....#..#",
+    "#....###....#",
+    "#R....C....R#",
+    "#....###....#",
+    "#..#.....#..#",
+    "#..!.....!..#",
+    "#.....R....S#",
+    "#############",
+  ],["Northwest switchgear","Northeast transformer","Western feeder","Eastern feeder","City core"],60),
 ] as const;
 
-export type CircuitAnalysis = { powered: Set<number>; poweredDistricts: number; openPorts: number; complete: boolean };
-
-export function analyzeCircuit(level: CircuitLevel, masks: readonly number[]): CircuitAnalysis {
-  const powered = new Set<number>([level.source]);
-  const queue = [level.source];
-  let openPorts = 0;
-  const neighbor = (tile: number, dx: number, dy: number) => {
-    const x = tile % level.size + dx, y = Math.floor(tile / level.size) + dy;
-    return x < 0 || x >= level.size || y < 0 || y >= level.size ? -1 : y * level.size + x;
-  };
-  // Only reciprocal ports actually carry a signal; no wrapping across outer rows.
-  for (let i = 0; i < queue.length; i++) {
-    const tile = queue[i];
-    for (const d of directions) {
-      if (!(masks[tile] & d.port)) continue;
-      const to = neighbor(tile, d.dx, d.dy);
-      if (to >= 0 && (masks[to] & d.opposite) && !powered.has(to)) {
-        powered.add(to);
-        queue.push(to);
+export function tileAt(level:EmberLevel,x:number,z:number):string {
+  const col=Math.floor(x/EMBER_CELL+(level.rows[0].length-1)/2+.5);
+  const row=Math.floor(z/EMBER_CELL+(level.rows.length-1)/2+.5);
+  return level.rows[row]?.[col]??"#";
+}
+export const emberDistance=(a:EmberPoint,b:EmberPoint)=>Math.hypot(a.x-b.x,a.z-b.z);
+export function canWalk(level:EmberLevel,x:number,z:number,radius=RADIUS):boolean {
+  if(!Number.isFinite(x)||!Number.isFinite(z)) return false;
+  // Circle bounded by a four-corner square; axis-wise motion slides along barriers.
+  if(tileAt(level,x-radius,z-radius)==="#"||tileAt(level,x+radius,z-radius)==="#"||
+    tileAt(level,x-radius,z+radius)==="#"||tileAt(level,x+radius,z+radius)==="#") return false;
+  const repairRadius=(radius+.72)**2,chargeRadius=(radius+.62)**2;
+  for(const p of level.repairs)if((p.x-x)**2+(p.z-z)**2<repairRadius)return false;
+  for(const p of level.chargers)if((p.x-x)**2+(p.z-z)**2<chargeRadius)return false;
+  return true;
+}
+export function nextEmberRepair(level:EmberLevel,state:EmberState,x=state.x,z=state.z):EmberRepair|undefined {
+  let nearest:EmberRepair|undefined, distance=Infinity;
+  for(const task of level.repairs){
+    if(state.repaired.includes(task.id)) continue;
+    const d=Math.hypot(task.x-x,task.z-z);
+    if(d<distance){distance=d;nearest=task}
+  }
+  return nearest;
+}
+export function startEmber(level:EmberLevel):EmberState {
+  return {...level.start,heading:0,health:100,power:level.initialPower,stamina:100,repaired:[],repairing:null,
+    repairProgress:0,moving:false,sprinting:false,elapsed:0,status:"playing",notice:"Follow the amber marker. Hold Repair near a fallen power station."};
+}
+const cap=(value:number,max:number)=>Math.max(0,Math.min(max,value));
+export function stepEmber(level:EmberLevel,state:EmberState,input:EmberInput,seconds:number):EmberState {
+  if(state.status!=="playing"||!Number.isFinite(seconds)||seconds<=0) return state;
+  // Never resume a hidden/paused tab with a giant catch-up step.
+  const dt=Math.min(.1,seconds);
+  const dx=Number.isFinite(input.x)?Math.max(-1,Math.min(1,input.x)):0, dz=Number.isFinite(input.z)?Math.max(-1,Math.min(1,input.z)):0;
+  const length=Math.hypot(dx,dz),moving=length>0&&!input.interact;
+  const sprinting=moving&&input.sprint&&state.stamina>1;
+  const speed=sprinting?SPRINT_SPEED:WALK_SPEED;
+  let {x,z,heading,health,power,stamina,repaired,repairing,repairProgress}=state;
+  let notice=state.notice;
+  if(moving){
+    const vx=dx/length*speed*dt,vz=dz/length*speed*dt;
+    // Clamp both axes independently; small steps cannot tunnel through buildings or machines.
+    if(canWalk(level,x+vx,z)) x+=vx;
+    if(canWalk(level,x,z+vz)) z+=vz;
+    heading=Math.atan2(-dx,-dz);
+  }
+  stamina=cap(stamina+(sprinting?-29:input.sprint&&moving?0:17)*dt,100);
+  if(level.hazards.some(h=>Math.abs(h.x-x)<1.6&&Math.abs(h.z-z)<1.6)){
+    health=cap(health-24*dt,100); power=cap(power-9*dt,100);
+    notice="Live ground! Move clear of the sparking water.";
+  }
+  const charger=level.chargers.some(c=>Math.hypot(c.x-x,c.z-z)<=CHARGE_RANGE);
+  if(charger&&!moving&&!input.interact&&power<100){
+    power=cap(power+28*dt,100);notice="Charging tool at supply station.";
+  }
+  const target=nextEmberRepair(level,state,x,z);
+  if(input.interact&&target&&emberDistance(target,{x,z})<=REPAIR_RANGE){
+    if(power<target.energy){
+      repairing=null;repairProgress=0;notice="Tool depleted. Use the green supply station to recharge.";
+    }else{
+      if(repairing!==target.id){repairing=target.id;repairProgress=0}
+      repairProgress=Math.min(1,repairProgress+dt/target.duration);notice="Repairing "+target.name+"…";
+      if(repairProgress>=1-1e-8){
+        power=cap(power-target.energy,100);health=cap(health+10,100);
+        repaired=[...repaired,target.id];repairing=null;repairProgress=0;notice=target.name+" restored. Follow the next marker.";
       }
     }
+  }else if(repairing!==null||repairProgress>0){
+    repairing=null;repairProgress=0;notice="Repair interrupted. Hold Repair until complete.";
+  }else if(input.interact&&target){
+    notice="Move closer to "+target.name+".";
   }
-  let conductors = 0;
-  for (let tile = 0; tile < masks.length; tile++) {
-    if (masks[tile]) conductors++;
-    for (const d of directions) {
-      if (!(masks[tile] & d.port)) continue;
-      const to = neighbor(tile, d.dx, d.dy);
-      if (to < 0 || !(masks[to] & d.opposite)) openPorts++;
-    }
-  }
-  const poweredDistricts = level.districts.filter(tile => powered.has(tile)).length;
-  const complete = poweredDistricts === level.districts.length && powered.size === conductors && openPorts === 0;
-  return { powered, poweredDistricts, openPorts, complete };
+  const status=health<=0?"lost":repaired.length===level.repairs.length?"won":"playing";
+  if(status==="lost") notice="The live ground overwhelmed Nia. Restart the chapter and follow a safer route.";
+  if(status==="won") notice="All repair stations are powered. District restored!";
+  return {x,z,heading,health,power,stamina,repaired,repairing,repairProgress,moving,sprinting,elapsed:state.elapsed+dt,status,notice};
 }
-export type CircuitStatus = "playing" | "won" | "lost";
-export type CircuitState = { masks: readonly number[]; moves: number; status: CircuitStatus };
 
-export function startCircuit(level: CircuitLevel): CircuitState {
-  return { masks: [...level.initial], moves: 0, status: "playing" };
-}
-export function isRotatable(level: CircuitLevel, tile: number): boolean {
-  return Number.isInteger(tile) && tile >= 0 && tile < level.size * level.size &&
-    !!level.initial[tile] && level.initial[tile] !== 15 &&
-    tile !== level.source && !level.districts.includes(tile);
-}
-export function rotateTile(level: CircuitLevel, state: CircuitState, tile: number): CircuitState {
-  if (state.status !== "playing" || !isRotatable(level, tile)) return state;
-  const masks = [...state.masks];
-  masks[tile] = rotate(masks[tile]);
-  const moves = state.moves + 1;
-  // A correct final turn succeeds even if it consumes the last available move.
-  const status = analyzeCircuit(level, masks).complete ? "won" : moves >= level.budget ? "lost" : "playing";
-  return { masks, moves, status };
+// Coarse route for the in-world breadcrumb markers and minimap; avoid live ground
+// where possible. Movement itself remains fully continuous, never snapped to this route.
+export function emberRoute(level:EmberLevel,from:EmberPoint,to:EmberPoint):EmberPoint[] {
+  const width=level.rows[0].length,height=level.rows.length;
+  const col=(x:number)=>Math.round(x/EMBER_CELL+(width-1)/2);
+  const row=(z:number)=>Math.round(z/EMBER_CELL+(height-1)/2);
+  const start=col(from.x)+row(from.z)*width,end=col(to.x)+row(to.z)*width;
+  function find(avoidHazards:boolean):EmberPoint[] {
+    const previous=new Map<number,number>([[start,-1]]), queue=[start];
+    for(let i=0;i<queue.length;i++){
+      const here=queue[i];if(here===end) break;
+      const x=here%width,z=Math.floor(here/width);
+      for(const [dx,dz] of [[0,-1],[-1,0],[1,0],[0,1]]){
+        const nx=x+dx,nz=z+dz,tile=level.rows[nz]?.[nx],next=nx+nz*width;
+        if(nx<0||nx>=width||!tile||tile==="#"||(avoidHazards&&tile==="!")||previous.has(next))continue;
+        previous.set(next,here);queue.push(next);
+      }
+    }
+    if(!previous.has(end))return [];
+    const result:EmberPoint[]=[];
+    for(let here=end;here!==start;here=previous.get(here)!) result.push(cellPoint(level.rows,here%width,Math.floor(here/width)));
+    return result.reverse();
+  }
+  const safe=find(true);
+  return safe.length?safe:find(false);
 }

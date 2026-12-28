@@ -277,7 +277,7 @@ const ARENA_CARDS = [
   { club: "arrow" as const, title: "Arrow Legends", slug: "arrow-legends", tag: "ARCHERY", image: require("./assets/arena/arrow-legends.webp"), thumb: require("./assets/arena/medium/arrow-legends.webp") },
   { club: "golf" as const, title: "Mini Golf Paradise", slug: "mini-golf-paradise", tag: "MINI GOLF", image: require("./assets/arena/mini-golf-paradise.webp"), thumb: require("./assets/arena/medium/mini-golf-paradise.webp") },
   { story: "sunken" as const, title: "Sunken Signal", slug: "sunken-signal", tag: "DEEP SEA STORY", image: require("./assets/arena/sunken-signal.webp"), thumb: require("./assets/arena/medium/sunken-signal.webp") },
-  { story: "ember" as const, title: "Ember Circuit", slug: "ember-circuit", tag: "PUZZLE STORY", image: require("./assets/arena/ember-circuit.webp"), thumb: require("./assets/arena/medium/ember-circuit.webp") },
+  { story: "ember" as const, title: "Ember Circuit", slug: "ember-circuit", tag: "CITY RESCUE", image: require("./assets/arena/ember-circuit.webp"), thumb: require("./assets/arena/medium/ember-circuit.webp") },
   { story: "skybound" as const, title: "Skybound Courier", slug: "skybound-courier", tag: "FLIGHT STORY", image: require("./assets/arena/skybound-courier.webp"), thumb: require("./assets/arena/medium/skybound-courier.webp") },
   { story: "archive" as const, title: "Echoes of the Archive", slug: "echoes-archive", tag: "MYSTERY STORY", image: require("./assets/arena/echoes-archive.webp"), thumb: require("./assets/arena/medium/echoes-archive.webp") },
 ];

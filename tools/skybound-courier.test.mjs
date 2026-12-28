@@ -1,95 +1,77 @@
-import assert from "node:assert/strict";
 import test from "node:test";
-import { canManeuver, crossSector, FLIGHT_ACTIONS, MAX_ALTITUDE, MAX_CHARGE, SKYBOUND_LEVELS, startFlight } from "../client/src/story/skyboundCourier.ts";
+import assert from "node:assert/strict";
+import { SKYBOUND_LEVELS, startFlight, advanceFlight, neutralFlight, MAX_CHARGE, arrivalDistance, currentWind, activeGate, LANDING_SPEED, routeHazards } from "../client/src/story/skyboundCourier.ts";
 
-// Find an actual in-bounds play-through, including the charge cost of every move.
-// This proves every authored chapter is finishable, not merely that a goal exists.
-function solve(level) {
-  const open = [{ state: startFlight(level), moves: [] }];
-  const seen = new Set();
-  while (open.length) {
-    const { state, moves } = open.shift();
-    if (state.status === "landed") return { state, moves };
-    if (state.status !== "flying") continue;
-    const key = [state.step, state.altitude, state.charge].join(":");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    for (const action of FLIGHT_ACTIONS) {
-      const next = crossSector(level, state, action);
-      if (next !== state) open.push({ state: next, moves: [...moves, action] });
-    }
+// Deterministic pilot used only in tests; the real game takes held keyboard/touch
+// axes. Feedback steering follows successive gate centres, then a real runway.
+function fly(level,dt=1/60){
+  let state=startFlight(level);
+  for(let frame=0;frame<60*120 && state.status==="flying";frame++){
+    const gate=activeGate(level,state);
+    const targetX=gate?.x??level.runway.x;
+    const targetY=gate?.y??(state.distance<level.runway.distance?level.runway.elevation+6:level.runway.elevation+1.5);
+    const steer=Math.max(-1,Math.min(1,(targetX-state.x)*.23-currentWind(level,state.elapsed)/11-state.vx*.035));
+    const pitch=Math.max(-1,Math.min(1,(targetY-state.y)*.24-state.vy*.05));
+    state=advanceFlight(level,state,{steer,pitch,boost:false,brake:!gate},dt);
   }
+  return state;
 }
-
-test("the five authored deliveries become progressively longer, and all can be solved legally", () => {
-  assert.equal(SKYBOUND_LEVELS.length, 5);
-  let previous = 0;
-  for (const level of SKYBOUND_LEVELS) {
-    assert.ok(level.sectors.length > previous);
-    previous = level.sectors.length;
-    for (const s of level.sectors) {
-      assert.ok(s.floor >= 1 && s.floor <= s.ceiling && s.ceiling <= MAX_ALTITUDE);
-      assert.ok([-1, 0, 1].includes(s.wind));
-    }
-    const result = solve(level);
-    assert.ok(result, "chapter must have a valid complete route");
-    assert.equal(result.moves.length, level.sectors.length);
-    assert.equal(result.state.step, level.sectors.length);
-    assert.ok(result.state.charge >= 0);
-    assert.equal(result.state.status, "landed");
-    assert.equal(crossSector(level, result.state, "glide"), result.state);
+test("five authored realtime routes are finishable by steering, pitching, braking and landing",()=>{
+  assert.equal(SKYBOUND_LEVELS.length,5);
+  for(const plan of SKYBOUND_LEVELS){
+    const result=fly(plan);
+    assert.equal(result.status,"landed",plan.name+": "+result.reason);
+    assert.equal(result.checkpoint,plan.gates.length);
+    assert.ok(result.distance>=plan.runway.distance && result.distance<=arrivalDistance(plan));
+    assert.ok(result.speed<=LANDING_SPEED);
+    assert.ok(result.charge>=0&&result.charge<=MAX_CHARGE);
   }
 });
-
-test("the first mission can be flown using the actual glide, climb, glide and dive controls", () => {
-  const level = SKYBOUND_LEVELS[0];
-  let state = startFlight(level);
-  for (const move of ["glide", "climb", "glide", "dive"]) state = crossSector(level, state, move);
-  assert.equal(state.status, "landed");
-  assert.equal(state.charge, 5);
+test("real-time throttle, input axes, wind and charge affect the flight model",()=>{
+  const level=SKYBOUND_LEVELS[1];
+  let state=startFlight(level);
+  for(let i=0;i<60;i++)state=advanceFlight(level,state,{steer:1,pitch:1,boost:true,brake:false},1/60);
+  assert.ok(state.x>3 && state.y>level.altitude+3 && state.speed>30 && state.charge<level.charge);
+  assert.ok(state.distance>25);
+  const before=state.charge;
+  state=advanceFlight(level,state,{steer:0,pitch:-1,boost:false,brake:true},.05);
+  assert.ok(state.charge>before);
+});
+test("checkpoints cannot be bypassed and boundary / landing collision outcomes are terminal",()=>{
+  const level=SKYBOUND_LEVELS[0];
+  const launch=startFlight(level);
+  const wrong={...launch,x:35,distance:level.gates[0].distance-.4};
+  let state=advanceFlight(level,wrong,neutralFlight,1/60);
+  assert.equal(state.status,"crashed");assert.match(state.reason,/Missed Harbor/);
+  assert.equal(advanceFlight(level,state,neutralFlight,1),state);
+  state=advanceFlight(level,{...launch,checkpoint:level.gates.length,distance:level.runway.distance+5,y:level.runway.elevation+1.9},neutralFlight,1/60);
+  assert.match(state.reason,/Landing too fast/);
+  state=advanceFlight(level,{...launch,checkpoint:level.gates.length,distance:arrivalDistance(level)-.1,y:12},neutralFlight,1/60);
+  assert.match(state.reason,/Missed the landing runway/);
+  state=advanceFlight(level,{...launch,y:1},neutralFlight,1/60);
+  assert.match(state.reason,/Too low/);
+});
+test("delta is bounded and invalid deltas are a no-op",()=>{
+  const plan=SKYBOUND_LEVELS[0], s=startFlight(plan);
+  assert.equal(advanceFlight(plan,s,neutralFlight,0),s);
+  assert.equal(advanceFlight(plan,s,neutralFlight,NaN),s);
+  assert.ok(advanceFlight(plan,s,neutralFlight,60).distance<2);
+  assert.equal(fly(plan,1/30).status,"landed");
 });
 
-test("unsafe altitude crashes the craft, cannot advance a crashed attempt, restart is clean", () => {
-  const level = SKYBOUND_LEVELS[0];
-  const state = startFlight(level);
-  const crashed = crossSector(level, state, "boost");
-  assert.equal(crashed.status, "crashed");
-  assert.equal(crashed.step, 0);
-  assert.match(crashed.reason, /Too high/);
-  assert.equal(crossSector(level, crashed, "glide"), crashed);
-  assert.deepEqual(startFlight(level), state);
+test("first mission accepts straightforward desktop or touch landing; brake + dive engages gentle approach flaps",()=>{
+  const plan=SKYBOUND_LEVELS[0];let state=startFlight(plan);
+  while(state.distance<plan.runway.distance && state.status==="flying")state=advanceFlight(plan,state,neutralFlight,1/60);
+  assert.equal(state.status,"flying");assert.equal(state.checkpoint,4);
+  for(let i=0;i<60*10&&state.status==="flying";i++){
+    state=advanceFlight(plan,state,{steer:0,pitch:-1,brake:true,boost:false},1/60);
+  }
+  assert.equal(state.status,"landed",state.reason);
+  assert.ok(state.distance<arrivalDistance(plan));
 });
-
-test("wind affects altitude in the crossing and cannot be bypassed by changing charge", () => {
-  const level = SKYBOUND_LEVELS[1];
-  const initial = startFlight(level);
-  const first = crossSector(level, initial, "glide");
-  assert.equal(first.status, "flying");
-  assert.equal(first.altitude, 4);
-  assert.equal(first.step, 1);
-  const second = crossSector(level, first, "glide");
-  assert.equal(second.altitude, 5);
-  const third = crossSector(level, second, "glide");
-  assert.equal(third.altitude, 4);
-  assert.equal(third.charge, initial.charge);
-});
-
-test("energy costs cannot make charge negative, dive regenerates up to the capacity", () => {
-  const level = SKYBOUND_LEVELS[0];
-  const depleted = { ...startFlight(level), charge: 0 };
-  assert.equal(canManeuver(depleted, "climb"), false);
-  assert.equal(canManeuver(depleted, "boost"), false);
-  assert.equal(crossSector(level, depleted, "boost"), depleted);
-  const recovered = crossSector(level, depleted, "dive");
-  assert.equal(recovered.charge, 1);
-  assert.equal(recovered.status, "flying");
-  const full = { ...startFlight(level), charge: MAX_CHARGE };
-  assert.equal(crossSector(level, full, "dive").charge, MAX_CHARGE);
-});
-
-test("an apparent safe band is not a clamp; flying outside global altitude bounds still fails", () => {
-  const level = { altitude: 7, charge: 4, sectors: [{ name: "Test cloud", floor: 1, ceiling: 7, wind: 1 }] };
-  const state = crossSector(level, startFlight(level), "glide");
-  assert.equal(state.status, "crashed");
-  assert.equal(state.altitude, 8);
+test("visible route obstacles have shared physics collision volumes",()=>{
+  const plan=SKYBOUND_LEVELS[0],hazard=routeHazards(plan)[0];
+  assert.ok(hazard.kind==="crane"&&hazard.height>0);
+  const state=advanceFlight(plan,{...startFlight(plan),x:hazard.x,distance:hazard.distance-1,y:hazard.height*.8,checkpoint:1},neutralFlight,1/60);
+  assert.equal(state.status,"crashed");assert.match(state.reason,/Collision with a crane/);
 });
