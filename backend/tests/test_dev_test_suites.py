@@ -212,3 +212,173 @@ def test_sync_github_upserts_fetched_jobs(client, dev, monkeypatch, suites_db):
     assert detail.status_code == 200
     assert detail.json()["suite"]["run_count"] == 1
     assert detail.json()["suite"]["avg_duration_ms"] == 9500
+
+
+def _reporter_payload(run_id, status, completed_at, tests):
+    """Payload shaped like tools/report-ci-test-suite.mjs: no numeric job id, duration = sum of tests."""
+    return {
+        "suite_name": "security",
+        "suite_type": "backend",
+        "workflow_name": "Lobby startup",
+        "github_run_id": run_id,
+        "github_job_id": 0,
+        "run_url": f"https://github.com/Jayesh-Gaming-World/Game-Arena/actions/runs/{run_id}",
+        "branch": "feat/example",
+        "commit_sha": "abc1234",
+        "status": status,
+        "duration_ms": sum(t["duration_ms"] for t in tests),
+        "completed_at": completed_at,
+        "tests": tests,
+    }
+
+
+def _sync_job(run_id, job_id, status, completed_at, duration_ms):
+    """Payload shaped like Sync GitHub: real numeric job id and job wall-clock duration."""
+    return suites.SuiteRunIngest(
+        suite_name="security",
+        suite_type="backend",
+        workflow_name="Lobby startup",
+        github_run_id=run_id,
+        github_job_id=job_id,
+        run_url=f"https://github.com/Jayesh-Gaming-World/Game-Arena/actions/runs/{run_id}/job/{job_id}",
+        branch="feat/example",
+        commit_sha="abc1234",
+        status=status,
+        queue_ms=2000,
+        duration_ms=duration_ms,
+        completed_at=completed_at,
+    )
+
+
+def _case(name, status, duration_ms):
+    return {
+        "test_id": f"backend/tests/test_dev_mode.py::{name}",
+        "test_name": name,
+        "description": name,
+        "file_path": "backend/tests/test_dev_mode.py",
+        "line_number": 10,
+        "status": status,
+        "duration_ms": duration_ms,
+    }
+
+
+def _suite_rows(suite_name="security"):
+    with get_connection() as conn:
+        return conn.execute(
+            "SELECT id, github_run_id, github_job_id, duration_ms, tests_total FROM ci_suite_runs "
+            "WHERE suite_name = %s ORDER BY github_run_id",
+            (suite_name,),
+        ).fetchall()
+
+
+def _sync(client, dev, monkeypatch, jobs):
+    monkeypatch.setattr(suites, "_fetch_github_actions_runs_and_jobs", lambda max_runs=12: (len(jobs), jobs))
+    res = client.post(f"{BASE}/sync-github", headers=dev)
+    assert res.status_code == 200, res.text
+
+
+def test_reporter_then_sync_deduplicates_same_run(client, dev, monkeypatch, suites_db):
+    """Telemetry (github_job_id = 0) followed by Sync GitHub (real job id) keeps one row per run."""
+    now = datetime.now(timezone.utc)
+    headers = {"X-CI-Metrics-Secret": INGEST_SECRET}
+    # Run 3001 passed, run 3002 failed.
+    for run_id, status, hours in ((3001, "passed", 3), (3002, "failed", 2)):
+        case_status = "failed" if status == "failed" else "passed"
+        payload = _reporter_payload(
+            run_id, status, (now - timedelta(hours=hours)).isoformat(),
+            [_case("test_fast", "passed", 100), _case("test_slow", case_status, 900)],
+        )
+        assert client.post(f"{BASE}/ingest", json=payload, headers=headers).status_code == 200
+
+    _sync(client, dev, monkeypatch, [
+        _sync_job(3001, 7001, "passed", (now - timedelta(hours=3)).isoformat(), 330000),
+        _sync_job(3002, 7002, "failed", (now - timedelta(hours=2)).isoformat(), 350000),
+    ])
+    # Syncing again stays idempotent.
+    _sync(client, dev, monkeypatch, [
+        _sync_job(3001, 7001, "passed", (now - timedelta(hours=3)).isoformat(), 330000),
+    ])
+
+    rows = _suite_rows()
+    assert [(r["github_run_id"], r["github_job_id"]) for r in rows] == [(3001, 7001), (3002, 7002)]
+    assert all(r["tests_total"] == 2 for r in rows), "reporter test counts survive the sync"
+
+    detail = client.get(f"{BASE}/security", headers=dev).json()
+    assert detail["suite"]["run_count"] == 2
+    assert detail["suite"]["pass_count"] == 1
+    assert detail["suite"]["fail_count"] == 1
+    assert detail["suite"]["pass_rate"] == 50.0
+    # GitHub wall-clock durations win over the reporter's sum of test durations.
+    assert detail["suite"]["avg_duration_ms"] == 340000
+    slow = next(t for t in detail["tests"] if t["test_name"] == "test_slow")
+    assert slow["run_count"] == 2
+    assert slow["pass_rate"] == 50.0
+
+
+def test_sync_then_reporter_deduplicates_same_run(client, dev, monkeypatch, suites_db):
+    """Sync GitHub (real job id) followed by telemetry (github_job_id = 0) keeps one row per run."""
+    now = datetime.now(timezone.utc)
+    headers = {"X-CI-Metrics-Secret": INGEST_SECRET}
+    _sync(client, dev, monkeypatch, [
+        _sync_job(4001, 8001, "passed", (now - timedelta(hours=3)).isoformat(), 300000),
+        _sync_job(4002, 8002, "passed", (now - timedelta(hours=2)).isoformat(), 320000),
+    ])
+    for run_id, status, hours in ((4001, "passed", 3), (4002, "failed", 2)):
+        payload = _reporter_payload(
+            run_id, status, (now - timedelta(hours=hours)).isoformat(),
+            [_case("test_fast", "passed", 100), _case("test_slow", "failed" if status == "failed" else "passed", 900)],
+        )
+        res = client.post(f"{BASE}/ingest", json=payload, headers=headers)
+        assert res.status_code == 200, res.text
+        # Re-reporting the same run is idempotent too.
+        assert client.post(f"{BASE}/ingest", json=payload, headers=headers).json()["suite_run_id"] == res.json()["suite_run_id"]
+
+    rows = _suite_rows()
+    assert [(r["github_run_id"], r["github_job_id"]) for r in rows] == [(4001, 8001), (4002, 8002)]
+
+    detail = client.get(f"{BASE}/security", headers=dev).json()
+    assert detail["suite"]["run_count"] == 2
+    assert detail["suite"]["pass_count"] == 1
+    assert detail["suite"]["fail_count"] == 1
+    assert detail["suite"]["pass_rate"] == 50.0
+    assert detail["suite"]["avg_duration_ms"] == 310000
+    fast = next(t for t in detail["tests"] if t["test_name"] == "test_fast")
+    assert fast["run_count"] == 2
+    assert fast["pass_rate"] == 100.0
+
+    overview = client.get(BASE, headers=dev, params={"type": "backend"}).json()
+    assert overview["summary"]["total_runs"] == 2
+
+
+def test_reads_merge_legacy_duplicate_placeholder_rows(client, dev, suites_db):
+    """Rows stored before reconciliation (job id 0 next to the real job id) are merged on read."""
+    now = datetime.now(timezone.utc)
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO ci_suite_runs (suite_name, suite_type, github_run_id, github_job_id, status,
+                                       duration_ms, tests_total, tests_passed, completed_at)
+            VALUES ('security', 'backend', 5001, 0, 'passed', 1000, 1, 1, %s),
+                   ('security', 'backend', 5001, 9001, 'passed', 300000, 0, 0, %s)
+            """,
+            (now - timedelta(hours=1), now - timedelta(hours=1)),
+        )
+        placeholder = conn.execute(
+            "SELECT id FROM ci_suite_runs WHERE github_run_id = 5001 AND github_job_id = 0"
+        ).fetchone()["id"]
+        conn.execute(
+            """
+            INSERT INTO ci_test_case_runs (suite_run_id, suite_name, test_id, test_name, status, duration_ms)
+            VALUES (%s, 'security', 'backend/tests/test_dev_mode.py::test_fast', 'test_fast', 'passed', 100)
+            """,
+            (placeholder,),
+        )
+
+    detail = client.get(f"{BASE}/security", headers=dev).json()
+    assert detail["suite"]["run_count"] == 1
+    assert detail["suite"]["pass_rate"] == 100.0
+    assert detail["suite"]["avg_duration_ms"] == 300000
+    rows = _suite_rows()
+    assert [(r["github_job_id"], r["tests_total"]) for r in rows] == [(9001, 1)]
+    fast = next(t for t in detail["tests"] if t["test_name"] == "test_fast")
+    assert fast["run_count"] == 1

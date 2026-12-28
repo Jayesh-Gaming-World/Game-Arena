@@ -10,6 +10,8 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  # Lets the Test Suites telemetry reporter resolve the numeric job id (feedback #251).
+  actions: read
 
 jobs:
   # Fast planner (feedback #237): runs the path-scope selector once and outputs
@@ -46,7 +48,7 @@ jobs:
           if ! grep -q '^matrix=' "$GITHUB_OUTPUT" 2>/dev/null; then
             echo "Planning failed; running the full browser suite."
             node --input-type=module -e 'import { appendFileSync } from "node:fs"; import { fullPlan } from "./tools/ci-affected-checks.mjs"; const p = fullPlan(); appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + p.matrix + "\nhas_suites=true\nbrowser=true\n");' || {
-              echo 'matrix={"include":[{"check":"Lobby smoke","args":"--smoke"},{"check":"Lobby startup performance","args":"--startup-performance"},{"check":"Dialog regressions","args":""},{"check":"Account Info UI","args":"--account-info"},{"check":"Active Players UI","args":"--active-players"},{"check":"Git Workflow UI","args":"--git-workflow"},{"check":"Arena Shop UI","args":"--arena-shop","minutes":15},{"check":"Fast Hoops UI","args":"--fast-hoops"},{"check":"Fast Hoops idle UI","args":"--hoops-idle","minutes":15},{"check":"Arena Boosts UI","args":"--boosts","minutes":20},{"check":"Hyper Puck UI","args":"--hyper-puck-idle","minutes":15},{"check":"Hyper Puck V2 UI","args":"--hyper-puck-v2","minutes":15},{"check":"Strike Zone UI","args":"--strike-camera","minutes":15},{"check":"Turbo Rush UI","args":"--turbo-idle","minutes":15},{"check":"Turbo Tracks UI","args":"--turbo-tracks","minutes":15},{"check":"Hardcore UI","args":"--hardcore","minutes":25}]}' >> "$GITHUB_OUTPUT"
+              echo 'matrix={"include":[{"check":"Lobby smoke","args":"--smoke"},{"check":"Lobby startup performance","args":"--startup-performance"},{"check":"Dialog regressions","args":""},{"check":"Account Info UI","args":"--account-info"},{"check":"Active Players UI","args":"--active-players"},{"check":"Git Workflow UI","args":"--git-workflow"},{"check":"Test Suites UI","args":"--test-suites"},{"check":"Arena Shop UI","args":"--arena-shop","minutes":15},{"check":"Fast Hoops UI","args":"--fast-hoops"},{"check":"Fast Hoops idle UI","args":"--hoops-idle","minutes":15},{"check":"Arena Boosts UI","args":"--boosts","minutes":20},{"check":"Hyper Puck UI","args":"--hyper-puck-idle","minutes":15},{"check":"Hyper Puck V2 UI","args":"--hyper-puck-v2","minutes":15},{"check":"Strike Zone UI","args":"--strike-camera","minutes":15},{"check":"Turbo Rush UI","args":"--turbo-idle","minutes":15},{"check":"Turbo Tracks UI","args":"--turbo-tracks","minutes":15},{"check":"Hardcore UI","args":"--hardcore","minutes":25}]}' >> "$GITHUB_OUTPUT"
               echo "has_suites=true" >> "$GITHUB_OUTPUT"
               echo "browser=true" >> "$GITHUB_OUTPUT"
             }
@@ -142,6 +144,7 @@ jobs:
         env:
           GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "security" --type backend --junit /tmp/pytest-junit.xml --status "${{ steps.backend-tests.outcome }}"
       - name: Verify no cache-header tests were skipped
         env:
@@ -164,6 +167,7 @@ jobs:
         env:
           GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "Node unit tests" --type unit --junit /tmp/node-junit.xml --status "${{ steps.node-tests.outcome }}"
 
   lobby:
@@ -204,7 +208,7 @@ jobs:
       - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - run: node --experimental-strip-types tools/build-web.ts
       - name: Prepare in-game assets
-        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI' && matrix.check != 'Lobby startup performance' && matrix.check != 'Account Info UI'
+        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI' && matrix.check != 'Test Suites UI' && matrix.check != 'Lobby startup performance' && matrix.check != 'Account Info UI'
         run: npm run build:models
       - name: Exercise the exported app
         run: |
@@ -216,6 +220,8 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
           elif [ "${{ matrix.args }}" = "--git-workflow" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/git-workflow.browser.mjs
+          elif [ "${{ matrix.args }}" = "--test-suites" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/test-suites.browser.mjs
           elif [ "${{ matrix.args }}" = "--account-info" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/account-info.browser.mjs
           elif [ "${{ matrix.args }}" = "--arena-shop" ]; then
@@ -326,6 +332,7 @@ jobs:
         env:
           GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "game-performance" --type performance --junit /tmp/perf-junit.xml --status "${{ steps.perf-tests.outcome }}"
 
   watchdog:
@@ -345,6 +352,7 @@ jobs:
         env:
           GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "watchdog" --type rules_infra --junit /tmp/watchdog-junit.xml --status "${{ steps.watchdog-tests.outcome }}"
 
   browser:

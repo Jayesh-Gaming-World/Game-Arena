@@ -27,8 +27,8 @@
       "label": "Rules / Infra"
     }
   ],
-  "total_suites": 25,
-  "total_tests": 1368,
+  "total_suites": 26,
+  "total_tests": 1380,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 575,
+      "test_count": 578,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -2173,6 +2173,30 @@
           "file_path": "backend/tests/test_dev_test_suites.py",
           "line_number": 188,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_test_suites.py#L188"
+        },
+        {
+          "test_id": "backend/tests/test_dev_test_suites.py::test_reporter_then_sync_deduplicates_same_run",
+          "test_name": "test_reporter_then_sync_deduplicates_same_run",
+          "description": "Telemetry (github_job_id = 0) followed by Sync GitHub (real job id) keeps one row per run.",
+          "file_path": "backend/tests/test_dev_test_suites.py",
+          "line_number": 280,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_test_suites.py#L280"
+        },
+        {
+          "test_id": "backend/tests/test_dev_test_suites.py::test_sync_then_reporter_deduplicates_same_run",
+          "test_name": "test_sync_then_reporter_deduplicates_same_run",
+          "description": "Sync GitHub (real job id) followed by telemetry (github_job_id = 0) keeps one row per run.",
+          "file_path": "backend/tests/test_dev_test_suites.py",
+          "line_number": 318,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_test_suites.py#L318"
+        },
+        {
+          "test_id": "backend/tests/test_dev_test_suites.py::test_reads_merge_legacy_duplicate_placeholder_rows",
+          "test_name": "test_reads_merge_legacy_duplicate_placeholder_rows",
+          "description": "Rows stored before reconciliation (job id 0 next to the real job id) are merged on read.",
+          "file_path": "backend/tests/test_dev_test_suites.py",
+          "line_number": 353,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_test_suites.py#L353"
         },
         {
           "test_id": "backend/tests/test_feedback_access.py::test_separate_permissions_and_rotation",
@@ -4646,7 +4670,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 677,
+      "test_count": 684,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5999,6 +6023,14 @@
           "file_path": "tools/ci-affected-checks.test.mjs",
           "line_number": 137,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L137"
+        },
+        {
+          "test_id": "tools/ci-affected-checks.test.mjs::Test Suites dashboard changes run the Test Suites UI browser check",
+          "test_name": "Test Suites dashboard changes run the Test Suites UI browser check",
+          "description": "Test Suites dashboard changes run the Test Suites UI browser check.",
+          "file_path": "tools/ci-affected-checks.test.mjs",
+          "line_number": 157,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L157"
         },
         {
           "test_id": "tools/ci-guide.test.mjs::docs/ci.md gives the local command for every browser test in",
@@ -8849,6 +8881,38 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/panel-dismiss.test.mjs#L44"
         },
         {
+          "test_id": "tools/parallel-backend-tests.test.mjs::security stays one job named security and runs the backend script",
+          "test_name": "security stays one job named security and runs the backend script",
+          "description": "Security stays one job named security and runs the backend script.",
+          "file_path": "tools/parallel-backend-tests.test.mjs",
+          "line_number": 9,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/parallel-backend-tests.test.mjs#L9"
+        },
+        {
+          "test_id": "tools/parallel-backend-tests.test.mjs::backend script runs pytest-xdist with a serial fallback",
+          "test_name": "backend script runs pytest-xdist with a serial fallback",
+          "description": "Backend script runs pytest-xdist with a serial fallback.",
+          "file_path": "tools/parallel-backend-tests.test.mjs",
+          "line_number": 21,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/parallel-backend-tests.test.mjs#L21"
+        },
+        {
+          "test_id": "tools/parallel-backend-tests.test.mjs::conftest isolates each xdist worker in arena_test_<worker>",
+          "test_name": "conftest isolates each xdist worker in arena_test_<worker>",
+          "description": "Conftest isolates each xdist worker in arena_test_<worker>.",
+          "file_path": "tools/parallel-backend-tests.test.mjs",
+          "line_number": 29,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/parallel-backend-tests.test.mjs#L29"
+        },
+        {
+          "test_id": "tools/parallel-backend-tests.test.mjs::CI docs describe parallel pytest and per-worker databases",
+          "test_name": "CI docs describe parallel pytest and per-worker databases",
+          "description": "CI docs describe parallel pytest and per-worker databases.",
+          "file_path": "tools/parallel-backend-tests.test.mjs",
+          "line_number": 37,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/parallel-backend-tests.test.mjs#L37"
+        },
+        {
           "test_id": "tools/paused-tray.test.mjs::a wide lobby docks paused games beside the footer buttons",
           "test_name": "a wide lobby docks paused games beside the footer buttons",
           "description": "A wide lobby docks paused games beside the footer buttons.",
@@ -9567,6 +9631,22 @@
           "file_path": "tools/test-suites-catalog.test.mjs",
           "line_number": 140,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L140"
+        },
+        {
+          "test_id": "tools/test-suites-catalog.test.mjs::resolveGithubJobId finds the numeric Actions job id that GitHub does not expose as GITHUB_JOB_ID",
+          "test_name": "resolveGithubJobId finds the numeric Actions job id that GitHub does not expose as GITHUB_JOB_ID",
+          "description": "ResolveGithubJobId finds the numeric Actions job id that GitHub does not expose as GITHUB_JOB_ID.",
+          "file_path": "tools/test-suites-catalog.test.mjs",
+          "line_number": 153,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L153"
+        },
+        {
+          "test_id": "tools/test-suites-catalog.test.mjs::Test Suites UI browser check is wired into the Lobby startup workflow",
+          "test_name": "Test Suites UI browser check is wired into the Lobby startup workflow",
+          "description": "Test Suites UI browser check is wired into the Lobby startup workflow.",
+          "file_path": "tools/test-suites-catalog.test.mjs",
+          "line_number": 187,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L187"
         },
         {
           "test_id": "tools/turbo-live.test.mjs::two players see the same traffic at the same moment, however they drive",
@@ -10589,6 +10669,32 @@
           "file_path": "tools/git-workflow.browser.mjs",
           "line_number": 145,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow.browser.mjs#L145"
+        }
+      ]
+    },
+    {
+      "suite_name": "Test Suites UI",
+      "suite_type": "ui",
+      "type_label": "UI",
+      "workflow_name": "Lobby startup",
+      "description": "Playwright verification for the Developer Test Suites dashboard on desktop, mobile, and landscape.",
+      "test_count": 2,
+      "tests": [
+        {
+          "test_id": "tools/test-suites.browser.mjs::assertNoHorizontalOverflow",
+          "test_name": "assertNoHorizontalOverflow",
+          "description": "Verifies assert no horizontal overflow. (test suites)",
+          "file_path": "tools/test-suites.browser.mjs",
+          "line_number": 175,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L175"
+        },
+        {
+          "test_id": "tools/test-suites.browser.mjs::exerciseViewport",
+          "test_name": "exerciseViewport",
+          "description": "Verifies exercise viewport. (test suites)",
+          "file_path": "tools/test-suites.browser.mjs",
+          "line_number": 191,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L191"
         }
       ]
     },

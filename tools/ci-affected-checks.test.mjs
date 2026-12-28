@@ -46,7 +46,7 @@ test("Node unit tests alone do not start browser suites", () => {
 });
 
 test("developer backend changes run the developer page checks, not game suites", () => {
-  assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI"]);
+  assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI"]);
 });
 
 test("shared gameplay, auth or lobby backend changes run the full browser suite", () => {
@@ -152,4 +152,12 @@ test("every game source folder runs the cross-game checks that open that game", 
     assert.equal(pr([file]).full, false, file);
     includesAll([file], checks);
   }
+});
+
+test("Test Suites dashboard changes run the Test Suites UI browser check", () => {
+  assert.deepEqual(run(["tools/test-suites.browser.mjs"]), ["Test Suites UI"]);
+  assert.deepEqual(run(["client/src/dev/TestSuitesPage.web.tsx"]), ["Test Suites UI"]);
+  assert.deepEqual(run(["client/src/dev/testSuitesModel.ts"]), ["Test Suites UI"]);
+  assert.ok(run(["backend/app/dev_test_suites.py"]).includes("Test Suites UI"));
+  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.args === "--test-suites"));
 });

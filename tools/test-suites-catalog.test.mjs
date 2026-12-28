@@ -11,7 +11,7 @@ import {
   humanizeTestName,
   SUITE_TYPES,
 } from "./generate-test-catalog.mjs";
-import { buildPayload, enrichTestCase, parseJunitXml } from "./report-ci-test-suite.mjs";
+import { buildPayload, enrichTestCase, parseJunitXml, resolveGithubJobId } from "./report-ci-test-suite.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -148,4 +148,48 @@ test("committed static test catalog covers all 6 suite types and matches repo st
   }
   assert.ok(githubBlobUrl("backend/app/main.py", 12).endsWith("/backend/app/main.py#L12"));
   assert.match(humanizeTestName("test_handles_empty_list", "test_foo.py"), /handles empty list/i);
+});
+
+test("resolveGithubJobId finds the numeric Actions job id that GitHub does not expose as GITHUB_JOB_ID", async () => {
+  const calls = [];
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, auth: init.headers.Authorization });
+    return {
+      ok: true,
+      json: async () => ({
+        jobs: [
+          { id: 111, name: "enforce-rules" },
+          { id: 222, name: "security" },
+          { id: 333, name: "watchdog" },
+        ],
+      }),
+    };
+  };
+  const env = {
+    GITHUB_RUN_ID: "555",
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_REPOSITORY: "Jayesh-Gaming-World/Game-Arena",
+    GITHUB_JOB: "security",
+    GITHUB_TOKEN: "token-value",
+  };
+  assert.equal(await resolveGithubJobId({ suite: "Node unit tests" }, env, fakeFetch), 222);
+  assert.match(calls[0].url, /\/repos\/Jayesh-Gaming-World\/Game-Arena\/actions\/runs\/555\/attempts\/1\/jobs/);
+  assert.equal(buildPayload({ suite: "security", resolvedJobId: 222 }, env).github_job_id, 222);
+
+  // Without a token, or when the API fails, the reporter falls back to 0 and never throws.
+  assert.equal(await resolveGithubJobId({ suite: "security" }, { ...env, GITHUB_TOKEN: "" }, fakeFetch), 0);
+  assert.equal(await resolveGithubJobId({ suite: "security" }, env, async () => ({ ok: false })), 0);
+  assert.equal(await resolveGithubJobId({ suite: "security" }, env, async () => { throw new Error("offline"); }), 0);
+  assert.equal(buildPayload({ suite: "security" }, env).github_job_id, 0);
+  assert.equal(await resolveGithubJobId({}, { ...env, GITHUB_JOB_ID: "444" }, fakeFetch), 444);
+});
+
+test("Test Suites UI browser check is wired into the Lobby startup workflow", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  assert.match(workflow, /"--test-suites" \]; then\n\s+NODE_PATH="\$RUNNER_TEMP\/browser\/node_modules" node tools\/test-suites\.browser\.mjs/);
+  assert.match(workflow, /\{"check":"Test Suites UI","args":"--test-suites"\}/);
+  const catalog = JSON.parse(readFileSync(new URL("../backend/app/test_suites_catalog.json", import.meta.url), "utf8"));
+  const suite = catalog.suites.find((s) => s.suite_name === "Test Suites UI");
+  assert.ok(suite, "catalog lists the Test Suites UI suite");
+  assert.equal(suite.suite_type, "ui");
 });

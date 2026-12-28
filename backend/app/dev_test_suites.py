@@ -267,8 +267,147 @@ class SuiteRunIngest(BaseModel):
     tests: list[TestCaseIngest] = Field(default_factory=list, max_length=5000)
 
 
+def _lock_suite_run_identity(connection: Any, github_run_id: int, suite_name: str) -> None:
+    """Serialize writers for one (github_run_id, suite_name) so telemetry and sync cannot race."""
+    connection.execute(
+        "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
+        (SCHEMA_ADVISORY_LOCK_KEY, f"{github_run_id}:{suite_name}"),
+    )
+
+
+def _absorb_placeholder_row(connection: Any, placeholder_id: int, survivor_id: int) -> None:
+    """Fold a reporter row (github_job_id = 0) into the synced row with the real job id.
+
+    Per-test results recorded by the reporter move to the survivor, test counts are
+    kept when the survivor has none, and the survivor keeps its GitHub wall-clock
+    duration and queue wait when it has them.
+    """
+    if placeholder_id == survivor_id:
+        return
+    connection.execute(
+        """
+        INSERT INTO ci_test_case_runs (
+            suite_run_id, suite_name, test_id, test_name, description,
+            file_path, line_number, status, duration_ms, error_summary, completed_at
+        )
+        SELECT %s, suite_name, test_id, test_name, description,
+               file_path, line_number, status, duration_ms, error_summary, completed_at
+        FROM ci_test_case_runs
+        WHERE suite_run_id = %s
+        ON CONFLICT (suite_run_id, test_id) DO NOTHING
+        """,
+        (survivor_id, placeholder_id),
+    )
+    connection.execute(
+        """
+        UPDATE ci_suite_runs AS survivor
+        SET tests_total = CASE WHEN survivor.tests_total = 0 THEN placeholder.tests_total ELSE survivor.tests_total END,
+            tests_passed = CASE WHEN survivor.tests_total = 0 THEN placeholder.tests_passed ELSE survivor.tests_passed END,
+            tests_failed = CASE WHEN survivor.tests_total = 0 THEN placeholder.tests_failed ELSE survivor.tests_failed END,
+            tests_skipped = CASE WHEN survivor.tests_total = 0 THEN placeholder.tests_skipped ELSE survivor.tests_skipped END,
+            duration_ms = CASE WHEN survivor.duration_ms > 0 THEN survivor.duration_ms ELSE placeholder.duration_ms END,
+            queue_ms = CASE WHEN survivor.queue_ms > 0 THEN survivor.queue_ms ELSE placeholder.queue_ms END,
+            branch = CASE WHEN survivor.branch <> '' THEN survivor.branch ELSE placeholder.branch END,
+            pr_number = COALESCE(survivor.pr_number, placeholder.pr_number),
+            commit_sha = CASE WHEN survivor.commit_sha <> '' THEN survivor.commit_sha ELSE placeholder.commit_sha END
+        FROM ci_suite_runs AS placeholder
+        WHERE survivor.id = %s AND placeholder.id = %s
+        """,
+        (survivor_id, placeholder_id),
+    )
+    connection.execute("DELETE FROM ci_suite_runs WHERE id = %s", (placeholder_id,))
+
+
+def reconcile_placeholder_suite_runs(connection: Any) -> int:
+    """Merge any stored reporter rows (github_job_id = 0) that duplicate a synced row.
+
+    Rows written before this reconciliation existed can hold both a job id 0 row
+    and a real-job-id row for the same GitHub run and suite. Fold each such
+    placeholder into the newest real-job-id row so reads never double-count.
+    """
+    _ensure_schema(connection)
+    pairs = connection.execute(
+        """
+        SELECT p.id AS placeholder_id, r.id AS real_id
+        FROM ci_suite_runs p
+        JOIN LATERAL (
+            SELECT id
+            FROM ci_suite_runs r
+            WHERE r.github_run_id = p.github_run_id
+              AND r.suite_name = p.suite_name
+              AND r.github_job_id <> 0
+            ORDER BY r.completed_at DESC, r.id DESC
+            LIMIT 1
+        ) r ON TRUE
+        WHERE p.github_job_id = 0
+        """
+    ).fetchall()
+    for pair in pairs:
+        _absorb_placeholder_row(connection, int(pair["placeholder_id"]), int(pair["real_id"]))
+    return len(pairs)
+
+
+def _resolve_suite_run_target(connection: Any, payload: SuiteRunIngest) -> int | None:
+    """Return the id of the existing row this payload must update, or None to insert.
+
+    The CI reporter cannot know the numeric Actions job id (GitHub does not set
+    GITHUB_JOB_ID), so it stores github_job_id = 0, while Sync GitHub stores the
+    real job id. Both describe the same run of the same suite, so:
+    - a reporter payload (job id 0) updates an existing real-job-id row for the
+      same (github_run_id, suite_name) when one exists;
+    - a sync payload (real job id) adopts an existing job id 0 row for the same
+      (github_run_id, suite_name) when no real-job-id row exists yet, giving it
+      the real job id;
+    - a sync payload whose exact real job id already exists merges any leftover
+      job id 0 row into it.
+    A rerun attempt (a new real job id while an older real job id exists) stays a
+    separate row.
+    """
+    rows = connection.execute(
+        """
+        SELECT id, github_job_id
+        FROM ci_suite_runs
+        WHERE github_run_id = %s AND suite_name = %s
+        ORDER BY completed_at DESC, id DESC
+        FOR UPDATE
+        """,
+        (payload.github_run_id, payload.suite_name),
+    ).fetchall()
+    placeholder = next((int(r["id"]) for r in rows if int(r["github_job_id"]) == 0), None)
+    reals = [int(r["id"]) for r in rows if int(r["github_job_id"]) != 0]
+
+    if payload.github_job_id == 0:
+        if reals:
+            target = reals[0]
+            if placeholder is not None:
+                _absorb_placeholder_row(connection, placeholder, target)
+            return target
+        return placeholder
+
+    exact = next(
+        (int(r["id"]) for r in rows if int(r["github_job_id"]) == payload.github_job_id),
+        None,
+    )
+    if exact is not None:
+        if placeholder is not None:
+            _absorb_placeholder_row(connection, placeholder, exact)
+        return exact
+    if placeholder is not None and not reals:
+        connection.execute(
+            "UPDATE ci_suite_runs SET github_job_id = %s WHERE id = %s",
+            (payload.github_job_id, placeholder),
+        )
+        return placeholder
+    return None
+
+
+
 def _upsert_suite_run(connection: Any, payload: SuiteRunIngest) -> tuple[int, int]:
     _ensure_schema(connection)
+    _lock_suite_run_identity(connection, payload.github_run_id, payload.suite_name)
+    target_id = _resolve_suite_run_target(connection, payload)
+    if target_id is not None:
+        return _update_suite_run(connection, target_id, payload)
     suite_type = payload.suite_type or infer_suite_type(payload.suite_name)
     started_at = _parse_iso(payload.started_at)
     completed_at = _parse_iso(payload.completed_at) or datetime.now(timezone.utc)
@@ -332,50 +471,141 @@ def _upsert_suite_run(connection: Any, payload: SuiteRunIngest) -> tuple[int, in
     ).fetchone()
     suite_run_id = int(row["id"])
 
-    ingested = 0
-    if payload.tests:
-        connection.execute(
-            "DELETE FROM ci_test_case_runs WHERE suite_run_id = %s",
-            (suite_run_id,),
-        )
-        with connection.cursor() as cur:
-            cur.executemany(
-                """
-                INSERT INTO ci_test_case_runs (
-                    suite_run_id, suite_name, test_id, test_name, description,
-                    file_path, line_number, status, duration_ms, error_summary, completed_at
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (suite_run_id, test_id) DO UPDATE SET
-                    test_name = EXCLUDED.test_name,
-                    description = EXCLUDED.description,
-                    file_path = EXCLUDED.file_path,
-                    line_number = EXCLUDED.line_number,
-                    status = EXCLUDED.status,
-                    duration_ms = EXCLUDED.duration_ms,
-                    error_summary = EXCLUDED.error_summary,
-                    completed_at = EXCLUDED.completed_at
-                """,
-                [
-                    (
-                        suite_run_id,
-                        payload.suite_name,
-                        tc.test_id,
-                        tc.test_name,
-                        tc.description,
-                        tc.file_path,
-                        tc.line_number,
-                        tc.status,
-                        tc.duration_ms,
-                        tc.error_summary,
-                        completed_at,
-                    )
-                    for tc in payload.tests
-                ],
-            )
-        ingested = len(payload.tests)
-
+    ingested = _replace_test_cases(connection, suite_run_id, payload, completed_at)
     return suite_run_id, ingested
+
+
+def _update_suite_run(connection: Any, suite_run_id: int, payload: SuiteRunIngest) -> tuple[int, int]:
+    """Update an existing suite-run row chosen by identity reconciliation."""
+    suite_type = payload.suite_type or infer_suite_type(payload.suite_name)
+    started_at = _parse_iso(payload.started_at)
+    completed_at = _parse_iso(payload.completed_at) or datetime.now(timezone.utc)
+
+    tests_total = payload.tests_total or len(payload.tests)
+    tests_passed = payload.tests_passed
+    tests_failed = payload.tests_failed
+    tests_skipped = payload.tests_skipped
+    if payload.tests and (tests_passed + tests_failed + tests_skipped) == 0:
+        tests_passed = sum(1 for t in payload.tests if t.status == "passed")
+        tests_failed = sum(1 for t in payload.tests if t.status == "failed")
+        tests_skipped = sum(1 for t in payload.tests if t.status == "skipped")
+
+    existing = connection.execute(
+        "SELECT github_job_id FROM ci_suite_runs WHERE id = %s",
+        (suite_run_id,),
+    ).fetchone()
+    existing_job_id = int(existing["github_job_id"]) if existing else 0
+    # A reporter payload (job id 0) landing on a synced row must not replace the
+    # GitHub wall-clock duration / queue wait with the sum of test durations.
+    reporter_on_synced = payload.github_job_id == 0 and existing_job_id != 0
+    if reporter_on_synced:
+        timing_sql = (
+            "queue_ms = CASE WHEN queue_ms > 0 THEN queue_ms ELSE %s END, "
+            "duration_ms = CASE WHEN duration_ms > 0 THEN duration_ms ELSE %s END, "
+        )
+    else:
+        timing_sql = (
+            "queue_ms = CASE WHEN %s > 0 THEN %s ELSE queue_ms END, "
+            "duration_ms = CASE WHEN %s > 0 THEN %s ELSE duration_ms END, "
+        )
+    timing_params = (
+        (payload.queue_ms, payload.duration_ms)
+        if reporter_on_synced
+        else (payload.queue_ms, payload.queue_ms, payload.duration_ms, payload.duration_ms)
+    )
+
+    connection.execute(
+        """
+        UPDATE ci_suite_runs SET
+            suite_type = %s,
+            workflow_name = CASE WHEN %s <> '' THEN %s ELSE workflow_name END,
+            run_url = CASE WHEN %s <> '' THEN %s ELSE run_url END,
+            branch = CASE WHEN %s <> '' THEN %s ELSE branch END,
+            pr_number = COALESCE(%s, pr_number),
+            commit_sha = CASE WHEN %s <> '' THEN %s ELSE commit_sha END,
+            status = %s,
+            """
+        + timing_sql
+        + """
+            tests_total = CASE WHEN %s > 0 THEN %s ELSE tests_total END,
+            tests_passed = CASE WHEN %s > 0 THEN %s ELSE tests_passed END,
+            tests_failed = CASE WHEN %s > 0 THEN %s ELSE tests_failed END,
+            tests_skipped = CASE WHEN %s > 0 THEN %s ELSE tests_skipped END,
+            started_at = COALESCE(%s, started_at),
+            completed_at = %s
+        WHERE id = %s
+        """,
+        (
+            suite_type,
+            payload.workflow_name, payload.workflow_name,
+            payload.run_url, payload.run_url,
+            payload.branch, payload.branch,
+            payload.pr_number,
+            payload.commit_sha, payload.commit_sha,
+            payload.status,
+            *timing_params,
+            tests_total, tests_total,
+            tests_total, tests_passed,
+            tests_total, tests_failed,
+            tests_total, tests_skipped,
+            started_at,
+            completed_at,
+            suite_run_id,
+        ),
+    )
+    ingested = _replace_test_cases(connection, suite_run_id, payload, completed_at)
+    return suite_run_id, ingested
+
+
+def _replace_test_cases(
+    connection: Any,
+    suite_run_id: int,
+    payload: SuiteRunIngest,
+    completed_at: datetime,
+) -> int:
+    if not payload.tests:
+        return 0
+    connection.execute(
+        "DELETE FROM ci_test_case_runs WHERE suite_run_id = %s",
+        (suite_run_id,),
+    )
+    with connection.cursor() as cur:
+        cur.executemany(
+            """
+            INSERT INTO ci_test_case_runs (
+                suite_run_id, suite_name, test_id, test_name, description,
+                file_path, line_number, status, duration_ms, error_summary, completed_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (suite_run_id, test_id) DO UPDATE SET
+                test_name = EXCLUDED.test_name,
+                description = EXCLUDED.description,
+                file_path = EXCLUDED.file_path,
+                line_number = EXCLUDED.line_number,
+                status = EXCLUDED.status,
+                duration_ms = EXCLUDED.duration_ms,
+                error_summary = EXCLUDED.error_summary,
+                completed_at = EXCLUDED.completed_at
+            """,
+            [
+                (
+                    suite_run_id,
+                    payload.suite_name,
+                    tc.test_id,
+                    tc.test_name,
+                    tc.description,
+                    tc.file_path,
+                    tc.line_number,
+                    tc.status,
+                    tc.duration_ms,
+                    tc.error_summary,
+                    completed_at,
+                )
+                for tc in payload.tests
+            ],
+        )
+    return len(payload.tests)
+
 
 
 @router.post("/ingest")
@@ -454,6 +684,7 @@ def list_test_suites(
 
     with get_connection() as connection:
         _ensure_schema(connection)
+        reconcile_placeholder_suite_runs(connection)
         run_rows = connection.execute(
             """
             SELECT id, suite_name, suite_type, workflow_name, github_run_id, github_job_id,
@@ -590,6 +821,7 @@ def get_test_suite_detail(
 
     with get_connection() as connection:
         _ensure_schema(connection)
+        reconcile_placeholder_suite_runs(connection)
         run_rows = connection.execute(
             """
             SELECT id, suite_name, suite_type, workflow_name, github_run_id, github_job_id,

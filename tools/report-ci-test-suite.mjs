@@ -126,6 +126,56 @@ export function enrichTestCase(tc, index) {
   };
 }
 
+/**
+ * Resolve the numeric GitHub Actions job id for the current job.
+ *
+ * GitHub Actions does not set GITHUB_JOB_ID (GITHUB_JOB is the YAML job key),
+ * so the reporter looks the job up through the Actions jobs API using the
+ * workflow token. Jobs are matched by display name: GITHUB_JOB, the --suite
+ * name, or a matrix name that starts with "<GITHUB_JOB> (". Returns 0 when the
+ * id cannot be resolved (no token, API error, ambiguous match); the backend
+ * then reconciles the row with the Sync GitHub row for the same run and suite.
+ * Never throws, so telemetry can never fail a CI check.
+ */
+export async function resolveGithubJobId(options = {}, env = process.env, fetchImpl = fetch) {
+  const explicit = Number(env.GITHUB_JOB_ID || options.jobId || 0);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const runId = String(env.GITHUB_RUN_ID || options.runId || "").trim();
+  const repo = String(env.GITHUB_REPOSITORY || "").trim();
+  const token = String(env.GITHUB_TOKEN || env.GH_TOKEN || "").trim();
+  if (!runId || !repo || !token) return 0;
+  const api = String(env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
+  const attempt = String(env.GITHUB_RUN_ATTEMPT || "1").trim() || "1";
+  const url = api + "/repos/" + repo + "/actions/runs/" + encodeURIComponent(runId) + "/attempts/" + encodeURIComponent(attempt) + "/jobs?per_page=100";
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    const res = await fetchImpl(url, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: "Bearer " + token,
+        "User-Agent": "Game-Arena-CI-Metrics",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return 0;
+    const jobs = (await res.json())?.jobs;
+    if (!Array.isArray(jobs)) return 0;
+    const candidates = [env.GITHUB_JOB, options.suite].map((v) => String(v || "").trim()).filter(Boolean);
+    for (const candidate of candidates) {
+      const exact = jobs.filter((j) => String(j?.name || "").trim() === candidate);
+      if (exact.length === 1) return Number(exact[0].id) || 0;
+      const matrix = jobs.filter((j) => String(j?.name || "").trim().startsWith(candidate + " ("));
+      if (exact.length === 0 && matrix.length === 1) return Number(matrix[0].id) || 0;
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function buildPayload(options, env = process.env) {
   const suiteName = options.suite;
   const suiteType = options.type || "ui";
@@ -168,7 +218,7 @@ export function buildPayload(options, env = process.env) {
 
   const repo = env.GITHUB_REPOSITORY || "Jayesh-Gaming-World/Game-Arena";
   const runId = Number(env.GITHUB_RUN_ID || options.runId || 0);
-  const jobId = Number(env.GITHUB_JOB_ID || options.jobId || 0);
+  const jobId = Number(options.resolvedJobId || env.GITHUB_JOB_ID || options.jobId || 0) || 0;
   const runUrl = options.runUrl || (runId ? `https://github.com/${repo}/actions/runs/${runId}` : "");
   const branch = env.GITHUB_HEAD_REF || env.GITHUB_REF_NAME || "";
   const prMatch = (env.GITHUB_REF || "").match(/^refs\/pull\/(\d+)\//);
@@ -223,7 +273,8 @@ async function main() {
   }
   const baseUrl = (process.env.GAME_ARENA_CI_METRICS_URL || "").trim().replace(/\/+$/, "");
   const secret = (process.env.CI_TEST_METRICS_SECRET || "").trim();
-  const payload = buildPayload(opts, process.env);
+  const resolvedJobId = await resolveGithubJobId(opts, process.env);
+  const payload = buildPayload({ ...opts, resolvedJobId }, process.env);
 
   if (opts.dryRun) {
     console.log(JSON.stringify(payload, null, 2));

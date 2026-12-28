@@ -166,6 +166,14 @@ export const SUITE_DEFINITIONS = [
     files: ["tools/git-workflow.browser.mjs"],
   },
   {
+    suite_name: "Test Suites UI",
+    suite_type: "ui",
+    workflow_name: "Lobby startup",
+    description: "Playwright verification for the Developer Test Suites dashboard on desktop, mobile, and landscape.",
+    kind: "browser",
+    files: ["tools/test-suites.browser.mjs"],
+  },
+  {
     suite_name: "browser",
     suite_type: "ui",
     workflow_name: "Lobby startup",
