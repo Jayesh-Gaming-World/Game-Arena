@@ -3,7 +3,7 @@ import { PanelHeader } from "../PanelHeader";
 import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from "./gitWorkflowApi";
 import {
   CLAIM_LABELS, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, effectiveClaimState,
-  elapsedLabel, filterWorkflowRows, leaseLabel, parsedTime, safePrUrl, workerLabel,
+  elapsedLabel, filterWorkflowRows, leaseLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
   workflowActionLabel, workflowRowKey, workflowStageLabel,
   type ClaimState, type WorkflowClaim, type WorkflowFilters, type WorkflowRow, type WorkflowSnapshot,
 } from "./gitWorkflowModel";
@@ -236,7 +236,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
   const attention = states.filter((state) => state === "expired" || state === "recovery_needed" || state === "unknown").length;
   const waiting = rows.filter((row) => row.stage === "merged" && !row.claims.some((claim) => ["active", "recovery_needed", "unknown"].includes(claimStatus(claim, now)))).length;
   const closed = rows.filter((row) => row.stage === "closed").length;
-  const selectedKey = selected === "" ? "" : visible.some((row) => workflowRowKey(row) === selected) ? selected : visible[0] ? workflowRowKey(visible[0]) : "";
+  const selectedKey = workflowExpandedKey(selected, visible.map(workflowRowKey));
   const updateFilter = <K extends keyof WorkflowFilters>(key: K, value: WorkflowFilters[K]) => setFilters((current) => ({ ...current, [key]: value }));
   const clear = () => { setIdInput(""); setFeedbackId(null); setOffset(0); setFilters(EMPTY_WORKFLOW_FILTERS); setSelected(null); };
   const total = data?.total ?? 0;
