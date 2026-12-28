@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1477,
+  "total_tests": 1498,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 608,
+      "test_count": 629,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -3733,6 +3733,174 @@
           "file_path": "backend/tests/test_hyper_puck.py",
           "line_number": 50,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck.py#L50"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_no_operation_holds_the_hub_lock_during_sql",
+          "test_name": "test_no_operation_holds_the_hub_lock_during_sql",
+          "description": "Verifies no operation holds the hub lock during sql. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 168,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L168"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_ticks_finish_while_each_checkpoint_statement_is_stuck",
+          "test_name": "test_ticks_finish_while_each_checkpoint_statement_is_stuck",
+          "description": "Verifies ticks finish while each checkpoint statement is stuck. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 204,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L204"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_play_during_a_checkpoint_is_kept_and_saved_next",
+          "test_name": "test_play_during_a_checkpoint_is_kept_and_saved_next",
+          "description": "Verifies play during a checkpoint is kept and saved next. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 245,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L245"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_match_ending_during_a_save_is_settled_once_by_the_next_one",
+          "test_name": "test_match_ending_during_a_save_is_settled_once_by_the_next_one",
+          "description": "Verifies match ending during a save is settled once by the next one. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 273,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L273"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_second_operation_during_a_save_takes_effect_after_it",
+          "test_name": "test_second_operation_during_a_save_takes_effect_after_it",
+          "description": "Verifies second operation during a save takes effect after it. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 299,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L299"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_reconnect_during_a_save_keeps_the_newest_heartbeat",
+          "test_name": "test_reconnect_during_a_save_keeps_the_newest_heartbeat",
+          "description": "Verifies reconnect during a save keeps the newest heartbeat. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 322,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L322"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_failed_save_keeps_live_play_and_the_next_one_stores_it",
+          "test_name": "test_failed_save_keeps_live_play_and_the_next_one_stores_it",
+          "description": "Verifies failed save keeps live play and the next one stores it. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 344,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L344"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_forfeit_survives_a_failed_save",
+          "test_name": "test_forfeit_survives_a_failed_save",
+          "description": "Verifies forfeit survives a failed save. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 363,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L363"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_save_that_committed_but_reported_an_error_does_not_rewind_play",
+          "test_name": "test_save_that_committed_but_reported_an_error_does_not_rewind_play",
+          "description": "Verifies save that committed but reported an error does not rewind play. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 377,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L377"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_failed_pairing_leaves_no_ghost_player_or_match",
+          "test_name": "test_failed_pairing_leaves_no_ghost_player_or_match",
+          "description": "Verifies failed pairing leaves no ghost player or match. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 398,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L398"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_one_failed_save_does_not_affect_later_operations",
+          "test_name": "test_one_failed_save_does_not_affect_later_operations",
+          "description": "Verifies one failed save does not affect later operations. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 426,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L426"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_refused_row_is_discarded_and_every_other_row_is_saved",
+          "test_name": "test_refused_row_is_discarded_and_every_other_row_is_saved",
+          "description": "Verifies refused row is discarded and every other row is saved. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 464,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L464"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_newer_remote_result_wins_over_local_play_during_the_read",
+          "test_name": "test_newer_remote_result_wins_over_local_play_during_the_read",
+          "description": "Verifies newer remote result wins over local play during the read. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 510,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L510"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_takeover_after_a_lost_save_leaves_one_simulating_worker",
+          "test_name": "test_takeover_after_a_lost_save_leaves_one_simulating_worker",
+          "description": "Verifies takeover after a lost save leaves one simulating worker. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 533,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L533"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_match_expiring_during_a_save_is_removed_and_stays_settled",
+          "test_name": "test_match_expiring_during_a_save_is_removed_and_stays_settled",
+          "description": "Verifies match expiring during a save is removed and stays settled. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 561,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L561"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_match_deleted_in_the_database_during_a_save_is_not_recreated",
+          "test_name": "test_match_deleted_in_the_database_during_a_save_is_not_recreated",
+          "description": "Verifies match deleted in the database during a save is not recreated. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 584,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L584"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_pause_applies_to_the_live_frame_once_stored",
+          "test_name": "test_pause_applies_to_the_live_frame_once_stored",
+          "description": "Verifies pause applies to the live frame once stored. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 603,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L603"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_match_ending_during_a_pause_request_stays_over",
+          "test_name": "test_match_ending_during_a_pause_request_stays_over",
+          "description": "Verifies match ending during a pause request stays over. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 623,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L623"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_failed_pause_leaves_the_match_running",
+          "test_name": "test_failed_pause_leaves_the_match_running",
+          "description": "Verifies failed pause leaves the match running. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 639,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L639"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_checkpoint_skips_matches_of_other_workers_and_finished_ones",
+          "test_name": "test_checkpoint_skips_matches_of_other_workers_and_finished_ones",
+          "description": "Verifies checkpoint skips matches of other workers and finished ones. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 652,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L652"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_checkpoint.py::test_event_loop_never_starts_a_hub",
+          "test_name": "test_event_loop_never_starts_a_hub",
+          "description": "Verifies event loop never starts a hub. (hyper puck checkpoint)",
+          "file_path": "backend/tests/test_hyper_puck_checkpoint.py",
+          "line_number": 671,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_checkpoint.py#L671"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_lag.py::test_local_inputs_are_applied_in_memory_without_queueing_db_writes",
