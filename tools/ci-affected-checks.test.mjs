@@ -168,3 +168,31 @@ test("story game changes run the campaign browser suite", () => {
   assert.deepEqual(run(["tools/story-campaigns.browser.mjs"]), ["Story campaigns UI"]);
   assert.deepEqual(run(["client/assets/arena/sunken-signal.webp"]), ["Story campaigns UI"]);
 });
+
+test("localized shell game features run their game and dependent cross-game checks", () => {
+  const lobby = ["Lobby smoke", "Lobby startup performance", "Dialog regressions"];
+  const expected = {
+    "fast-hoops": ["Fast Hoops UI", "Fast Hoops idle UI", "Arena Boosts UI", "Hardcore UI", "two-players"],
+    bullseye: ["Arena Boosts UI", "Hardcore UI", "two-players"],
+    galaxy: ["Arena Boosts UI", "Hardcore UI", "two-players"],
+    "turbo-rush": ["Turbo Rush UI", "Turbo Tracks UI", "Arena Boosts UI", "Hardcore UI", "Arena Shop UI", "two-players"],
+    "strike-zone": ["Strike Zone UI", "Arena Boosts UI", "two-players"],
+    "penalty-kings": ["Arena Boosts UI", "Hardcore UI", "two-players"],
+    story: ["Story campaigns UI"],
+  };
+  for (const [name, checks] of Object.entries(expected)) {
+    const file = "client/src/gameFeatures/" + name + ".ts";
+    if (["bullseye", "galaxy", "turbo-rush", "strike-zone"].includes(name)) {
+      assert.deepEqual(run([file.replace(".ts", ".progress.ts")]).sort(), [...new Set([...lobby, ...checks])].sort(), file);
+    }
+    assert.equal(pr([file]).full, false, file);
+    assert.deepEqual(run([file]).sort(), [...new Set([...lobby, ...checks])].sort(), file);
+  }
+  for (const file of ["client/src/gameCatalog.ts", "client/src/gameInstructions.ts", "client/src/gameFeatures/story.progress.ts", "client/src/gameFeatures/new-game.ts", "client/src/gameFeatures/shared.ts"]) {
+    assert.equal(pr([file]).full, true, file);
+  }
+  const mixed = ["client/src/gameFeatures/fast-hoops.ts", "client/src/gameFeatures/story.ts"];
+  assert.equal(pr(mixed).full, false);
+  includesAll(mixed, [...expected["fast-hoops"], ...expected.story, ...lobby]);
+  assert.equal(pr([...mixed, "client/App.tsx"]).full, true);
+});
