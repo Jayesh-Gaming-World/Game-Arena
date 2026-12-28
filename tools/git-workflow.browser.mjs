@@ -238,6 +238,51 @@ async function exercise(browser, mobile) {
     await assertLayout(page, monitor, label + " workflow");
     await page.screenshot({ path: "git-workflow-" + label + "-overview.png", animations: "disabled", caret: "hide" });
 
+    // Feedback / PR rows start collapsed; the developer clicks to expand or collapse.
+    const assertAllCollapsed = async why => {
+      assert.equal(await details.count(), 0, label + " no row expanded " + why);
+      assert.equal(await monitor.locator('.devgw-row[data-selected="true"]').count(), 0, label + " no row selected " + why);
+      for (const report of reports) assert.equal(await inspect(report.feedback_id).getAttribute("aria-expanded"), "false",
+        label + " feedback " + report.feedback_id + " collapsed " + why);
+    };
+    const cursorOf = locator => locator.evaluate(n => getComputedStyle(n).cursor);
+    await assertAllCollapsed("on initial load");
+    for (const report of reports) assert.equal(await cursorOf(inspect(report.feedback_id)), "pointer",
+      label + " Feedback / PR trigger shows the pointer cursor for " + report.feedback_id);
+    assert.equal(await cursorOf(safeLink), "pointer", label + " PR link shows the pointer cursor");
+    if (!mobile) {
+      // Match the finger pointer used by clickable rows on Production Feedbacks.
+      await press(button("Back to Production Feedbacks"));
+      const feedbacks = page.locator("#dev-feedbacks");
+      await feedbacks.waitFor();
+      const feedbackRow = feedbacks.locator("tbody tr").first();
+      await feedbackRow.waitFor();
+      assert.equal(await cursorOf(feedbackRow), "pointer", label + " Production Feedbacks rows use the pointer cursor");
+      await press(page.getByRole("button", { name: "Git Workflow", exact: true }));
+      await monitor.waitFor();
+      await count(reports.length);
+      await assertAllCollapsed("after reopening the monitor");
+    }
+    await press(inspect(207));
+    await details.getByRole("heading", { name: "Feedback #207", exact: true }).waitFor();
+    assert.equal(await inspect(207).getAttribute("aria-expanded"), "true", label + " click expands the row");
+    assert.equal(await details.count(), 1, label + " only the clicked row expands");
+    assert.equal(await cursorOf(inspect(207)), "pointer", label + " expanded trigger keeps the pointer cursor");
+    await assertLayout(page, monitor, label + " workflow expanded by click");
+    await press(inspect(207));
+    await details.waitFor({ state: "detached" });
+    assert.equal(await inspect(207).getAttribute("aria-expanded"), "false", label + " second click collapses the row");
+    await assertAllCollapsed("after collapsing");
+    await press(inspect(204));
+    await details.getByRole("heading", { name: "Feedback #204", exact: true }).waitFor();
+    await press(inspect(206));
+    await details.getByRole("heading", { name: "Feedback #206", exact: true }).waitFor();
+    assert.equal(await details.count(), 1, label + " opening another row closes the previous one");
+    assert.equal(await inspect(204).getAttribute("aria-expanded"), "false");
+    await press(inspect(206));
+    await details.waitFor({ state: "detached" });
+    await page.screenshot({ path: "git-workflow-" + label + "-collapsed.png", animations: "disabled", caret: "hide" });
+
     // Stage and actor/worker filters must combine; clearing restores all
     // rows, including a closed feedback item with an unresolved lock.
     // A deterministic screenshot of a stage control proves selection has a
@@ -265,6 +310,7 @@ async function exercise(browser, mobile) {
     await press(button("Clear filters"));
     await count(reports.length);
     await row(201).waitFor();
+    await assertAllCollapsed("after clearing filters");
     const clearedPaint = await stagePaint();
     if (!mobile) assert.ok(neutralPaint.equals(clearedPaint), label + " clearing restores stage control paint");
 
@@ -330,6 +376,7 @@ async function exercise(browser, mobile) {
     assert.equal(await row(206).getAttribute("data-stage"), "unknown", label + " stale PR state is not inferred from a lease");
     await press(button("Clear filters"));
     await count(reports.length);
+    await assertAllCollapsed("after clearing filters again");
     await expand(204);
     await details.getByText(/Action remains locked\. Verify fork state before any retry\./i).waitFor();
     await details.getByText(/Unresolved action lock remains reserved/i).waitFor();

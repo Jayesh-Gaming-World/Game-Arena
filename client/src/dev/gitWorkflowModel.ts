@@ -140,6 +140,15 @@ export function workflowRowKey(row: WorkflowRow) {
   return `${row.feedback_id}:${row.pr_number ?? ""}`;
 }
 
+/**
+ * Which row's details are expanded. Rows start collapsed (no selection) and stay
+ * collapsed after filters, searches or paging reset the selection; only a row the
+ * developer clicked open is expanded, and only while it is still visible.
+ */
+export function workflowExpandedKey(selected: string | null, visibleKeys: readonly string[]): string {
+  return selected && visibleKeys.includes(selected) ? selected : "";
+}
+
 export function filterWorkflowRows(rows: readonly WorkflowRow[], filters: WorkflowFilters, now: number | null) {
   return rows.filter((row) => {
     if (filters.stage && row.stage !== filters.stage) return false;

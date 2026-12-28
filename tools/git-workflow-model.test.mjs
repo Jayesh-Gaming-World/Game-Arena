@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
-  safePrUrl, WORKFLOW_STAGES, EMPTY_WORKFLOW_FILTERS,
+  safePrUrl, WORKFLOW_STAGES, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
 } from "../client/src/dev/gitWorkflowModel.ts";
 
 const now = Date.parse("2026-12-28T03:00:00Z");
@@ -54,4 +54,16 @@ test("PR link must be a canonical fixed upstream URL", () => {
   for(const pr_url of ["javascript:alert(1)", "https://github.com/attacker/Game-Arena/pull/244", "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/245", null]) {
     assert.equal(safePrUrl(row({pr_url})), null);
   }
+});
+
+test("Feedback / PR details start collapsed and only expand the row a developer opened", () => {
+  const keys = ["206:244", "207:245", "204:242"];
+  // Initial load, and any reset that clears the selection, expands nothing.
+  assert.equal(workflowExpandedKey(null, keys), "");
+  assert.equal(workflowExpandedKey("", keys), "");
+  // Clicking a row expands exactly that row.
+  assert.equal(workflowExpandedKey("207:245", keys), "207:245");
+  // A row hidden by a filter or no longer loaded never falls back to another row.
+  assert.equal(workflowExpandedKey("207:245", ["206:244"]), "");
+  assert.equal(workflowExpandedKey(null, []), "");
 });
