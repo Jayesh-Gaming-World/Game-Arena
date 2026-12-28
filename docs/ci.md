@@ -72,6 +72,33 @@ missed-event reconciliation. For a local primary scheduler with an hourly
 cloud standby scheduler, see the
 [ChatGPT/Codex scheduler setup and failover guide](CHATGPT_SCHEDULER_SETUP.md).
 
+## Verify contributor webhook and lifecycle discovery
+
+Use one approved contributor's real, scoped draft pull request as a
+positive-path smoke check after a contributor-gate change. Do not create
+fake player reports, change the approved list, or manually apply an actor
+label to make the test pass.
+
+- Open the draft with one `Feedback: #<id>` reference and the correct
+  `Lifecycle-Owner: <github_login> (<actor>)` header. Confirm the webhook
+  leaves the approved author's PR open and applies exactly one
+  `actor:<actor>` label without manual intervention.
+- Verify the PR appears in
+  `is:pr is:open author:<login> label:actor:<actor>` and re-read its
+  ownership header. If the label is missing or inconsistent, record the
+  PR and observed metadata for the maintainer; do not claim a passed
+  gate or adopt another actor's work.
+- Confirm the lifecycle worker discovers the same PR, checks the latest
+  head and required Actions, and marks it ready only after verification.
+  Record the actual worker execution and check results; a scheduled task
+  merely starting does not prove follow-up.
+- After maintainer merge, verify the PR is discoverable through
+  `is:pr is:merged author:<login> label:actor:<actor>`, then complete
+  [the repository's merge, sync and feedback verification steps](../AGENTS.md#game-arena-development-workflow).
+  A successful positive-path check does not prove that an unapproved
+  contributor would be rejected; test that separately in an authorized
+  isolated environment.
+
 ## Run locally
 
 Use Node 22.15 or newer in a disposable checkout. The export replaces the
