@@ -17,3 +17,41 @@
   font-variant-numeric: tabular-nums; margin: 5px 0;
 }
 .devstartup-metric small { color: var(--muted); }
+
+.devstartup-content section { margin: 0 0 20px; }
+.devstartup-content section > p, .devperf-session p { color: var(--muted); margin: 8px 0 14px; }
+.devperf-session, .devperf-section-heading {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0 16px;
+}
+.devperf-session > div { flex: 1 1 210px; min-width: 0; }
+.devperf-session p { margin-bottom: 0; }
+.devperf-section-heading h2 { flex: 1 1 148px; }
+.devperf-game-table {
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  background: rgba(255, 226, 170, 0.04);
+}
+.devperf-game-grid {
+  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px; align-items: center; padding: 9px 12px; text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.devperf-game-grid > :first-child { text-align: left; overflow-wrap: anywhere; }
+.devperf-game-labels { color: var(--muted); font-weight: 800; }
+.devperf-game-row {
+  width: 100%; min-height: 46px; background: transparent; border: 0;
+  border-top: 1px solid var(--line); color: var(--text); font: inherit; cursor: pointer;
+}
+.devperf-game-row:hover, .devperf-game-row[aria-expanded="true"] { background: rgba(255, 200, 110, 0.12); }
+.devperf-game-row:focus-visible { outline-offset: -3px; }
+.devperf-repeat { color: #80e3c5; }
+.devperf-game-detail { background: var(--field); padding: 12px; }
+.devperf-game-detail > p { margin: 0; color: var(--muted); }
+.devperf-detail-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 10px; margin: 0; color: var(--muted);
+}
+.devperf-detail-grid div { min-width: 0; }
+.devperf-detail-grid dd { margin: 3px 0 0; color: var(--gold); font-weight: 800; overflow-wrap: anywhere; }
+@media (max-width: 420px) {
+  .devperf-game-grid { padding-inline: 8px; gap: 5px; }
+}

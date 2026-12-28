@@ -16,26 +16,93 @@ function load(file, globals = {}) {
   return exports;
 }
 
-test("dashboard renders all twelve game titles with a first and repeat column", () => {
+test("developer game section renders every game with first and repeat times", () => {
   const { GAME_ASSETS } = load("gameAssets.ts", { require: path => path });
   const { renderToStaticMarkup } = require("react-dom/server");
-  const { PerformancePanel } = load("PerformancePanel.web.tsx", {
-    performance: { getEntriesByName: () => [{ duration: 180 }] },
+  const { GamePerformanceSection } = load("dev/GamePerformanceSection.tsx", {
     require: path => {
-      if (path === "react") return { useEffect() {}, useState: v => [v === false ? true : v] };
-      if (path === "./gameAssets") return { GAME_ASSETS };
-      if (path === "./gamePerformance") return { history: [
-        { game: "bowling", play: 920 }, { game: "bowling", play: 84 },
-        { game: "pool", play: 320 }, { game: "pool", play: 28 },
-      ] };
+      if (path === "react") return { useState: v => [v] };
+      if (path === "../gameAssets") return { GAME_ASSETS };
       return require(path);
     },
   });
-  const html = renderToStaticMarkup(PerformancePanel());
+  const visits = [
+    { game: "bowling", play: 920 }, { game: "bowling", play: 84 },
+    { game: "pool", play: 320 }, { game: "pool", play: 28 },
+  ];
+  const html = renderToStaticMarkup(GamePerformanceSection({ visits, onClear() {} }));
   assert.ok(html.includes("2 / 13"));
-  for (const title of ["Pool Masters", "Spin Clash", "Arrow Legends", "Mini Golf Paradise"]) assert.ok(html.includes(title));
   for (const { title } of Object.values(GAME_ASSETS)) assert.ok(html.includes(title));
-  for (const text of ["180 ms", "920 ms", "84 ms", "320 ms", "28 ms", "Export JSON", "Clear visits"]) assert.ok(html.includes(text));
+  for (const text of ["920 ms", "84 ms", "320 ms", "28 ms", "First", "Repeat", "Clear visits"]) assert.ok(html.includes(text));
+  assert.ok(!html.includes("Export JSON"), "the consolidated parent owns the only export");
+});
+
+test("Settings never loads a dashboard and only a server-authorized developer opens Performance", () => {
+  const app = readFileSync(new URL("../client/App.tsx", import.meta.url), "utf8");
+  const tools = readFileSync(new URL("../client/src/dev/DeveloperTools.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /PerformancePanel|arena-performance/);
+  assert.match(app, /const isDeveloper = Platform\.OS === "web" && Boolean\(profile\?\.is_dev\)/);
+  assert.match(app, /\{isDeveloper && developerOpen && \(/);
+  assert.match(tools, /id: "startup", label: "Performance"/);
+  assert.match(tools, /lazy\(\(\) => import\("\.\/StartupPerformancePage"\)/);
+});
+
+test("one developer export contains startup and current game visits; clearing visits keeps startup", async () => {
+  const history = [{ game: "pool", play: 42, quality: "low" }];
+  const startup = { navigation: "Reload", htmlDelivery: "Cache / local response", lobbyPaint: 180,
+    htmlFirstByte: 3, htmlEnd: 12, firstPaint: 100, catalogSettled: 151, catalogReady: 150,
+    catalogLatency: 40, serviceWait: 0, authSettled: 160, walletSettled: 250 };
+  let snapshot, exported, downloaded, revoked, interval, cleaned;
+  const { StartupPerformancePage } = load("dev/StartupPerformancePage.web.tsx", {
+    performance: { getEntriesByName: () => [{ duration: 117.6 }] },
+    window: { location: { origin: "https://fixture.test" } },
+    document: { hidden: false, createElement: tag => {
+      assert.equal(tag, "a");
+      return { click() { downloaded = this.download; } };
+    } },
+    URL: { createObjectURL(blob) { exported = blob; return "blob:fixture"; }, revokeObjectURL(url) { revoked = url; } },
+    Blob, setTimeout: cb => cb(), setInterval: cb => { interval = cb; return 77; },
+    clearInterval: id => { cleaned = id; },
+    require(path) {
+      if (path === "react") return { useState: init => [init(), next => snapshot = next], useEffect: cb => { globalCleanup = cb(); } };
+      if (path === "react-native") return { Modal: ({ children }) => children };
+      if (path === "../PanelHeader") return { PanelHeader: ({ children }) => children };
+      if (path === "./startupMetrics") return { readStartupMetrics: () => startup };
+      if (path === "../gamePerformance") return { history };
+      if (path === "./GamePerformanceSection") return { GamePerformanceSection: () => null };
+      if (path.endsWith(".css")) return {};
+      return require(path);
+    },
+  });
+  let globalCleanup;
+  const element = StartupPerformancePage({ onBack() {}, onClose() {} });
+  function find(node, predicate) {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const part of node) { const result = find(part, predicate); if (result) return result; } }
+    else {
+      if (predicate(node)) return node;
+      return find(node.props?.children, predicate);
+    }
+  }
+  const button = find(element, node => node.type === "button" && node.props.children === "Export JSON");
+  assert.ok(button);
+  button.props.onClick();
+  const json = JSON.parse(await exported.text());
+  assert.equal(downloaded, "arena-performance.json");
+  assert.equal(revoked, "blob:fixture");
+  assert.deepEqual(json.startup, startup);
+  assert.equal(json.lobby, 118);
+  assert.deepEqual(json.visits, history);
+  const section = find(element, node => typeof node.props?.onClear === "function");
+  assert.ok(section);
+  section.props.onClear();
+  assert.equal(history.length, 0);
+  assert.equal(snapshot.startup.lobbyPaint, 180);
+  assert.equal(snapshot.visits.length, 0);
+  interval();
+  assert.equal(snapshot.startup.lobbyPaint, 180);
+  globalCleanup();
+  assert.equal(cleaned, 77);
 });
 
 test("first visits survive bounded history, duplicate readiness and late match starts", () => {

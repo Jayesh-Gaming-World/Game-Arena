@@ -62,7 +62,7 @@ const TOOLS = [
   { id: "reload", label: "Reload AC", description: "Add AC for testing", Icon: ReloadIcon },
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
-  { id: "startup", label: "Startup Performance", description: "Lobby and backend load timings", Icon: StartupIcon },
+  { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
 type ToolId = (typeof TOOLS)[number]["id"];

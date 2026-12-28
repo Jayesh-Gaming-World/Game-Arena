@@ -4,7 +4,7 @@ import { BoostBar } from "./src/boosts/BoostBar";
 import { describeSpend, type BoostSpend } from "./src/boosts/catalog";
 import { BoostWalletContext, useBoosts } from "./src/boosts/useBoosts";
 import { StatusBar } from "expo-status-bar";
-import { lazy, Suspense, type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -534,10 +534,6 @@ export default function App() {
     </View>
   );
 }
-
-const PerformancePanel = lazy<React.ComponentType>(() => import("./src/PerformancePanel")
-  .then(module => ({ default: module.PerformancePanel }))
-  .catch(() => ({ default: () => <Text style={{ color: "#ffd77d" }}>Performance dashboard unavailable</Text> })));
 
 function PencilIcon() {
   return (
@@ -3043,7 +3039,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         currentName={savedName}
         signedIn={Boolean(sessionToken && profile)}
         onEditGamerId={() => { setSettingsOpen(false); setGamerIdEditing(true); }}
-        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy />{settingsMode === "settings" && Platform.OS === "web" && <Suspense fallback={null}><PerformancePanel /></Suspense>}</>}
+        buildDetails={<><BuildDetails info={build} guest={!sessionToken} /><FeedbackPrivacy /></>}
         onSaveName={saveSettingsName}
         apiBase={apiBase}
         sessionToken={sessionToken}

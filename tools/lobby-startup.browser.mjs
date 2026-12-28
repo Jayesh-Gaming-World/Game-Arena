@@ -68,6 +68,8 @@ async function exercise(browser, mobile) {
   const warm = phase({"strike-zone": "suspended"});
   const guest = phase({}, false);
   guest.failCatalog = true;
+  const member = phase();
+  member.developer = false;
   let current = cold, nextPhase;
 
   await page.route("**/*", async route => {
@@ -80,7 +82,7 @@ async function exercise(browser, mobile) {
     // The departing page can send a visibilitychange heartbeat after the
     // next navigation starts. Keep it with its originating document.
     const p = path === "/api/presence/heartbeat"
-      ? [cold, warm, guest][Number(request.headers()["x-startup-document"]) - 1]
+      ? [cold, warm, guest, member][Number(request.headers()["x-startup-document"]) - 1]
       : current;
     assert.ok(p, "Unknown startup document for " + path);
     if (request.isNavigationRequest()) p.navigations++;
@@ -95,7 +97,7 @@ async function exercise(browser, mobile) {
       }
       if (path === "/api/me") {
         await p.account.promise;
-        return p.signedIn ? route.fulfill({json: profile}) : route.fulfill({status: 401, json: {}});
+        return p.signedIn ? route.fulfill({json: {...profile, is_dev: p.developer !== false}}) : route.fulfill({status: 401, json: {}});
       }
       if (path === "/api/wallet") {
         await p.wallet.promise;
@@ -149,6 +151,52 @@ async function exercise(browser, mobile) {
     requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const noBackground = p => assert.deepEqual(p.events.filter(e => background(e.path)).map(e => e.path), [],
     "Nonessential API traffic competes with the still-pending catalog");
+
+  // Settings keeps ordinary build information, but performance is no longer exposed to any player there.
+  async function checkSettingsWithoutPerformance() {
+    await press(button("Settings"));
+    const settings = page.locator("#settings-panel");
+    await visible(settings);
+    await visible(settings.getByText("BUILD INFORMATION", {exact: true}));
+    await settleReact();
+    assert.equal(await settings.locator("#arena-performance").count(), 0,
+      "Settings must not mount the game performance dashboard");
+    assert.equal(await settings.getByText("Performance dashboard", {exact: true}).count(), 0);
+    await press(button("Close settings"));
+    await settings.waitFor({state: "hidden"});
+  }
+
+  async function openPerformance() {
+    await press(page.locator("#arena-developer"));
+    const tool = page.locator("#developer-tool-startup");
+    await tool.scrollIntoViewIfNeeded();
+    await visible(tool.getByText("Performance", {exact: true}));
+    await press(tool);
+    const panel = page.locator("#startup-performance-page");
+    await visible(panel);
+    await visible(panel.getByRole("heading", {name: "Performance", exact: true}));
+    for (const label of ["Current session", "Startup performance", "Game performance"]) {
+      const section = panel.getByText(label, {exact: true});
+      await section.scrollIntoViewIfNeeded();
+      await visible(section);
+    }
+    return panel;
+  }
+  // Pool Masters is an actual SVG game: its first interactive setup is measured,
+  // but no match needs to start and no score or expensive model downloads are needed.
+  async function visitPool() {
+    const tile = page.locator("#arena-tile-pool-masters");
+    await tile.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() =>
+      performance.getEntriesByName("arena:pool:playable").length);
+    await press(tile);
+    await visible(button("Play solo"));
+    await page.waitForFunction(count =>
+      performance.getEntriesByName("arena:pool:playable").length > count, before);
+    await checkSettingsWithoutPerformance();
+    await press(button("Game Arena"));
+    await visible(tile);
+  }
 
   let step = "cold lobby with catalog and account held";
   try {
@@ -209,13 +257,10 @@ async function exercise(browser, mobile) {
       "The slow wallet must not block lobby paint");
     console.log(name, "warm refresh", timings);
 
-    step = "developer startup metrics are accessible at this viewport";
-    await press(page.locator("#arena-developer"));
-    const tool = page.locator("#developer-tool-startup");
-    await tool.scrollIntoViewIfNeeded();
-    await press(tool);
-    const panel = page.locator("#startup-performance-page");
-    await visible(panel);
+    step = "developer Settings excludes performance before opening the Developer tool";
+    await checkSettingsWithoutPerformance();
+    step = "developer startup and game metrics are accessible in one page at this viewport";
+    const panel = await openPerformance();
     for (const label of ["Navigation", "Lobby paint", "Catalog settled", "Backend readiness wait", "Auth settled", "Wallet settled"]) {
       const row = panel.getByText(label, {exact: true});
       await row.scrollIntoViewIfNeeded();
@@ -236,6 +281,79 @@ async function exercise(browser, mobile) {
     // metrics unit tests cover these values independently.
     if (exposedWait) assert.equal(await value("Backend readiness wait"), "500 ms");
     await page.screenshot({path: "startup-performance-" + name + ".png", animations: "disabled"});
+    const games = panel.locator("#arena-performance");
+    await games.scrollIntoViewIfNeeded();
+    await visible(games);
+    assert.equal(await panel.locator("#arena-performance").count(), 1);
+    for (const title of [
+      "Fast Hoops", "Bullseye", "Galaxy Blitz", "Turbo Rush", "Strike Zone", "Cricket Smash",
+      "Penalty Kings", "Hyper Puck", "Hyper Puck V2", "Pool Masters", "Spin Clash",
+      "Arrow Legends", "Mini Golf Paradise",
+    ]) {
+      const row = games.getByText(title, {exact: true});
+      await row.scrollIntoViewIfNeeded();
+      await visible(row);
+      const box = await row.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width + 1,
+        "Performance game row is clipped: " + title);
+    }
+    const poolRow = games.getByRole("button", {name: /^Pool Masters\b/});
+    await poolRow.scrollIntoViewIfNeeded();
+    await press(poolRow);
+    await visible(games.getByText("Open Pool Masters to record a visit.", {exact: true}));
+    await press(panel.getByRole("button", {name: "Back to Developer tools", exact: true}));
+    await visible(page.locator("#developer-tool-startup"));
+    await press(button("Close developer tools"));
+    await panel.waitFor({state: "hidden"});
+
+    step = "real setup visits remain in the current session and are not visible in Settings";
+    await visitPool();
+    await visitPool();
+    const metricsBeforeClear = await readTimings(page);
+    assert.deepEqual(metricsBeforeClear, timings, "Visiting games must not replace the startup timeline");
+    const combined = await openPerformance();
+    const gameSection = combined.locator("#arena-performance");
+    const poolTimes = gameSection.getByRole("button", {name: /^Pool Masters\b/});
+    await poolTimes.scrollIntoViewIfNeeded();
+    const times = (await poolTimes.innerText()).match(/\d+[\d,.]*\s*(?:ms|s)\b/g) ?? [];
+    assert.equal(times.length, 2, "Expected measured first and repeat visit times");
+    await press(poolTimes);
+    for (const label of ["Graphics", "Screen mounted", "Transferred", "Render FPS", "Slow frames"]) {
+      const field = gameSection.getByText(label, {exact: true});
+      await field.scrollIntoViewIfNeeded();
+      await visible(field);
+    }
+    await page.screenshot({path: "startup-performance-" + name + "-games.png", animations: "disabled"});
+    const exporting = page.waitForEvent("download");
+    const exportButton = combined.getByRole("button", {name: "Export JSON", exact: true});
+    await exportButton.scrollIntoViewIfNeeded();
+    await press(exportButton);
+    const download = await exporting;
+    const json = JSON.parse(readFileSync(await download.path(), "utf8"));
+    assert.equal(json.startup.navigation, "Reload", "Export includes current navigation startup data");
+    assert.equal(json.startup.lobbyPaint, Math.round(timings["lobby-painted"]));
+    assert.ok(json.lobby === null || Number.isFinite(json.lobby), "Export retains local preferences timing");
+    assert.equal(json.visits.length, 2, "Export contains exactly the current session visits");
+    assert.ok(json.visits.every(run => run.game === "pool" && Number.isFinite(run.play) && run.play >= 0),
+      "Export contains real first/repeat timing");
+    const clear = combined.getByRole("button", {name: "Clear visits", exact: true});
+    await clear.scrollIntoViewIfNeeded();
+    await press(clear);
+    await poolTimes.scrollIntoViewIfNeeded();
+    if (await poolTimes.getAttribute("aria-expanded") !== "true") await press(poolTimes);
+    await visible(gameSection.getByText("Open Pool Masters to record a visit.", {exact: true}));
+    assert.ok(await clear.isDisabled(), "Clear visits is disabled after clearing all game visits");
+    const clearedExport = page.waitForEvent("download");
+    await exportButton.scrollIntoViewIfNeeded();
+    await press(exportButton);
+    const cleared = JSON.parse(readFileSync(await (await clearedExport).path(), "utf8"));
+    assert.deepEqual(cleared.visits, [], "Cleared visits are not exported");
+    assert.equal(cleared.startup.lobbyPaint, json.startup.lobbyPaint, "Startup snapshot remains after clearing");
+    assert.deepEqual(await readTimings(page), timings, "Clearing game visits must preserve startup timing");
+    assert.equal(warm.navigations, 1, "Performance stays scoped to the same document");
+    await press(combined.getByRole("button", {name: "Close developer tools", exact: true}));
+    await combined.waitFor({state: "hidden"});
+    await checkSettingsWithoutPerformance();
 
     step = "catalog 503 fails closed and other lobby services recover independently";
     await context.clearCookies();
@@ -255,9 +373,12 @@ async function exercise(browser, mobile) {
     await assertTiles();
     assert.ok(guest.events.filter(e => e.path === "/api/games/status").length > beforeRetry);
     assert.equal(guest.navigations, 1, "Catalog recovery must not reload the page");
-    step = "guest sign-in provider configuration is fetched on demand";
+    step = "guest cannot access Developer tools or a Settings performance dashboard";
     await visible(page.locator("#arena-signin"));
     await settleReact();
+    assert.equal(await page.locator("#arena-developer").count(), 0);
+    await checkSettingsWithoutPerformance();
+    step = "guest sign-in provider configuration is fetched on demand";
     assert.equal(guest.events.filter(e => e.path === "/api/auth/providers").length, 0,
       "Do not fetch sign-in configuration for an established guest browsing the lobby");
     await press(button("Sign in"));
@@ -269,13 +390,25 @@ async function exercise(browser, mobile) {
     await settleReact();
     assert.equal(guest.events.filter(e => e.path === "/api/auth/providers").length, 1,
       "Reopening the dialog reuses its loaded provider configuration");
+    await press(button("Close sign in"));
+
+    step = "signed-in nondeveloper has no Developer tools or Settings dashboard";
+    await context.addCookies([{name: "mb_session", value: "member-fixture", url: site, httpOnly: true}]);
+    nextPhase = member;
+    releaseAll(member);
+    await page.reload({waitUntil: "domcontentloaded"});
+    await assertTiles();
+    await visible(page.locator("#arena-player-name"));
+    await settleReact();
+    assert.equal(await page.locator("#arena-developer").count(), 0);
+    await checkSettingsWithoutPerformance();
     assert.deepEqual(errors, []);
-    console.log(name, "startup ordering and on-demand providers passed");
+    console.log(name, "startup ordering, on-demand providers, and developer-only performance passed");
   } catch (err) {
     await page.screenshot({path: "failure-startup-" + name + ".png"}).catch(() => {});
     throw new Error(name + " / " + step, {cause: err});
   } finally {
-    releaseAll(cold); releaseAll(warm); releaseAll(guest);
+    releaseAll(cold); releaseAll(warm); releaseAll(guest); releaseAll(member);
     await context.close();
   }
 }
@@ -297,3 +430,4 @@ try {
 } finally {
   await browser.close();
 }
+
