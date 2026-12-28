@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "react-native";
 import { PanelHeader } from "../PanelHeader";
 import {
-  accountBadge, displaySpecs, filterPlayers, formatDuration, formatFreshness, statusBadge,
+  accountBadge, displaySpecs, filterPlayers, formatDuration, formatFreshness, playerIdentity, statusBadge,
   type ActivePlayer, type PlayerFilter,
 } from "../presence/presenceModel";
 import type { ActivePlayersPageProps } from "./ActivePlayersPage";
@@ -29,6 +29,101 @@ function initials(name: string) {
   return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
+type TipPosition = { left: number; top: number; placement: "above" | "below" };
+
+/** The parenthesised OAuth identity. Hover, keyboard focus or tap reveals the email in a fixed tooltip. */
+function ActualName({ actualName, email }: { actualName: string; email: string | null }) {
+  const tipId = useId();
+  const anchor = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<TipPosition | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !email) return;
+    const place = () => {
+      const target = anchor.current?.getBoundingClientRect();
+      const box = tip.current?.getBoundingClientRect();
+      if (!target || !box) return;
+      const margin = 8;
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      const left = Math.max(margin, Math.min(target.left + target.width / 2 - box.width / 2, width - box.width - margin));
+      const below = target.bottom + 6;
+      const fitsBelow = below + box.height <= height - margin;
+      const top = fitsBelow ? below : Math.max(margin, target.top - box.height - 6);
+      setPosition({ left, top, placement: fitsBelow ? "below" : "above" });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, email]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    const outside = (event: PointerEvent) => {
+      if (anchor.current && !anchor.current.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", outside, true);
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", outside, true);
+    };
+  }, [open]);
+
+  if (!email) return <span className="devap-actual" data-email="false">({actualName})</span>;
+  return (
+    <span
+      ref={anchor}
+      className="devap-actual"
+      data-email="true"
+      tabIndex={0}
+      title={email}
+      aria-label={"(" + actualName + "), email " + email}
+      aria-describedby={open ? tipId : undefined}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => { if (document.activeElement !== anchor.current) setOpen(false); }}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+      onClick={(event) => { event.stopPropagation(); setOpen(true); }}
+    >
+      ({actualName})
+      {open ? (
+        <span
+          ref={tip}
+          id={tipId}
+          role="tooltip"
+          className="devap-email-tip"
+          data-placement={position?.placement ?? "below"}
+          style={position ? { left: position.left, top: position.top } : { left: 0, top: 0, visibility: "hidden" }}
+        >
+          <small>Email</small>{email}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function PlayerName({ player }: { player: ActivePlayer }) {
+  const identity = playerIdentity(player);
+  if (!identity.actualName) {
+    return <span className="devap-name" title={identity.gameName}><span className="devap-game-name">{identity.gameName}</span></span>;
+  }
+  return (
+    <span className="devap-name" data-identity="true">
+      <span className="devap-game-name" title={identity.gameName}>{identity.gameName}</span>
+      {" "}
+      <ActualName actualName={identity.actualName} email={identity.email} />
+    </span>
+  );
+}
+
 function PlayerCard({ player, elapsed }: { player: ActivePlayer; elapsed: number }) {
   const specs = displaySpecs(player);
   const playing = player.activity_state === "playing";
@@ -39,7 +134,7 @@ function PlayerCard({ player, elapsed }: { player: ActivePlayer; elapsed: number
       <div className="devap-who">
         <span className="devap-avatar" aria-hidden="true" data-guest={guest}>{initials(player.display_name)}</span>
         <div className="devap-who-text">
-          <span className="devap-name" title={player.display_name}>{player.display_name}</span>
+          <PlayerName player={player} />
           <span className="devap-account" data-guest={guest}>{accountBadge(player)}</span>
         </div>
       </div>
@@ -210,7 +305,7 @@ export function ActivePlayersPage({ apiBase, token, onBack, onClose }: ActivePla
             <input
               type="search"
               value={search}
-              placeholder="Search name, game, device, OS or browser"
+              placeholder="Search name, OAuth name, email, game, device, OS or browser"
               onChange={(event) => setSearch(event.target.value)}
             />
           </label>

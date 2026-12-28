@@ -239,7 +239,35 @@ export type ActivePlayer = {
   session_duration_seconds: number;
   activity_duration_seconds: number;
   last_seen_seconds_ago: number;
+  /** Developer-only: the private OAuth provider profile name. Null for guests or when none is stored. */
+  oauth_name?: string | null;
+  /** Developer-only: the private OAuth email. Null for guests or when none is stored. */
+  email?: string | null;
 };
+
+function cleanIdentity(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+export type PlayerIdentity = {
+  /** The in-game name (display_name). */
+  gameName: string;
+  /** Signed-in players: stored OAuth name, else email. Null for guests or when neither is stored. */
+  actualName: string | null;
+  /** Email revealed when hovering or focusing the actual name. Null when none is stored. */
+  email: string | null;
+};
+
+/** Developer > Active Players: "game name (actual name)"; guests stay just "game name". */
+export function playerIdentity(
+  player: Pick<ActivePlayer, "display_name" | "user_id" | "account_type" | "oauth_name" | "email">,
+): PlayerIdentity {
+  const guest = player.user_id === null || player.account_type === "guest";
+  if (guest) return { gameName: player.display_name, actualName: null, email: null };
+  const oauthName = cleanIdentity(player.oauth_name);
+  const email = cleanIdentity(player.email);
+  return { gameName: player.display_name, actualName: oauthName ?? email, email };
+}
 
 export function gameName(player: Pick<ActivePlayer, "game_slug" | "activity_label">): string {
   return (player.game_slug && GAME_LABELS[player.game_slug]) || player.activity_label;
@@ -292,7 +320,8 @@ export function filterPlayers(players: ActivePlayer[], filter: PlayerFilter, sea
       && !(player.activity_state === "playing" && player.game_mode === filter)) return false;
     if (!needle) return true;
     const haystack = [
-      player.display_name, accountBadge(player), player.activity_label, gameName(player), player.game_mode,
+      player.display_name, player.oauth_name ?? "", player.email ?? "",
+      accountBadge(player), player.activity_label, gameName(player), player.game_mode,
       player.device_type, player.os_name, player.browser_name, player.gpu_renderer ?? "",
     ].join(" ").toLowerCase();
     return haystack.includes(needle);

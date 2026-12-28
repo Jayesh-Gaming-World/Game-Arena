@@ -47,12 +47,16 @@ const players = [
   player({ session_id: "p2", display_name: "Kai", activity_state: "playing", activity_label: "Hyper Puck", game_slug: "hyper_puck", game_mode: "1v1", gpu_renderer: "Apple M2" }),
   player({ session_id: "p3", display_name: "Aria", activity_state: "playing", activity_label: "Strike Zone", game_slug: "strike_zone", game_mode: "dual", device_type: "tablet", os_name: "iPadOS", browser_name: "Safari", viewport_width: 820, viewport_height: 1180, screen_width: 820, screen_height: 1180, cpu_cores: null, memory_gb: null, touch_points: 5 }),
   player({ session_id: "p4", display_name: "Leo", activity_state: "playing", activity_label: "Bullseye", game_slug: "bullseye", game_mode: "solo", os_name: "Windows", browser_name: "Edge", pixel_ratio: 1.25, cpu_cores: 12, memory_gb: 32 }),
-  player({ session_id: "p5", user_id: 7, display_name: "jayeshVenkat", account_type: "google", provider_label: "Google", activity_label: "Developer", session_duration_seconds: 95, activity_duration_seconds: 12, last_seen_seconds_ago: 1 }),
+  player({ session_id: "p5", user_id: 7, display_name: "jayeshVenkat", account_type: "google", provider_label: "Google", oauth_name: "Jayesh Venkatesan", email: "jayesh.player@example.com", activity_label: "Developer", session_duration_seconds: 95, activity_duration_seconds: 12, last_seen_seconds_ago: 1 }),
+  // #193: signed in before oauth_name was stored, so the email stands in as the actual name.
+  player({ session_id: "p7", user_id: 8, display_name: "PixelFox", account_type: "facebook", provider_label: "Facebook", oauth_name: null, email: "legacy.fox@example.org", activity_label: "Lobby" }),
+  // #193: long in-game and OAuth names must wrap instead of clipping or covering the account badge.
+  player({ session_id: "p8", user_id: 9, display_name: "SupercalifragilisticExpialidocious", account_type: "google", provider_label: "Google", oauth_name: "Alexandria Montgomery-Worthington", email: "alexandria.montgomery.worthington@example.com", activity_state: "playing", activity_label: "Turbo Rush", game_slug: "turbo_rush", game_mode: "solo", device_type: "mobile", os_name: "Android" }),
   player({ session_id: "p6", display_name: "Maya", activity_label: "Lobby", device_type: "mobile", os_name: "iOS", browser_name: "Safari", viewport_width: 390, viewport_height: 844, screen_width: 390, screen_height: 844, pixel_ratio: 3, cpu_cores: null, memory_gb: null, touch_points: 5, network_type: "4g", last_seen_seconds_ago: 12 }),
 ];
 
 const summary = {
-  total_online: 6, playing: 4, hanging_out: 2, solo: 1, dual: 1, one_v_one: 2, desktop: 3, mobile: 2, tablet: 1,
+  total_online: 8, playing: 5, hanging_out: 3, solo: 2, dual: 1, one_v_one: 2, desktop: 4, mobile: 3, tablet: 1,
 };
 const gameSlugs = [
   "basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings", "strike-zone",
@@ -224,7 +228,7 @@ async function run(browser, mobile) {
   const tool = page.locator("#developer-tool-players");
   await tool.waitFor();
   await page.waitForFunction(() => /\d/.test(document.querySelector("#developer-tool-players")?.textContent ?? ""));
-  assert.match(await tool.innerText(), /Active Players[\s\S]*6/, tag + " Developer menu shows the online count");
+  assert.match(await tool.innerText(), /Active Players[\s\S]*8/, tag + " Developer menu shows the online count");
   await inside(page, "#developer-tool-players", tag + " Active Players button");
   await page.waitForTimeout(700);
   await capture(page, tag + "-developer-menu");
@@ -294,7 +298,7 @@ async function run(browser, mobile) {
   await tool.click();
   await page.locator("#dev-active-players").waitFor();
   await page.locator(".devap-card").first().waitFor();
-  assert.equal(await page.locator(".devap-card").count(), 6, tag + " lists every active player");
+  assert.equal(await page.locator(".devap-card").count(), 8, tag + " lists every active player");
   const text = (await page.locator("#dev-active-players").innerText()).replace(/\s+/g, " ");
   for (const expected of ["Active Players Online", "Playing · Fast Hoops · 1v1", "Playing · Strike Zone · Dual", "Playing · Bullseye · Solo", "Hanging out · Developer", "Session 14m 22s", "In game 4m 10s", "Android · Chrome", "8 cores"]) {
     assert.ok(text.toLowerCase().includes(expected.toLowerCase()), tag + " missing " + expected + " in " + text.slice(0, 900));
@@ -313,7 +317,7 @@ async function run(browser, mobile) {
   }
   await textFits(page, ".devap-badge, .devap-stat-label, .devap-session, .devap-activity, .devap-os, .devap-pill", tag);
   const statText = (await page.locator(".devap-stats").innerText()).replace(/\s+/g, " ");
-  for (const expected of ["Total Online 6", "Playing Now 4", "Solo 1 · Dual 1 · 1v1 2", "Hanging Out 2", "Desktop 3 · Mobile 2 · Tablet 1"]) {
+  for (const expected of ["Total Online 8", "Playing Now 5", "Solo 2 · Dual 1 · 1v1 2", "Hanging Out 3", "Desktop 4 · Mobile 3 · Tablet 1"]) {
     assert.ok(statText.toLowerCase().includes(expected.toLowerCase()), tag + " summary missing " + expected + " in " + statText);
   }
   const firstCard = (await page.locator(".devap-card").first().innerText()).replace(/\s+/g, " ");
@@ -327,14 +331,96 @@ async function run(browser, mobile) {
   await page.getByRole("button", { name: "Dual", exact: true }).click();
   assert.equal(await page.locator(".devap-card").count(), 1, tag + " Dual filter");
   await page.getByRole("button", { name: "Hanging Out", exact: true }).click();
-  assert.equal(await page.locator(".devap-card").count(), 2, tag + " Hanging Out filter");
+  assert.equal(await page.locator(".devap-card").count(), 3, tag + " Hanging Out filter");
   await page.getByRole("button", { name: "All", exact: true }).click();
-  await page.getByPlaceholder("Search name, game, device, OS or browser").fill("safari");
+  await page.getByPlaceholder("Search name, OAuth name, email, game, device, OS or browser").fill("safari");
   assert.equal(await page.locator(".devap-card").count(), 2, tag + " search");
-  await page.getByPlaceholder("Search name, game, device, OS or browser").fill("nobody-matches");
+  await page.getByPlaceholder("Search name, OAuth name, email, game, device, OS or browser").fill("nobody-matches");
   await page.getByText("No players match this filter").waitFor();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  assert.equal(await page.locator(".devap-card").count(), 6, tag + " clear filters");
+  assert.equal(await page.locator(".devap-card").count(), 8, tag + " clear filters");
+
+
+  // #193: "game name (actual name)" with the email on hover/focus of the actual name; guests unchanged.
+  async function checkIdentity(label) {
+    const cardFor = (name) => page.locator(".devap-card").filter({ has: page.locator(".devap-game-name", { hasText: new RegExp("^" + name + "$") }) });
+    const named = cardFor("jayeshVenkat");
+    assert.equal((await named.locator(".devap-name").innerText()).replace(/\s+/g, " ").trim(), "jayeshVenkat (Jayesh Venkatesan)", label + " signed-in player shows game name (OAuth name)");
+    const fallback = cardFor("PixelFox");
+    assert.equal((await fallback.locator(".devap-name").innerText()).replace(/\s+/g, " ").trim(), "PixelFox (legacy.fox@example.org)", label + " missing OAuth name falls back to email");
+    for (const guestName of ["Noah", "Maya"]) {
+      const guest = cardFor(guestName);
+      assert.equal((await guest.locator(".devap-name").innerText()).trim(), guestName, label + " guest stays just the game name");
+      assert.equal(await guest.locator(".devap-actual").count(), 0, label + " guest has no parenthesised identity");
+    }
+    const actual = named.locator(".devap-actual");
+    assert.equal(await actual.getAttribute("title"), "jayesh.player@example.com", label + " actual name carries the email as title");
+    assert.equal(await page.locator(".devap-email-tip").count(), 0, label + " no tooltip before hover");
+    await page.mouse.move(2, 2);
+    await actual.hover();
+    const tip = page.locator(".devap-email-tip");
+    await tip.waitFor();
+    assert.match(await tip.innerText(), /jayesh\.player@example\.com/, label + " hover shows the email");
+    assert.equal(await tip.getAttribute("role"), "tooltip", label + " tooltip is accessible");
+    const tipBox = await tip.boundingBox();
+    const view = page.viewportSize();
+    assert.ok(tipBox && tipBox.x >= 0 && tipBox.x + tipBox.width <= view.width + 1 && tipBox.y >= 0 && tipBox.y + tipBox.height <= view.height + 1,
+      label + " email tooltip stays inside the viewport: " + JSON.stringify(tipBox));
+    const tipClipped = await tip.evaluate((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+    assert.equal(tipClipped, false, label + " email tooltip text is not clipped");
+    await capture(page, label.replace(/\s+/g, "-") + "-email-tooltip");
+    await page.mouse.move(2, 2);
+    await tip.waitFor({ state: "detached" });
+    // Keyboard focus reveals the same email.
+    await actual.focus();
+    await tip.waitFor();
+    assert.match(await tip.innerText(), /jayesh\.player@example\.com/, label + " focus shows the email");
+    await page.locator(".devap-search input").focus();
+    await tip.waitFor({ state: "detached" });
+    // Email fallback: hovering the parenthesised email shows the email too.
+    const fallbackActual = fallback.locator(".devap-actual");
+    assert.equal(await fallbackActual.getAttribute("title"), "legacy.fox@example.org", label + " fallback actual name title");
+    await fallbackActual.hover();
+    await tip.waitFor();
+    assert.match(await tip.innerText(), /legacy\.fox@example\.org/, label + " fallback hover shows the email");
+    await page.mouse.move(2, 2);
+    await tip.waitFor({ state: "detached" });
+
+    // Long names wrap or ellipsize without clipping the card or covering the account badge.
+    for (const card of await page.locator(".devap-card").all()) {
+      const name = await card.locator(".devap-name").boundingBox();
+      const badge = await card.locator(".devap-account").boundingBox();
+      const who = await card.locator(".devap-who").boundingBox();
+      const cardBox = await card.boundingBox();
+      assert.ok(name && badge && who && cardBox, label + " name layout is measurable");
+      assert.ok(!overlaps(name, badge), label + " player name overlaps the account badge");
+      assert.ok(name.x >= cardBox.x - 1 && name.x + name.width <= cardBox.x + cardBox.width + 1, label + " player name is clipped by its card");
+      assert.ok(name.x + name.width <= who.x + who.width + 1, label + " player name overflows its column");
+    }
+    await noClipOrOverlap(page, ".devap-actual", label + " actual names");
+    await textFits(page, ".devap-actual", label);
+    await noOverflow(page, label + " identity");
+  }
+  await checkIdentity(tag + " identity");
+  if (mobile) {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(350);
+    await checkIdentity("landscape identity");
+    await capture(page, "landscape-active-players");
+    await page.setViewportSize(viewport);
+    await page.waitForTimeout(350);
+  }
+
+  // #193: search matches the OAuth name and the email.
+  const searchBox = page.getByPlaceholder("Search name, OAuth name, email, game, device, OS or browser");
+  await searchBox.fill("venkatesan");
+  assert.equal(await page.locator(".devap-card").count(), 1, tag + " search by OAuth name");
+  await searchBox.fill("legacy.fox@");
+  assert.equal(await page.locator(".devap-card").count(), 1, tag + " search by email");
+  await searchBox.fill("montgomery.worthington@");
+  assert.equal(await page.locator(".devap-card").count(), 1, tag + " search by long email");
+  await searchBox.fill("");
+  assert.equal(await page.locator(".devap-card").count(), 8, tag + " search cleared");
 
   // Auto-refresh toggle.
   const auto = page.locator(".devap-auto");
