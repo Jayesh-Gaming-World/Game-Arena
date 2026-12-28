@@ -330,7 +330,8 @@ semantics are in
 [PR lifecycle coordination through MCP](pr-lifecycle-claims.md).
 
 - **Ready for review.** After the four mandatory GitHub Actions checks
-  (`enforce-rules`, `security`, `game-performance` and `watchdog`) pass on
+  (`enforce-rules`, `security`, `game-performance` and `watchdog`) and
+  every selected path-scoped check that runs on the pull request pass on
   the current head, and before marking the draft pull request ready for
   review, the scheduler MUST atomically claim the `ready_for_review` job
   with `claim_pr_job`. If the claim is not acquired, do not mark it ready.

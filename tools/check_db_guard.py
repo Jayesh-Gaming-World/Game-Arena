@@ -3,6 +3,8 @@ import ast
 import os
 from pathlib import Path
 import runpy
+import sys
+import types
 import unittest
 from unittest.mock import patch
 
@@ -36,6 +38,43 @@ class DatabaseGuardTests(unittest.TestCase):
             runpy.run_path(str(GUARD), run_name="__main__")
             self.assertEqual(os.environ["DATABASE_URL"], LOCAL)
             self.assertFalse(overrides.keys() & os.environ.keys())
+
+
+
+
+class WorkerDatabaseTests(unittest.TestCase):
+    """Parallel runs (feedback #250) give each xdist worker its own database."""
+
+    def run_guard(self, worker):
+        env = {"DATABASE_URL": "production", "TEST_DATABASE_URL": LOCAL}
+        if worker is not None:
+            env["PYTEST_XDIST_WORKER"] = worker
+        with patch.dict(os.environ, env):
+            os.environ.pop("PYTEST_XDIST_WORKER", None) if worker is None else None
+            runpy.run_path(str(GUARD), run_name="__main__")
+            return os.environ["DATABASE_URL"]
+
+    def test_single_process_keeps_base_database(self):
+        self.assertEqual(self.run_guard(None), LOCAL)
+
+    def test_worker_gets_its_own_database(self):
+        # The guard preflight runs before dependencies are installed, so stub psycopg.
+        fake_psycopg = types.ModuleType("psycopg")
+        fake_psycopg.connect = lambda *args, **kwargs: None
+        fake_sql = types.ModuleType("psycopg.sql")
+        fake_psycopg.sql = fake_sql
+        with patch.dict(sys.modules, {"psycopg": fake_psycopg, "psycopg.sql": fake_sql}), \
+                patch.object(fake_psycopg, "connect") as connect:
+            connect.return_value.__enter__.return_value.execute.return_value.fetchone.return_value = (1,)
+            for worker in ("gw0", "gw3", "gw11"):
+                self.assertEqual(self.run_guard(worker), LOCAL + "_" + worker)
+            created = connect.call_args_list
+        self.assertEqual([call.args[0] for call in created], [LOCAL] * 3)
+
+    def test_rejects_unexpected_worker_ids(self):
+        for worker in ("", "gw", "GW0", "gw0;drop", "../gw1", "gw1234"):
+            with self.subTest(worker=worker), self.assertRaises(RuntimeError):
+                self.run_guard(worker)
 
 
 if __name__ == "__main__":
