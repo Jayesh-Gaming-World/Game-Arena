@@ -235,12 +235,12 @@ async function run(browser, mobile) {
   // #188: keep every developer action visible and reachable in the responsive menu.
   async function checkDeveloperMenu(label, columns, mustFit) {
     const selector = '[id^="developer-tool-"]';
-    const ids = ["feedbacks", "players", "games", "boosts", "reload", "economy", "contributors"];
+    const ids = ["feedbacks", "git-workflow", "players", "games", "boosts", "reload", "economy", "contributors"];
     const menu = page.locator(selector);
     assert.deepEqual(await menu.evaluateAll(nodes => nodes.map(node => node.id)),
-      ids.map(id => "developer-tool-" + id), label + " all seven actions remain in order");
+      ids.map(id => "developer-tool-" + id), label + " all developer actions remain in order");
     const menuBoxes = await noClipOrOverlap(page, selector, label);
-    assert.equal(menuBoxes.length, ids.length, label + " all seven actions are laid out");
+    assert.equal(menuBoxes.length, ids.length, label + " all developer actions are laid out");
     const modal = await page.locator("#arena-modal").boundingBox();
     assert.ok(modal, label + " developer panel is visible");
     for (let i = 0; i < menuBoxes.length; i++) {

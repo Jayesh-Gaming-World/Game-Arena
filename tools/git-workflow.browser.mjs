@@ -438,11 +438,18 @@ async function exercise(browser, mobile) {
     await page.screenshot({ path: "git-workflow-" + label + "-claim.png", animations: "disabled", caret: "hide" });
 
     if (mobile) {
-      await page.setViewportSize({ width: 844, height: 390 });
+      // Playwright updates viewportSize before mobile Chrome finishes rotating.
+      // Measure only once the document matches the requested orientation.
+      const rotate = async viewport => {
+        await page.setViewportSize(viewport);
+        await page.waitForFunction(({ width, height }) =>
+          innerWidth === width && innerHeight === height, viewport, { timeout: 3000 });
+      };
+      await rotate({ width: 844, height: 390 });
       await assertLayout(page, monitor, "landscape workflow");
       await details.getByText("Claim held for", { exact: true }).first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: "git-workflow-landscape-claim.png", animations: "disabled", caret: "hide" });
-      await page.setViewportSize(size);
+      await rotate(size);
       await assertLayout(page, monitor, label + " restored portrait");
     }
 
