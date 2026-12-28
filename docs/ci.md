@@ -55,7 +55,7 @@ without a worker id, so it never imports `psycopg`.
    tools/test-backend.sh`) for debugging, and test the guard without database
    dependencies (`python3 tools/check_db_guard.py`).
 
-## Mandatory-first CI and the dynamic browser matrix
+## Mandatory-first CI and the static browser matrix
 
 Feedback #237 (Option B) puts the four mandatory checks ahead of the browser
 suites and stops skipped browser checks from using runners.
@@ -83,8 +83,9 @@ aggregates the selected work and fails closed if any shard is missing or fails.
    nothing and runs `tools/ci-affected-checks.mjs --plan` once, so it
    finishes in seconds.
 2. `plan` writes `matrix` (JSON `{"include": [...]}` with only the Lobby
-   startup checks this run needs), `has_suites` (`true` or `false`) and
-   `browser` (`true` or `false`). Pushes to `main` and manual runs plan the
+   startup checks this run needs), `selected` (the selected Lobby shard check
+   names, each wrapped in `|`, for example `|Strike Zone UI|`), `has_suites`
+   (`true` or `false`) and `browser` (`true` or `false`). Pushes to `main` and manual runs plan the
    full suite. A changed-file planning error plans the full suite; if the
    suite manifest itself cannot load, the plan fails and blocks review.
 3. The Lobby startup matrix waits for `plan`, all four mandatory checks,
@@ -93,17 +94,28 @@ aggregates the selected work and fails closed if any shard is missing or fails.
    never starts a browser suite. On pushes to `main`, `enforce-rules` is
    skipped, which does not block the matrix.
 4. When no Lobby startup check is needed (for example a documentation-only
-   pull request), `has_suites` is `false` and the matrix job is skipped, so
-   GitHub Actions never receives an empty matrix. The `browser` startup check
+   pull request), `has_suites` is `false` and every matrix shard is skipped. The `browser` startup check
    is skipped the same way when `plan` reports `browser=false`.
 
 **Runner budget.** The matrix uses `strategy.max-parallel: 6` with
 `fail-fast: false`, so one full-suite run uses at most 6 runners for browser
 checks and leaves slots for the mandatory checks of other pull requests.
-Browser checks that path scoping does not select are left out of the matrix,
-so they never queue and never boot a runner. They no longer appear as
-successful checks that skipped themselves; the `plan` log lists the selected
-checks and the reason. The manifest orders longer estimated jobs first;
+Browser checks that path scoping does not select are still listed in the
+static matrix, but their job-level `if` fails the
+`contains(needs.plan.outputs.selected, format('|{0}|', matrix.check))` gate,
+so they finish as grey `skipped` checks in under a second and never boot a
+runner. The `plan` log lists the selected checks and the reason.
+
+**Constant check denominator (feedback #282).** The Lobby startup matrix is
+declared statically in `lobby-smoke.yml` (`strategy.matrix.include`) with one
+entry per `LOBBY_MATRIX` job in `tools/ci-browser-suites.mjs`, instead of being
+built with `fromJson(needs.plan.outputs.matrix)` after `plan` finishes. GitHub
+therefore registers every shard check name from the start of the run, so the
+pull request Checks total stays constant (no jump such as `X/13` to `X/36`)
+and progress only moves forward. `tools/ci-browser-suites.test.mjs` parses the
+static list and fails if it differs from `LOBBY_MATRIX`, so a new browser suite
+must be added to both. `multiplayer-browser.yml` already uses a static group
+matrix. The manifest orders longer estimated jobs first;
 Hardcore expands into four disjoint jobs (layout, desktop, phone and
 landscape), preserving all 19 scenarios and the original primary check name.
 
@@ -113,10 +125,13 @@ cancels superseded runs, so every post-merge `main` run finishes and
 regressions stay visible.
 
 To reuse this on another project, keep the mandatory jobs and the browser
-matrix in one workflow, add a `plan` job that outputs a matrix of the checks
-the change needs plus a `has_suites` flag, gate the matrix on
-`needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
-`max-parallel` below the account's concurrent runner limit.
+matrix in one workflow, declare the full matrix statically, add a `plan` job
+that outputs the selected check names (delimited, for example `|name|`) plus a
+`has_suites` flag, gate each matrix job on `needs: [plan, <mandatory jobs>]`
+with `has_suites == 'true'` and a `contains()` check of its own name in the
+selected list, and set `max-parallel` below the account's concurrent runner
+limit. Add a unit test that keeps the static list in sync with the suite
+manifest.
 
 ## Shared build artifacts and browser shards
 
@@ -194,8 +209,9 @@ which checks are needed:
 
 The four mandatory checks (`enforce-rules`, `security`, `game-performance`
 and `watchdog`) always run in full on every pull request. A Lobby startup
-check that path scoping does not need is left out of the dynamic matrix, so it
-never starts a runner and does not appear in the checks list. The `plan` log
+check that path scoping does not need stays in the static matrix but is
+skipped by its job-level gate, so it never starts a runner and shows as a
+grey `skipped` check. The `plan` log
 names the selected checks and the reason. The `two-players` aggregate check still reports success when path scoping
 explicitly selects no multiplayer work; it does not start a database or
 browser runner.
@@ -213,9 +229,9 @@ every other assistant or scheduler, and human contributors.
   marking a pull request ready for review, or merging it, all four mandatory
   checks **and** every selected path-scoped check that runs on that pull
   request must pass on the latest head. A Lobby startup browser check that
-  path scoping does not select is left out of the dynamic matrix, so it never
-  starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts when
+  path scoping does not select stays in the static matrix but is skipped by
+  its job-level gate, so it never starts and shows as `skipped` on the pull
+  request; that skipped result is not a missing or failed check. `two-players` runs in its own workflow and still starts when
   it is not needed: it logs `Skipping two-players` and exits 0, which counts
   as a pass. A failed or pending selected check, or a selected check that
   should have run but is missing, blocks ready for review and merge, even

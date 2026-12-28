@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   # Fast planner (feedback #237): runs the path-scope selector once and outputs
-  # the dynamic browser matrix. It installs nothing, so it finishes in seconds.
+  # which browser checks this run needs. It installs nothing, so it finishes in seconds.
   plan:
     name: plan
     if: github.event_name != 'pull_request' || github.event.action != 'edited'
@@ -25,6 +25,8 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_suites: ${{ steps.plan.outputs.has_suites }}
       browser: ${{ steps.plan.outputs.browser }}
+      # Feedback #282: |check| names of the selected Lobby shards, read by the static matrix gate.
+      selected: ${{ steps.plan.outputs.selected }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,9 +49,10 @@ jobs:
           fi
           if ! grep -q '^matrix=' "$GITHUB_OUTPUT" 2>/dev/null ||
              ! grep -q '^has_suites=' "$GITHUB_OUTPUT" ||
-             ! grep -q '^browser=' "$GITHUB_OUTPUT"; then
+             ! grep -q '^browser=' "$GITHUB_OUTPUT" ||
+             ! grep -q '^selected=' "$GITHUB_OUTPUT"; then
             echo "Planning failed; running the full browser suite."
-            node --input-type=module -e 'import { appendFileSync } from "node:fs"; import { fullPlan } from "./tools/ci-affected-checks.mjs"; const p = fullPlan(); appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + p.matrix + "\nhas_suites=true\nbrowser=true\n");'
+            node --input-type=module -e 'import { appendFileSync } from "node:fs"; import { fullPlan } from "./tools/ci-affected-checks.mjs"; const p = fullPlan(); appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + p.matrix + "\nhas_suites=true\nbrowser=true\nselected=" + p.selected + "\n");'
             # If even the full matrix cannot be constructed, fail the plan rather
             # than silently scheduling an obsolete subset of the browser checks.
           fi
@@ -210,8 +213,8 @@ jobs:
     # Separate checks let the smoke test finish independently of the dialog suite.
     name: ${{ matrix.check }}
     # Mandatory-first CI (feedback #237): the plan job decides which browser
-    # checks this run needs, so checks a pull request does not need never queue
-    # and never boot a runner. The browser checks start only after all four
+    # checks this run needs, so checks a pull request does not need never boot
+    # a runner. The browser checks start only after all four
     # mandatory checks pass, and at most 6 run at once so one full-suite run
     # leaves runner slots for mandatory checks on other pull requests.
     needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
@@ -223,11 +226,40 @@ jobs:
       (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
        needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
       needs.game-performance.result == 'success' &&
-      needs.watchdog.result == 'success'
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, format('|{0}|', matrix.check))
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+      # Static matrix (feedback #282): every browser shard is declared here so
+      # GitHub registers all check names from the start of the run and the
+      # Checks denominator never jumps when plan finishes. Shards that plan did
+      # not select fail the contains() gate above and skip without a runner.
+      # Keep these entries identical to LOBBY_MATRIX in tools/ci-browser-suites.mjs
+      # (tools/ci-browser-suites.test.mjs fails if they drift).
+      matrix:
+        include:
+          - { check: "Arena Boosts UI", suite: "Arena Boosts UI", seconds: 426, minutes: 20 }
+          - { check: "Turbo Rush UI", suite: "Turbo Rush UI", seconds: 405, minutes: 15 }
+          - { check: "Turbo Tracks UI", suite: "Turbo Tracks UI", seconds: 290, minutes: 15 }
+          - { check: "Story campaigns UI", suite: "Story campaigns UI", seconds: 273, minutes: 15 }
+          - { check: "Hardcore UI", suite: "Hardcore UI", seconds: 270, minutes: 25 }
+          - { check: "Fast Hoops idle UI", suite: "Fast Hoops idle UI", seconds: 233, minutes: 15 }
+          - { check: "Hyper Puck UI", suite: "Hyper Puck UI", seconds: 210, minutes: 15 }
+          - { check: "Hardcore UI - desktop", suite: "Hardcore UI", seconds: 200, minutes: 25 }
+          - { check: "Dialog regressions", suite: "Dialog regressions", seconds: 198, minutes: 10 }
+          - { check: "Hardcore UI - landscape", suite: "Hardcore UI", seconds: 180, minutes: 25 }
+          - { check: "Hardcore UI - phone", suite: "Hardcore UI", seconds: 180, minutes: 25 }
+          - { check: "Git Workflow UI", suite: "Git Workflow UI", seconds: 165, minutes: 10 }
+          - { check: "Strike Zone UI", suite: "Strike Zone UI", seconds: 154, minutes: 15 }
+          - { check: "Hyper Puck V2 UI", suite: "Hyper Puck V2 UI", seconds: 149, minutes: 15 }
+          - { check: "Fast Hoops UI", suite: "Fast Hoops UI", seconds: 134, minutes: 10 }
+          - { check: "Arena Shop UI", suite: "Arena Shop UI", seconds: 122, minutes: 15 }
+          - { check: "Active Players UI", suite: "Active Players UI", seconds: 120, minutes: 10 }
+          - { check: "Test Suites UI", suite: "Test Suites UI", seconds: 120, minutes: 10 }
+          - { check: "Account Info UI", suite: "Account Info UI", seconds: 98, minutes: 10 }
+          - { check: "Lobby startup performance", suite: "Lobby startup performance", seconds: 89, minutes: 10 }
+          - { check: "Lobby smoke", suite: "Lobby smoke", seconds: 76, minutes: 10 }
     runs-on: ubuntu-24.04
     # Some browser checks play whole runs under software rendering.
     timeout-minutes: ${{ matrix.minutes || 10 }}

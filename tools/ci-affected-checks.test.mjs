@@ -9,11 +9,12 @@ const pr = files => affectedChecks({ event: "pull_request", files });
 
 test("the check list matches the browser checks in the workflows", () => {
   const lobby = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
-  // Feedback #237: the plan job builds the dynamic matrix from LOBBY_MATRIX.
+  // Feedback #282: the workflow declares a static matrix listing every LOBBY_MATRIX check.
   const matrix = new Set(LOBBY_MATRIX.map(entry => entry.suite));
   assert.deepEqual(new Set(BROWSER_CHECKS), new Set([...matrix, "browser", "two-players"]));
   for (const suite of matrix) assert.ok(LOBBY_MATRIX.some(entry => entry.check === suite), suite + " retains its check name");
-  assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
+  assert.doesNotMatch(lobby, /fromJson\(/);
+  for (const entry of LOBBY_MATRIX) assert.ok(lobby.includes("- { check: " + JSON.stringify(entry.check) + ","), entry.check + " is declared in the static matrix");
 });
 
 test("pushes to main and manual runs always run the full browser suite", () => {

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { BROWSER_SUITES, HARDCORE_SHARDS, LOBBY_MATRIX, browserCommands, hardcoreCasePlan } from "./ci-browser-suites.mjs";
 import { BROWSER_CHECKS, affectedChecks, planOutputs } from "./ci-affected-checks.mjs";
 
@@ -99,4 +100,41 @@ test("multiplayer-only shard planner changes select only the aggregate multiplay
   const result = affectedChecks({ files: ["tools/multiplayer-ci-plan.mjs"] });
   assert.deepEqual(Object.entries(result.checks).filter(([, selected]) => selected).map(([check]) => check), ["two-players"]);
   assert.deepEqual(JSON.parse(planOutputs(result).matrix).include, []);
+});
+
+// Feedback #282: the Lobby startup matrix is declared statically so GitHub
+// registers every shard check from the start of the run. It must list exactly
+// the LOBBY_MATRIX entries, in the same order, or the two drift apart.
+test("the static Lobby startup matrix matches LOBBY_MATRIX exactly (#282)", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  const lobbyStart = workflow.indexOf("\n  lobby:\n");
+  assert.ok(lobbyStart >= 0, "lobby job exists");
+  const lobby = workflow.slice(lobbyStart + 1);
+  const block = lobby.match(/\n      matrix:\n        include:\n((?:          - \{[^\n]*\}\n)+)/);
+  assert.ok(block, "lobby declares a static matrix include list");
+  const entries = block[1].trimEnd().split("\n").map(line => {
+    const m = line.match(/^          - \{ check: (".*?"), suite: (".*?"), seconds: (\d+), minutes: (\d+) \}$/);
+    assert.ok(m, "unrecognised static matrix entry: " + line);
+    return { check: JSON.parse(m[1]), suite: JSON.parse(m[2]), seconds: Number(m[3]), minutes: Number(m[4]) };
+  });
+  assert.deepEqual(entries, LOBBY_MATRIX.map(({ check, suite, seconds, minutes }) => ({ check, suite, seconds, minutes })));
+  assert.doesNotMatch(workflow, /fromJson\(needs\.plan\.outputs\.matrix\)/, "the matrix must not be built dynamically from plan outputs");
+  // Each static shard runs only when plan selected it; otherwise it skips without a runner.
+  assert.match(lobby, /contains\(needs\.plan\.outputs\.selected, format\('\|\{0\}\|', matrix\.check\)\)/);
+  assert.match(workflow, /^      selected: \$\{\{ steps\.plan\.outputs\.selected \}\}$/m);
+  for (const entry of LOBBY_MATRIX) assert.ok(!entry.check.includes("|"), entry.check + " must not contain the | delimiter");
+});
+
+test("plan outputs list the selected Lobby shard checks between | delimiters (#282)", () => {
+  const docs = planOutputs(affectedChecks({ event: "pull_request", files: ["docs/ci.md"] }));
+  assert.equal(docs.selected, "||");
+  const strike = planOutputs(affectedChecks({ event: "pull_request", files: ["client/src/bowling/StrikeZone.tsx"] }));
+  const selected = strike.selected.split("|").filter(Boolean);
+  assert.deepEqual(selected, JSON.parse(strike.matrix).include.map(entry => entry.check));
+  assert.ok(selected.includes("Strike Zone UI"));
+  assert.ok(strike.selected.startsWith("|") && strike.selected.endsWith("|"));
+  for (const event of ["push", "workflow_dispatch"]) {
+    const full = planOutputs(affectedChecks({ event, files: ["docs/ci.md"] }));
+    assert.deepEqual(full.selected.split("|").filter(Boolean), LOBBY_MATRIX.map(entry => entry.check));
+  }
 });

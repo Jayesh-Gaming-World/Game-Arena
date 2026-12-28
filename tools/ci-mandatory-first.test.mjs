@@ -1,5 +1,5 @@
 
-// Feedback #237: mandatory-first CI with a dynamic browser matrix.
+// Feedback #237: mandatory-first CI. Feedback #282: the browser matrix is static.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
@@ -45,25 +45,27 @@ test("enforce-rules and security run once, inside the unified Lobby startup work
   assert.match(job("enforce-rules"), /if: github\.event_name == 'pull_request'/);
 });
 
-test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
+test("the plan job outputs the selected checks and the empty-matrix flag", () => {
   const p = job("plan");
   assert.match(p, /fetch-depth: 0/);
   assert.match(p, /node tools\/ci-affected-checks\.mjs --plan/);
-  for (const key of ["matrix", "has_suites", "browser"]) assert.match(p, new RegExp("^      " + key + ": \\$\\{\\{ steps\\.plan\\.outputs\\." + key + " \\}\\}$", "m"));
+  for (const key of ["matrix", "has_suites", "browser", "selected"]) assert.match(p, new RegExp("^      " + key + ": \\$\\{\\{ steps\\.plan\\.outputs\\." + key + " \\}\\}$", "m"));
   assert.doesNotMatch(p, /npm ci|setup-node/, "the plan job must stay fast and install nothing");
 });
 
-test("the browser matrix is dynamic, capped at 6, and gated on all four mandatory checks", () => {
+test("the browser matrix is static, capped at 6, and gated on all four mandatory checks", () => {
   const lobby = job("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
   assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build\]/);
   assert.match(lobby, /max-parallel: 6/);
   assert.match(lobby, /fail-fast: false/);
-  assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
+  assert.doesNotMatch(lobby, /fromJson\(/, "a dynamic matrix would hide shard names until plan finishes");
+  assert.match(lobby, /^      matrix:\n        include:\n/m);
+  assert.match(lobby, /contains\(needs\.plan\.outputs\.selected, format\('\|\{0\}\|', matrix\.check\)\)/);
   assert.match(lobby, /needs\.plan\.outputs\.has_suites == 'true'/);
   for (const name of MANDATORY) assert.match(lobby, new RegExp("needs\\." + name + "\\.result == 'success'"), name);
   assert.doesNotMatch(lobby, /steps\.affected/, "suites left out of the matrix never boot a runner");
-  assert.doesNotMatch(lobby, /- check: /);
+  assert.equal((lobby.match(/^          - \{ check: /gm) ?? []).length, LOBBY_MATRIX.length);
 });
 
 test("the browser startup check is planned and gated the same way", () => {

@@ -40,6 +40,8 @@ export const BROWSER_CHECKS = [
  * has_suites: "true" when the matrix is not empty, so an empty matrix never
  * reaches GitHub Actions (an empty matrix is an error).
  * browser / two_players: "true" when that separate browser check is needed.
+ * selected: "|check|check|" list of the selected Lobby shard check names, read
+ * by the static matrix in lobby-smoke.yml so unselected shards skip (feedback #282).
  */
 export function planOutputs(result) {
   const include = LOBBY_MATRIX.filter(entry => result.checks[entry.suite]);
@@ -48,6 +50,7 @@ export function planOutputs(result) {
     has_suites: include.length ? "true" : "false",
     browser: result.checks.browser ? "true" : "false",
     two_players: result.checks["two-players"] ? "true" : "false",
+    selected: "|" + include.map(entry => entry.check).join("|") + "|",
     reason: result.reason,
   };
 }
@@ -337,14 +340,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     plan = Boolean(options.plan);
     result = decide(options);
     if (plan) {
-      // Plan job (feedback #237): emit the dynamic browser matrix once, so
+      // Plan job (feedback #237): emit the selected browser checks once, so
       // browser checks a pull request does not need never queue a runner.
       const outputs = planOutputs(result);
       console.log(result.reason);
       const include = JSON.parse(outputs.matrix).include.map(entry => entry.check);
       console.log("Lobby startup checks to run: " + (include.join(", ") || "none"));
       console.log("browser: " + outputs.browser + "; two-players: " + outputs.two_players);
-      writeOutputs([["matrix", outputs.matrix], ["has_suites", outputs.has_suites], ["browser", outputs.browser], ["two_players", outputs.two_players]]);
+      writeOutputs([["matrix", outputs.matrix], ["has_suites", outputs.has_suites], ["browser", outputs.browser], ["two_players", outputs.two_players], ["selected", outputs.selected]]);
       if (!process.env.GITHUB_OUTPUT) console.log(JSON.stringify(outputs, null, 2));
     } else {
       if (check && !BROWSER_CHECKS.includes(check)) throw new Error("Unknown browser check " + check);
@@ -371,7 +374,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (plan) {
       const outputs = fullPlan();
       console.log("Could not plan affected browser checks (" + (error?.message ?? error) + "); running the full browser suite.");
-      writeOutputs([["matrix", outputs.matrix], ["has_suites", "true"], ["browser", "true"], ["two_players", "true"]]);
+      writeOutputs([["matrix", outputs.matrix], ["has_suites", "true"], ["browser", "true"], ["two_players", "true"], ["selected", outputs.selected]]);
     } else {
       console.log("Could not decide affected browser checks (" + (error?.message ?? error) + "); running this browser check.");
       if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "run=true\n");

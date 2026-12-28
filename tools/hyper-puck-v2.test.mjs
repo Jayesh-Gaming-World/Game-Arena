@@ -240,12 +240,12 @@ test("V2 ships archived, registered beside V1, and needs no 3D code", async () =
 
 test("CI runs the Hyper Puck V2 browser check (#212)", () => {
   const workflow = read(".github/workflows/lobby-smoke.yml");
-  // Feedback #237: the plan job builds the browser matrix from LOBBY_MATRIX.
+  // Feedback #282: the workflow declares a static matrix listing every LOBBY_MATRIX check.
   // LOBBY_MATRIX is imported at the top of this file.
   const entry = LOBBY_MATRIX.find(entry => entry.check === "Hyper Puck V2 UI");
   assert.equal(entry.suite, "Hyper Puck V2 UI");
   assert.equal(entry.minutes, 15);
   assert.deepEqual(browserCommands(entry.check), [["tools/hyper-puck-v2.browser.mjs"]]);
-  assert.match(workflow, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
+  assert.ok(workflow.includes('- { check: "Hyper Puck V2 UI", suite: "Hyper Puck V2 UI", seconds: ' + entry.seconds + ', minutes: 15 }'));
   assert.match(workflow, /NODE_PATH=\S+ node tools\/ci-browser-suites\.mjs --check "\$BROWSER_CHECK"/);
 });
