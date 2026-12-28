@@ -97,9 +97,11 @@ aggregates the selected work and fails closed if any shard is missing or fails.
    GitHub Actions never receives an empty matrix. The `browser` startup check
    is skipped the same way when `plan` reports `browser=false`.
 
-**Runner budget.** The matrix uses `strategy.max-parallel: 6` with
-`fail-fast: false`, so one full-suite run uses at most 6 runners for browser
-checks and leaves slots for the mandatory checks of other pull requests.
+**Runner budget.** The Lobby matrix `max-parallel` depends on the priority
+lane (feedback #272): 20 for a `priority:critical` draft, 10 for a
+`priority:high` draft, a ready-for-review pull request, `main` and manual
+runs, and 4 for a standard draft. `fail-fast: false` still applies.
+Browser checks that path scoping does not select are left out of the matrix,
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
 successful checks that skipped themselves; the `plan` log lists the selected
@@ -117,6 +119,88 @@ matrix in one workflow, add a `plan` job that outputs a matrix of the checks
 the change needs plus a `has_suites` flag, gate the matrix on
 `needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
 `max-parallel` below the account's concurrent runner limit.
+
+
+## Priority lanes (`priority:critical` and `priority:high`)
+
+GitHub-hosted runners have no native priority queue. On the Free plan the
+account runs at most 20 jobs at once, and queued jobs start roughly in the
+order they were queued. Feedback #272 adds three lanes so a blocker pull
+request can take the runners it needs.
+
+| Tier | Who | Concurrency group | Lobby `max-parallel` | Preempted? |
+| --- | --- | --- | --- | --- |
+| 1 | Draft pull request labeled `priority:critical` | Own group per pull request | 20 | Never |
+| 2 | Draft labeled `priority:high`, every ready-for-review pull request, pushes to `main`, manual runs | Own group per pull request, or one group per run on `main` | 10 | A `priority:high` draft yields only while a tier 1 run is active. Ready-for-review pull requests and `main` are never preempted. |
+| 3 | Standard draft with neither priority label | Two shared slots, `draft-slot-0` and `draft-slot-1`, with `queue: max` | 4 | Yields while a tier 1 run is active. |
+
+Only `jayeshVenkat` may apply `priority:critical` or `priority:high`.
+`enforce-rules` reads the pull request's issue events, follows pagination,
+and uses the last `labeled` event for each priority label that is still on
+the pull request. If anyone else applied it, `enforce-rules` fails and says
+to remove the label or ask `jayeshVenkat` to apply it.
+
+**Live promotion.** A run's concurrency group and `max-parallel` are fixed
+when the run starts, so adding a label cannot move an existing run into
+another lane. The main CI workflows (`lobby-smoke.yml`,
+`multiplayer-browser.yml` and `isolated-preview.yml`) do **not** listen to
+`labeled`. They run on `opened`, `synchronize`, `reopened` and
+`ready_for_review` (Lobby startup also runs on `edited`). Adding
+`documentation`, `actor:*` or any other label therefore never starts those
+workflows and never creates skipped checks that replace the real check list.
+
+Only `priority-lane.yml` listens to `labeled`. Its jobs are named `promote`
+and `coordinate`, which are not required checks. The `promote` job runs only
+when the added label is `priority:critical` or `priority:high`. If
+`jayeshVenkat` applied the label to a draft, it cancels older queued or
+in-progress CI runs of that same pull request and head SHA, then closes and
+reopens the draft. The `reopened` event starts a fresh `pull_request` run
+whose payload includes the new labels, so that run uses the priority lane.
+Marking a draft ready for review already starts a fast-lane run, so that
+event only cancels the older draft-lane runs of the same pull request.
+Those older runs are the active runs created before the `ready_for_review`
+transition. The Lobby startup, Multiplayer browser and Isolated Game Arena
+preview runs started by that same event are created together with the
+`promote` run, so promotion leaves them alone and does not restart them.
+Promotion never uses the rerun API.
+
+**Preemption and resume.** When a `priority:critical` draft starts, it
+cancels healthy in-flight runs of `priority:high` drafts and standard
+drafts. It never cancels `main`, ready-for-review pull requests, or another
+`priority:critical` pull request. Each cancelled run is recorded with a
+pull request comment containing `[yielded-to-priority:critical]`. A draft
+that starts while tier 1 is active cancels itself in `plan` after recording
+the same marker, so it does not take a runner.
+
+When a CI workflow run completes, `Priority lane` resumes yielded drafts if
+no `priority:critical` run is still active. It resumes a draft only when the
+yielded run was cancelled, none of its jobs failed, the pull request is
+still an open draft at the same head SHA, and no newer run exists for that
+head. Resume closes and reopens the draft, which starts a fresh
+`pull_request` run. Failed jobs are never rerun. A run that failed is left
+failed.
+
+`queue: max` lets several standard drafts wait in a slot instead of
+cancelling the previously pending run. It cannot be combined with
+`cancel-in-progress: true`. These workflows set `cancel-in-progress: false`,
+and pushes to `main` use a unique group per run, so `main` is never
+cancelled by a newer run.
+
+Fork pull requests receive a read-only `GITHUB_TOKEN` on `pull_request`, so
+their own jobs cannot cancel runs. After this workflow is on `main`, the
+`workflow_run` job in `Priority lane` uses the default-branch token to
+cancel superseded runs and to preempt lower-tier drafts for a fork
+`priority:critical` pull request. A superseded run is an older active run
+of the same CI workflow for the same pull request and head SHA; promotion
+does not rename runs, so unrelated labels cannot create skipped checks and
+the newer run is identified by workflow and run id.
+
+To reuse this on another project, add the two labels, put the lane
+expression in workflow-level `concurrency` with `queue: max` and
+`cancel-in-progress: false`, scale `strategy.max-parallel` with the same
+expression, keep `labeled` off the main CI workflows so unrelated labels never create skipped checks, enforce
+the maintainer on the last `labeled` event, and resume only cancelled runs
+that recorded a yield marker and had no failed job.
 
 ## Shared build artifacts and browser shards
 
