@@ -29,7 +29,8 @@
 .devfb-bar { flex: none; }
 .devfb-heading { display: flex; align-items: center; gap: 10px; }
 .devfb-count { flex: none; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--field); color: var(--gold); font-weight: 800; font-size: 12px; font-variant-numeric: tabular-nums; }
-.devfb-heading .devfb-refresh { margin-left: auto; }
+.devfb-heading :is(.devfb-switch, .devfb-refresh) { margin-left: auto; }
+.devfb-heading .devfb-switch + .devfb-refresh { margin-left: 0; }
 
 .devfb-btn {
   flex: none;
@@ -211,9 +212,14 @@
   .devfb { gap: 8px; padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
   .devfb h1 { font-size: 17px; }
   .devfb-heading { gap: 6px; }
+  #dev-feedbacks .devfb-heading h1 { white-space: normal; line-height: 1.2; overflow: visible; overflow-wrap: anywhere; }
+  .devfb-heading .devfb-count { padding-inline: 6px; }
   .devfb-heading .devfb-btn { width: 40px; padding: 0; }
   .devfb-heading em { display: none; }
   .devfb-heading .devfb-btn > span { font-size: 19px; line-height: 1; }
+  .devfb-heading .devfb-switch { width: auto; max-width: 84px; padding-inline: 6px; }
+  .devfb-heading .devfb-switch > span { display: none; }
+  .devfb-heading .devfb-switch > em { display: block; font-size: 12px; line-height: 1.1; }
   .devfb-stat { flex-direction: column; align-items: center; gap: 0; min-width: 72px; padding: 6px 10px; }
   .devfb-stat strong { font-size: 18px; }
   .devfb-search { flex: 1 1 0; }
@@ -235,6 +241,7 @@
 @media (max-width: 360px) {
   .devfb h1 { white-space: normal; font-size: 15px; line-height: 1.2; }
   .devfb-heading .devfb-btn { width: 36px; }
+  .devfb-heading .devfb-switch { width: auto; max-width: 64px; }
 }
 
 /* Reusable-learning metadata: scope, game and tag chips plus the learning rule. */

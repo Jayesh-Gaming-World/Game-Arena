@@ -2,6 +2,7 @@ export type FeedbacksPageProps = {
   apiBase: string;
   token: string;
   onBack: () => void;
+  onGitWorkflow: () => void;
   onClose: () => void;
 };
 

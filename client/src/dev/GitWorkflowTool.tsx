@@ -2,6 +2,7 @@ export type GitWorkflowToolProps = {
   apiBase: string;
   token: string;
   onBack: () => void;
+  onFeedbacks: () => void;
   onClose: () => void;
 };
 

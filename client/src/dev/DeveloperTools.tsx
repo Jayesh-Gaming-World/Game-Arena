@@ -135,7 +135,8 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
   if (tool === "feedbacks") {
     return (
       <Suspense fallback={null}>
-        <FeedbacksPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+        <FeedbacksPage apiBase={apiBase} token={token} onBack={() => setTool(null)}
+          onGitWorkflow={() => setTool("git-workflow")} onClose={onClose} />
       </Suspense>
     );
   }
@@ -143,7 +144,8 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
   if (tool === "git-workflow") {
     return (
       <Suspense fallback={null}>
-        <GitWorkflowTool apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+        <GitWorkflowTool apiBase={apiBase} token={token} onBack={() => setTool(null)}
+          onFeedbacks={() => setTool("feedbacks")} onClose={onClose} />
       </Suspense>
     );
   }
