@@ -50,7 +50,7 @@ const reports = [
       recovery_eligible_at: time(-62), updated_at: time(-962), status: "recovery_needed",
       checkpoint: "Action remains locked. Verify fork state before any retry.", last_verified_action: "mark_fixed",
     })] }),
-  report(203, "Improve scoreboard layout", "merged", 241, { feedback_status: "fixed" }),
+  report(203, "Improve scoreboard layout", "merged", 241, { feedback_status: "fixed", owner_login: null }),
   report(208, "Practice mode improvements", "pr_ready", 246, { owner_login: "jayeshVenkat", actor: "claude" }),
   report(209, "Controller accessibility", "in_progress", null),
   report(210, "Improve game instructions", "open", null, { feedback_status: "open", owner_login: null, actor: null }),
@@ -66,7 +66,7 @@ const reports = [
       action_started_at: time(-960), active_action: "close_feedback", recovery_eligible_at: time(-60),
       checkpoint: "Closure may have succeeded. Read back before finishing.", status: "recovery_needed",
     })] }),
-  report(211, "Unverified PR association", "unknown", null, { pr_state: "unknown" }),
+  report(211, "Unverified PR association", "unknown", null, { pr_state: "unknown", actor: null }),
   report(212, "Fixed item awaiting verified PR association", "unknown", null, { feedback_status: "fixed", pr_state: "unknown" }),
 ];
 const activeReports = reports.filter(r => ["in_progress", "fixed"].includes(r.feedback_status));
@@ -396,6 +396,16 @@ async function exercise(browser, mobile) {
     await status(201, "recovery_needed").first().waitFor(); // even when report already closed
     await status(202, "completed").first().waitFor();
     assert.match(await row(206).innerText(), /chatgpt/i);
+    // Owner and bot actor share one inline label: login(actor).
+    const ownerText = async (id) => (await row(id).locator(".devgw-owner").allInnerTexts()).map(t => t.trim());
+    assert.deepEqual(await ownerText(206), ["vsundramurthy(chatgpt)", "vsundramurthy(chatgpt)"], label + " claim rows show login(actor)");
+    assert.deepEqual(await ownerText(204), ["jayeshVenkat(grok-bot)"], label + " recovery row shows login(actor)");
+    assert.deepEqual(await ownerText(208), ["jayeshVenkat(claude)"], label + " unclaimed row shows login(actor)");
+    assert.deepEqual(await ownerText(203), ["chatgpt"], label + " actor-only row has no empty parentheses");
+    assert.deepEqual(await ownerText(211), ["vsundramurthy"], label + " login-only row has no empty parentheses");
+    assert.deepEqual(await ownerText(210), ["Unassigned"], label + " unknown owner stays Unassigned");
+    const stackedOwner = await monitor.locator(".devgw-claim-row small").filter({ hasText: /^\s*(vsundramurthy|jayeshVenkat)\s*$/ }).count();
+    assert.equal(stackedOwner, 0, label + " owner login is not stacked under the actor");
     assert.match(await row(206).innerText(), /local[ -]primary/i);
     assert.match(await row(207).innerText(), /cloud[ -]standby/i);
     assert.match(await row(204).innerText(), /sync[ _-]fork/i);
@@ -569,6 +579,12 @@ async function exercise(browser, mobile) {
     }
     assert.match(detailText, /(?:6m\s+(4[0-9]|5[0-9])s|7m\s+[0-9]s)/i, label + " claim age derived from server snapshot");
     assert.match(detailText, /(?:12m\s+[0-2]?[0-9]s|11m\s+5[0-9]s)/i, label + " lease countdown derived from server snapshot");
+    const ownerMetric = details.locator(".devgw-metrics > div").filter({ has: page.getByText("Lifecycle owner", { exact: true }) });
+    assert.match(await ownerMetric.innerText(), /vsundramurthy\(chatgpt\)/, label + " detail lifecycle owner is login(actor)");
+    const holderMetric = details.locator(".devgw-metrics > div").filter({ has: page.getByText("Claim holder", { exact: true }) }).first();
+    const holderText = await holderMetric.innerText();
+    assert.match(holderText, /vsundramurthy\(chatgpt\) · Local primary/, label + " claim holder is login(actor) plus worker: " + holderText);
+    assert.equal((holderText.match(/vsundramurthy/g) || []).length, 1, label + " claim holder does not repeat the owner login");
     const doneDetail = await details.locator('.devgw-claim-detail[data-claim-status="completed"]').innerText();
     assert.match(doneDetail, /^Mark ready for review/);
     assert.doesNotMatch(doneDetail, /Lease expires|Current action|Claim held for|Last renewal/i, label + " finished job details stay relevant");

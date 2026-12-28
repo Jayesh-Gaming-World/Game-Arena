@@ -3,8 +3,9 @@ import test from "node:test";
 import {
   CLAIM_LABELS, claimResultLabel, orderedClaims, workflowJobLabel,
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
-  safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
-  workflowRowKey, workflowRowChanged, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
+  ownerActorLabel, safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
+  workflowRowKey, workflowRowChanged, updatedWorkflowRows,
+  consistentWorkflowStage, githubObservationLagsLifecycle, reconcileWorkflowSnapshot, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
 } from "../client/src/dev/gitWorkflowModel.ts";
 
 const now = Date.parse("2026-12-28T03:00:00Z");
@@ -190,7 +191,6 @@ test("live highlights start only after baseline, retain original expiry and drop
   assert.deepEqual(updatedWorkflowRows([changed, b], [changed, b], now + WORKFLOW_HIGHLIGHT_MS, second), empty);
 });
 
-import { consistentWorkflowStage, githubObservationLagsLifecycle, reconcileWorkflowSnapshot } from "../client/src/dev/gitWorkflowModel.ts";
 
 test("fixed feedback does not keep a contradictory PR draft stage", () => {
   const fixedDraft = row({ feedback_status: "fixed", stage: "pr_draft", pr_state: "draft", claims: [] });
@@ -218,4 +218,18 @@ test("reconcile keeps observed GitHub draft while correcting the stage badge", (
   assert.equal(snapshot.rows[0].pr_state, "draft");
   assert.equal(snapshot.stage_counts.pr_draft, 0);
   assert.equal(snapshot.stage_counts.merged, 1);
+});
+
+test("owner and actor render inline as login(actor) with clean single-value fallbacks", () => {
+  assert.equal(ownerActorLabel("vsundramurthy", "claude"), "vsundramurthy(claude)");
+  assert.equal(ownerActorLabel("jayeshVenkat", "grok-bot"), "jayeshVenkat(grok-bot)");
+  assert.equal(ownerActorLabel("vsundramurthy", null), "vsundramurthy");
+  assert.equal(ownerActorLabel(null, "claude"), "claude");
+  assert.equal(ownerActorLabel("  ", "claude"), "claude");
+  assert.equal(ownerActorLabel("vsundramurthy", ""), "vsundramurthy");
+  assert.equal(ownerActorLabel(null, null), "Unassigned");
+  assert.equal(ownerActorLabel(undefined, ""), "Unassigned");
+  for (const value of [ownerActorLabel("vsundramurthy", null), ownerActorLabel(null, "claude"), ownerActorLabel(null, null)]) {
+    assert.doesNotMatch(value, /\(|\)/);
+  }
 });

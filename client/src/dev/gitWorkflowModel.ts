@@ -139,6 +139,15 @@ export function workerLabel(worker: string | null) {
   return worker;
 }
 
+/** Owner and bot actor shown inline as login(actor), e.g. vsundramurthy(claude).
+ *  When only one side is known, show that value alone; never empty parentheses. */
+export function ownerActorLabel(login: string | null | undefined, actor: string | null | undefined) {
+  const owner = (login ?? "").trim();
+  const bot = (actor ?? "").trim();
+  if (owner && bot) return `${owner}(${bot})`;
+  return owner || bot || "Unassigned";
+}
+
 export function workflowActionLabel(value: string | null) {
   if (!value) return "—";
   return value.split("_").map((word, i) => i === 0 ? word.slice(0, 1).toUpperCase() + word.slice(1) : word).join(" ");
