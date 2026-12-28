@@ -13,6 +13,9 @@ jobs:
   two-players:
     runs-on: ubuntu-24.04
     timeout-minutes: 28
+    permissions:
+      contents: read
+      actions: read
     services:
       postgres:
         image: postgres:16
@@ -71,7 +74,28 @@ jobs:
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
           npm ci --ignore-scripts
           npm ci --prefix client --ignore-scripts
-          npm run build
+      - name: Find matching early candidate
+        id: candidate
+        if: steps.affected.outputs.run != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/ci-find-candidate.mjs
+      - name: Download exact candidate web build
+        if: steps.affected.outputs.run != 'false' && steps.candidate.outputs.found == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.candidate.outputs.run_id }}
+          name: ${{ steps.candidate.outputs.name }}
+          path: ${{ runner.temp }}/candidate-web
+      - name: Verify and unpack candidate
+        if: steps.affected.outputs.run != 'false' && steps.candidate.outputs.found == 'true'
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/candidate-web"
+      - name: Build local candidate when no matching artifact is available
+        if: steps.affected.outputs.run != 'false' && steps.candidate.outputs.found != 'true'
+        run: npm run build
       - name: Check game spacing and exercise two independent players on loopback
         if: steps.affected.outputs.run != 'false'
         env:

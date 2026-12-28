@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { findCandidate, pollCandidate } from './ci-find-candidate.mjs';
+const candidate='a'.repeat(40), head='b'.repeat(40), wrong='c'.repeat(40);
+const run={id: 42, run_attempt: 2, event:'pull_request', head_sha:head, status:'in_progress'};
+const artifact={id: 3, expired:false, name:'arena-web-'+candidate+'-2', workflow_run:{id:42,head_sha:head}};
+const options=(runs,artifacts)=>({candidate,head,event:'pull_request',request:async path=>path.includes('/workflows/')?{workflow_runs:runs}:{artifacts}});
+test('allows published exact candidate in running producer',async()=>{
+  assert.deepEqual(await findCandidate(options([run],[artifact])),{run_id:42,name:artifact.name});
+});
+test('rejects wrong revision, stale attempts, expired artifacts and different workflow runs',async()=>{
+  for(const a of [{...artifact,name:'arena-web-'+wrong+'-2'},{...artifact,name:'arena-web-'+candidate+'-1'},{...artifact,expired:true},{...artifact,workflow_run:{id:43,head_sha:head}}]){
+    assert.equal(await findCandidate(options([run],[a])),null);
+  }
+  for(const r of [{...run,head_sha:wrong},{...run,event:'push'},{...run,status:'completed',conclusion:'failure'}]){
+    assert.equal(await findCandidate(options([r],[artifact])),null);
+  }
+});
+test('missing/failed discovery falls back within bounded attempts; manual always local',async()=>{
+  let pauses=0;
+  assert.equal(await pollCandidate(options([],[]),{pause:async()=>{pauses++}}),null);
+  assert.equal(pauses,2);
+  assert.equal(await pollCandidate({...options([],[]),request:async()=>{throw Error('API unavailable')}}),null);
+  assert.equal(await findCandidate({...options([run],[artifact]),event:'workflow_dispatch'}),null);
+});
+test('security build publication comes before backend test; multiplayer still runs all four scripts',()=>{
+  const lobby=readFileSync(new URL('../.github/workflows/lobby-smoke.yml',import.meta.url),'utf8');
+  const multi=readFileSync(new URL('../.github/workflows/multiplayer-browser.yml',import.meta.url),'utf8');
+  assert.ok(lobby.indexOf('Publish exact candidate web build early') < lobby.indexOf('Run backend tests against disposable Postgres'));
+  for (const name of ['multiplayer','club-join-notice','club-duel-final','turbo-live']) assert.match(multi,new RegExp('node tools/'+name+'\\.browser\\.mjs'));
+  assert.match(multi,/bash tools\/ci-web-artifact\.sh unpack/);
+  assert.match(multi,/candidate\.outputs\.found != 'true'/);
+  assert.match(multi,/actions: read/);
+});
