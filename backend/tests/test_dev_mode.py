@@ -13,6 +13,7 @@ FEEDBACK_KEYS = {
     "id", "kind", "priority", "message", "reporter", "platform", "source", "status",
     "pr_details", "implementation", "client_build", "server_build", "created_at",
     "scope", "game", "reported_game", "tags", "learning", "fixer", "in_progress_at",
+    "reporter_actor", "fixer_actor",
 }
 
 

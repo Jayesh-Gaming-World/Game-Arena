@@ -39,6 +39,37 @@ TAGS_MAX = 12
 LEARNING_MAX = 500
 GAME_SLUG = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 TAG_PATTERN = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")
+# Actor slugs match the PR actor:* labels: kebab-case, up to 32 characters.
+ACTOR_MAX = 32
+ACTOR_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+ACTOR_EXAMPLES = "grok-bot, chatgpt, chatgpt-qe, claude, gemini, human"
+ACTOR_ERROR = (
+    "must be a kebab-case actor slug of lowercase letters, numbers and single hyphens, "
+    f"up to {ACTOR_MAX} characters, e.g. {ACTOR_EXAMPLES}"
+)
+
+
+def normalize_actor_slug(value: object, field: str = "actor") -> str:
+    """Normalize an actor name to the kebab-case slug used by PR actor:* labels.
+
+    Trims, lowercases, and collapses spaces, underscores and hyphens to a single hyphen.
+    """
+    if not isinstance(value, str):
+        raise ValueError(f"{field} {ACTOR_ERROR}")
+    raw = value.strip().lower()
+    slug = re.sub(r"[\s_-]+", "-", raw)
+    if not slug or len(slug) > ACTOR_MAX or not ACTOR_SLUG.fullmatch(slug):
+        raise ValueError(f"{field} {ACTOR_ERROR}")
+    return slug
+
+
+def clean_actor(value: object, field: str) -> str | None:
+    """Normalize an optional actor. None stays None; a provided value must be a valid slug."""
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        raise ValueError(f"{field} {ACTOR_ERROR}")
+    return normalize_actor_slug(value, field)
 
 
 def clean_game_slug(value: str | None) -> str | None:
@@ -152,7 +183,9 @@ FEEDBACK_COLUMNS = (
     f"{CREATED_AT} AS created_at, "
     "scope, game, COALESCE(tags, '{}') AS tags, learning, "
     # Who is fixing the report, and when it was last moved to in_progress (UTC, like created_at).
-    f"fixer, {_utc('in_progress_at')} AS in_progress_at"
+    f"fixer, {_utc('in_progress_at')} AS in_progress_at, "
+    # Which assistant or human filed the report, and which one is fixing it. Null on older rows.
+    "reporter_actor, fixer_actor"
 )
 # Statuses that record the acting developer as the fixer when the report has none yet.
 FIXER_STATUSES = ("in_progress", "fixed", "closed")
@@ -235,7 +268,27 @@ class FixerField(BaseModel):
         return clean_fixer(value)
 
 
-class FeedbackUpdate(LearningFields, FixerField):
+class ActorFields(BaseModel):
+    """Optional actor slugs. Omitted leaves the stored value unchanged."""
+    reporter_actor: str | None = Field(default=None, max_length=80)
+    fixer_actor: str | None = Field(default=None, max_length=80)
+
+    @field_validator("reporter_actor", mode="before")
+    @classmethod
+    def normalize_reporter_actor(cls, value: object) -> object:
+        if value is None:
+            raise ValueError(f"reporter_actor {ACTOR_ERROR}")
+        return clean_actor(value, "reporter_actor")
+
+    @field_validator("fixer_actor", mode="before")
+    @classmethod
+    def normalize_fixer_actor(cls, value: object) -> object:
+        if value is None:
+            raise ValueError(f"fixer_actor {ACTOR_ERROR}")
+        return clean_actor(value, "fixer_actor")
+
+
+class FeedbackUpdate(LearningFields, FixerField, ActorFields):
     status: FeedbackStatus | None = None
     priority: FeedbackPriority | None = None
     # Optional reporter correction, e.g. to add an account tag such as (GitHub) or (Google).
@@ -266,7 +319,7 @@ class FeedbackUpdate(LearningFields, FixerField):
         return FeedbackCreate.clean_name(value or "")
 
 
-class FeedbackClose(LearningFields, FixerField):
+class FeedbackClose(LearningFields, FixerField, ActorFields):
     status: FeedbackStatus
     pr_details: str = Field(min_length=1, max_length=500)
     implementation: str | None = Field(default=None, max_length=1000)
@@ -314,6 +367,8 @@ class FeedbackOut(BaseModel):
     learning: str | None = None
     fixer: str | None = None
     in_progress_at: str | None = None
+    reporter_actor: str | None = None
+    fixer_actor: str | None = None
 
 
 class FeedbackMcpCreate(BaseModel):
@@ -330,6 +385,17 @@ class FeedbackMcpCreate(BaseModel):
     )
     platform: Platform = "web"
     source: FeedbackSource = "mcp"
+    # Required by the MCP tool. The kebab-case actor that filed the report.
+    reporter_actor: str | None = Field(default=None, max_length=80)
+
+    @field_validator("reporter_actor", mode="before")
+    @classmethod
+    def normalize_reporter_actor(cls, value: object) -> object:
+        if value is None:
+            raise ValueError(
+                "reporter_actor is required and " + ACTOR_ERROR
+            )
+        return clean_actor(value, "reporter_actor")
 
     @field_validator("message")
     @classmethod
@@ -353,8 +419,8 @@ def create_report(payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
     with get_connection() as connection:
         row = connection.execute(
             f"""
-            INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at)
-            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), NULL, %s, %s, %s, %s, %s, %s, %s, NULL, %s, 'open', NULL, NULL, NOW())
+            INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, client_key, client_build, server_build, status, pr_details, implementation, created_at, reporter_actor)
+            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), NULL, %s, %s, %s, %s, %s, %s, %s, NULL, %s, 'open', NULL, NULL, NOW(), %s)
             RETURNING {FEEDBACK_COLUMNS}
             """,
             (
@@ -366,6 +432,7 @@ def create_report(payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
                 payload.source,
                 "mcp:" + author.lower(),
                 build_label(),
+                payload.reporter_actor,
             ),
         ).fetchone()
         connection.commit()
@@ -443,6 +510,19 @@ def init_feedback() -> None:
                 f"ALTER TABLE {table} "
                 "ADD COLUMN IF NOT EXISTS fixer TEXT, "
                 "ADD COLUMN IF NOT EXISTS in_progress_at TIMESTAMPTZ"
+            )
+        # Actor slugs for who filed and who is fixing a report. Nullable, so historical rows stay valid.
+        for table in ("feedback", "private_feedback"):
+            connection.execute(
+                f"ALTER TABLE {table} "
+                "ADD COLUMN IF NOT EXISTS reporter_actor TEXT, "
+                "ADD COLUMN IF NOT EXISTS fixer_actor TEXT"
+            )
+            connection.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_reporter_actor ON {table} (reporter_actor)"
+            )
+            connection.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_fixer_actor ON {table} (fixer_actor)"
             )
         # Feedback #96: the stored reporter name was called player_name. Rename it in place on both
         # tables so existing rows keep their value; running again is a no-op.
@@ -525,8 +605,10 @@ def create_feedback(payload: FeedbackCreate, request: Request, response: Respons
         row = connection.execute(
             f"""
             INSERT INTO private_feedback (id, owner_key, kind, priority, message, reporter, platform, source, reported_game,
-                                          client_key, client_build, server_build, status, pr_details, implementation, created_at)
-            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', NULL, NULL, NOW())
+                                          client_key, client_build, server_build, status, pr_details, implementation, created_at,
+                                          reporter_actor)
+            VALUES (nextval(pg_get_serial_sequence('feedback', 'id')), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', NULL, NULL, NOW(),
+                    'human')
             RETURNING {FEEDBACK_COLUMNS}
             """,
             (
@@ -573,6 +655,8 @@ def review_feedback(
     tag: str | None = None,
     has_learning: bool | None = None,
     fixer: str | None = None,
+    reporter_actor: str | None = None,
+    fixer_actor: str | None = None,
     limit: int | None = None,
     offset: int = 0,
 ) -> list[FeedbackOut]:
@@ -586,7 +670,8 @@ def review_feedback(
         raise HTTPException(status_code=422, detail="limit must be from 1 to 200")
     try:
         rows = filter_feedback(all_feedback(), status=status, kind=kind, game=game, scope=scope,
-                               tag=tag, priority=priority, has_learning=has_learning, fixer=fixer)
+                               tag=tag, priority=priority, has_learning=has_learning, fixer=fixer,
+                               reporter_actor=reporter_actor, fixer_actor=fixer_actor)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     response.headers["X-Total-Matching"] = str(len(rows))
@@ -631,6 +716,8 @@ def filter_feedback(
     priority: str | None = None,
     has_learning: bool | None = None,
     fixer: str | None = None,
+    reporter_actor: str | None = None,
+    fixer_actor: str | None = None,
 ) -> list[FeedbackOut]:
     """Apply the list_feedback filters, keeping newest-first order.
 
@@ -639,6 +726,8 @@ def filter_feedback(
     """
     wanted_tag = (clean_tags([tag]) or [""])[0] if tag and tag.strip() else None
     wanted_fixer = " ".join((fixer or "").split()).casefold()
+    wanted_reporter_actor = normalize_actor_slug(reporter_actor, "reporter_actor") if reporter_actor and str(reporter_actor).strip() else None
+    wanted_fixer_actor = normalize_actor_slug(fixer_actor, "fixer_actor") if fixer_actor and str(fixer_actor).strip() else None
     return [
         row for row in rows
         if status in (None, row.status)
@@ -649,6 +738,8 @@ def filter_feedback(
         and (wanted_tag is None or wanted_tag in row.tags)
         and (has_learning is None or bool(row.learning) == has_learning)
         and (not wanted_fixer or fixer_matches(row.fixer, wanted_fixer))
+        and (wanted_reporter_actor is None or (row.reporter_actor or "").casefold() == wanted_reporter_actor)
+        and (wanted_fixer_actor is None or (row.fixer_actor or "").casefold() == wanted_fixer_actor)
     ]
 
 
@@ -670,7 +761,7 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None) -> Feedba
     # Only explicitly selected model fields can become SQL identifiers.
     editable = ("kind", "priority", "message", "reporter", "platform", "source", "status",
                 "pr_details", "implementation", "scope", "game", "tags", "learning", "fixer",
-                "reported_game")
+                "reported_game", "reporter_actor", "fixer_actor")
     columns = [key for key in editable if key in changes]
     if not columns:
         raise HTTPException(status_code=422, detail="Specify priority, status or learning metadata.")

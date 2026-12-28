@@ -145,7 +145,7 @@ test("Reported from filter narrows by the captured game of origin (#149)", () =>
   assert.ok(plain(model.reportedFromOptions([row(35, { reported_game: "legacy-game" })])).includes("legacy-game"));
   const page = source("src/dev/FeedbacksPage.web.tsx");
   assert.match(page, /<Select label="Reported from" all="All games" value=\{filters\.reportedFrom\}/);
-  assert.match(page, /filters\.reportedFrom\]\.filter\(Boolean\)\.length/);
+  assert.match(page, /filters\.reportedFrom,/);
 });
 
 test("developer editor drafts and patches learning metadata", () => {
@@ -336,4 +336,28 @@ test("Message column keeps triage tags collapsed behind a Tags (N) toggle (#150)
   assert.match(page, /\{hasChips && tagsOpen \? \(/);
   const css = source("src/dev/feedbacks.css");
   assert.match(css, /\.devfb-tagchips \{ display: contents; \}/);
+});
+
+test("reporter and fixer actor filters and badges (#186)", () => {
+  const actorRows = [
+    row(41, { reporter_actor: "grok-bot", fixer_actor: "claude", fixer: "jayeshVenkat (GitHub)" }),
+    row(42, { reporter_actor: "human", fixer_actor: "grok-bot" }),
+    row(43, { reporter_actor: null, fixer_actor: null }),
+  ];
+  const pick = filters => plain(model.filterFeedback(actorRows, { ...model.NO_FILTERS, ...filters }).map(r => r.id));
+  assert.deepEqual(pick({ reporterActor: "grok-bot" }), [41]);
+  assert.deepEqual(pick({ reporterActor: "human" }), [42]);
+  assert.deepEqual(pick({ reporterActor: "none" }), [43]);
+  assert.deepEqual(pick({ fixerActor: "claude" }), [41]);
+  assert.deepEqual(pick({ fixerActor: "none" }), [43]);
+  assert.deepEqual(pick({ reporterActor: "grok-bot", fixerActor: "claude" }), [41]);
+  assert.deepEqual(plain(model.knownReporterActors(actorRows)), ["grok-bot", "human"]);
+  assert.deepEqual(plain(model.knownFixerActors(actorRows)), ["claude", "grok-bot"]);
+  assert.equal(model.rowReporterActor(actorRows[2]), "");
+  assert.equal(model.hasActiveFilters({ ...model.NO_FILTERS, fixerActor: "claude" }), true);
+  const page = source("src/dev/FeedbacksPage.web.tsx");
+  assert.match(page, /<ActorChip actor=\{actor\} role="reporter" \/>/);
+  assert.match(page, /<ActorChip actor=\{actor\} role="fixer" \/>/);
+  assert.match(page, /label="Reporter actor"/);
+  assert.match(page, /label="Fixer actor"/);
 });

@@ -22,6 +22,7 @@ from tools.feedback import (
     FeedbackStatus,
     _update,
     clean_reported_game,
+    normalize_actor_slug,
 )
 
 router = APIRouter(prefix="/api/dev")
@@ -31,7 +32,7 @@ ALL_REPORTS = (
     f"(SELECT {FEEDBACK_COLUMNS} FROM private_feedback "
     f"UNION ALL SELECT {FEEDBACK_COLUMNS} FROM feedback) AS reports"
 )
-SEARCHED_COLUMNS = ("message", "reporter", "pr_details", "implementation", "learning", "game", "fixer", "reported_game")
+SEARCHED_COLUMNS = ("message", "reporter", "pr_details", "implementation", "learning", "game", "fixer", "reported_game", "reporter_actor", "fixer_actor")
 
 
 class DevFeedbackList(BaseModel):
@@ -122,6 +123,8 @@ def list_dev_feedback(
     platform: Platform | None = None,
     source: FeedbackSource | None = None,
     fixer: Annotated[str | None, Query(max_length=PLAYER_NAME_MAX)] = None,
+    reporter_actor: Annotated[str | None, Query(max_length=80)] = None,
+    fixer_actor: Annotated[str | None, Query(max_length=80)] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     authorization: str | None = Header(default=None),
@@ -142,6 +145,14 @@ def list_dev_feedback(
             "regexp_replace(lower(COALESCE(fixer, '')), '[[:space:]]*[(](google|facebook|github|apple)[)]$', '') = %s)"
         )
         values.extend([wanted_fixer, wanted_fixer])
+    for field, value in (("reporter_actor", reporter_actor), ("fixer_actor", fixer_actor)):
+        if value is not None and value.strip():
+            try:
+                slug = normalize_actor_slug(value, field)
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+            clauses.append(f"lower(COALESCE({field}, '')) = %s")
+            values.append(slug)
     needle = " ".join((q or "").split()).lower()
     if needle:
         # strpos matches the text literally, so % and _ are not wildcards.

@@ -16,7 +16,10 @@ from pydantic import ValidationError
 from app import mcp_oauth
 from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
+from app.db import get_connection
 from tools.feedback import (
+    ACTOR_EXAMPLES,
+    ACTOR_MAX,
     FeedbackClose,
     FeedbackMcpCreate,
     FeedbackUpdate,
@@ -28,6 +31,7 @@ from tools.feedback import (
     apply_triage,
     create_report,
     filter_feedback,
+    normalize_actor_slug,
 )
 
 router = APIRouter()
@@ -69,6 +73,15 @@ FEEDBACK_ID = {"type": "integer", "minimum": 1, "description": "Feedback report 
 FIXER_PROPERTY = {"type": ["string", "null"], "maxLength": PLAYER_NAME_MAX, "description":
                   "Who is fixing the report, e.g. 'Ada (Google)'. Omit to record the signed-in "
                   "developer automatically; null or blank clears it."}
+ACTOR_PROPERTY = {
+    "type": "string",
+    "maxLength": 80,
+    "description": (
+        "Kebab-case actor slug, the same <actor> used in Lifecycle-Owner: <github_login> (<actor>). "
+        f"Examples: {ACTOR_EXAMPLES}. Trimmed and lowercased; spaces, underscores and hyphens "
+        f"collapse to a single hyphen. Up to {ACTOR_MAX} characters."
+    ),
+}
 
 
 def _schema(properties: dict, required: tuple = ()) -> dict:
@@ -127,6 +140,12 @@ TOOLS = [
             "fixer": {"type": "string", "maxLength": PLAYER_NAME_MAX, "description":
                       "Reports whose fixer matches, case-insensitively, e.g. 'jayeshVenkat' or "
                       "'jayeshVenkat (GitHub)'."},
+            "reporter_actor": {**ACTOR_PROPERTY, "description":
+                               "Reports whose reporter_actor matches this actor slug, case-insensitively. "
+                               + ACTOR_PROPERTY["description"]},
+            "fixer_actor": {**ACTOR_PROPERTY, "description":
+                            "Reports whose fixer_actor matches this actor slug, case-insensitively. "
+                            + ACTOR_PROPERTY["description"]},
             "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
             "offset": {"type": "integer", "minimum": 0, "default": 0, "description":
                        "Skip this many matching reports, newest first."},
@@ -134,9 +153,10 @@ TOOLS = [
     ),
     _tool(
         "create_feedback", "Create feedback",
-        "File a new open feedback report. Only message is required. reporter (the name of who "
+        "File a new open feedback report. message and reporter_actor are required. reporter (the name of who "
         "filed it) defaults to your GitHub username, and is tagged (GitHub) unless it already ends "
-        "with an account tag. The legacy name player_name is still accepted for reporter.",
+        "with an account tag. The legacy name player_name is still accepted for reporter. "
+        "reporter_actor is the kebab-case actor that filed the report, e.g. grok-bot, chatgpt, claude, gemini or human.",
         _schema({
             "message": {"type": "string", "minLength": 1, "maxLength": 1000,
                         "description": "What to report. Whitespace is collapsed."},
@@ -150,7 +170,10 @@ TOOLS = [
                             "Legacy alias for reporter, kept for older clients. Use reporter instead."},
             "platform": {"type": "string", "enum": PLATFORMS, "default": "web"},
             "source": {"type": "string", "enum": SOURCES, "default": "mcp"},
-        }, ("message",)), WRITE, read_only=False,
+            "reporter_actor": {**ACTOR_PROPERTY, "description":
+                               "Required. The actor that filed this report, as a kebab-case slug such as "
+                               "grok-bot, chatgpt, claude, gemini or human."},
+        }, ("message", "reporter_actor")), WRITE, read_only=False,
     ),
     _tool(
         "triage_feedback", "Triage feedback",
@@ -161,6 +184,9 @@ TOOLS = [
         "Pass reporter to correct who filed the report, e.g. to add its account tag; it can be "
         "updated on reports in any status without reopening them, and omitting it keeps the stored reporter. "
         "Pass reported_game to set or backfill the game the report was filed from, or null to clear it. "
+        "Pass reporter_actor or fixer_actor to set or backfill the actor slugs. "
+        "Setting status to in_progress requires fixer_actor unless the report already has one. "
+        "The filer and the fixer may be different actors. "
         "Use close_feedback to mark it fixed or closed.",
         _schema({
             "id": FEEDBACK_ID,
@@ -175,6 +201,13 @@ TOOLS = [
                               "The Arena game the report was filed from, as a catalog slug such as basketball "
                               "(Fast Hoops), turbo-rush or pool-masters. Use it to backfill older reports. "
                               "Null or blank clears it. Separate from the learning metadata game."},
+            "reporter_actor": {**ACTOR_PROPERTY, "description":
+                               "Optional. Set or backfill the actor that filed the report, e.g. grok-bot, chatgpt, "
+                               "claude, gemini or human. Omit to keep the stored value."},
+            "fixer_actor": {**ACTOR_PROPERTY, "description":
+                            "The actor fixing the report, e.g. grok-bot, chatgpt, claude, gemini or human. "
+                            "Required when setting status to in_progress unless the report already has a fixer_actor. "
+                            "May differ from reporter_actor. Omit to keep the stored value."},
             **LEARNING_PROPERTIES,
         }, ("id",)), WRITE, read_only=False,
     ),
@@ -183,6 +216,8 @@ TOOLS = [
         "Mark a report fixed or closed, recording the pull request and what was done. "
         "If the report has no fixer yet, you are recorded as its fixer. "
         "Pass fixer to set it explicitly, or null to clear it. "
+        "fixer_actor is required when marking fixed or closed unless the report already has one; "
+        "omitting it keeps the stored fixer_actor. "
         "Optionally record its learning metadata (scope, game, tags, learning).",
         _schema({
             "id": FEEDBACK_ID,
@@ -190,6 +225,10 @@ TOOLS = [
             "pr_details": {"type": "string", "minLength": 1, "maxLength": 500},
             "implementation": {"type": "string", "maxLength": 1000, "description": "At most 5 sentences."},
             "fixer": FIXER_PROPERTY,
+            "fixer_actor": {**ACTOR_PROPERTY, "description":
+                            "The actor fixing the report, e.g. grok-bot, chatgpt, claude, gemini or human. "
+                            "Required when marking fixed or closed unless the report already has a fixer_actor. "
+                            "Omit to keep the stored fixer_actor."},
             **LEARNING_PROPERTIES,
         }, ("id", "status", "pr_details")), WRITE, read_only=False,
     ),
@@ -199,6 +238,41 @@ TOOLS_BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 class ToolError(Exception):
     pass
+
+
+def _stored_fixer_actor(feedback_id: int) -> tuple[bool, str | None]:
+    with get_connection() as connection:
+        for table in ("private_feedback", "feedback"):
+            row = connection.execute(
+                f"SELECT fixer_actor FROM {table} WHERE id = %s", (feedback_id,)
+            ).fetchone()
+            if row:
+                return True, row["fixer_actor"]
+    return False, None
+
+
+def _require_fixer_actor(name: str, feedback_id: int, changes: dict) -> None:
+    """Require fixer_actor when claiming or closing a report that does not already have one."""
+    status = changes.get("status")
+    needs = (
+        (name == "triage_feedback" and status == "in_progress")
+        or (name == "close_feedback" and status in ("fixed", "closed"))
+    )
+    if not needs:
+        return
+    provided = changes.get("fixer_actor")
+    if isinstance(provided, str) and provided.strip():
+        return
+    found, stored = _stored_fixer_actor(feedback_id)
+    if not found:
+        return
+    if (stored or "").strip():
+        return
+    action = "in_progress" if name == "triage_feedback" else status
+    raise ToolError(
+        f"fixer_actor is required when setting status to {action} unless the report already has one. "
+        "Use a kebab-case actor slug such as grok-bot, chatgpt, claude, gemini or human."
+    )
 
 
 def _call(name: str, arguments: dict, identity: Identity) -> object:
@@ -226,7 +300,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
                              ("scope", list(SCOPES))):
             if arguments.get(key) is not None and arguments[key] not in choices:
                 raise ToolError(f"{key} must be one of: {', '.join(choices)}")
-        for key in ("game", "tag", "fixer"):
+        for key in ("game", "tag", "fixer", "reporter_actor", "fixer_actor"):
             if arguments.get(key) is not None and not isinstance(arguments[key], str):
                 raise ToolError(f"{key} must be a string.")
         has_learning = arguments.get("has_learning")
@@ -243,6 +317,8 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
             priority=arguments.get("priority"),
                 has_learning=has_learning,
                 fixer=arguments.get("fixer"),
+                reporter_actor=arguments.get("reporter_actor"),
+                fixer_actor=arguments.get("fixer_actor"),
             )
         except ValueError as error:
             raise ToolError(str(error)) from error
@@ -258,6 +334,11 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
                              ("platform", PLATFORMS), ("source", SOURCES)):
             if arguments.get(key) is not None and arguments[key] not in choices:
                 raise ToolError(f"{key} must be one of: {', '.join(choices)}")
+        if "reporter_actor" not in arguments or arguments.get("reporter_actor") in (None, ""):
+            raise ToolError(
+                "reporter_actor is required. Use a kebab-case actor slug such as "
+                "grok-bot, chatgpt, claude, gemini or human."
+            )
         try:
             created = create_report(FeedbackMcpCreate(**arguments), identity.login)
         except ValidationError as error:
@@ -270,6 +351,10 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
     if type(feedback_id) is not int or not 0 < feedback_id <= 2_147_483_647:
         raise ToolError("id must be a positive integer.")
     changes = {key: value for key, value in arguments.items() if key != "id"}
+    try:
+        _require_fixer_actor(name, feedback_id, changes)
+    except ToolError:
+        raise
     model, apply = ((FeedbackUpdate, apply_triage) if name == "triage_feedback"
                     else (FeedbackClose, apply_close))
     try:

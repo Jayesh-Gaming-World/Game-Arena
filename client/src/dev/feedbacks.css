@@ -259,3 +259,16 @@
 .devfb-tagchips { display: contents; }
 .devfb-learntoggle-caret { font-size: 9px; line-height: 1; opacity: 0.9; }
 @media (prefers-reduced-motion: reduce) { .devfb-learntoggle { transition: none; } }
+
+/* Actor slugs (#186): subtle chips beside the reporter and fixer names. */
+.devfb-person { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; min-width: 0; }
+.devfb-person-name { overflow-wrap: break-word; min-width: 0; }
+.devfb-actor {
+  display: inline-flex; align-items: center; max-width: 100%; padding: 1px 7px;
+  border: 1px solid rgba(199, 164, 255, 0.5); border-radius: 999px;
+  background: rgba(199, 164, 255, 0.12); color: #e4d4ff;
+  font-size: 11px; font-weight: 800; line-height: 1.5; letter-spacing: 0.1px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.devfb-actor[data-actor="fixer"] { border-color: rgba(124, 200, 255, 0.5); background: rgba(124, 200, 255, 0.12); color: #c9e9ff; }
+.devfb-meta dd .devfb-person, .devfb-meta dd .devfb-fixer { max-width: 100%; }

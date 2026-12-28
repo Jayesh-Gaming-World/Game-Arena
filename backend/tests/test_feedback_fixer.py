@@ -36,17 +36,17 @@ def test_new_reports_have_no_fixer(client, github):
 def test_in_progress_records_the_signed_in_writer_as_fixer(client, github):
     report = add_report(client)
     token = writer(client, github)
-    row = triage(client, token, report, status="in_progress")
+    row = triage(client, token, report, status="in_progress", fixer_actor="grok-bot")
     assert row["status"] == "in_progress"
     assert row["fixer"] == "jayeshvenkat (GitHub)"
     assert row["in_progress_at"] is not None
-    created = ok(call(client, token, "create_feedback", message="Filed from MCP"))
+    created = ok(call(client, token, "create_feedback", message="Filed from MCP", reporter_actor="grok-bot"))
     assert created["fixer"] is None and created["in_progress_at"] is None
 
 
 def test_another_developer_taking_over_becomes_the_fixer_and_the_clock_keeps_running(client, github):
     report = add_report(client)
-    first = triage(client, writer(client, github), report, status="in_progress")
+    first = triage(client, writer(client, github), report, status="in_progress", fixer_actor="grok-bot")
     again = triage(client, writer(client, github), report, status="in_progress", priority="P1")
     assert again["in_progress_at"] == first["in_progress_at"]
     second = triage(client, writer(client, github, "second-writer"), report, status="in_progress")
@@ -57,7 +57,7 @@ def test_another_developer_taking_over_becomes_the_fixer_and_the_clock_keeps_run
 def test_fixed_and_closed_keep_the_fixer_and_fill_it_only_when_missing(client, github):
     token = writer(client, github)
     taken = add_report(client)
-    triage(client, token, taken, status="in_progress")
+    triage(client, token, taken, status="in_progress", fixer_actor="grok-bot")
     other = writer(client, github, "second-writer")
     fixed = ok(call(client, other, "close_feedback", id=taken, status="fixed", pr_details="PR #1"))
     assert fixed["fixer"] == "jayeshvenkat (GitHub)"
@@ -65,7 +65,7 @@ def test_fixed_and_closed_keep_the_fixer_and_fill_it_only_when_missing(client, g
     assert closed["fixer"] == "jayeshvenkat (GitHub)" and closed["in_progress_at"] is not None
 
     direct = add_report(client)
-    fixed = ok(call(client, other, "close_feedback", id=direct, status="fixed", pr_details="PR #2"))
+    fixed = ok(call(client, other, "close_feedback", id=direct, status="fixed", pr_details="PR #2", fixer_actor="claude"))
     assert fixed["fixer"] == "second-writer (GitHub)"
     assert fixed["in_progress_at"] is None
 
@@ -73,7 +73,7 @@ def test_fixed_and_closed_keep_the_fixer_and_fill_it_only_when_missing(client, g
 def test_explicit_fixer_overrides_and_clears_for_backfill(client, github):
     token = writer(client, github)
     report = add_report(client)
-    ok(call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #3"))
+    ok(call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #3", fixer_actor="grok-bot"))
     # Backfill a historical report without recording the caller.
     row = triage(client, token, report, fixer="vsundramurthy (GitHub)")
     assert row["fixer"] == "vsundramurthy (GitHub)" and row["status"] == "closed"
@@ -91,8 +91,8 @@ def test_explicit_fixer_overrides_and_clears_for_backfill(client, github):
 def test_list_filters_by_fixer(client, github):
     token = writer(client, github)
     a, b, c = add_report(client), add_report(client), add_report(client)
-    triage(client, token, a, status="in_progress")
-    triage(client, writer(client, github, "second-writer"), b, status="in_progress")
+    triage(client, token, a, status="in_progress", fixer_actor="grok-bot")
+    triage(client, writer(client, github, "second-writer"), b, status="in_progress", fixer_actor="chatgpt")
     triage(client, token, c, fixer="JayeshVenkat (GitHub)")
     ids = lambda page: sorted(row["id"] for row in page["feedback"])
     assert ids(listed(client, token, fixer="jayeshvenkat")) == sorted([a, c])
