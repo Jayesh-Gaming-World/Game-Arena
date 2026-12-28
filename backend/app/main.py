@@ -160,7 +160,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=DEV_ORIGINS,
     allow_methods=["GET", "POST", "PATCH"],
-    allow_headers=["Content-Type", "Authorization", "X-Guest-Id", "X-Feedback-Session", "X-Cookie-Remember"],
+    allow_headers=["Content-Type", "Authorization", "X-Guest-Id", "X-Feedback-Session", "X-Cookie-Remember", "X-Expected-Account"],
     allow_credentials=True,
 )
 

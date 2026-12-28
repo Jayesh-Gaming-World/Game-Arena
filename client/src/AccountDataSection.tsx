@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import {
   ACCOUNT_DELETE_CONFIRMATION,
   accountDeleteConfirmed,
+  createAccountDataGuard,
+  type AccountDataIdentity,
   deleteAccount,
   downloadAccountExport,
   exportAccountData,
@@ -19,13 +21,15 @@ export function AccountDataSection({
   signedIn,
   apiBase,
   sessionToken,
+  accountOwnerKey,
   onDeleted,
 }: {
   visible: boolean;
   signedIn: boolean;
   apiBase: string;
   sessionToken: string;
-  onDeleted: () => void;
+  accountOwnerKey: string;
+  onDeleted: (identity: AccountDataIdentity) => void;
 }) {
   const [exportStatus, setExportStatus] = useState<Status>(null);
   const [exportPreview, setExportPreview] = useState("");
@@ -35,21 +39,29 @@ export function AccountDataSection({
   const [deleteStatus, setDeleteStatus] = useState<Status>(null);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    if (!visible) {
-      setExportStatus(null);
-      setExportPreview("");
-      setConfirming(false);
-      setConfirmText("");
-      setDeleteStatus(null);
-    }
-  }, [visible]);
+  const [guard] = useState(createAccountDataGuard);
+  useLayoutEffect(() => {
+    setExportStatus(null);
+    setExportPreview("");
+    setExporting(false);
+    setConfirming(false);
+    setConfirmText("");
+    setDeleteStatus(null);
+    setDeleting(false);
+    return () => guard.invalidate();
+  }, [guard, visible, signedIn, apiBase, sessionToken, accountOwnerKey]);
+
+  const identity = { apiBase, ownerKey: accountOwnerKey, sessionToken };
+  const accountReady = Boolean(visible && signedIn && accountOwnerKey && sessionToken);
 
   async function downloadData() {
+    if (!accountReady || exporting || deleting) return;
+    const request = guard.capture();
     setExporting(true);
     setExportStatus(null);
     try {
-      const payload = await exportAccountData(apiBase, sessionToken);
+      const payload = await exportAccountData(apiBase, sessionToken, accountOwnerKey);
+      if (!guard.isCurrent(request)) return;
       const result = downloadAccountExport(payload);
       if (result === "downloaded") {
         setExportPreview("");
@@ -59,34 +71,39 @@ export function AccountDataSection({
         setExportStatus({ ok: true, message: "Your account data is ready below. Copy it to keep a copy on this device." });
       }
     } catch (error) {
+      if (!guard.isCurrent(request)) return;
       const detail = isApiError(error) ? error.detail : "";
       setExportStatus({
         ok: false,
         message: detail || "Could not download your account data. Check your connection and try again.",
       });
     } finally {
-      setExporting(false);
+      if (guard.isCurrent(request)) setExporting(false);
     }
   }
 
   async function confirmDelete() {
-    if (!accountDeleteConfirmed(confirmText) || deleting) return;
+    if (!accountReady || !accountDeleteConfirmed(confirmText) || deleting || exporting) return;
+    const request = guard.capture();
     setDeleting(true);
     setDeleteStatus(null);
     try {
-      const result = await deleteAccount(apiBase, sessionToken, ACCOUNT_DELETE_CONFIRMATION);
+      const result = await deleteAccount(apiBase, sessionToken, ACCOUNT_DELETE_CONFIRMATION, accountOwnerKey);
       if (result.status !== "deleted") {
         throw new Error("Account deletion was not confirmed.");
       }
-      onDeleted();
+      // Deletion may complete after the panel closes. The app checks that the
+      // captured account is still active before clearing auth state.
+      onDeleted(identity);
     } catch (error) {
+      if (!guard.isCurrent(request)) return;
       const detail = isApiError(error) ? error.detail : "";
       setDeleteStatus({
         ok: false,
         message: detail || "Could not delete your account. Check your connection and try again.",
       });
     } finally {
-      setDeleting(false);
+      if (guard.isCurrent(request)) setDeleting(false);
     }
   }
 
@@ -101,7 +118,7 @@ export function AccountDataSection({
     );
   }
 
-  const deleteReady = accountDeleteConfirmed(confirmText) && !deleting;
+  const deleteReady = accountReady && accountDeleteConfirmed(confirmText) && !deleting && !exporting;
 
   return (
     <View style={styles.block} nativeID="settings-account-data">
@@ -119,15 +136,16 @@ export function AccountDataSection({
         Deletion asks you to type DELETE to confirm. You can cancel before that. After deletion you are signed out and the account cannot be restored.
       </Text>
 
+      {!accountReady ? <Text style={styles.copy}>Sign in again if your account is not available.</Text> : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Download my data"
         nativeID="settings-download-data"
-        disabled={exporting}
+        disabled={!accountReady || exporting || deleting}
         onPress={() => void downloadData()}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
           styles.secondaryButton,
-          exporting && styles.disabled,
+          (!accountReady || exporting || deleting) && styles.disabled,
           hovered && !exporting && styles.secondaryHover,
           pressed && styles.pressed,
         ]}
@@ -155,6 +173,7 @@ export function AccountDataSection({
           accessibilityRole="button"
           accessibilityLabel="Delete my account"
           nativeID="settings-delete-account"
+          disabled={!accountReady || exporting || deleting}
           onPress={() => {
             setConfirming(true);
             setDeleteStatus(null);
@@ -164,6 +183,7 @@ export function AccountDataSection({
           }}
           style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
             styles.dangerButton,
+            (!accountReady || exporting || deleting) && styles.disabled,
             hovered && styles.dangerHover,
             pressed && styles.pressed,
           ]}

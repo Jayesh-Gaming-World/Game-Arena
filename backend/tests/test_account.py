@@ -262,13 +262,65 @@ def test_account_delete_clears_browser_session_cookie(
     assert client.get("/api/me").status_code == 200
     assert client.post("/api/account/delete", json={"confirm": "DELETE"}).status_code == 403
 
-    deleted = client.post("/api/account/delete", headers=origin, json={"confirm": "DELETE"})
+    expected = client.get("/api/me").json()["progress_scope"]
+    deleted = client.post("/api/account/delete", headers={**origin, "X-Expected-Account": expected}, json={"confirm": "DELETE"})
     assert deleted.status_code == 200
     cookie = deleted.headers.get("set-cookie", "").lower()
     assert "mb_session=" in cookie
     assert "max-age=0" in cookie or "expires=" in cookie
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/account/data").status_code == 401
+
+
+def test_cookie_account_consent_cannot_follow_a_cross_tab_account_switch(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import auth
+
+    # Both logins use the same isolated browser cookie jar. The first tab keeps
+    # its displayed profile while the second tab changes the cookie.
+    monkeypatch.setattr(
+        auth, "verify_google",
+        lambda token: {"provider_user_id": token, "display_name": token},
+    )
+    origin = {"Origin": "https://testserver"}
+    def sign_in(identity: str) -> dict:
+        response = client.post("/api/auth/login", headers=origin,
+                               json={"provider": "google", "id_token": identity})
+        assert response.status_code == 200
+        assert response.json()["token"] == "cookie-session"
+        return response.json()["player"]
+
+    first = sign_in("consent-first")
+    second = sign_in("consent-second")
+    assert first["progress_scope"] != second["progress_scope"]
+    stale = {**origin, "X-Expected-Account": first["progress_scope"]}
+    current = {**origin, "X-Expected-Account": second["progress_scope"]}
+
+    for headers in (stale, origin):
+        assert client.get("/api/account/data", headers=headers).status_code == 409
+        assert client.post("/api/account/delete", headers=headers,
+                           json={"confirm": "DELETE"}).status_code == 409
+
+    assert client.get("/api/me").json()["progress_scope"] == second["progress_scope"]
+    assert client.get("/api/account/data", headers=current).status_code == 200
+    deleted = client.post("/api/account/delete", headers=current, json={"confirm": "DELETE"})
+    assert deleted.status_code == 200
+    assert client.get("/api/me").status_code == 401
+    assert sign_in("consent-first")["progress_scope"] == first["progress_scope"]
+
+
+def test_explicit_bearer_cannot_override_a_mismatching_consent_scope(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _login(client, monkeypatch, "bearer-first", "Ada")
+    first_scope = client.get("/api/me", headers=first).json()["progress_scope"]
+    second = _login(client, monkeypatch, "bearer-second", "Bea")
+    stale = {**second, "X-Expected-Account": first_scope}
+    assert client.get("/api/account/data", headers=stale).status_code == 409
+    assert client.post("/api/account/delete", headers=stale, json={"confirm": "DELETE"}).status_code == 409
+    assert client.get("/api/me", headers=first).status_code == 200
+    assert client.get("/api/me", headers=second).status_code == 200
 
 
 def test_cross_user_cannot_delete_another_account(
