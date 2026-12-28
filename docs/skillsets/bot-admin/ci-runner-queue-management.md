@@ -1,0 +1,80 @@
+# Skill: CI runner queue management
+
+- **Skillset:** Bot Admin (#300)
+- **Capability flag:** `ci_runner_queue_management`
+- **Bot type:** `admin` (requires admin access)
+- **Based on:** grok-bot's `github-runner-queue-management` skill
+
+Keep the shared GitHub Actions runner pool busy with the pull requests that
+unblock the most other work, without starving `main` or wasting runner
+minutes. On Game Arena the account runs at most 20 jobs at once.
+
+## Lanes
+
+| Tier | Lane | Who is in it |
+| --- | --- | --- |
+| 1 | `priority:critical` | Fixes for broken `main`, CI or database deadlocks, build or catalog breaks, and CI-lane infrastructure every other pull request depends on. May use the whole pool. |
+| 2 | `priority:high` (fast lane) | CI throughput fixes, conflict-prone workflow changes, and fixes that directly unblock other pull requests or feedback closures. Ready-for-review pull requests and `main` also run in the fast lane. |
+| 3 | Standard | Independent feature pull requests, UI additions, and non-blocking drafts. |
+
+- Only `jayeshVenkat` (and admin bots acting as that account) may apply
+  `priority:critical` or `priority:high`. `enforce-rules` fails a pull
+  request whose priority label was applied by anyone else.
+- `ci:admitted` admits a draft into CI once draft admission gating is enabled
+  (#284). Until then, drafts run in the standard lane.
+- A label change does not move a run that already started. The priority lane
+  workflow restarts a promoted draft by closing and reopening it. GitHub can
+  hold those restarted runs as `action_required`; see below.
+
+## Dependency-aware ordering
+
+On every audit:
+
+1. **Human overrides win.** Honor the owner's requested order over any
+   heuristic.
+2. **Order by dependency.** Put pull requests that other pull requests,
+   feedback closures, or `main` depend on ahead of independent work. Rotate
+   `priority:high` as blockers merge.
+3. **Cancel stale runs.** Cancel any run whose head SHA is older than its
+   pull request's current head.
+4. **Preempt carefully.** Cancel competing lower-tier draft runs only when a
+   higher-tier pull request needs runners and the lower-tier run is not near
+   completion. Never cancel a run that is more than 80% complete with two or
+   fewer jobs left.
+5. **Backfill.** When higher tiers have nothing queued and runners are idle,
+   let lower-tier work run so runners do not sit idle.
+6. **Never cancel `main` push runs** or disrupt ready-for-review pull
+   requests unless the owner asks.
+
+## Approving `action_required` runs
+
+Runs restarted by the priority lane's close-and-reopen can be held by GitHub
+for approval (`action_required`), which stalls the fast lane (#298 tracks the
+fix). An admin bot:
+
+1. Lists held runs for the pull request and confirms each belongs to the
+   current head SHA and to a pull request from this repository or an approved
+   contributor.
+2. Approves only those held runs. Never approve a held run from an unknown
+   fork or an outdated head.
+3. Logs the approval with the run ID and reason.
+
+## After blockers merge
+
+When a blocker merges into `main`, sync `main` into the paused drafts that
+depend on it (a real merge commit, never an empty commit) or admit them with
+`ci:admitted`, so they run fresh CI on updated `main`.
+
+## Logging and reporting
+
+- Record every promote, pause, admit, hold, approval and unblock with the
+  pull request, dependency and reason (in the queue control plane decision
+  log when available, otherwise as a pull request comment).
+- Report status with runner utilization (for example `7/20 active`), the
+  tier order, and progress bars such as `████████░░ 16/20 (80%)`.
+
+## Contributor bots
+
+Contributor bots do not change lanes, labels, or other pull requests' runs.
+They request priority, admission, or approval from an admin bot through
+Agent Communication (action catalog, #299).
