@@ -1,9 +1,14 @@
 // Approved contributor pull request gate and actor:* label sync.
 //
-// Used by .github/workflows/approved-contributor-gate.yml (pull_request_target).
-// The workflow loads THIS file from the pull request base commit through the
-// GitHub API, never from the pull request head, so fork code is never checked
-// out or executed.
+// The live gate (unapproved/revoked pull request auto-close and actor:<slug>
+// label syncing from the Lifecycle-Owner line) runs in the maintainer's GitHub
+// webhook review/gate routine, not in a GitHub Actions workflow. The former
+// pull_request_target workflow was removed because GitHub blocks that trigger
+// on public repositories by default.
+//
+// tools/check_pr_rules.mjs (the enforce-rules check) imports the
+// Lifecycle-Owner parsing helpers below, and the decision helpers document
+// the gate behavior the webhook routine applies.
 //
 // The single source of truth for approved contributors is the Neon-backed
 // endpoint GET https://game-arena-live.vercel.app/api/contributors/approved.
@@ -213,8 +218,10 @@ async function ensureLabel(github, owner, repo, name) {
 }
 
 /**
- * Run the gate for one pull_request_target event. `github`, `context` and
- * `core` are the actions/github-script globals.
+ * Reference gate implementation for one pull request event, originally run
+ * by the removed pull_request_target workflow. `github`, `context` and
+ * `core` are the actions/github-script globals. The live gate now runs in
+ * the maintainer's GitHub webhook review/gate routine.
  */
 export async function runGate({ github, context, core, fetchImpl = globalThis.fetch, sleep } = {}) {
   const pr = context.payload.pull_request;

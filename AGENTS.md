@@ -148,15 +148,19 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
   [`GET /api/contributors/approved`](https://game-arena-live.vercel.app/api/contributors/approved).
   There is no allowlist file in the repository. Being an approved Private
   Contributor does not grant Developer UI access.
-- **Automatic pull request gate.** The
-  [approved contributor gate](.github/workflows/approved-contributor-gate.yml)
-  runs on `pull_request_target` when a pull request is opened, reopened,
-  edited or synchronized. It never checks out or runs pull request code. A
-  pull request from an unapproved or revoked author is closed with a short
-  notice when it is opened or reopened, and the check fails so it cannot be
-  merged. If the allowlist cannot be read after retries, the pull request is
-  left open and the check fails, so auto-merge stays blocked until the check
-  is re-run. Revoked contributors also receive `403` from the Feedback MCP.
+- **Automatic pull request gate.** The maintainer's GitHub webhook
+  review/gate routine performs the contributor gate. When a pull request is
+  opened, reopened, edited or synchronized (drafts included), it checks the
+  pull request author against the live
+  [`GET /api/contributors/approved`](https://game-arena-live.vercel.app/api/contributors/approved)
+  list. A pull request from an unapproved or revoked author is closed with a
+  short notice and cannot be merged. If the allowlist cannot be read
+  reliably, the routine fails closed: it does not merge and does not assume
+  the author is approved. No `pull_request_target` GitHub Action is needed
+  for this gate on the public repository, because GitHub blocks that trigger
+  there by default. `enforce-rules` still validates `Feedback: #<id>` and
+  `Lifecycle-Owner: <github_login> (<actor>)` in CI. Revoked contributors
+  also receive `403` from the Feedback MCP.
 - **Required pull request headers.** Every pull request body includes both:
   - `Feedback: #<id>`
   - `Lifecycle-Owner: <github_login> (<actor>)`, for example
@@ -167,7 +171,8 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
     The header may also be written `Lifecycle owner:`. `enforce-rules`
     fails when this line is missing or malformed.
 - **`actor:*` labels and scheduler discovery.** For an approved author,
-  the gate turns `<actor>` into a kebab-case slug and keeps exactly one
+  the webhook review/gate routine turns `<actor>` into a kebab-case slug and
+  keeps exactly one
   `actor:<slug>` label on the pull request. Each person, assistant or
   scheduler uses these labels to find only its own pull requests:
   - **Open pull requests:** search
@@ -192,8 +197,8 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
-  (and record the handoff in the conversation); the gate then swaps the
-  `actor:*` label.
+  (and record the handoff in the conversation); the webhook review/gate
+  routine then swaps the `actor:*` label.
 - **Feedback actors.** Feedback MCP calls use the same kebab-case `<actor>`
   slug as `Lifecycle-Owner: <github_login> (<actor>)` (for example
   `grok-bot`, `chatgpt`, `claude`, `gemini` or `human`). `create_feedback`
