@@ -35,12 +35,12 @@ test("enforce-rules and security run once, inside the unified Lobby startup work
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
   assert.deepEqual(files.sort(), ["isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "priority-lane.yml"]);
   for (const name of MANDATORY) assert.match(workflow, new RegExp("\\n  " + name + ":\\n"), name);
-  assert.match(job("enforce-rules"), /\|\| 'enforce-rules' \}\}$/m);
+  assert.match(job("enforce-rules"), /^    name: enforce-rules$/m);
   assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
   assert.match(job("security"), /bash tools\/test-backend\.sh/);
   assert.match(job("security"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.
-  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, labeled, ready_for_review\]/);
+  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, ready_for_review\]/);
   assert.match(workflow, /^  pull-requests: read$/m);
   assert.match(job("enforce-rules"), /github\.event_name == 'pull_request'/);
 });

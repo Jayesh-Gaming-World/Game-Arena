@@ -113,14 +113,17 @@ test("workflow lanes, labeled gating, and queue rules", () => {
     assert.match(text, /draft-slot-/);
     assert.match(text, /priority:critical/);
     assert.match(text, /priority:high/);
-    assert.match(text, /labeled/);
-    assert.match(text, /ignored-label-event/);
+    assert.doesNotMatch(text, /labeled/, "main CI workflows must not start on label events");
+    assert.doesNotMatch(text, /ignored-label-event/);
+    assert.doesNotMatch(text, /priority-promotion/);
+    assert.match(text, /ready_for_review/);
   }
   assert.match(lobby, /&& 20/);
   assert.match(lobby, /&& 10/);
   assert.match(lobby, /\|\| 4/);
   assert.match(lobby, /node tools\/ci-priority-lane\.mjs check-labels/);
   assert.match(lobby, /node tools\/ci-priority-lane\.mjs gate/);
+  assert.match(promoter, /types: \[labeled, ready_for_review\]/);
   assert.match(promoter, /github\.event\.label\.name == 'priority:critical'/);
   assert.match(promoter, /github\.event\.label\.name == 'priority:high'/);
   assert.doesNotMatch(promoter, /^\s*pull_request_target\s*:/m);

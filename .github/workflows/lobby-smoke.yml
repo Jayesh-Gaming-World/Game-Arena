@@ -4,35 +4,22 @@ on:
     branches: [main, backend-test-isolation]
   pull_request:
     # edited re-runs enforce-rules when a title or body changes, as before.
-    # labeled starts CI only for priority:critical / priority:high (feedback #272);
-    # ready_for_review moves a draft into the fast lane.
-    types: [opened, edited, synchronize, reopened, labeled, ready_for_review]
+    # ready_for_review moves a draft into the fast lane. Label events are handled
+    # only by priority-lane.yml, so adding a label never starts this workflow.
+    types: [opened, edited, synchronize, reopened, ready_for_review]
   workflow_dispatch:
-
-run-name: >-
-  ${{
-    github.event_name == 'pull_request' && github.event.action == 'labeled'
-    && format('{0} [priority-promotion:{1}]', github.event.pull_request.title, github.event.label.name)
-    || github.event.pull_request.title
-    || github.workflow
-  }}
-
 
 # Priority lanes (feedback #272). GitHub locks a run's concurrency group when
 # the run starts, so each lane gets its own group:
 #   main pushes, manual runs, ready-for-review PRs, priority:high drafts and
 #   priority:critical drafts: one group per pull request (fast lane).
 #   standard drafts: two shared slots, queued with queue: max.
-#   unrelated label events: a unique group, and every job skips.
 # queue: max is never combined with cancel-in-progress enabled, and nothing here
 # cancels a run on main.
 concurrency:
   group: >-
     ${{
-      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
-       github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
-      && format('{0}-ignored-label-{1}', github.workflow, github.run_id)
-      || github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       && format('{0}-fast-{1}', github.workflow, github.run_id)
       || (github.event.pull_request.draft != true
           || contains(github.event.pull_request.labels.*.name, 'priority:critical')
@@ -54,10 +41,8 @@ jobs:
   # Fast planner (feedback #237): runs the path-scope selector once and outputs
   # the dynamic browser matrix. It installs nothing, so it finishes in seconds.
   plan:
-    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'plan' }}
-    if: >-
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
+    name: plan
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -114,10 +99,8 @@ jobs:
 
   enforce-rules:
     # Only pull requests have rules to enforce; pushes to main skip this job.
-    if: >-
-      github.event_name == 'pull_request' &&
-      !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
-    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'enforce-rules' }}
+    if: github.event_name == 'pull_request'
+    name: enforce-rules
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -158,12 +141,10 @@ jobs:
         run: node tools/ci-priority-lane.mjs check-labels
 
   security:
-    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'security' }}
     # security never ran on manual runs; title or body edits only re-run enforce-rules.
     if: >-
       github.event_name != 'workflow_dispatch' &&
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
+      (github.event_name != 'pull_request' || github.event.action != 'edited')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -401,10 +382,7 @@ jobs:
           retention-days: 5
 
   game-performance:
-    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'game-performance' }}
-    if: >-
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -429,10 +407,7 @@ jobs:
         run: node tools/report-ci-test-suite.mjs --suite "game-performance" --type performance --junit /tmp/perf-junit.xml --status "${{ steps.perf-tests.outcome }}"
 
   watchdog:
-    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'watchdog' }}
-    if: >-
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

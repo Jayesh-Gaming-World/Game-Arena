@@ -14,7 +14,7 @@ test("security stays one job named security and runs the backend script", () => 
   const next = rest.search(/\n  [a-zA-Z0-9_-]+:\n/);
   const security = next >= 0 ? rest.slice(0, next) : rest;
   assert.match(security, /bash tools\/test-backend\.sh/);
-  assert.match(security, /\|\| 'security' \}\}$/m, "security keeps the check name security except on unrelated label events");
+  assert.doesNotMatch(security, /^    name:/m, "security keeps its default check name");
   assert.doesNotMatch(security, /strategy:/, "security stays a single runner");
 });
 

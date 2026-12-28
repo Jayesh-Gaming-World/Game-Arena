@@ -142,22 +142,23 @@ to remove the label or ask `jayeshVenkat` to apply it.
 
 **Live promotion.** A run's concurrency group and `max-parallel` are fixed
 when the run starts, so adding a label cannot move an existing run into
-another lane. Instead, `labeled` is a pull request trigger, and the new run
-starts in the lane of the label that was just added. Jobs skip when the
-label is anything else, such as `actor:grok-bot`, and those skipped jobs are
-named `ignored-label-event`, so an unrelated label never publishes a skipped
-`enforce-rules`, `security`, `game-performance` or `watchdog` check. The
-unrelated-label run also uses its own concurrency group, so it does not
-hold a draft slot. Marking a draft ready for review starts a fast-lane run
-the same way.
+another lane. The main CI workflows (`lobby-smoke.yml`,
+`multiplayer-browser.yml` and `isolated-preview.yml`) do **not** listen to
+`labeled`. They run on `opened`, `synchronize`, `reopened` and
+`ready_for_review` (Lobby startup also runs on `edited`). Adding
+`documentation`, `actor:*` or any other label therefore never starts those
+workflows and never creates skipped checks that replace the real check list.
 
-The promotion run title contains `[priority-promotion:<label>]`. The
-`Priority lane` workflow runs only when the added label is
-`priority:critical` or `priority:high`, or when a draft becomes ready for
-review. If `jayeshVenkat` applied the label, it cancels older queued or
-in-progress CI runs of that same pull request and head SHA, so the throttled
-run does not keep runners beside the new lane run. It never uses the rerun
-API.
+Only `priority-lane.yml` listens to `labeled`. Its jobs are named `promote`
+and `coordinate`, which are not required checks. The `promote` job runs only
+when the added label is `priority:critical` or `priority:high`. If
+`jayeshVenkat` applied the label to a draft, it cancels older queued or
+in-progress CI runs of that same pull request and head SHA, then closes and
+reopens the draft. The `reopened` event starts a fresh `pull_request` run
+whose payload includes the new labels, so that run uses the priority lane.
+Marking a draft ready for review already starts a fast-lane run, so that
+event only cancels the older draft-lane runs of the same pull request.
+Promotion never uses the rerun API.
 
 **Preemption and resume.** When a `priority:critical` draft starts, it
 cancels healthy in-flight runs of `priority:high` drafts and standard
@@ -190,7 +191,7 @@ cancel superseded runs and to preempt lower-tier drafts for a fork
 To reuse this on another project, add the two labels, put the lane
 expression in workflow-level `concurrency` with `queue: max` and
 `cancel-in-progress: false`, scale `strategy.max-parallel` with the same
-expression, skip and rename jobs for unrelated `labeled` events, enforce
+expression, keep `labeled` off the main CI workflows so unrelated labels never create skipped checks, enforce
 the maintainer on the last `labeled` event, and resume only cancelled runs
 that recorded a yield marker and had no failed job.
 

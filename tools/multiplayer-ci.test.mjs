@@ -97,7 +97,7 @@ test("every original browser script remains selected with bounded isolated runne
 
 test("two-players fails closed except explicit skip or all selected work succeeding", () => {
   const gate = job("two-players");
-  assert.match(gate, /\|\| 'two-players' \}\}/);
+  assert.match(gate, /name: two-players/);
   assert.match(gate, /needs: \[multiplayer-plan, multiplayer-build, multiplayer-suites\]/);
   assert.match(gate, /always\(\)/);
   const command = gate.split("        run: |\n")[1].split("\n").map(line => line.replace(/^ {10}/, "")).join("\n");

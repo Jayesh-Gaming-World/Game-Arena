@@ -4,26 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, labeled, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
-
-run-name: >-
-  ${{
-    github.event_name == 'pull_request' && github.event.action == 'labeled'
-    && format('{0} [priority-promotion:{1}]', github.event.pull_request.title, github.event.label.name)
-    || github.event.pull_request.title
-    || github.workflow
-  }}
-
 
 # Priority lanes (feedback #272): see docs/ci.md.
 concurrency:
   group: >-
     ${{
-      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
-       github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
-      && format('{0}-ignored-label-{1}', github.workflow, github.run_id)
-      || github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       && format('{0}-fast-{1}', github.workflow, github.run_id)
       || (github.event.pull_request.draft != true
           || contains(github.event.pull_request.labels.*.name, 'priority:critical')
@@ -42,8 +30,7 @@ permissions:
 
 jobs:
   multiplayer-plan:
-    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'Multiplayer plan' }}
-    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') }}
+    name: Multiplayer plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -225,12 +212,9 @@ jobs:
   two-players:
     # Keep the original check name and fail closed on missing, failed or
     # cancelled selected work; a successful path-scoped skip is explicit.
-    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'two-players' }}
+    name: two-players
     needs: [multiplayer-plan, multiplayer-build, multiplayer-suites]
-    if: >-
-      always() &&
-      !(github.event_name == 'pull_request' && github.event.action == 'labeled' &&
-        github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -3,27 +3,15 @@ name: Isolated Game Arena preview
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, labeled, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
-
-run-name: >-
-  ${{
-    github.event_name == 'pull_request' && github.event.action == 'labeled'
-    && format('{0} [priority-promotion:{1}]', github.event.pull_request.title, github.event.label.name)
-    || github.event.pull_request.title
-    || github.workflow
-  }}
-
 
 # Priority lanes (feedback #272): see docs/ci.md.
 concurrency:
   group: >-
     ${{
-      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
-       github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high')
-      && format('{0}-ignored-label-{1}', github.workflow, github.run_id)
-      || github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       && format('{0}-fast-{1}', github.workflow, github.run_id)
       || (github.event.pull_request.draft != true
           || contains(github.event.pull_request.labels.*.name, 'priority:critical')
@@ -42,8 +30,6 @@ permissions:
 
 jobs:
   preview:
-    name: ${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') && 'ignored-label-event' || 'preview' }}
-    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'priority:critical' && github.event.label.name != 'priority:high') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:

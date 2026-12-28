@@ -324,24 +324,36 @@ export async function promote(client, env) {
   const headSha = pr.head?.sha;
   // Cancel older queued/in-progress runs of this PR for the same head SHA so the
   // throttled run does not keep runner slots next to the new priority run.
+  // The main CI workflows do not listen to labeled, so a label cannot start a
+  // second copy of their checks. Cancel the older throttled runs first, then
+  // close and reopen a draft so GitHub starts a fresh pull_request run whose
+  // event payload has the new labels. ready_for_review already starts that run.
   const active = (await listActiveRuns(client)).filter(isCiRun);
-  const eventTime = Date.parse(env.EVENT_TIME ?? "") || Date.now();
   const cancelled = [];
   for (const run of active) {
     if (!runBelongsToPullRequest(run, pr) || run.head_sha !== headSha) continue;
     if (String(run.id) === String(env.RUN_ID)) continue;
-    const created = Date.parse(run.created_at ?? "") || 0;
-    if (created > eventTime) continue; // never cancel the newer priority run
-    const marker = ready ? null : `[priority-promotion:${label}]`;
-    if (marker && String(run.display_title ?? "").includes(marker)) continue;
-    if (ready && String(run.display_title ?? "").includes("[priority-promotion:")) continue;
     if (await cancelRun(client, run, `superseded by ${label} promotion of PR #${prNumber}`)) cancelled.push(run.id);
   }
   let preempted = { cancelled: [] };
   if (!ready && label === CRITICAL_LABEL && pr.draft === true) {
     preempted = await preempt(client, { criticalPr: prNumber });
   }
-  return { promoted: true, lane: laneForPullRequest(pr), cancelled, preempted: preempted.cancelled };
+  let restarted = false;
+  if (!ready && pr.draft === true) {
+    const closed = await client.request("PATCH", `/pulls/${prNumber}`, { state: "closed" });
+    if (!closed.ok) {
+      client.log(`Could not close PR #${prNumber} to start its priority run: HTTP ${closed.status}`);
+    } else {
+      const reopened = await client.request("PATCH", `/pulls/${prNumber}`, { state: "open" });
+      if (!reopened.ok) client.log(`::error::PR #${prNumber} was closed for priority promotion but could not be reopened: HTTP ${reopened.status}. Reopen it manually.`);
+      else {
+        restarted = true;
+        client.log(`Started a fresh pull_request run for PR #${prNumber} in the ${laneForPullRequest(pr)} lane by reopening it.`);
+      }
+    }
+  }
+  return { promoted: true, lane: laneForPullRequest(pr), cancelled, preempted: preempted.cancelled, restarted };
 }
 
 /**
