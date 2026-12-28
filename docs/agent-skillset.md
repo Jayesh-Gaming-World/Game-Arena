@@ -95,3 +95,18 @@ Every write returns the refreshed overview.
 3. Map each capability to either a runtime check (database or environment config) or an admin attestation.
 4. Gate every route with the project's developer-only dependency, and keep secrets out of responses.
 5. Lazy-load the page from the developer menu and add a browser suite for desktop, mobile portrait, and mobile landscape that asserts no header overlap and no horizontal overflow.
+
+## Skillsets and bot types (#301)
+
+Skillset bundles are JSON manifests in `backend/app/agent_skillsets/`, one file per
+bundle. `GET /api/dev/agent-skillset` returns them as `skillsets`, each with
+`bot_type` (`admin` or `contributor`), its skills, and the `capabilities`
+flags bots declare, plus `bot_types`. Each skill in a bundle is also seeded
+into `agent_skills` (the Skills Catalog) without assigning it to any bot.
+
+The [Contributor Bot skillset](skillsets/contributor-bot/README.md)
+(`backend/app/agent_skillsets/contributor-bot.json`) is the first bundle.
+
+Additional routes: `GET /api/dev/agent-skillset/skillsets` lists every bundle,
+and `GET /api/dev/agent-skillset/skillsets/{skillset_id}` returns one bundle
+(`404` if unknown). Both are developer only.

@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 27,
-  "total_tests": 1487,
+  "total_tests": 1491,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 615,
+      "test_count": 619,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1801,7 +1801,7 @@
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_seed_is_idempotent_and_lists_real_skills",
           "test_name": "test_seed_is_idempotent_and_lists_real_skills",
-          "description": "Startup seeding creates the six real Game-Arena skills once, even when run repeatedly.",
+          "description": "Startup seeding creates the six real Game-Arena skills plus skillset skills once, even when run repeatedly.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
           "line_number": 54,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L54"
@@ -1811,40 +1811,72 @@
           "test_name": "test_readiness_ready_partial_and_blocked",
           "description": "Unattested access is partial, attested grants make it ready, and revoked access blocks it.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 74,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L74"
+          "line_number": 75,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L75"
         },
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_unconfigured_maintainer_mailbox_blocks_collaboration_skill",
           "test_name": "test_unconfigured_maintainer_mailbox_blocks_collaboration_skill",
           "description": "bot_collab_mcp is runtime-checked and missing while BOT_COLLAB_MAINTAINER_GITHUB_ID is unset.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 111,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L111"
+          "line_number": 112,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L112"
         },
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_assign_and_unassign_skill",
           "test_name": "test_assign_and_unassign_skill",
           "description": "Assigning enables a skill for a bot; unassigning hides it and survives re-seeding.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 120,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L120"
+          "line_number": 121,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L121"
         },
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_skill_crud_and_validation",
           "test_name": "test_skill_crud_and_validation",
           "description": "Developers can create, edit, and delete skills; invalid input is rejected and deletes cascade.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 145,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L145"
+          "line_number": 146,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L146"
         },
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_capability_attestation_rules_and_no_secret_leak",
           "test_name": "test_capability_attestation_rules_and_no_secret_leak",
           "description": "Only admin-attested capabilities can be toggled, and responses never carry credential fields.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 172,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L172"
+          "line_number": 173,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L173"
+        },
+        {
+          "test_id": "backend/tests/test_dev_agent_skillset.py::test_contributor_skillset_is_listed_with_skills_capabilities_and_bot_type",
+          "test_name": "test_contributor_skillset_is_listed_with_skills_capabilities_and_bot_type",
+          "description": "Feedback #301: the API lists the Contributor Bot skillset with bot_type=contributor.",
+          "file_path": "backend/tests/test_dev_agent_skillset.py",
+          "line_number": 199,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L199"
+        },
+        {
+          "test_id": "backend/tests/test_dev_agent_skillset.py::test_contributor_skillset_docs_state_the_rules_without_secrets",
+          "test_name": "test_contributor_skillset_docs_state_the_rules_without_secrets",
+          "description": "The skill documents carry the contributor rules and contain no secrets or personal emails.",
+          "file_path": "backend/tests/test_dev_agent_skillset.py",
+          "line_number": 223,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L223"
+        },
+        {
+          "test_id": "backend/tests/test_dev_agent_skillset.py::test_agents_md_links_the_contributor_skillset",
+          "test_name": "test_agents_md_links_the_contributor_skillset",
+          "description": "Verifies agents md links the contributor skillset. (dev agent skillset)",
+          "file_path": "backend/tests/test_dev_agent_skillset.py",
+          "line_number": 248,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L248"
+        },
+        {
+          "test_id": "backend/tests/test_dev_agent_skillset.py::test_contributor_skillset_routes_list_it_and_require_developer",
+          "test_name": "test_contributor_skillset_routes_list_it_and_require_developer",
+          "description": "GET /skillsets and /skillsets/contributor-bot list the bundle; both routes are developer only.",
+          "file_path": "backend/tests/test_dev_agent_skillset.py",
+          "line_number": 253,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L253"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_monitor_auth_checked_before_db_or_github",

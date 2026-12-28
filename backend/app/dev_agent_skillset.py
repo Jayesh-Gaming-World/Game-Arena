@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
@@ -127,6 +128,67 @@ DEFAULT_SKILLS: tuple[dict[str, Any], ...] = (
     },
 )
 
+# Skillset bundles (#300 Bot Admin, #301 Contributor Bot). Each bundle is one JSON
+# manifest in backend/app/agent_skillsets/, so a new bundle is a new file and bundles never
+# edit each other. Every skill in a bundle is also a capability flag a bot declares.
+SKILLSET_DIR = Path(__file__).resolve().parent / "agent_skillsets"
+BOT_TYPES: tuple[str, ...] = ("admin", "contributor")
+ASSIGN_BY: tuple[str, ...] = ("skill", "skillset", "role")
+
+
+def load_skillsets() -> list[dict[str, Any]]:
+    """Read every skillset manifest, sorted by id. Invalid manifests are skipped."""
+    bundles: list[dict[str, Any]] = []
+    if not SKILLSET_DIR.is_dir():
+        return bundles
+    for path in sorted(SKILLSET_DIR.glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or data.get("bot_type") not in BOT_TYPES:
+            continue
+        if not isinstance(data.get("id"), str) or not SKILL_ID_RE.fullmatch(data["id"]):
+            continue
+        skills = []
+        for skill in data.get("skills") or []:
+            if not isinstance(skill, dict) or not SKILL_ID_RE.fullmatch(str(skill.get("id", ""))):
+                continue
+            if skill.get("category") not in CATEGORIES:
+                continue
+            skills.append({
+                "id": skill["id"],
+                "name": str(skill.get("name", skill["id"])),
+                "capability": str(skill.get("capability", "")),
+                "category": skill["category"],
+                "summary": str(skill.get("summary", "")),
+                "doc_path": str(skill.get("doc_path", "")),
+                "required_capabilities": [str(k) for k in skill.get("required_capabilities") or []],
+                "requires_admin_access": bool(skill.get("requires_admin_access", data["bot_type"] == "admin")),
+                "skill_and_capability": True,
+            })
+        assignment = data.get("assignment") if isinstance(data.get("assignment"), dict) else {}
+        bundles.append({
+            "id": data["id"],
+            "name": str(data.get("name", data["id"])),
+            "bot_type": data["bot_type"],
+            "feedback_id": data.get("feedback_id"),
+            "description": str(data.get("description", "")),
+            "audience": str(data.get("audience", "")),
+            "doc_path": str(data.get("doc_path", "")),
+            "requires_admin_access": bool(data.get("requires_admin_access", data["bot_type"] == "admin")),
+            "assignment": {
+                "assign_by": list(assignment.get("assign_by") or ASSIGN_BY),
+                "interchangeable": bool(assignment.get("interchangeable", True)),
+                "note": str(assignment.get("note", "")),
+            },
+            "skills": skills,
+            "capabilities": [s["capability"] for s in skills],
+        })
+    bundles.sort(key=lambda b: b["id"])
+    return bundles
+
+
 # Skills grok-bot operates on the owner's behalf. Seeded once per (bot, skill); later
 # unassignments are kept (enabled = FALSE) so the seed never re-enables them.
 DEFAULT_ASSIGNMENTS: tuple[tuple[str, str], ...] = tuple(
@@ -201,6 +263,19 @@ def init_agent_skillset() -> None:
                     json.dumps(skill["required_capabilities"]), skill["portable"],
                 ),
             )
+        for bundle in load_skillsets():
+            for skill in bundle["skills"]:
+                connection.execute(
+                    """
+                    INSERT INTO agent_skills (id, name, description, category, required_capabilities, portable)
+                    VALUES (%s, %s, %s, %s, %s::jsonb, TRUE)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (
+                        skill["id"], skill["name"], (skill["summary"] or skill["name"])[:MAX_DESCRIPTION], skill["category"],
+                        json.dumps(skill["required_capabilities"]),
+                    ),
+                )
         for bot_key, skill_id in DEFAULT_ASSIGNMENTS:
             connection.execute(
                 """
@@ -565,6 +640,8 @@ def build_overview(connection: Any) -> dict[str, Any]:
         ],
         "maintainer_mailbox_configured": maintainer_configured,
         "skills": [{**s, **skill_counts[s["id"]]} for s in skills],
+        "skillsets": load_skillsets(),
+        "bot_types": list(BOT_TYPES),
         "bots": bots_out,
     }
 
@@ -584,6 +661,25 @@ def get_agent_skillset(authorization: str | None = Header(default=None)) -> dict
     """Skills, bot assignments, and live execution readiness. Developer only."""
     require_developer(authorization)
     return _overview_response()
+
+
+@router.get("/skillsets")
+def get_agent_skillsets(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """Published skillsets with bot_type, skills, and capability flags. Developer only."""
+    require_developer(authorization)
+    overview = _overview_response()
+    return {"bot_types": overview["bot_types"], "skillsets": overview["skillsets"]}
+
+
+@router.get("/skillsets/{skillset_id}")
+def get_agent_skillset_bundle(skillset_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    """One published skillset by id. Developer only."""
+    require_developer(authorization)
+    wanted = (skillset_id or "").strip().lower()
+    for bundle in _overview_response()["skillsets"]:
+        if bundle["id"] == wanted:
+            return bundle
+    raise HTTPException(status_code=404, detail="Skillset not found.")
 
 
 class SkillCreate(BaseModel):

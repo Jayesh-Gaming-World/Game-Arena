@@ -52,19 +52,20 @@ def test_dev_auth_enforced_on_every_agent_skillset_route(client, dev, monkeypatc
 
 
 def test_seed_is_idempotent_and_lists_real_skills(client, dev, skillset_db):
-    """Startup seeding creates the six real Game-Arena skills once, even when run repeatedly."""
+    """Startup seeding creates the six real Game-Arena skills plus skillset skills once, even when run repeatedly."""
     skillset.init_agent_skillset()
     skillset.init_agent_skillset()
     data = client.get(BASE, headers=dev).json()
     ids = sorted(s["id"] for s in data["skills"])
-    assert ids == sorted([
+    assert set([
         "separate-pr-per-feedback", "pr-review-auto-merge", "post-merge-visual-verification",
         "github-runner-queue-management", "bot-collaboration-inquiries", "require-feedback-item-for-all-work",
-    ])
+        *CONTRIBUTOR_SKILL_IDS,
+    ]) <= set(ids)
     runner = next(s for s in data["skills"] if s["id"] == "github-runner-queue-management")
     assert runner["required_capabilities"] == ["approved_contributor", "github_actions_write", "github_pr_write"]
     assert runner["category"] == "ci_cd"
-    assert data["summary"]["total_skills"] == 6
+    assert data["summary"]["total_skills"] == len(ids)
     grok = _bot(data, "jayeshvenkat/grok-bot")
     assert len(grok["assignments"]) == 6
     # Approved contributor accounts are tracked even before any actor is observed.
@@ -186,3 +187,81 @@ def test_capability_attestation_rules_and_no_secret_leak(client, dev, skillset_d
     text = client.get(BASE, headers=dev).text.lower()
     for forbidden in ("token", "secret", "password"):
         assert forbidden not in text
+
+
+CONTRIBUTOR_SKILL_IDS = [
+    "contributor-develop", "contributor-test", "contributor-publish-pr",
+    "contributor-publish-status", "contributor-game-ui-quality",
+]
+REPO_ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
+
+
+def test_contributor_skillset_is_listed_with_skills_capabilities_and_bot_type(client, dev, skillset_db):
+    """Feedback #301: the API lists the Contributor Bot skillset with bot_type=contributor."""
+    data = client.get(BASE, headers=dev).json()
+    assert data["bot_types"] == ["admin", "contributor"]
+    bundle = next(b for b in data["skillsets"] if b["id"] == "contributor-bot")
+    assert bundle["bot_type"] == "contributor"
+    assert bundle["feedback_id"] == 301
+    assert [s["id"] for s in bundle["skills"]] == CONTRIBUTOR_SKILL_IDS
+    assert bundle["capabilities"] == ["develop", "test", "publish_pr", "publish_status", "game_ui_quality"]
+    assert bundle["assignment"]["assign_by"] == ["skill", "skillset", "role"]
+    assert bundle["assignment"]["interchangeable"] is True
+    assert bundle["requires_admin_access"] is False
+    for skill in bundle["skills"]:
+        assert skill["skill_and_capability"] is True
+        assert skill["requires_admin_access"] is False
+        assert (REPO_ROOT / skill["doc_path"]).is_file(), skill["doc_path"]
+    assert (REPO_ROOT / bundle["doc_path"]).is_file()
+    # Bundle skills are registered in the Skills Catalog, but not auto-assigned to anyone.
+    catalog = {s["id"] for s in data["skills"]}
+    assert set(CONTRIBUTOR_SKILL_IDS) <= catalog
+    grok = _bot(data, "jayeshvenkat/grok-bot")
+    assert not set(CONTRIBUTOR_SKILL_IDS) & {a["skill_id"] for a in grok["assignments"]}
+
+
+def test_contributor_skillset_docs_state_the_rules_without_secrets():
+    """The skill documents carry the contributor rules and contain no secrets or personal emails."""
+    import re
+
+    docs = REPO_ROOT / "docs" / "skillsets" / "contributor-bot"
+    text = {p.name: p.read_text(encoding="utf-8") for p in docs.glob("*.md")}
+    assert set(text) == {"README.md", "develop.md", "test.md", "publish-pr.md", "publish-status.md", "game-ui-quality.md"}
+    everything = "\n".join(text.values())
+    for needle in [
+        "Never do any work without a feedback item", "(#<id>)", "Feedback: #<id>",
+        "enforce-rules", "security", "game-performance", "watchdog",
+        "rerun-request:", "empty commit", "flake feedback",
+        "claim_pr_job", "begin_pr_action", "finish_pr_action", "complete_pr_job",
+        "post_merge_verification", "1280×800", "390×844",
+        "all_games", "multiplayer", "list_admin_actions", "request_admin_action",
+        "bot_type=contributor",
+        "Pre-ready self-review", "get_review_knowledge", "#303",
+    ]:
+        assert needle in everything, needle
+    assert not re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", everything)
+    assert not re.search(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_", everything)
+    manifest = (REPO_ROOT / "backend" / "app" / "agent_skillsets" / "contributor-bot.json").read_text(encoding="utf-8")
+    assert not re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", manifest)
+
+
+def test_agents_md_links_the_contributor_skillset():
+    agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "docs/skillsets/contributor-bot/README.md" in agents
+
+
+def test_contributor_skillset_routes_list_it_and_require_developer(client, dev, monkeypatch, skillset_db):
+    """GET /skillsets and /skillsets/contributor-bot list the bundle; both routes are developer only."""
+    res = client.get(f"{BASE}/skillsets", headers=dev)
+    assert res.status_code == 200, res.text
+    assert res.json()["bot_types"] == ["admin", "contributor"]
+    bundle = next(b for b in res.json()["skillsets"] if b["id"] == "contributor-bot")
+    single = client.get(f"{BASE}/skillsets/contributor-bot", headers=dev)
+    assert single.status_code == 200 and single.json() == bundle
+    assert bundle["bot_type"] == "contributor"
+    assert [s["capability"] for s in bundle["skills"]] == ["develop", "test", "publish_pr", "publish_status", "game_ui_quality"]
+    assert client.get(f"{BASE}/skillsets/no-such-skillset", headers=dev).status_code == 404
+    player = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
+    for url in (f"{BASE}/skillsets", f"{BASE}/skillsets/contributor-bot"):
+        assert client.get(url).status_code == 401, url
+        assert client.get(url, headers=player).status_code == 403, url
