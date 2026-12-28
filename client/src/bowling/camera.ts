@@ -48,3 +48,10 @@ export function viewFor(angle:Angle,start:number,x:number,z:number,replay:boolea
   const push=ease((travel-55)/28);
   return {...deck,z:10.7-2.1*push,fov:39-3*push};
 }
+
+// Camera menu columns that fit the seven angles inside a lane of this size. The menu opens
+// 58 px down, keeps 8 px clear below, and uses 42 px rows inside a 10 px frame.
+export function menuColumns(width:number,height:number):1|2|4 {
+  const fits=(columns:number)=>58+Math.ceil(angles.length/columns)*42+10+8<=height;
+  return fits(1)?1:fits(2)||width<260?2:4;
+}

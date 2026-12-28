@@ -216,7 +216,6 @@
   }
 
   #game-max-bowling #bowling-gameover,
-  #game-max-bowling #bowling-cameras,
   #game-max-bowling #bowling-newgame {
     grid-column: 1 / -1;
   }
@@ -1323,8 +1322,6 @@ html[data-graphics-quality="low"] #arena-wallet-info {
     max-height: var(--play-height);
     overflow-y: auto !important;
   }
-  :is(#game-frame-bowling, #game-max-bowling) #bowling-cameras { flex-wrap: wrap !important; }
-  :is(#game-frame-bowling, #game-max-bowling) #bowling-cameras > * { min-width: 25%; }
   :is(#game-frame-bowling, #game-max-bowling) #bowling-settings { order: -2; }
   :is(#game-frame-bowling, #game-max-bowling) #bowling-roll { order: -1; }
   #cricket-base { padding: 4px !important; }
@@ -1346,8 +1343,6 @@ html[data-graphics-quality="low"] #arena-wallet-info {
   #arena-boosts [role="button"] { min-height: 38px !important; padding-top: 2px !important; padding-bottom: 2px !important; }
   /* Beside the lane, pitch or board the two chips stack in the narrow control column. */
   :is(#bowling-controls, #cricket-actions) #arena-boosts [role="button"] { max-width: none; }
-  /* Strike Zone: the camera grid scrolls below, so both boosts stay in view under Roll ball. */
-  #bowling-controls:has(#arena-boosts) #bowling-cameras { order: 1; }
 }
 
 /* Arena Boosts add one row under the play view, so the single-column games give up that height. */
