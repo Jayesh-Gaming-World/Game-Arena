@@ -347,7 +347,9 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose }
                 </button>
                 <PrLink row={row} />
               </div>
-              <div><span className="devgw-mobile-label">Workflow stage</span><StagePill stage={row.stage} /><small>Feedback: {workflowActionLabel(row.feedback_status)}</small></div>
+              <div><span className="devgw-mobile-label">Workflow stage</span><StagePill stage={row.stage} />{row.pr_state === "unknown"
+                ? <span className="devgw-unknown-feedback" data-unknown-feedback={row.feedback_status} title="GitHub PR state is unknown; showing the feedback status instead"><span className="devfb-status" data-tone={row.feedback_status}>Feedback: {workflowActionLabel(row.feedback_status)}</span></span>
+                : <small>Feedback: {workflowActionLabel(row.feedback_status)}</small>}</div>
               <div className="devgw-claims">{row.claims.length ? orderedClaims(row.claims, now).map((claim, index) =>
                 <ClaimGroup key={`${claim.pr_number ?? row.pr_number}:${claim.job_type}:${index}`} row={row} claim={claim} now={now} />) : <EmptyClaim row={row} />}</div>
             </div>
