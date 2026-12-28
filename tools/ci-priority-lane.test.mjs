@@ -8,7 +8,10 @@ import {
   evaluatePriorityLabels,
   isHealthyCancelledRun,
   isUnrelatedLabelEvent,
+  isOlderDraftLaneRun,
   laneForPullRequest,
+  promote,
+  readyForReviewTransitionMs,
   lastLabelAppliers,
   preemptableRuns,
   runBelongsToPullRequest,
@@ -144,4 +147,136 @@ test("superseded priority runs are older duplicates of the same workflow", () =>
   assert.deepEqual(supersededDuplicateRuns(runs).map((run) => run.id), [10]);
   assert.deepEqual(supersededDuplicateRuns(runs.filter((run) => run.id !== 30)), []);
   assert.doesNotMatch(read("tools/ci-priority-lane.mjs"), /priority-promotion/);
+});
+
+function promotionClient({ pr, runs, promoteCreatedAt }) {
+  const cancelled = [];
+  const patches = [];
+  const client = {
+    log() {},
+    async request(method, path, body) {
+      if (method === "GET" && path === `/pulls/${pr.number}`) return { ok: true, status: 200, data: pr };
+      if (method === "GET" && path === "/actions/runs/900") {
+        return { ok: true, status: 200, data: { id: 900, created_at: promoteCreatedAt } };
+      }
+      if (method === "GET" && path.startsWith("/actions/runs?status=")) {
+        const status = new URL(`https://api.github.com${path}`).searchParams.get("status");
+        return { ok: true, status: 200, data: { workflow_runs: runs.filter((run) => run.status === status) } };
+      }
+      const cancel = path.match(/^\/actions\/runs\/(\d+)\/cancel$/);
+      if (method === "POST" && cancel) {
+        cancelled.push(Number(cancel[1]));
+        return { ok: true, status: 202, data: null };
+      }
+      if (method === "PATCH" && path === `/pulls/${pr.number}`) {
+        patches.push(body);
+        return { ok: true, status: 200, data: pr };
+      }
+      return { ok: false, status: 404, data: null };
+    },
+  };
+  return { client, cancelled, patches };
+}
+
+const readyPr = {
+  number: 297,
+  state: "open",
+  draft: false,
+  labels: [{ name: HIGH_LABEL }],
+  head: { sha: "556bb81", ref: "ci/272-priority-high-ci-fast-lane", repo: { full_name: "o/r" } },
+};
+
+function ciRun(id, workflow, createdAt, status = "in_progress") {
+  return {
+    id,
+    name: workflow,
+    path: `.github/workflows/${workflow}`,
+    event: "pull_request",
+    status,
+    head_sha: "556bb81",
+    head_branch: "ci/272-priority-high-ci-fast-lane",
+    head_repository: { full_name: "o/r" },
+    created_at: createdAt,
+    pull_requests: [{ number: 297 }],
+  };
+}
+
+test("ready_for_review promotion spares the fresh runs when draft checks already finished", async () => {
+  const fresh = "2026-12-28T21:24:23Z";
+  const { client, cancelled, patches } = promotionClient({
+    pr: readyPr,
+    promoteCreatedAt: fresh,
+    runs: [
+      ciRun(52388670088, "multiplayer-browser.yml", fresh, "queued"),
+      ciRun(52388670198, "lobby-smoke.yml", fresh),
+      ciRun(52388670096, "isolated-preview.yml", fresh),
+      // Earlier draft runs on this head already completed, so they are not active.
+      ciRun(52384770944, "lobby-smoke.yml", "2026-12-28T21:01:35Z", "completed"),
+    ],
+  });
+  const result = await promote(client, {
+    ACTION: "ready_for_review",
+    PR_NUMBER: "297",
+    RUN_ID: "900",
+    EVENT_TIME: fresh,
+    SENDER: "jayeshVenkat",
+  });
+  assert.deepEqual(cancelled, []);
+  assert.deepEqual(result.cancelled, []);
+  assert.equal(result.restarted, false);
+  assert.equal(result.promoted, true);
+  assert.deepEqual(patches, []);
+});
+
+test("ready_for_review promotion cancels only an older in-progress draft run", async () => {
+  const fresh = "2026-12-28T21:24:23Z";
+  const { client, cancelled } = promotionClient({
+    pr: readyPr,
+    promoteCreatedAt: fresh,
+    runs: [
+      ciRun(100, "lobby-smoke.yml", "2026-12-28T21:01:35Z"),
+      ciRun(201, "lobby-smoke.yml", fresh),
+      ciRun(202, "multiplayer-browser.yml", "2026-12-28T21:24:22Z", "queued"),
+      ciRun(203, "isolated-preview.yml", fresh),
+    ],
+  });
+  const result = await promote(client, {
+    ACTION: "ready_for_review",
+    PR_NUMBER: "297",
+    RUN_ID: "900",
+    EVENT_TIME: fresh,
+  });
+  assert.deepEqual(cancelled, [100]);
+  assert.deepEqual(result.cancelled, [100]);
+  assert.equal(result.restarted, false);
+});
+
+test("ready_for_review transition uses the earlier timestamp and spares unknown times", () => {
+  assert.equal(
+    readyForReviewTransitionMs("2026-12-28T21:24:23Z", "2026-12-28T21:24:24Z"),
+    Date.parse("2026-12-28T21:24:23Z"),
+  );
+  assert.equal(isOlderDraftLaneRun({ created_at: "2026-12-28T21:24:23Z" }, Date.parse("2026-12-28T21:24:23Z")), false);
+  assert.equal(isOlderDraftLaneRun({ created_at: "2026-12-28T21:01:35Z" }, Date.parse("2026-12-28T21:24:23Z")), true);
+  assert.equal(isOlderDraftLaneRun({}, Date.parse("2026-12-28T21:24:23Z")), false);
+  assert.equal(isOlderDraftLaneRun({ created_at: "2026-12-28T21:01:35Z" }, null), false);
+});
+
+test("priority label promotion still cancels active runs of that draft before reopening it", async () => {
+  const draft = { ...readyPr, draft: true };
+  const { client, cancelled, patches } = promotionClient({
+    pr: draft,
+    promoteCreatedAt: "2026-12-28T21:24:23Z",
+    runs: [ciRun(100, "lobby-smoke.yml", "2026-12-28T21:01:35Z")],
+  });
+  const result = await promote(client, {
+    ACTION: "labeled",
+    LABEL_NAME: HIGH_LABEL,
+    PR_NUMBER: "297",
+    RUN_ID: "900",
+    SENDER: "jayeshVenkat",
+  });
+  assert.deepEqual(cancelled, [100]);
+  assert.equal(result.restarted, true);
+  assert.deepEqual(patches, [{ state: "closed" }, { state: "open" }]);
 });

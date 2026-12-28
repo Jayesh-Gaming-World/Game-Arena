@@ -158,6 +158,10 @@ reopens the draft. The `reopened` event starts a fresh `pull_request` run
 whose payload includes the new labels, so that run uses the priority lane.
 Marking a draft ready for review already starts a fast-lane run, so that
 event only cancels the older draft-lane runs of the same pull request.
+Those older runs are the active runs created before the `ready_for_review`
+transition. The Lobby startup, Multiplayer browser and Isolated Game Arena
+preview runs started by that same event are created together with the
+`promote` run, so promotion leaves them alone and does not restart them.
 Promotion never uses the rerun API.
 
 **Preemption and resume.** When a `priority:critical` draft starts, it

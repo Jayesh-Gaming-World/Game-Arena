@@ -309,6 +309,42 @@ export async function preempt(client, { criticalPr }) {
   return { cancelled, candidates: targets.length };
 }
 
+// ready_for_review creates the promote run and the fresh CI runs within the
+// same second. A run created this close to that transition belongs to the
+// ready-for-review event, not to the earlier draft lane. Older draft runs
+// are created when the draft was opened, pushed, or reopened, before this.
+export const READY_FOR_REVIEW_TRIGGER_WINDOW_MS = 15_000;
+
+/**
+ * Time of the ready_for_review transition. The event payload's pull request
+ * updated_at is that transition; the promote run's created_at is the same
+ * event. The earlier of the two is used so a fresh run is not treated as old.
+ */
+export function readyForReviewTransitionMs(eventTime, promoteCreatedAt) {
+  const times = [eventTime, promoteCreatedAt]
+    .map((value) => Date.parse(value ?? ""))
+    .filter((value) => Number.isFinite(value));
+  return times.length ? Math.min(...times) : null;
+}
+
+/**
+ * True only for an older draft-lane run: created before the ready_for_review
+ * transition, outside the short trigger window. Unknown timestamps are spared
+ * so promotion cannot cancel the checks that ready_for_review just started.
+ */
+export function isOlderDraftLaneRun(run, transitionMs, windowMs = READY_FOR_REVIEW_TRIGGER_WINDOW_MS) {
+  if (!Number.isFinite(transitionMs)) return false;
+  const created = Date.parse(run?.created_at ?? "");
+  if (!Number.isFinite(created)) return false;
+  return created < transitionMs - windowMs;
+}
+
+async function promoteRunCreatedAt(client, runId) {
+  if (!runId) return null;
+  const res = await client.request("GET", `/actions/runs/${runId}`);
+  return res.ok ? res.data?.created_at ?? null : null;
+}
+
 export async function promote(client, env) {
   const ready = env.ACTION === "ready_for_review";
   const label = ready ? "ready_for_review" : env.LABEL_NAME;
@@ -329,10 +365,18 @@ export async function promote(client, env) {
   // close and reopen a draft so GitHub starts a fresh pull_request run whose
   // event payload has the new labels. ready_for_review already starts that run.
   const active = (await listActiveRuns(client)).filter(isCiRun);
+  // ready_for_review already started the fast-lane CI runs. Cancel only older
+  // draft-lane runs of this head, never those fresh runs. A label promotion
+  // does not start CI, so it still cancels every active run of this head
+  // before the draft is closed and reopened.
+  const transitionMs = ready
+    ? readyForReviewTransitionMs(env.EVENT_TIME, await promoteRunCreatedAt(client, env.RUN_ID))
+    : null;
   const cancelled = [];
   for (const run of active) {
     if (!runBelongsToPullRequest(run, pr) || run.head_sha !== headSha) continue;
     if (String(run.id) === String(env.RUN_ID)) continue;
+    if (ready && !isOlderDraftLaneRun(run, transitionMs)) continue;
     if (await cancelRun(client, run, `superseded by ${label} promotion of PR #${prNumber}`)) cancelled.push(run.id);
   }
   let preempted = { cancelled: [] };
