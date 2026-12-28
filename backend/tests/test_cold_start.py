@@ -126,16 +126,12 @@ def in_background(target):
     assert not thread.is_alive() and not errors, errors
 
 
-# Feedback #247 covers these: tools/feedback.py and app/retention.py own their schema code.
-FEEDBACK_TABLES = {"feedback", "private_feedback", "sessions"}
-
-
 # ACCESS SHARE is what pg_dump holds. ROW EXCLUSIVE is an open write: anything that would
 # block writes conflicts with it, including CREATE INDEX and CREATE TRIGGER.
 @pytest.mark.parametrize("mode", ["ACCESS SHARE", "ROW EXCLUSIVE"])
 def test_start_on_a_current_schema_never_waits_for_a_table(current_schema, mode):
     with psycopg.connect(db.database_url()) as holder, psycopg.connect(db.database_url(), autocommit=True) as watch:
-        holder.execute(f"LOCK TABLE {', '.join(set(tables()) - FEEDBACK_TABLES)} IN {mode} MODE")
+        holder.execute(f"LOCK TABLE {', '.join(tables())} IN {mode} MODE")
         with in_background(start) as starting:
             deadline, waiting = time.monotonic() + 30, set()
             while starting.is_alive() and not waiting and time.monotonic() < deadline:
@@ -174,10 +170,11 @@ def test_servers_starting_together_on_an_empty_database(schema, monkeypatch):
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda _: start(), range(6)))
     # Racing starts can number the feedback sequence differently; that code does not take turns.
-    together = {row for row in snapshot(schema) if row[1] not in FEEDBACK_TABLES}
+    unordered = {"feedback", "private_feedback", "sessions"}
+    together = {row for row in snapshot(schema) if row[1] not in unordered}
     with empty_schema(monkeypatch, db.database_url().split("?")[0]) as alone:
         start()
-        assert {row for row in snapshot(alone) if row[1] not in FEEDBACK_TABLES} == together
+        assert {row for row in snapshot(alone) if row[1] not in unordered} == together
 
 
 def test_older_schema_upgrades_to_the_same_schema_as_a_new_database(schema, monkeypatch):
