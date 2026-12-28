@@ -202,3 +202,16 @@ test("Test Suites UI browser check is wired into the Lobby startup workflow", ()
   assert.ok(suite, "catalog lists the Test Suites UI suite");
   assert.equal(suite.suite_type, "ui");
 });
+
+test("Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape", () => {
+  const browser = readFileSync(new URL("./test-suites.browser.mjs", import.meta.url), "utf8");
+  assert.match(browser, /async function assertHeaderNoOverlap/);
+  assert.match(browser, /assertHeaderNoOverlap\(page, label \+ " overview"\)/);
+  assert.match(browser, /assertHeaderNoOverlap\(page, label \+ " detail"\)/);
+  assert.match(browser, /width: 1280, height: 800/);
+  assert.match(browser, /width: 390, height: 844/);
+  assert.match(browser, /width: 844, height: 390/);
+  const css = readFileSync(new URL("../client/src/dev/testSuites.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-height: 500px\) and \(min-width: 721px\)/);
+  assert.match(css, /\.devts \.devfb-heading \.devfb-btn \{[\s\S]*?width: auto;/);
+});
