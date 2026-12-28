@@ -239,6 +239,10 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
   (and record the handoff in the conversation); the gate then swaps the
   `actor:*` label.
+- **Local primary and cloud standby schedulers.** A contributor who runs a
+  local primary scheduler and an hourly cloud standby scheduler for the same
+  logical owner can follow the
+  [ChatGPT/Codex scheduler setup and failover guide](docs/CHATGPT_SCHEDULER_SETUP.md).
 - **Handoff lifecycle.**
   1. **Draft:** the lifecycle owner fixes failed checks, resolves merge
      conflicts and addresses review comments on the same branch, then marks
