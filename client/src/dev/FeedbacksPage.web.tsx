@@ -9,7 +9,6 @@ import {
   type DevFeedback, type EditableField, type FeedbackPatch, type PrDetailSegment, type FeedbackDraft, type FeedbackFilters, type SortKey,
 } from "./feedbackModel";
 import type { FeedbacksPageProps } from "./FeedbacksPage";
-import { GitWorkflowPage } from "./GitWorkflowPage";
 import "./feedbacks.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -212,7 +211,6 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
   const [sort, setSort] = useState<SortKey>("newest");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [workflowOpen, setWorkflowOpen] = useState(false);
   // Rows whose learning text is expanded in place; collapsed by default to keep rows compact.
   const [expandedLearnings, setExpandedLearnings] = useState<ReadonlySet<number>>(() => new Set());
   // Rows whose triage tags are expanded in place; collapsed by default (#150).
@@ -274,14 +272,6 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
     { label: "P0 / P1", count: counts.urgent, tone: "urgent", key: "priority", value: "P0P1" },
   ];
 
-  if (workflowOpen) {
-    return (
-      <Modal visible transparent animationType="fade" onRequestClose={() => setWorkflowOpen(false)}>
-        <GitWorkflowPage apiBase={apiBase} token={token} onBack={() => setWorkflowOpen(false)} onClose={onClose} />
-      </Modal>
-    );
-  }
-
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => (editing ? closeDrawer.current() : onBack())}>
       <div className="devfb" id="dev-feedbacks">
@@ -332,7 +322,6 @@ export function FeedbacksPage({ apiBase, token, onBack, onClose }: FeedbacksPage
               onChange={(event) => set("q", event.target.value)}
             />
           </label>
-          <button type="button" className="devfb-btn devgw-entry" onClick={() => setWorkflowOpen(true)}>Git Workflow</button>
           <button type="button" className="devfb-btn devfb-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
             Filters{dropdowns ? " · " + dropdowns : ""}
           </button>

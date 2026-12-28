@@ -1,4 +1,4 @@
-// Read-only Developer > Feedbacks > Git Workflow regression. Every request is
+// Read-only Developer > Git Workflow regression. Every request is
 // intercepted; no GitHub, real credentials, production feedback or writes.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -67,7 +67,11 @@ const reports = [
       checkpoint: "Closure may have succeeded. Read back before finishing.", status: "recovery_needed",
     })] }),
   report(211, "Unverified PR association", "unknown", null, { pr_state: "unknown" }),
+  report(212, "Fixed item awaiting verified PR association", "unknown", null, { feedback_status: "fixed", pr_state: "unknown" }),
 ];
+const activeReports = reports.filter(r => ["in_progress", "fixed"].includes(r.feedback_status));
+const activeCount = activeReports.length;
+const stageNames = ["Active Work", "PR draft", "PR ready", "Merged", "Post merge", "In progress", "Fixed", "Open", "Closed", "All stages"];
 const gameSlugs = [
   "basketball", "bullseye", "galaxy-blitz", "turbo-rush", "penalty-kings", "strike-zone",
   "cricket-smash", "hyper-puck", "pool-masters", "spin-clash", "arrow-legends", "mini-golf-paradise",
@@ -138,6 +142,7 @@ async function exercise(browser, mobile) {
   const errors = [];
   const writes = [];
   const requests = [];
+  const scopeRequests = [];
   let state = snapshot();
   let denied = false;
   page.on("pageerror", error => errors.push(error.message));
@@ -170,10 +175,29 @@ async function exercise(browser, mobile) {
         requests.push(url.searchParams.get("feedback_id"));
         if (denied) return route.fulfill({ status: 403, json: { detail: "Developer access required" } });
         const wanted = url.searchParams.get("feedback_id");
-        const matching = state.rows.filter(r => !wanted || Number(wanted) === r.feedback_id);
+        const activeOnly = url.searchParams.get("active_only") === "true";
+        const selectedStatus = url.searchParams.get("feedback_status");
+        scopeRequests.push({wanted, activeOnly, selectedStatus});
+        const isActive = r => ["in_progress", "fixed"].includes(r.feedback_status);
+        const matching = state.rows.filter(r => wanted
+          ? Number(wanted) === r.feedback_id
+          : selectedStatus ? r.feedback_status === selectedStatus : !activeOnly || isActive(r));
         const offset = Number(url.searchParams.get("offset") || 0);
         const limit = Number(url.searchParams.get("limit") || 200);
-        return route.fulfill({ json: { ...state, total: matching.length, rows: matching.slice(offset, offset + limit) } });
+        const reference = wanted ? matching : state.rows;
+        const stage_counts = Object.fromEntries(["open", "in_progress", "pr_draft", "pr_ready", "merged", "post_merge", "closed", "unknown"].map(stage =>
+          [stage, reference.filter(r => r.stage === stage).length]));
+        const summary_counts = {
+          active_claims: reference.flatMap(r => r.claims).filter(c => c.status === "active").length,
+          needs_attention: reference.flatMap(r => r.claims).filter(c => c.status === "recovery_needed").length,
+          awaiting_verification: reference.filter(r => r.stage === "merged").length,
+          closed_feedback: reference.filter(r => r.feedback_status === "closed").length,
+        };
+        return route.fulfill({ json: { ...state, total: matching.length, all_total: reference.length,
+          active_total: reference.filter(isActive).length,
+          in_progress_total: reference.filter(r => r.feedback_status === "in_progress").length,
+          fixed_total: reference.filter(r => r.feedback_status === "fixed").length,
+          stage_counts, summary_counts, rows: matching.slice(offset, offset + limit) } });
       }
       if (path === "/api/dev/active-players") return route.fulfill({ json: {
         summary: { total_online: 0, playing: 0, hanging_out: 0, solo: 0, dual: 0, one_v_one: 0, desktop: 0, mobile: 0, tablet: 0 },
@@ -213,14 +237,65 @@ async function exercise(browser, mobile) {
   try {
     await page.goto(site + "/", { waitUntil: "networkidle" });
     await press(page.locator("#arena-developer"));
-    await press(page.locator("#developer-tool-feedbacks"));
-    await page.locator("#dev-feedbacks").waitFor();
-    await press(page.getByRole("button", { name: "Git Workflow", exact: true }));
+    const nav = page.locator("#developer-tool-git-workflow");
+    const feedbackNav = page.locator("#developer-tool-feedbacks");
+    await nav.waitFor();
+    await feedbackNav.waitFor();
+    const navOrder = await page.locator('[id^="developer-tool-"]').evaluateAll(items => items.map(item => item.id));
+    assert.equal(navOrder.indexOf("developer-tool-git-workflow"), navOrder.indexOf("developer-tool-feedbacks") + 1,
+      label + " Git Workflow follows Feedbacks in Developer menu");
+    await press(feedbackNav);
+    const feedbacks = page.locator("#dev-feedbacks");
+    await feedbacks.waitFor();
+    assert.equal(await feedbacks.getByRole("button", { name: "Git Workflow", exact: true }).count(), 0,
+      label + " Feedbacks no longer embeds Git Workflow");
+    if (!mobile) {
+      const feedbackRow = feedbacks.locator("tbody tr").first();
+      await feedbackRow.waitFor();
+      assert.equal(await feedbackRow.evaluate(n => getComputedStyle(n).cursor), "pointer",
+        label + " Production Feedbacks rows use the pointer cursor");
+    }
+    await press(feedbacks.getByRole("button", { name: "Back to Developer tools", exact: true }));
+    await nav.waitFor();
+    await press(nav);
     await monitor.waitFor();
     await row(206).waitFor();
-    await count(reports.length);
+    await count(activeCount);
     assert.ok(requests.length, label + " requested monitor API");
+    assert.ok(scopeRequests[0].activeOnly && !scopeRequests[0].wanted, label + " defaults to server-side Active Work");
     await monitor.getByRole("heading", { name: "Git Workflow", exact: true }).waitFor();
+    assert.deepEqual(await monitor.locator(".devgw-stages button").evaluateAll(nodes => nodes.map(n => n.getAttribute("aria-label"))),
+      stageNames, label + " stage tiles follow the requested order");
+    assert.equal(await stage("Active Work").getAttribute("aria-pressed"), "true");
+    assert.equal(await stage("Active Work").getAttribute("title"), "Includes in-progress and fixed feedback");
+    assert.match(await stage("Active Work").innerText(), new RegExp("^" + activeCount + "\\s"));
+    assert.match(await stage("All stages").innerText(), new RegExp("^" + reports.length + "\\s"));
+    if (!mobile) await stage("Active Work").hover();
+    for (const report of activeReports) assert.equal(await row(report.feedback_id).getAttribute("data-stage"), report.stage);
+    for (const report of reports.filter(r => !activeReports.includes(r))) {
+      assert.equal(await row(report.feedback_id).count(), 0, label + " defaults exclude " + report.feedback_status);
+    }
+    assert.equal(await monitor.locator(".devgw-row[data-selected=true]").count(), 0,
+      label + " Active Work starts collapsed");
+    for (const report of activeReports) assert.equal(await inspect(report.feedback_id).getAttribute("aria-expanded"), "false");
+    await assertLayout(page, monitor, label + " Active Work default");
+    await page.screenshot({ path: "git-workflow-" + label + "-active.png", animations: "disabled", caret: "hide" });
+    // In progress and Fixed represent stored feedback statuses, not just a single PR stage.
+    for (const [tile, expectedStatus] of [["In progress", "in_progress"], ["Fixed", "fixed"]]) {
+      const reply = page.waitForResponse(res => new URL(res.url()).pathname === "/api/dev/git-workflow" &&
+        new URL(res.url()).searchParams.get("feedback_status") === expectedStatus);
+      await press(stage(tile));
+      await reply;
+      const expected = reports.filter(r => r.feedback_status === expectedStatus);
+      await count(expected.length);
+      assert.equal(await stage(tile).getAttribute("aria-pressed"), "true");
+      for (const report of expected) await row(report.feedback_id).waitFor();
+      for (const report of reports.filter(r => !expected.includes(r))) assert.equal(await row(report.feedback_id).count(), 0,
+        label + " " + tile + " excludes " + report.feedback_status);
+    }
+    await press(stage("All stages"));
+    await count(reports.length);
+    assert.equal(await stage("All stages").getAttribute("aria-pressed"), "true");
     for (const report of reports) assert.equal(await row(report.feedback_id).getAttribute("data-stage"), report.stage,
       label + " stage of feedback " + report.feedback_id);
     await status(206, "active").first().waitFor();
@@ -242,27 +317,23 @@ async function exercise(browser, mobile) {
     const assertAllCollapsed = async why => {
       assert.equal(await details.count(), 0, label + " no row expanded " + why);
       assert.equal(await monitor.locator('.devgw-row[data-selected="true"]').count(), 0, label + " no row selected " + why);
-      for (const report of reports) assert.equal(await inspect(report.feedback_id).getAttribute("aria-expanded"), "false",
-        label + " feedback " + report.feedback_id + " collapsed " + why);
+      for (const target of await monitor.getByRole("button", { name: /^Inspect feedback #/ }).all()) {
+        assert.equal(await target.getAttribute("aria-expanded"), "false", label + " feedback row collapsed " + why);
+      }
     };
     const cursorOf = locator => locator.evaluate(n => getComputedStyle(n).cursor);
     await assertAllCollapsed("on initial load");
     for (const report of reports) assert.equal(await cursorOf(inspect(report.feedback_id)), "pointer",
       label + " Feedback / PR trigger shows the pointer cursor for " + report.feedback_id);
     assert.equal(await cursorOf(safeLink), "pointer", label + " PR link shows the pointer cursor");
-    if (!mobile) {
-      // Match the finger pointer used by clickable rows on Production Feedbacks.
-      await press(button("Back to Production Feedbacks"));
-      const feedbacks = page.locator("#dev-feedbacks");
-      await feedbacks.waitFor();
-      const feedbackRow = feedbacks.locator("tbody tr").first();
-      await feedbackRow.waitFor();
-      assert.equal(await cursorOf(feedbackRow), "pointer", label + " Production Feedbacks rows use the pointer cursor");
-      await press(page.getByRole("button", { name: "Git Workflow", exact: true }));
-      await monitor.waitFor();
-      await count(reports.length);
-      await assertAllCollapsed("after reopening the monitor");
-    }
+    await press(button("Back to Developer"));
+    await nav.waitFor();
+    await press(nav);
+    await monitor.waitFor();
+    await count(activeCount);
+    assert.equal(await stage("Active Work").getAttribute("aria-pressed"), "true",
+      label + " reopening restores default Active Work");
+    await assertAllCollapsed("after reopening the monitor");
     await press(inspect(207));
     await details.getByRole("heading", { name: "Feedback #207", exact: true }).waitFor();
     assert.equal(await inspect(207).getAttribute("aria-expanded"), "true", label + " click expands the row");
@@ -283,8 +354,8 @@ async function exercise(browser, mobile) {
     await details.waitFor({ state: "detached" });
     await page.screenshot({ path: "git-workflow-" + label + "-collapsed.png", animations: "disabled", caret: "hide" });
 
-    // Stage and actor/worker filters must combine; clearing restores all
-    // rows, including a closed feedback item with an unresolved lock.
+    // Stage and actor/worker filters must combine; clearing restores Active
+    // Work and excludes closed feedback even if an unresolved lock remains.
     // A deterministic screenshot of a stage control proves selection has a
     // visible effect and clearing restores its original paint. This excludes
     // the live timers; full overview/detail screenshots are retained in CI.
@@ -308,8 +379,9 @@ async function exercise(browser, mobile) {
     await filter("Claim status").selectOption("recovery_needed");
     await count(1);
     await press(button("Clear filters"));
-    await count(reports.length);
-    await row(201).waitFor();
+    await count(activeCount);
+    assert.equal(await stage("Active Work").getAttribute("aria-pressed"), "true");
+    assert.equal(await row(201).count(), 0, label + " closed unresolved lock excluded");
     await assertAllCollapsed("after clearing filters");
     const clearedPaint = await stagePaint();
     if (!mobile) assert.ok(neutralPaint.equals(clearedPaint), label + " clearing restores stage control paint");
@@ -332,7 +404,17 @@ async function exercise(browser, mobile) {
     await count(0);
     assert.ok(requests.includes("99999"), label + " absent feedback ID reaches server");
     await feedbackId.fill("");
-    await count(reports.length);
+    await count(activeCount);
+    const closedReply = page.waitForResponse(res => new URL(res.url()).pathname === "/api/dev/git-workflow" &&
+      new URL(res.url()).searchParams.get("feedback_id") === "201");
+    await feedbackId.fill("201");
+    await closedReply;
+    await count(1);
+    await row(201).waitFor();
+    assert.equal(await row(201).getAttribute("data-stage"), "closed", label + " exact ID bypasses default Active Work");
+    await feedbackId.fill("");
+    await count(activeCount);
+    assert.equal(await stage("Active Work").getAttribute("aria-pressed"), "true");
     await feedbackId.focus();
     const exactReply = page.waitForResponse(res => new URL(res.url()).pathname === "/api/dev/git-workflow" && new URL(res.url()).searchParams.get("feedback_id") === "206");
     await feedbackId.pressSequentially("206");
@@ -356,11 +438,18 @@ async function exercise(browser, mobile) {
     await page.screenshot({ path: "git-workflow-" + label + "-claim.png", animations: "disabled", caret: "hide" });
 
     if (mobile) {
-      await page.setViewportSize({ width: 844, height: 390 });
+      // Playwright updates viewportSize before mobile Chrome finishes rotating.
+      // Measure only once the document matches the requested orientation.
+      const rotate = async viewport => {
+        await page.setViewportSize(viewport);
+        await page.waitForFunction(({ width, height }) =>
+          innerWidth === width && innerHeight === height, viewport, { timeout: 3000 });
+      };
+      await rotate({ width: 844, height: 390 });
       await assertLayout(page, monitor, "landscape workflow");
       await details.getByText("Claim held for", { exact: true }).first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: "git-workflow-landscape-claim.png", animations: "disabled", caret: "hide" });
-      await page.setViewportSize(size);
+      await rotate(size);
       await assertLayout(page, monitor, label + " restored portrait");
     }
 
@@ -375,7 +464,7 @@ async function exercise(browser, mobile) {
     await monitor.getByText(/GitHub.*stale|stale.*GitHub/i).first().waitFor();
     assert.equal(await row(206).getAttribute("data-stage"), "unknown", label + " stale PR state is not inferred from a lease");
     await press(button("Clear filters"));
-    await count(reports.length);
+    await count(activeCount);
     await assertAllCollapsed("after clearing filters again");
     await expand(204);
     await details.getByText(/Action remains locked\. Verify fork state before any retry\./i).waitFor();
@@ -385,6 +474,10 @@ async function exercise(browser, mobile) {
       rows: state.rows.map(r => ({ ...r, pr_url: null, pr_state: r.pr_number ? "unknown" : null })) };
     await refresh();
     await monitor.getByText(/GitHub.*unavailable|unavailable.*GitHub/i).first().waitFor();
+    assert.equal(await row(201).count(), 0, label + " closed lock still excluded in Active Work");
+    // All still exposes a closed unresolved lock while GitHub is unavailable.
+    await press(stage("All stages"));
+    await count(reports.length);
     await status(201, "recovery_needed").first().waitFor();
     assert.equal(await monitor.getByRole("button", { name: /release|force|retry action|acquire claim|mark ready|close feedback/i }).count(), 0,
       label + " monitor exposes no mutation controls");
@@ -397,11 +490,21 @@ async function exercise(browser, mobile) {
     state = snapshot();
     await press(button("Try again"));
     await count(reports.length);
-    await press(button("Back to Production Feedbacks"));
-    await page.locator("#dev-feedbacks").waitFor();
+    await press(button("Clear filters"));
+    await count(activeCount);
+    // Refresh removes a newly closed item without requiring another filter click.
+    state = { ...state, rows: state.rows.map(r => r.feedback_id === 206
+      ? {...r, feedback_status:"closed", stage:"closed"} : r) };
+    await refresh();
+    await count(activeCount - 1);
+    assert.equal(await row(206).count(), 0, label + " newly closed report disappears from Active Work");
+    assert.equal(await stage("Active Work").getAttribute("aria-pressed"), "true");
+    await press(button("Back to Developer"));
+    await nav.waitFor();
     await monitor.waitFor({ state: "hidden" });
-    await press(page.getByRole("button", { name: "Git Workflow", exact: true }));
+    await press(nav);
     await monitor.waitFor();
+    await count(activeCount - 1);
     await press(button("Close Git Workflow"));
     await monitor.waitFor({ state: "hidden" });
     assert.deepEqual(writes, [], label + " monitor performed no dev mutations");

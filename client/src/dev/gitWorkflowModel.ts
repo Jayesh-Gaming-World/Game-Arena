@@ -6,6 +6,15 @@ export const WORKFLOW_STAGES = [
 ] as const;
 
 export type WorkflowStage = typeof WORKFLOW_STAGES[number][0];
+export type WorkflowFilterStage = WorkflowStage | "active" | "fixed" | "";
+
+// Active and the two feedback-status filters intentionally overlap the PR stages.
+export const WORKFLOW_FILTER_TILES = [
+  ["active", "Active Work"], ["pr_draft", "PR draft"], ["pr_ready", "PR ready"],
+  ["merged", "Merged"], ["post_merge", "Post merge"], ["in_progress", "In progress"],
+  ["fixed", "Fixed"], ["open", "Open"], ["closed", "Closed"], ["", "All"],
+] as const;
+export const ACTIVE_WORK_TOOLTIP = "Includes in-progress and fixed feedback";
 export type ClaimState = "active" | "recovery_needed" | "expired" | "unclaimed" | "completed" | "unknown";
 
 export interface WorkflowClaim {
@@ -53,16 +62,22 @@ export interface WorkflowSnapshot {
   github_complete?: boolean;
   rows: WorkflowRow[];
   total: number;
+  all_total?: number;
+  active_total?: number;
+  in_progress_total?: number;
+  fixed_total?: number;
+  stage_counts?: Partial<Record<WorkflowStage, number>>;
+  summary_counts?: { active_claims: number; needs_attention: number; awaiting_verification: number; closed_feedback: number };
 }
 
 export interface WorkflowFilters {
-  stage: WorkflowStage | "";
+  stage: WorkflowFilterStage;
   actor: string;
   worker: string;
   claim: ClaimState | "";
 }
 
-export const EMPTY_WORKFLOW_FILTERS: WorkflowFilters = { stage: "", actor: "", worker: "", claim: "" };
+export const EMPTY_WORKFLOW_FILTERS: WorkflowFilters = { stage: "active", actor: "", worker: "", claim: "" };
 
 export const CLAIM_LABELS: Record<ClaimState, string> = {
   active: "Active", recovery_needed: "Recovery needed", expired: "Expired",
@@ -151,7 +166,11 @@ export function workflowExpandedKey(selected: string | null, visibleKeys: readon
 
 export function filterWorkflowRows(rows: readonly WorkflowRow[], filters: WorkflowFilters, now: number | null) {
   return rows.filter((row) => {
-    if (filters.stage && row.stage !== filters.stage) return false;
+    if (filters.stage === "active") {
+      if (row.feedback_status !== "in_progress" && row.feedback_status !== "fixed") return false;
+    } else if (filters.stage === "in_progress" || filters.stage === "fixed") {
+      if (row.feedback_status !== filters.stage) return false;
+    } else if (filters.stage && row.stage !== filters.stage) return false;
     if (!row.claims.length) {
       return (!filters.actor || row.actor === filters.actor) &&
         (!filters.worker || filters.worker === "unclaimed") &&

@@ -58,8 +58,10 @@ def test_monitor_auth_checked_before_db_or_github(client, dev, monkeypatch, moni
         pytest.fail("Unauthorized request attempted GitHub read.")
     monkeypatch.setattr(workflow, "github_snapshot", forbidden)
     assert client.get(PATH).status_code == 401
+    assert client.get(PATH, params={"active_only": True}).status_code == 401
     other = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
     assert client.get(PATH, headers=other).status_code == 403
+    assert client.get(PATH, headers=other, params={"feedback_status": "fixed"}).status_code == 403
     # This also verifies existing sessions lose access on allowlist removal.
     monkeypatch.setenv("DEV_MODE_EMAILS", "different@example.test")
     assert client.get(PATH, headers=dev).status_code == 403
@@ -68,6 +70,7 @@ def test_monitor_auth_checked_before_db_or_github(client, dev, monkeypatch, moni
 @pytest.mark.parametrize("params", [
     {"feedback_id": 0}, {"feedback_id": "invalid"}, {"feedback_id": 2_147_483_648},
     {"limit": 0}, {"limit": 201}, {"offset": -1}, {"offset": 2_147_483_648},
+    {"active_only": "invalid"}, {"feedback_status": "open"}, {"feedback_status": "deployed"},
 ])
 def test_monitor_rejects_invalid_queries(client, dev, monitor_db, params):
     assert client.get(PATH, headers=dev, params=params).status_code == 422
@@ -112,6 +115,57 @@ def test_all_stages_from_feedback_and_verified_github_state(client, dev, monitor
     assert rows[draft]["pr_url"] == f"https://github.com/{REPO}/pull/2102"
     assert rows[rejected]["pr_state"] == "closed"
     assert read(client, dev, feedback_id=opened)["rows"][0]["feedback_id"] == opened
+
+
+
+def test_active_work_filters_before_pagination_and_keeps_exact_search(client, dev, monitor_db, monkeypatch):
+    older_work = report(2801)
+    older_fixed = report(2802, status="fixed")
+    newest_open = report(2803, status="open")
+    closed_ids = [report(pr, status="open") for pr in (2804, 2805, 2806)]
+    for pr, closed in enumerate(closed_ids, start=2804):
+        apply_close(closed, FeedbackClose(status="closed", pr_details=f"https://github.com/{REPO}/pull/{pr}"),
+                    f"{LOGIN} (GitHub)")
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(
+        pull(2801, older_work, "draft"), pull(2802, older_fixed, "merged"),
+    ))
+
+    # All three newest closed reports sort before the two older active reports.
+    unfiltered = read(client, dev, limit=2)
+    assert [r["feedback_id"] for r in unfiltered["rows"]] == closed_ids[:0:-1]
+    assert unfiltered["total"] == unfiltered["all_total"] == 6
+
+    # The active filter applies to the full database before LIMIT/OFFSET.
+    # Both old reports survive even though neither appears on the first All page.
+    active = read(client, dev, limit=2, active_only=True)
+    assert [r["feedback_id"] for r in active["rows"]] == [older_fixed, older_work]
+    assert [r["stage"] for r in active["rows"]] == ["merged", "pr_draft"]
+    assert active["total"] == active["active_total"] == 2
+    assert active["all_total"] == 6
+    assert active["in_progress_total"] == active["fixed_total"] == 1
+    assert active["stage_counts"] == unfiltered["stage_counts"]
+    assert active["summary_counts"] == unfiltered["summary_counts"]
+    assert active["stage_counts"]["closed"] == 2
+    assert active["reference_count"] == 2
+    second_page = read(client, dev, limit=1, offset=1, active_only=True)
+    assert second_page["total"] == 2
+    assert [r["feedback_id"] for r in second_page["rows"]] == [older_work]
+
+    # Independent status selectors also apply before pagination and do not
+    # infer status from a more detailed GitHub stage.
+    working = read(client, dev, limit=1, feedback_status="in_progress")
+    fixed = read(client, dev, limit=1, feedback_status="fixed", active_only=True)
+    assert working["total"] == fixed["total"] == 1
+    assert working["rows"][0]["stage"] == "pr_draft"
+    assert fixed["rows"][0]["stage"] == "merged"
+
+    # An explicit ID lookup supersedes any status filter, without opening
+    # broader access to unauthorized callers.
+    for feedback_id in [newest_open, *closed_ids]:
+        exact = read(client, dev, feedback_id=feedback_id, active_only=True, feedback_status="fixed")
+        assert exact["total"] == exact["all_total"] == 1
+        assert exact["active_total"] == 0
+        assert exact["rows"][0]["feedback_id"] == feedback_id
 
 
 def test_monitor_shows_claims_all_actors_closed_report_recovery_and_redacts_invocation(

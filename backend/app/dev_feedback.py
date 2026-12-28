@@ -1,5 +1,5 @@
 """Developer mode: list and edit production feedback. Every route requires require_developer."""
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Path, Query
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
@@ -179,12 +179,14 @@ def list_dev_git_workflow(
     feedback_id: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 200,
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    active_only: bool = False,
+    feedback_status: Literal["in_progress", "fixed"] | None = None,
     authorization: str | None = Header(default=None),
 ) -> dict:
     require_developer(authorization)
     from app.dev_git_workflow import list_workflow
 
-    return list_workflow(feedback_id, limit, offset)
+    return list_workflow(feedback_id, limit, offset, active_only, feedback_status)
 
 
 @router.patch("/feedback/{feedback_id}", response_model=DevFeedbackItem)

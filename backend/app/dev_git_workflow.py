@@ -193,28 +193,58 @@ ORDER BY feedback_id, updated_at DESC, pr_number, job_type
 """
 
 
-def _database_snapshot(feedback_id: int | None, limit: int, offset: int):
-    where = "WHERE ids.id = %s" if feedback_id is not None else ""
-    params = (feedback_id,) if feedback_id is not None else ()
+def _database_snapshot(feedback_id: int | None, limit: int, offset: int,
+                       active_only: bool, feedback_status: str | None):
+    # Exact-ID lookup always finds a report regardless of its status. The
+    # unfinished-work filter is applied before LIMIT/OFFSET for older reports.
+    id_where = "WHERE ids.id = %s" if feedback_id is not None else ""
+    id_params = (feedback_id,) if feedback_id is not None else ()
+    where, params = id_where, id_params
+    if feedback_id is None:
+        if feedback_status is not None:
+            where, params = "WHERE reports.status = %s", (feedback_status,)
+        elif active_only:
+            where = "WHERE reports.status IN ('in_progress', 'fixed')"
+
     with get_connection() as connection:
         connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         now = connection.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
-        total = connection.execute(
-            _REPORT_CTE + f"SELECT COUNT(*) AS count FROM ids {where}", params
-        ).fetchone()["count"]
-        rows = connection.execute(
+        counts = connection.execute(
             _REPORT_CTE + f"""
-            SELECT ids.id, reports.message, reports.status, reports.pr_details,
-                   reports.fixer, reports.fixer_actor
+            SELECT COUNT(*) AS all_total,
+                   COUNT(*) FILTER (WHERE reports.status = 'in_progress') AS in_progress_total,
+                   COUNT(*) FILTER (WHERE reports.status = 'fixed') AS fixed_total
             FROM ids LEFT JOIN reports ON reports.id = ids.id
-            LEFT JOIN priority ON priority.feedback_id = ids.id
-            {where}
-            ORDER BY COALESCE(priority.active_priority, 0) DESC, ids.id DESC
-            LIMIT %s OFFSET %s
-            """, (*params, limit, offset)
-        ).fetchall()
-        jobs = connection.execute(_CLAIMS_SQL, ([row["id"] for row in rows],)).fetchall() if rows else []
-    return now, total, rows, jobs
+            {id_where}
+            """, id_params
+        ).fetchone()
+        counts = {key: int(value) for key, value in counts.items()}
+        counts["active_total"] = counts["in_progress_total"] + counts["fixed_total"]
+        filtered = feedback_id is None and (active_only or feedback_status is not None)
+        total = (counts[feedback_status + "_total"] if filtered and feedback_status is not None
+                 else counts["active_total"] if filtered else counts["all_total"])
+
+        def page(page_where, page_params, page_offset):
+            return connection.execute(
+                _REPORT_CTE + f"""
+                SELECT ids.id, reports.message, reports.status, reports.pr_details,
+                       reports.fixer, reports.fixer_actor
+                FROM ids LEFT JOIN reports ON reports.id = ids.id
+                LEFT JOIN priority ON priority.feedback_id = ids.id
+                {page_where}
+                ORDER BY COALESCE(priority.active_priority, 0) DESC, ids.id DESC
+                LIMIT %s OFFSET %s
+                """, (*page_params, limit, page_offset)
+            ).fetchall()
+
+        rows = page(where, params, offset)
+        # Retain the existing page-scoped stage/summary counters even when a
+        # status filter omits closed work. Reference the first unfiltered page
+        # (bounded by the same limit) so the other stage tiles stay informative.
+        reference = page(id_where, id_params, 0) if filtered else rows
+        ids = list({row["id"] for row in rows} | {row["id"] for row in reference})
+        jobs = connection.execute(_CLAIMS_SQL, (ids,)).fetchall() if ids else []
+    return now, total, counts, rows, reference, jobs
 
 
 _CLAIM_FIELDS = (
@@ -359,19 +389,42 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
     }
 
 
-def list_workflow(feedback_id: int | None, limit: int, offset: int) -> dict:
+def list_workflow(feedback_id: int | None, limit: int, offset: int,
+                  active_only: bool = False, feedback_status: str | None = None) -> dict:
     # Resolve bounded remote reads outside the DB transaction; claims and time
     # are then sampled together, after any network wait.
     snapshot = github_snapshot()
-    now, total, reports, jobs = _database_snapshot(feedback_id, limit, offset)
+    now, total, counts, reports, reference, jobs = _database_snapshot(
+        feedback_id, limit, offset, active_only, feedback_status)
     grouped = defaultdict(list)
     for job in jobs:
         grouped[job["feedback_id"]].append(job)
+    # Each report may occur in both pages. Resolve its PR/claims only once.
+    views = {report["id"]: _report_view(report, grouped[report["id"]], snapshot, now)
+             for report in {row["id"]: row for row in reference + reports}.values()}
+    rows = [views[report["id"]] for report in reports]
+    reference_rows = [views[report["id"]] for report in reference]
+    stage_counts = dict.fromkeys(("open", "in_progress", "pr_draft", "pr_ready",
+                                  "merged", "post_merge", "closed", "unknown"), 0)
+    for row in reference_rows:
+        stage_counts[row["stage"]] += 1
+    states = [claim["status"] for row in reference_rows for claim in row["claims"]]
     return {
         "server_time": now.isoformat(),
         "github_status": snapshot.status,
         "github_complete": snapshot.complete,
         "github_observed_at": snapshot.observed_at.isoformat() if snapshot.observed_at else None,
-        "rows": [_report_view(report, grouped[report["id"]], snapshot, now) for report in reports],
-        "total": int(total),
+        "rows": rows,
+        "total": total,
+        **counts,
+        "stage_counts": stage_counts,
+        "summary_counts": {
+            "active_claims": states.count("active"),
+            "needs_attention": sum(state in ("expired", "recovery_needed", "unknown") for state in states),
+            "awaiting_verification": sum(row["stage"] == "merged" and not any(
+                claim["status"] in ("active", "recovery_needed", "unknown") for claim in row["claims"]
+            ) for row in reference_rows),
+            "closed_feedback": stage_counts["closed"],
+        },
+        "reference_count": len(reference_rows),
     }
