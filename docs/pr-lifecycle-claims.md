@@ -1,0 +1,248 @@
+# PR lifecycle coordination through MCP
+
+The existing Game Arena Feedback MCP service can coordinate independent
+local and cloud workers through PostgreSQL, without requiring either worker
+to know whether the other machine is online. This applies only to these
+lifecycle jobs:
+
+- `ready_for_review`: a draft PR with every required check and applicable
+  verification complete on its current head, ready to stop being a draft.
+- `post_merge_verification`: a confirmed upstream merge whose linked
+  feedback still needs post-merge verification and closure.
+
+This does not claim development work, resolve merge conflicts, merge PRs,
+or deploy releases. Follow [AGENTS.md](../AGENTS.md) and the
+[CI guide](ci.md#unattended-cloud-pr-lifecycle) for the full workflow.
+The [scheduler setup guide](CHATGPT_SCHEDULER_SETUP.md) describes the broader
+heartbeat-based fallback design; the two job types above can instead use
+per-job MCP claims, without a machine heartbeat or a separate state store.
+
+## Worker identity and eligibility
+
+Use the same approved GitHub contributor and actor as the PR's
+`Lifecycle-Owner: <github_login> (<actor>)` header. Workers sharing that
+identity distinguish their executions with `worker_id` and a fresh
+unpredictable `invocation_id` for each run; keep it private. The following values select the scheduling
+priority:
+
+| Worker ID | Intended cadence | Eligibility |
+| --- | --- | --- |
+| `local-primary` | Every minute, local machine only | Immediately when eligible |
+| `cloud-standby` | Hourly, independent cloud environment | Eligible for at least five minutes |
+
+Verify ownership with GitHub and the linked report through Feedback MCP
+before claiming. Both workers must use the same actor as the stored fixer
+actor. For ready-for-review jobs, use the exact PR head SHA and validate all
+four mandatory checks (`enforce-rules`, `security`, `game-performance`
+and `watchdog`) and applicable verification on that SHA. For post-merge
+jobs, confirm the merge into upstream `main`, use the actual merge commit SHA
+as `head_sha`, and identify the linked feedback. Supply `eligible_at` as
+the verified UTC time at which all the job prerequisites were met. Never estimate an earlier timestamp to bypass
+the standby delay; if exact timestamps cannot be verified, use the time
+the worker first independently observed eligibility.
+
+The database checks the standby delay and lease expiry using server time.
+A ready-for-review claim has a five-minute lease and a post-merge
+verification claim a 15-minute lease. Renew while active (at least every
+minute for ready jobs and every three minutes for post-merge jobs), and
+immediately before each external mutation.
+A renewal extends the job's full duration without releasing ownership.
+The lease is not a total execution deadline; long tests can continue as
+long as the worker successfully renews and retains its claim.
+The eligibility timestamp, PR head and other GitHub evidence are worker
+attestations; the MCP service does not independently query GitHub. The five
+minute threshold is not a guarantee of pickup within five minutes: the
+hourly standby may only see a job at its next invocation.
+
+## Claim protocol
+
+The tools use the existing MCP GitHub authentication and contributor
+allowlist; every coordination tool requires the MCP write scope, including
+list and get. The server uses the authenticated login rather than a
+client-supplied login and checks the report ownership and actor. All live mutations of GitHub must still use
+the authorized GitHub connector. No GitHub access token or new credential
+belongs in a claim or checkpoint.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_pr_jobs`, `get_pr_job` | Inspect job and claim state for the requesting actor |
+| `claim_pr_job` | Atomically claim eligible work or take over reconciliation; returns a lease generation |
+| `renew_pr_claim` | Extend the matching current lease |
+| `begin_pr_action` | Lock a specific external action before executing it |
+| `finish_pr_action` | Record successful read-back of the matching locked action |
+| `retry_pr_action` | Authorize one retry only after definite external read-back that the action was not applied |
+| `release_pr_claim` | Checkpoint and release idle work for another worker |
+| `complete_pr_job` | Complete the claimed job after its required actions and read-backs |
+
+Claim with `actor`, `pr_number`, `job_type`, `feedback_id`,
+`head_sha`, `worker_id`, `invocation_id` and `eligible_at`.
+The repository is the upstream Game Arena repository. The server serializes
+claims for the same PR, including across the two job types, so another
+invocation must wait while the current lease is active. The response is
+`{acquired, reason, job}`; busy, completed, too-early and blocked claims
+are not acquired. Use `actor` and optional `limit` for listing and `actor`,
+`pr_number`, `job_type` for retrieving a job. List returns `{jobs: [...]}`;
+other job reads and updates return `{job: ...}`. The original eligibility
+time for a recorded revision is retained. A completed ready job can be
+claimed for a new verified head, but not the same head; a completed
+post-merge job is not automatically reopened. The current ready-job holder
+can supersede its old head with a new eligible head when no external action
+is in flight; eligibility is reset to the new evidence, the checkpoint
+and last verified action are cleared, and the generation changes so the
+old proof cannot mutate the new claim. Never supersede a head while its
+action is still locked for reconciliation. A ready job completes only after a verified `mark_ready`
+action (including read-back if already ready).
+Jobs retain their original login, actor and feedback association. A changed
+Lifecycle-Owner must stop work; an ownership transfer requires maintainer
+reconciliation rather than silently adopting an old claim.
+
+For every following claim mutation, use the current `actor`, `pr_number`,
+`job_type`, `head_sha`, `worker_id`, `invocation_id` and returned
+`generation`. Do not reuse superseded claim proofs. Where supported, pass
+a short `checkpoint` describing the next step and verified evidence.
+For `begin_pr_action`, `finish_pr_action` and `retry_pr_action`, also pass
+the same `action`. Read back the live external state before beginning or
+retrying any action, and after each write. Finish requires `verified: true`
+after positive read-back by the current claim holder:
+
+| Job | Action | Required external verification |
+| --- | --- | --- |
+| `ready_for_review` | `mark_ready` | Current draft head and checks revalidated; confirm non-draft state after mutation |
+| `post_merge_verification` | `mark_fixed` | Confirm upstream merge and exact report; read back fixed status |
+| `post_merge_verification` | `sync_fork` | Verify ancestry and expected tip before a non-force update; read back new tip |
+| `post_merge_verification` | `close_feedback` | Verify merged revision, required tests and visual/docs evidence; read back closed status |
+
+The service also serializes `sync_fork` actions across all actors for the
+same contributor, because different post-merge jobs may target the same
+fork branch. The lock remains held during reconciliation. Each
+worker must still reconcile GitHub and the linked feedback before every
+write and stop on ownership, revision, ancestry or authorization changes.
+Do not use the action lock to authorize unrelated writes.
+
+### Failure and recovery
+
+A lease prevents concurrent cooperating workers from claiming the same
+PR. If a lease expires with no action in flight, another worker may claim
+it and reconcile the last checkpoint with live state before moving on.
+
+An external action locked by `begin_pr_action` is different. It remains
+locked after expiry, because an external write may be in flight or already
+applied. Recovery requires both lease expiry and the action grace interval
+elapsed from `action_started_at` (five minutes for ready jobs, 15 minutes
+for post-merge jobs). A takeover after that point is atomic, returns
+`reason: "reconcile_action"` with a new generation, preserves the original
+action lock and checkpoint, and fences the old claim proof. It is not
+permission to repeat the external write. The old generation cannot finish,
+renew or otherwise mutate the superseded claim, and the fork sync action
+lock remains held.
+
+The current holder, including a worker that acquired reconciliation, must
+read back the actual external state first:
+
+1. If the intended action was applied, call `finish_pr_action` with
+   `verified: true` and the current proof. Do not issue another write.
+2. If definitively not applied, and the required current ownership,
+   revision and all prerequisites still match, call `retry_pr_action` with
+   the current reconciliation proof, the same action and
+   `verified_not_applied: true`. If the linked report is still eligible,
+   this authorizes at most one external retry (`action_retry_granted: true`),
+   retains the action lock and restarts its grace interval and lease.
+   Do not call another `begin_pr_action`; read back and finish only once
+   the retry result is verified. If the feedback state demonstrates the
+   intended transition was already applied, reconcile it rather than
+   retrying it.
+3. If read-back is inconclusive, or the action has already been retried,
+   do not replay. Keep the lock and checkpoint, report the blocker and
+   escalate for maintainer-backed reconciliation. Lease expiry alone is
+   never evidence that the original write did not occur.
+
+Do not release or complete a claim while its action remains unresolved.
+Do not start another action or supersede the head until reconciliation
+finishes. Check `list_pr_jobs` for incomplete records even if the PR is now
+non-draft or the feedback is already closed: the external write may have
+succeeded while the worker died before recording it. Claim the stored
+revision for reconciliation, not for a new write. If a ready PR's live head
+changed, never retry an action against the old revision; only finish after
+conclusive read-back of that original action, otherwise escalate. After a
+verified finish, a later worker can acquire the same incomplete revision for
+final bookkeeping, even when feedback is already fixed or closed.
+
+The independent GitHub connector and existing Feedback MCP mutation tools
+do not independently enforce this claim generation. This is a cooperative
+protocol: every participating worker must use it for the covered actions.
+An uncoordinated worker or manual external write can still race. Do not
+claim that this protocol fences arbitrary GitHub writers. Never run the
+old uncoordinated lifecycle prompt concurrently with the new one.
+
+## Scheduler configuration
+
+The following is a narrow, copy-ready addition to the existing scheduler
+instructions; it does not create, resume or change the schedule itself.
+Use `local-primary` for the local scheduler and `cloud-standby` for the
+hourly cloud scheduler. Both must be running the same protocol version.
+
+> Use the existing Game Arena MCP and GitHub connector. Discover only PRs
+> with the authenticated author's matching `actor:<actor>` label and
+> verify the current Lifecycle-Owner header, matching feedback, exact PR
+> state and head. Also inspect `list_pr_jobs` for incomplete existing jobs,
+> including now non-draft PRs or closed reports, and reconcile their stored
+> revision without repeating a write. Coordinate only ready-for-review and
+> post-merge jobs.
+> Use a fresh private invocation ID. Claim with the verified eligibility
+> timestamp, then include the current head SHA and returned generation with
+> every claim mutation. Renew ready jobs at least every minute and post-merge
+> jobs at least every three minutes. If not acquired, skip the job.
+> Before each remote action, read back authorization, head, external state
+> and all required evidence; renew the claim and begin the matching action
+> lock. Perform at most the one intended write and verify the result before
+> finishing with `verified: true`.
+> If acquired with an active action, including `reason: "reconcile_action"`,
+> retain the action lock and checkpoint. Read back the external state before
+> any write. If applied, finish with `verified: true` without repeating it.
+> If definitely not applied and the live revision still matches, a
+> reconciliation generation may use `retry_pr_action` with
+> `verified_not_applied: true`; retry once only if the grant is returned,
+> without a second begin. If uncertain, keep the
+> lock and report the blocker. Never finish on an uncertain outcome.
+> Checkpoint and complete after all applicable verification; otherwise
+> release only if there is no action in flight. Do not adopt another actor's job. Do not force-push,
+> merge, deploy, change access or touch the regular checkout and port 8000.
+> On any unavailable coordination capability or unresolved lock, do not
+> perform a write; record the blocker.
+
+Only the local worker may claim newly eligible jobs; standby must wait at
+least five minutes. A locally executing worker refreshes its lease while
+working, not a global machine heartbeat. Both can work on different PRs;
+a worker returning online does not interrupt an active cloud claim. The
+same contributor and actor can use distinct worker IDs only for this
+coordinated job protocol; independent assistants doing other work retain
+distinct actor identities.
+
+## Isolated validation before enabling both writers
+
+Run the following with a disposable database and synthetic operations. Do
+not create test reports or execute simulated writes in production.
+
+| Test | Required outcome |
+| --- | --- |
+| Simultaneous local/cloud claim after five minutes | Exactly one winner per PR |
+| Cloud attempts before five minutes | Not acquired; local may claim |
+| Same PR, different job type | Existing claim excludes the new job |
+| Different PRs | Independent claims; same-contributor fork sync remains serialized across actors |
+| Expired idle lease | Safe read-only reconciliation, then a new generation may claim |
+| Locked action before grace and lease expiry | No takeover; lock remains held |
+| Locked action after grace and expiry | One new generation claims reconciliation; inherited action and fork lock persist |
+| Reconciliation confirms applied | Verified finish without duplicate external write |
+| Reconciliation confirms not applied | One explicit authorized retry; no second retry |
+| Reconciliation remains uncertain | Lock remains; escalate without replay |
+| Ready job supersedes head while idle | New generation; old proof rejected; no supersede during locked action |
+| Wrong head, stale generation or different worker/invocation | Rejected before any action |
+| Unapproved contributor or mismatched feedback actor | Denied |
+| Mac offline / returns during cloud activity | Standby picks eligible work; local does not interrupt active claim |
+| Connector unavailable or write outcome uncertain | Fail closed; no duplicate remote write |
+
+Do not enable both schedulers as writers until the coordination tools are
+actually deployed, discoverable and independently verified by both
+workers, the applicable tests have passed, and every participant has
+switched to this protocol. Deployment and changing scheduler settings
+are separate operational steps requiring authorization.

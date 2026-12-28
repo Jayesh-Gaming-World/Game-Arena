@@ -15,6 +15,11 @@ RESOURCE = ORIGIN + "/mcp"
 REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
 VERIFIER = "v" * 64
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+EXPECTED_WRITER_TOOLS = {
+    "who_am_i", "list_feedback", "create_feedback", "triage_feedback", "close_feedback",
+    "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
+    "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
+}
 ENV = {
     "GITHUB_MCP_CLIENT_ID": "gh-client",
     "GITHUB_MCP_CLIENT_SECRET": "gh-secret",
@@ -421,7 +426,8 @@ def test_stateless_2026_protocol(client, github):
     discovered = modern("server/discover").json()["result"]
     assert "2026-07-28" in discovered["supportedVersions"]
     assert discovered["resultType"] == "complete" and discovered["cacheScope"] == "private"
-    assert len(modern("tools/list").json()["result"]["tools"]) == 5
+    tools = modern("tools/list").json()["result"]["tools"]
+    assert sorted(tool["name"] for tool in tools) == sorted(EXPECTED_WRITER_TOOLS)
     called = modern("tools/call", {"name": "who_am_i"}, "who_am_i").json()["result"]
     assert called["structuredContent"]["github_user"] == "jayeshvenkat"
     mismatch = modern("tools/call", {"name": "who_am_i"}, "list_feedback")
@@ -438,8 +444,7 @@ def test_tools_end_to_end(client, github):
     token = tokens["access_token"]
 
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
-    assert set(tools) == {"who_am_i", "list_feedback", "create_feedback", "triage_feedback",
-                         "close_feedback"}
+    assert set(tools) == EXPECTED_WRITER_TOOLS
     assert tools["who_am_i"]["_meta"]["openai/profile"] is True
 
     me = call(client, token, "who_am_i")["structuredContent"]

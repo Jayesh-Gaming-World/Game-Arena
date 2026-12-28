@@ -71,6 +71,10 @@ before closing feedback. See the [bot hooks guide](bot-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
 cloud standby scheduler, see the
 [ChatGPT/Codex scheduler setup and failover guide](CHATGPT_SCHEDULER_SETUP.md).
+For the narrower ready-for-review and post-merge jobs, use the
+[PR lifecycle MCP claim protocol](pr-lifecycle-claims.md) once deployed and
+validated. It provides per-PR claims and durable action locks, not GitHub
+write authorization; both cooperating workers must use it before writing.
 
 ## Verify contributor webhook and lifecycle discovery
 
