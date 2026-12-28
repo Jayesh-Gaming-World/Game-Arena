@@ -42,6 +42,13 @@ the standby delay; if exact timestamps cannot be verified, use the time
 the worker first independently observed eligibility.
 
 The database checks the standby delay and lease expiry using server time.
+A ready-for-review claim has a 10-minute lease; post-merge verification
+has a 20-minute lease to allow builds and desktop/mobile local tests.
+Renew while active (at least every 3 minutes for ready jobs and every
+5 minutes for post-merge jobs), and immediately before each mutation.
+A renewal extends the job's full duration without releasing ownership.
+The lease is not a total execution deadline; long tests can continue as
+long as the worker successfully renews and retains its claim.
 The eligibility timestamp, PR head and other GitHub evidence are worker
 attestations; the MCP service does not independently query GitHub. The five
 minute threshold is not a guarantee of pickup within five minutes: the
