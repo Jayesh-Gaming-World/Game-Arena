@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1477,
+  "total_tests": 1480,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 608,
+      "test_count": 611,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -3787,152 +3787,176 @@
           "test_name": "test_first_player_waits_and_second_is_paired",
           "description": "Verifies first player waits and second is paired. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 37,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L37"
+          "line_number": 38,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L38"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_duplicate_join_does_not_pair_a_player_with_itself",
           "test_name": "test_duplicate_join_does_not_pair_a_player_with_itself",
           "description": "Verifies duplicate join does not pair a player with itself. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 50,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L50"
+          "line_number": 51,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L51"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_online.py::test_player_names_are_cleaned_before_queueing",
+          "test_name": "test_player_names_are_cleaned_before_queueing",
+          "description": "Verifies player names are cleaned before queueing. (hyper puck online)",
+          "file_path": "backend/tests/test_hyper_puck_online.py",
+          "line_number": 76,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L76"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_online.py::test_socket_player_names_are_cleaned_before_queueing",
+          "test_name": "test_socket_player_names_are_cleaned_before_queueing",
+          "description": "Verifies socket player names are cleaned before queueing. (hyper puck online)",
+          "file_path": "backend/tests/test_hyper_puck_online.py",
+          "line_number": 82,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L82"
+        },
+        {
+          "test_id": "backend/tests/test_hyper_puck_online.py::test_a_changed_player_name_is_cleaned_while_waiting",
+          "test_name": "test_a_changed_player_name_is_cleaned_while_waiting",
+          "description": "Verifies a changed player name is cleaned while waiting. (hyper puck online)",
+          "file_path": "backend/tests/test_hyper_puck_online.py",
+          "line_number": 90,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L90"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_cancel_leaves_the_queue",
           "test_name": "test_cancel_leaves_the_queue",
           "description": "Verifies cancel leaves the queue. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 63,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L63"
+          "line_number": 96,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L96"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_stale_waiters_are_removed",
           "test_name": "test_stale_waiters_are_removed",
           "description": "Verifies stale waiters are removed. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 73,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L73"
+          "line_number": 106,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L106"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_fifo_pairing_order",
           "test_name": "test_fifo_pairing_order",
           "description": "Verifies fifo pairing order. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 81,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L81"
+          "line_number": 114,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L114"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_match_starts_after_countdown_and_input_moves_only_own_mallet",
           "test_name": "test_match_starts_after_countdown_and_input_moves_only_own_mallet",
           "description": "Verifies match starts after countdown and input moves only own mallet. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 98,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L98"
+          "line_number": 131,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L131"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_invalid_control_vectors_cannot_corrupt_either_players_state",
           "test_name": "test_invalid_control_vectors_cannot_corrupt_either_players_state",
           "description": "Verifies invalid control vectors cannot corrupt either players state. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 122,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L122"
+          "line_number": 155,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L155"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_control_validation_preserves_valid_values_and_clamps_finite_vectors",
           "test_name": "test_control_validation_preserves_valid_values_and_clamps_finite_vectors",
           "description": "Verifies control validation preserves valid values and clamps finite vectors. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 146,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L146"
+          "line_number": 179,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L179"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_physics_matches_client_constants_and_goal_scores_for_the_other_seat",
           "test_name": "test_physics_matches_client_constants_and_goal_scores_for_the_other_seat",
           "description": "Verifies physics matches client constants and goal scores for the other seat. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 159,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L159"
+          "line_number": 192,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L192"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_first_to_seven_ends_the_match",
           "test_name": "test_first_to_seven_ends_the_match",
           "description": "Verifies first to seven ends the match. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 181,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L181"
+          "line_number": 214,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L214"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_shared_pause_freezes_play_and_requires_both_players_ready",
           "test_name": "test_shared_pause_freezes_play_and_requires_both_players_ready",
           "description": "Verifies shared pause freezes play and requires both players ready. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 200,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L200"
+          "line_number": 233,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L233"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_quitting_a_paused_match_notifies_the_other_player",
           "test_name": "test_quitting_a_paused_match_notifies_the_other_player",
           "description": "Verifies quitting a paused match notifies the other player. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 259,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L259"
+          "line_number": 292,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L292"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_leave_is_a_forfeit",
           "test_name": "test_leave_is_a_forfeit",
           "description": "Verifies leave is a forfeit. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 274,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L274"
+          "line_number": 307,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L307"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_disconnect_forfeits_after_grace_period",
           "test_name": "test_disconnect_forfeits_after_grace_period",
           "description": "Verifies disconnect forfeits after grace period. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 282,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L282"
+          "line_number": 315,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L315"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_websocket_queue_pair_input_and_leave",
           "test_name": "test_websocket_queue_pair_input_and_leave",
           "description": "Verifies websocket queue pair input and leave. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 301,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L301"
+          "line_number": 334,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L334"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_websocket_receives_pause_readiness_even_when_the_tick_does_not_change",
           "test_name": "test_websocket_receives_pause_readiness_even_when_the_tick_does_not_change",
           "description": "Verifies websocket receives pause readiness even when the tick does not change. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 331,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L331"
+          "line_number": 364,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L364"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_websocket_cancel",
           "test_name": "test_websocket_cancel",
           "description": "Verifies websocket cancel. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 362,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L362"
+          "line_number": 395,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L395"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_accepted_rooms_do_not_mix_with_other_pairs",
           "test_name": "test_accepted_rooms_do_not_mix_with_other_pairs",
           "description": "Verifies accepted rooms do not mix with other pairs. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 374,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L374"
+          "line_number": 407,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L407"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_online.py::test_silent_opponent_shows_reconnecting_long_before_the_forfeit",
           "test_name": "test_silent_opponent_shows_reconnecting_long_before_the_forfeit",
           "description": "Verifies silent opponent shows reconnecting long before the forfeit. (hyper puck online)",
           "file_path": "backend/tests/test_hyper_puck_online.py",
-          "line_number": 383,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L383"
+          "line_number": 416,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_online.py#L416"
         },
         {
           "test_id": "backend/tests/test_hyper_puck_persistence.py::test_players_on_different_workers_pair_and_share_live_state",
