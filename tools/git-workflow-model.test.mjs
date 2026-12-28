@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  CLAIM_LABELS, claimResultLabel, orderedClaims, workflowJobLabel,
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
   safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
   workflowRowKey, workflowRowChanged, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
@@ -49,6 +50,35 @@ test("combined actor, worker and state filters must describe one claim", () => {
   assert.deepEqual(filterWorkflowRows([closed], {...EMPTY_WORKFLOW_FILTERS, stage:"", claim:"recovery_needed"}, now), [closed]);
   const generic = row({claims:[],feedback_status:"open",stage:"open"});
   assert.deepEqual(filterWorkflowRows([generic], {...EMPTY_WORKFLOW_FILTERS, stage:"", worker:"unclaimed",claim:"unclaimed"}, now), [generic]);
+});
+test("each job line names the task and its result, never a cleared worker", () => {
+  const at = (value) => value === stamp(-60) ? "6:25 AM" : "Unknown";
+  const done = job({ job_type: "ready_for_review", worker_id: null, lease_expires_at: null, claimed_at: null, completed_at: stamp(-60), status: "completed" });
+  assert.equal(workflowJobLabel("ready_for_review"), "Mark ready for review");
+  assert.equal(workflowJobLabel("post_merge_verification"), "Post-merge check");
+  assert.equal(workflowJobLabel("future_job"), "Future job");
+  assert.equal(claimResultLabel(done, now, at), "Completed 6:25 AM");
+  assert.equal(claimResultLabel({ ...done, completed_at: null }, now, at), "Completed");
+  assert.equal(claimResultLabel(job(), now, at), "In progress (Local primary)");
+  assert.equal(claimResultLabel(job({ worker_id: null, lease_expires_at: null, status: "unclaimed" }), now, at), "Waiting for a worker");
+  assert.equal(claimResultLabel(job({ worker_id: "cloud-standby", lease_expires_at: stamp(0) }), now, at), "Claim expired (Cloud standby)");
+  assert.equal(claimResultLabel(job({ active_action: "sync_fork", status: "recovery_needed" }), now, at), "Recovery needed (Local primary)");
+  assert.equal(claimResultLabel(job({ worker_id: null, active_action: "sync_fork", status: "unclaimed" }), now, at), "Recovery needed");
+  for (const label of Object.values(CLAIM_LABELS)) assert.doesNotMatch(label, /unclaimed/i);
+});
+test("unfinished jobs come first, then the most recently completed", () => {
+  const done = (seconds) => job({ worker_id: null, completed_at: stamp(seconds), status: "completed" });
+  const [older, newer, live, expired] = [done(-900), done(-60), job(), job({ status: "expired" })];
+  const claims = [older, live, newer, expired];
+  assert.deepEqual(orderedClaims(claims, now), [live, expired, newer, older]);
+  assert.deepEqual(claims, [older, live, newer, expired]);
+});
+test("a completed job is not filtered as having no worker", () => {
+  const done = row({ claims: [job({ worker_id: null, completed_at: stamp(-60), status: "completed" })] });
+  const waiting = row({ claims: [job({ worker_id: null, lease_expires_at: null, status: "unclaimed" })] });
+  const filters = { ...EMPTY_WORKFLOW_FILTERS, stage: "" };
+  assert.deepEqual(filterWorkflowRows([done, waiting], { ...filters, worker: "unclaimed" }, now), [waiting]);
+  assert.deepEqual(filterWorkflowRows([done, waiting], { ...filters, claim: "completed" }, now), [done]);
 });
 test("PR link must be a canonical fixed upstream URL", () => {
   assert.equal(safePrUrl(row()), "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244");
