@@ -244,6 +244,9 @@ async function run(browser, { tag, viewport, mobile }) {
 
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
 try {
+  // Feedback #254: kept sequential. Each view loads the Fast Hoops WebGL scene, and
+  // running the views concurrently under SwiftShader on GitHub Actions starved
+  // #game-loading past its 30s timeout, so the views keep the original one-at-a-time order.
   for (const view of views) await run(browser, view);
 } finally {
   await browser.close();

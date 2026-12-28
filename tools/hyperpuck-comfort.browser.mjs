@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { runScenarios } from "./browser-suite-pool.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
 const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
@@ -130,7 +131,7 @@ async function test(view) {
   }
 }
 try {
-  for (const view of views.filter(view => !only || only.includes(view.name))) await test(view);
+  await runScenarios(views.filter(view => !only || only.includes(view.name)), test);
 } finally {
   await browser.close();
 }

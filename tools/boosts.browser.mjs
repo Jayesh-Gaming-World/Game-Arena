@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { runScenarios } from "./browser-suite-pool.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -238,9 +239,9 @@ async function checkClubRewardRetry(page, context, wallet, { name, touch }) {
   console.log(name + " Club reward retry: passed (" + score + " pts, " + attempts.length + " attempts)");
 }
 
-async function play(browser, { name, viewport, touch }) {
+async function play(browser, { name, viewport, touch }, game) {
   const failures = [];
-  for (const game of games.filter(g => !only || only.includes(g.slug))) {
+  {
     const wallet = { balance: 500, spends: [], priceReads: 0, catalog: {} };
     const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch, serviceWorkers: "block" });
     const page = await context.newPage();
@@ -337,8 +338,10 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
 });
 try {
-  const failures = [];
-  for (const view of views) failures.push(...await play(browser, view));
+  // Feedback #254: every viewport x game scenario has its own browser context
+  // and mocked wallet, so independent scenarios can share the runner safely.
+  const scenarios = views.flatMap(view => games.filter(g => !only || only.includes(g.slug)).map(game => [view, game]));
+  const failures = (await runScenarios(scenarios, ([view, game]) => play(browser, view, game))).flat();
   failures.forEach(failure => console.error(failure));
   process.exitCode = failures.length ? 1 : 0;
 } finally {

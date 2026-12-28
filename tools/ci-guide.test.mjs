@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { LOBBY_MATRIX } from "./ci-affected-checks.mjs";
+import { browserCommands } from "./ci-browser-suites.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const workflows = [".github/workflows/lobby-smoke.yml", ".github/workflows/multiplayer-browser.yml"];
@@ -18,21 +19,13 @@ for (const workflow of workflows) {
 }
 
 test("docs/ci.md lists each Lobby startup check by name with the commands CI runs", () => {
-  const workflow = read(workflows[0]);
-  // Feedback #237: the plan job builds the dynamic matrix from LOBBY_MATRIX.
-  const checks = LOBBY_MATRIX.map(entry => ({ name: entry.check, args: entry.args }));
-  // Each branch of the shell script handles one matrix argument; the last one is the default.
-  const branches = new Map([...workflow.matchAll(/"\$\{\{ matrix\.args \}\}" = "(--[\w-]+)" \]; then\n([\s\S]*?)(?=\n\s+(?:elif|else)\b)/g)].map(match => [match[1], match[2]]));
-  const fallback = workflow.match(/\n\s+else\n([\s\S]*?)\n\s+fi\n/)?.[1];
-  assert.ok(checks.length && branches.size && fallback, "Found no checks; has the workflow format changed?");
-  const missing = [];
-  for (const { name, args } of checks) {
-    const script = (branches.get(args) ?? fallback).replaceAll("${{ matrix.args }}", args);
-    const commands = [...script.matchAll(/\bnode (tools\/.+)/g)].map(match => "`node " + match[1].trim() + "`");
-    assert.ok(commands.length, "Found no command for " + name);
+  const checks = LOBBY_MATRIX.map(entry => entry.check);
+  assert.ok(checks.length, "Found no checks");
+  const missing = checks.flatMap(name => {
+    const commands = browserCommands(name).map(args => "`node " + args.join(" ") + "`");
     const row = "| " + name + " | " + commands.join("<br>") + " |";
-    if (!guide.split("\n").includes(row)) missing.push(row);
-  }
+    return guide.split("\n").includes(row) ? [] : [row];
+  });
   assert.deepEqual(missing, [], "Add these rows to \"Every browser check\" in docs/ci.md");
 });
 
