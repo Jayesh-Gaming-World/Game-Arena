@@ -108,26 +108,45 @@ def ensure_retention_schema() -> None:
             $$ LANGUAGE plpgsql
             """
         )
+        # Check pg_trigger catalog fields rather than pg_get_triggerdef() string
+        # formatting (which leaves standard schemas like public unquoted) so an
+        # already-matching trigger never triggers a no-op DROP/CREATE under
+        # AccessExclusiveLock. tgtype 23 = ROW(1) | BEFORE(2) | INSERT(4) | UPDATE(16).
         trigger = connection.execute(
             """
-            SELECT pg_get_triggerdef(t.oid) AS definition
+            SELECT
+                t.tgtype,
+                t.tgenabled,
+                t.tgqual IS NULL AS has_no_when,
+                p.proname AS fn_name,
+                pn.nspname = current_schema() AS fn_in_current_schema,
+                ARRAY(
+                    SELECT a.attname::text
+                    FROM unnest(t.tgattr) WITH ORDINALITY AS u(attnum, ord)
+                    JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attnum = u.attnum
+                    ORDER BY u.ord
+                ) AS update_columns
             FROM pg_trigger t
             JOIN pg_class c ON c.oid = t.tgrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_proc p ON p.oid = t.tgfoid
+            JOIN pg_namespace pn ON pn.oid = p.pronamespace
             WHERE n.nspname = current_schema()
               AND c.relname = 'private_feedback'
               AND t.tgname = 'trg_private_feedback_closed_at'
               AND NOT t.tgisinternal
             """
         ).fetchone()
-        schema = connection.execute("SELECT current_schema() AS schema").fetchone()["schema"]
-        quoted = '"' + schema.replace('"', '""') + '"'
-        qualified = f"{quoted}.private_feedback"
-        expected_trigger = (
-            "CREATE TRIGGER trg_private_feedback_closed_at BEFORE INSERT OR UPDATE OF status "
-            f"ON {qualified} FOR EACH ROW EXECUTE FUNCTION private_feedback_track_closed_at()"
+        trigger_matches = (
+            trigger is not None
+            and trigger["tgtype"] == 23
+            and trigger["tgenabled"] == "O"
+            and trigger["has_no_when"]
+            and trigger["fn_name"] == "private_feedback_track_closed_at"
+            and trigger["fn_in_current_schema"]
+            and trigger["update_columns"] == ["status"]
         )
-        if trigger is None or trigger["definition"] != expected_trigger:
+        if not trigger_matches:
             connection.execute("DROP TRIGGER IF EXISTS trg_private_feedback_closed_at ON private_feedback")
             connection.execute(
                 """

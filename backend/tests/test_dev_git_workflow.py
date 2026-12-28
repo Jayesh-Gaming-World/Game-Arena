@@ -978,7 +978,25 @@ def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):
     rerun ensure_retention_schema. No-op ALTER TABLE / CREATE INDEX / DROP TRIGGER
     used to take AccessExclusiveLock or ShareLock and deadlock that close.
     """
+    def trigger_oid() -> int:
+        with get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT t.oid
+                FROM pg_trigger t
+                JOIN pg_class c ON c.oid = t.tgrelid
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = current_schema()
+                  AND c.relname = 'private_feedback'
+                  AND t.tgname = 'trg_private_feedback_closed_at'
+                  AND NOT t.tgisinternal
+                """
+            ).fetchone()
+            assert row is not None
+            return row["oid"]
+
     item = report(2922)
+    oid_before = trigger_oid()
     holder = get_connection()
     errors: list[BaseException] = []
 
@@ -1020,6 +1038,10 @@ def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):
         assert errors == []
     finally:
         holder.close()
+
+    assert trigger_oid() == oid_before
+    ensure_retention_schema()
+    assert trigger_oid() == oid_before
 
     apply_close(
         item,
