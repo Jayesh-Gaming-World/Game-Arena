@@ -8,13 +8,14 @@ const ts = createRequire(new URL("../client/package.json", import.meta.url))("ty
 const read = file => readFileSync(new URL("../client/" + file, import.meta.url), "utf8");
 const jsx = (type, props) => ({ type, props });
 const native = { Platform: { OS: "web" }, StyleSheet: { create: x => x } };
+let screenRegistration;
 function load(source) {
   const { outputText } = ts.transpileModule(source, {
     fileName: "tiles.tsx",
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   });
   const exports = {};
-  const modules = { "react/jsx-runtime": { jsx, jsxs: jsx }, "react-native": native };
+  const modules = { "react/jsx-runtime": { jsx, jsxs: jsx }, "react-native": native, "./club/arenaDuel": screenRegistration };
   runInNewContext(outputText, {
     exports, require: id => modules[id] ?? id, ...native, selectGame() {},
     View:"View", Image:"Image", Text:"Text", Pressable:"Pressable", Svg:"Svg", Path:"Path",
@@ -23,13 +24,16 @@ function load(source) {
   return exports;
 }
 
+const duelSource = read("src/club/arenaDuel.ts");
+screenRegistration = load(duelSource.slice(duelSource.indexOf("export const SCREENS"), duelSource.indexOf("export type OriginalGame")));
 const { winterArenaLayout } = load(read("src/WinterArena.tsx"));
 // Execute the real card, catalog and card styles without starting Expo or the lobby.
 const app = read("App.tsx");
-const { ARENA_CARDS, renderArenaCard } = load([
-  app.slice(app.indexOf("function gameId("), app.indexOf("const GAME_ROUTES =")),
+const { ARENA_CARDS, GAME_ROUTES, gameId, renderArenaCard } = load([
+  read("src/gameCatalog.ts"),
+  app.slice(app.indexOf("/** Gives the web stylesheet"), app.indexOf("type OnlineMatch =")),
   "const styles = {", app.slice(app.indexOf("  arenaCard: {"), app.indexOf("  arenaFeedbackWidget: {")), "};",
-  "export { ARENA_CARDS, renderArenaCard };",
+  "export { renderArenaCard };",
 ].join("\n"));
 const modes = {
   "Live 1v1": ["Hyper Puck", "Spin Clash", "Turbo Rush"],
@@ -120,4 +124,24 @@ test("Arena Shop has a reserved touch-target row before all twelve tiles", () =>
   }
   assert.match(app, /nativeID="arena-shop-open"/);
   assert.match(app, /arenaShopButton: \{\s*height: 44/);
+});
+
+test("the shared registry preserves all slot indices, game IDs and route screens", () => {
+  const expected = [
+    ["basketball","basketball","game"], ["bullseye","bullseye","bullseye"],
+    ["galaxy-blitz","galaxy_blitz","galaxy"], ["turbo-rush","turbo_rush","turbo"],
+    ["penalty-kings","penalty","penalty"], ["strike-zone","strike_zone","bowling"],
+    ["cricket-smash","cricket","cricket"], ["hyper-puck","hyper_puck","hyperpuck"],
+    ["hyper-puck-v2","hyper_puck_v2","hyperpuckv2"], ["pool-masters","pool_masters","club"],
+    ["spin-clash","spin_clash","club"], ["arrow-legends","arrow_legends","club"],
+    ["mini-golf-paradise","mini_golf_paradise","club"], ["sunken-signal","sunken_signal","sunken"],
+    ["ember-circuit","ember_circuit","ember"], ["skybound-courier","skybound_courier","skybound"],
+    ["echoes-archive","echoes_archive","archive"],
+  ];
+  assert.deepEqual(Array.from(GAME_ROUTES, ({ card, index, screen }) => {
+    assert.equal(card, ARENA_CARDS[index]);
+    assert.match(card.image, /\.webp$/);
+    assert.match(card.thumb, /\/medium\//);
+    return [card.slug, gameId(card.slug), screen];
+  }), expected);
 });
