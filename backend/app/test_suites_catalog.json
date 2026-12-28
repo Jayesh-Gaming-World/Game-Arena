@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1459,
+  "total_tests": 1468,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 599,
+      "test_count": 608,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -2349,6 +2349,78 @@
           "file_path": "backend/tests/test_dev_test_suites.py",
           "line_number": 353,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_test_suites.py#L353"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_health_answers_while_presence_waits_on_a_lock",
+          "test_name": "test_health_answers_while_presence_waits_on_a_lock",
+          "description": "Verifies health answers while presence waits on a lock. (event loop)",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 132,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L132"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_health_answers_while_oauth_waits_on_a_lock",
+          "test_name": "test_health_answers_while_oauth_waits_on_a_lock",
+          "description": "Verifies health answers while oauth waits on a lock. (event loop)",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 150,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L150"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_one_stuck_client_does_not_hold_up_other_clients",
+          "test_name": "test_one_stuck_client_does_not_hold_up_other_clients",
+          "description": "More waiting heartbeats than any thread limit, all behind one client's lock.",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 158,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L158"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_many_stuck_clients_leave_threads_for_other_requests",
+          "test_name": "test_many_stuck_clients_leave_threads_for_other_requests",
+          "description": "With every client stuck, heartbeats keep to their own few threads and finish afterwards.",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 178,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L178"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_leave_cannot_overtake_an_earlier_heartbeat",
+          "test_name": "test_leave_cannot_overtake_an_earlier_heartbeat",
+          "description": "Closing a tab sends a heartbeat and then a leave; the tab must not stay listed.",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 199,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L199"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_concurrent_heartbeats_keep_their_own_session_cookie",
+          "test_name": "test_concurrent_heartbeats_keep_their_own_session_cookie",
+          "description": "The signed-in player comes from a context variable, which must follow its own request.",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 221,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L221"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_async_handlers_never_connect_from_the_event_loop",
+          "test_name": "test_async_handlers_never_connect_from_the_event_loop",
+          "description": "Verifies async handlers never connect from the event loop.",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 251,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L251"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_no_async_function_in_the_app_calls_the_database_directly",
+          "test_name": "test_no_async_function_in_the_app_calls_the_database_directly",
+          "description": "Verifies no async function in the app calls the database directly. (event loop)",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 345,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L345"
+        },
+        {
+          "test_id": "backend/tests/test_event_loop.py::test_source_guard_recognises_blocking_calls",
+          "test_name": "test_source_guard_recognises_blocking_calls",
+          "description": "Verifies source guard recognises blocking calls. (event loop)",
+          "file_path": "backend/tests/test_event_loop.py",
+          "line_number": 359,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_event_loop.py#L359"
         },
         {
           "test_id": "backend/tests/test_feedback_access.py::test_separate_permissions_and_rotation",
