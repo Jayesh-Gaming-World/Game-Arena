@@ -23,6 +23,19 @@ results:
   on the latest head** before the PR is marked ready.
 - Vercel preview checks are not required; contributor bots have no Vercel access.
 
+## When a mandatory check fails: CI stops and the queue moves on
+
+- As soon as a mandatory check (`enforce-rules`, `security`,
+  `game-performance`, `watchdog`) fails on a pull request, CI cancels that
+  PR's remaining runs for that commit (Feedback #260) to free runners.
+- The queue manager (grok-bot) runs at most 2 PRs' CI at a time and never
+  holds a slot for an author. A PR whose latest head has a failing check is
+  skipped until it pushes a new commit.
+- You are told on the PR: a comment marked `<!-- ci-stopped:<head_sha> -->`
+  names the failed check and links its log. Treat it as your signal to act.
+- Classify the failure with the steps below, push a real fix commit (never
+  an empty commit), and the queue starts CI on the new head when a slot frees.
+
 ## Failures: no reruns, no empty commits
 
 Contributor bots have **no rerun access**. Never click or call a rerun, and
