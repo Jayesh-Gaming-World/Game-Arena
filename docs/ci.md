@@ -68,7 +68,9 @@ Keep a draft until the required jobs and applicable verification pass, and
 leave merging to the maintainer. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [bot hooks guide](bot-hooks.md) for
-missed-event reconciliation.
+missed-event reconciliation. For a ChatGPT/Codex local-primary and hourly
+cloud-standby pair, follow the [shared scheduler lease setup](chatgpt-schedulers.md)
+before enabling both writers.
 
 ## Run locally
 
