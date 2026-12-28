@@ -111,3 +111,39 @@ player feedback or scores. For the pilot the owner must:
 A document review or simulated walkthrough is not proof of a successful
 live event-to-closure pilot. Report the verified step and remaining gap
 until the real PR merges and feedback closes.
+
+## Developer Git Workflow live monitor
+
+The Developer Git Workflow page polls feedback and atomic claim data every five
+seconds while visible; PR state is observed independently from GitHub. Without
+webhook configuration, the existing bounded five-minute GitHub inventory
+reconciliation remains in effect.
+
+For faster GitHub transitions, the maintainer may configure an additional
+repository webhook on the fixed upstream Game Arena repository:
+
+- Payload URL: the production API origin plus `/api/github/workflow-webhook`.
+- Content type: `application/json`; subscribe to **Pull requests** only.
+- Set a strong, fresh shared secret both in the webhook configuration and the
+  API environment variable `GIT_WORKFLOW_WEBHOOK_SECRET`. Never commit or
+  share the value. Without it the endpoint is disabled.
+
+This is a cache invalidation only. A valid bounded, HMAC-SHA256-signed delivery
+for upstream `main` increments a durable cache hint in PostgreSQL. No PR state,
+feedback, claims, worker ownership, or action is updated from webhook payloads.
+Duplicate or older event timestamps are coalesced; the full inventory
+reconciliation also covers missed deliveries and same-timestamp changes. On the
+next monitor request, the backend can refresh authoritative public GitHub PR
+data, subject to a 15-second coalescing interval. The optional shared cache
+reserves at most 12 refresh attempts per rolling hour across instances (four
+public API calls maximum per attempt), retains the last observation if the
+network fails, and backs off failures for five minutes. The page may show
+stale GitHub data if the budget is exhausted, a refresh fails, or delivery is
+delayed. Feedback, claims and lease clocks continue independently. The live
+indicator is not a guarantee of zero-latency GitHub observations.
+
+After configuring the webhook and deploying the backend, use an actual
+authorized draft-to-ready transition and check the displayed GitHub observation
+time. Do not create synthetic production feedback, claims or PR writes to test
+delivery. The maintainer must configure this hook separately; installing this
+code alone does not enable delivery.

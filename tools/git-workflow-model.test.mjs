@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
   safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
+  workflowRowKey, workflowRowChanged, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
 } from "../client/src/dev/gitWorkflowModel.ts";
 
 const now = Date.parse("2026-12-28T03:00:00Z");
@@ -100,4 +101,61 @@ test("filter tile order is independent from the full lifecycle timeline", () => 
   assert.equal(WORKFLOW_FILTER_TILES[0][1], "Active Work");
   assert.equal(ACTIVE_WORK_TOOLTIP, "Includes in-progress and fixed feedback");
   assert.ok(WORKFLOW_STAGES.some(([stage]) => stage === "unknown"), "unknown remains a lifecycle stage");
+});
+
+
+test("live polling uses a five-second interval and distinct transient highlight/stale lifetimes", () => {
+  assert.equal(WORKFLOW_POLL_MS, 5000);
+  assert.equal(WORKFLOW_HIGHLIGHT_MS, 3000);
+  assert.equal(WORKFLOW_STALE_MS, 15000);
+});
+
+test("expanded row identity survives draft association and PR replacement", () => {
+  const open = row({ stage: "in_progress", feedback_status: "in_progress", pr_number: null, claims: [] });
+  const draft = row({ stage: "pr_draft", feedback_status: "in_progress", pr_number: 250, claims: [] });
+  const revised = { ...draft, pr_number: 251 };
+  assert.equal(workflowRowKey(open), workflowRowKey(draft));
+  assert.equal(workflowRowKey(draft), workflowRowKey(revised));
+  assert.equal(workflowExpandedKey(workflowRowKey(open), [workflowRowKey(revised)]), "198");
+});
+
+test("workflow highlights detect feedback, PR and substantive claim changes", () => {
+  const prior = row();
+  for (const change of [
+    { feedback_status: "closed" }, { stage: "merged" }, { pr_number: 251 },
+    { pr_state: "ready" }, { owner_login: "another-owner" }, { actor: "claude" },
+    { claims: [] }, { claims: [job({ worker_id: "cloud-standby" })] },
+    { claims: [job({ generation: 2 })] }, { claims: [job({ active_action: "sync_fork" })] },
+    { claims: [job({ status: "recovery_needed" })] },
+    { claims: [job({ last_verified_action: "mark_fixed" })] },
+  ]) {
+    assert.equal(workflowRowChanged(prior, { ...prior, ...change }), true, JSON.stringify(change));
+  }
+});
+
+test("routine claim renewals, checkpoints and reordering do not flash rows", () => {
+  const prior = row({ claims: [job(), job({ job_type: "ready_for_review", generation: 2 })] });
+  const refreshed = {
+    ...prior,
+    claims: prior.claims.toReversed().map(claim => ({
+      ...claim, last_renewed_at: stamp(0), lease_expires_at: stamp(900),
+      updated_at: stamp(0), checkpoint: "Still verifying",
+    })),
+  };
+  assert.equal(workflowRowChanged(prior, refreshed), false);
+});
+
+test("live highlights start only after baseline, retain original expiry and drop removed rows", () => {
+  const a = row({ feedback_id: 198 });
+  const b = row({ feedback_id: 199 });
+  const changed = { ...a, stage: "merged" };
+  const newcomer = row({ feedback_id: 200 });
+  const empty = new Map();
+  assert.deepEqual(updatedWorkflowRows(null, [a, b], now, empty), empty);
+  assert.deepEqual(updatedWorkflowRows([a, b], [a, b], now, empty), empty);
+  const marks = updatedWorkflowRows([a, b], [changed, b, newcomer], now, empty);
+  assert.deepEqual([...marks], [[198, now + WORKFLOW_HIGHLIGHT_MS], [200, now + WORKFLOW_HIGHLIGHT_MS]]);
+  const second = updatedWorkflowRows([changed, b, newcomer], [changed, b], now + 1000, marks);
+  assert.deepEqual([...second], [[198, now + WORKFLOW_HIGHLIGHT_MS]]);
+  assert.deepEqual(updatedWorkflowRows([changed, b], [changed, b], now + WORKFLOW_HIGHLIGHT_MS, second), empty);
 });

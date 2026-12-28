@@ -3,6 +3,11 @@
 .devgw .devgw-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
 .devgw .devgw-body > * { flex: none; min-width: 0; }
 .devgw-muted { color: var(--muted); font-size: 12px; }
+.devgw .devgw-live-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.devgw .devgw-live-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 800; white-space: nowrap; }
+.devgw .devgw-live-status::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: currentColor; }
+.devgw .devgw-live-status[data-live-state="live"] { color: #9fe2a7; }
+.devgw .devgw-live-status[data-live-state="stale"] { color: #ffc9a0; }
 .devgw .devgw-summary, .devgw .devgw-stages { display: grid; gap: 8px; }
 .devgw .devgw-summary { grid-template-columns: repeat(4,minmax(0,1fr)); }
 .devgw .devgw-stages { grid-template-columns: repeat(10,minmax(0,1fr)); }
@@ -17,6 +22,9 @@
 .devgw .devgw-tablehead { background: #35210f; color: var(--gold); font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
 .devgw .devgw-row { border-top: 1px solid var(--line); min-width: 0; }
 .devgw .devgw-row[data-selected="true"] { background: rgba(255,184,84,.08); }
+/* A static accent is visible for 3s after a real transition. Never animate the
+   entire list or alter row geometry; also safe with reduced-motion preferences. */
+.devgw .devgw-row[data-changed="true"] { box-shadow: inset 3px 0 #a2dba1; background: rgba(118,198,132,.13); }
 .devgw .devgw-row-main > div { min-width: 0; overflow-wrap: anywhere; }
 .devgw .devgw-row-main .devfb-status { white-space: normal; max-width: 100%; }
 .devgw .devgw-row-main .devfb-status::before { flex: none; }

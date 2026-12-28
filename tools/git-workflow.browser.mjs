@@ -145,6 +145,8 @@ async function exercise(browser, mobile) {
   const scopeRequests = [];
   let state = snapshot();
   let denied = false;
+  let workflowError = false;
+  let workflowDelay = 0;
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem("mini-basketball-name", "ArenaTester");
@@ -173,7 +175,9 @@ async function exercise(browser, mobile) {
           return route.fulfill({ status: 401, json: { detail: "Sign in" } });
         }
         requests.push(url.searchParams.get("feedback_id"));
+        if (workflowDelay) await new Promise(resolve => setTimeout(resolve, workflowDelay));
         if (denied) return route.fulfill({ status: 403, json: { detail: "Developer access required" } });
+        if (workflowError) return route.fulfill({ status: 503, json: { detail: "Temporary outage" } });
         const wanted = url.searchParams.get("feedback_id");
         const activeOnly = url.searchParams.get("active_only") === "true";
         const selectedStatus = url.searchParams.get("feedback_status");
@@ -492,10 +496,100 @@ async function exercise(browser, mobile) {
     await count(reports.length);
     await press(button("Clear filters"));
     await count(activeCount);
-    // Refresh removes a newly closed item without requiring another filter click.
+    // A foreground poll applies a real workflow transition within one 5-second
+    // cycle. Hold the response to prove background requests do not replace the
+    // loaded view with a spinner and cannot overlap even when slower than a cycle.
+    const workflowRequest = request => new URL(request.url()).pathname === "/api/dev/git-workflow";
+    const waitLive = value => monitor.locator('.devgw-live-status[data-live-state="' + value + '"]').waitFor();
+    await waitLive("live");
+    await filter("Actor").selectOption("chatgpt");
+    await expand(209);
+    const preservedCount = await monitor.locator(".devgw-row").count();
+    const observedPoll = page.waitForRequest(workflowRequest, { timeout: 8000 });
+    const observedResponse = page.waitForResponse(response => workflowRequest(response.request()) && response.status() === 200,
+      { timeout: 17000 });
+    workflowDelay = mobile ? 1300 : 6700;
+    state = { ...state, server_time: time(5), github_observed_at: time(5),
+      rows: state.rows.map(r => r.feedback_id === 207
+        ? { ...r, stage: "pr_ready", pr_state: "ready" }
+        : r.feedback_id === 209
+          ? { ...r, stage: "pr_draft", pr_state: "draft", pr_number: 247,
+            pr_url: "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/247" } : r) };
+    await observedPoll;
+    // Wait until the intercepted request is in its simulated network delay.
+    await page.waitForTimeout(150);
+    const duringPoll = requests.length;
+    assert.equal(await monitor.locator(".devgw-list").getAttribute("aria-busy"), "false",
+      label + " background poll does not mark the list busy");
+    assert.equal(await monitor.locator(".devgw-row").count(), preservedCount,
+      label + " old rows remain visible while background poll is pending");
+    assert.equal(await inspect(209).getAttribute("aria-expanded"), "true", label + " expanded row stays open during poll");
+    if (!mobile) {
+      await page.waitForTimeout(5250);
+      assert.equal(requests.length, duringPoll, label + " slow poll never overlaps a second request");
+    }
+    await observedResponse;
+    workflowDelay = 0;
+    await row(207).locator("xpath=self::*[@data-stage='pr_ready'][@data-changed='true']").waitFor({ timeout: 3000 });
+    await row(209).locator("xpath=self::*[@data-stage='pr_draft'][@data-changed='true']").waitFor({ timeout: 3000 });
+    await row(209).getByRole("link", { name: "Open PR #247 on GitHub" }).first().waitFor();
+    assert.equal(await row(206).getAttribute("data-changed"), "false", label + " unchanged row is not highlighted");
+    assert.equal(await filter("Actor").inputValue(), "chatgpt", label + " selected filter survives refresh");
+    assert.equal(await stage("Active Work").getAttribute("aria-pressed"), "true", label + " active filter survives refresh");
+    assert.equal(await inspect(209).getAttribute("aria-expanded"), "true", label + " expanded row survives stage transition");
+    await assertLayout(page, monitor, label + " live changed row");
+    await page.screenshot({ path: "git-workflow-" + label + "-live.png", animations: "disabled", caret: "hide" });
+    await row(207).locator("xpath=self::*[@data-changed='false']").waitFor({ timeout: 5000 });
+
+    // Emulate the standard visibilitychange event deterministically in headless
+    // Chromium (background page throttling varies by CI host).
+    const visibility = hidden => page.evaluate(hidden => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => hidden ? "hidden" : "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+    await visibility(true);
+    await waitLive("paused");
+    if (!mobile) {
+      const whileHidden = requests.length;
+      await page.waitForTimeout(5500);
+      assert.equal(requests.length, whileHidden, label + " hidden page does not poll");
+    }
+    const resumed = page.waitForResponse(response => workflowRequest(response.request()) && response.status() === 200, { timeout: 2000 });
+    await visibility(false);
+    await resumed;
+    await waitLive("live");
+    assert.equal(await inspect(209).getAttribute("aria-expanded"), "true", label + " resume preserves selection");
+    assert.equal(await row(207).getAttribute("data-changed"), "false", label + " same snapshot does not highlight again");
+
+    // A transient outage never erases last-good rows, keeps the user's
+    // controls and selection, and recovers on the next foreground poll.
+    workflowError = true;
+    const failed = page.waitForResponse(response => workflowRequest(response.request()) && response.status() === 503,
+      { timeout: 9000 });
+    await failed;
+    await waitLive("stale");
+    assert.equal(await monitor.locator(".devgw-row").count(), preservedCount, label + " outage retains last successful data");
+    assert.equal(await inspect(209).getAttribute("aria-expanded"), "true");
+    assert.equal(await filter("Actor").inputValue(), "chatgpt");
+    await monitor.getByText(/Showing the last successful snapshot/i).waitFor();
+    workflowError = false;
+    const recovered = page.waitForResponse(response => workflowRequest(response.request()) && response.status() === 200,
+      { timeout: 12000 });
+    await recovered;
+    await waitLive("live");
+    assert.equal(await row(207).getAttribute("data-changed"), "false", label + " identical recovery is not a transition");
+    assert.equal(await inspect(209).getAttribute("aria-expanded"), "true");
+    await press(button("Clear filters"));
+    await count(activeCount);
+
+    // Closing an item automatically removes it from Active Work without
+    // manual refresh or another filter click.
+    const closedByPoll = page.waitForResponse(response => workflowRequest(response.request()) && response.status() === 200,
+      { timeout: 8000 });
     state = { ...state, rows: state.rows.map(r => r.feedback_id === 206
       ? {...r, feedback_status:"closed", stage:"closed"} : r) };
-    await refresh();
+    await closedByPoll;
     await count(activeCount - 1);
     assert.equal(await row(206).count(), 0, label + " newly closed report disappears from Active Work");
     assert.equal(await stage("Active Work").getAttribute("aria-pressed"), "true");
@@ -509,7 +603,7 @@ async function exercise(browser, mobile) {
     await monitor.waitFor({ state: "hidden" });
     assert.deepEqual(writes, [], label + " monitor performed no dev mutations");
     assert.deepEqual(errors, [], label + " no browser errors");
-    console.log(label + " Git Workflow read-only navigation, lifecycle filters, claim timing, recovery and layout passed");
+    console.log(label + " Git Workflow read-only navigation, live polling, lifecycle filters, claim timing, recovery and layout passed");
   } catch (error) {
     await page.screenshot({ path: "failure-git-workflow-" + label + ".png", animations: "disabled", caret: "hide" }).catch(() => {});
     throw error;
