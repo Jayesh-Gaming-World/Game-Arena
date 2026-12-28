@@ -29,7 +29,9 @@ from app.db import get_connection
 from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY, LifecycleError, _review_url
 
 GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
+GITHUB_COMMITS_URL = f"https://api.github.com/repos/{REPOSITORY}/commits"
 GITHUB_PAGE_LIMIT = 4
+GITHUB_DRAFT_CHECK_RUN_CAP = 4
 GITHUB_PAGE_SIZE = 100
 GITHUB_CACHE_SECONDS = 300
 # The shared webhook-backed cache reconciles every 15 minutes (4/hour) so the
@@ -88,6 +90,14 @@ class Pull:
     login: str
     actor: str | None
     has_owner_header: bool = False
+    created_at: str | None = None
+    updated_at: str | None = None
+    head_ref: str | None = None
+    head_sha: str | None = None
+    ci_total: int | None = None
+    ci_passed: int | None = None
+    ci_failed: int | None = None
+    ci_pending: int | None = None
 
 
 @dataclass(frozen=True)
@@ -145,7 +155,15 @@ def _parse_pull(raw: object) -> Pull | None:
     owner_headers = _OWNER_PREFIX.findall(body)
     actor = (owners[0][1] if len(owners) == len(owner_headers) and len(set(owners)) == 1
              and owners[0][0] == login else None)
-    return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers))
+    created_at = raw.get("created_at") if isinstance(raw.get("created_at"), str) and len(raw["created_at"]) <= 64 else None
+    updated_at = raw.get("updated_at") if isinstance(raw.get("updated_at"), str) and len(raw["updated_at"]) <= 64 else None
+    head = raw.get("head") if isinstance(raw.get("head"), dict) else None
+    raw_ref = head.get("ref") if head else None
+    head_ref = raw_ref[:120] if isinstance(raw_ref, str) and raw_ref.strip() else None
+    raw_sha = head.get("sha") if head else None
+    head_sha = raw_sha.casefold() if isinstance(raw_sha, str) and re.fullmatch(r"[0-9a-f]{40}", raw_sha, re.I) else None
+    return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
+                created_at=created_at, updated_at=updated_at, head_ref=head_ref, head_sha=head_sha)
 
 
 @dataclass(frozen=True)
@@ -218,10 +236,78 @@ def _fetch_pulls() -> PullSnapshot:
     # incomplete so absence is never presented as a verified lack of PR.
     unique = {pull.number: pull for pull in reversed(pulls)}
     complete = complete and len(unique) == len(pulls)
-    snapshot = PullSnapshot("ok", datetime.now(timezone.utc), complete, tuple(unique.values()))
+    enriched = _enrich_draft_check_runs(unique, memo.cached if memo is not None else None)
+    snapshot = PullSnapshot("ok", datetime.now(timezone.utc), complete, tuple(enriched.values()))
     if memo is not None:
         _conditional.set(_Conditional(memo.etag, memo.cached, etag if isinstance(etag, str) and len(etag) <= 256 else None))
     return snapshot
+
+
+def _summarize_check_runs(raw_runs: object) -> tuple[int, int, int, int] | None:
+    if not isinstance(raw_runs, list):
+        return None
+    passed = failed = pending = 0
+    for item in raw_runs:
+        if not isinstance(item, dict):
+            continue
+        if item.get("status") != "completed":
+            pending += 1
+        elif item.get("conclusion") in ("success", "neutral", "skipped"):
+            passed += 1
+        else:
+            failed += 1
+    return (passed + failed + pending, passed, failed, pending)
+
+
+def _enrich_draft_check_runs(unique: dict[int, Pull], cached: PullSnapshot | None) -> dict[int, Pull]:
+    """Best-effort check-run summary for open draft PRs with a verified head SHA.
+
+    Strictly bounded to GITHUB_DRAFT_CHECK_RUN_CAP requests per refresh and reuses
+    completed cached counts for unchanged SHAs. Any rate-limit or transport error
+    stops immediately without failing the PR inventory snapshot.
+    """
+    drafts = [pull for pull in reversed(list(unique.values())) if pull.state == "draft" and pull.head_sha]
+    if not drafts:
+        return unique
+    cached_by_num = {pull.number: pull for pull in (cached.pulls if cached else ())}
+    out = dict(unique)
+    to_fetch: list[Pull] = []
+    for pull in drafts:
+        prev = cached_by_num.get(pull.number)
+        if (prev is not None and prev.head_sha == pull.head_sha
+                and prev.ci_total is not None and (prev.ci_pending or 0) == 0):
+            out[pull.number] = Pull(
+                **{**asdict(pull), "ci_total": prev.ci_total, "ci_passed": prev.ci_passed,
+                   "ci_failed": prev.ci_failed, "ci_pending": prev.ci_pending}
+            )
+        elif len(to_fetch) < GITHUB_DRAFT_CHECK_RUN_CAP:
+            to_fetch.append(pull)
+    if not to_fetch:
+        return out
+    headers = {"Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "Game-Arena-workflow-monitor"}
+    try:
+        with httpx.Client(timeout=httpx.Timeout(2.0, connect=1.5), follow_redirects=False) as client:
+            for pull in to_fetch:
+                resp = client.get(
+                    f"{GITHUB_COMMITS_URL}/{pull.head_sha}/check-runs",
+                    params={"per_page": 100},
+                    headers=headers,
+                )
+                if resp.status_code != 200:
+                    break
+                data = resp.json()
+                counts = _summarize_check_runs(data.get("check_runs") if isinstance(data, dict) else None)
+                if counts is not None:
+                    total, passed, failed, pending = counts
+                    out[pull.number] = Pull(
+                        **{**asdict(pull), "ci_total": total, "ci_passed": passed,
+                           "ci_failed": failed, "ci_pending": pending}
+                    )
+    except (httpx.HTTPError, ValueError, TypeError):
+        pass
+    return out
 
 
 def _local_refresh_due(now: float) -> bool:
@@ -324,6 +410,16 @@ def init_workflow_monitor() -> None:
         """)
         conn.execute("ALTER TABLE workflow_github_cache ADD COLUMN IF NOT EXISTS etag TEXT")
         conn.execute("INSERT INTO workflow_github_cache (singleton) VALUES (TRUE) ON CONFLICT DO NOTHING")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS workflow_pr_observations (
+                pr_number INTEGER PRIMARY KEY,
+                first_head_sha TEXT,
+                last_head_sha TEXT,
+                sha_changes INTEGER NOT NULL DEFAULT 0,
+                had_ci_failure BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
 
 
 def _webhook_secret() -> str:
@@ -422,12 +518,32 @@ async def receive_workflow_webhook(request: Request) -> Response:
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
+def _record_pr_observations(conn, pulls: tuple[Pull, ...]) -> None:
+    for pull in pulls:
+        if not pull.head_sha:
+            continue
+        conn.execute("""
+            INSERT INTO workflow_pr_observations (
+                pr_number, first_head_sha, last_head_sha, sha_changes, had_ci_failure, updated_at
+            ) VALUES (%s, %s, %s, 0, %s, NOW())
+            ON CONFLICT (pr_number) DO UPDATE SET
+                sha_changes = workflow_pr_observations.sha_changes + CASE
+                    WHEN workflow_pr_observations.last_head_sha IS NOT NULL
+                     AND workflow_pr_observations.last_head_sha <> EXCLUDED.last_head_sha
+                    THEN 1 ELSE 0 END,
+                last_head_sha = EXCLUDED.last_head_sha,
+                had_ci_failure = workflow_pr_observations.had_ci_failure OR EXCLUDED.had_ci_failure,
+                updated_at = NOW()
+        """, (pull.number, pull.head_sha, pull.head_sha, bool((pull.ci_failed or 0) > 0)))
+
+
 def _cached_snapshot(row: dict, *, stale: bool = False) -> PullSnapshot:
     status = row["status"]
     if stale:
         status = "stale" if row["observed_at"] else "unavailable"
+    valid_fields = set(Pull.__dataclass_fields__)
     return PullSnapshot(status, row["observed_at"], row["complete"],
-                        tuple(Pull(**pull) for pull in row["pulls"]))
+                        tuple(Pull(**{k: v for k, v in pull.items() if k in valid_fields}) for pull in row["pulls"]))
 
 
 def _shared_github_snapshot() -> PullSnapshot:
@@ -491,6 +607,7 @@ def _shared_github_snapshot() -> PullSnapshot:
                 WHERE singleton AND attempt = %s
             """, (version, snapshot.observed_at, snapshot.status, snapshot.complete,
                   Jsonb([asdict(pull) for pull in snapshot.pulls]), fresh_etag, attempt))
+            _record_pr_observations(conn, snapshot.pulls)
             if not_modified:
                 # A conditional 304 costs no GitHub API quota. Drop only this
                 # reservation from the rolling-hour budget. next_allowed_at and
@@ -526,11 +643,16 @@ def github_snapshot() -> PullSnapshot:
 # exact and orphaned claim records stay visible even if their report is absent.
 _REPORT_CTE = """
 WITH reports AS (
-    SELECT DISTINCT ON (id) id, message, status, pr_details, fixer, fixer_actor
+    SELECT DISTINCT ON (id) id, message, status, pr_details, fixer, fixer_actor,
+           created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at
     FROM (
-        SELECT id, message, status, pr_details, fixer, fixer_actor, 0 AS source_order FROM private_feedback
+        SELECT id, message, status, pr_details, fixer, fixer_actor,
+               created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
+               0 AS source_order FROM private_feedback
         UNION ALL
-        SELECT id, message, status, pr_details, fixer, fixer_actor, 1 AS source_order FROM feedback
+        SELECT id, message, status, pr_details, fixer, fixer_actor,
+               created_at, in_progress_at, author_phase, author_branch, author_note, author_phase_at,
+               1 AS source_order FROM feedback
     ) AS all_reports
     ORDER BY id, source_order
 ), ids AS (
@@ -595,7 +717,8 @@ def _database_snapshot(feedback_id: int | None, limit: int, offset: int,
             return connection.execute(
                 _REPORT_CTE + f"""
                 SELECT ids.id, reports.message, reports.status, reports.pr_details,
-                       reports.fixer, reports.fixer_actor
+                       reports.fixer, reports.fixer_actor, reports.created_at, reports.in_progress_at,
+                       reports.author_phase, reports.author_branch, reports.author_note, reports.author_phase_at
                 FROM ids LEFT JOIN reports ON reports.id = ids.id
                 LEFT JOIN priority ON priority.feedback_id = ids.id
                 {page_where}
@@ -611,7 +734,12 @@ def _database_snapshot(feedback_id: int | None, limit: int, offset: int,
         reference = page(id_where, id_params, 0) if filtered else rows
         ids = list({row["id"] for row in rows} | {row["id"] for row in reference})
         jobs = connection.execute(_CLAIMS_SQL, (ids,)).fetchall() if ids else []
-    return now, total, counts, rows, reference, jobs
+        obs_rows = connection.execute("""
+            SELECT pr_number, sha_changes, had_ci_failure
+            FROM workflow_pr_observations
+        """).fetchall()
+    observations = {int(r["pr_number"]): r for r in obs_rows}
+    return now, total, counts, rows, reference, jobs, observations
 
 
 _CLAIM_FIELDS = (
@@ -751,7 +879,135 @@ def _guard_stale_open_pr_stage(status: str, stage: str, pull: Pull | None, claim
     return _merged_lifecycle_stage(pull, claims)
 
 
-def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: datetime) -> dict:
+def _iso_or_none(value: object) -> str | None:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def _pre_ready_view(report: dict, pull: Pull | None, stage: str, claims: list[dict],
+                    observation: dict | None = None) -> dict:
+    status = report.get("status") or "unknown"
+    author_phase = report.get("author_phase")
+    author_branch = report.get("author_branch")
+    author_note = report.get("author_note")
+    head_ref = (pull.head_ref if pull else None) or author_branch
+    head_sha = pull.head_sha if pull else None
+    ci = ({"total": pull.ci_total, "passed": pull.ci_passed or 0,
+           "failed": pull.ci_failed or 0, "pending": pull.ci_pending or 0}
+          if pull is not None and pull.ci_total is not None else None)
+    send_backs = max((int(c.get("review_send_backs") or 0) for c in claims if c["job_type"] == "pr_review"), default=0)
+    ready_claim = next((c for c in claims if c["job_type"] == "ready_for_review"), None)
+    ready_gen = int(ready_claim["generation"]) if ready_claim and ready_claim.get("generation") else 0
+    sha_changes = int(observation["sha_changes"]) if observation else 0
+    had_ci_failure = bool(observation["had_ci_failure"]) if observation else False
+    fix_iterations = max(sha_changes, send_backs, max(0, ready_gen - 1))
+    pass_count = 1 + fix_iterations
+    post_ready = stage in ("pr_ready", "merged", "post_merge", "closed")
+    is_draft = stage == "pr_draft" or (not post_ready and pull is not None and pull.state == "draft")
+
+    if post_ready:
+        summary_key, summary_label, summary_tone = "ready", "Ready", "fixed"
+    elif is_draft:
+        if ci and ci["failed"] > 0:
+            summary_key, summary_label, summary_tone = "ci_failed", f"CI failed · {ci['failed']}", "urgent"
+        elif fix_iterations > 0 and (send_backs > 0 or had_ci_failure or sha_changes > 0):
+            summary_key, summary_label, summary_tone = "fixing", f"Fixing · pass {pass_count}", "in_progress"
+        elif ci and ci["total"] > 0:
+            summary_key, summary_label, summary_tone = "draft_ci", f"Draft · CI {ci['passed']}/{ci['total']}", "in_progress"
+        else:
+            summary_key, summary_label, summary_tone = "draft_opened", "Draft PR", "in_progress"
+    elif status == "in_progress":
+        if author_phase == "local_verification":
+            summary_key, summary_label, summary_tone = "local_check", "Local check", "deployed"
+        elif author_phase == "implementing":
+            summary_key, summary_label, summary_tone = "coding", "Coding", "in_progress"
+        else:
+            summary_key, summary_label, summary_tone = "claimed", "Claimed", "in_progress"
+    elif status == "open":
+        summary_key, summary_label, summary_tone = "open", "Open", "open"
+    else:
+        summary_key, summary_label, summary_tone = "unknown", "Unknown", "closed"
+
+    fb_step_status = "completed" if status != "open" else "active"
+    if post_ready or is_draft:
+        build_status = "completed" if author_phase else "optional"
+    elif author_phase in ("implementing", "local_verification"):
+        build_status = "active"
+    else:
+        build_status = "optional"
+    build_detail = (
+        "Local verification" if author_phase == "local_verification"
+        else "Implementing" if author_phase == "implementing"
+        else "Optional"
+    )
+
+    if post_ready or (is_draft and ci is not None):
+        draft_status = "completed"
+    elif is_draft:
+        draft_status = "active"
+    else:
+        draft_status = "pending"
+
+    if post_ready:
+        ci_status = "completed"
+    elif is_draft and ci and ci["failed"] > 0:
+        ci_status = "failed"
+    elif is_draft and ci and ci["total"] > 0 and ci["pending"] == 0:
+        ci_status = "completed"
+    elif is_draft:
+        ci_status = "active"
+    else:
+        ci_status = "pending"
+    ci_detail = (
+        f"{ci['passed']}/{ci['total']} passed" + (f" · {ci['failed']} failed" if ci["failed"] else "")
+        if ci and ci["total"] > 0 else ("Passed" if post_ready else "Waiting for CI" if is_draft else None)
+    )
+
+    if post_ready or (ready_claim and ready_claim["status"] == "completed"):
+        ready_status = "completed"
+    elif ready_claim and ready_claim["status"] in ("active", "recovery_needed", "expired"):
+        ready_status = "active"
+    else:
+        ready_status = "pending"
+
+    steps = [
+        {"key": "feedback", "label": "Feedback", "status": fb_step_status,
+         "detail": "Claimed" if status != "open" else "Open", "badge": None},
+        {"key": "build_verify", "label": "Build & Verify", "status": build_status,
+         "detail": build_detail, "badge": None},
+        {"key": "draft_pr", "label": "Draft PR", "status": draft_status,
+         "detail": f"PR #{pull.number}" if pull else None, "badge": None},
+        {"key": "draft_ci", "label": "Draft CI", "status": ci_status,
+         "detail": ci_detail, "badge": f"×{pass_count}" if pass_count > 1 else None},
+        {"key": "ready", "label": "Ready", "status": ready_status,
+         "detail": "Promoted" if post_ready else None, "badge": None},
+    ]
+    return {
+        "summary_key": summary_key,
+        "summary_label": summary_label,
+        "summary_tone": summary_tone,
+        "created_at": _iso_or_none(report.get("created_at")),
+        "in_progress_at": _iso_or_none(report.get("in_progress_at")),
+        "author_phase": author_phase,
+        "author_branch": author_branch,
+        "author_note": author_note,
+        "author_phase_at": _iso_or_none(report.get("author_phase_at")),
+        "draft_created_at": pull.created_at if pull else None,
+        "head_ref": head_ref,
+        "head_sha": head_sha,
+        "ci": ci,
+        "fix_iterations": fix_iterations,
+        "pass_count": pass_count,
+        "send_backs": send_backs,
+        "steps": steps,
+    }
+
+
+def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: datetime,
+                 observations: dict[int, dict] | None = None) -> dict:
     status = report.get("status") or "unknown"
     pull, association_unknown = _match_pull(report, jobs, snapshot)
     claims = [_claim_view(job, now) for job in jobs]
@@ -789,8 +1045,9 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
         "owner_login": pull.login if pull else fallback["owner_login"] if fallback else fixer[1] if fixer else None,
         "actor": (pull.actor if pull else None) or (fallback["actor"] if fallback else report.get("fixer_actor")),
         "claims": claims,
+        "pre_ready": _pre_ready_view(report, pull, stage, claims,
+                                     observations.get(pull.number) if (observations and pull) else None),
     }
-
 
 
 def _cached_pr_lags_post_merge(reports: list[dict], grouped: dict, snapshot: PullSnapshot) -> bool:
@@ -816,7 +1073,7 @@ def list_workflow(feedback_id: int | None, limit: int, offset: int,
     # Resolve bounded remote reads outside the DB transaction; claims and time
     # are then sampled together, after any network wait.
     snapshot = github_snapshot()
-    now, total, counts, reports, reference, jobs = _database_snapshot(
+    now, total, counts, reports, reference, jobs, observations = _database_snapshot(
         feedback_id, limit, offset, active_only, feedback_status)
     grouped_for_refresh = defaultdict(list)
     for job in jobs:
@@ -828,7 +1085,7 @@ def list_workflow(feedback_id: int | None, limit: int, offset: int,
     for job in jobs:
         grouped[job["feedback_id"]].append(job)
     # Each report may occur in both pages. Resolve its PR/claims only once.
-    views = {report["id"]: _report_view(report, grouped[report["id"]], snapshot, now)
+    views = {report["id"]: _report_view(report, grouped[report["id"]], snapshot, now, observations)
              for report in {row["id"]: row for row in reference + reports}.values()}
     rows = [views[report["id"]] for report in reports]
     reference_rows = [views[report["id"]] for report in reference]

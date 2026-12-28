@@ -40,11 +40,11 @@ def snapshot(*raw, status="ok", complete=True):
 @pytest.fixture
 def monitor_db(client, monkeypatch):
     with get_connection() as conn:
-        conn.execute("TRUNCATE pr_lifecycle_jobs")
+        conn.execute("TRUNCATE pr_lifecycle_jobs, workflow_pr_observations")
     monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot())
     yield
     with get_connection() as conn:
-        conn.execute("TRUNCATE pr_lifecycle_jobs")
+        conn.execute("TRUNCATE pr_lifecycle_jobs, workflow_pr_observations")
 
 
 def read(client, dev, **params):
@@ -965,3 +965,111 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
         conn.execute("UPDATE pr_lifecycle_jobs SET review_url = 'javascript:alert(1)' WHERE job_type = 'pr_review'")
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     assert next(c for c in view["claims"] if c["job_type"] == "pr_review")["review_url"] is None
+
+
+def test_pre_ready_optional_author_phase_and_triage_validation(client, dev, monitor_db, monkeypatch):
+    from tools.feedback import FeedbackUpdate, apply_triage
+
+    fb_id = report("in_progress")
+    # Without optional author_phase, Build & Verify stays quiet/optional.
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot())
+    row = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row["pre_ready"]["summary_key"] == "claimed"
+    assert row["pre_ready"]["summary_label"] == "Claimed"
+    steps = {s["key"]: s for s in row["pre_ready"]["steps"]}
+    assert steps["feedback"]["status"] == "completed"
+    assert steps["build_verify"]["status"] == "optional"
+
+    # Reporting implementing + branch updates summary pill to Coding.
+    updated = apply_triage(
+        fb_id,
+        FeedbackUpdate(author_phase="implementing", author_branch="feat/253-pre-ready", author_note="Wiring backend"),
+    )
+    assert updated.author_phase == "implementing"
+    assert updated.author_branch == "feat/253-pre-ready"
+    assert updated.author_phase_at is not None
+    row = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row["pre_ready"]["summary_key"] == "coding"
+    assert row["pre_ready"]["summary_label"] == "Coding"
+    assert row["pre_ready"]["head_ref"] == "feat/253-pre-ready"
+    assert row["pre_ready"]["author_note"] == "Wiring backend"
+
+    # Reporting local_verification updates summary pill to Local check.
+    apply_triage(fb_id, FeedbackUpdate(author_phase="local_verification", author_note="pytest 142/142"))
+    row = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row["pre_ready"]["summary_key"] == "local_check"
+    assert row["pre_ready"]["summary_label"] == "Local check"
+
+    # Explicit null clears author_phase back to optional.
+    cleared = apply_triage(fb_id, FeedbackUpdate(author_phase=None, author_note=None))
+    assert cleared.author_phase is None
+    assert cleared.author_phase_at is None
+
+    with pytest.raises(ValueError):
+        FeedbackUpdate(author_phase="invalid_phase")
+    with pytest.raises(ValueError):
+        FeedbackUpdate(author_branch="bad..branch")
+
+
+def test_pre_ready_draft_ci_check_runs_and_rate_limit_fallback(monkeypatch):
+    sha_ok = "a" * 40
+    sha_fail = "b" * 40
+    raw_pulls = [
+        {**pull(3101, 1, state="draft"), "created_at": NOW.isoformat(),
+         "head": {"ref": "feat/ok", "sha": sha_ok}},
+        {**pull(3102, 2, state="draft"), "created_at": NOW.isoformat(),
+         "head": {"ref": "feat/fail", "sha": sha_fail}},
+    ]
+    def handler(request):
+        if request.url.path == f"/repos/{REPO}/pulls":
+            return httpx.Response(200, json=raw_pulls)
+        if request.url.path.endswith(f"/{sha_ok}/check-runs"):
+            return httpx.Response(200, json={"check_runs": [
+                {"status": "completed", "conclusion": "success"},
+                {"status": "completed", "conclusion": "success"},
+                {"status": "in_progress", "conclusion": None},
+            ]})
+        if request.url.path.endswith(f"/{sha_fail}/check-runs"):
+            return httpx.Response(403, json={"message": "API rate limit exceeded"})
+        raise AssertionError(f"Unexpected URL {request.url}")
+
+    original_client = httpx.Client
+    monkeypatch.setattr(workflow.httpx, "Client", lambda **kwargs: original_client(
+        transport=httpx.MockTransport(handler), **kwargs
+    ))
+    fetched = workflow._fetch_pulls()
+    assert fetched.status == "ok"
+    by_num = {p.number: p for p in fetched.pulls}
+    assert by_num[3101].head_ref == "feat/ok"
+    assert (by_num[3101].ci_total, by_num[3101].ci_passed, by_num[3101].ci_failed, by_num[3101].ci_pending) == (3, 2, 0, 1)
+    # 403 on check-runs degrades gracefully without failing the PR snapshot.
+    assert by_num[3102].ci_total is None
+
+
+def test_pre_ready_tracks_draft_ci_and_fix_iterations(client, dev, monitor_db, monkeypatch):
+    fb_id = report("in_progress")
+    sha1, sha2 = "1" * 40, "2" * 40
+    p1 = workflow.Pull(
+        number=3201, feedback_id=fb_id, has_feedback_header=True, state="draft",
+        login=LOGIN, actor=ACTOR, has_owner_header=True, created_at=NOW.isoformat(),
+        head_ref="feat/fix-loop", head_sha=sha1, ci_total=7, ci_passed=5, ci_failed=0, ci_pending=2,
+    )
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("ok", NOW, True, (p1,)))
+    row = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row["pre_ready"]["summary_key"] == "draft_ci"
+    assert row["pre_ready"]["summary_label"] == "Draft · CI 5/7"
+    assert row["pre_ready"]["pass_count"] == 1
+    assert {s["key"]: s for s in row["pre_ready"]["steps"]}["draft_ci"]["badge"] is None
+
+    # Record a SHA change in workflow_pr_observations -> Fixing · pass 2 with ×2 badge.
+    with get_connection() as conn:
+        workflow._record_pr_observations(conn, (p1,))
+        p2 = workflow.Pull(**{**p1.__dict__, "head_sha": sha2, "ci_passed": 7, "ci_pending": 0})
+        workflow._record_pr_observations(conn, (p2,))
+        conn.commit()
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("ok", NOW, True, (p2,)))
+    row2 = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row2["pre_ready"]["summary_key"] == "fixing"
+    assert row2["pre_ready"]["summary_label"] == "Fixing · pass 2"
+    assert row2["pre_ready"]["pass_count"] == 2
+    assert {s["key"]: s for s in row2["pre_ready"]["steps"]}["draft_ci"]["badge"] == "×2"
