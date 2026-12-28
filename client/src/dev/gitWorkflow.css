@@ -95,3 +95,14 @@
   .devgw .devgw-stages { gap: 4px; }
   .devgw .devgw-stages .devfb-stat { min-width: 0; padding: 6px; }
 }
+
+/* Completed lifecycle steps show a small green/gold tick instead of the word "Completed". */
+.devgw .devgw-done-tick { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 2px; border-radius: 50%; border: 1px solid rgba(159, 226, 167, 0.75); background: rgba(46, 110, 62, 0.35); color: #b9f0bf; font-size: 11px; font-weight: 900; line-height: 1; vertical-align: -2px; }
+.devgw .devgw-done-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; }
+.devgw .devgw-done-pill .devgw-done-tick { margin-right: 0; }
+.devgw .devgw-row-main .devgw-claim-row[data-claim-status=completed] .devgw-done-tick { opacity: 0.9; }
+/* PR comments button on the PR review step: warm wood/gold Developer button, >=44px touch target. */
+.devgw a.devgw-comments { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; margin-top: 6px; padding: 6px 14px; font-size: 12.5px; text-decoration: none; white-space: nowrap; }
+.devgw a.devgw-comments:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.devgw .devgw-review-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 0; font-weight: 700; }
+.devgw .devgw-review-summary a.devgw-comments { margin-top: 0; }

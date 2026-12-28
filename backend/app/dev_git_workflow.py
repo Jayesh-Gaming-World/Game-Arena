@@ -26,7 +26,7 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from app.db import get_connection
-from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY
+from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY, LifecycleError, _review_url
 
 GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
 GITHUB_PAGE_LIMIT = 4
@@ -550,6 +550,7 @@ SELECT feedback_id, pr_number, owner_login, actor, job_type, worker_id,
        lease_expires_at, active_action, action_started_at,
        action_started_generation, action_retry_granted, completed_at,
        updated_at, last_verified_action,
+       review_outcome, review_url, review_send_backs,
        CASE WHEN checkpoint IS NOT NULL AND NOT checkpoint_redacted THEN '[redacted]'
             WHEN invocation_id IS NOT NULL AND invocation_id <> ''
             THEN replace(checkpoint, invocation_id, '[redacted]')
@@ -618,6 +619,7 @@ _CLAIM_FIELDS = (
     "eligible_at", "claimed_at", "last_renewed_at", "lease_expires_at",
     "active_action", "action_started_at", "action_started_generation", "action_retry_granted",
     "completed_at", "updated_at", "checkpoint", "last_verified_action",
+    "review_outcome", "review_url", "review_send_backs",
 )
 
 
@@ -648,6 +650,11 @@ def _claim_view(job: dict, now: datetime) -> dict:
     if safe["checkpoint"] and job.get("invocation_id"):
         safe["checkpoint"] = safe["checkpoint"].replace(job["invocation_id"], "[redacted]")
     safe["status"] = status
+    if safe.get("review_url") is not None:
+        try:
+            safe["review_url"] = _review_url(safe["review_url"], job["pr_number"])
+        except LifecycleError:
+            safe["review_url"] = None
     safe["recovery_eligible_at"] = recovery_at
     safe["cloud_eligible_at"] = job["eligible_at"] + timedelta(seconds=CLOUD_DELAY_SECONDS)
     return {key: value.isoformat() if isinstance(value, datetime) else value
@@ -672,7 +679,10 @@ def _match_pull(report: dict, jobs: list[dict], snapshot: PullSnapshot) -> tuple
                   if pull.feedback_id == feedback_id or pull.number in linked or pull.number in by_number]
     candidates = []
     for pull in referenced:
-        job_matches = [job for job in by_number[pull.number]
+        # pr_review rows are recorded by the reviewer (often the maintainer), so
+        # they neither corroborate nor contradict the PR's lifecycle owner.
+        owner_jobs = [job for job in by_number[pull.number] if job["job_type"] != "pr_review"]
+        job_matches = [job for job in owner_jobs
                        if pull.login == job["owner_login"].casefold()
                        and (not pull.actor or pull.actor == job["actor"].casefold())]
         if owner and pull.login != owner:
@@ -681,7 +691,7 @@ def _match_pull(report: dict, jobs: list[dict], snapshot: PullSnapshot) -> tuple
             continue
         if pull.has_owner_header and not pull.actor:
             continue
-        if by_number[pull.number] and not job_matches:
+        if owner_jobs and not job_matches:
             continue
         corroborated = bool(owner or job_matches)
         header = pull.feedback_id == feedback_id
@@ -766,7 +776,7 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
     stage = _guard_stale_open_pr_stage(status, stage, pull, claims)
     # Show a stored claim number as a claim-derived reference even when
     # GitHub is unavailable, but don't turn it into a verified PR URL/state.
-    fallback = jobs[0] if jobs else None
+    fallback = next((job for job in jobs if job["job_type"] != "pr_review"), None) or (jobs[0] if jobs else None)
     fixer = _GITHUB_FIXER.fullmatch(report.get("fixer") or "")
     return {
         "feedback_id": report["id"],
