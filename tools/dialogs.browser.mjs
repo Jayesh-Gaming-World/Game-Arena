@@ -65,6 +65,18 @@ async function scrollPanel(page, dialog, mobile) {
   }
 }
 
+// Backdrops are pointer-only: Tab must never land on an unlabelled layer covering the screen.
+// The Arena Coins backdrop is separate and is covered by its own report (#211).
+async function checkBackdropFocus(page, label) {
+  const stops = await page.locator('[aria-modal="true"] *').evaluateAll(nodes => nodes.filter(node => {
+    const r = node.getBoundingClientRect();
+    return node.id !== "arena-ac-backdrop" && !node.getAttribute("role") && !node.getAttribute("aria-label")
+      && r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.95
+      && (node.tabIndex >= 0 || node === document.activeElement);
+  }).length);
+  assert.equal(stops, 0, label + ": the backdrop can receive keyboard focus");
+}
+
 async function checkClose(close, label, viewport) {
   const box = await close.boundingBox();
   const minSize = label === "Close settings" ? 36 : 44;
@@ -167,6 +179,7 @@ async function exercise(browser, mobile) {
     const dialog = page.locator('[aria-modal="true"][role="dialog"]:not([aria-modal="true"] *)').filter({ has: close });
     await visible(dialog);
     await page.locator("#arena-game-menu").waitFor({ state: "hidden" });
+    await checkBackdropFocus(page, label);
     const before = await checkClose(close, label, viewport);
     if (scroll) {
       // Clip the same region both times. Locator screenshots can scroll a lost control back into view.
@@ -663,7 +676,11 @@ async function exercise(browser, mobile) {
       const selected = page.getByText(/4 overs \(24 balls\) per team/);
       await visible(selected);
       const open = async action => {
-        if (mobile) await press(button("Game menu"));
+        if (mobile) {
+          await press(button("Game menu"));
+          await visible(page.locator("#arena-game-menu"));
+          await checkBackdropFocus(page, "Game menu");
+        }
         await press(button(action));
       };
       const guest = "Edit guest name, ArenaTester";

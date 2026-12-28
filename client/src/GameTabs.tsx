@@ -65,7 +65,8 @@ export function GameTabs({ title, onArena, onLeaderboard, onFeedback, onChalleng
         {menu.open && (
           <Modal visible transparent onRequestClose={close}>
             <View style={styles.shade}>
-              <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
+              {/* Pointer-only: null omits tabindex, so Tab never lands on this layer. */}
+              <Pressable accessible={false} tabIndex={null as unknown as undefined} style={StyleSheet.absoluteFill} onPress={close} />
               <View nativeID="arena-game-menu" style={styles.panel}>
                 <View style={styles.compact}>
                   <Text accessibilityRole="header" numberOfLines={1} style={styles.compactTitle}>{title}</Text>

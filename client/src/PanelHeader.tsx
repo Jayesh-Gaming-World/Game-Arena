@@ -14,7 +14,8 @@ export function CloseIcon({ size = 18 }: { size?: number }) {
 // Keep this behind the card, never around it. Inside taps and scrolling must not dismiss.
 export function PanelBackdrop({ onClose }: { onClose: () => void }) {
   return (
-    <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={onClose} />
+    // null omits tabindex, so Tab never lands on this pointer-only layer. focusable={false} would still let the dialog focus it on open.
+    <Pressable accessible={false} tabIndex={null as unknown as undefined} style={StyleSheet.absoluteFill} onPress={onClose} />
   );
 }
 

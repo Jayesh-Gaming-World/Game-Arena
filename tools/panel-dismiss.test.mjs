@@ -35,7 +35,8 @@ test("the 44px close target and the separate backdrop each invoke the supplied a
   const backdrop = exports.PanelBackdrop({ onClose }).props;
   assert.equal(backdrop.children, undefined);
   assert.equal(backdrop.style, "fill");
-  assert.equal(backdrop.focusable, false);
+  // null omits tabindex on web. focusable={false} left the backdrop focusable (#210).
+  assert.equal(backdrop.tabIndex, null);
   backdrop.onPress();
   assert.equal(count, 2);
 });
