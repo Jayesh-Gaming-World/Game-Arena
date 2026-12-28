@@ -1,7 +1,9 @@
 """Feedback #100: MCP triage_feedback can update the reporter, e.g. to add an account tag."""
 import pytest
 
-from test_feedback_mcp import ORIGIN, add_report, call, client, github, rpc, sign_in  # noqa: F401
+from test_feedback_mcp import (  # noqa: F401
+    ORIGIN, add_report, call, client, github, record_post_merge_job, rpc, sign_in,
+)
 
 
 def writer(client, github):
@@ -56,6 +58,7 @@ def test_triage_updates_reporter_on_fixed_and_closed_reports_without_reopening(c
                 "scope", "game", "tags", "learning"):
         assert fixed[key] == fixed_before[key], key
 
+    record_post_merge_job(report, 1, actor="grok-bot", state="completed")
     ok(call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #1"))
     closed = ok(call(client, token, "triage_feedback", id=report, reporter="Venkat Sundramurthy (Google)"))
     assert closed["reporter"] == "Venkat Sundramurthy (Google)" and closed["status"] == "closed"
@@ -70,6 +73,7 @@ def test_omitting_reporter_keeps_the_stored_reporter(client, github):
     assert row["reporter"] == "vsundramurthy (GitHub)" and row["priority"] == "P1"
     row = ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="grok-bot"))
     assert row["reporter"] == "vsundramurthy (GitHub)"
+    record_post_merge_job(report, 2, actor="grok-bot", state="completed")
     row = ok(call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #2"))
     assert row["reporter"] == "vsundramurthy (GitHub)"
 

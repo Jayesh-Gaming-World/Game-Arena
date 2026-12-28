@@ -62,6 +62,7 @@ def client(disposable_database, monkeypatch, github):
             "TRUNCATE login_limits, feedback, private_feedback, mcp_oauth_clients, mcp_oauth_states, "
             "mcp_oauth_codes, mcp_oauth_refresh_tokens RESTART IDENTITY CASCADE"
         )
+        connection.execute("TRUNCATE pr_lifecycle_jobs")
         for test_login in ("second-writer", "ReaderDev"):
             connection.execute(
                 "INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by) "
@@ -737,3 +738,34 @@ def test_triage_feedback_rejects_unknown_reported_game(client, github, bad):
     rejected = call(client, token, "triage_feedback", id=report, reported_game=bad)
     assert rejected["isError"] is True
     assert stored_reported_game(report)[0] == "bullseye"
+
+
+def record_post_merge_job(feedback_id, pr_number, *, owner="jayeshvenkat", actor="grok-bot",
+                         state="active", generation=1):
+    """Record a post_merge_verification job directly for close_feedback enforcement tests.
+
+    state: active (unexpired lease), expired, released (unclaimed) or completed.
+    """
+    held = state in ("active", "expired")
+    with db.get_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO pr_lifecycle_jobs
+                (pr_number, job_type, feedback_id, owner_login, actor, head_sha, eligible_at, generation,
+                 worker_id, invocation_id, lease_expires_at, completed_at)
+            VALUES (%s, 'post_merge_verification', %s, %s, %s, %s, clock_timestamp() - interval '1 hour', %s,
+                    %s, %s,
+                    CASE WHEN %s = 'active' THEN clock_timestamp() + interval '15 minutes'
+                         WHEN %s = 'expired' THEN clock_timestamp() - interval '1 minute' END,
+                    CASE WHEN %s = 'completed' THEN clock_timestamp() END)
+            ON CONFLICT (pr_number, job_type) DO UPDATE SET
+                feedback_id = EXCLUDED.feedback_id, owner_login = EXCLUDED.owner_login,
+                actor = EXCLUDED.actor, generation = EXCLUDED.generation,
+                worker_id = EXCLUDED.worker_id, invocation_id = EXCLUDED.invocation_id,
+                lease_expires_at = EXCLUDED.lease_expires_at, completed_at = EXCLUDED.completed_at,
+                active_action = NULL, action_started_at = NULL
+            """,
+            (pr_number, feedback_id, owner, actor, "a" * 40, generation,
+             "local-primary" if held else None, "test-invocation" if held else None,
+             state, state, state),
+        )

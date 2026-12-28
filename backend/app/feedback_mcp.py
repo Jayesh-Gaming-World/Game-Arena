@@ -219,7 +219,12 @@ TOOLS = [
         "Pass fixer to set it explicitly, or null to clear it. "
         "fixer_actor is required when marking fixed or closed unless the report already has one; "
         "omitting it keeps the stored fixer_actor. "
-        "Optionally record its learning metadata (scope, game, tags, learning).",
+        "Optionally record its learning metadata (scope, game, tags, learning). "
+        "Closing (status closed) a report linked to a pull request requires that PR's "
+        "post_merge_verification job to be completed, or held by you with an unexpired lease; "
+        "otherwise the call is rejected. Pass claim_id as the generation returned by claim_pr_job "
+        "so a stale or superseded claim is rejected. Marking fixed, and closing a report with no "
+        "linked pull request, do not require a claim.",
         _schema({
             "id": FEEDBACK_ID,
             "status": {"type": "string", "enum": ["fixed", "closed"]},
@@ -230,6 +235,11 @@ TOOLS = [
                             "The actor fixing the report, e.g. grok-bot, chatgpt, claude, gemini or human. "
                             "Required when marking fixed or closed unless the report already has a fixer_actor. "
                             "Omit to keep the stored fixer_actor."},
+            "claim_id": {"type": "integer", "minimum": 1, "description":
+                         "Optional. The generation returned by claim_pr_job for the linked PR's "
+                         "post_merge_verification job. When closing a PR-backed report, it must match the "
+                         "job's current generation. Ignored when marking fixed or closing a report with no "
+                         "linked pull request."},
             **LEARNING_PROPERTIES,
         }, ("id", "status", "pr_details")), WRITE, read_only=False,
     ),
@@ -363,13 +373,25 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
     feedback_id = arguments.get("id")
     if type(feedback_id) is not int or not 0 < feedback_id <= 2_147_483_647:
         raise ToolError("id must be a positive integer.")
-    changes = {key: value for key, value in arguments.items() if key != "id"}
+    changes = {key: value for key, value in arguments.items() if key not in ("id", "claim_id")}
     try:
         _require_fixer_actor(name, feedback_id, changes)
     except ToolError:
         raise
     model, apply = ((FeedbackUpdate, apply_triage) if name == "triage_feedback"
                     else (FeedbackClose, apply_close))
+    if name == "close_feedback" and changes.get("status") == "closed":
+        try:
+            pr_lifecycle.require_post_merge_claim_to_close(
+                feedback_id, identity.login, changes.get("pr_details"), arguments.get("claim_id"),
+            )
+        except pr_lifecycle.LifecycleError as error:
+            raise ToolError(str(error)) from error
+    elif name == "close_feedback" and "claim_id" in arguments:
+        try:
+            pr_lifecycle.validate_close_claim_id(arguments.get("claim_id"))
+        except pr_lifecycle.LifecycleError as error:
+            raise ToolError(str(error)) from error
     try:
         result = apply(feedback_id, model(**changes), actor_label(identity.login, "github"))
     except ValidationError as error:
