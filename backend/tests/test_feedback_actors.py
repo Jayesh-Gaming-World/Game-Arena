@@ -134,6 +134,152 @@ def test_triage_can_backfill_reporter_actor(client, github):
     assert row_of(client, token, created["id"])["reporter_actor"] == "gemini"
 
 
+def test_only_triage_fixer_actor_schema_accepts_null_and_blank(client, github):
+    token = writer(client, github)
+    tools = {tool["name"]: tool["inputSchema"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    triage_property = tools["triage_feedback"]["properties"]["fixer_actor"]
+    assert set(triage_property["type"]) == {"string", "null"}
+    assert triage_property.get("minLength", 0) == 0
+    assert "fixer_actor" not in tools["triage_feedback"]["required"]
+    assert tools["triage_feedback"]["properties"]["reporter_actor"]["type"] == "string"
+    assert tools["close_feedback"]["properties"]["fixer_actor"]["type"] == "string"
+    assert tools["create_feedback"]["properties"]["reporter_actor"]["type"] == "string"
+
+
+@pytest.mark.parametrize("cleared", [None, "", " \t\n "])
+def test_triage_explicitly_clears_fixer_actor_and_leaves_fixer(client, github, cleared):
+    token = writer(client, github)
+    report = add_report(client)
+    original = ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="chatgpt"))
+    cleared_row = ok(call(client, token, "triage_feedback", id=report, status="open", fixer_actor=cleared))
+    assert cleared_row["status"] == "open"
+    assert cleared_row["fixer"] == original["fixer"]
+    assert cleared_row["fixer_actor"] is None and cleared_row["reporter_actor"] == "human"
+    assert row_of(client, token, report)["fixer_actor"] is None
+    assert ok(call(client, token, "list_feedback", fixer_actor="chatgpt"))["feedback"] == []
+
+
+@pytest.mark.parametrize("cleared", [None, "", " \t\n "])
+def test_triage_clears_actor_with_fixer_unless_explicit_override(client, github, cleared):
+    token = writer(client, github)
+    report = add_report(client)
+    ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="chatgpt"))
+
+    # Omitted owner fields are not cleared by an unrelated triage change.
+    reopened = ok(call(client, token, "triage_feedback", id=report, status="open", priority="P1"))
+    assert reopened["fixer"] == "jayeshvenkat (GitHub)" and reopened["fixer_actor"] == "chatgpt"
+    # The common #199 case: an open ticket becomes unassigned without stale actor metadata.
+    row = ok(call(client, token, "triage_feedback", id=report, fixer=cleared))
+    assert row["status"] == "open" and row["fixer"] is None and row["fixer_actor"] is None
+    assert row_of(client, token, report)["fixer_actor"] is None
+    assert ok(call(client, token, "list_feedback", fixer_actor="chatgpt"))["feedback"] == []
+
+    ok(call(client, token, "triage_feedback", id=report, fixer="Ada (Google)", fixer_actor="chatgpt"))
+    # An explicit value takes precedence over automatic actor cleanup.
+    override = ok(call(client, token, "triage_feedback", id=report, fixer=cleared, fixer_actor=" Grok Bot "))
+    assert override["fixer"] is None and override["fixer_actor"] == "grok-bot"
+    assert row_of(client, token, report)["fixer_actor"] == "grok-bot"
+
+
+@pytest.mark.parametrize("bad", [None, "", " \t ", "bad!", "-lead", "x" * 33, 4])
+def test_triage_reporter_actor_still_cannot_be_cleared_or_invalid(client, github, bad):
+    token = writer(client, github)
+    report = add_report(client)
+    assert "reporter_actor" in error_text(call(client, token, "triage_feedback", id=report, reporter_actor=bad))
+    assert row_of(client, token, report)["reporter_actor"] == "human"
+
+
+@pytest.mark.parametrize("bad", ["bad!", "-lead", "x" * 33, 4])
+def test_triage_fixer_actor_still_rejects_invalid_nonblank_values(client, github, bad):
+    token = writer(client, github)
+    report = add_report(client)
+    ok(call(client, token, "triage_feedback", id=report, status="in_progress", fixer_actor="chatgpt"))
+    assert "fixer_actor" in error_text(call(client, token, "triage_feedback", id=report, fixer_actor=bad))
+    assert row_of(client, token, report)["fixer_actor"] == "chatgpt"
+
+
+@pytest.mark.parametrize("owner_change", [
+    {"fixer_actor": None}, {"fixer_actor": ""}, {"fixer_actor": " \t "},
+    {"fixer": None}, {"fixer": ""}, {"fixer": " \t "},
+])
+@pytest.mark.parametrize("status", ["in_progress", "fixed", "closed"])
+def test_mcp_required_actor_cannot_be_cleared_during_status_transition(client, github, status, owner_change):
+    token = writer(client, github)
+    report = add_report(client)
+    # The ticket has an actor already; a clear must not be mistaken for omitted metadata.
+    ok(call(client, token, "triage_feedback", id=report, fixer="Ada (Google)", fixer_actor="chatgpt"))
+    if status == "in_progress":
+        result = call(client, token, "triage_feedback", id=report, status=status, **owner_change)
+    else:
+        # A completed claim satisfies the independent post-merge closure gate.
+        record_post_merge_job(report, 199, actor="chatgpt", state="completed")
+        result = call(client, token, "close_feedback", id=report, status=status,
+                      pr_details="PR #199", **owner_change)
+    assert "fixer_actor" in error_text(result)
+    current = row_of(client, token, report)
+    assert current["status"] == "open" and current["fixer"] == "Ada (Google)"
+    assert current["fixer_actor"] == "chatgpt"
+
+
+@pytest.mark.parametrize("status", ["in_progress", "fixed", "closed"])
+def test_explicit_actor_keeps_mcp_required_actor_when_clearing_fixer(client, github, status):
+    token = writer(client, github)
+    report = add_report(client)
+    if status == "in_progress":
+        row = ok(call(client, token, "triage_feedback", id=report, status=status,
+                      fixer=None, fixer_actor="chatgpt"))
+    else:
+        record_post_merge_job(report, 199, actor="chatgpt", state="completed")
+        row = ok(call(client, token, "close_feedback", id=report, status=status,
+                      pr_details="PR #199", fixer=None, fixer_actor="chatgpt"))
+    assert row["status"] == status and row["fixer"] is None and row["fixer_actor"] == "chatgpt"
+
+
+@pytest.mark.parametrize("status", ["in_progress", "fixed", "closed"])
+def test_status_transition_rechecks_actor_after_stale_preflight(client, github, monkeypatch, status):
+    from app import feedback_mcp
+
+    token = writer(client, github)
+    report = add_report(client)
+    # Simulate another request clearing the actor after the MCP preflight saw a stored actor.
+    monkeypatch.setattr(feedback_mcp, "_stored_fixer_actor", lambda _id: (True, "chatgpt"))
+    if status == "in_progress":
+        result = call(client, token, "triage_feedback", id=report, status=status)
+    else:
+        record_post_merge_job(report, 199, actor="chatgpt", state="completed")
+        result = call(client, token, "close_feedback", id=report, status=status, pr_details="PR #199")
+    assert "fixer_actor" in error_text(result)
+    row = row_of(client, token, report)
+    assert row["status"] == "open" and row["fixer"] is None and row["fixer_actor"] is None
+
+
+def test_metadata_only_actor_clear_does_not_reopen_closed_feedback(client, github):
+    token = writer(client, github)
+    report = add_report(client)
+    record_post_merge_job(report, 199, actor="chatgpt", state="completed")
+    before = ok(call(client, token, "close_feedback", id=report, status="closed",
+                     pr_details="PR #199", fixer_actor="chatgpt"))
+    row = ok(call(client, token, "triage_feedback", id=report, fixer_actor=None))
+    assert row["status"] == "closed" and row["fixer_actor"] is None
+    assert row["fixer"] == before["fixer"] and row["pr_details"] == before["pr_details"]
+
+
+def test_reviewer_triage_clears_actor_with_fixer(client, github, monkeypatch):
+    monkeypatch.setenv("FEEDBACK_REVIEW_TOKEN", "reviewer-test-token-reviewer-test-token")
+    reviewer = {"X-Feedback-Review-Token": "reviewer-test-token-reviewer-test-token"}
+    token = writer(client, github)
+    report = add_report(client)
+    ok(call(client, token, "triage_feedback", id=report, fixer="Ada (Google)", fixer_actor="chatgpt"))
+    clear_fixer = client.post(f"/api/feedback/{report}/triage", headers=reviewer, json={"fixer": "  "})
+    assert clear_fixer.status_code == 200, clear_fixer.text
+    assert clear_fixer.json()["fixer"] is None and clear_fixer.json()["fixer_actor"] is None
+
+    ok(call(client, token, "triage_feedback", id=report, fixer="Ada (Google)", fixer_actor="chatgpt"))
+    clear_actor = client.post(f"/api/feedback/{report}/triage", headers=reviewer, json={"fixer_actor": None})
+    assert clear_actor.status_code == 200, clear_actor.text
+    assert clear_actor.json()["fixer"] == "Ada (Google)" and clear_actor.json()["fixer_actor"] is None
+
+
 def test_close_preserves_existing_fixer_actor_or_requires_it(client, github):
     token = writer(client, github)
     claimed = add_report(client)

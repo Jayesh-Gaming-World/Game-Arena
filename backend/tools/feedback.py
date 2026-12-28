@@ -72,6 +72,22 @@ def clean_actor(value: object, field: str) -> str | None:
     return normalize_actor_slug(value, field)
 
 
+def explicitly_clears_fixer(changes: dict) -> bool:
+    """An omitted fixer is not a clear; an explicit null or blank fixer is."""
+    if "fixer" not in changes:
+        return False
+    fixer = changes["fixer"]
+    return fixer is None or (isinstance(fixer, str) and not fixer.strip())
+
+
+def fixer_actor_required_message(status: str) -> str:
+    return (
+        f"fixer_actor is required when setting status to {status} unless the report already has one. "
+        "It cannot be cleared in the same status update. "
+        "Use a kebab-case actor slug such as grok-bot, chatgpt, claude, gemini or human."
+    )
+
+
 def clean_game_slug(value: str | None) -> str | None:
     """Normalize a game slug such as "Fast Hoops" or "fast-hoops" to "fast_hoops"."""
     if value is None:
@@ -296,6 +312,15 @@ class FeedbackUpdate(LearningFields, FixerField, ActorFields):
     reporter: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
     # The game the report was filed from. Omitted keeps it; null or blank clears it.
     reported_game: str | None = Field(default=None, max_length=80)
+
+    @field_validator("fixer_actor", mode="before")
+    @classmethod
+    def normalize_fixer_actor(cls, value: object) -> object:
+        # Only triage allows explicit removal of the fixer actor. The inherited
+        # FeedbackClose validator still requires a nonblank slug when supplied.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return clean_actor(value, "fixer_actor")
 
     @field_validator("reported_game", mode="before")
     @classmethod
@@ -750,14 +775,18 @@ def fixer_matches(stored: str | None, wanted: str) -> bool:
     return wanted in (full, split_provider(full)[0].strip())
 
 
-def _update(feedback_id: int, changes: dict, actor: str | None = None) -> FeedbackOut:
+def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
+            require_fixer_actor: bool = False) -> FeedbackOut:
     """Apply changes, recording the fixer.
 
-    An explicit fixer in changes always wins (null clears it). Otherwise, when the requested
-    status is in_progress the acting developer becomes the fixer, and when it is fixed or closed
+    An explicit fixer in changes always wins (null clears it and, unless overridden, the
+    fixer actor). Otherwise, when the requested status is in_progress the acting developer
+    becomes the fixer, and when it is fixed or closed
     the actor fills in a fixer that is still empty. Moving a report into in_progress stamps
     in_progress_at; re-sending in_progress for a report already in progress keeps the original time.
     """
+    if explicitly_clears_fixer(changes) and "fixer_actor" not in changes:
+        changes = {**changes, "fixer_actor": None}
     # Only explicitly selected model fields can become SQL identifiers.
     editable = ("kind", "priority", "message", "reporter", "platform", "source", "status",
                 "pr_details", "implementation", "scope", "game", "tags", "learning", "fixer",
@@ -770,10 +799,17 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None) -> Feedba
     with get_connection() as connection:
         for table in ("private_feedback", "feedback"):
             current = connection.execute(
-                f"SELECT status, fixer FROM {table} WHERE id = %s FOR UPDATE", (feedback_id,)
+                f"SELECT status, fixer, fixer_actor FROM {table} WHERE id = %s FOR UPDATE", (feedback_id,)
             ).fetchone()
             if not current:
                 continue
+            # Recheck under the row lock: a concurrent actor clear must not race
+            # past the MCP status-transition requirement. Legacy HTTP callers
+            # retain their existing status rules.
+            if require_fixer_actor and new_status in FIXER_STATUSES:
+                effective_actor = changes.get("fixer_actor", current["fixer_actor"])
+                if not (effective_actor or "").strip():
+                    raise HTTPException(status_code=422, detail=fixer_actor_required_message(new_status))
             values: list[object] = [changes[key] for key in columns]
             if "fixer" not in changes and actor and new_status in FIXER_STATUSES:
                 if new_status == "in_progress":
@@ -799,7 +835,8 @@ def triage(feedback_id: int, payload: FeedbackUpdate, request: Request, response
     return apply_triage(feedback_id, payload)
 
 
-def apply_triage(feedback_id: int, payload: FeedbackUpdate, actor: str | None = None) -> FeedbackOut:
+def apply_triage(feedback_id: int, payload: FeedbackUpdate, actor: str | None = None, *,
+                 require_fixer_actor: bool = False) -> FeedbackOut:
     """Triage rules shared with the MCP tools. Callers must authorize first.
 
     Learning metadata (scope, game, tags, learning) can be set on a report in any status,
@@ -812,7 +849,7 @@ def apply_triage(feedback_id: int, payload: FeedbackUpdate, actor: str | None = 
     for key in ("status", "priority"):
         if changes.get(key, "") is None:
             del changes[key]
-    return _update(feedback_id, changes, actor)
+    return _update(feedback_id, changes, actor, require_fixer_actor=require_fixer_actor)
 
 
 @router.post("/api/feedback/{feedback_id}/close", response_model=FeedbackOut)
@@ -821,7 +858,8 @@ def close_feedback(feedback_id: int, payload: FeedbackClose, request: Request, r
     return apply_close(feedback_id, payload)
 
 
-def apply_close(feedback_id: int, payload: FeedbackClose, actor: str | None = None) -> FeedbackOut:
+def apply_close(feedback_id: int, payload: FeedbackClose, actor: str | None = None, *,
+                require_fixer_actor: bool = False) -> FeedbackOut:
     """Resolution rules shared with the MCP tools. Callers must authorize first."""
     if payload.status not in ("fixed", "closed"):
         raise HTTPException(status_code=422, detail="Expected fixed or closed.")
@@ -829,7 +867,7 @@ def apply_close(feedback_id: int, payload: FeedbackClose, actor: str | None = No
     # A blank implementation keeps its old meaning of "leave unchanged".
     if changes.get("implementation", "") is None:
         del changes["implementation"]
-    return _update(feedback_id, changes, actor)
+    return _update(feedback_id, changes, actor, require_fixer_actor=require_fixer_actor)
 
 
 @router.get("/api/version/upstream")
