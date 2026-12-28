@@ -241,6 +241,11 @@ def init_db() -> None:
             from app.dev_git_workflow import init_workflow_monitor
 
             init_workflow_monitor()
+            # All referenced tables exist and schema transactions are committed.
+            # Build these lookup indexes outside a transaction to allow ordinary writes.
+            from app.user_lookup_indexes import ensure_user_lookup_indexes
+
+            ensure_user_lookup_indexes()
             return
         except Exception as error:  # noqa: BLE001 - startup retry until Postgres accepts connections
             last_error = error
