@@ -490,6 +490,119 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args):
     return {"job": _serialize(row, own_proof=True)}
 
 
+# close_feedback enforcement -------------------------------------------------
+# A PR-backed report may only be closed by the worker that holds (or has
+# completed) the PR's post_merge_verification claim. pr_details is free text, so
+# PR links are recognized from GitHub pull URLs and "PR #N" / "pull request N"
+# mentions, plus "#N" continuations such as "PR #36 / #39".
+_PR_URL = re.compile(r"github\.com/[\w.-]+/[\w.-]+/pull/(\d{1,10})\b", re.IGNORECASE)
+_PR_LABEL = re.compile(
+    r"\b(?:PR|pull[ -]request)s?\s*#?\s*(\d{1,10})((?:\s*(?:/|,|&|and)\s*#\s*\d{1,10})*)",
+    re.IGNORECASE,
+)
+_PR_CONTINUATION = re.compile(r"#\s*(\d{1,10})")
+CLAIM_ID_MAX = 9_223_372_036_854_775_807
+
+
+def linked_pr_numbers(*texts: object) -> set[int]:
+    """Pull request numbers referenced by feedback pr_details text."""
+    found: set[int] = set()
+    for text in texts:
+        if not isinstance(text, str):
+            continue
+        for match in _PR_URL.finditer(text):
+            found.add(int(match.group(1)))
+        for match in _PR_LABEL.finditer(text):
+            found.add(int(match.group(1)))
+            found.update(int(item) for item in _PR_CONTINUATION.findall(match.group(2) or ""))
+    return {number for number in found if number > 0}
+
+
+def _claim_required(detail: str) -> LifecycleError:
+    return LifecycleError(
+        f"Cannot close this PR-backed feedback: {detail}. Claim the PR's post_merge_verification job "
+        "with claim_pr_job first, keep the lease renewed while verifying, then call close_feedback "
+        "with claim_id set to the generation returned by claim_pr_job."
+    )
+
+
+def validate_close_claim_id(value: object) -> int | None:
+    if value is None:
+        return None
+    if type(value) is not int or not 1 <= value <= CLAIM_ID_MAX:
+        raise LifecycleError("claim_id must be the positive integer generation returned by claim_pr_job.")
+    return value
+
+
+def _stored_report(connection, feedback_id: int):
+    for table in ("private_feedback", "feedback"):
+        row = connection.execute(
+            f"SELECT status, pr_details, fixer_actor FROM {table} WHERE id = %s FOR SHARE",
+            (feedback_id,),
+        ).fetchone()
+        if row is not None:
+            return row
+    return None
+
+
+def require_post_merge_claim_to_close(feedback_id: int, login: str, pr_details: object,
+                                     claim_id: object = None) -> None:
+    """Reject closing a PR-backed report unless its post-merge claim is valid.
+
+    A report is PR-backed when its stored or newly supplied pr_details references a
+    pull request, or when a post_merge_verification job is recorded for it. Such a
+    report may be closed only when that job is completed, or is held by this GitHub
+    login with an unexpired lease. When claim_id is supplied it must equal the job's
+    current generation, so a superseded (fenced) claim is rejected. Reports without
+    any linked PR are not gated. A missing report is left to the normal not-found path.
+    """
+    claim_id = validate_close_claim_id(claim_id)
+    login = (login or "").strip().casefold()
+    with get_connection() as connection:
+        now = _lock(connection)
+        report = _stored_report(connection, feedback_id)
+        if report is None:
+            return
+        prs = linked_pr_numbers(report["pr_details"], pr_details)
+        jobs = connection.execute(
+            """
+            SELECT * FROM pr_lifecycle_jobs
+            WHERE job_type = 'post_merge_verification'
+              AND (feedback_id = %s OR pr_number = ANY(%s))
+            ORDER BY pr_number
+            """,
+            (feedback_id, sorted(prs)),
+        ).fetchall()
+        own = [job for job in jobs if job["feedback_id"] == feedback_id]
+        if not prs and not own:
+            return
+        if not own:
+            if jobs:
+                raise _claim_required("the linked PR's post_merge_verification job belongs to a different feedback item")
+            listed = ", ".join(f"#{number}" for number in sorted(prs))
+            raise _claim_required(f"no post_merge_verification job exists for PR {listed}")
+        problems = []
+        for job in own:
+            label = f"PR #{job['pr_number']}"
+            if job["owner_login"] != login:
+                problems.append(f"the {label} post_merge_verification job is owned by another contributor")
+                continue
+            fixer_actor = (report["fixer_actor"] or "").strip().casefold()
+            if fixer_actor and job["actor"] != fixer_actor:
+                problems.append(f"the {label} post_merge_verification job belongs to a different fixer actor")
+                continue
+            if claim_id is not None and job["generation"] != claim_id:
+                problems.append(f"claim_id is stale or does not match the current {label} claim generation")
+                continue
+            if job["completed_at"] is not None or _active(job, now):
+                return
+            if job["worker_id"] is None:
+                problems.append(f"the {label} post_merge_verification job is not currently claimed")
+            else:
+                problems.append(f"the {label} post_merge_verification lease has expired")
+        raise _claim_required("; ".join(problems))
+
+
 def dispatch(name: str, args: dict, login: str) -> dict:
     """Route an MCP call under the already authenticated, approved GitHub login."""
     definition = _DEFINITIONS.get(name)
