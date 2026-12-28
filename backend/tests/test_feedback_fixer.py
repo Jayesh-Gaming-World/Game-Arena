@@ -84,10 +84,10 @@ def test_explicit_fixer_overrides_and_clears_for_backfill(client, github):
     row = triage(client, token, report, status="in_progress", fixer="  y3shw8nth  ")
     assert row["fixer"] == "y3shw8nth"
     row = triage(client, token, report, fixer=None)
-    assert row["fixer"] is None
+    assert row["fixer"] is None and row["fixer_actor"] is None
     row = ok(call(client, token, "close_feedback", id=report, status="closed", pr_details="PR #3",
-                  fixer="Ada (Google)"))
-    assert row["fixer"] == "Ada (Google)"
+                  fixer="Ada (Google)", fixer_actor="grok-bot"))
+    assert row["fixer"] == "Ada (Google)" and row["fixer_actor"] == "grok-bot"
     bad = call(client, token, "triage_feedback", id=report, fixer="<script>")
     assert bad["isError"] is True
 

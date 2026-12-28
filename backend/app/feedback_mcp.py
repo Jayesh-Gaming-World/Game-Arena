@@ -30,7 +30,9 @@ from tools.feedback import (
     apply_close,
     apply_triage,
     create_report,
+    explicitly_clears_fixer,
     filter_feedback,
+    fixer_actor_required_message,
     normalize_actor_slug,
 )
 
@@ -181,12 +183,14 @@ TOOLS = [
         "Set a report's priority and/or status, and/or its learning metadata (scope, game, tags, learning). "
         "Metadata can be updated on reports in any status, including fixed and closed, without reopening them. "
         "Setting status to in_progress records you as the fixer and stamps in_progress_at. "
-        "Pass fixer to set it explicitly, or null to clear it. "
+        "Pass fixer to set it explicitly, or null or blank to clear it and fixer_actor unless "
+        "fixer_actor is supplied explicitly. "
         "Pass reporter to correct who filed the report, e.g. to add its account tag; it can be "
         "updated on reports in any status without reopening them, and omitting it keeps the stored reporter. "
         "Pass reported_game to set or backfill the game the report was filed from, or null to clear it. "
         "Pass reporter_actor or fixer_actor to set or backfill the actor slugs. "
-        "Setting status to in_progress requires fixer_actor unless the report already has one. "
+        "Null or blank fixer_actor clears it without changing fixer. "
+        "Setting status to in_progress requires a nonblank fixer_actor, either supplied or retained. "
         "The filer and the fixer may be different actors. "
         "Use close_feedback to mark it fixed or closed.",
         _schema({
@@ -205,10 +209,11 @@ TOOLS = [
             "reporter_actor": {**ACTOR_PROPERTY, "description":
                                "Optional. Set or backfill the actor that filed the report, e.g. grok-bot, chatgpt, "
                                "claude, gemini or human. Omit to keep the stored value."},
-            "fixer_actor": {**ACTOR_PROPERTY, "description":
+            "fixer_actor": {**ACTOR_PROPERTY, "type": ["string", "null"], "description":
                             "The actor fixing the report, e.g. grok-bot, chatgpt, claude, gemini or human. "
                             "Required when setting status to in_progress unless the report already has a fixer_actor. "
-                            "May differ from reporter_actor. Omit to keep the stored value."},
+                            "May differ from reporter_actor. Null or blank clears it; omit to keep the stored value "
+                            "unless fixer is explicitly cleared."},
             **LEARNING_PROPERTIES,
         }, ("id",)), WRITE, read_only=False,
     ),
@@ -216,9 +221,9 @@ TOOLS = [
         "close_feedback", "Close feedback",
         "Mark a report fixed or closed, recording the pull request and what was done. "
         "If the report has no fixer yet, you are recorded as its fixer. "
-        "Pass fixer to set it explicitly, or null to clear it. "
+        "Pass fixer to set it explicitly, or null or blank to clear it with an explicit fixer_actor. "
         "fixer_actor is required when marking fixed or closed unless the report already has one; "
-        "omitting it keeps the stored fixer_actor. "
+        "omitting it keeps the stored fixer_actor unless fixer is explicitly cleared. "
         "Optionally record its learning metadata (scope, game, tags, learning). "
         "Closing (status closed) a report linked to a pull request requires that PR's "
         "post_merge_verification job to be completed, or held by you with an unexpired lease; "
@@ -270,7 +275,7 @@ def _stored_fixer_actor(feedback_id: int) -> tuple[bool, str | None]:
 
 
 def _require_fixer_actor(name: str, feedback_id: int, changes: dict) -> None:
-    """Require fixer_actor when claiming or closing a report that does not already have one."""
+    """Require a resulting fixer_actor when claiming or closing a report."""
     status = changes.get("status")
     needs = (
         (name == "triage_feedback" and status == "in_progress")
@@ -281,16 +286,16 @@ def _require_fixer_actor(name: str, feedback_id: int, changes: dict) -> None:
     provided = changes.get("fixer_actor")
     if isinstance(provided, str) and provided.strip():
         return
+    clears_actor = (
+        ("fixer_actor" in changes and (provided is None or (isinstance(provided, str) and not provided.strip())))
+        or ("fixer_actor" not in changes and explicitly_clears_fixer(changes))
+    )
     found, stored = _stored_fixer_actor(feedback_id)
     if not found:
         return
-    if (stored or "").strip():
+    if not clears_actor and (stored or "").strip():
         return
-    action = "in_progress" if name == "triage_feedback" else status
-    raise ToolError(
-        f"fixer_actor is required when setting status to {action} unless the report already has one. "
-        "Use a kebab-case actor slug such as grok-bot, chatgpt, claude, gemini or human."
-    )
+    raise ToolError(fixer_actor_required_message(status))
 
 
 def _call(name: str, arguments: dict, identity: Identity) -> object:
@@ -393,7 +398,8 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         except pr_lifecycle.LifecycleError as error:
             raise ToolError(str(error)) from error
     try:
-        result = apply(feedback_id, model(**changes), actor_label(identity.login, "github"))
+        result = apply(feedback_id, model(**changes), actor_label(identity.login, "github"),
+                       require_fixer_actor=True)
     except ValidationError as error:
         details = "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
         raise ToolError(details) from error
