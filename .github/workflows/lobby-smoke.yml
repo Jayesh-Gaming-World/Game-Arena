@@ -43,13 +43,13 @@ jobs:
             git fetch --no-tags --quiet origin "$BASE_SHA" "$HEAD_SHA" || true
             node tools/ci-affected-checks.mjs --plan --event pull_request --base "$BASE_SHA" --head "$HEAD_SHA" || true
           fi
-          if ! grep -q '^matrix=' "$GITHUB_OUTPUT" 2>/dev/null; then
+          if ! grep -q '^matrix=' "$GITHUB_OUTPUT" 2>/dev/null ||
+             ! grep -q '^has_suites=' "$GITHUB_OUTPUT" ||
+             ! grep -q '^browser=' "$GITHUB_OUTPUT"; then
             echo "Planning failed; running the full browser suite."
-            node --input-type=module -e 'import { appendFileSync } from "node:fs"; import { fullPlan } from "./tools/ci-affected-checks.mjs"; const p = fullPlan(); appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + p.matrix + "\nhas_suites=true\nbrowser=true\n");' || {
-              echo 'matrix={"include":[{"check":"Lobby smoke","args":"--smoke"},{"check":"Lobby startup performance","args":"--startup-performance"},{"check":"Dialog regressions","args":""},{"check":"Account Info UI","args":"--account-info"},{"check":"Active Players UI","args":"--active-players"},{"check":"Git Workflow UI","args":"--git-workflow"},{"check":"Arena Shop UI","args":"--arena-shop","minutes":15},{"check":"Fast Hoops UI","args":"--fast-hoops"},{"check":"Fast Hoops idle UI","args":"--hoops-idle","minutes":15},{"check":"Arena Boosts UI","args":"--boosts","minutes":20},{"check":"Hyper Puck UI","args":"--hyper-puck-idle","minutes":15},{"check":"Hyper Puck V2 UI","args":"--hyper-puck-v2","minutes":15},{"check":"Strike Zone UI","args":"--strike-camera","minutes":15},{"check":"Turbo Rush UI","args":"--turbo-idle","minutes":15},{"check":"Turbo Tracks UI","args":"--turbo-tracks","minutes":15},{"check":"Hardcore UI","args":"--hardcore","minutes":25},{"check":"Story campaigns UI","args":"--story-campaigns","minutes":15}]}' >> "$GITHUB_OUTPUT"
-              echo "has_suites=true" >> "$GITHUB_OUTPUT"
-              echo "browser=true" >> "$GITHUB_OUTPUT"
-            }
+            node --input-type=module -e 'import { appendFileSync } from "node:fs"; import { fullPlan } from "./tools/ci-affected-checks.mjs"; const p = fullPlan(); appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + p.matrix + "\nhas_suites=true\nbrowser=true\n");'
+            # If even the full matrix cannot be constructed, fail the plan rather
+            # than silently scheduling an obsolete subset of the browser checks.
           fi
 
   enforce-rules:
@@ -114,9 +114,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -125,31 +128,65 @@ jobs:
             package-lock.json
             client/package-lock.json
       - name: Install npm dependencies (root and client)
-        run: npm ci
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - name: Build the web output so cache-header tests run
         run: |
           npm run build
           test -f web/index.html
+          bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/arena-web"
       - run: python3 tools/check_db_guard.py
       - name: Run backend tests against disposable Postgres
         env:
           TEST_DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
+          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/backend-results.xml --durations=25
         run: bash tools/test-backend.sh
       - name: Verify no cache-header tests were skipped
-        env:
-          TEST_DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
-        run: |
-          set -o pipefail
-          python3 backend/tests/conftest.py
-          export PYTHONPATH="$PWD/backend"
-          python3 -m pytest -q -rs -p no:cacheprovider backend/tests/test_cache_headers.py | tee cache-headers.log
-          if grep -Eq '[0-9]+ skipped' cache-headers.log; then
-            echo "::error::Cache-header tests were skipped; web/ build is missing or incomplete."
-            exit 1
-          fi
-          grep -Eq '[0-9]+ passed' cache-headers.log
+        run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
       - name: Run Node test suites
         run: node --test tools/*.test.mjs
+      - name: Publish the validated browser build
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web/
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
+
+  # Manual runs have no security job; produce the same full web artifact once.
+  manual-browser-build:
+    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.has_suites == 'true'
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+      - run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix client --ignore-scripts --no-audit --no-fund
+          npm run build
+          bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/arena-web"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web/
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
 
   lobby:
     # Separate checks let the smoke test finish independently of the dialog suite.
@@ -159,12 +196,14 @@ jobs:
     # and never boot a runner. The browser checks start only after all four
     # mandatory checks pass, and at most 6 run at once so one full-suite run
     # leaves runner slots for mandatory checks on other pull requests.
-    needs: [plan, enforce-rules, security, game-performance, watchdog]
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
       needs.plan.outputs.has_suites == 'true' &&
       (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
       (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
       needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success'
     strategy:
@@ -184,100 +223,67 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: client/package-lock.json
-      - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
-      - run: node --experimental-strip-types tools/build-web.ts
-      - name: Prepare in-game assets
-        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI' && matrix.check != 'Lobby startup performance' && matrix.check != 'Account Info UI' && matrix.check != 'Story campaigns UI'
-        run: npm run build:models
+      - uses: actions/download-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web
+      - name: Verify and unpack the exact-revision shared build
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
       - name: Exercise the exported app
+        env:
+          BROWSER_CHECK: ${{ matrix.check }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
-          if [ "${{ matrix.args }}" = "--startup-performance" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-startup.browser.mjs
-          elif [ "${{ matrix.args }}" = "--active-players" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
-          elif [ "${{ matrix.args }}" = "--git-workflow" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/git-workflow.browser.mjs
-          elif [ "${{ matrix.args }}" = "--account-info" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/account-info.browser.mjs
-          elif [ "${{ matrix.args }}" = "--arena-shop" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/shop.browser.mjs
-          elif [ "${{ matrix.args }}" = "--fast-hoops" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/fast-hoops.browser.mjs
-          elif [ "${{ matrix.args }}" = "--hoops-idle" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hoops-idle.browser.mjs
-          elif [ "${{ matrix.args }}" = "--boosts" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/boosts.browser.mjs
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/arena-boost.browser.mjs
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/reload-ac.browser.mjs
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/gamer-id.browser.mjs
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ac-economy.browser.mjs
-          elif [ "${{ matrix.args }}" = "--hyper-puck-idle" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyperpuck-idle.browser.mjs
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyperpuck-comfort.browser.mjs
-          elif [ "${{ matrix.args }}" = "--hyper-puck-v2" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hyper-puck-v2.browser.mjs
-          elif [ "${{ matrix.args }}" = "--strike-camera" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/strike-camera.browser.mjs
-          elif [ "${{ matrix.args }}" = "--turbo-idle" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/turbo-idle.browser.mjs
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/garage.browser.mjs
-          elif [ "${{ matrix.args }}" = "--turbo-tracks" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/turbo-tracks.browser.mjs
-          elif [ "${{ matrix.args }}" = "--hardcore" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/hardcore.browser.mjs
-          elif [ "${{ matrix.args }}" = "--story-campaigns" ]; then
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/story-campaigns.browser.mjs
-          else
-            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/dialogs.browser.mjs ${{ matrix.args }}
-          fi
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Lobby startup performance'
+        if: always() && matrix.suite == 'Lobby startup performance'
         with:
           name: Lobby startup performance review screenshots
           path: startup-performance-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Git Workflow UI'
+        if: always() && matrix.suite == 'Git Workflow UI'
         with:
           name: Git Workflow UI review screenshots
           path: git-workflow-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Account Info UI'
+        if: always() && matrix.suite == 'Account Info UI'
         with:
           name: Account Info UI review screenshots
           path: account-info-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Arena Shop UI'
+        if: always() && matrix.suite == 'Arena Shop UI'
         with:
           name: Arena Shop UI review screenshots
           path: arena-shop-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Turbo Tracks UI'
+        if: always() && matrix.suite == 'Turbo Tracks UI'
         with:
           name: Turbo Tracks UI review screenshots
           path: turbo-track-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Strike Zone UI'
+        if: always() && matrix.suite == 'Strike Zone UI'
         with:
           name: Strike Zone UI review screenshots
           path: strike-camera-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Hyper Puck UI'
+        if: always() && matrix.suite == 'Hyper Puck UI'
         with:
           name: Hyper Puck comfort review screenshots
           path: hyperpuck-comfort-*.png
@@ -355,6 +361,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-full
       - name: Install isolated browser tools
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1

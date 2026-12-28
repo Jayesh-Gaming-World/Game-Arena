@@ -1,7 +1,7 @@
 # Lobby and dialog checks
 
 The Lobby startup workflow runs on pull requests and pushes to main. The two
-checks below build the candidate web app and use isolated Chromium contexts
+checks below reuse the candidate web app built by security and use isolated Chromium contexts
 with synthetic guest data. API requests are intercepted. The `security` job in the same workflow
 separately tests real endpoints against disposable Postgres. For the other
 browser checks, see [Every browser check](#every-browser-check).
@@ -69,10 +69,12 @@ review routines and contributor tooling keep working. `enforce-rules` runs
 only on pull requests, including `edited` events, so fixing a title or body
 re-runs it; a title or body edit re-runs only `enforce-rules`. `security`
 runs on pull requests and pushes, as before, and not on manual runs.
-`isolated-preview.yml` (`preview`) is unchanged. `multiplayer-browser.yml`
-(`two-players`) stays separate because a job cannot wait for jobs in another
-workflow; it still decides path scoping inside its own job and reports
-success when it is not needed.
+`isolated-preview.yml` (`preview`) still builds the exact PR head and verifies
+both viewports independently. `multiplayer-browser.yml` stays separate;
+a lightweight planner selects multiplayer work before any database container
+starts, a build job produces one candidate artifact and four disposable-server
+shards run with at most three runners. The original `two-players` check
+aggregates the selected work and fails closed if any shard is missing or fails.
 
 **Order.**
 
@@ -83,10 +85,11 @@ success when it is not needed.
 2. `plan` writes `matrix` (JSON `{"include": [...]}` with only the Lobby
    startup checks this run needs), `has_suites` (`true` or `false`) and
    `browser` (`true` or `false`). Pushes to `main` and manual runs plan the
-   full suite. Any planning error plans the full suite.
-3. The Lobby startup matrix (`needs: [plan, enforce-rules, security,
-   game-performance, watchdog]`) starts only after `plan` succeeds and all
-   four mandatory checks pass. A pull request that fails a mandatory check
+   full suite. A changed-file planning error plans the full suite; if the
+   suite manifest itself cannot load, the plan fails and blocks review.
+3. The Lobby startup matrix waits for `plan`, all four mandatory checks,
+   and the manual-build result (skipped for PR/push). It starts only after
+   `plan` succeeds and the mandatory checks pass. A pull request that fails a mandatory check
    never starts a browser suite. On pushes to `main`, `enforce-rules` is
    skipped, which does not block the matrix.
 4. When no Lobby startup check is needed (for example a documentation-only
@@ -100,7 +103,9 @@ checks and leaves slots for the mandatory checks of other pull requests.
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
 successful checks that skipped themselves; the `plan` log lists the selected
-checks and the reason.
+checks and the reason. The manifest orders longer estimated jobs first;
+Hardcore expands into four disjoint jobs (layout, desktop, phone and
+landscape), preserving all 19 scenarios and the original primary check name.
 
 **Post-merge CI on main.** Every push to `main` and every manual run still
 executes the full browser suite after the mandatory checks pass. No workflow
@@ -112,6 +117,46 @@ matrix in one workflow, add a `plan` job that outputs a matrix of the checks
 the change needs plus a `has_suites` flag, gate the matrix on
 `needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
 `max-parallel` below the account's concurrent runner limit.
+
+## Shared build artifacts and browser shards
+
+Feedback #255 removes redundant Expo exports on selected Lobby browser runners.
+For PR and push workflows, `security` still runs the complete web build,
+chunk-budget checks and backend/Node tests; its successful artifact is
+published under the exact candidate revision and workflow attempt. Manual
+runs use `manual-browser-build` because security is skipped by design.
+Every Lobby matrix job verifies the artifact SHA-256, clean build revision and
+HTML build ID before running its allowlisted command from
+`tools/ci-browser-suites.mjs`. No mutable cross-revision web-output cache is
+used. The exact PR-head isolated preview and the separate multiplayer
+workflow still build independently, because PR merge-ref and branch-head
+evidence must not be confused. The multiplayer build is reused by its own
+four shards, each with a distinct disposable Postgres service and loopback server.
+
+The backend suite retains the xdist databases described above. JUnit results
+from the complete pytest run prove that all cache-header cases passed without
+a duplicate invocation, and the 25 slowest test durations are logged for
+future fixture optimization. The fixture schema setup is intentionally kept
+unchanged to avoid masking migrations or resetting shared test data incorrectly.
+Pip, npm and versioned Playwright browser caches reduce repeated downloads;
+browser runners still install the pinned Playwright and pngjs tools and OS dependencies.
+
+All existing commands and assertions remain in the test inventory.
+Logical path selection expands every selected suite to all its shards.
+The original Hardcore name identifies its layout shard, with three named
+viewport shards that must also pass; the original unsharded command remains
+available locally. Multiplayer `two-players` succeeds only if the planner
+explicitly skipped the work or the build and every selected group succeeded.
+Do not run concurrent 3D software renderers inside one runner: separate jobs
+avoid frame-clock contention. Lobby stays capped at six concurrent jobs;
+multiplayer stays capped at three.
+
+Benchmark using elapsed time from first mandatory job to last selected
+check, plus per-job wall time and summed runner time. PR #274's previous full
+run 52297977126 took 24m20s from first planner/mandatory start to final
+Hardcore completion; compare against the full candidate run rather than
+claiming a speedup from a skipped path-scoped suite. Backend parallelism
+from #250 and separate browser-script optimizations from #254 are independent.
 
 ## Path-scoped pull request CI and full post-merge CI on main
 
@@ -151,9 +196,9 @@ The four mandatory checks (`enforce-rules`, `security`, `game-performance`
 and `watchdog`) always run in full on every pull request. A Lobby startup
 check that path scoping does not need is left out of the dynamic matrix, so it
 never starts a runner and does not appear in the checks list. The `plan` log
-names the selected checks and the reason. The `two-players` check still starts
-and finishes with success when it is not needed: it logs
-`Skipping two-players: ...` and exits 0.
+names the selected checks and the reason. The `two-players` aggregate check still reports success when path scoping
+explicitly selects no multiplayer work; it does not start a database or
+browser runner.
 
 ### No reruns: every selected check must pass
 
@@ -334,8 +379,13 @@ from `web/` and answer API requests with synthetic data.
 | Strike Zone UI | `node tools/strike-camera.browser.mjs` |
 | Turbo Rush UI | `node tools/turbo-idle.browser.mjs`<br>`node tools/garage.browser.mjs` |
 | Turbo Tracks UI | `node tools/turbo-tracks.browser.mjs` |
-| Hardcore UI | `node tools/hardcore.browser.mjs` |
+| Hardcore UI | `node tools/hardcore.browser.mjs --shard=layout` |
+| Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
+| Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
+| Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
 | Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
+
+To reproduce all Hardcore cases in their original order, run `node tools/hardcore.browser.mjs` with no shard flag. For any named Lobby test, `node tools/ci-browser-suites.mjs --check '<check name>'` also runs the exact allowlisted command(s).
 
 The **browser** check runs `node tools/startup.browser.mjs`, which needs
 neither a server nor the export.
@@ -362,6 +412,13 @@ node tools/club-join-notice.browser.mjs http://127.0.0.1:8046
 node tools/club-duel-final.browser.mjs http://127.0.0.1:8046
 node tools/turbo-live.browser.mjs http://127.0.0.1:8046
 ```
+
+For the parallel multiplayer groups, use `--ci-group=layouts` or
+`--ci-group=interactions` with `node tools/multiplayer.browser.mjs http://127.0.0.1:8046`;
+the unfiltered command above still covers both groups. The interactions shard
+also runs Club join notice; Club duel final and Turbo Live each run in their own
+job. For local parallel reproduction, use a separate server and disposable
+database for every group.
 
 On failure, inspect the reported viewport and step and the matching
 `failure-*.png` files. GitHub Actions retains these images for five days.
