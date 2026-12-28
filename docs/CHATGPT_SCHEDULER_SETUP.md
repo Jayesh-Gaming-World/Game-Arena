@@ -36,6 +36,8 @@ single-writer operation (see [Fail-safe behavior](#8-fail-safe-manual-single-wri
 10. [Copy-ready prompt: cloud standby scheduler](#10-copy-ready-prompt-cloud-standby-scheduler)
 11. [First-run validation checklist](#11-first-run-validation-checklist)
 
+See also [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims), which every scheduler must use for the ready-for-review and post-merge verification jobs.
+
 ## 1. Roles and cadence
 
 | | Local primary scheduler | Cloud standby scheduler |
@@ -315,6 +317,43 @@ from the last verified step:
 Checkpoint after each step so the other worker can resume without repeating
 it.
 
+## Atomic PR lifecycle job claims
+
+For the `ready_for_review` and `post_merge_verification` jobs, every
+scheduler, whether the local primary, the hourly cloud standby, or a
+scheduler run by Claude, ChatGPT, Gemini, Grok Bot or a human contributor,
+MUST use the atomic PostgreSQL PR lifecycle jobs
+(`pr_lifecycle_jobs`) claims in the Feedback MCP instead of relying only on
+the heartbeat and shared lease described above. The heartbeat design remains the fallback for other
+lifecycle steps. Full lease, fencing, generation and reconciliation
+semantics are in
+[PR lifecycle coordination through MCP](pr-lifecycle-claims.md).
+
+- **Ready for review.** After the four mandatory GitHub Actions checks
+  (`enforce-rules`, `security`, `game-performance` and `watchdog`) pass on
+  the current head, and before marking the draft pull request ready for
+  review, the scheduler MUST atomically claim the `ready_for_review` job
+  with `claim_pr_job`. If the claim is not acquired, do not mark it ready.
+  Renew with `renew_pr_claim`, lock `mark_ready` with `begin_pr_action`,
+  mark it ready, read back the non-draft state, finish with
+  `finish_pr_action` (`verified: true`) and complete with
+  `complete_pr_job`.
+- **Post-merge verification and closure.** After the merge into upstream
+  `main` is confirmed, and before post-merge verification of merged `main`
+  on desktop web and mobile web and before closing the linked feedback item
+  with `close_feedback` (`status: "closed"`), the scheduler MUST atomically
+  claim the `post_merge_verification` job with `claim_pr_job`. If the claim
+  is not acquired, do not verify or close on behalf of another holder. Lock
+  `mark_fixed`, `sync_fork` and `close_feedback` with `begin_pr_action` as
+  applicable, finish each verified action with `finish_pr_action`, use
+  `retry_pr_action` only after definite read-back that an action was not
+  applied, and complete the job with `complete_pr_job`.
+- **Unavailable coordination means no write.** If the claim tools are
+  unavailable, do not mark the pull request ready and do not close the
+  feedback item; report the blocker.
+- **PR bodies do not need a claim ID.** Keep `Feedback: #<id>` and
+  `Lifecycle-Owner: <github_login> (<actor>)` unchanged.
+
 ## 8. Fail-safe manual single-writer operation
 
 If shared coordination cannot be reliably established or reached, for
@@ -371,9 +410,12 @@ Each run:
    draft PR with "Feedback: #<id>" and "Lifecycle-Owner: <github_login> (<actor>)",
    fix failing checks, conflicts and review comments, and mark ready for
    review only after enforce-rules, security, game-performance and watchdog
-   pass. After merge, mark feedback fixed, verify merged main (desktop
-   1280x800 and mobile 390x844 for UI changes; rendered docs and links for
-   docs), then mark it closed.
+   pass, and atomically claim the ready_for_review lifecycle job with
+   claim_pr_job before marking it ready. After merge, mark feedback fixed,
+   atomically claim the post_merge_verification lifecycle job with
+   claim_pr_job, verify merged main (desktop 1280x800 and mobile 390x844 for
+   UI changes; rendered docs and links for docs), then mark it closed.
+   If a claim is not acquired, do not perform that step.
 8. Before every mutation, confirm you still hold the lease and re-read the
    Lifecycle-Owner line. If it no longer matches <github_login> (<actor>),
    for example "<github_login> (human)", stop immediately.
@@ -425,9 +467,12 @@ Each run:
    draft PR with "Feedback: #<id>" and "Lifecycle-Owner: <github_login> (<actor>)",
    fix failing checks, conflicts and review comments, and mark ready for
    review only after enforce-rules, security, game-performance and watchdog
-   pass. After merge, mark feedback fixed, verify merged main (desktop
-   1280x800 and mobile 390x844 for UI changes; rendered docs and links for
-   docs), then mark it closed.
+   pass, and atomically claim the ready_for_review lifecycle job with
+   claim_pr_job before marking it ready. After merge, mark feedback fixed,
+   atomically claim the post_merge_verification lifecycle job with
+   claim_pr_job, verify merged main (desktop 1280x800 and mobile 390x844 for
+   UI changes; rendered docs and links for docs), then mark it closed.
+   If a claim is not acquired, do not perform that step.
 8. Before every mutation, confirm you still hold the lease and re-read the
    Lifecycle-Owner line. If it no longer matches <github_login> (<actor>),
    for example "<github_login> (human)", stop immediately.
