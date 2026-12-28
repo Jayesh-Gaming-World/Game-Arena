@@ -1,0 +1,100 @@
+# Shared steps for every Lobby startup browser shard (feedback #282).
+# lobby-smoke.yml declares one static job per browser shard so GitHub registers
+# every shard check name from the start of the run. Each job calls this action.
+name: Lobby browser shard
+description: Run one Lobby startup browser shard against the shared exact-revision web build.
+inputs:
+  check:
+    description: Browser shard check name (matrix.check in tools/ci-browser-suites.mjs).
+    required: true
+  suite:
+    description: Logical suite that owns the shard (matrix.suite).
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - uses: actions/download-artifact@v4
+      with:
+        name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/arena-web
+    - name: Verify and unpack the exact-revision shared build
+      run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
+      shell: bash
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
+    - name: Exercise the exported app
+      env:
+        BROWSER_CHECK: ${{ inputs.check }}
+      shell: bash
+      run: |
+        npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
+        "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+        NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.suite == 'Lobby startup performance'
+      with:
+        name: Lobby startup performance review screenshots
+        path: startup-performance-*.png
+        if-no-files-found: ignore
+        retention-days: 5
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.suite == 'Git Workflow UI'
+      with:
+        name: Git Workflow UI review screenshots
+        path: git-workflow-*.png
+        if-no-files-found: ignore
+        retention-days: 5
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.suite == 'Account Info UI'
+      with:
+        name: Account Info UI review screenshots
+        path: account-info-*.png
+        if-no-files-found: ignore
+        retention-days: 5
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.suite == 'Arena Shop UI'
+      with:
+        name: Arena Shop UI review screenshots
+        path: arena-shop-*.png
+        if-no-files-found: ignore
+        retention-days: 5
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.suite == 'Turbo Tracks UI'
+      with:
+        name: Turbo Tracks UI review screenshots
+        path: turbo-track-*.png
+        if-no-files-found: ignore
+        retention-days: 5
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.suite == 'Strike Zone UI'
+      with:
+        name: Strike Zone UI review screenshots
+        path: strike-camera-*.png
+        if-no-files-found: ignore
+        retention-days: 5
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.suite == 'Hyper Puck UI'
+      with:
+        name: Hyper Puck comfort review screenshots
+        path: hyperpuck-comfort-*.png
+        if-no-files-found: ignore
+        retention-days: 5
+    - uses: actions/upload-artifact@v4
+      if: always() && inputs.check == 'Story campaigns UI'
+      with:
+        name: Story campaign screenshots
+        path: story-*.png
+        if-no-files-found: ignore
+        retention-days: 5
+    - uses: actions/upload-artifact@v4
+      if: failure()
+      with:
+        name: ${{ inputs.check }} screenshots
+        path: failure-*.png
+        if-no-files-found: ignore
+        retention-days: 5

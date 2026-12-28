@@ -53,19 +53,21 @@ test("the plan job outputs the selected checks and the empty-matrix flag", () =>
   assert.doesNotMatch(p, /npm ci|setup-node/, "the plan job must stay fast and install nothing");
 });
 
-test("the browser matrix is static, capped at 6, and gated on all four mandatory checks", () => {
-  const lobby = job("lobby");
-  assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
-  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build\]/);
-  assert.match(lobby, /max-parallel: 6/);
-  assert.match(lobby, /fail-fast: false/);
+const shardJobs = () => [...workflow.matchAll(/\n  (lobby-[\w-]+):\n/g)].map(m => m[1]);
+
+test("the browser shards are static jobs, capped at 6 lanes, and gated on all four mandatory checks", () => {
+  const ids = shardJobs();
+  assert.equal(ids.length, LOBBY_MATRIX.length);
+  const lobby = ids.map(job).join("");
+  assert.match(job(ids[0]), /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build\]/);
+  assert.equal(ids.filter(id => !/needs: \[[^\]]*lobby-/.test(job(id))).length, 6, "at most 6 shards start at once");
+  assert.doesNotMatch(lobby, /strategy:|fromJson\(/, "a dynamic matrix would hide shard names until plan finishes");
   assert.doesNotMatch(lobby, /fromJson\(/, "a dynamic matrix would hide shard names until plan finishes");
-  assert.match(lobby, /^      matrix:\n        include:\n/m);
-  assert.match(lobby, /contains\(needs\.plan\.outputs\.selected, format\('\|\{0\}\|', matrix\.check\)\)/);
+  for (const entry of LOBBY_MATRIX) assert.ok(lobby.includes("contains(needs.plan.outputs.selected, '|" + entry.check + "|')"), entry.check + " is gated on plan's selection");
   assert.match(lobby, /needs\.plan\.outputs\.has_suites == 'true'/);
   for (const name of MANDATORY) assert.match(lobby, new RegExp("needs\\." + name + "\\.result == 'success'"), name);
-  assert.doesNotMatch(lobby, /steps\.affected/, "suites left out of the matrix never boot a runner");
-  assert.equal((lobby.match(/^          - \{ check: /gm) ?? []).length, LOBBY_MATRIX.length);
+  assert.doesNotMatch(lobby, /steps\.affected/, "suites plan did not select never boot a runner");
+  assert.deepEqual(ids.map(id => JSON.parse(job(id).match(/\n    name: (".*")\n/)[1])), LOBBY_MATRIX.map(entry => entry.check));
 });
 
 test("the browser startup check is planned and gated the same way", () => {
@@ -138,7 +140,8 @@ function requireFs() {
 }
 
 test("browser jobs consume a successful same-revision artifact without rebuilding", () => {
-  const security = job("security"), manual = job("manual-browser-build"), lobby = job("lobby");
+  const security = job("security"), manual = job("manual-browser-build");
+  const lobby = shardJobs().map(job).join("") + read(".github/actions/lobby-browser-shard/action.yml");
   assert.match(security, /npm run build/);
   assert.match(security, /PYTEST_ADDOPTS: --junitxml=/);
   assert.match(security, /tools\/verify-cache-header-results\.py/);

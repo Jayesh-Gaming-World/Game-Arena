@@ -6353,20 +6353,20 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L99"
         },
         {
-          "test_id": "tools/ci-browser-suites.test.mjs::the static Lobby startup matrix matches LOBBY_MATRIX exactly (#282)",
-          "test_name": "the static Lobby startup matrix matches LOBBY_MATRIX exactly (#282)",
-          "description": "The static Lobby startup matrix matches LOBBY_MATRIX exactly (#282).",
+          "test_id": "tools/ci-browser-suites.test.mjs::the static Lobby startup shard jobs match LOBBY_MATRIX exactly (#282)",
+          "test_name": "the static Lobby startup shard jobs match LOBBY_MATRIX exactly (#282)",
+          "description": "The static Lobby startup shard jobs match LOBBY_MATRIX exactly (#282).",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 108,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L108"
+          "line_number": 122,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L122"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::plan outputs list the selected Lobby shard checks between | delimiters (#282)",
           "test_name": "plan outputs list the selected Lobby shard checks between | delimiters (#282)",
           "description": "Plan outputs list the selected Lobby shard checks between | delimiters (#282).",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 128,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L128"
+          "line_number": 161,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L161"
         },
         {
           "test_id": "tools/ci-guide.test.mjs::docs/ci.md gives the local command for every browser test in",
@@ -6409,60 +6409,60 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L48"
         },
         {
-          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is static, capped at 6, and gated on all four mandatory checks",
-          "test_name": "the browser matrix is static, capped at 6, and gated on all four mandatory checks",
-          "description": "The browser matrix is static, capped at 6, and gated on all four mandatory checks.",
+          "test_id": "tools/ci-mandatory-first.test.mjs::the browser shards are static jobs, capped at 6 lanes, and gated on all four mandatory checks",
+          "test_name": "the browser shards are static jobs, capped at 6 lanes, and gated on all four mandatory checks",
+          "description": "The browser shards are static jobs, capped at 6 lanes, and gated on all four mandatory checks.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 56,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L56"
+          "line_number": 58,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L58"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the browser startup check is planned and gated the same way",
           "test_name": "the browser startup check is planned and gated the same way",
           "description": "The browser startup check is planned and gated the same way.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 71,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L71"
+          "line_number": 73,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L73"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::no workflow cancels superseded runs on main",
           "test_name": "no workflow cancels superseded runs on main",
           "description": "No workflow cancels superseded runs on main.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 79,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L79"
+          "line_number": 81,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L81"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::plan outputs list only the Lobby startup checks a pull request needs",
           "test_name": "plan outputs list only the Lobby startup checks a pull request needs",
           "description": "Plan outputs list only the Lobby startup checks a pull request needs.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 89,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L89"
+          "line_number": 91,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L91"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::pushes to main and manual runs plan the full browser suite",
           "test_name": "pushes to main and manual runs plan the full browser suite",
           "description": "Pushes to main and manual runs plan the full browser suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 103,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L103"
+          "line_number": 105,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L105"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the plan command writes GitHub outputs and fails open to the full suite",
           "test_name": "the plan command writes GitHub outputs and fails open to the full suite",
           "description": "The plan command writes GitHub outputs and fails open to the full suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 114,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L114"
+          "line_number": 116,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L116"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::browser jobs consume a successful same-revision artifact without rebuilding",
           "test_name": "browser jobs consume a successful same-revision artifact without rebuilding",
           "description": "Browser jobs consume a successful same-revision artifact without rebuilding.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 140,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L140"
+          "line_number": 142,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L142"
         },
         {
           "test_id": "tools/ci-web-artifact.test.mjs::exact-revision CI artifact roundtrip and fail-closed verification",

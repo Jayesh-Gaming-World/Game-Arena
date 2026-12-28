@@ -25,7 +25,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_suites: ${{ steps.plan.outputs.has_suites }}
       browser: ${{ steps.plan.outputs.browser }}
-      # Feedback #282: |check| names of the selected Lobby shards, read by the static matrix gate.
+      # Feedback #282: |check| names of the selected Lobby shards, read by the static shard job gates.
       selected: ${{ steps.plan.outputs.selected }}
     steps:
       - uses: actions/checkout@v4
@@ -209,14 +209,25 @@ jobs:
           compression-level: 1
           if-no-files-found: error
 
-  lobby:
-    # Separate checks let the smoke test finish independently of the dialog suite.
-    name: ${{ matrix.check }}
-    # Mandatory-first CI (feedback #237): the plan job decides which browser
-    # checks this run needs, so checks a pull request does not need never boot
-    # a runner. The browser checks start only after all four
-    # mandatory checks pass, and at most 6 run at once so one full-suite run
-    # leaves runner slots for mandatory checks on other pull requests.
+  # Lobby startup browser shards (feedback #282).
+  # Every shard is its own statically declared job, so GitHub registers all 21
+  # shard check names from the start of the run and the pull request Checks
+  # denominator never jumps when plan finishes (a dynamic fromJson matrix only
+  # appears after plan). GitHub does not allow the matrix context in a
+  # job-level if, so a static matrix could not skip unselected shards before a
+  # runner starts; separate jobs can. A shard runs only when plan selected it
+  # (its check name is in plan's |check| selected list); otherwise it is skipped
+  # without a runner.
+  # Runner budget: the shards form 6 lanes. Each shard after a lane's first one
+  # waits for the previous shard in its lane, so at most 6 shards run at once
+  # and one full-suite run leaves runner slots for mandatory checks on other
+  # pull requests. A lane continues past a failed or skipped shard (fail-fast
+  # stays off). Steps live in .github/actions/lobby-browser-shard.
+  # Keep these jobs identical to LOBBY_MATRIX in tools/ci-browser-suites.mjs
+  # (tools/ci-browser-suites.test.mjs fails if they drift).
+
+  lobby-arena-boosts-ui:
+    name: "Arena Boosts UI"
     needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
@@ -227,42 +238,10 @@ jobs:
        needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
       needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success' &&
-      contains(needs.plan.outputs.selected, format('|{0}|', matrix.check))
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      # Static matrix (feedback #282): every browser shard is declared here so
-      # GitHub registers all check names from the start of the run and the
-      # Checks denominator never jumps when plan finishes. Shards that plan did
-      # not select fail the contains() gate above and skip without a runner.
-      # Keep these entries identical to LOBBY_MATRIX in tools/ci-browser-suites.mjs
-      # (tools/ci-browser-suites.test.mjs fails if they drift).
-      matrix:
-        include:
-          - { check: "Arena Boosts UI", suite: "Arena Boosts UI", seconds: 426, minutes: 20 }
-          - { check: "Turbo Rush UI", suite: "Turbo Rush UI", seconds: 405, minutes: 15 }
-          - { check: "Turbo Tracks UI", suite: "Turbo Tracks UI", seconds: 290, minutes: 15 }
-          - { check: "Story campaigns UI", suite: "Story campaigns UI", seconds: 273, minutes: 15 }
-          - { check: "Hardcore UI", suite: "Hardcore UI", seconds: 270, minutes: 25 }
-          - { check: "Fast Hoops idle UI", suite: "Fast Hoops idle UI", seconds: 233, minutes: 15 }
-          - { check: "Hyper Puck UI", suite: "Hyper Puck UI", seconds: 210, minutes: 15 }
-          - { check: "Hardcore UI - desktop", suite: "Hardcore UI", seconds: 200, minutes: 25 }
-          - { check: "Dialog regressions", suite: "Dialog regressions", seconds: 198, minutes: 10 }
-          - { check: "Hardcore UI - landscape", suite: "Hardcore UI", seconds: 180, minutes: 25 }
-          - { check: "Hardcore UI - phone", suite: "Hardcore UI", seconds: 180, minutes: 25 }
-          - { check: "Git Workflow UI", suite: "Git Workflow UI", seconds: 165, minutes: 10 }
-          - { check: "Strike Zone UI", suite: "Strike Zone UI", seconds: 154, minutes: 15 }
-          - { check: "Hyper Puck V2 UI", suite: "Hyper Puck V2 UI", seconds: 149, minutes: 15 }
-          - { check: "Fast Hoops UI", suite: "Fast Hoops UI", seconds: 134, minutes: 10 }
-          - { check: "Arena Shop UI", suite: "Arena Shop UI", seconds: 122, minutes: 15 }
-          - { check: "Active Players UI", suite: "Active Players UI", seconds: 120, minutes: 10 }
-          - { check: "Test Suites UI", suite: "Test Suites UI", seconds: 120, minutes: 10 }
-          - { check: "Account Info UI", suite: "Account Info UI", seconds: 98, minutes: 10 }
-          - { check: "Lobby startup performance", suite: "Lobby startup performance", seconds: 89, minutes: 10 }
-          - { check: "Lobby smoke", suite: "Lobby smoke", seconds: 76, minutes: 10 }
+      contains(needs.plan.outputs.selected, '|Arena Boosts UI|')
     runs-on: ubuntu-24.04
     # Some browser checks play whole runs under software rendering.
-    timeout-minutes: ${{ matrix.minutes || 10 }}
+    timeout-minutes: 20
     env:
       EXPO_NO_TELEMETRY: 1
     steps:
@@ -270,89 +249,585 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/lobby-browser-shard
         with:
-          node-version: 22
-      - uses: actions/download-artifact@v4
+          check: "Arena Boosts UI"
+          suite: "Arena Boosts UI"
+
+  lobby-turbo-rush-ui:
+    name: "Turbo Rush UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Turbo Rush UI|')
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arena-web
-      - name: Verify and unpack the exact-revision shared build
-        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
-      - uses: actions/cache@v4
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
-      - name: Exercise the exported app
-        env:
-          BROWSER_CHECK: ${{ matrix.check }}
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Lobby startup performance'
+          check: "Turbo Rush UI"
+          suite: "Turbo Rush UI"
+
+  lobby-turbo-tracks-ui:
+    name: "Turbo Tracks UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Turbo Tracks UI|')
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: Lobby startup performance review screenshots
-          path: startup-performance-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Git Workflow UI'
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
         with:
-          name: Git Workflow UI review screenshots
-          path: git-workflow-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Account Info UI'
+          check: "Turbo Tracks UI"
+          suite: "Turbo Tracks UI"
+
+  lobby-story-campaigns-ui:
+    name: "Story campaigns UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Story campaigns UI|')
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: Account Info UI review screenshots
-          path: account-info-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Arena Shop UI'
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
         with:
-          name: Arena Shop UI review screenshots
-          path: arena-shop-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Turbo Tracks UI'
+          check: "Story campaigns UI"
+          suite: "Story campaigns UI"
+
+  lobby-hardcore-ui:
+    name: "Hardcore UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Hardcore UI|')
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 25
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: Turbo Tracks UI review screenshots
-          path: turbo-track-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Strike Zone UI'
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
         with:
-          name: Strike Zone UI review screenshots
-          path: strike-camera-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Hyper Puck UI'
+          check: "Hardcore UI"
+          suite: "Hardcore UI"
+
+  lobby-fast-hoops-idle-ui:
+    name: "Fast Hoops idle UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Fast Hoops idle UI|')
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: Hyper Puck comfort review screenshots
-          path: hyperpuck-comfort-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Story campaigns UI'
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
         with:
-          name: Story campaign screenshots
-          path: story-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: failure()
+          check: "Fast Hoops idle UI"
+          suite: "Fast Hoops idle UI"
+
+  lobby-hyper-puck-ui:
+    name: "Hyper Puck UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-arena-boosts-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Hyper Puck UI|') &&
+      needs.lobby-arena-boosts-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: ${{ matrix.check }} screenshots
-          path: failure-*.png
-          if-no-files-found: ignore
-          retention-days: 5
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Hyper Puck UI"
+          suite: "Hyper Puck UI"
+
+  lobby-hardcore-ui-desktop:
+    name: "Hardcore UI - desktop"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-turbo-rush-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Hardcore UI - desktop|') &&
+      needs.lobby-turbo-rush-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 25
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Hardcore UI - desktop"
+          suite: "Hardcore UI"
+
+  lobby-dialog-regressions:
+    name: "Dialog regressions"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-turbo-tracks-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Dialog regressions|') &&
+      needs.lobby-turbo-tracks-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Dialog regressions"
+          suite: "Dialog regressions"
+
+  lobby-hardcore-ui-landscape:
+    name: "Hardcore UI - landscape"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-story-campaigns-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Hardcore UI - landscape|') &&
+      needs.lobby-story-campaigns-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 25
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Hardcore UI - landscape"
+          suite: "Hardcore UI"
+
+  lobby-hardcore-ui-phone:
+    name: "Hardcore UI - phone"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-hardcore-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Hardcore UI - phone|') &&
+      needs.lobby-hardcore-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 25
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Hardcore UI - phone"
+          suite: "Hardcore UI"
+
+  lobby-git-workflow-ui:
+    name: "Git Workflow UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-fast-hoops-idle-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Git Workflow UI|') &&
+      needs.lobby-fast-hoops-idle-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Git Workflow UI"
+          suite: "Git Workflow UI"
+
+  lobby-strike-zone-ui:
+    name: "Strike Zone UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-hyper-puck-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Strike Zone UI|') &&
+      needs.lobby-hyper-puck-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Strike Zone UI"
+          suite: "Strike Zone UI"
+
+  lobby-hyper-puck-v2-ui:
+    name: "Hyper Puck V2 UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-hardcore-ui-desktop]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Hyper Puck V2 UI|') &&
+      needs.lobby-hardcore-ui-desktop.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Hyper Puck V2 UI"
+          suite: "Hyper Puck V2 UI"
+
+  lobby-fast-hoops-ui:
+    name: "Fast Hoops UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-dialog-regressions]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Fast Hoops UI|') &&
+      needs.lobby-dialog-regressions.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Fast Hoops UI"
+          suite: "Fast Hoops UI"
+
+  lobby-arena-shop-ui:
+    name: "Arena Shop UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-hardcore-ui-landscape]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Arena Shop UI|') &&
+      needs.lobby-hardcore-ui-landscape.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Arena Shop UI"
+          suite: "Arena Shop UI"
+
+  lobby-active-players-ui:
+    name: "Active Players UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-hardcore-ui-phone]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Active Players UI|') &&
+      needs.lobby-hardcore-ui-phone.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Active Players UI"
+          suite: "Active Players UI"
+
+  lobby-test-suites-ui:
+    name: "Test Suites UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-git-workflow-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Test Suites UI|') &&
+      needs.lobby-git-workflow-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Test Suites UI"
+          suite: "Test Suites UI"
+
+  lobby-account-info-ui:
+    name: "Account Info UI"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-strike-zone-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Account Info UI|') &&
+      needs.lobby-strike-zone-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Account Info UI"
+          suite: "Account Info UI"
+
+  lobby-lobby-startup-performance:
+    name: "Lobby startup performance"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-hyper-puck-v2-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Lobby startup performance|') &&
+      needs.lobby-hyper-puck-v2-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Lobby startup performance"
+          suite: "Lobby startup performance"
+
+  lobby-lobby-smoke:
+    name: "Lobby smoke"
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, lobby-fast-hoops-ui]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_suites == 'true' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      contains(needs.plan.outputs.selected, '|Lobby smoke|') &&
+      needs.lobby-fast-hoops-ui.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    # Some browser checks play whole runs under software rendering.
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/lobby-browser-shard
+        with:
+          check: "Lobby smoke"
+          suite: "Lobby smoke"
 
   game-performance:
     if: github.event_name != 'pull_request' || github.event.action != 'edited'

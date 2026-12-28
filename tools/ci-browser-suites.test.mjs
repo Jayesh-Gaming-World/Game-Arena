@@ -102,27 +102,60 @@ test("multiplayer-only shard planner changes select only the aggregate multiplay
   assert.deepEqual(JSON.parse(planOutputs(result).matrix).include, []);
 });
 
-// Feedback #282: the Lobby startup matrix is declared statically so GitHub
-// registers every shard check from the start of the run. It must list exactly
-// the LOBBY_MATRIX entries, in the same order, or the two drift apart.
-test("the static Lobby startup matrix matches LOBBY_MATRIX exactly (#282)", () => {
+// Feedback #282: every Lobby startup browser shard is its own statically
+// declared job so GitHub registers every shard check from the start of the
+// run. The jobs must match LOBBY_MATRIX exactly, in the same order, or the
+// two drift apart. GitHub does not allow the matrix context in a job-level
+// if, so separate jobs (not a static matrix) gate unselected shards before a
+// runner starts.
+const shardJobId = check => "lobby-" + check.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+function workflowJobs(text) {
+  const jobs = new Map();
+  const body = text.slice(text.indexOf("\njobs:\n"));
+  const re = /\n  ([A-Za-z][\w-]*):\n/g;
+  const starts = [];
+  for (let m; (m = re.exec(body)); ) starts.push([m[1], m.index + 1]);
+  starts.forEach(([id, start], i) => jobs.set(id, body.slice(start, i + 1 < starts.length ? starts[i + 1][1] : undefined)));
+  return jobs;
+}
+
+test("the static Lobby startup shard jobs match LOBBY_MATRIX exactly (#282)", () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
-  const lobbyStart = workflow.indexOf("\n  lobby:\n");
-  assert.ok(lobbyStart >= 0, "lobby job exists");
-  const lobby = workflow.slice(lobbyStart + 1);
-  const block = lobby.match(/\n      matrix:\n        include:\n((?:          - \{[^\n]*\}\n)+)/);
-  assert.ok(block, "lobby declares a static matrix include list");
-  const entries = block[1].trimEnd().split("\n").map(line => {
-    const m = line.match(/^          - \{ check: (".*?"), suite: (".*?"), seconds: (\d+), minutes: (\d+) \}$/);
-    assert.ok(m, "unrecognised static matrix entry: " + line);
-    return { check: JSON.parse(m[1]), suite: JSON.parse(m[2]), seconds: Number(m[3]), minutes: Number(m[4]) };
-  });
-  assert.deepEqual(entries, LOBBY_MATRIX.map(({ check, suite, seconds, minutes }) => ({ check, suite, seconds, minutes })));
-  assert.doesNotMatch(workflow, /fromJson\(needs\.plan\.outputs\.matrix\)/, "the matrix must not be built dynamically from plan outputs");
-  // Each static shard runs only when plan selected it; otherwise it skips without a runner.
-  assert.match(lobby, /contains\(needs\.plan\.outputs\.selected, format\('\|\{0\}\|', matrix\.check\)\)/);
+  const jobs = workflowJobs(workflow);
+  const shards = [...jobs].filter(([id]) => id.startsWith("lobby-"));
+  assert.deepEqual(shards.map(([id]) => id), LOBBY_MATRIX.map(entry => shardJobId(entry.check)), "one static job per LOBBY_MATRIX shard, in LOBBY_MATRIX order");
+  assert.ok(!jobs.has("lobby"), "the dynamic matrix job is gone");
+  assert.doesNotMatch(workflow, /fromJson\(/, "no matrix may be built dynamically from plan outputs");
   assert.match(workflow, /^      selected: \$\{\{ steps\.plan\.outputs\.selected \}\}$/m);
-  for (const entry of LOBBY_MATRIX) assert.ok(!entry.check.includes("|"), entry.check + " must not contain the | delimiter");
+  const ids = LOBBY_MATRIX.map(entry => shardJobId(entry.check));
+  LOBBY_MATRIX.forEach((entry, i) => {
+    const job = jobs.get(ids[i]);
+    assert.ok(!entry.check.includes("|"), entry.check + " must not contain the | delimiter");
+    assert.ok(job.includes("\n    name: " + JSON.stringify(entry.check) + "\n"), entry.check + " keeps its check name");
+    assert.doesNotMatch(job, /strategy:|matrix\./, entry.check + " is a plain job, not a matrix");
+    assert.ok(job.includes("timeout-minutes: " + entry.minutes + "\n"), entry.check + " keeps its timeout");
+    // Each shard runs only when plan selected it; otherwise it skips without a runner.
+    assert.ok(job.includes("contains(needs.plan.outputs.selected, '|" + entry.check + "|')"), entry.check + " is gated on plan's selected list");
+    assert.match(job, /needs\.plan\.outputs\.has_suites == 'true'/);
+    for (const name of ["enforce-rules", "security", "game-performance", "watchdog"]) assert.match(job, new RegExp("needs\\." + name + "\\.result == 'success'"), entry.check + " waits for " + name);
+    assert.match(job, /uses: \.\/\.github\/actions\/lobby-browser-shard\n/);
+    assert.ok(job.includes("          check: " + JSON.stringify(entry.check) + "\n          suite: " + JSON.stringify(entry.suite) + "\n"), entry.check + " passes its check and suite");
+    // Runner budget: 6 lanes. Lane heads wait only for the mandatory jobs; every
+    // later shard waits for the previous shard in its lane and continues past a
+    // failed or skipped predecessor.
+    const needs = job.match(/\n    needs: \[([^\]]*)\]/)[1].split(",").map(s => s.trim());
+    const base = ["plan", "enforce-rules", "security", "game-performance", "watchdog", "manual-browser-build"];
+    if (i < 6) {
+      assert.deepEqual(needs, base, entry.check + " starts a lane");
+    } else {
+      assert.deepEqual(needs, [...base, ids[i - 6]], entry.check + " follows the previous shard in its lane");
+      assert.ok(job.includes("needs." + ids[i - 6] + ".result != 'cancelled'"), entry.check + " continues past a failed or skipped predecessor");
+    }
+  });
+  const action = readFileSync(new URL("../.github/actions/lobby-browser-shard/action.yml", import.meta.url), "utf8");
+  assert.match(action, /using: composite/);
+  assert.match(action, /node tools\/ci-browser-suites\.mjs --check "\$BROWSER_CHECK"/);
+  assert.match(action, /ci-web-artifact\.sh unpack/);
 });
 
 test("plan outputs list the selected Lobby shard checks between | delimiters (#282)", () => {

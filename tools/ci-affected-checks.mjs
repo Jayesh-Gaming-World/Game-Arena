@@ -41,7 +41,7 @@ export const BROWSER_CHECKS = [
  * reaches GitHub Actions (an empty matrix is an error).
  * browser / two_players: "true" when that separate browser check is needed.
  * selected: "|check|check|" list of the selected Lobby shard check names, read
- * by the static matrix in lobby-smoke.yml so unselected shards skip (feedback #282).
+ * by the static matrix in lobby-smoke.yml so unselected shard jobs skip (feedback #282).
  */
 export function planOutputs(result) {
   const include = LOBBY_MATRIX.filter(entry => result.checks[entry.suite]);
