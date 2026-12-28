@@ -86,6 +86,24 @@ class Control:
     keys: tuple[float, float] = (0.0, 0.0)
 
 
+def _apply_controls(control: Control, target: Any, keys: Any) -> None:
+    """Keep the last valid control vector when a transport sends invalid input."""
+    if isinstance(target, dict):
+        try:
+            x, z = float(target.get("x")), float(target.get("z"))
+            if math.isfinite(x) and math.isfinite(z):
+                control.target = (_clamp(x, -10, 10), _clamp(z, -10, 10))
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if isinstance(keys, dict):
+        try:
+            x, z = float(keys.get("x", 0)), float(keys.get("z", 0))
+            if math.isfinite(x) and math.isfinite(z):
+                control.keys = (_clamp(x, -1, 1), _clamp(z, -1, 1))
+        except (TypeError, ValueError, OverflowError):
+            pass
+
+
 def clamp_to_half(x: float, z: float, seat: int) -> tuple[float, float]:
     cx = _clamp(x, -TABLE_HALF_X + MALLET_RADIUS, TABLE_HALF_X - MALLET_RADIUS)
     if seat == 1:
@@ -1310,19 +1328,7 @@ class Hub:
                     if match.pause_state or (pause_version is not None and pause_version != match.pause_version):
                         return match.snapshot(seat)
                     control = match.controls[seat - 1]
-                    if isinstance(target, dict):
-                        try:
-                            x = float(target.get("x"))
-                            z = float(target.get("z"))
-                            if math.isfinite(x) and math.isfinite(z):
-                                control.target = (_clamp(x, -10, 10), _clamp(z, -10, 10))
-                        except (TypeError, ValueError):
-                            pass
-                    if isinstance(keys, dict):
-                        try:
-                            control.keys = (_clamp(float(keys.get("x", 0)), -1, 1), _clamp(float(keys.get("z", 0)), -1, 1))
-                        except (TypeError, ValueError):
-                            pass
+                    _apply_controls(control, target, keys)
                     # Applied directly to the owner in this process: no Postgres write needed.
                     self._catch_up_if_frozen(owner, now)
                     return match.snapshot(seat)
@@ -1337,19 +1343,7 @@ class Hub:
                 if match.pause_state or (pause_version is not None and pause_version != match.pause_version):
                     return match.snapshot(p.seat)
                 control = match.controls[p.seat - 1]
-                if isinstance(target, dict):
-                    try:
-                        x = float(target.get("x"))
-                        z = float(target.get("z"))
-                        if math.isfinite(x) and math.isfinite(z):
-                            control.target = (_clamp(x, -10, 10), _clamp(z, -10, 10))
-                    except (TypeError, ValueError):
-                        pass
-                if isinstance(keys, dict):
-                    try:
-                        control.keys = (_clamp(float(keys.get("x", 0)), -1, 1), _clamp(float(keys.get("z", 0)), -1, 1))
-                    except (TypeError, ValueError):
-                        pass
+                _apply_controls(control, target, keys)
                 if not self._owns(match, now):
                     # Another worker simulates this match: forward only the newest input.
                     self.pending_inputs[(match.id, p.seat)] = ({
