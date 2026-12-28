@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
+import { GameGateContext } from "../gameGateContext";
 import { useGameSession } from "../gameSessionContext";
 import { finishChapter, initialProgress, parseProgress, progressKey, type CampaignProgress } from "./campaignProgress";
 
@@ -25,6 +26,13 @@ export function CampaignFrame(props: Props) {
 function CampaignSession({blocked, saveKey, id, title, accent, chapters, finale, renderStage}: Props) {
   const [progress, setProgress] = useState(initialProgress);
   const [loaded, setLoaded] = useState(!saveKey);
+  const gate = useContext(GameGateContext);
+  // The chapter map is playable after checkpoint restoration and its first paint.
+  useEffect(() => {
+    if (!gate || !loaded) return;
+    const frame = requestAnimationFrame(() => gate.sceneReady());
+    return () => cancelAnimationFrame(frame);
+  }, [gate, loaded]);
   const [saveWarning, setSaveWarning] = useState("");
   const [level, setLevel] = useState(0);
   const [phase, setPhase] = useState<Phase>("map");
