@@ -191,6 +191,26 @@ const RULES = [
   [/^backend\/.*account/, scoped("account backend", ACCOUNT)],
   [/^backend\//, full("shared backend")],
 
+  // Game shell features are intentionally exact file matches. A new feature,
+  // shared registration/route change or unknown file remains full-scoped.
+  ...[
+    ["fast-hoops", "fast-hoops"],
+    ["bullseye", "bullseye"],
+    ["galaxy", "galaxy"],
+    ["turbo-rush", "turbo-rush"],
+    ["strike-zone", "strike-zone"],
+    ["penalty-kings", "penalty-kings"],
+    ["story", "story"],
+    ["bullseye\\.progress", "bullseye"],
+    ["galaxy\\.progress", "galaxy"],
+    ["turbo-rush\\.progress", "turbo-rush"],
+    ["strike-zone\\.progress", "strike-zone"],
+  ].map(([file, name]) => [
+    new RegExp("^client/src/gameFeatures/" + file + "\\.ts$"),
+    scoped(name + " shell feature", uniq([LOBBY, ["Lobby startup performance"], GAMES[name]])),
+  ]),
+  [/^client\/src\/gameCatalog\.ts$/, full("shared lobby and route registry")],
+
   // Game folders and files.
   [/^client\/src\/club\/(arenaDuel|duel|live|table)\.ts$/, scoped("club duel code shared by the arena games", SHARED_CLUB)],
   [/^client\/src\/club\//, game("pool-masters")],
