@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1477,
+  "total_tests": 1484,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 608,
+      "test_count": 615,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1685,6 +1685,62 @@
           "file_path": "backend/tests/test_club_spin.py",
           "line_number": 94,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_club_spin.py#L94"
+        },
+        {
+          "test_id": "backend/tests/test_cold_start.py::test_start_on_a_current_schema_never_waits_for_a_table",
+          "test_name": "test_start_on_a_current_schema_never_waits_for_a_table",
+          "description": "Verifies start on a current schema never waits for a table. (cold start)",
+          "file_path": "backend/tests/test_cold_start.py",
+          "line_number": 132,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_cold_start.py#L132"
+        },
+        {
+          "test_id": "backend/tests/test_cold_start.py::test_blocked_migration_lets_traffic_through_and_finishes_later",
+          "test_name": "test_blocked_migration_lets_traffic_through_and_finishes_later",
+          "description": "Verifies blocked migration lets traffic through and finishes later. (cold start)",
+          "file_path": "backend/tests/test_cold_start.py",
+          "line_number": 149,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_cold_start.py#L149"
+        },
+        {
+          "test_id": "backend/tests/test_cold_start.py::test_servers_starting_together_on_an_empty_database",
+          "test_name": "test_servers_starting_together_on_an_empty_database",
+          "description": "Verifies servers starting together on an empty database. (cold start)",
+          "file_path": "backend/tests/test_cold_start.py",
+          "line_number": 169,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_cold_start.py#L169"
+        },
+        {
+          "test_id": "backend/tests/test_cold_start.py::test_older_schema_upgrades_to_the_same_schema_as_a_new_database",
+          "test_name": "test_older_schema_upgrades_to_the_same_schema_as_a_new_database",
+          "description": "Verifies older schema upgrades to the same schema as a new database. (cold start)",
+          "file_path": "backend/tests/test_cold_start.py",
+          "line_number": 180,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_cold_start.py#L180"
+        },
+        {
+          "test_id": "backend/tests/test_cold_start.py::test_start_restores_every_missing_column_index_and_trigger",
+          "test_name": "test_start_restores_every_missing_column_index_and_trigger",
+          "description": "A guard that skipped too much would leave one of these missing.",
+          "file_path": "backend/tests/test_cold_start.py",
+          "line_number": 195,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_cold_start.py#L195"
+        },
+        {
+          "test_id": "backend/tests/test_cold_start.py::test_only_statements_postgres_would_skip_are_skipped",
+          "test_name": "test_only_statements_postgres_would_skip_are_skipped",
+          "description": "Send each skipped statement to Postgres: it must report every part as already there.",
+          "file_path": "backend/tests/test_cold_start.py",
+          "line_number": 218,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_cold_start.py#L218"
+        },
+        {
+          "test_id": "backend/tests/test_cold_start.py::test_changed_ddl_runs_without_any_version_to_bump",
+          "test_name": "test_changed_ddl_runs_without_any_version_to_bump",
+          "description": "Verifies changed ddl runs without any version to bump. (cold start)",
+          "file_path": "backend/tests/test_cold_start.py",
+          "line_number": 246,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_cold_start.py#L246"
         },
         {
           "test_id": "backend/tests/test_contributors.py::test_seeded_contributors_and_public_endpoint",
