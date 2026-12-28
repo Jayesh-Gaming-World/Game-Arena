@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { runScenarios } from "./browser-suite-pool.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
@@ -190,15 +191,17 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
 });
 try {
-  // Share one software renderer across the viewports without competing for game frames.
-  for (const view of views) {
+  // Feedback #254: viewports run in separate browser contexts, at most
+  // BROWSER_SUITE_CONCURRENCY (default 2) at a time so the software renderer
+  // keeps enough CPU for the aiming and shot animations each view checks.
+  await runScenarios(views, async view => {
     try {
       await play(browser, view);
     } catch (error) {
       console.error(error);
       process.exitCode = 1;
     }
-  }
+  });
 } finally {
   await browser.close();
 }

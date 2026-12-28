@@ -224,6 +224,18 @@ open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
 [path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
 
+**Parallel browser suites (feedback #254).** When a browser check spends most
+of its time looping over independent viewports or scenarios, run those
+scenarios concurrently inside the same job instead of adding jobs (which would
+use more of the account's concurrent runners). Give each scenario its own
+isolated browser context and its own mocked backend/session state, keep every
+assertion and viewport, and use a small bounded pool (Game Arena uses
+`tools/browser-suite-pool.mjs`, default 2 workers, configurable with
+`BROWSER_SUITE_CONCURRENCY`, capped at 4). Keep concurrency low on 4-vCPU
+runners when scenarios measure animation or rendering timing with software
+WebGL, make the pool run every scenario after a failure, and unit-test the
+pool. See [Parallel browser suites](ci.md#parallel-browser-suites).
+
 The contributor gate is not a GitHub Actions check: the maintainer's webhook review/gate routine enforces it
 before merge (see below).
 
