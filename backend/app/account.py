@@ -1,4 +1,4 @@
-"""Self-service account data export and verified account deletion."""
+"""Self-service account information, data export and verified account deletion."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app import gamer_id as gamer_ids
-from app.auth import SESSION_COOKIE, _profile_for_user, choose_gamer_id, require_user
+from app.auth import SESSION_COOKIE, Provider, _profile_for_user, choose_gamer_id, require_user
 from app.db import get_connection
 from app.retention import (
     account_owner_key,
@@ -239,7 +239,7 @@ def export_account_data(user_id: int) -> dict[str, Any]:
         ).fetchone()
         if account is None:
             raise HTTPException(status_code=401, detail="Sign in to restore your games.")
-        # The signed-in player's own OAuth email is part of their data export only.
+        # OAuth email stays private, available to its owner via account info or export.
         # Public responses and other players' endpoints never include it.
         identities = _rows(
             connection,
@@ -425,6 +425,55 @@ def save_gamer_id(
             "player": _profile_for_user(connection, int(user["id"]), str(user["provider"])),
             **gamer_ids.change_quota(connection, int(user["id"])),
         }
+
+
+class AccountInfo(BaseModel):
+    gamer_id: str | None
+    provider: Provider
+    email: str | None
+    member_since: str
+    session_started_at: str
+    gamer_id_changes_remaining: int
+    gamer_id_next_change_at: str | None
+
+
+@router.get("/api/account/info", response_model=AccountInfo)
+def get_account_info(
+    response: Response,
+    authorization: str | None = Header(default=None),
+) -> AccountInfo:
+    # The authenticated session supplies both user and provider. Never accept an
+    # account or provider identifier from the caller, even for developers.
+    user = require_user(authorization)
+    _private(response)
+    with get_connection() as connection:
+        row = connection.execute(
+            f"""
+            SELECT gamer_id, {_stamp("users.created_at")} AS member_since,
+                   (
+                       SELECT CASE WHEN COUNT(*) = 1 THEN MAX(email) ELSE NULL END
+                       FROM user_identities
+                       WHERE user_id = users.id AND provider = %s
+                   ) AS email
+            FROM users
+            WHERE id = %s
+            """,
+            (user["provider"], user["id"]),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=401, detail="Sign in to restore your games.")
+        # Multiple identities for one provider are not linked to a specific
+        # session by the current schema. In that case the email is unavailable.
+        quota = gamer_ids.change_quota(connection, int(user["id"]))
+    return AccountInfo(
+        gamer_id=row["gamer_id"],
+        provider=user["provider"],
+        email=row["email"],
+        member_since=row["member_since"],
+        session_started_at=user["session_created_at"].astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        gamer_id_changes_remaining=quota["changes_remaining"],
+        gamer_id_next_change_at=quota["next_available_at"],
+    )
 
 
 @router.get("/api/account/data")

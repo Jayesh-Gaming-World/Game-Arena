@@ -1,5 +1,5 @@
 import { CloseIcon, PanelBackdrop, PanelHeader } from "./PanelHeader";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Modal,
   Platform,
@@ -25,6 +25,7 @@ import {
   type GraphicsQualityPreference,
 } from "./graphicsQuality";
 import { AccountDataSection } from "./AccountDataSection";
+import { AccountInfoRow } from "./AccountInfoRow";
 
 export const PLAYER_NAME_MAX = 24;
 
@@ -396,6 +397,11 @@ function GraphicsIcon({ size = 18, color = GOLD_LIGHT }: IconProps) {
   );
 }
 
+// Keep private account UI and formatting off the initial lobby path.
+const AccountInfoDetails = lazy(() => import("./AccountInfoDetails").catch(() => ({
+  default: () => <Text style={styles.error} accessibilityRole="alert">Could not load account info. Reload to try again.</Text>,
+})));
+
 export type NameSaveResult = { ok: boolean; message: string };
 
 export function SettingsPanel({
@@ -410,6 +416,7 @@ export function SettingsPanel({
   onEditGamerId,
   apiBase = "",
   sessionToken = "",
+  accountOwnerKey = "",
   onAccountDeleted,
 }: {
   visible: boolean;
@@ -424,6 +431,8 @@ export function SettingsPanel({
   onEditGamerId?: () => void;
   apiBase?: string;
   sessionToken?: string;
+  /** Profile progress scope, stable across a cookie-session account switch. */
+  accountOwnerKey?: string;
   onAccountDeleted?: () => void;
 }) {
   const audio = useAudioSettings();
@@ -688,30 +697,45 @@ export function SettingsPanel({
 
             <View style={styles.section}>
               <Text style={styles.sectionLabel}>PLAYER</Text>
-              <View style={styles.rowHead}>
-                <View style={styles.rowTitle}>
-                  <View style={styles.rowIcon}>
-                    <PersonIcon />
-                  </View>
-                  <View style={{ flexShrink: 1 }}>
-                    <Text style={styles.rowLabel}>{signedIn ? "Gamer ID" : "Player name"}</Text>
-                    <Text style={styles.rowHint}>
-                      {currentName ? `Playing as ${currentName}` : "No name yet"}
-                      {signedIn ? " · saved to your account" : ""}
-                    </Text>
+              <View style={styles.accountInfoBlock} nativeID="settings-account-info">
+                <Text style={styles.accountInfoHeading} accessibilityRole="header">Account Info</Text>
+                <View style={styles.rowHead}>
+                  <View style={styles.rowTitle}>
+                    <View style={styles.rowIcon}>
+                      <PersonIcon />
+                    </View>
+                    <View style={{ flexShrink: 1 }}>
+                      <Text style={styles.rowLabel}>{signedIn ? "Gamer ID" : "Player name"}</Text>
+                      <Text style={styles.rowHint} nativeID="account-info-gamer-id">
+                        {currentName ? `Playing as ${currentName}` : "No name yet"}
+                        {signedIn ? " · saved to your account" : ""}
+                      </Text>
+                    </View>
                   </View>
                 </View>
+                {signedIn ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    nativeID="settings-gamer-id"
+                    onPress={onEditGamerId}
+                    style={({ pressed }) => [styles.saveButton, pressed && styles.triggerPressed]}
+                  >
+                    <Text style={styles.saveLabel}>Change Gamer ID</Text>
+                  </Pressable>
+                ) : nameForm}
+                <AccountInfoRow label="Account type" value={signedIn ? "Registered player" : "Guest player"} id="account-info-type" />
+                {visible && signedIn && sessionToken && accountOwnerKey ? (
+                  <Suspense fallback={<Text style={styles.rowHint}>Loading account info…</Text>}>
+                    <AccountInfoDetails
+                      key={accountOwnerKey}
+                      apiBase={apiBase}
+                      sessionToken={sessionToken}
+                      accountOwnerKey={accountOwnerKey}
+                      currentName={currentName}
+                    />
+                  </Suspense>
+                ) : null}
               </View>
-              {signedIn ? (
-                <Pressable
-                  accessibilityRole="button"
-                  nativeID="settings-gamer-id"
-                  onPress={onEditGamerId}
-                  style={({ pressed }) => [styles.saveButton, pressed && styles.triggerPressed]}
-                >
-                  <Text style={styles.saveLabel}>Change Gamer ID</Text>
-                </Pressable>
-              ) : nameForm}
               <AccountDataSection
                 visible={visible}
                 signedIn={signedIn}
@@ -998,6 +1022,8 @@ const styles = StyleSheet.create({
   saveButtonHover: { backgroundColor: "#f28a3f" },
   saveButtonDisabled: { opacity: 0.5 },
   saveLabel: { color: "#1b0f06", fontWeight: "900", fontSize: 15 },
+  accountInfoBlock: { gap: 10 },
+  accountInfoHeading: { color: GOLD, fontSize: 13, fontWeight: "800", letterSpacing: 0.4 },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   success: { color: "#9be7b0", fontWeight: "700" },
   error: { color: "#f0a8a0" },

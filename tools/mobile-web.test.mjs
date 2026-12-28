@@ -288,7 +288,7 @@ test("guest name editor validates, saves a normalized nickname, or cancels witho
   const { SettingsPanel } = load("SettingsPanel.tsx", {
     "./audioSettings": { useAudioSettings: () => ({ musicVolume: 1 }) },
     react: {
-      useRef: current => ({ current }), useEffect: noop,
+      lazy: noop, useRef: current => ({ current }), useEffect: noop,
       useState: value => [value === "Venkat" ? draft : value, noop],
     },
   });

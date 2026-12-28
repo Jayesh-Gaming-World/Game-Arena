@@ -3041,6 +3041,7 @@ function Arena({ signOut }: { signOut: () => void }) {
         onSaveName={saveSettingsName}
         apiBase={apiBase}
         sessionToken={sessionToken}
+        accountOwnerKey={profile?.progress_scope}
         onAccountDeleted={() => void handleAccountDeleted()}
       />
 
