@@ -60,7 +60,7 @@ function player(game, seat, events=[]) {
     "./bullseyeSound": { playDartThrow: noop, preloadDartThrow: noop },
     "./BullseyeWorld": { BULL_THROW_MS: 8000 },
     "./bullseyeHitSound": { DART_LAND_S: .72, unlockDartHitSound: noop, playDartHit: () => impacts++, dartSticksInBoard: () => true },
-    "./gameSessionContext": { useGameSession: value => { mode = value; } },
+    "./gameSessionContext": { useGameSession: value => { mode = value; }, useGameSessionVisible: () => true },
     "../gameSessionContext": { useGameSession: value => { mode = value; } },
     "./StageNote": { StageNote: "note" },
     "./game": bowling, "./camera": { angles: [] }, "./Lane": { Lane: "lane" },

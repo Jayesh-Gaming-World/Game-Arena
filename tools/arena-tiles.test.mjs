@@ -108,3 +108,16 @@ for (const lite of [false,true]) {
     }
   });
 }
+
+test("Arena Shop has a reserved touch-target row before all twelve tiles", () => {
+  for (const [w,h] of [[1280,800],[390,844],[320,568],[844,390]]) {
+    const layout = winterArenaLayout(w,h);
+    const rows = Math.ceil(12 / layout.columns);
+    const expected = layout.welcomeLine + layout.titleSize + 44 + layout.titleGap * 3
+      + layout.gridGap * (rows - 1) + layout.bottomPad + rows * layout.cardHeight;
+    assert.equal(layout.minimumContentHeight, expected, w + "x" + h);
+    assert.ok(layout.cardHeight >= (layout.columns === 2 ? 84 : 56));
+  }
+  assert.match(app, /nativeID="arena-shop-open"/);
+  assert.match(app, /arenaShopButton: \{\s*height: 44/);
+});

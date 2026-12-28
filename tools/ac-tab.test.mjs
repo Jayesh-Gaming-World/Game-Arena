@@ -28,7 +28,7 @@ test("the AC dialog explains Arena Boosts and that balances were not wiped", () 
   assert.match(dialog, /Arena Currency \(AC\)/);
   assert.match(dialog, /Your balance/);
   assert.match(dialog, /amount=\{acBalance\}/);
-  assert.match(dialog, /Spend AC on Arena Boosts in Solo play/);
+  assert.match(dialog, /Spend AC in the Arena Shop on items you keep, or on Arena Boosts in Solo play/);
   assert.match(dialog, /Online 1v1 and shared-screen games never offer Arena Boosts/);
   assert.match(dialog, /carried over unchanged\. No wipe will occur\./);
   assert.match(dialog, /onRequestClose=\{\(\) => setAcInfoOpen\(false\)\}|setAcInfoOpen\(false\)/);
@@ -38,9 +38,10 @@ test("the AC dialog explains Arena Boosts and that balances were not wiped", () 
 });
 
 test("the AC dialog closes when Sign in, Settings or another dialog opens, and pauses games", () => {
-  const coveringDialogs = app.match(/const otherDialogOpen = ([^;]+);/)?.[1] ?? "";
+  assert.match(app, /const otherDialogOpen = shopBlocked \|\| shopOpen;/);
+  const coveringDialogs = app.match(/const shopBlocked = ([^;]+);/)?.[1] ?? "";
   for (const name of ["loginOpen", "settingsOpen", "feedbackOpen", "howToOpen", "badgesOpen",
-    "accountDeletedNotice", "leaderboardOpen", "leaveRequest", "parkedResult"]) {
+    "accountDeletedNotice", "leaderboardOpen", "developerOpen", "leaveRequest", "parkedResult", "gamerIdMode"]) {
     assert.match(coveringDialogs, new RegExp(`\\b${name}\\b`), name);
   }
   assert.match(app, /if \(otherDialogOpen\) setAcInfoOpen\(false\);/);

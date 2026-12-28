@@ -22,6 +22,7 @@ import { apiRequest, clientPlatform, defaultApiBase, feedbackCharacterCount, fee
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { finishSignOut, PENDING_SIGN_OUT } from "./src/signOut";
 import { ArenaCoin, ArenaCurrencyAmount } from "./src/ArenaCoin";
+import { ArenaShop } from "./src/shop/ArenaShop";
 import { loadOrCreateGuestId, newGuestUuid } from "./src/guest";
 import { guestTransferNotice } from "./src/guestTransfer";
 import {
@@ -664,6 +665,7 @@ function Arena({ signOut }: { signOut: () => void }) {
     setSettingsMode(open ? "settings" : null);
   }
   const [acInfoOpen, setAcInfoOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
   const [acTermsOpen, setAcTermsOpen] = useState(false);
   useEffect(() => {
     if (!acInfoOpen) setAcTermsOpen(false);
@@ -723,6 +725,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const hoops = screen === "game" ? active?.online : undefined;
   const boostWallet = {
     apiBase,
+    ownerKey: sessionToken ? profile?.progress_scope ?? null : guestVisit && guestId ? "guest:" + guestId : null,
     headers: currentWalletHeaders,
     balance: wallet ? wallet.balance : null,
     setBalance: (balance: number) => setWallet(current => (current ? { ...current, balance } : current)),
@@ -890,7 +893,7 @@ function Arena({ signOut }: { signOut: () => void }) {
   const gamerIdMode = !sessionToken || !profile || !authReady ? null
     : profile.needs_gamer_id ? "onboard" as const : gamerIdEditing ? "edit" as const : null;
   const paused = queueOpen || leaving || !!leaveRequest || menuOpen || howToOpen || badgesOpen
-    || feedbackOpen || loginOpen || settingsOpen || acInfoOpen || leaderboardOpen || developerOpen
+    || feedbackOpen || loginOpen || settingsOpen || acInfoOpen || shopOpen || leaderboardOpen || developerOpen
     || accountDeletedNotice || !!activeSharedPause || !!parkedResult || !!gamerIdMode;
 
   function observedPlaySession(): presence.ObservedPlaySession | null {
@@ -914,13 +917,33 @@ function Arena({ signOut }: { signOut: () => void }) {
   }
 
   // The inline Cookies prompt is not a modal. Keep the wallet usable while it is open.
-  const otherDialogOpen = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen
-    || accountDeletedNotice || leaderboardOpen || !!leaveRequest || !!parkedResult || !!gamerIdMode;
+  const shopBlocked = loginOpen || settingsOpen || feedbackOpen || howToOpen || badgesOpen
+    || accountDeletedNotice || leaderboardOpen || developerOpen || !!leaveRequest || !!parkedResult || !!gamerIdMode;
+  const otherDialogOpen = shopBlocked || shopOpen;
   useEffect(() => {
     if (otherDialogOpen) setAcInfoOpen(false);
   }, [otherDialogOpen]);
   const walletReady = Boolean(sessionToken || (guestVisit && guestId));
   const acBalance = wallet?.balance ?? 0;
+  const shopOwner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
+  const shopVisible = shopOpen && screen === "arena" && authReady && walletReady && !!shopOwner && !shopBlocked;
+  // Incoming games and session changes must never leave a lobby purchase panel on screen.
+  useEffect(() => { setShopOpen(false); }, [apiBase, shopOwner, sessionToken, guestId]);
+  useEffect(() => {
+    if (screen !== "arena" || shopBlocked || !walletReady) setShopOpen(false);
+  }, [screen, shopBlocked, walletReady]);
+
+  function openShop() {
+    if (!authReady || !walletReady || !shopOwner || shopBlocked || screen !== "arena") return;
+    setMenuOpen(false);
+    setAcInfoOpen(false);
+    setShopOpen(true);
+  }
+
+  function closeShop() {
+    setShopOpen(false);
+    void refreshWallet();
+  }
 
   useEffect(() => {
     sessionTokenRef.current = sessionToken;
@@ -2508,6 +2531,20 @@ function Arena({ signOut }: { signOut: () => void }) {
                 )}
               </View>
             </View>
+            <Pressable
+              nativeID="arena-shop-open"
+              accessibilityRole="button"
+              accessibilityLabel="Arena Shop"
+              accessibilityHint="Browse the shop and your inventory"
+              aria-haspopup="dialog"
+              disabled={!authReady || !walletReady || !shopOwner || shopBlocked}
+              onPress={openShop}
+              style={({ pressed }) => [styles.arenaShopButton, pressed && { opacity: 0.8 },
+                (!authReady || !walletReady || !shopOwner || shopBlocked) && { opacity: 0.55 }]}
+            >
+              <ArenaCoin size={19} />
+              <Text style={styles.arenaShopLabel}>Shop &amp; Inventory</Text>
+            </Pressable>
             {unavailableGame ? (
               <View nativeID="arena-unavailable-game" style={styles.card}>
                 <Text accessibilityRole="alert" style={styles.cardTitle}>{unavailableGame} is unavailable.</Text>
@@ -2707,11 +2744,17 @@ function Arena({ signOut }: { signOut: () => void }) {
                 </View>
                 <ArenaCurrencyAmount amount={acBalance} size={30} textStyle={styles.acBalanceAmount} />
               </View>
+              {screen === "arena" && authReady && walletReady && !!shopOwner ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Open Arena Shop"
+                  style={styles.secondaryButton} onPress={openShop}>
+                  <Text style={styles.secondaryLabel}>Shop &amp; Inventory</Text>
+                </Pressable>
+              ) : null}
               <View style={styles.acPoints}>
                 <View style={styles.acPoint}>
                   <View style={styles.acPointMark}><Text style={styles.acPointGlyph}>1</Text></View>
                   <Text style={[styles.copy, styles.acPointText]}>
-                    Spend AC on Arena Boosts in Solo play: retries, extra lives, aim zoom and power. Each boost shows its AC price.
+                    Spend AC in the Arena Shop on items you keep, or on Arena Boosts in Solo play: retries, extra lives, aim zoom and power.
                   </Text>
                 </View>
                 <View style={styles.acPoint}>
@@ -2788,6 +2831,19 @@ function Arena({ signOut }: { signOut: () => void }) {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {shopVisible ? (
+        <ArenaShop
+          key={shopOwner!}
+          ownerKey={shopOwner!}
+          apiBase={apiBase}
+          headers={walletHeaders(sessionToken, guestId)}
+          balance={wallet?.balance ?? null}
+          purchasesEnabled={availableGames?.["turbo-rush"] === "active"}
+          onBalance={(balance) => setWallet(current => current ? { ...current, balance } : current)}
+          onClose={closeShop}
+        />
+      ) : null}
 
       <Modal
         visible={authReady && loginOpen && !feedbackOpen && !accountDeletedNotice}
@@ -3446,6 +3502,12 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   arenaTitleCenter: { width: "100%", alignItems: "center" },
+  arenaShopButton: {
+    height: 44, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    gap: 8, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1.5,
+    borderColor: "#f0c36a", backgroundColor: "#3a2418",
+  },
+  arenaShopLabel: { color: "#ffe2a8", fontWeight: "800", fontSize: 14 },
   gameResumeDock: { alignSelf: "flex-end", marginRight: 12 },
   // Lobby paused games float over the tiles as a wood-and-gold tray.
   pausedTray: {

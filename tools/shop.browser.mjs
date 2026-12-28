@@ -1,0 +1,296 @@
+// Feedback #129: centralized shop and owned inventory in the exported lobby.
+// All network traffic is intercepted. The real garage transaction, authorization
+// and ownership rules are independently covered by backend/tests/test_garage.py.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
+import { CARS } from "../client/src/garage/catalog.ts";
+import { gameCatalog } from "./game-catalog-fixture.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const { PNG } = createRequire(new URL("../client/package.json", import.meta.url))("pngjs");
+const web = resolve(import.meta.dirname, "../web");
+const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
+const site = "https://arena.test";
+const views = [
+  { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false, account: true },
+  { name: "phone", viewport: { width: 390, height: 844 }, touch: true, account: false },
+  { name: "small-phone", viewport: { width: 320, height: 568 }, touch: true, account: true },
+  { name: "landscape", viewport: { width: 844, height: 390 }, touch: true, account: false },
+];
+const only = process.env.SHOP_VIEWS?.split(",");
+const garageUrl = "/api/wallet/turbo/garage";
+
+function serve(wallet, account) {
+  const state = () => ({ balance: wallet.balance, equipped: wallet.equipped, owned: wallet.owned, cars: wallet.cars });
+  return async route => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname;
+    if (url.origin !== site) return route.abort();
+    if (path === "/api/version") return route.fulfill({ json: build });
+    if (path === "/api/me") return account
+      ? route.fulfill({ json: { display_name: "ShopTester", provider: "google", progress_scope: "shop-fixture", games_played: 0, best_score: 0, average_score: 0, gamer_id: "ShopTester" } })
+      : route.fulfill({ status: 401, json: {} });
+    if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
+    if (path.startsWith(garageUrl)) {
+      const headers = await request.allHeaders();
+      const authorized = account ? headers.cookie?.includes("mb_session=shop-browser-fixture") && !headers["x-guest-id"] : !!headers["x-guest-id"];
+      if (!authorized) {
+        wallet.unauthorized++;
+        return route.fulfill({ status: 401, json: { detail: "Missing fixture wallet owner" } });
+      }
+      if (path === garageUrl) {
+        wallet.reads++;
+        if (wallet.reads === 1) return route.fulfill({ status: 503, json: { detail: "Fixture temporarily unavailable" } });
+        return route.fulfill({ json: state() });
+      }
+      if (path === garageUrl + "/buy") {
+        const { car: id, shown_cost } = request.postDataJSON();
+        wallet.buys.push({ id, shown_cost });
+        const car = wallet.cars.find(item => item.id === id);
+        if (id === "dune_gt" && shown_cost === 75) {
+          // The catalog changed after confirmation. The rejected purchase must not
+          // debit AC and the new price needs explicit confirmation again.
+          car.cost = 80;
+          return route.fulfill({ status: 409, json: { detail: "The price is now 80 AC. Tap again to buy." } });
+        }
+        if (!car || shown_cost !== car.cost) return route.fulfill({ status: 409, json: { detail: "Price changed" } });
+        if (!wallet.owned.includes(id)) {
+          if (wallet.balance < car.cost) return route.fulfill({ status: 402, json: { detail: "Not enough AC" } });
+          wallet.balance -= car.cost;
+          wallet.owned.push(id);
+          wallet.charges.push(id);
+        }
+        wallet.equipped = id;
+        // The charge succeeds but the first reply for this car is lost.
+        if (id === "midnight_rs" && wallet.buys.filter(item => item.id === id).length === 1) return route.abort();
+        return route.fulfill({ json: state() });
+      }
+      if (path === garageUrl + "/drive") {
+        const { car } = request.postDataJSON();
+        if (!wallet.owned.includes(car)) return route.fulfill({ status: 403, json: { detail: "Not owned" } });
+        wallet.equipped = car;
+        wallet.equips.push(car);
+        return route.fulfill({ json: state() });
+      }
+    }
+    if (path === "/api/wallet/boosts") return route.fulfill({ json: { catalog: {}, history: [] } });
+    if (path.startsWith("/api/wallet")) return route.fulfill({ json: { currency: "AC", currency_name: "Arena Currency", balance: wallet.balance, badges: [], newly_earned: [], newly_completed: [], challenges: [], history: [] } });
+    if (path.endsWith("/leaderboard")) return route.fulfill({ json: [] });
+    if (path.startsWith("/api/")) return route.fulfill({ json: {} });
+    const file = resolve(web, path === "/" ? "index.html" : "." + decodeURIComponent(path));
+    if (!file.startsWith(web + sep)) return route.abort();
+    return route.fulfill({ path: file }).catch(() => route.abort().catch(() => {}));
+  };
+}
+
+async function reachable(locator, label) {
+  await locator.scrollIntoViewIfNeeded();
+  const report = await locator.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return { inside: box.left >= -1 && box.right <= innerWidth + 1 && box.top >= -1 && box.bottom <= innerHeight + 1,
+      clear: node.contains(top), tall: box.height >= 43.5, fits: node.scrollWidth <= node.clientWidth + 1 };
+  });
+  assert.deepEqual(report, { inside: true, clear: true, tall: true, fits: true }, label);
+}
+
+// Compare consecutive renders of the same stable card, independent of the animated
+// lobby behind the overlay. Full-size review screenshots are also saved in CI.
+async function stableCard(card, label) {
+  await card.scrollIntoViewIfNeeded();
+  const options = { animations: "disabled", caret: "hide" };
+  const a = PNG.sync.read(await card.screenshot(options));
+  const b = PNG.sync.read(await card.screenshot(options));
+  assert.deepEqual([a.width, a.height], [b.width, b.height], label + ": card moves");
+  let changed = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    if ([0, 1, 2].some(channel => Math.abs(a.data[i + channel] - b.data[i + channel]) > 8)) changed++;
+  }
+  assert.ok(changed / (a.width * a.height) < 0.01, label + ": card rendering is unstable");
+}
+
+async function check(browser, { name, viewport, touch, account }) {
+  const wallet = { balance: 300, equipped: "coaster", owned: ["coaster"], buys: [], charges: [], equips: [], reads: 0, unauthorized: 0,
+    cars: CARS.map(({ id, cost, multiplier }) => ({ id, cost, multiplier })) };
+  const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, serviceWorkers: "block", reducedMotion: "reduce" });
+  if (account) await context.addCookies([{ url: site, name: "mb_session", value: "shop-browser-fixture", httpOnly: true, secure: true }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(30000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await context.routeWebSocket("**/*", socket => socket.close());
+  await page.route("**/*", serve(wallet, account));
+  await page.addInitScript(() => {
+    localStorage.setItem("mini-basketball-name", "ShopTester");
+    localStorage.setItem("arena-continue-as-guest", "1");
+    localStorage.setItem("mini-basketball-cookie-choice", "declined");
+    localStorage.setItem("arena_graphics_quality", "low");
+  });
+  const press = locator => touch ? locator.tap() : locator.click();
+  const dialog = page.locator("#arena-shop-dialog");
+  const open = page.locator("#arena-shop-open");
+  const close = page.locator("#arena-shop-close");
+  const shop = page.locator("#arena-shop-tab-shop");
+  const inventory = page.locator("#arena-shop-tab-inventory");
+  const card = id => page.locator("#arena-shop-item-" + id);
+  const action = id => page.locator("#arena-shop-action-" + id);
+  const button = label => dialog.getByRole("button", { name: label, exact: true });
+  const retry = page.locator("#arena-shop-retry");
+  const ownerLabel = account ? "Account wallet" : "Guest wallet";
+  const lobbyBalance = balance => page.getByRole("button", { name: new RegExp("^" + ownerLabel + ", " + balance + " AC") });
+  const shot = label => page.screenshot({ path: "arena-shop-" + name + "-" + label + ".png", animations: "disabled", caret: "hide" });
+
+  try {
+    await page.goto(site);
+    await lobbyBalance(300).waitFor();
+    await reachable(open, name + ": lobby shop button");
+    await press(open);
+    await dialog.waitFor();
+    await retry.waitFor();
+    assert.equal(await dialog.locator("[id^=arena-shop-action-]").count(), 0, name + ": a failed inventory load displayed purchase controls");
+    await press(retry);
+    await button("Coaster: Driving").waitFor();
+    for (const id of ["coaster", "dune_gt", "midnight_rs", "solar_one"]) await card(id).waitFor();
+    assert.ok(await button("Solar One: Need 200 more AC").isDisabled());
+    for (const [locator, label] of [[close, "close"], [shop, "shop"], [inventory, "inventory"], ...CARS.map(c => [action(c.id), c.id])]) {
+      await reachable(locator, name + ": " + label);
+    }
+    const layout = await dialog.evaluate(node => ({
+      fitsHorizontally: node.scrollWidth <= node.clientWidth + 1,
+      panelFits: node.getBoundingClientRect().bottom <= innerHeight + 1 && node.getBoundingClientRect().top >= -1,
+      scrollFits: document.getElementById("arena-shop-scroll").scrollWidth <= document.getElementById("arena-shop-scroll").clientWidth + 1,
+    }));
+    assert.deepEqual(layout, { fitsHorizontally: true, panelFits: true, scrollFits: true }, name + ": shop panel overflows");
+    await card("coaster").scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.fonts.ready);
+    await stableCard(card("coaster"), name);
+    await shot("catalog");
+    // Inside taps must not dismiss the dialog; inventory lists only owned cars.
+    await press(inventory);
+    await card("coaster").waitFor();
+    assert.equal(await card("dune_gt").count(), 0);
+    assert.equal(await card("solar_one").count(), 0);
+    await shot("starter-inventory");
+    await press(shop);
+    await press(button("Dune GT: Buy · 75 AC"));
+    await button("Dune GT: Confirm 75 AC").waitFor();
+    assert.equal(wallet.buys.length, 0, name + ": one tap purchased a car");
+    await press(button("Cancel purchase of Dune GT"));
+    await button("Dune GT: Buy · 75 AC").waitFor();
+    await press(button("Dune GT: Buy · 75 AC"));
+    // Leaving the tab cancels a pending confirmation.
+    await press(inventory);
+    await press(shop);
+    await button("Dune GT: Buy · 75 AC").waitFor();
+    await press(button("Dune GT: Buy · 75 AC"));
+    await press(button("Dune GT: Confirm 75 AC"));
+    await dialog.getByText("The price is now 80 AC. Tap again to buy.", { exact: true }).waitFor();
+    await button("Dune GT: Buy · 80 AC").waitFor();
+    assert.equal(wallet.balance, 300, name + ": stale price charged AC");
+    assert.deepEqual(wallet.buys, [{ id: "dune_gt", shown_cost: 75 }]);
+    await press(button("Dune GT: Buy · 80 AC"));
+    await press(button("Dune GT: Confirm 80 AC"));
+    await button("Dune GT: Driving").waitFor();
+    assert.equal(wallet.balance, 220);
+    // Lost response after debit is reconciled by reading the server state,
+    // not by blindly issuing a second purchase.
+    await press(button("Midnight RS: Buy · 200 AC"));
+    await press(button("Midnight RS: Confirm 200 AC"));
+    await button("Midnight RS: Driving").waitFor();
+    assert.equal(wallet.balance, 20);
+    assert.deepEqual(wallet.charges, ["dune_gt", "midnight_rs"]);
+    assert.equal(wallet.buys.filter(item => item.id === "midnight_rs").length, 1);
+    await press(inventory);
+    for (const id of ["coaster", "dune_gt", "midnight_rs"]) await card(id).waitFor();
+    assert.equal(await card("solar_one").count(), 0);
+    await press(button("Coaster: Drive"));
+    await button("Coaster: Driving").waitFor();
+    await press(button("Dune GT: Drive"));
+    await button("Dune GT: Driving").waitFor();
+    assert.deepEqual(wallet.equips, ["coaster", "dune_gt"]);
+    await shot("owned-inventory");
+
+    await press(close);
+    await dialog.waitFor({ state: "hidden" });
+    await lobbyBalance(20).waitFor();
+    await press(open);
+    await dialog.waitFor();
+    await press(inventory);
+    await button("Dune GT: Driving").waitFor();
+    assert.equal(await card("solar_one").count(), 0);
+    // Escape must work immediately on reopen, even with a cached inventory.
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await press(open);
+    await dialog.waitFor();
+    const backdrop = page.locator("#arena-shop-backdrop");
+    const point = await backdrop.evaluate(element => {
+      const r = element.getBoundingClientRect();
+      const positions = [[r.left + 2, r.top + 2], [r.right - 2, r.top + 2], [r.left + 2, r.bottom - 2]];
+      return positions.find(([x, y]) => element.contains(document.elementFromPoint(x, y)));
+    });
+    assert.ok(point, name + ": no reachable backdrop");
+    await (touch ? page.touchscreen.tap(...point) : page.mouse.click(...point));
+    await dialog.waitFor({ state: "hidden" });
+    // The shop and Turbo Rush garage must be views of the very same inventory.
+    // Verify the actual game consumes the chosen car; the garage regression
+    // separately verifies that car's score bonus throughout a run.
+    if (name === "phone") {
+      await press(page.locator("#arena-tile-turbo-rush"));
+      await page.locator("#game-loading").waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "START RACE", exact: true }).waitFor();
+      const garageOpen = page.locator("#turbo-garage-open");
+      await garageOpen.getByText("Dune GT x1.1").waitFor();
+      await press(garageOpen);
+      const garage = page.locator("#turbo-garage");
+      await garage.getByRole("button", { name: "Dune GT: Driving", exact: true }).waitFor();
+      await garage.getByRole("button", { name: "Midnight RS: Drive", exact: true }).waitFor();
+      await shot("garage-shared-inventory");
+      await press(garage.getByRole("button", { name: "Close garage", exact: true }));
+
+      // Equipment chosen in the lobby must not change a parked race's bonus.
+      const gameButton = name => page.getByRole("button", { name, exact: true });
+      await press(gameButton("START RACE"));
+      const bonus = page.locator("#turbo-car-bonus");
+      await bonus.getByText("CAR x1.1").waitFor();
+      await page.locator("#arena-boosts").waitFor();
+      await press(gameButton("Game Arena"));
+      await press(gameButton("Pause game"));
+      const resume = gameButton("Resume Turbo Rush");
+      await resume.waitFor();
+      await press(open);
+      await press(inventory);
+      await press(button("Midnight RS: Drive"));
+      await button("Midnight RS: Driving").waitFor();
+      await press(close);
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(wallet.equipped, "midnight_rs");
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === garageUrl
+          && response.request().method() === "GET" && response.ok()),
+        press(resume),
+      ]);
+      await bonus.getByText("CAR x1.1").waitFor();
+      assert.equal(await bonus.innerText(), "CAR x1.1");
+      await shot("parked-race");
+    }
+    assert.equal(wallet.unauthorized, 0);
+    assert.deepEqual(errors, []);
+    console.log(name + " (" + ownerLabel + "): passed");
+  } catch (error) {
+    await page.screenshot({ path: "failure-arena-shop-" + name + ".png" }).catch(() => {});
+    console.error(name + ": " + error.message, errors);
+    process.exitCode = 1;
+  } finally {
+    await context.close();
+  }
+}
+
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] });
+try {
+  for (const view of views.filter(view => !only || only.includes(view.name))) await check(browser, view);
+} finally {
+  await browser.close();
+}

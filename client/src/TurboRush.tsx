@@ -13,7 +13,7 @@ import { TurboStage } from "./TurboStage";
 import { GameFrame, MaximizeButton, gameStageFrame } from "./GameFrame";
 import { createTurboSounds } from "./turboSound";
 import { useSpacebarStartReplay } from "./useSpacebarStartReplay";
-import { useGameSession } from "./gameSessionContext";
+import { useGameSession, useGameSessionVisible } from "./gameSessionContext";
 import { HARDCORE_BADGE, HARDCORE_LOCK, hardcoreRun, maxLives } from "./hardcore";
 import { HardcoreBadge, HardcoreToggle } from "./HardcoreControls";
 
@@ -73,7 +73,9 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   const onlineHeld = !!duel && (!duel.live || !!duel.pauseState);
   const blockedRef = useRef(blocked);
   const boosts = useBoosts("turbo_rush");
-  const garage = useGarage();
+  const garage = useGarage(useGameSessionVisible());
+  // Like the score multiplier, paint belongs to the run already in progress.
+  const [runPaint, setRunPaint] = useState<string | null>(null);
   const [garageOpen, setGarageOpen] = useState(false);
   blockedRef.current = blocked || onlineHeld || !!boosts.pending;
   const pausedRef = useRef(paused);
@@ -126,6 +128,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   }
 
   function start() {
+    if (!duel && (garage.loading || garage.busy)) return;
+    setRunPaint(garage.car.paint);
     sounds.current?.unlock();
     wasBoosting.current = false;
     report(false);
@@ -299,7 +303,8 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
   }, []);
 
   // Space starts the race from the ready card and plays again after Wrecked (without boosting).
-  useSpacebarStartReplay(!duel && (hud.phase === "ready" || hud.phase === "over"), start, blocked || garageOpen || !!garage.busy);
+  const garagePending = garage.loading || !!garage.busy;
+  useSpacebarStartReplay(!duel && (hud.phase === "ready" || hud.phase === "over"), start, blocked || garageOpen || garagePending);
 
   const playing = hud.phase === "playing";
   const onRoad = hud.phase !== "ready" && hud.phase !== "over";
@@ -363,7 +368,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
         <View nativeID="turbo-stage" style={[styles.stage, width < 600 && styles.stageTall]} accessibilityLabel="3D racing game">
           <View style={StyleSheet.absoluteFill}>
             <StagePoster source={require("../assets/arena/turbo-rush.jpg")} />
-            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} rival={duel?.race?.rival} paint={garage.car.paint} onEvents={onEvents} />
+            <TurboStage game={game} input={input} paused={duel ? onlineHeld : paused || blocked || !!boosts.pending} rival={duel?.race?.rival} paint={onRoad ? runPaint : garage.car.paint} onEvents={onEvents} />
           </View>
           <View style={styles.lens} pointerEvents="none" />
 
@@ -456,7 +461,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                 <Text style={styles.copy}>Race the coast at sunset. Dodge the traffic, skim past cars for nitro, and boost.</Text>
                 {/* A phone has no room for this, and the hint under the stage says the same. */}
                 {small ? null : <Text style={styles.copy}>Arrows or A and D steer. Space or Up boosts. Down brakes.</Text>}
-                <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
+                <Pressable accessibilityRole="button" disabled={garagePending} style={({ pressed }) => [styles.button, (pressed || garagePending) && styles.buttonPressed]} onPress={start}>
                   <View style={styles.buttonShine} pointerEvents="none" />
                   <Text style={styles.buttonLabel}>START RACE</Text>
                 </Pressable>
@@ -474,7 +479,7 @@ export function TurboRush({ blocked, onProgress }: { blocked: boolean; onProgres
                 {hud.km} km · top speed {hud.topKmh} km/h · {hud.near} near {hud.near === 1 ? "miss" : "misses"}
               </Text>
               <Text style={styles.best}>{newBest ? "New best score!" : `Best score ${best}`}</Text>
-              <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={start}>
+                <Pressable accessibilityRole="button" disabled={garagePending} style={({ pressed }) => [styles.button, (pressed || garagePending) && styles.buttonPressed]} onPress={start}>
                 <View style={styles.buttonShine} pointerEvents="none" />
                 <Text style={styles.buttonLabel}>PLAY AGAIN</Text>
               </Pressable>
