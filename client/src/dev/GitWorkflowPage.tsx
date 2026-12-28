@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PanelHeader } from "../PanelHeader";
 import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from "./gitWorkflowApi";
 import {
-  CLAIM_LABELS, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
+  CLAIM_LABELS, claimResultLabel, orderedClaims, workflowJobLabel, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
   elapsedLabel, filterWorkflowRows, leaseLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
   workflowActionLabel, workflowRowKey, workflowStageLabel, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_STALE_MS,
   type ClaimState, type WorkflowClaim, type WorkflowFilters, type WorkflowFilterStage, type WorkflowRow, type WorkflowSnapshot,
@@ -59,6 +59,7 @@ function SelectFilter({ label, value, options, onChange }: {
 
 function ClaimGroup({ claim, row, now }: { claim: WorkflowClaim; row: WorkflowRow; now: number | null }) {
   const state = claimStatus(claim, now);
+  const done = state === "completed";
   const actor = claim.actor ?? row.actor;
   const owner = claim.owner_login ?? row.owner_login;
   return <div className="devgw-claim-row" data-claim-status={state} data-job-type={claim.job_type}>
@@ -66,21 +67,21 @@ function ClaimGroup({ claim, row, now }: { claim: WorkflowClaim; row: WorkflowRo
       <span className="devgw-mobile-label">Bot / worker</span>
       <strong>{actor || "Unassigned"}</strong>
       {owner ? <small>{owner}</small> : null}
-      <small>{workerLabel(claim.worker_id)} · {workflowActionLabel(claim.job_type)}</small>
+      <small className="devgw-job">{`${workflowJobLabel(claim.job_type)} · ${claimResultLabel(claim, now, displayTime)}`}</small>
       {claim.worker_id ? <small>Held {elapsedLabel(claim.claimed_at, now)}</small> : null}
     </div>
     <div>
-      <span className="devgw-mobile-label">Current action</span>
-      <strong>{claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"}</strong>
+      <span className="devgw-mobile-label">{done ? "Result" : "Current action"}</span>
+      {done ? null : <strong>{claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"}</strong>}
       {claim.active_action ? <small>Elapsed {elapsedLabel(claim.action_started_at, now)}</small> : null}
       <ClaimPill status={state} />
     </div>
-    <div>
+    {done ? null : <div>
       <span className="devgw-mobile-label">Lease remaining</span>
       <strong className="devgw-lease" data-tone={claimTone(state)}>{leaseLabel(claim, now)}</strong>
       {claim.lease_expires_at ? <small>{displayTime(claim.lease_expires_at)}</small> : null}
       {state === "recovery_needed" && claim.recovery_eligible_at ? <small>Recovery eligible {displayTime(claim.recovery_eligible_at)}</small> : null}
-    </div>
+    </div>}
   </div>;
 }
 
@@ -122,25 +123,28 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
       <Metric label="GitHub PR state" value={row.pr_state ? workflowActionLabel(row.pr_state) : "Not known"} />
       <Metric label="Lifecycle owner" value={[row.owner_login, row.actor].filter(Boolean).join(" · ") || "Unassigned"} />
     </dl>
-    {row.claims.length ? row.claims.map((claim, index) => {
+    {row.claims.length ? orderedClaims(row.claims, now).map((claim, index) => {
       const state = claimStatus(claim, now);
-      return <div className="devgw-claim-detail" key={`${claim.pr_number ?? row.pr_number}:${claim.job_type}:${index}`}>
+      const done = state === "completed";
+      return <div className="devgw-claim-detail" data-claim-status={state} key={`${claim.pr_number ?? row.pr_number}:${claim.job_type}:${index}`}>
         <div className="devgw-detail-heading">
-          <h3>{workflowActionLabel(claim.job_type)}{claim.pr_number && claim.pr_number !== row.pr_number ? ` · PR #${claim.pr_number}` : ""}</h3>
+          <h3>{workflowJobLabel(claim.job_type)}{claim.pr_number && claim.pr_number !== row.pr_number ? ` · PR #${claim.pr_number}` : ""}</h3>
           <ClaimPill status={state} />
         </div>
         <dl className="devgw-metrics">
+          {done ? null : <>
           <Metric label="Claim holder" value={claim.worker_id ? [claim.actor ?? row.actor, workerLabel(claim.worker_id)].filter(Boolean).join(" · ") : "None"} sub={claim.owner_login ?? undefined} />
           <Metric label="Current action" value={claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"} />
           <Metric label="Claim held for" value={claim.worker_id ? elapsedLabel(claim.claimed_at, now) : "—"} sub={claim.claimed_at ? `Since ${displayTime(claim.claimed_at)}` : undefined} />
           <Metric label="Action elapsed" value={claim.active_action ? elapsedLabel(claim.action_started_at, now) : "—"} sub={claim.action_started_at ? `Since ${displayTime(claim.action_started_at)}` : undefined} />
           <Metric label="Lease expires" value={leaseLabel(claim, now)} sub={claim.lease_expires_at ? displayTime(claim.lease_expires_at) : undefined} />
           <Metric label="Last renewal" value={claim.last_renewed_at ? displayTime(claim.last_renewed_at) : "Unknown"} />
+          </>}
           <Metric label="Claim generation" value={String(claim.generation)} />
           <Metric label="Latest verified action" value={workflowActionLabel(claim.last_verified_action)} />
           <Metric label="Head SHA" value={claim.head_sha} />
           {claim.recovery_eligible_at ? <Metric label="Recovery eligible" value={displayTime(claim.recovery_eligible_at)} /> : null}
-          {claim.cloud_eligible_at ? <Metric label="Cloud eligible" value={displayTime(claim.cloud_eligible_at)} /> : null}
+          {claim.cloud_eligible_at && !done ? <Metric label="Cloud eligible" value={displayTime(claim.cloud_eligible_at)} /> : null}
           {claim.completed_at ? <Metric label="Completed at" value={displayTime(claim.completed_at)} /> : null}
         </dl>
         {claim.active_action && state === "recovery_needed" ? <p className="devgw-warning">Unresolved action lock remains reserved; expiry alone does not authorize a retry.</p> : null}
@@ -343,7 +347,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
                 <PrLink row={row} />
               </div>
               <div><span className="devgw-mobile-label">Workflow stage</span><StagePill stage={row.stage} /><small>Feedback: {workflowActionLabel(row.feedback_status)}</small></div>
-              <div className="devgw-claims">{row.claims.length ? row.claims.map((claim, index) =>
+              <div className="devgw-claims">{row.claims.length ? orderedClaims(row.claims, now).map((claim, index) =>
                 <ClaimGroup key={`${claim.pr_number ?? row.pr_number}:${claim.job_type}:${index}`} row={row} claim={claim} now={now} />) : <EmptyClaim row={row} />}</div>
             </div>
             {expanded ? <WorkflowDetail row={row} now={now} /> : null}
