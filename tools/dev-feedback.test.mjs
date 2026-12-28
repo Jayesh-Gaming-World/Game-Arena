@@ -361,3 +361,38 @@ test("reporter and fixer actor filters and badges (#186)", () => {
   assert.match(page, /label="Reporter actor"/);
   assert.match(page, /label="Fixer actor"/);
 });
+
+test("Feedbacks and Git Workflow switch directly while Back and Close remain independent", () => {
+  const { outputText } = ts.transpileModule(source("src/dev/DeveloperTools.tsx"), {
+    fileName: "DeveloperTools.tsx",
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const exports = {};
+  let tool = "feedbacks";
+  let closed = 0;
+  let hook;
+  const jsx = (type, props) => ({ type, props });
+  const modules = {
+    react: {
+      lazy: loader => loader, useEffect() {},
+      useState: initial => hook++ === 0 ? [tool, value => { tool = value; }] : [initial, () => {}],
+    },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { StyleSheet: { create: styles => styles }, useWindowDimensions: () => ({ width: 390 }) },
+  };
+  runInNewContext(outputText, { exports, require: name => modules[name] ?? {} });
+  function render() {
+    hook = 0;
+    return exports.DeveloperTools({ apiBase: "/api", token: "fixture", onClose: () => closed++ }).props.children.props;
+  }
+  render().onGitWorkflow();
+  assert.equal(tool, "git-workflow");
+  assert.equal(render().token, "fixture");
+  render().onFeedbacks();
+  assert.equal(tool, "feedbacks");
+  assert.equal(closed, 0);
+  render().onClose();
+  assert.equal(closed, 1);
+  render().onBack();
+  assert.equal(tool, null);
+});

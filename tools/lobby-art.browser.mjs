@@ -115,10 +115,12 @@ async function layout(browser, { name, width, height, touch, low = false, fallba
       assert.deepEqual(after.map(({ width, height }) => ({ width, height })),
         bounds.map(({ width, height }) => ({ width, height })), "Artwork resized cards");
       assert(after.at(-1).visible, "Last tile did not become visible after touch scroll");
-      assert(await last.evaluate(el => {
+      // Artwork may finish before the compositor settles the touch scroll.
+      // Require the actual tile center to receive input before swiping back.
+      await page.waitForFunction(el => {
         const r = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-      }), "Last tile is not reachable");
+      }, await last.elementHandle(), { timeout: 3000 });
       const afterRequests = requestCount;
       await swipe(0.2, 0.85);
       await page.waitForFunction(() => document.querySelector("#arena-lobby").scrollTop === 0);

@@ -42,13 +42,17 @@ WEBHOOK_ACTIONS = frozenset({
 })
 webhook_router = APIRouter()
 # Fixed page URL only: never follow provider-supplied pagination/redirect URLs.
-_FEEDBACK_HEADER = re.compile(r"^[ \t]*Feedback[ \t]*:[ \t]*#([1-9][0-9]{0,9})[ \t]*\r?$", re.I | re.M)
-_FEEDBACK_PREFIX = re.compile(r"^[ \t]*Feedback[ \t]*:", re.I | re.M)
+# A header is its own line, plain or as a list item like the PR template writes it.
+_HEADER = r"^[ \t]*(?:[-*+][ \t]+)?"
+_FEEDBACK_HEADER = re.compile(_HEADER + r"Feedback[ \t]*:[ \t]*#([1-9][0-9]{0,9})[ \t]*\r?$", re.I | re.M)
+_FEEDBACK_PREFIX = re.compile(_HEADER + r"Feedback[ \t]*:", re.I | re.M)
 _OWNER_HEADER = re.compile(
-    r"^[ \t]*Lifecycle[- ]Owner[ \t]*:[ \t]*([a-z0-9][a-z0-9-]{0,38})[ \t]+\(([a-z0-9][a-z0-9-]{0,79})\)[ \t]*\r?$",
+    _HEADER + r"Lifecycle[- ]Owner[ \t]*:[ \t]*([a-z0-9][a-z0-9-]{0,38})[ \t]+\(([a-z0-9][a-z0-9-]{0,79})\)[ \t]*\r?$",
     re.I | re.M,
 )
-_OWNER_PREFIX = re.compile(r"^[ \t]*Lifecycle[- ]Owner[ \t]*:", re.I | re.M)
+_OWNER_PREFIX = re.compile(_HEADER + r"Lifecycle[- ]Owner[ \t]*:", re.I | re.M)
+# GitHub hides these, and the template's hidden guidance contains example owner lines.
+_HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 _PR_LINK = re.compile(
     rf"https://github\.com/{re.escape(REPOSITORY)}/pull/([1-9][0-9]{{0,9}})(?![0-9a-zA-Z/])", re.I
 )
@@ -106,13 +110,15 @@ def _parse_pull(raw: object) -> Pull | None:
     else:
         return None
     body = raw.get("body") if isinstance(raw.get("body"), str) else ""
+    body = _HTML_COMMENT.sub("", body)
+    # Repeated headers are fine when every one is well formed and they all agree.
     matches = _FEEDBACK_HEADER.findall(body)
     headers = _FEEDBACK_PREFIX.findall(body)
-    feedback_id = int(matches[0]) if len(matches) == len(headers) == 1 else None
-    owners = _OWNER_HEADER.findall(body)
+    feedback_id = int(matches[0]) if len(matches) == len(headers) and len(set(matches)) == 1 else None
+    owners = [(owner.casefold(), name.casefold()) for owner, name in _OWNER_HEADER.findall(body)]
     owner_headers = _OWNER_PREFIX.findall(body)
-    actor = (owners[0][1].casefold() if len(owners) == len(owner_headers) == 1
-             and owners[0][0].casefold() == login else None)
+    actor = (owners[0][1] if len(owners) == len(owner_headers) and len(set(owners)) == 1
+             and owners[0][0] == login else None)
     return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers))
 
 
