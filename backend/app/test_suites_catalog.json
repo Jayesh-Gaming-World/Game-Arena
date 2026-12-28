@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1439,
+  "total_tests": 1444,
   "suites": [
     {
       "suite_name": "security",
@@ -4710,7 +4710,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 738,
+      "test_count": 743,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5165,8 +5165,16 @@
           "test_name": "Arena Shop has a reserved touch-target row before all twelve tiles",
           "description": "Arena Shop has a reserved touch-target row before all twelve tiles.",
           "file_path": "tools/arena-tiles.test.mjs",
-          "line_number": 112,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-tiles.test.mjs#L112"
+          "line_number": 116,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-tiles.test.mjs#L116"
+        },
+        {
+          "test_id": "tools/arena-tiles.test.mjs::the shared registry preserves all slot indices, game IDs and route screens",
+          "test_name": "the shared registry preserves all slot indices, game IDs and route screens",
+          "description": "The shared registry preserves all slot indices, game IDs and route screens.",
+          "file_path": "tools/arena-tiles.test.mjs",
+          "line_number": 129,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-tiles.test.mjs#L129"
         },
         {
           "test_id": "tools/arena-turns.test.mjs::Bullseye freezes a solo dart mid-flight and scores it once after resume",
@@ -6143,6 +6151,14 @@
           "file_path": "tools/ci-affected-checks.test.mjs",
           "line_number": 166,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L166"
+        },
+        {
+          "test_id": "tools/ci-affected-checks.test.mjs::localized shell game features run their game and dependent cross-game checks",
+          "test_name": "localized shell game features run their game and dependent cross-game checks",
+          "description": "Localized shell game features run their game and dependent cross-game checks.",
+          "file_path": "tools/ci-affected-checks.test.mjs",
+          "line_number": 172,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L172"
         },
         {
           "test_id": "tools/ci-backend-cache-results.test.mjs::full-run JUnit cache guard accepts all expected cases and ignores unrelated tests",
@@ -7545,6 +7561,30 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-download-recovery.test.mjs#L35"
         },
         {
+          "test_id": "tools/game-features.test.mjs::Bullseye challenge events keep score, completion, and bullseye semantics",
+          "test_name": "Bullseye challenge events keep score, completion, and bullseye semantics",
+          "description": "Bullseye challenge events keep score, completion, and bullseye semantics.",
+          "file_path": "tools/game-features.test.mjs",
+          "line_number": 17,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-features.test.mjs#L17"
+        },
+        {
+          "test_id": "tools/game-features.test.mjs::game-specific challenge reports preserve the queue's wire protocol",
+          "test_name": "game-specific challenge reports preserve the queue's wire protocol",
+          "description": "Game-specific challenge reports preserve the queue's wire protocol.",
+          "file_path": "tools/game-features.test.mjs",
+          "line_number": 27,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-features.test.mjs#L27"
+        },
+        {
+          "test_id": "tools/game-features.test.mjs::all scoped game features supply instructions",
+          "test_name": "all scoped game features supply instructions",
+          "description": "All scoped game features supply instructions.",
+          "file_path": "tools/game-features.test.mjs",
+          "line_number": 42,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/game-features.test.mjs#L42"
+        },
+        {
           "test_id": "tools/game-loading.test.mjs::a fresh mount recovers a failed game import and reuses successful downloads",
           "test_name": "a fresh mount recovers a failed game import and reuses successful downloads",
           "description": "A fresh mount recovers a failed game import and reuses successful downloads.",
@@ -8405,8 +8445,8 @@
           "test_name": "CI runs the Hyper Puck V2 browser check (#212)",
           "description": "CI runs the Hyper Puck V2 browser check (#212).",
           "file_path": "tools/hyper-puck-v2.test.mjs",
-          "line_number": 239,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/hyper-puck-v2.test.mjs#L239"
+          "line_number": 241,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/hyper-puck-v2.test.mjs#L241"
         },
         {
           "test_id": "tools/hyperPuck.test.mjs::table dimensions match the 3D models",
@@ -8873,9 +8913,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/loading-gate.test.mjs#L33"
         },
         {
-          "test_id": "tools/loading-gate.test.mjs::all twelve games sit behind the loading gate",
-          "test_name": "all twelve games sit behind the loading gate",
-          "description": "All twelve games sit behind the loading gate.",
+          "test_id": "tools/loading-gate.test.mjs::all original games sit behind the loading gate",
+          "test_name": "all original games sit behind the loading gate",
+          "description": "All original games sit behind the loading gate.",
           "file_path": "tools/loading-gate.test.mjs",
           "line_number": 44,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/loading-gate.test.mjs#L44"
@@ -9173,8 +9213,8 @@
           "test_name": "a chosen match collapses other invitations until the next arrival",
           "description": "A chosen match collapses other invitations until the next arrival.",
           "file_path": "tools/multiplayer-layout.test.mjs",
-          "line_number": 344,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/multiplayer-layout.test.mjs#L344"
+          "line_number": 345,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/multiplayer-layout.test.mjs#L345"
         },
         {
           "test_id": "tools/nav-screenshot.test.mjs::PNG compression and small color rounding differences are harmless",
@@ -11487,9 +11527,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/loading-gate.test.mjs#L33"
         },
         {
-          "test_id": "tools/loading-gate.test.mjs::all twelve games sit behind the loading gate",
-          "test_name": "all twelve games sit behind the loading gate",
-          "description": "All twelve games sit behind the loading gate.",
+          "test_id": "tools/loading-gate.test.mjs::all original games sit behind the loading gate",
+          "test_name": "all original games sit behind the loading gate",
+          "description": "All original games sit behind the loading gate.",
           "file_path": "tools/loading-gate.test.mjs",
           "line_number": 44,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/loading-gate.test.mjs#L44"
