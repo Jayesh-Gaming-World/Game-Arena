@@ -66,13 +66,20 @@ test("collaborator renaming a protected file away is rejected", () => {
   assert.deepEqual(r.protectedChanges, ["AGENTS.md"]);
 });
 
-test("collaborator changing unprotected workflow files is allowed", () => {
-  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/lobby-smoke.yml", "docs/ci.md"] }));
+test("collaborator changing lobby-smoke.yml passes when the enforce-rules job is unchanged", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  const edited = workflow.replace("timeout-minutes: 10", "timeout-minutes: 12");
+  assert.notEqual(edited, workflow);
+  const r = evaluatePrRules(base({
+    author: "vsundramurthy",
+    files: [".github/workflows/lobby-smoke.yml", "docs/ci.md"],
+    workflowGuard: { checked: true, baseText: workflow, headText: edited },
+  }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
 test("similarly named but unprotected paths are not protected", () => {
-  const r = evaluatePrRules(base({ author: "vsundramurthy", files: ["client/AGENTS.md", "docs/AGENTS.md", ".github/workflows/enforce-rules.yaml"] }));
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: ["client/AGENTS.md", "docs/AGENTS.md", ".github/workflows/enforce-rules.yml.bak"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 

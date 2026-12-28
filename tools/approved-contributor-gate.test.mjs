@@ -301,7 +301,7 @@ test("no pull_request_target contributor gate workflow remains", () => {
   // Feedback #237: enforce-rules runs inside the unified Lobby startup workflow.
   assert.ok(workflows.includes("lobby-smoke.yml"), "Lobby startup workflow is present");
   assert.ok(!workflows.includes("enforce-rules.yml"), "enforce-rules runs once, inside the Lobby startup workflow");
-  assert.match(readFileSync(new URL("lobby-smoke.yml", dir), "utf8"), /\n  enforce-rules:\n[\s\S]*?node tools\/check_pr_rules\.mjs/);
+  assert.match(readFileSync(new URL("lobby-smoke.yml", dir), "utf8"), /\n  enforce-rules:\n[\s\S]*?tools\/check_pr_rules\.mjs/);
   for (const name of workflows) {
     const wf = readFileSync(new URL(name, dir), "utf8");
     assert.doesNotMatch(wf, /^\s*pull_request_target\s*:/m, `${name} must not use pull_request_target`);

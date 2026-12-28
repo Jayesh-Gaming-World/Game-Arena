@@ -36,7 +36,9 @@ test("enforce-rules and security run once, inside the unified Lobby startup work
   assert.deepEqual(files.sort(), ["isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml"]);
   for (const name of MANDATORY) assert.match(workflow, new RegExp("\\n  " + name + ":\\n"), name);
   assert.match(job("enforce-rules"), /^    name: enforce-rules$/m);
-  assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
+  assert.match(job("enforce-rules"), /node "\$trusted\/tools\/check_pr_rules\.mjs"/);
+  // Feedback #249: the checker runs from the base commit, not the pull request.
+  assert.match(job("enforce-rules"), /git archive "\$BASE_SHA" tools/);
   assert.match(job("security"), /bash tools\/test-backend\.sh/);
   assert.match(job("security"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.

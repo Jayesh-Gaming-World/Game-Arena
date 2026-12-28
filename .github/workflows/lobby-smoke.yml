@@ -87,7 +87,24 @@ jobs:
               files,
             }));
           '
-          node tools/check_pr_rules.mjs pr-rules-input.json
+          # Run the checker from the base commit (feedback #249), so a pull
+          # request cannot switch off the enforce-rules job guard by editing
+          # tools/check_pr_rules.mjs or tools/enforce_rules_job_guard.mjs.
+          # Pull requests that change this job are owner-only.
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --quiet origin "$BASE_SHA" || true
+          fi
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "::error title=enforce-rules::Base commit ${BASE_SHA} is unavailable; cannot load the trusted checker."
+            exit 1
+          fi
+          trusted="$RUNNER_TEMP/enforce-rules-base"
+          rm -rf "$trusted"
+          mkdir -p "$trusted"
+          git archive "$BASE_SHA" tools | tar -x -C "$trusted"
+          test -f "$trusted/tools/check_pr_rules.mjs"
+          PR_BASE_SHA="$BASE_SHA" node "$trusted/tools/check_pr_rules.mjs" pr-rules-input.json
 
   security:
     # security never ran on manual runs; title or body edits only re-run enforce-rules.

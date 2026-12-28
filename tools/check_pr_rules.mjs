@@ -9,9 +9,16 @@
 // or assembled from PR_AUTHOR, PR_TITLE, PR_BODY and PR_FILES (JSON array or
 // newline-separated paths). Exit code 0 = pass, 1 = rule violation, 2 = bad input.
 
-import { readFileSync, appendFileSync } from "node:fs";
+import { readFileSync, appendFileSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT } from "./approved_contributor_gate.mjs";
+import {
+  LOBBY_WORKFLOW,
+  RETIRED_ENFORCE_RULES_WORKFLOWS,
+  compareEnforceRulesGuard,
+  guardErrorMessage,
+} from "./enforce_rules_job_guard.mjs";
 
 export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_gate.mjs";
 
@@ -110,9 +117,111 @@ function noTestsReason(body) {
 }
 
 /**
+ * Rule 5 (feedback #249): non-owner collaborators may edit other jobs in
+ * lobby-smoke.yml but not the enforce-rules job or the pull_request trigger
+ * that runs it, and may not bring back a separate enforce-rules workflow.
+ * workflowGuard is { checked, baseText, headText, error } loaded by the CLI,
+ * or omitted when the workflow was not touched.
+ */
+export function enforceRulesJobGuardErrors({ author = "", files = [], workflowGuard = null } = {}) {
+  const who = String(author ?? "").trim();
+  if (who.toLowerCase() === OWNER) return [];
+  const paths = changedPaths(files);
+  const errors = [];
+  const revived = paths.filter((p) => RETIRED_ENFORCE_RULES_WORKFLOWS.includes(p));
+  if (revived.length) {
+    errors.push(
+      `A separate enforce-rules workflow must not be added or changed by collaborators; enforce-rules runs as a protected job in ${LOBBY_WORKFLOW}. ` +
+        `Changed by "${who || "unknown"}": ${revived.join(", ")}. Remove it and propose the change to @jayeshVenkat instead.`,
+    );
+  }
+  if (!paths.includes(LOBBY_WORKFLOW)) return errors;
+  if (!workflowGuard || !workflowGuard.checked) {
+    errors.push(
+      `${LOBBY_WORKFLOW} changed, but enforce-rules could not compare its base and head versions` +
+        (workflowGuard?.error ? ` (${workflowGuard.error})` : "") +
+        ". The protected enforce-rules job cannot be verified, so this check fails closed. Re-run after the base commit is available, or ask @jayeshVenkat.",
+    );
+    return errors;
+  }
+  const problems = compareEnforceRulesGuard({ baseText: workflowGuard.baseText, headText: workflowGuard.headText });
+  if (problems.length) errors.push(guardErrorMessage(problems, who));
+  return errors;
+}
+
+function git(args) {
+  return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+}
+
+function gitShow(rev, path) {
+  try {
+    return git(["show", `${rev}:${path}`]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Load the base (merge-base with the PR base) and head versions of lobby-smoke.yml.
+ * Uses PR_BASE_SHA, or the pull_request event in GITHUB_EVENT_PATH.
+ */
+export function loadWorkflowGuard(env = process.env) {
+  try {
+    let baseSha = String(env.PR_BASE_SHA ?? "").trim();
+    let headSha = String(env.PR_HEAD_SHA ?? "").trim();
+    let number = String(env.PR_NUMBER ?? "").trim();
+    if ((!baseSha || !headSha) && env.GITHUB_EVENT_PATH && existsSync(env.GITHUB_EVENT_PATH)) {
+      const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+      baseSha ||= String(event?.pull_request?.base?.sha ?? "");
+      headSha ||= String(event?.pull_request?.head?.sha ?? "");
+      number ||= String(event?.pull_request?.number ?? event?.number ?? "");
+    }
+    if (!baseSha) return { checked: false, error: "base commit unknown" };
+    const have = (rev) => {
+      try {
+        git(["cat-file", "-e", `${rev}^{commit}`]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (!have(baseSha)) {
+      try {
+        git(["fetch", "--no-tags", "--quiet", "origin", baseSha]);
+      } catch {
+        // fall through to the availability check
+      }
+    }
+    if (!have(baseSha)) return { checked: false, error: `base commit ${baseSha.slice(0, 12)} is not available` };
+    let headRev = "HEAD";
+    if (headSha && !have(headSha) && number) {
+      try {
+        git(["fetch", "--no-tags", "--quiet", "origin", `refs/pull/${number}/head`]);
+      } catch {
+        // fall through
+      }
+    }
+    if (headSha && have(headSha)) headRev = headSha;
+    let mergeBase = baseSha;
+    try {
+      mergeBase = git(["merge-base", baseSha, headRev]).trim() || baseSha;
+    } catch {
+      mergeBase = baseSha;
+    }
+    return {
+      checked: true,
+      baseText: gitShow(mergeBase, LOBBY_WORKFLOW),
+      headText: gitShow(headRev, LOBBY_WORKFLOW),
+    };
+  } catch (err) {
+    return { checked: false, error: err.message };
+  }
+}
+
+/**
  * Evaluate all rules. Returns { ok, errors, warnings, feedbackIds, protectedChanges }.
  */
-export function evaluatePrRules({ author = "", title = "", body = "", files = [] } = {}) {
+export function evaluatePrRules({ author = "", title = "", body = "", files = [], workflowGuard = null } = {}) {
   const errors = [];
   const warnings = [];
   const paths = changedPaths(files);
@@ -188,7 +297,11 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
-  return { ok: errors.length === 0, errors, warnings, feedbackIds, protectedChanges, codeChanges, testChanges, lifecycleOwner };
+  // Rule 5: narrow guard for the enforce-rules job inside lobby-smoke.yml.
+  const guardErrors = enforceRulesJobGuardErrors({ author, files, workflowGuard });
+  errors.push(...guardErrors);
+
+  return { ok: errors.length === 0, errors, warnings, feedbackIds, protectedChanges, codeChanges, testChanges, lifecycleOwner, guardErrors };
 }
 
 export function formatSummary(result, input = {}) {
@@ -248,6 +361,13 @@ function main() {
   } catch (err) {
     console.error(`enforce-rules: could not read PR input: ${err.message}`);
     process.exit(2);
+  }
+  const who = String(input?.author ?? "").trim().toLowerCase();
+  if (
+    input && typeof input === "object" && input.workflowGuard === undefined &&
+    who !== OWNER && changedPaths(input.files).includes(LOBBY_WORKFLOW)
+  ) {
+    input.workflowGuard = loadWorkflowGuard();
   }
   const result = evaluatePrRules(input);
   const summary = formatSummary(result, input);

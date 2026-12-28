@@ -76,6 +76,56 @@ the change needs plus a `has_suites` flag, gate the matrix on
 `needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
 `max-parallel` below the account's concurrent runner limit.
 
+## Protected enforce-rules job (feedback #249)
+
+`enforce-rules` shares `.github/workflows/lobby-smoke.yml` with jobs that
+collaborators may edit (`plan`, `security`, `game-performance`, `watchdog`
+and the browser suites). Locking the whole file would block those edits, so
+`enforce-rules` protects only its own job and the trigger that runs it.
+
+When a pull request author other than `jayeshVenkat` changes
+`.github/workflows/lobby-smoke.yml`, `tools/check_pr_rules.mjs` loads the
+merge-base and head versions of the file (`PR_BASE_SHA`, or the
+`pull_request` event in `GITHUB_EVENT_PATH`) and compares them structurally
+with `tools/enforce_rules_job_guard.mjs`. Comments and key order are ignored.
+The check fails when the pull request:
+
+- changes, deletes or renames `jobs.enforce-rules` (steps, `if`, `name`,
+  `continue-on-error`, permissions or any other key of that job);
+- deletes or renames `.github/workflows/lobby-smoke.yml`;
+- removes the `pull_request` trigger, or drops any `pull_request` activity
+  type that the base workflow runs on (`opened`, `edited`, `synchronize`,
+  `reopened`, and `ready_for_review` if it is added later);
+- adds or changes a `pull_request` `paths`, `paths-ignore`, `branches` or
+  `branches-ignore` filter, which could stop `enforce-rules` from running;
+- changes top-level `permissions`, `defaults` or `env`, which apply to the
+  `enforce-rules` job;
+- adds another job that reports the check name `enforce-rules`;
+- cannot be parsed, or the base version cannot be loaded (fails closed).
+
+Edits to any other job in the same file pass. Adding trigger types passes.
+The repository owner may change the job.
+
+A separate `.github/workflows/enforce-rules.yml` (or `.yaml`) must not be
+brought back by collaborators, because a second check with the same name
+could report success in place of the guarded job.
+
+**Trusted checker.** The `enforce-rules` job runs
+`tools/check_pr_rules.mjs` from the pull request's base commit
+(`git archive` of the base `tools/` directory), not from the pull request.
+Editing the checker or the guard in a pull request therefore does not switch
+the guard off. The workflow definition itself still comes from the pull
+request merge commit, as with every `pull_request` workflow, so this guard
+is a backstop alongside branch protection rather than a replacement for it.
+
+**Reuse on another project.** Keep the protected job in the shared workflow,
+copy `tools/enforce_rules_job_guard.mjs`, call it from the rule checker with
+the base and head workflow text, run the checker from the base commit, and
+set the owner login. Adjust the workflow path and job id constants at the
+top of the guard module.
+
+Tests: `node --test tools/enforce-rules-job-guard.test.mjs`.
+
 ## Path-scoped pull request CI and full post-merge CI on main
 
 Pull requests run only the browser checks that cover the files they change.

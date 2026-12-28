@@ -445,6 +445,13 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `.github/workflows/enforce-rules.yml`
 - `.github/PULL_REQUEST_TEMPLATE.md`
 
+The `enforce-rules` job inside `.github/workflows/lobby-smoke.yml` is
+protected the same way, but narrowly: collaborators may edit the other jobs
+in that file, and `enforce-rules` fails if they change, delete or rename
+`jobs.enforce-rules`, drop a `pull_request` activity type that runs it, or
+bring back `.github/workflows/enforce-rules.yml`. See
+[docs/ci.md](docs/ci.md#protected-enforce-rules-job-feedback-249).
+
 - **Maintainer-only edits.** Only the repository maintainer
   (`jayeshVenkat`) may modify `AGENTS.md` or any other protected
   repository file.
