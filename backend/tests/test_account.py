@@ -415,3 +415,132 @@ def test_account_delete_succeeds_when_multiplayer_tables_are_missing(
         with db.get_connection() as connection:
             connection.execute(SCHEMA)
             connection.commit()
+
+
+
+def test_account_info_requires_valid_current_session(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    unauthorized = client.get("/api/account/info")
+    assert unauthorized.status_code == 401
+    assert "no-store" in unauthorized.headers["cache-control"]
+
+    headers = _login(client, monkeypatch, "info-expired", "Ada")
+    from app.auth import _hash_token
+
+    with db.get_connection() as connection:
+        connection.execute(
+            "UPDATE sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = %s",
+            (_hash_token(headers["Authorization"].split(" ", 1)[1]),),
+        )
+        connection.commit()
+
+    expired = client.get("/api/account/info", headers=headers)
+    assert expired.status_code == 401
+    assert "no-store" in expired.headers["cache-control"]
+    assert '"email"' not in expired.text
+
+
+def test_account_info_is_minimal_and_bound_to_current_session(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import gamer_id
+    from app.auth import _hash_token
+
+    first = _login(client, monkeypatch, "info-first", "Ada")
+    first_id = _user_id(first)
+    assert client.post("/api/account/gamer-id", headers=first, json={"gamer_id": "AdaRacer"}).status_code == 200
+    assert client.post("/api/account/gamer-id", headers=first, json={"gamer_id": "AdaPlayer"}).status_code == 200
+    newer = _login(client, monkeypatch, "info-first", "Ada")
+    second = _login(client, monkeypatch, "info-second", "Bea")
+    second_id = _user_id(second)
+    with db.get_connection() as connection:
+        connection.execute(
+            "UPDATE users SET created_at = '2025-01-10 05:30:00+00' WHERE id = %s",
+            (first_id,),
+        )
+        connection.execute(
+            "UPDATE sessions SET created_at = '2025-02-01 03:45:00+00' WHERE token_hash = %s",
+            (_hash_token(first["Authorization"].split(" ", 1)[1]),),
+        )
+        connection.execute(
+            "UPDATE sessions SET created_at = '2025-03-02 01:20:00+00' WHERE token_hash = %s",
+            (_hash_token(newer["Authorization"].split(" ", 1)[1]),),
+        )
+        connection.execute(
+            "UPDATE user_identities SET email = 'ada@example.com' WHERE user_id = %s AND provider = 'google'",
+            (first_id,),
+        )
+        connection.execute(
+            "INSERT INTO user_identities (user_id, provider, provider_user_id, email) VALUES (%s, 'apple', 'info-alt', 'alternate@example.com')",
+            (first_id,),
+        )
+        connection.execute(
+            "UPDATE user_identities SET email = 'bea@example.com' WHERE user_id = %s",
+            (second_id,),
+        )
+        connection.commit()
+
+    client.cookies.set("mb_session", second["Authorization"].split(" ", 1)[1])
+    # An explicit bearer must win over another user's cookie. Query parameters
+    # cannot change the account or provider that the session authorizes.
+    info = client.get(
+        f"/api/account/info?user_id={second_id}&provider=apple", headers=first,
+    )
+    assert info.status_code == 200
+    assert info.headers["cache-control"] == "private, no-store"
+    assert info.json() == {
+        "gamer_id": "AdaPlayer",
+        "provider": "google",
+        "email": "ada@example.com",
+        "member_since": "2025-01-10T05:30:00Z",
+        "session_started_at": "2025-02-01T03:45:00Z",
+        "gamer_id_changes_remaining": gamer_id.MAX_CHANGES - 1,
+        "gamer_id_next_change_at": None,
+    }
+    assert "bea@example.com" not in info.text
+    assert "alternate@example.com" not in info.text
+    assert "token" not in info.text
+    assert "provider_user_id" not in info.text
+
+    newer_info = client.get("/api/account/info", headers=newer)
+    assert newer_info.status_code == 200
+    assert newer_info.json()["session_started_at"] == "2025-03-02T01:20:00Z"
+
+    # No bearer means the currently signed-in browser session, not the last
+    # account-info reply or the most recently created session for another user.
+    cookie_info = client.get("/api/account/info")
+    assert cookie_info.status_code == 200
+    assert cookie_info.json()["email"] == "bea@example.com"
+    assert "ada@example.com" not in cookie_info.text
+    profile = client.get("/api/me", headers=first)
+    assert profile.status_code == 200
+    assert '"email"' not in profile.text
+    assert "ada@example.com" not in profile.text
+    assert "session_started_at" not in profile.json()
+
+
+def test_account_info_handles_missing_and_ambiguous_provider_email(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = _login(client, monkeypatch, "info-no-email", "Ada")
+    user_id = _user_id(headers)
+    info = client.get("/api/account/info", headers=headers)
+    assert info.status_code == 200
+    assert info.json()["email"] is None
+    assert info.json()["gamer_id"] is None
+
+    with db.get_connection() as connection:
+        connection.execute(
+            "UPDATE user_identities SET email = 'one@example.com' WHERE user_id = %s",
+            (user_id,),
+        )
+        connection.execute(
+            "INSERT INTO user_identities (user_id, provider, provider_user_id, email) VALUES (%s, 'google', 'info-ambiguous', 'two@example.com')",
+            (user_id,),
+        )
+        connection.commit()
+
+    ambiguous = client.get("/api/account/info", headers=headers)
+    assert ambiguous.status_code == 200
+    assert ambiguous.json()["email"] is None
+    assert "one@example.com" not in ambiguous.text
+    assert "two@example.com" not in ambiguous.text

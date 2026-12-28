@@ -2,7 +2,7 @@
 
 This document defines how long Game Arena keeps sign-in sessions and private feedback
 reports, which records are exempt, who owns the policy, and how cleanup runs.
-It also describes the signed-in self-service path for data export and account deletion.
+It also describes the signed-in self-service paths for account information, data export and account deletion.
 
 ## Policy
 
@@ -20,10 +20,11 @@ survive account deletion. Those surviving reports are unlinked from the deleted 
 
 ## Self-service export and deletion
 
-Signed-in players use **Settings → Player → Account & data**.
+Signed-in players use **Settings → Player → Account Info** to check their current account and **Settings → Player → Account & data** for export and deletion.
 
 | Action | Path | Auth | Result |
 | --- | --- | --- | --- |
+| View my account info | `GET /api/account/info` | Signed-in session required (`401` otherwise) | Non-cacheable account summary for the current user and session only: Gamer ID, current sign-in provider, that provider's stored email when available, original member date, current session creation date, and Gamer ID change quota. Email is masked by default in Settings and is never added to public profiles or leaderboards. No session tokens, provider IDs, or unrelated account records are returned. |
 | Download my data | `GET /api/account/data` | Signed-in session required (`401` otherwise) | JSON of **only** that player's account profile (`id`, `display_name`, `created_at`), linked OAuth identities (`provider`, plus that player's own stored `email` and `email_verified`, which are never shown in public responses), active session metadata (`provider`, `created_at`, `expires_at`), Arena Currency wallet and challenge progress, account-linked scores, and that player's private feedback reports, plus `exported_at` and a `retention_policy` summary. Tokens, token hashes, provider user IDs, and other secrets are never included. |
 | Delete my account | `POST /api/account/delete` | Signed-in session required (`401` otherwise) and body `{"confirm":"DELETE"}` (`400`/`422` if missing or wrong) | In one transaction: delete the `users` row, `user_identities`, `sessions`, account wallet and challenge records, account-linked `scores`, and short-lived multiplayer queue and match rows keyed `user:{id}` (`club_queue`, `hyper_puck_queue`, `hyper_puck_matches`, `hyper_puck_reward_claims`). Apply the private-feedback rules below. Clear the `mb_session` cookie in the response. |
 

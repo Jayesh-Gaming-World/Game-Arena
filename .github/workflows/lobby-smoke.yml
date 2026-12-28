@@ -20,6 +20,8 @@ jobs:
             args: --smoke
           - check: Dialog regressions
             args: ""
+          - check: Account Info UI
+            args: --account-info
           - check: Active Players UI
             args: --active-players
           - check: Git Workflow UI
@@ -70,7 +72,7 @@ jobs:
       - run: npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - run: node --experimental-strip-types tools/build-web.ts
       - name: Prepare in-game assets
-        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI'
+        if: matrix.check != 'Lobby smoke' && matrix.check != 'Git Workflow UI' && matrix.check != 'Account Info UI'
         run: npm run build:models
       - name: Exercise the exported app
         run: |
@@ -80,6 +82,8 @@ jobs:
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/active-players.browser.mjs
           elif [ "${{ matrix.args }}" = "--git-workflow" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/git-workflow.browser.mjs
+          elif [ "${{ matrix.args }}" = "--account-info" ]; then
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/account-info.browser.mjs
           elif [ "${{ matrix.args }}" = "--arena-shop" ]; then
             NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/shop.browser.mjs
           elif [ "${{ matrix.args }}" = "--fast-hoops" ]; then
@@ -113,6 +117,13 @@ jobs:
         with:
           name: Git Workflow UI review screenshots
           path: git-workflow-*.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check == 'Account Info UI'
+        with:
+          name: Account Info UI review screenshots
+          path: account-info-*.png
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
