@@ -272,6 +272,52 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
   3. **Merged and `fixed`:** the lifecycle owner verifies merged `main` on
      desktop web and mobile web, then closes the feedback item.
 
+## Protected repository files — mandatory pre-submission validation
+
+Protected repository files are the rule files that only the repository
+maintainer may change. `enforce-rules` treats these paths as protected
+(see `PROTECTED_PATHS` in [`tools/check_pr_rules.mjs`](tools/check_pr_rules.mjs)
+and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
+
+- `AGENTS.md`
+- `docs/feedback-mcp.md`
+- `.github/CODEOWNERS`
+- `.github/workflows/enforce-rules.yml`
+- `.github/PULL_REQUEST_TEMPLATE.md`
+
+- **Maintainer-only edits.** Only the repository maintainer
+  (`jayeshVenkat`) may modify `AGENTS.md` or any other protected
+  repository file.
+- **Read-only for everyone else.** All non-maintainer contributors must
+  treat protected files as read-only.
+- **Check before submitting.** Before committing, pushing, or opening a
+  PR, inspect the proposed changes against upstream `main` and verify
+  that no unauthorized protected-file modifications are included, for
+  example with `git fetch origin main` followed by
+  `git diff --name-only origin/main...HEAD` (use the upstream remote
+  name, such as `upstream/main`, when working from a fork), and also check
+  uncommitted and staged edits with `git status` and
+  `git diff --name-only origin/main`. Compare renamed paths by both
+  their old and new names.
+- **Remove unauthorized changes.** If an unauthorized modification is
+  detected, remove it from the proposed changes while preserving
+  unrelated work, for example by restoring only the protected paths from
+  upstream `main` (`git checkout origin/main -- <protected-path>`)
+  and keeping every other change.
+- **Ask the maintainer.** If the task requires a protected-file
+  modification, report the dependency to the maintainer and request a
+  separate maintainer-owned change. Continue with the unrelated work that
+  does not depend on it.
+- **Never rely on CI.** Never intentionally submit unauthorized
+  protected-file changes or rely on CI to catch them. The pre-submission
+  check is the contributor's own responsibility.
+- **Everyone is covered.** This rule applies to every human, AI
+  assistant, bot, and automated scheduler.
+- **`enforce-rules` stays as a backstop.** The existing
+  `enforce-rules` CI check is retained as a secondary enforcement
+  mechanism. It does not replace this pre-submission validation, and
+  nothing in this section weakens or removes `enforce-rules`.
+
 ## Connect your accounts once
 
 1. **Fork Game Arena.** Open [Game Arena](https://github.com/Jayesh-Gaming-World/Game-Arena)
