@@ -4,10 +4,29 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+
+# Priority lanes (feedback #272): see docs/ci.md.
+concurrency:
+  group: >-
+    ${{
+      github.event_name != 'pull_request'
+      && format('{0}-fast-{1}', github.workflow, github.run_id)
+      || (github.event.pull_request.draft != true
+          || contains(github.event.pull_request.labels.*.name, 'priority:critical')
+          || contains(github.event.pull_request.labels.*.name, 'priority:high'))
+      && format('{0}-fast-pr-{1}', github.workflow, github.event.pull_request.number)
+      || format('{0}-draft-slot-{1}', github.workflow, ((endsWith(format('{0}', github.event.pull_request.number), '0') || endsWith(format('{0}', github.event.pull_request.number), '2') || endsWith(format('{0}', github.event.pull_request.number), '4') || endsWith(format('{0}', github.event.pull_request.number), '6') || endsWith(format('{0}', github.event.pull_request.number), '8')) && 0 || 1))
+    }}
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
+  pull-requests: read
+  actions: write
+  issues: write
 
 jobs:
   multiplayer-plan:
@@ -21,6 +40,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Yield while a priority:critical pull request is active
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: node tools/ci-priority-lane.mjs gate
       - name: Decide whether this pull request needs the browser check
         id: affected
         env:
@@ -109,7 +138,14 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 3
+      # Priority lanes (feedback #272): standard drafts keep 3; priority lanes may use all 4 shards.
+      max-parallel: >-
+        ${{
+          github.event_name == 'pull_request' && github.event.pull_request.draft == true
+          && !contains(github.event.pull_request.labels.*.name, 'priority:critical')
+          && !contains(github.event.pull_request.labels.*.name, 'priority:high')
+          && 3 || 4
+        }}
       matrix:
         # Longest groups first; each uses its own server, Postgres and browser.
         group: [turbo-live, layouts, interactions, club-duel-final]
