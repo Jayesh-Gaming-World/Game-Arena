@@ -2709,7 +2709,8 @@ function Arena({ signOut }: { signOut: () => void }) {
           style={styles.modalBackdrop}
           onPress={() => setAcInfoOpen(false)}
           accessible={false}
-          focusable={false}
+          // null omits tabindex: Pressable ignores the focusable prop and would add a tab stop.
+          tabIndex={null as unknown as undefined}
         >
           <Pressable
             nativeID="arena-ac-dialog"
