@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import {
   APPROVED_CONTRIBUTORS_URL,
   decideGate,
@@ -294,18 +294,45 @@ test("PR template asks for Feedback and Lifecycle-Owner lines", () => {
   assert.equal(existsSync(new URL(".github/approved-contributors.json", root)), false);
 });
 
-test("gate workflow uses pull_request_target without checking out PR code", () => {
-  const wf = read(".github/workflows/approved-contributor-gate.yml");
-  assert.match(wf, /pull_request_target:/);
-  assert.match(wf, /types: \[opened, reopened, edited, synchronize\]/);
-  assert.doesNotMatch(wf, /actions\/checkout/);
-  assert.doesNotMatch(wf, /pull_request\.head/);
-  assert.doesNotMatch(wf, /^\s*pull_request:\s*$/m);
-  assert.match(wf, /pull-requests: write/);
-  assert.match(wf, /issues: write/);
-  assert.doesNotMatch(wf, /contents: write/);
-  assert.match(wf, /ref: baseSha/);
-  assert.match(wf, /tools\/approved_contributor_gate\.mjs/);
+test("no pull_request_target contributor gate workflow remains", () => {
+  assert.equal(existsSync(new URL(".github/workflows/approved-contributor-gate.yml", root)), false);
+  const dir = new URL(".github/workflows/", root);
+  const workflows = readdirSync(dir).filter((name) => /\.ya?ml$/.test(name));
+  assert.ok(workflows.includes("enforce-rules.yml"), "enforce-rules workflow is present");
+  for (const name of workflows) {
+    const wf = readFileSync(new URL(name, dir), "utf8");
+    assert.doesNotMatch(wf, /^\s*pull_request_target\s*:/m, `${name} must not use pull_request_target`);
+  }
+});
+
+test("enforce-rules still imports the Lifecycle-Owner helpers", () => {
+  const rules = read("tools/check_pr_rules.mjs");
+  assert.match(rules, /from "\.\/approved_contributor_gate\.mjs"/);
+  assert.match(rules, /parseLifecycleOwner/);
+  assert.equal(existsSync(new URL("tools/approved_contributor_gate.mjs", root)), true);
+});
+
+test("docs say the webhook review/gate routine gates contributors and syncs actor labels", () => {
+  for (const doc of ["AGENTS.md", "CONTRIBUTING.md", "docs/PROJECT_SETUP_PLAYBOOK.md"]) {
+    const text = read(doc);
+    assert.doesNotMatch(text, /approved-contributor-gate\.yml/, doc);
+    assert.doesNotMatch(text, /\]\([^)]*approved-contributor-gate/, doc);
+    assert.match(text, /webhook review\/gate routine/, doc);
+    assert.match(text, /\/api\/contributors\/approved/, doc);
+    assert.match(text, /actor:<slug>/, doc);
+    assert.match(text, /`enforce-rules` (still validates|fails)/, doc);
+    assert.match(text, /Feedback: #<id>/, doc);
+    assert.match(text, /Lifecycle-Owner: <github_login> \(<actor>\)/, doc);
+  }
+  for (const doc of ["AGENTS.md", "CONTRIBUTING.md"]) {
+    const text = read(doc);
+    assert.match(text, /No `pull_request_target` GitHub Action is needed/, doc);
+    assert.match(text, /`enforce-rules` still validates `Feedback: #<id>` and/, doc);
+    assert.doesNotMatch(text, /the gate then swaps/, doc);
+  }
+  const playbook = read("docs/PROJECT_SETUP_PLAYBOOK.md");
+  assert.match(playbook, /does not use a\s+`pull_request_target` workflow/);
+  assert.doesNotMatch(playbook, /approved contributor gate/);
 });
 
 test("docs describe the Private Contributors contract and handoff lifecycle", () => {

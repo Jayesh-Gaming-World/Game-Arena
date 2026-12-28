@@ -13,8 +13,8 @@
       Lifecycle-Owner: jayeshVenkat (grok-bot)
       Lifecycle-Owner: vsundramurthy (chatgpt)
       Lifecycle-Owner: y3shw8nth (human)
-    The approved-contributor gate applies a matching actor:<slug> label so each
-    owner can find only its own pull requests.
+    The maintainer's webhook review/gate routine applies a matching actor:<slug>
+    label so each owner can find only its own pull requests.
   -->
 - Scope / Game / Tags / Learning: <!-- scope, optional game slug, tags and the reusable learning recorded on the feedback item -->
 - Learnings checked: <!-- all_games / multiplayer learnings queried before new game or cross-game work, or N/A -->

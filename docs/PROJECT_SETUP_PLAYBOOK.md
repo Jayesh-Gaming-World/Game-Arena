@@ -37,8 +37,8 @@ addresses into the repository, pull requests, feedback items or chat.
 | Neon Postgres | Stores application data, the feedback tables and the `approved_contributors` allowlist. Connected through `DATABASE_URL`. |
 | Vercel (Pro) | Hosts the FastAPI backend and the exported web app. Only `main` is deployed automatically (see [section 7](#7-vercel-pro-and-environment-configuration)). |
 | Feedback MCP | Remote MCP server at `<production-url>/mcp` with GitHub OAuth. Lets approved contributors' assistants read, file, triage and close feedback without database credentials. |
-| GitHub Actions | Required pull request verification: `enforce-rules`, `security`, `game-performance`, `watchdog`, plus the approved contributor gate. |
-| Review and auto-merge bot | A maintainer bot started by a GitHub `pull_request` webhook. It reviews non-draft pull requests and merges only when satisfied. |
+| GitHub Actions | Required pull request verification: `enforce-rules`, `security`, `game-performance` and `watchdog`. |
+| Review and auto-merge bot | A maintainer bot started by a GitHub `pull_request` webhook. It reviews non-draft pull requests and merges only when satisfied. Its review/gate routine also auto-closes pull requests from unapproved or revoked authors and syncs `actor:<slug>` labels from the `Lifecycle-Owner` line. |
 | Cloud execution box (optional) | A persistent Linux machine where bots clone the repo, run tests, push branches and resolve merge conflicts while the owner's laptop is closed. |
 
 Game Arena itself is a FastAPI backend (`backend/app/`) that serves an Expo
@@ -166,8 +166,9 @@ These are two separate lists and must stay separate:
   Contributors** (`client/src/dev/PrivateContributorsPage.web.tsx`):
   add a GitHub login, revoke or restore it, and toggle
   **Allow auto-merge once CI checks pass** (`auto_merge_enabled`).
-- Revoking a contributor blocks their Feedback MCP access (`403`) and makes
-  the pull request gate fail (and close newly opened or reopened PRs).
+- Revoking a contributor blocks their Feedback MCP access (`403`), and the
+  maintainer's webhook review/gate routine closes their newly opened or
+  reopened pull requests and refuses to merge them.
 
 ### Once the repository goes private
 
@@ -187,7 +188,6 @@ item and pull request.
 | `security` | `.github/workflows/backend-security.yml` | Builds the web app, runs backend tests against disposable Postgres 16 and runs `node --test tools/*.test.mjs`. |
 | `game-performance` | `.github/workflows/lobby-smoke.yml` | Type-checks the client and runs loading/performance Node tests. A new project substitutes its own performance gate. |
 | `watchdog` | `.github/workflows/lobby-smoke.yml` | Runs startup and rollback Node tests. |
-| `approved-contributor-gate` | `.github/workflows/approved-contributor-gate.yml` → `tools/approved_contributor_gate.mjs` | Checks the PR author against `GET /api/contributors/approved` and syncs the `actor:*` label. |
 
 Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 `.github/workflows/isolated-preview.yml`, `two-players` in
@@ -195,42 +195,47 @@ Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 and `two-players` are currently non-blocking.
 
 The four **mandatory** checks are `enforce-rules`, `security`,
-`game-performance` and `watchdog`. Treat the approved contributor gate as
-required too: it must pass before merge.
+`game-performance` and `watchdog`. The contributor gate is not a GitHub
+Actions check: the maintainer's webhook review/gate routine enforces it
+before merge (see below).
 
-### Approved contributor gate behavior
+### Contributor gate in the webhook review/gate routine
 
-- Trigger: `pull_request_target` on `opened`, `reopened`, `edited` and
-  `synchronize`. It loads `tools/approved_contributor_gate.mjs` from the
-  **base** commit through the GitHub API and never checks out or runs pull
-  request code.
-- The allowlist is fetched with retries (3 attempts, 3 s then 6 s apart).
-- Unapproved or revoked author: the check fails; if the event is `opened` or
-  `reopened`, the PR is closed with a short notice.
-- Allowlist unreachable or unexpected shape: the PR is left open and the
-  check fails (fail closed), so auto-merge stays blocked until a re-run.
+The contributor gate runs in the maintainer's GitHub webhook review/gate
+routine (section 6), not in a GitHub Actions workflow:
+
+- Trigger: `pull_request` webhook events, including `opened`, `reopened`,
+  `edited` and `synchronize`, for draft and non-draft pull requests. No
+  workflow checks out or runs pull request code.
+- The routine reads the live allowlist from
+  `GET /api/contributors/approved` (with retries).
+- Unapproved or revoked author: the pull request is closed with a short
+  notice and is never merged.
+- Allowlist unreachable or unexpected shape: the routine fails closed. It
+  does not merge and does not assume the author is approved.
 - Approved author: the `<actor>` from `Lifecycle-Owner` becomes a kebab-case
-  slug and exactly one `actor:<slug>` label is kept on the PR.
+  slug and exactly one `actor:<slug>` label is kept on the pull request.
+- `enforce-rules` still validates `Feedback: #<id>` and
+  `Lifecycle-Owner: <github_login> (<actor>)` in CI.
+
+`tools/approved_contributor_gate.mjs` stays in the repository because
+`tools/check_pr_rules.mjs` imports its `Lifecycle-Owner` parsing helpers, and
+its decision helpers document the gate behavior.
 
 ### Public-repo `pull_request_target` policy
 
 GitHub restricts `pull_request_target` on public repositories by default
 unless the repository or organization Actions policy explicitly allows it.
-When it is not allowed, the gate workflow ends with a startup failure and
-never runs, so unauthorized PRs are not auto-closed and `actor:*` labels are
-not applied. Choose one:
+A gate workflow that uses `pull_request_target` then ends with a startup
+failure and never runs. Game Arena therefore does not use a
+`pull_request_target` workflow: the webhook review/gate routine performs the
+auto-close and `actor:*` labeling instead, and no Actions policy change is
+needed. A new public project should do the same. Do not enable
+`pull_request_target` just for this gate, because a future workflow could
+accidentally run untrusted fork code with write permissions.
 
-1. Allow `pull_request_target` in the repository or organization Actions
-   policy (Settings → Actions → General), keeping the rule that the workflow
-   never checks out PR code; or
-2. Do the same work in the PR review webhook bot (section 6): on `opened`
-   and `reopened`, check the author against `GET /api/contributors/approved`,
-   close unapproved or revoked authors' PRs, and apply the `actor:*` label
-   from the `Lifecycle-Owner` line. Keep failing closed when the list is
-   unreachable.
-
-Either way, the review bot must check the approved list itself before
-merging, so a missing gate run can never let an unapproved PR merge.
+The review bot must always check the approved list itself before merging, so
+a missed gate event can never let an unapproved pull request merge.
 
 ## 5. Multi-human and multi-AI PR lifecycle contract
 
@@ -255,12 +260,11 @@ The same contract applies to every person and every assistant.
    ```
 
    `<actor>` is `human`, `grok-bot`, `chatgpt`, `claude`, `gemini` or another
-   assistant slug. `enforce-rules` fails when either is missing. The gate
-   applies the matching `actor:<slug>` label.
+   assistant slug. `enforce-rules` fails when either is missing. The webhook
+   review/gate routine applies the matching `actor:<slug>` label.
 4. **Stay in draft until checks pass.** Wait until `enforce-rules`,
    `security`, `game-performance` and `watchdog` pass on the latest head
-   (and the approved contributor gate passes), then mark the PR **ready for
-   review**. After every new push, wait for the checks on the new head again.
+   then mark the PR **ready for review**. After every new push, wait for the checks on the new head again.
 5. **Review.** The maintainer review bot reviews the diff, tests and quality,
    requests changes when not satisfied, and merges only when satisfied.
 6. **After merge: `fixed`.** Record the PR URL and merge commit in
@@ -293,9 +297,9 @@ Bots and schedulers find their own work with the `actor:*` labels:
 
 This discovery contract is also documented in `AGENTS.md` and
 `CONTRIBUTING.md` under **Private Contributors and pull request ownership**.
-The `actor:*` label is applied by the approved contributor gate when it runs;
-if the gate does not run (see the `pull_request_target` note in section 4),
-apply the label from the review webhook or by hand so discovery still works.
+The `actor:*` label is applied by the maintainer's webhook review/gate
+routine from the `Lifecycle-Owner` line. If a label is missing, the
+lifecycle owner can ask the maintainer to apply it so discovery still works.
 
 ## 6. Automated PR review and auto-merge webhook bot
 
@@ -312,8 +316,12 @@ apply the label from the review webhook or by hand so discovery still works.
    - `synchronize` (re-review after new commits)
    - `opened` (when a PR is opened as non-draft)
 
-   Draft PRs are not reviewed. If the gate runs from the webhook (section 4),
-   also handle `opened`/`reopened` for the contributor check and labels.
+   Draft PRs are not reviewed. The same routine also runs the contributor
+   gate (section 4) on `opened`, `reopened`, `edited` and `synchronize`,
+   including drafts: it checks the author against live
+   `GET /api/contributors/approved`, closes pull requests from unapproved or
+   revoked authors, and syncs the `actor:<slug>` label from the
+   `Lifecycle-Owner` line.
 
 ### 6.2 Review flow
 
@@ -325,7 +333,7 @@ apply the label from the review webhook or by hand so discovery still works.
 3. **Auto-merge flag:** if the author's `auto_merge_enabled` is `false`,
    review and comment, but leave the merge to the maintainer.
 4. Wait until `enforce-rules`, `security`, `game-performance` and
-   `watchdog` (and the approved contributor gate) finish on the latest head.
+   `watchdog` finish on the latest head.
    Any failure or missing mandatory check blocks the merge.
 5. **Review rubric:**
    - The PR references exactly one feedback item and has a valid
@@ -460,10 +468,12 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
    with the feedback-first, draft-first, `Feedback:` and `Lifecycle-Owner:`
    rules.
 9. Add the workflows: `enforce-rules`, `security`, the performance gate
-   (`game-performance`), `watchdog` and the approved contributor gate.
-   Decide how `pull_request_target` is handled on a public repo (section 4).
-10. Create the review/auto-merge bot routine and the GitHub `pull_request`
-    webhook pointing at `<YOUR_WEBHOOK_URL>` with `<WEBHOOK_SECRET>`.
+   (`game-performance`) and `watchdog`. Do not add a `pull_request_target`
+   contributor gate workflow on a public repo (section 4).
+10. Create the review/auto-merge bot routine, including the contributor
+    gate (auto-close unapproved or revoked authors' pull requests and sync
+    `actor:<slug>` labels), and the GitHub `pull_request` webhook pointing
+    at `<YOUR_WEBHOOK_URL>` with `<WEBHOOK_SECRET>`.
 11. Store the fine-grained push token as a bot environment secret, and connect
     a GitHub connector or App for opening and merging PRs.
 12. Connect each assistant to the Feedback MCP at `<production-url>/mcp`.
