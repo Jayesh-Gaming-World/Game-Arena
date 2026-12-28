@@ -39,16 +39,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
       - name: Verify checkout and prepare the app
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           node --test tools/github-preview.test.mjs
           python -m pip install -r backend/requirements.txt
-          npm ci --ignore-scripts
-          npm ci --prefix client --ignore-scripts
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix client --ignore-scripts --no-audit --no-fund
           npm run build
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
