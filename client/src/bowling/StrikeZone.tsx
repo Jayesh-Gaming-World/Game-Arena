@@ -1,6 +1,7 @@
 import { useDuel } from "../club/arenaDuel";
 import { StagePoster } from "../StagePoster";
-import {angles, type Angle } from "./camera";
+import type { Angle } from "./camera";
+import { CameraMenu } from "./CameraMenu";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -91,6 +92,8 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
   const [undo,setUndo]=useState<{match:ReturnType<typeof newMatch>;last:Turn|null;result:string}|null>(null);
   const busy=useRef(false);
   const {width,height}=useWindowDimensions();
+  const [stage,setStage]=useState({width:0,height:0});
+  const compactCamera=stage.width<560;
   const card=match.cards[match.player];
   const frame=card[card.length-1];
   const applied=match.cards.reduce((n,c)=>n+c.flat().length,0);
@@ -242,17 +245,18 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       </View>;
     })}
     </View>}
-    <View nativeID="bowling-stage" style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
+    <View nativeID="bowling-stage" onLayout={e=>{const {width:w,height:h}=e.nativeEvent.layout;setStage({width:w-6,height:h-6});}} style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
       <StagePoster source={require("../../assets/arena/strike-zone.jpg")} /><Canvas {...quality} camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#0b0a1c",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#0b0a1c",1)}}>
         <Lane shot={shot} rack={match.rack} roll={turn?.roll??null} replay={!!turn?.replay}
           color={turn?.color??colors[color]} angle={angle} paused={pauseMotion} onFinish={finish}
           onHit={()=>{if(sound&&turn)audio.hit(turn.roll.contacts.length);}}/>
       <WarmShaders /></Canvas>
-      <View pointerEvents="none" style={styles.overlay}>
+      <View pointerEvents="none" style={[styles.overlay,{right:compactCamera?112:180}]} {...({dataSet:{laneStatus:""}} as object)}>
         <Text style={styles.chip}>{stageLabel}</Text>
         <StageNote text={waitingToStart||turn||duel&&match.done?"":match.done?outcome:result} style={styles.chip}/>
       </View>
       <View pointerEvents="none" style={styles.stageRim}/>
+      <CameraMenu angle={angle} onChange={setAngle} stage={stage} compact={compactCamera} blocked={blocked}/>
       <MaximizeButton />
     </View>
     <View nativeID="bowling-controls" style={styles.section}>
@@ -266,13 +270,6 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       <Button title="2 players" disabled={blocked||!!turn} action={()=>start(2)} primary/>
       {reset&&<Button title="Cancel" action={()=>setReset(false)}/>}
     </View>}
-    <View nativeID="bowling-cameras" style={[styles.cameras,width<440&&{flexWrap:"wrap"}]}>
-      {angles.map(option=><Pressable key={option} accessibilityRole="button"
-        accessibilityLabel={option+" camera"} accessibilityState={{selected:angle===option}}
-        style={[styles.camera,width<440&&{minWidth:"25%"},angle===option&&styles.selectedCamera]} onPress={()=>setAngle(option)}>
-        <Text style={[styles.cameraLabel,angle===option&&{color:"#19132a"}]}>{option}</Text>
-      </Pressable>)}
-    </View>
     {!duel&&!choosingMatch&&match.cards.length===1?<BoostBar boosts={boosts} blocked={blocked} controls={{
       retry_shot:{ready:!!undo&&!turn,apply:()=>{if(!undo)return;setMatch(undo.match);setLast(undo.last);setResult(undo.result);setShot(initial);setUndo(null);}},
       power_boost:{ready:!turn,active:powerRolls,apply:()=>setPowerRolls(2)},
@@ -337,17 +334,11 @@ const styles=StyleSheet.create({
     boxShadow:"0 0 0 1px rgba(255,214,150,0.55), 0 0 12px rgba(150,110,255,0.45)"},
   frame:{fontSize:10,color:"#ffce84",fontWeight:"800"},
   mark:{fontSize:11,fontWeight:"800",color:"#fff"},
-  cameras:{flexDirection:"row",backgroundColor:"#1d1730",padding:4,borderRadius:14,borderWidth:1,borderColor:"rgba(185,154,255,0.28)",
-    backgroundImage:"linear-gradient(180deg, #2a2140 0%, #1b1530 100%)",boxShadow:"inset 0 2px 6px rgba(0,0,0,0.45)"},
-  camera:{flex:1,alignItems:"center",justifyContent:"center",minHeight:40,borderRadius:10},
-  selectedCamera:{backgroundColor:"#82e5ed",backgroundImage:"linear-gradient(180deg, #b6f6fa 0%, #7fe0ea 55%, #55c6d4 100%)",
-    boxShadow:"0 2px 10px rgba(110,230,240,0.45), inset 0 1px 0 rgba(255,255,255,0.6)"},
-  cameraLabel:{color:"#e5ddfa",fontSize:12,fontWeight:"800",letterSpacing:.3},
   stage:{...gameStageFrame,backgroundColor:"#161326",
     boxShadow:"0 14px 36px rgba(0,0,0,0.5), 0 0 0 1px rgba(120,80,200,0.25)"},
   stageRim:{position:"absolute",top:0,left:0,right:0,bottom:0,borderRadius:16,borderWidth:1,borderColor:"rgba(255,255,255,0.06)",
     boxShadow:"inset 0 0 60px rgba(5,3,16,0.55), inset 0 1px 0 rgba(255,226,168,0.25)"},
-  overlay:{position:"absolute",zIndex:2,top:8,left:8,right:56,flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:3},
+  overlay:{position:"absolute",zIndex:2,top:8,left:8,flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:3},
   chip:{backgroundColor:"rgba(14,10,30,0.78)",color:"#ffebc7",fontSize:12,fontWeight:"800",paddingVertical:6,paddingHorizontal:9,borderRadius:999,
     borderWidth:1,borderColor:"rgba(255,206,132,0.35)",overflow:"hidden"},
 });
