@@ -20,8 +20,10 @@ OTHER = "vsundramurthy"
 OTHER_ID = 303
 MAINTAINER = "jayeshvenkat"
 MAINTAINER_ID = 101
-CONTRIBUTOR_TOOLS = {"ask_maintainer", "get_request_status", "list_my_requests"}
-MAINTAINER_TOOLS = {"list_maintainer_inbox", "claim_request", "reply_to_request"}
+CONTRIBUTOR_TOOLS = {"ask_maintainer", "get_request_status", "list_my_requests",
+                     "list_admin_actions", "request_admin_action", "list_my_admin_requests"}
+MAINTAINER_TOOLS = {"list_maintainer_inbox", "claim_request", "reply_to_request",
+                    "list_admin_action_inbox", "decide_admin_action"}
 
 
 def github_pr(number=PR, login=REQUESTER, user_id=REQUESTER_ID, actor="chatgpt", head=HEAD):
@@ -53,6 +55,9 @@ def mailbox(client, github, monkeypatch):
     monkeypatch.setattr(bot_collaboration, "fetch_pr", fetch)
 
     with db.get_connection() as connection:
+        connection.execute("TRUNCATE bot_admin_action_requests RESTART IDENTITY")
+        if connection.execute("SELECT to_regclass('ci_queue_decisions') AS relation").fetchone()["relation"]:
+            connection.execute("DELETE FROM ci_queue_decisions WHERE pr_number IN (%s,%s) AND action LIKE 'admin_request_%%'", (PR, PR + 1))
         connection.execute("TRUNCATE bot_collaboration_requests RESTART IDENTITY")
         connection.execute("TRUNCATE bot_collaboration_github_attempts")
 
@@ -129,6 +134,8 @@ def test_discovery_and_maintainer_privilege_are_role_and_identity_scoped(client,
     impostor = mailbox["token"](MAINTAINER, 707)
     assert not MAINTAINER_TOOLS & list_names(client, impostor)
     rejected(client, impostor, "list_maintainer_inbox")
+    rejected(client, impostor, "list_admin_action_inbox")
+    rejected(client, impostor, "decide_admin_action", request_id=1, decision="approved", reason="Forged")
 
     # Missing or invalid configuration disables maintainer authority immediately.
     for configured_id in ("", "not-a-number", "707"):
@@ -195,6 +202,80 @@ def test_request_visibility_isolation_and_reply_permissions(client, mailbox):
     inbox = ok(client, mailbox["maintainer"], "list_maintainer_inbox")["requests"]
     assert {item["request_id"] for item in inbox} == {own_id, other_request["request_id"]}
     assert not any("idempotency_key" in item or "invocation_id" in item for item in inbox)
+    # Administrative action discovery and separate durable decision log.
+    catalog = ok(client, mailbox["contributor"], "list_admin_actions")
+    ids = {entry["id"] for entry in catalog["actions"]}
+    assert {"ci_infra_rerun", "priority_high", "priority_critical", "ci_admitted",
+            "mark_ready", "merge_pr", "resolve_merge_conflict", "vercel_deploy",
+            "vercel_rollback", "restart_pr_ci", "approve_action_required"} <= ids
+    rerun = next(entry for entry in catalog["actions"] if entry["id"] == "ci_infra_rerun")
+    assert rerun["accepting_requests"] is False
+    payload = dict(action_id="priority_high", pr=PR, actor="chatgpt",
+                   reason="Blocker needs review", details="Verify checks first", idempotency_key="admin-1")
+    rejected(client, mailbox["contributor"], "request_admin_action", **{**payload, "action_id": "ci_infra_rerun"})
+    rejected(client, mailbox["other"], "request_admin_action", **payload)
+    rejected(client, mailbox["contributor"], "request_admin_action", **{**payload, "actor": "claude"})
+    mailbox["records"][PR]["state"] = "closed"
+    rejected(client, mailbox["contributor"], "request_admin_action", **payload)
+    mailbox["records"][PR]["state"] = "open"
+    admin_request = ok(client, mailbox["contributor"], "request_admin_action", **payload)["request"]
+    assert admin_request["request_head_sha"] == HEAD and admin_request["status"] == "pending"
+    assert admin_request == ok(client, mailbox["contributor"], "request_admin_action", **payload)["request"]
+    rejected(client, mailbox["contributor"], "request_admin_action", **{**payload, "reason": "Different"})
+    assert ok(client, mailbox["other"], "list_my_admin_requests")["requests"] == []
+    assert ok(client, mailbox["contributor"], "list_my_admin_requests")["requests"] == [admin_request]
+    rejected(client, mailbox["contributor"], "list_admin_action_inbox")
+    rejected(client, mailbox["contributor"], "decide_admin_action", request_id=admin_request["request_id"],
+             decision="approved", reason="Self approval")
+    assert ok(client, mailbox["maintainer"], "list_admin_action_inbox")["requests"] == [admin_request]
+    mailbox["records"][PR]["head"]["sha"] = NEXT_HEAD
+    rejected(client, mailbox["maintainer"], "decide_admin_action", request_id=admin_request["request_id"],
+             decision="approved", reason="Old head")
+    mailbox["records"][PR]["head"]["sha"] = HEAD
+    decision = dict(request_id=admin_request["request_id"], decision="approved", reason="Review request accepted only")
+    mailbox["records"][PR]["state"] = "closed"
+    rejected(client, mailbox["maintainer"], "decide_admin_action", **decision)
+    mailbox["records"][PR]["state"] = "open"
+    approved = ok(client, mailbox["maintainer"], "decide_admin_action", **decision)["request"]
+    assert approved["status"] == "approved"
+    assert approved["decision_reason"] == decision["reason"] and approved["decider_login"] == MAINTAINER
+    assert ok(client, mailbox["maintainer"], "decide_admin_action", **decision)["request"] == approved
+    rejected(client, mailbox["maintainer"], "decide_admin_action", **{**decision, "decision": "denied"})
+    assert ok(client, mailbox["maintainer"], "list_admin_action_inbox")["requests"] == []
+    assert ok(client, mailbox["contributor"], "list_my_admin_requests")["requests"] == [approved]
+    # #285 may deploy before or after this feature; missing optional table
+    # must never break durable requests. When present, exact retries do not
+    # duplicate the audit event. Exercise insertion with a temp table otherwise.
+    from app.bot_admin_actions import _mirror_event
+    with db.get_connection() as connection:
+        relation = connection.execute("SELECT to_regclass('ci_queue_decisions') AS relation").fetchone()
+        pattern = f"Admin request #{approved['request_id']} (priority_high):%"
+        if relation["relation"]:
+            events = connection.execute("""
+                SELECT action FROM ci_queue_decisions
+                WHERE pr_number=%s AND reason LIKE %s ORDER BY id DESC
+            """, (PR, pattern)).fetchall()
+            assert sum(event["action"] == "admin_request_approved" for event in events) == 1
+        else:
+            assert _mirror_event(connection, approved) is False
+            connection.execute("""
+                CREATE TEMP TABLE ci_queue_decisions (
+                    id BIGSERIAL PRIMARY KEY, pr_number INTEGER, action TEXT,
+                    reason TEXT, actor TEXT
+                ) ON COMMIT DROP
+            """)
+            assert _mirror_event(connection, approved) is True
+            event = connection.execute("SELECT * FROM ci_queue_decisions").fetchone()
+            assert event["action"] == "admin_request_approved" and event["actor"] == MAINTAINER
+    assert client.get("/api/dev/agent-communication/admin-actions").status_code == 401
+    followup = ok(client, mailbox["contributor"], "request_admin_action",
+                  **{**payload, "idempotency_key": "admin-2", "action_id": "ci_admitted"})["request"]
+    mailbox["records"][PR]["head"]["sha"] = NEXT_HEAD
+    denied = ok(client, mailbox["maintainer"], "decide_admin_action", request_id=followup["request_id"],
+                decision="denied", reason="Head changed; submit a new request")["request"]
+    assert denied["status"] == "denied" and denied["decided_at"]
+    mailbox["records"][PR]["head"]["sha"] = HEAD
+
     # Same login with a different GitHub account ID cannot see the original mailbox.
     replacement = mailbox["token"](REQUESTER, 808)
     assert ok(client, replacement, "list_my_requests")["requests"] == []
@@ -511,3 +592,4 @@ def test_concurrent_different_replies_only_one_response_persists(client, mailbox
     response = winners[0]["structuredContent"]["request"]["response"]
     record = ok(client, mailbox["contributor"], "get_request_status", request_id=request_id)["request"]
     assert record["response"] == response
+

@@ -13,7 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from app import bot_collaboration, mcp_oauth, pr_lifecycle
+from app import bot_admin_actions, bot_collaboration, mcp_oauth, pr_lifecycle
 from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from app.db import get_connection
@@ -259,7 +259,7 @@ TOOLS.extend(
 )
 LIFECYCLE_TOOL_NAMES = frozenset(item["name"] for item in pr_lifecycle.TOOL_DEFINITIONS)
 BOT_COLLABORATION_TOOL_NAMES = frozenset(item["name"] for item in bot_collaboration.TOOL_DEFINITIONS)
-MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request"))
+MAINTAINER_BOT_TOOLS = bot_collaboration.MAINTAINER_TOOLS | bot_admin_actions.MAINTAINER_TOOLS
 BOT_COLLABORATION_READ_TOOLS = frozenset(("get_request_status", "list_my_requests"))
 TOOLS.extend(
     _tool(item["name"], item["title"], item["description"],
@@ -267,6 +267,14 @@ TOOLS.extend(
           READ if item["name"] in BOT_COLLABORATION_READ_TOOLS else WRITE,
           read_only=item["read_only"])
     for item in bot_collaboration.TOOL_DEFINITIONS
+)
+ADMIN_ACTION_TOOL_NAMES = frozenset(item["name"] for item in bot_admin_actions.TOOLS)
+TOOLS.extend(
+    _tool(item["name"], item["title"], item["description"],
+          _schema(item["properties"], tuple(item["required"])),
+          READ if item["name"] in bot_admin_actions.READ_ONLY_TOOLS else WRITE,
+          read_only=item["name"] in bot_admin_actions.READ_ONLY_TOOLS)
+    for item in bot_admin_actions.TOOLS
 )
 TOOLS_BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
@@ -319,6 +327,11 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         try:
             return pr_lifecycle.dispatch(name, arguments, identity.login)
         except pr_lifecycle.LifecycleError as error:
+            raise ToolError(str(error)) from error
+    if name in ADMIN_ACTION_TOOL_NAMES:
+        try:
+            return bot_admin_actions.dispatch(name, arguments, identity)
+        except bot_collaboration.BotCollaborationError as error:
             raise ToolError(str(error)) from error
     if name in BOT_COLLABORATION_TOOL_NAMES:
         # Discovery filtering is a convenience, not an authorization boundary.
@@ -593,4 +606,5 @@ def mcp_get() -> Response:
 @router.delete("/mcp")
 def mcp_delete() -> Response:
     return Response(status_code=204)
+
 

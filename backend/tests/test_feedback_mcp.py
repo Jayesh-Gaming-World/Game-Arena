@@ -20,6 +20,7 @@ EXPECTED_WRITER_TOOLS = {
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests",
+    "list_admin_actions", "request_admin_action", "list_my_admin_requests",
 }
 ENV = {
     "GITHUB_MCP_CLIENT_ID": "gh-client",
@@ -488,7 +489,8 @@ def test_reader_cannot_write(client, github):
     _, tokens = sign_in(client, github, "readerdev")
     token = tokens["access_token"]
     names = [tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]]
-    assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests"]
+    assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests",
+                     "list_admin_actions", "list_my_admin_requests"]
     assert call(client, token, "who_am_i")["structuredContent"]["role"] == "reader"
     assert len(call(client, token, "list_feedback")["structuredContent"]["feedback"]) == 1
     for name, arguments in (("triage_feedback", {"id": report, "priority": "P0"}),
@@ -771,4 +773,5 @@ def record_post_merge_job(feedback_id, pr_number, *, owner="jayeshvenkat", actor
              "local-primary" if held else None, "test-invocation" if held else None,
              state, state, state),
         )
+
 

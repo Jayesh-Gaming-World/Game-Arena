@@ -110,6 +110,10 @@ def init_bot_collaboration() -> None:
             ON bot_collaboration_github_attempts (attempted_at)
         """)
 
+    from app.bot_admin_actions import init_admin_actions
+
+    init_admin_actions()
+
 
 def _field(kind, **kwargs):
     return {"type": kind, **kwargs}
@@ -244,7 +248,7 @@ def fetch_pr(pr_number: int) -> dict:
         raise BotCollaborationError("GitHub PR verification unavailable; try later.") from error
 
 
-def _verified_head(pr_number, requester_id, requester_login, actor):
+def _verified_head(pr_number, requester_id, requester_login, actor, *, require_open=False):
     raw = fetch_pr(pr_number)
     if not isinstance(raw, dict):
         raise BotCollaborationError("GitHub PR verification unavailable; try later.")
@@ -259,6 +263,8 @@ def _verified_head(pr_number, requester_id, requester_login, actor):
             or login.casefold() != requester_login.casefold()
             or type(user_id) is not int or str(user_id) != requester_id):
         raise BotCollaborationError("PR not found or not eligible for this requester.")
+    if require_open and raw.get("state") != "open":
+        raise BotCollaborationError("Admin action requires an open upstream PR.")
     body = raw.get("body")
     if not isinstance(body, str):
         raise BotCollaborationError("PR Lifecycle-Owner header is missing or does not match.")
@@ -527,3 +533,4 @@ def dispatch(name: str, args: dict, identity: Identity) -> dict:
                 ORDER BY created_at, request_id LIMIT %s
             """, (limit,)).fetchall()
         return {"requests": [_serialize(row) for row in rows]}
+

@@ -201,6 +201,8 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
+  const adminWrites = [];
+  let adminLoads = 0;
   page.on("pageerror", (err) => errors.push(err.message));
 
   await page.addInitScript(() => {
@@ -219,6 +221,11 @@ async function exerciseViewport(browser, viewport, mobile, label) {
       if (path === "/api/me") return route.fulfill({ json: { display_name: "ArenaTester", provider: "google", games_played: 0, best_score: 0, average_score: 0, progress_scope: "fixture", is_dev: true } });
       if (path === "/api/games/status") return route.fulfill({ json: { games: [] } });
       if (path === "/api/dev/active-players") return route.fulfill({ json: { summary: { total_online: 1, playing: 0, hanging_out: 1, solo: 0, dual: 0, one_v_one: 0, desktop: 1, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
+      if (path === "/api/dev/agent-communication/admin-actions") {
+        if (request.method() !== "GET") adminWrites.push(request.method());
+        adminLoads++;
+        return route.fulfill({json: { actions: [{id: "ci_rerun", category: "ci", description: "Request an infrastructure-only CI rerun", rules: ["Test assertions never qualify."], approver:"grok-bot",owner_bot:"grok-bot",type:"admin"}, {id:"deploy",category:"deploy",description:"Request a reviewed deployment",rules:["Never bypass approval."],approver:"grok-bot",owner_bot:"grok-bot",type:"admin"}], requests: [{request_id:1,action_id:"ci_rerun",pr_number:296,requester_login:"vsundramurthy",actor:"chatgpt",request_head_sha:"a".repeat(40),reason:"Runner disconnected",details:"run 123 / security",status:"pending",created_at:nowIso,decided_at:null,decision_reason:null,decider_login:null},{request_id:2,action_id:"deploy",pr_number:300,requester_login:"contributor",actor:"claude",request_head_sha:"b".repeat(40),reason:"Deploy latest",details:"",status:"denied",created_at:nowIso,decided_at:nowIso,decision_reason:"Needs maintainer review",decider_login:"jayeshVenkat"}] }});
+      }
       if (path === "/api/dev/test-suites") {
         const type = url.searchParams.get("type") || "all";
         const suites = type === "all" ? fixtureSuites : fixtureSuites.filter((s) => s.suite_type === type);
@@ -299,6 +306,32 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     await page.screenshot({ path: resolve(screenshotDir, `test-suites-${label}-detail.png`) });
   }
 
+  // Developer Agent Communication is read-only, with responsive catalog and audited requests.
+  await dialog.getByRole("button", { name: "Close test suites", exact: true }).click();
+  await dialog.waitFor({state:"hidden"});
+  await devBtn.click();
+  await page.getByRole("button", {name:"Agent Communication", exact:true}).click();
+  const comm = page.getByRole("dialog", {name:"Agent Communication", exact:true});
+  await comm.getByText("Test assertions never qualify.").waitFor();
+  await comm.getByLabel("Category").selectOption("ci");
+  assert.equal(await comm.locator(".devagent-card").count(), 1);
+  await comm.getByRole("button", {name:/Request log/}).click();
+  await comm.getByText("Runner disconnected").waitFor();
+  await comm.getByLabel("Decision status").selectOption("denied");
+  await comm.getByText("Needs maintainer review").waitFor();
+  assert.equal(await comm.locator(".devagent-card").count(), 1);
+  await comm.getByLabel("Search requests").fill("#296");
+  await comm.getByText("No matching requests.").waitFor();
+  await comm.getByLabel("Decision status").selectOption("");
+  await comm.getByText("Runner disconnected").waitFor();
+  assert.equal(await comm.locator(".devagent-card").count(), 1);
+  const bounds = await comm.evaluate(el => ({ client:el.clientWidth, scroll:el.scrollWidth }));
+  assert.ok(bounds.scroll <= bounds.client + 1, label + " agent dialog must not overflow");
+  if(screenshotDir) await page.screenshot({path:resolve(screenshotDir, `agent-communication-${label}.png`)});
+  assert.ok(adminLoads > 0);
+  assert.deepEqual(adminWrites, [], label + " no admin mutations");
+  await comm.getByRole("button", {name:"Back to Developer", exact:true}).click();
+  await comm.waitFor({state:"hidden"});
   assert.deepEqual(errors, [], label + " page errors: " + JSON.stringify(errors));
   await context.close();
 }

@@ -114,7 +114,32 @@ def test_empty_whitelist_turns_developer_mode_off(client, monkeypatch, value):
 
 def test_removing_an_email_revokes_existing_sessions(client, monkeypatch, dev):
     assert client.get("/api/dev/feedback", headers=dev).status_code == 200
+    path = "/api/dev/agent-communication/admin-actions"
+    assert client.get(path).status_code == 401
+    other = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
+    assert client.get(path, headers=other).status_code == 403
+    with get_connection() as connection:
+        row = connection.execute("""
+            INSERT INTO bot_admin_action_requests(requester_id,requester_login,actor,pr_number,
+                request_head_sha,action_id,reason,details,idempotency_key)
+            VALUES('999','test-agent','chatgpt',123,%s,'priority_high','Test reason','Test details',%s)
+            RETURNING request_id
+        """, ("d" * 40, uuid.uuid4().hex)).fetchone()
+    try:
+        from app.bot_admin_actions import catalog
+        result = client.get(path, headers=dev)
+        assert result.status_code == 200, result.text
+        assert result.headers["cache-control"] == "private, no-store"
+        assert result.json()["actions"] == catalog()["actions"]
+        request = next(item for item in result.json()["requests"] if item["request_id"] == row["request_id"])
+        assert request["status"] == "pending" and request["requester_login"] == "test-agent"
+        assert request["reason"] == "Test reason"
+        assert "requester_id" not in request and "idempotency_key" not in request
+    finally:
+        with get_connection() as connection:
+            connection.execute("DELETE FROM bot_admin_action_requests WHERE request_id=%s", (row["request_id"],))
     monkeypatch.setenv("DEV_MODE_EMAILS", "someone@else.test")
+    assert client.get(path, headers=dev).status_code == 403
     assert client.get("/api/dev/feedback", headers=dev).status_code == 403
     assert client.get("/api/me", headers=dev).json()["is_dev"] is False
 
@@ -408,3 +433,4 @@ def test_developer_reported_game_rejects_unknown_games(client, dev, bad):
     assert response.status_code == 422, response.text
     listed = client.get("/api/dev/feedback", headers=dev).json()["feedback"]
     assert [row["reported_game"] for row in listed if row["id"] == report["id"]] == ["bullseye"]
+

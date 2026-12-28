@@ -25,6 +25,7 @@ from app.dev_git_workflow import webhook_router as workflow_webhook_router
 from app.game_control import require_game_available, router as game_control_router
 from app.game_metrics import router as game_metrics_router
 from app.feedback_mcp import router as feedback_mcp_router
+from app.bot_admin_actions import router as bot_admin_actions_router
 from app.mcp_oauth import router as mcp_oauth_router
 from app.presence import router as presence_router
 from app.db import check_database_ready, get_connection, init_db
@@ -171,6 +172,7 @@ app.include_router(retention_cron_router)
 app.include_router(feedback_router)
 app.include_router(mcp_oauth_router)
 app.include_router(feedback_mcp_router)
+app.include_router(bot_admin_actions_router)
 app.include_router(dev_feedback_router)
 app.include_router(dev_test_suites_router)
 app.include_router(workflow_webhook_router)
@@ -493,3 +495,4 @@ def get_score(score_id: int) -> ScoreOut:
 
 if WEB_DIR.exists():
     app.mount("/", ArenaStaticFiles(directory=WEB_DIR, html=True), name="web")
+
