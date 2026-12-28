@@ -193,6 +193,8 @@ async function exercise(browser, mobile) {
     await visible(button("Play solo"));
     await page.waitForFunction(count =>
       performance.getEntriesByName("arena:pool:playable").length > count, before);
+    // The compact in-game header puts Settings inside the game menu.
+    if (mobile) await press(button("Game menu"));
     await checkSettingsWithoutPerformance();
     await press(button("Game Arena"));
     await visible(tile);
