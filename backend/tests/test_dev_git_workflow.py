@@ -242,34 +242,39 @@ def test_unknown_stage_when_github_incomplete_or_stale(client, dev, monitor_db, 
     assert unavailable["rows"][0]["claims"][0]["pr_number"] == 2302
 
 
+def instant(value):
+    # The database session's time zone only changes the offset a timestamp is written with.
+    return datetime.fromisoformat(value)
+
+
 def test_claim_timestamps_track_acquisition_not_other_mutations(claim_db, clock):
     pr = 2401
     feedback = report(pr)
     params = args(pr, feedback)
     first = attempt(params)
     started = clock[0]
-    assert first["job"]["claimed_at"] == started.isoformat()
+    assert instant(first["job"]["claimed_at"]) == started
     assert first["job"]["last_renewed_at"] is None
     current = proof(params, first)
     clock[0] += timedelta(seconds=10)
     again = attempt(params)
-    assert again["job"]["claimed_at"] == started.isoformat()
+    assert instant(again["job"]["claimed_at"]) == started
     assert again["job"]["last_renewed_at"] is None
     renewal = pr_lifecycle.dispatch("renew_pr_claim", current, LOGIN)["job"]
-    assert renewal["claimed_at"] == started.isoformat()
-    assert renewal["last_renewed_at"] == clock[0].isoformat()
+    assert instant(renewal["claimed_at"]) == started
+    assert instant(renewal["last_renewed_at"]) == clock[0]
     clock[0] += timedelta(seconds=5)
     changed = params | {"head_sha": OTHER_HEAD, "eligible_at": clock[0].isoformat()}
     new_claim = attempt(changed)
     assert new_claim["job"]["generation"] == first["job"]["generation"] + 1
-    assert new_claim["job"]["claimed_at"] == clock[0].isoformat()
+    assert instant(new_claim["job"]["claimed_at"]) == clock[0]
     assert new_claim["job"]["last_renewed_at"] is None
     current = proof(changed, new_claim)
     # An old row migrated without timestamps stays unknown when renewed.
     with get_connection() as conn:
         conn.execute("UPDATE pr_lifecycle_jobs SET claimed_at = NULL WHERE pr_number = %s", (pr,))
     legacy = pr_lifecycle.dispatch("renew_pr_claim", current, LOGIN)["job"]
-    assert legacy["claimed_at"] is None and legacy["last_renewed_at"] == clock[0].isoformat()
+    assert legacy["claimed_at"] is None and instant(legacy["last_renewed_at"]) == clock[0]
     released = pr_lifecycle.dispatch("release_pr_claim", current, LOGIN)["job"]
     assert released["claimed_at"] is None and released["last_renewed_at"] is None
 
@@ -286,8 +291,8 @@ def test_recovery_claim_has_new_start_and_preserves_action_time(claim_db, clock)
     recovered = attempt(recovered_params)
     assert recovered["reason"] == "reconcile_action"
     job = recovered["job"]
-    assert job["claimed_at"] == clock[0].isoformat()
-    assert job["action_started_at"] == start.isoformat()
+    assert instant(job["claimed_at"]) == clock[0]
+    assert instant(job["action_started_at"]) == start
     assert job["last_renewed_at"] is None
     assert workflow._claim_view({**job, **{
         field: datetime.fromisoformat(job[field])
@@ -298,8 +303,8 @@ def test_recovery_claim_has_new_start_and_preserves_action_time(claim_db, clock)
         "action": "mark_ready", "verified_not_applied": True,
     }, LOGIN)["job"]
     assert retry["claimed_at"] == job["claimed_at"]
-    assert retry["last_renewed_at"] == clock[0].isoformat()
-    assert retry["action_started_at"] == clock[0].isoformat()
+    assert instant(retry["last_renewed_at"]) == clock[0]
+    assert instant(retry["action_started_at"]) == clock[0]
 
 
 def test_parser_rejects_ambiguous_headers_and_wrong_repo():
@@ -365,6 +370,48 @@ def test_parser_ignores_quoted_hidden_and_inline_headers():
                   f"- Lifecycle-Owner: {LOGIN} ({ACTOR})\n- Lifecycle-Owner: {LOGIN} (human)"):
         parsed = workflow._parse_pull(pull(2507, 42, body="- Feedback: #42\n" + owner))
         assert parsed.has_owner_header and parsed.actor is None, owner
+
+
+@pytest.mark.parametrize("intro", [
+    "Skip `<!--` markers.", "Skip ``<!-- `x` `` markers.", "```html\n<!-- example\n```", "~~~\r\n<!--\r\n~~~",
+    "- Item\n  ```\n  <!--\n  ```",
+])
+def test_parser_keeps_headers_after_a_comment_marker_in_code(intro):
+    body = f"{intro}\n\n- Feedback: #42\n- Lifecycle-Owner: {LOGIN} ({ACTOR})\n<!-- Lifecycle-Owner: other (human) -->"
+    parsed = workflow._parse_pull(pull(2513, 42, body=body))
+    assert (parsed.feedback_id, parsed.actor) == (42, ACTOR)
+
+
+@pytest.mark.parametrize("body", [
+    "<!-- use `code` here\n- Feedback: #42\n-->", "<!--\n```\n- Feedback: #42\n```\n-->",
+    "A stray ` tick\n<!-- `\n- Feedback: #42\n-->", "`code` <!--\n- Feedback: #42\n-->",
+])
+def test_parser_still_hides_comments_that_contain_or_follow_code(body):
+    parsed = workflow._parse_pull(pull(2514, 42, body=body))
+    assert not parsed.has_feedback_header and parsed.feedback_id is None
+
+
+@pytest.mark.parametrize("body", [
+    "**Feedback:** #42\n**Lifecycle-Owner:** {login} ({actor})",
+    "- **Feedback**: #42\n- **Lifecycle-Owner**: @{login} ({actor})",
+    "**Feedback: #42**\r\n__Lifecycle owner: @{login} ({actor})__\r\n",
+    "* _Feedback:_ **#42**\n* ***Lifecycle-Owner:*** **@{login} ({actor})**",
+    "Feedback: #42\nLifecycle-Owner: @{login} ({actor})\n\n- **Feedback:** #42\n- Lifecycle-Owner: {login} ({actor})",
+])
+def test_parser_accepts_bold_headers_and_at_logins(body):
+    parsed = workflow._parse_pull(pull(2515, 42, body=body.format(login=LOGIN, actor=ACTOR)))
+    assert (parsed.feedback_id, parsed.actor) == (42, ACTOR)
+
+
+def test_parser_rejects_conflicting_or_malformed_bold_headers():
+    for feedback in ("**Feedback:** #42\nFeedback: #43", "**Feedback:** #<id>", "**Feedback:** #42 and #43"):
+        parsed = workflow._parse_pull(pull(2516, 42, body=feedback))
+        assert parsed.has_feedback_header and parsed.feedback_id is None, feedback
+    for owner in ("@different (chatgpt)", "@@" + LOGIN + f" ({ACTOR})", "@<github_login> (<actor>)", "@" + LOGIN):
+        parsed = workflow._parse_pull(pull(2517, 42, body="Feedback: #42\n**Lifecycle-Owner:** " + owner))
+        assert parsed.has_owner_header and parsed.actor is None, owner
+    for inline in ("See **Feedback:** #42", "> **Feedback:** #42", "`**Feedback:** #42`"):
+        assert not workflow._parse_pull(pull(2518, 42, body=inline)).has_feedback_header, inline
 
 
 def test_template_pr_keeps_its_stage_once_claimed(client, dev, monitor_db, monkeypatch):

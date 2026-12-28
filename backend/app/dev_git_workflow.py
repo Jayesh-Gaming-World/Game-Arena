@@ -42,17 +42,25 @@ WEBHOOK_ACTIONS = frozenset({
 })
 webhook_router = APIRouter()
 # Fixed page URL only: never follow provider-supplied pagination/redirect URLs.
-# A header is its own line, plain or as a list item like the PR template writes it.
-_HEADER = r"^[ \t]*(?:[-*+][ \t]+)?"
-_FEEDBACK_HEADER = re.compile(_HEADER + r"Feedback[ \t]*:[ \t]*#([1-9][0-9]{0,9})[ \t]*\r?$", re.I | re.M)
-_FEEDBACK_PREFIX = re.compile(_HEADER + r"Feedback[ \t]*:", re.I | re.M)
+# A header is its own line, plain, bold or as a list item like the PR template writes it.
+_HEADER = r"^[ \t]*(?:[-*+][ \t]+)?[*_]{0,3}"
+_COLON = r"[*_]{0,3}[ \t]*:"
+_VALUE = _COLON + r"[*_]{0,3}[ \t]*[*_]{0,3}"
+_END = r"[*_]{0,3}[ \t]*\r?$"
+_FEEDBACK_HEADER = re.compile(_HEADER + "Feedback" + _VALUE + r"#([1-9][0-9]{0,9})" + _END, re.I | re.M)
+_FEEDBACK_PREFIX = re.compile(_HEADER + "Feedback" + _COLON, re.I | re.M)
 _OWNER_HEADER = re.compile(
-    _HEADER + r"Lifecycle[- ]Owner[ \t]*:[ \t]*([a-z0-9][a-z0-9-]{0,38})[ \t]+\(([a-z0-9][a-z0-9-]{0,79})\)[ \t]*\r?$",
-    re.I | re.M,
+    _HEADER + "Lifecycle[- ]Owner" + _VALUE
+    + r"@?([a-z0-9][a-z0-9-]{0,38})[ \t]+\(([a-z0-9][a-z0-9-]{0,79})\)" + _END, re.I | re.M,
 )
-_OWNER_PREFIX = re.compile(_HEADER + r"Lifecycle[- ]Owner[ \t]*:", re.I | re.M)
-# GitHub hides these, and the template's hidden guidance contains example owner lines.
-_HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+_OWNER_PREFIX = re.compile(_HEADER + "Lifecycle[- ]Owner" + _COLON, re.I | re.M)
+# GitHub hides HTML comments, and the template's hidden guidance contains example
+# owner lines. A comment marker inside a code block or inline code is visible text.
+_CODE_OR_COMMENT = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]+)?(?P<fence>`{3,}|~{3,})[^`\n]*\n.*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*\r?$|\Z)"
+    r"|(?<!`)(?P<tick>`+)(?!`)[^\n]*?(?<!`)(?P=tick)(?!`)"
+    r"|(?P<comment><!--.*?(?:-->|\Z))", re.S | re.M,
+)
 _PR_LINK = re.compile(
     rf"https://github\.com/{re.escape(REPOSITORY)}/pull/([1-9][0-9]{{0,9}})(?![0-9a-zA-Z/])", re.I
 )
@@ -110,7 +118,7 @@ def _parse_pull(raw: object) -> Pull | None:
     else:
         return None
     body = raw.get("body") if isinstance(raw.get("body"), str) else ""
-    body = _HTML_COMMENT.sub("", body)
+    body = _CODE_OR_COMMENT.sub(lambda match: "" if match["comment"] else match[0], body)
     # Repeated headers are fine when every one is well formed and they all agree.
     matches = _FEEDBACK_HEADER.findall(body)
     headers = _FEEDBACK_PREFIX.findall(body)
