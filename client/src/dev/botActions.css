@@ -1,0 +1,37 @@
+/* Developer > Bot Actions (Feedback #299). Shares .devfb tokens from feedbacks.css. */
+.devba { overflow-x: hidden; overflow-y: auto; z-index: 2000; }
+.devba .devfb-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.devba .devfb-heading .devfb-btn { width: auto; min-width: 36px; min-height: 36px; padding: 6px 12px; white-space: nowrap; font-size: 13px; }
+.devba .devfb-heading h1 { font-size: 21px; line-height: 1.2; white-space: nowrap; }
+.devba-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.devba-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--field); padding: 2px; gap: 2px; }
+.devba-tabs button, .devba-filters button {
+  border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 12px;
+  font-weight: 800; padding: 4px 10px; cursor: pointer; min-height: 30px; white-space: nowrap;
+}
+.devba-tabs button[aria-selected="true"], .devba-filters button[aria-pressed="true"] {
+  background: var(--wood); color: var(--gold); box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.devba-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; }
+.devba-filters button { border: 1px solid var(--line); }
+.devba-banner { padding: 8px 12px; border: 1px solid #c0392b; border-radius: 8px; }
+.devba-section h2 { font-size: 16px; margin: 10px 0 6px; }
+.devba-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; }
+.devba-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.devba-card p { margin: 4px 0 0; }
+.devba-card-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; justify-content: space-between; }
+.devba-title { font-size: 14px; }
+.devba-id { font-size: 12px; opacity: 0.8; }
+.devba-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; font-size: 12px; }
+.devba-pill { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+.devba-pill[data-status="pending"] { color: #e0b040; }
+.devba-pill[data-status="accepted"] { color: #5aa9e6; }
+.devba-pill[data-status="done"] { color: #4caf70; }
+.devba-pill[data-status="declined"] { color: #d06060; }
+.devba-rules { font-size: 12px; opacity: 0.9; }
+.devba-empty, .devba-bots { font-size: 13px; opacity: 0.85; }
+.devba-request-toggle {
+  display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; border: 0;
+  background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px 0; text-align: left;
+}
+.devba-audit { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }

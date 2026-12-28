@@ -454,7 +454,7 @@ from `web/` and answer API requests with synthetic data.
 | Account Info UI | `node tools/account-info.browser.mjs` |
 | Active Players UI | `node tools/active-players.browser.mjs` |
 | Git Workflow UI | `node tools/git-workflow.browser.mjs` |
-| Test Suites UI | `node tools/test-suites.browser.mjs` |
+| Test Suites UI | `node tools/test-suites.browser.mjs`<br>`node tools/bot-actions.browser.mjs` |
 | Arena Shop UI | `node tools/shop.browser.mjs` |
 | Fast Hoops UI | `node tools/fast-hoops.browser.mjs` |
 | Fast Hoops idle UI | `node tools/hoops-idle.browser.mjs` |
