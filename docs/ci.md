@@ -18,6 +18,43 @@ To gate only on smoke, require **Lobby smoke** in the main branch ruleset
 after the first run. Required checks are configured in GitHub settings.
 Neither local check deploys the app or initiates a rollback.
 
+## Parallel backend tests in `security`
+
+Feedback #250 speeds up the mandatory `security` check without adding runners
+or renaming it. `tools/test-backend.sh` runs the backend suite with
+`pytest-xdist` (`python3 -m pytest -q -n auto --dist load`), so one worker
+process runs per CPU available to the single `security` runner (4 on
+`ubuntu-latest`). `pytest-xdist` is pinned in `backend/requirements.txt`,
+which the script already installs.
+
+**Per-worker database isolation.** Tests truncate tables, so parallel workers
+must never share a database. `backend/tests/conftest.py` still accepts only
+the disposable local `TEST_DATABASE_URL` ending in `/arena_test`. When
+pytest-xdist sets `PYTEST_XDIST_WORKER` (`gw0`, `gw1`, ...), the worker
+connects to that validated base database, creates `arena_test_<worker>` on
+the same server if it does not exist (serialized with an advisory lock), and
+points `DATABASE_URL` at `arena_test_<worker>` before any application code is
+imported. Each worker's tests call `init_db()` on their own database, so
+truncation, DDL and locks never cross workers. Subprocess-based tests inherit
+the worker's `DATABASE_URL`. Without xdist, `PYTEST_XDIST_WORKER` is unset and
+the suite uses `arena_test` exactly as before. The preflight
+`python3 backend/tests/conftest.py` runs before dependencies are installed and
+without a worker id, so it never imports `psycopg`.
+
+**Reuse on another project.**
+
+1. Pin `pytest-xdist` next to `pytest` in the test requirements.
+2. In the earliest test bootstrap (pytest `conftest.py` loaded before app
+   imports), validate the disposable base database URL as before.
+3. If `PYTEST_XDIST_WORKER` is set, accept only a strict worker id pattern,
+   create `<base_db>_<worker>` on the same server, and rewrite only the
+   database name of the validated URL.
+4. Run `pytest -n auto` in the existing CI job; keep the job name and runner
+   count unchanged.
+5. Keep a single-process path (`PYTEST_XDIST_WORKERS=0 bash
+   tools/test-backend.sh`) for debugging, and test the guard without database
+   dependencies (`python3 tools/check_db_guard.py`).
+
 ## Mandatory-first CI and the dynamic browser matrix
 
 Feedback #237 (Option B) puts the four mandatory checks ahead of the browser
@@ -118,6 +155,32 @@ names the selected checks and the reason. The `two-players` check still starts
 and finishes with success when it is not needed: it logs
 `Skipping two-players: ...` and exits 0.
 
+### No reruns: every selected check must pass
+
+These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
+every other assistant or scheduler, and human contributors.
+
+- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
+  rerun, neither the four mandatory checks nor the path-scoped browser
+  checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
+  jobs**, and do not ask anyone to.
+- **All selected checks must pass.** Before claiming `ready_for_review`,
+  marking a pull request ready for review, or merging it, all four mandatory
+  checks **and** every selected path-scoped check that runs on that pull
+  request must pass on the latest head. A Lobby startup browser check that
+  path scoping does not select is left out of the dynamic matrix, so it never
+  starts and does not appear on the pull request; that omission is not a
+  missing check. `two-players` runs in its own workflow and still starts when
+  it is not needed: it logs `Skipping two-players` and exits 0, which counts
+  as a pass. A failed or pending selected check, or a selected check that
+  should have run but is missing, blocks ready for review and merge, even
+  when the four mandatory checks passed.
+- **Action on failure.** Do not wait for a maintainer to click
+  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+  pull request, or merge current `main` into the branch once an unrelated
+  fix has landed on `main`. Then push a new commit so GitHub Actions starts
+  a clean run on the new head.
+
 See which checks a change would run:
 
 ```sh
@@ -152,7 +215,11 @@ approve the run. A Vercel preview authorization notice does not block review.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
 3. After a new push, repeat these checks on the new head. Mark the draft
-   ready once the four required checks pass and the change is verified.
+   ready once the four required checks and every selected path-scoped check
+   that runs on the pull request pass and the change is verified. If a check
+   fails, do not rerun it: inspect the log, fix the pull request or merge
+   current `main` after an unrelated fix lands there, and push a new commit.
+   See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
@@ -268,6 +335,7 @@ from `web/` and answer API requests with synthetic data.
 | Turbo Rush UI | `node tools/turbo-idle.browser.mjs`<br>`node tools/garage.browser.mjs` |
 | Turbo Tracks UI | `node tools/turbo-tracks.browser.mjs` |
 | Hardcore UI | `node tools/hardcore.browser.mjs` |
+| Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
 
 The **browser** check runs `node tools/startup.browser.mjs`, which needs
 neither a server nor the export.

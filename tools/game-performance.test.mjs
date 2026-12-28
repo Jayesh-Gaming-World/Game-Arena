@@ -31,7 +31,8 @@ test("developer game section renders every game with first and repeat times", ()
     { game: "pool", play: 320 }, { game: "pool", play: 28 },
   ];
   const html = renderToStaticMarkup(GamePerformanceSection({ visits, onClear() {} }));
-  assert.ok(html.includes("2 / 13"));
+  for (const kind of ["sunken", "ember", "skybound", "archive"]) assert.ok(GAME_ASSETS[kind]);
+  assert.ok(html.includes(`2 / ${Object.keys(GAME_ASSETS).length}`));
   for (const { title } of Object.values(GAME_ASSETS)) assert.ok(html.includes(title));
   for (const text of ["920 ms", "84 ms", "320 ms", "28 ms", "First", "Repeat", "Clear visits"]) assert.ok(html.includes(text));
   assert.ok(!html.includes("Export JSON"), "the consolidated parent owns the only export");
@@ -180,9 +181,10 @@ test("club visits capture the lazy load and count only visible, moving board pai
     for (const cb of callbacks) cb(time);
   };
   const { GAME_ASSETS } = load("gameAssets.ts", { require: path => path });
-  for (const [kind, { title, svg }] of Object.entries(GAME_ASSETS)) {
-    // Hyper Puck V2 needs no downloads either, but draws its own canvas rather than a club board.
-    if (!svg || kind === "hyperpuckv2") continue;
+  // Campaigns and Hyper Puck V2 also skip downloads, but only club boards use this hook.
+  for (const kind of ["pool", "spin", "arrow", "golf"]) {
+    const { title, svg } = GAME_ASSETS[kind];
+    assert.equal(svg, true);
     let mounted = false, index, close;
     const refs = [];
     stats.selectGame(title);

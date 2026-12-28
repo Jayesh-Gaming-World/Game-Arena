@@ -39,6 +39,10 @@ test("a fresh mount recovers a failed game import and reuses successful download
     basketball: "Court", bullseye: "Bullseye", galaxy: "GalaxyBlitz", turbo: "TurboRush",
     cricket: "cricket/CricketSmash", penalty: "penalty/PenaltyKings", hyperpuck: "hyperpuck/HyperPuck",
     bowling: "bowling/StrikeZone", pool: "club/Club",
+    sunken: "story/SunkenSignal",
+    ember: "story/EmberCircuit",
+    skybound: "story/SkyboundCourier",
+    archive: "story/EchoesArchive",
   })) {
     const name = path.split("/").at(-1);
     await t.test(name, async () => {
