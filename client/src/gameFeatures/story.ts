@@ -1,0 +1,2 @@
+// Shared instructions for the four story campaigns.
+export const STORY_HOW_TO = ["Choose Start story or Continue story. Each chapter explains its mission and controls.", "Finish the objective to unlock the next chapter. Failed attempts can be retried without losing earlier progress.", "Completed chapters can be replayed. Your checkpoints are saved on this device for the current player, not shared between devices."];
