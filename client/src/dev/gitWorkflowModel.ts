@@ -14,6 +14,10 @@ export const WORKFLOW_FILTER_TILES = [
   ["merged", "Merged"], ["post_merge", "Post merge"], ["in_progress", "In progress"],
   ["fixed", "Fixed"], ["open", "Open"], ["closed", "Closed"], ["", "All"],
 ] as const;
+export const WORKFLOW_POLL_MS = 5000;
+export const WORKFLOW_STALE_MS = 15000;
+export const WORKFLOW_HIGHLIGHT_MS = 3000;
+
 export const ACTIVE_WORK_TOOLTIP = "Includes in-progress and fixed feedback";
 export type ClaimState = "active" | "recovery_needed" | "expired" | "unclaimed" | "completed" | "unknown";
 
@@ -152,7 +156,48 @@ export function safePrUrl(row: WorkflowRow): string | null {
 }
 
 export function workflowRowKey(row: WorkflowRow) {
-  return `${row.feedback_id}:${row.pr_number ?? ""}`;
+  // Feedback is the stable identity: a draft can be linked while the row is expanded.
+  return String(row.feedback_id);
+}
+
+// Only semantic transitions highlight a row. Lease renewal times, countdowns,
+// checkpoints and server observation timestamps change routinely, and claim order
+// may change when a worker renews; none is itself a lifecycle transition.
+function workflowRowSignature(row: WorkflowRow) {
+  const claims = row.claims.map(claim => JSON.stringify([
+    claim.pr_number ?? row.pr_number, claim.job_type, claim.actor ?? row.actor,
+    claim.owner_login ?? row.owner_login, claim.worker_id, claim.generation,
+    claim.head_sha, claim.status, claim.active_action,
+    claim.action_started_generation, claim.action_retry_granted,
+    claim.last_verified_action, Boolean(claim.completed_at),
+  ])).sort();
+  return JSON.stringify([row.feedback_status, row.stage, row.pr_number, row.pr_state,
+    row.owner_login, row.actor, claims]);
+}
+
+export function workflowRowChanged(previous: WorkflowRow, next: WorkflowRow) {
+  return workflowRowSignature(previous) !== workflowRowSignature(next);
+}
+
+/** A first snapshot is the baseline, not a change. Newly arriving rows or real
+ * stage/claim transitions in later snapshots get a brief non-animated marker. */
+export function updatedWorkflowRows(
+  previous: readonly WorkflowRow[] | null, next: readonly WorkflowRow[],
+  observedAt: number, previousChanges: ReadonlyMap<number, number>,
+): Map<number, number> {
+  const result = new Map<number, number>();
+  if (!previous) return result;
+  const known = new Map(previous.map(row => [row.feedback_id, row]));
+  for (const row of next) {
+    const prior = known.get(row.feedback_id);
+    if (!prior || workflowRowChanged(prior, row)) {
+      result.set(row.feedback_id, observedAt + WORKFLOW_HIGHLIGHT_MS);
+    } else {
+      const until = previousChanges.get(row.feedback_id);
+      if (until !== undefined && until > observedAt) result.set(row.feedback_id, until);
+    }
+  }
+  return result;
 }
 
 /**

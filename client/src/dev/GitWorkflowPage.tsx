@@ -4,13 +4,13 @@ import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from ".
 import {
   CLAIM_LABELS, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
   elapsedLabel, filterWorkflowRows, leaseLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
-  workflowActionLabel, workflowRowKey, workflowStageLabel,
+  workflowActionLabel, workflowRowKey, workflowStageLabel, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_STALE_MS,
   type ClaimState, type WorkflowClaim, type WorkflowFilters, type WorkflowFilterStage, type WorkflowRow, type WorkflowSnapshot,
 } from "./gitWorkflowModel";
 import "./gitWorkflow.css";
 
 type Props = { apiBase: string; token: string; onBack: () => void; onClose: () => void };
-type ObservedSnapshot = { data: WorkflowSnapshot; observedAt: number; serverMs: number | null };
+type ObservedSnapshot = { data: WorkflowSnapshot; observedAt: number; serverMs: number | null; changedUntil: Map<number, number> };
 
 const displayTime = (value: string | null | undefined) => {
   const time = parsedTime(value);
@@ -168,6 +168,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
   const [filters, setFilters] = useState<WorkflowFilters>(EMPTY_WORKFLOW_FILTERS);
   const [selected, setSelected] = useState<string | null>(null);
   const [tick, setTick] = useState(() => performance.now());
+  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
   const inFlight = useRef<AbortController | null>(null);
   const parsedId = parseFeedbackId(idInput);
   const invalidId = parsedId === undefined;
@@ -185,11 +186,11 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
   }, [parsedId, feedbackId]);
 
   const scope = filters.stage === "active" || filters.stage === "in_progress" || filters.stage === "fixed" ? filters.stage : "";
-  const load = useCallback(async () => {
-    if (inFlight.current) return;
+  const load = useCallback(async (showLoading = true) => {
+    if (document.hidden || inFlight.current) return;
     const controller = new AbortController();
     inFlight.current = controller;
-    setLoading(true);
+    if (showLoading) setLoading(true);
     try {
       const data = await listGitWorkflow(apiBase, token, feedbackId, offset, controller.signal, scope);
       if (controller.signal.aborted) return;
@@ -200,7 +201,10 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
         return;
       }
       const observedAt = performance.now();
-      setSnapshot({ data, observedAt, serverMs: parsedTime(data.server_time) });
+      setSnapshot(previous => ({
+        data, observedAt, serverMs: parsedTime(data.server_time),
+        changedUntil: updatedWorkflowRows(previous?.data.rows ?? null, data.rows, observedAt, previous?.changedUntil ?? new Map()),
+      }));
       setTick(observedAt);
       setError("");
     } catch (failure) {
@@ -220,9 +224,23 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
   useEffect(() => {
     setSnapshot(null);
     setError("");
-    void load();
-    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 15000);
+    if (!document.hidden) void load();
+    else setLoading(false);
+    const timer = window.setInterval(() => { if (!document.hidden) void load(false); }, WORKFLOW_POLL_MS);
+    const onVisibility = () => {
+      setHidden(document.hidden);
+      if (document.hidden) {
+        inFlight.current?.abort();
+        inFlight.current = null;
+        setLoading(false);
+      } else {
+        setTick(performance.now());
+        void load(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(timer);
       inFlight.current?.abort();
       inFlight.current = null;
@@ -230,12 +248,17 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
   }, [load]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setTick(performance.now()), 1000);
+    const timer = window.setInterval(() => { if (!document.hidden) setTick(performance.now()); }, 1000);
     return () => window.clearInterval(timer);
   }, []);
 
   const data = snapshot?.data;
   const rows = data?.rows ?? [];
+  const ageMs = snapshot ? Math.max(0, tick - snapshot.observedAt) : null;
+  const liveState = hidden ? "paused" : error || (ageMs !== null && ageMs >= WORKFLOW_STALE_MS) ? "stale" : data ? "live" : "loading";
+  const liveText = liveState === "paused" ? "Paused · tab hidden" : liveState === "stale" ? "Updates delayed" : liveState === "loading" ? "Connecting…" : "Live · 5s";
+  const liveLabel = liveState === "live" ? "Feedback and claims auto-refresh every 5 seconds while visible. GitHub PR data has its own observation time." : liveText;
+  const connecting = !data && !error && !hidden;
   const now = snapshot?.serverMs == null ? null : snapshot.serverMs + Math.max(0, tick - snapshot.observedAt);
   const visible = filterWorkflowRows(rows, filters, now);
   const actors = [...new Set(rows.flatMap((row) => row.claims.length ? row.claims.map((claim) => claim.actor ?? row.actor) : [row.actor]).filter((actor): actor is string => Boolean(actor)))].sort();
@@ -277,7 +300,10 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
       </PanelHeader>
     </header>
     <div className="devgw-body">
-      <p className="devgw-muted">Read-only lifecycle monitor · All actors · Times shown in your local timezone</p>
+      <div className="devgw-live-line">
+        <span className="devgw-muted">Read-only lifecycle monitor · All actors · Times shown in your local timezone</span>
+        <span className="devgw-live-status" data-live-state={liveState} role="status" title={liveLabel} aria-label={liveLabel}>{liveText}</span>
+      </div>
       <div className="devgw-summary" aria-label="Summary of loaded feedback">
         {[["Active claims", data?.summary_counts?.active_claims ?? active, "deployed"], ["Needs attention", data?.summary_counts?.needs_attention ?? attention, "urgent"], ["Awaiting verification", data?.summary_counts?.awaiting_verification ?? waiting, "open"], ["Closed feedback", data?.summary_counts?.closed_feedback ?? closed, "closed"]].map(([label, count, tone]) =>
           <div className="devfb-stat" data-tone={tone} key={label}><strong>{data ? count : "–"}</strong><span>{label}</span></div>)}
@@ -300,15 +326,15 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
       {error ? <div className="devfb-banner" data-tone="error" role="alert"><span>{error}{data ? " Showing the last successful snapshot; lease renewals may be missing." : ""}</span><button type="button" className="devfb-btn" onClick={() => void load()} disabled={loading}>Try again</button></div> : null}
       {data && (data.github_status !== "ok" || data.github_complete === false) ? <div className="devfb-banner" role="status"><span>{data.github_status === "stale" ? "GitHub PR data is stale." : data.github_status === "unavailable" ? "GitHub PR data is unavailable." : "GitHub PR inventory is incomplete."} Unknown PR states are not inferred from claims. {data.github_observed_at ? `Last observed ${displayTime(data.github_observed_at)}.` : ""}</span></div> : null}
       <div className="devgw-list-info">
-        <span aria-live="polite">{data ? `${visible.length} of ${rows.length} loaded · ${total} total` : loading ? "Loading workflow…" : "No snapshot"}</span>
-        {data ? <span className="devgw-muted">Snapshot {displayTime(data.server_time)} · {error ? "refresh failed" : "auto-refresh 15s"} · GitHub observed {displayTime(data.github_observed_at)}</span> : null}
+        <span aria-live="polite">{data ? `${visible.length} of ${rows.length} loaded · ${total} total` : connecting ? "Loading workflow…" : "No snapshot"}</span>
+        {data ? <span className="devgw-muted">Feedback &amp; claims {displayTime(data.server_time)} · {error ? "refresh failed" : liveState === "paused" ? "paused" : liveState === "stale" ? "refresh delayed" : "auto-refresh 5s"} · GitHub observed {displayTime(data.github_observed_at)}{parsedTime(data.github_observed_at) !== null && now !== null ? ` (${elapsedLabel(data.github_observed_at, now)} ago)` : ""}</span> : null}
       </div>
-      <div className="devgw-list" aria-busy={loading}>
+      <div className="devgw-list" aria-busy={loading || connecting}>
         <div className="devgw-tablehead" aria-hidden="true"><span>Feedback / PR</span><span>Workflow stage</span><span>Bot / worker</span><span>Current action</span><span>Lease remaining</span></div>
         {visible.map((row) => {
           const key = workflowRowKey(row);
           const expanded = selectedKey === key;
-          return <article className="devgw-row" key={key} data-feedback-id={row.feedback_id} data-stage={row.stage} data-selected={expanded}>
+          return <article className="devgw-row" key={key} data-feedback-id={row.feedback_id} data-stage={row.stage} data-selected={expanded} data-changed={(snapshot?.changedUntil.get(row.feedback_id) ?? 0) > tick}>
             <div className="devgw-row-main">
               <div>
                 <button type="button" className="devgw-inspect" aria-label={`Inspect feedback #${row.feedback_id}`} aria-expanded={expanded} aria-controls={expanded ? "devgw-detail" : undefined} onClick={() => setSelected(expanded ? "" : key)}>
@@ -323,7 +349,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onClose }: Props) {
             {expanded ? <WorkflowDetail row={row} now={now} /> : null}
           </article>;
         })}
-        {!visible.length ? <p className="devgw-empty" role="status">{loading && !data ? "Loading workflow…" : error && !data ? "Workflow could not be loaded." : "No feedback matches these filters."}</p> : null}
+        {!visible.length ? <p className="devgw-empty" role="status">{connecting ? "Loading workflow…" : error && !data ? "Workflow could not be loaded." : "No feedback matches these filters."}</p> : null}
       </div>
       {data && total > WORKFLOW_PAGE_LIMIT ? <nav className="devgw-pagination" aria-label="Workflow pages">
         <button className="devfb-btn" disabled={loading || offset === 0} onClick={() => { setSelected(null); setOffset(Math.max(0, offset - WORKFLOW_PAGE_LIMIT)); }}>Previous</button>

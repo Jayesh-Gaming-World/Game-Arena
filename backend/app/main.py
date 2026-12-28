@@ -18,6 +18,7 @@ from app.auth import user_from_authorization
 from app.auth import session_cookie_token
 from app.dev_ac_reload import router as dev_ac_reload_router
 from app.dev_feedback import router as dev_feedback_router
+from app.dev_git_workflow import webhook_router as workflow_webhook_router
 from app.game_control import require_game_available, router as game_control_router
 from app.game_metrics import router as game_metrics_router
 from app.feedback_mcp import router as feedback_mcp_router
@@ -147,6 +148,7 @@ app.include_router(feedback_router)
 app.include_router(mcp_oauth_router)
 app.include_router(feedback_mcp_router)
 app.include_router(dev_feedback_router)
+app.include_router(workflow_webhook_router)
 app.include_router(game_control_router)
 app.include_router(game_metrics_router)
 app.include_router(presence_router)
@@ -226,7 +228,7 @@ async def no_store_html_entry(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
-    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/account", "/api/wallet", "/api/feedback", "/api/dev/", "/api/presence/", "/api/version/upstream")):
+    if request.url.path.startswith(("/api/auth/", "/api/me", "/api/account", "/api/wallet", "/api/feedback", "/api/dev/", "/api/github/workflow-webhook", "/api/presence/", "/api/version/upstream")):
         response.headers["Cache-Control"] = "private, no-store"
     if _is_html_entry(request, response):
         response.headers["Cache-Control"] = HTML_NO_STORE

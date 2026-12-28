@@ -392,3 +392,120 @@ def test_monitor_withholds_legacy_checkpoint_without_original_proof(client, dev,
     body = read(client, dev, feedback_id=feedback)
     assert "lost-proof" not in json.dumps(body)
     assert body["rows"][0]["claims"][0]["checkpoint"] == "[redacted]"
+
+
+@pytest.fixture
+def workflow_cache(client, monkeypatch):
+    """Shared cache is isolated from every test and only enabled explicitly."""
+    monkeypatch.setenv("GIT_WORKFLOW_WEBHOOK_SECRET", "test-only-workflow-secret")
+    def reset():
+        with get_connection() as conn:
+            conn.execute("DELETE FROM workflow_github_cache")
+            conn.execute("INSERT INTO workflow_github_cache (singleton) VALUES (TRUE)")
+    reset()
+    yield
+    reset()
+
+
+WEBHOOK_PATH = "/api/github/workflow-webhook"
+
+
+def webhook_payload(at=NOW, action="ready_for_review"):
+    return {"repository": {"full_name": REPO}, "action": action,
+            "pull_request": pull(2601, 1, "ready") | {"updated_at": at.isoformat()}}
+
+
+def send_webhook(client, payload, *, event="pull_request", secret="test-only-workflow-secret"):
+    import hashlib
+    import hmac
+    body = json.dumps(payload).encode()
+    signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return client.post(WEBHOOK_PATH, content=body, headers={
+        "X-GitHub-Event": event, "X-Hub-Signature-256": "sha256=" + signature,
+        "Content-Type": "application/json",
+    })
+
+
+def cache_row():
+    with get_connection() as conn:
+        return conn.execute("SELECT * FROM workflow_github_cache WHERE singleton").fetchone()
+
+
+def test_signed_webhook_is_only_an_invalidation_hint(client, workflow_cache, monkeypatch):
+    payload = webhook_payload()
+    monkeypatch.delenv("GIT_WORKFLOW_WEBHOOK_SECRET")
+    assert send_webhook(client, payload).status_code == 404
+    monkeypatch.setenv("GIT_WORKFLOW_WEBHOOK_SECRET", "test-only-workflow-secret")
+    assert client.post(WEBHOOK_PATH, json=payload).status_code == 403
+    assert send_webhook(client, payload, secret="incorrect").status_code == 403
+    assert send_webhook(client, payload, event="issue_comment").status_code == 204
+    assert send_webhook(client, payload | {"repository": {"full_name": "another/repo"}}).status_code == 204
+    assert send_webhook(client, payload | {"action": ["ready_for_review"]}).status_code == 204
+    assert send_webhook(client, webhook_payload(datetime.now(timezone.utc) + timedelta(days=1))).status_code == 204
+    assert client.post(WEBHOOK_PATH, content=b"x" * (workflow.WEBHOOK_MAX_BYTES + 1), headers={
+        "X-Hub-Signature-256": "sha256=" + "0" * 64,
+    }).status_code == 413
+    assert cache_row()["event_version"] == 0
+    assert send_webhook(client, payload).status_code == 204
+    assert send_webhook(client, payload).status_code == 204  # replay
+    assert send_webhook(client, webhook_payload(NOW - timedelta(seconds=1))).status_code == 204
+    assert send_webhook(client, webhook_payload(NOW + timedelta(seconds=1))).status_code == 204
+    row = cache_row()
+    assert row["event_version"] == 2
+    assert row["pulls"] == [] and row["observed_at"] is None and row["observed_version"] == -1
+
+
+def test_shared_cache_event_refresh_coalesces_and_fences_observation(client, workflow_cache, monkeypatch):
+    first = snapshot(pull(2601, 1, "draft"))
+    second = snapshot(pull(2601, 1, "ready"))
+    calls = []
+    def fetch():
+        calls.append(1)
+        # Another request sees last observation without duplicate HTTP calls.
+        concurrent = workflow.github_snapshot()
+        assert concurrent.status in ("stale", "unavailable")
+        if len(calls) == 2:
+            workflow._record_webhook_hint(NOW + timedelta(seconds=2))
+            return second
+        return first
+    monkeypatch.setattr(workflow, "_fetch_pulls", fetch)
+    assert workflow.github_snapshot() == first
+    assert workflow.github_snapshot() == first and len(calls) == 1
+    assert send_webhook(client, webhook_payload()).status_code == 204
+    assert workflow.github_snapshot().status == "stale" and len(calls) == 1
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET next_allowed_at = clock_timestamp()")
+    pending = workflow.github_snapshot()
+    assert pending.status == "stale" and pending.pulls == second.pulls
+    row = cache_row()
+    assert row["event_version"] == 2 and row["observed_version"] == 1
+    assert len(row["attempts"]) == 2 and len(calls) == 2
+
+
+def test_shared_cache_budget_backoff_and_periodic_recovery(client, workflow_cache, monkeypatch):
+    fetched = snapshot(pull(2601, 1, "draft"))
+    calls = []
+    def fetch():
+        calls.append(1)
+        if len(calls) == 2:
+            raise httpx.ConnectError("private upstream details")
+        return fetched
+    monkeypatch.setattr(workflow, "_fetch_pulls", fetch)
+    assert workflow.github_snapshot() == fetched
+    # Global rolling budget cannot be bypassed by another event/process.
+    with get_connection() as conn:
+        conn.execute("""
+            UPDATE workflow_github_cache SET event_version = 1,
+            next_allowed_at = clock_timestamp(),
+            attempts = array_fill(clock_timestamp(), ARRAY[%s])
+        """, (workflow.GITHUB_REFRESHES_PER_HOUR,))
+    assert workflow.github_snapshot().status == "stale" and len(calls) == 1
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET attempts = ARRAY[clock_timestamp() - interval '61 minutes']")
+    stale = workflow.github_snapshot()
+    assert stale.status == "stale" and stale.pulls == fetched.pulls
+    assert workflow.github_snapshot() == stale and len(calls) == 2
+    with get_connection() as conn:
+        conn.execute("UPDATE workflow_github_cache SET next_allowed_at = clock_timestamp(), next_periodic_at = clock_timestamp()")
+    assert workflow.github_snapshot() == fetched
+    assert cache_row()["observed_version"] == 1 and len(calls) == 3
