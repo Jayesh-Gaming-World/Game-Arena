@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1520,
+  "total_tests": 1524,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 610,
+      "test_count": 611,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -3023,6 +3023,14 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L747"
         },
         {
+          "test_id": "backend/tests/test_feedback_mcp.py::test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle",
+          "test_name": "test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle",
+          "description": "Verifies feedback mcp instructions describe six stage pr lifecycle.",
+          "file_path": "backend/tests/test_feedback_mcp.py",
+          "line_number": 788,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L788"
+        },
+        {
           "test_id": "backend/tests/test_feedback_provider.py::test_signed_in_report_is_tagged_once_from_the_session",
           "test_name": "test_signed_in_report_is_tagged_once_from_the_session",
           "description": "Verifies signed in report is tagged once from the session. (feedback provider)",
@@ -4926,7 +4934,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 790,
+      "test_count": 793,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -9949,32 +9957,56 @@
           "test_name": "AGENTS.md and CONTRIBUTING.md point their workflow steps at the lifecycle-claims section",
           "description": "AGENTS.md and CONTRIBUTING.md point their workflow steps at the lifecycle-claims section.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 79,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L79"
+          "line_number": 82,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L82"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::scheduler copy-ready prompts require both lifecycle claims",
           "test_name": "scheduler copy-ready prompts require both lifecycle claims",
           "description": "Scheduler copy-ready prompts require both lifecycle claims.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 88,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L88"
+          "line_number": 91,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L91"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::documented lifecycle tool names exist in the Feedback MCP",
           "test_name": "documented lifecycle tool names exist in the Feedback MCP",
           "description": "Documented lifecycle tool names exist in the Feedback MCP.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 99,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L99"
+          "line_number": 106,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L106"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::the lifecycle claims protocol guide still exists",
           "test_name": "the lifecycle claims protocol guide still exists",
           "description": "The lifecycle claims protocol guide still exists.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 114,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L114"
+          "line_number": 121,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L121"
+        },
+        {
+          "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-stage lifecycle",
+          "test_name": "AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-stage lifecycle",
+          "description": "AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-stage lifecycle.",
+          "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
+          "line_number": 127,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L127"
+        },
+        {
+          "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::every link to the lifecycle-claims section resolves",
+          "test_name": "every link to the lifecycle-claims section resolves",
+          "description": "Every link to the lifecycle-claims section resolves.",
+          "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
+          "line_number": 163,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L163"
+        },
+        {
+          "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::workflow documentation no longer requires CI or a claim before the first ready",
+          "test_name": "workflow documentation no longer requires CI or a claim before the first ready",
+          "description": "Workflow documentation no longer requires CI or a claim before the first ready.",
+          "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
+          "line_number": 177,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L177"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",
