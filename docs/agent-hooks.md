@@ -24,7 +24,7 @@ doesn’t install hooks or connect an assistant.
 To ask an assistant for help, replace `<your-login>` in this prompt.
 
 ```text
-Follow docs/bot-hooks.md for my PRs from <your-login>/Game-Arena to
+Follow docs/agent-hooks.md for my PRs from <your-login>/Game-Arena to
 Jayesh-Gaming-World/Game-Arena:main. Tell me which events you can receive
 and how to check the rest. Send me one private update per new review,
 comment, check result or closure. Use read-only access for notifications.
