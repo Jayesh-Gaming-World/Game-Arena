@@ -100,7 +100,7 @@ test("two-players fails closed except explicit skip or all selected work succeed
   assert.match(gate, /name: two-players/);
   assert.match(gate, /needs: \[multiplayer-plan, multiplayer-build, multiplayer-suites\]/);
   assert.match(gate, /always\(\)/);
-  const command = gate.split("        run: |\n")[1].split("\n").map(line => line.replace(/^ {10}/, "")).join("\n");
+  const command = gate.split("        run: |\n")[1].split("\n      - ")[0].split("\n").map(line => line.replace(/^ {10}/, "")).join("\n");
   const verify = (plan, selected, build, suites) => spawnSync("bash", ["-c", command], {
     encoding: "utf8", env: {
       ...process.env, PLAN_RESULT: plan, SELECTED: selected, BUILD_RESULT: build, SUITES_RESULT: suites,
