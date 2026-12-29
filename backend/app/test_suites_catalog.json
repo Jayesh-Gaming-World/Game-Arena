@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1493,
+  "total_tests": 1494,
   "suites": [
     {
       "suite_name": "security",
