@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1620,
+  "total_tests": 1630,
   "suites": [
     {
       "suite_name": "security",
@@ -5070,7 +5070,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 871,
+      "test_count": 881,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6351,6 +6351,62 @@
           "file_path": "tools/check-pr-rules.test.mjs",
           "line_number": 318,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L318"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::author jayeshVenkat passes a protected-file change without a review",
+          "test_name": "author jayeshVenkat passes a protected-file change without a review",
+          "description": "Author jayeshVenkat passes a protected-file change without a review.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 345,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L345"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::jayeshVenkat approval on the current head passes a protected-file change",
+          "test_name": "jayeshVenkat approval on the current head passes a protected-file change",
+          "description": "JayeshVenkat approval on the current head passes a protected-file change.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 350,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L350"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::jayeshVenkat approval on an older head fails a protected-file change",
+          "test_name": "jayeshVenkat approval on an older head fails a protected-file change",
+          "description": "JayeshVenkat approval on an older head fails a protected-file change.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 355,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L355"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::another account's approval on the current head fails a protected-file change",
+          "test_name": "another account's approval on the current head fails a protected-file change",
+          "description": "Another account's approval on the current head fails a protected-file change.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 361,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L361"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::a dismissed jayeshVenkat approval fails a protected-file change",
+          "test_name": "a dismissed jayeshVenkat approval fails a protected-file change",
+          "description": "A dismissed jayeshVenkat approval fails a protected-file change.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 367,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L367"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::a jayeshVenkat approval superseded by CHANGES_REQUESTED fails a protected-file change",
+          "test_name": "a jayeshVenkat approval superseded by CHANGES_REQUESTED fails a protected-file change",
+          "description": "A jayeshVenkat approval superseded by CHANGES_REQUESTED fails a protected-file change.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 377,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L377"
+        },
+        {
+          "test_id": "tools/check-pr-rules.test.mjs::a later comment does not replace jayeshVenkat's approval on the current head",
+          "test_name": "a later comment does not replace jayeshVenkat's approval on the current head",
+          "description": "A later comment does not replace jayeshVenkat's approval on the current head.",
+          "file_path": "tools/check-pr-rules.test.mjs",
+          "line_number": 387,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L387"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::only Lobby startup runs on pull requests; multiplayer and preview are called workflows",
@@ -8271,6 +8327,22 @@
           "file_path": "tools/ember-circuit.test.mjs",
           "line_number": 135,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ember-circuit.test.mjs#L135"
+        },
+        {
+          "test_id": "tools/enforce-rules-review.test.mjs::Lobby startup re-runs enforce-rules when a review is submitted or dismissed",
+          "test_name": "Lobby startup re-runs enforce-rules when a review is submitted or dismissed",
+          "description": "Lobby startup re-runs enforce-rules when a review is submitted or dismissed.",
+          "file_path": "tools/enforce-rules-review.test.mjs",
+          "line_number": 7,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L7"
+        },
+        {
+          "test_id": "tools/enforce-rules-review.test.mjs::a review event does not start plan, security, game-performance or watchdog",
+          "test_name": "a review event does not start plan, security, game-performance or watchdog",
+          "description": "A review event does not start plan, security, game-performance or watchdog.",
+          "file_path": "tools/enforce-rules-review.test.mjs",
+          "line_number": 17,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L17"
         },
         {
           "test_id": "tools/fast-hoops-hands.test.mjs::hands are compact and built from finite, outward-facing geometry",
@@ -10943,6 +11015,14 @@
           "file_path": "tools/protected-files-docs.test.mjs",
           "line_number": 75,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L75"
+        },
+        {
+          "test_id": "tools/protected-files-docs.test.mjs::protected-file docs say a current-head approval from jayeshVenkat passes enforce-rules",
+          "test_name": "protected-file docs say a current-head approval from jayeshVenkat passes enforce-rules",
+          "description": "Protected-file docs say a current-head approval from jayeshVenkat passes enforce-rules.",
+          "file_path": "tools/protected-files-docs.test.mjs",
+          "line_number": 91,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L91"
         },
         {
           "test_id": "tools/reload-ac.test.mjs::only whole amounts from 1 to 10,000 are accepted",

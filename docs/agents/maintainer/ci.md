@@ -28,6 +28,13 @@ The rule files are `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
 needs the maintainer's own approval for that pull request before it merges,
 even when the pull request is green and reviewed.
 
+A pull request that changes a protected repository file passes
+`enforce-rules` when its author is `jayeshVenkat`, or when `jayeshVenkat`
+has an `APPROVED` review on that pull request's current head SHA. An
+approval on an older head does not count, and neither does an approval
+from any other account. `enforce-rules` re-runs when a review is submitted
+or dismissed.
+
 ## Naming
 
 In chat, pull request comments and notes, every agent is called "CI Agent",

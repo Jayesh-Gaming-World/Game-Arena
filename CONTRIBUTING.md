@@ -746,6 +746,12 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   file.
 - **Read-only for everyone else.** All non-maintainer contributors must
   treat protected files as read-only.
+- **Approval on the current head.** A pull request that changes a protected
+  repository file passes `enforce-rules` when its author is `jayeshVenkat`,
+  or when `jayeshVenkat` has an `APPROVED` review on that pull request's
+  current head SHA. An approval on an older head does not count, and neither
+  does an approval from any other account. The check re-runs when a review
+  is submitted or dismissed.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for

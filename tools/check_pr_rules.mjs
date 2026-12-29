@@ -109,22 +109,66 @@ function noTestsReason(body) {
   return m[1].replace(/[*_`\s]+$/g, "").trim();
 }
 
+
+const MAINTAINER = "jayeshvenkat";
+
+function reviewLogin(review) {
+  return String(review?.user?.login ?? "").trim().toLowerCase();
+}
+
+function reviewTime(review) {
+  const t = Date.parse(review?.submitted_at ?? "");
+  return Number.isFinite(t) ? t : 0;
+}
+
+/**
+ * Latest review state for one reviewer. COMMENTED and PENDING reviews do not
+ * change that state, matching GitHub's review decision. A dismissed review
+ * has state DISMISSED.
+ */
+export function latestReviewFor(reviews, login) {
+  const want = String(login ?? "").trim().toLowerCase();
+  const decisive = (Array.isArray(reviews) ? reviews : [])
+    .filter((review) => reviewLogin(review) === want)
+    .filter((review) => {
+      const state = String(review?.state ?? "").toUpperCase();
+      return state !== "COMMENTED" && state !== "PENDING";
+    })
+    .sort((a, b) => reviewTime(a) - reviewTime(b) || Number(a?.id ?? 0) - Number(b?.id ?? 0));
+  return decisive.length ? decisive[decisive.length - 1] : null;
+}
+
+/**
+ * True when jayeshVenkat's latest review is APPROVED and was submitted on
+ * the pull request's current head SHA.
+ */
+export function maintainerApprovedCurrentHead(reviews, headSha) {
+  const head = String(headSha ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(head)) return false;
+  const latest = latestReviewFor(reviews, MAINTAINER);
+  if (!latest) return false;
+  if (String(latest.state ?? "").toUpperCase() !== "APPROVED") return false;
+  return String(latest.commit_id ?? "").trim().toLowerCase() === head;
+}
+
 /**
  * Evaluate all rules. Returns { ok, errors, warnings, feedbackIds, protectedChanges }.
  */
-export function evaluatePrRules({ author = "", title = "", body = "", files = [] } = {}) {
+export function evaluatePrRules({ author = "", title = "", body = "", files = [], reviews = [], headSha = "" } = {}) {
   const errors = [];
   const warnings = [];
   const paths = changedPaths(files);
   const who = String(author ?? "").trim();
 
-  // Rule 1: protected rule files may only be changed by jayeshVenkat.
+  // Rule 1: protected rule files pass when the author is jayeshVenkat, or
+  // when jayeshVenkat's latest review is APPROVED on the current head SHA.
   const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p));
-  if (protectedChanges.length && who.toLowerCase() !== OWNER) {
+  const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha);
+  if (protectedChanges.length && who.toLowerCase() !== OWNER && !approvedOnHead) {
     errors.push(
-      `Protected rule files are read-only for collaborators; only @jayeshVenkat may modify them. ` +
-        `Changed by "${who || "unknown"}": ${protectedChanges.join(", ")}. ` +
-        `Remove these files from the PR and propose the rule change to @jayeshVenkat instead.`,
+      `Protected rule files need @jayeshVenkat as the pull request author, or an APPROVED review from @jayeshVenkat on the current head SHA. ` +
+        `An approval on an older head does not count, and neither does an approval from any other account. ` +
+        `Changed by "${who || "unknown"}": ${protectedChanges.join(", ")}.`,
     );
   }
 
@@ -231,11 +275,18 @@ export function loadInput(argv = process.argv.slice(2), env = process.env) {
   if (!raw.trim() && env.PR_RULES_JSON) raw = env.PR_RULES_JSON;
   if (raw.trim()) return JSON.parse(raw);
   if (env.PR_AUTHOR !== undefined || env.PR_TITLE !== undefined || env.PR_FILES !== undefined) {
+    let reviews = [];
+    if (env.PR_REVIEWS) {
+      const parsed = JSON.parse(env.PR_REVIEWS);
+      reviews = Array.isArray(parsed) ? parsed.flat() : [];
+    }
     return {
       author: env.PR_AUTHOR ?? "",
       title: env.PR_TITLE ?? "",
       body: env.PR_BODY ?? "",
       files: parseFilesEnv(env.PR_FILES),
+      reviews,
+      headSha: env.PR_HEAD_SHA ?? "",
     };
   }
   throw new Error("No PR input: pass a JSON file, pipe JSON on stdin, or set PR_AUTHOR/PR_TITLE/PR_BODY/PR_FILES.");

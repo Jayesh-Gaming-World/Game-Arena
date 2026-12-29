@@ -71,7 +71,13 @@ workflows, but GitHub prefixes called jobs with the caller job name, so they
 appear as `multiplayer / two-players`, `multiplayer / Multiplayer / layouts`
 and `preview / preview`. `enforce-rules` runs only on pull requests, including
 `edited` events, so fixing a title or body re-runs it; a title or body edit
-re-runs only `enforce-rules`. `security` runs on pull requests and pushes, as
+re-runs only `enforce-rules`. It also runs when a pull request review is
+submitted or dismissed, and that review run runs only `enforce-rules`.
+A pull request that changes a protected repository file passes
+`enforce-rules` when its author is `jayeshVenkat`, or when `jayeshVenkat`
+has an `APPROVED` review on that pull request's current head SHA. An
+approval on an older head does not count, and neither does an approval from
+any other account. `security` runs on pull requests and pushes, as
 before, and not on manual runs.
 
 **Order.**

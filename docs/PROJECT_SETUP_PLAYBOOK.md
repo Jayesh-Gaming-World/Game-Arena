@@ -184,7 +184,7 @@ item and pull request.
 
 | Check (job name) | Workflow file | What it does |
 | --- | --- | --- |
-| `enforce-rules` | `.github/workflows/lobby-smoke.yml` → `tools/check_pr_rules.mjs` | Requires exactly one feedback reference, a valid `Lifecycle-Owner: <github_login> (<actor>)` line, tests (or `No-tests-reason:`) for code changes, and blocks collaborators from editing protected rule files (`AGENTS.md`, `docs/feedback-mcp.md`, `.github/CODEOWNERS`, `.github/workflows/enforce-rules.yml`, `.github/PULL_REQUEST_TEMPLATE.md`). |
+| `enforce-rules` | `.github/workflows/lobby-smoke.yml` → `tools/check_pr_rules.mjs` | Requires exactly one feedback reference, a valid `Lifecycle-Owner: <github_login> (<actor>)` line, tests (or `No-tests-reason:`) for code changes, and blocks a protected rule file change unless the author is `jayeshVenkat` or `jayeshVenkat` approved the current head (`AGENTS.md`, `docs/feedback-mcp.md`, `.github/CODEOWNERS`, `.github/workflows/enforce-rules.yml`, `.github/PULL_REQUEST_TEMPLATE.md`). |
 | `security` | `.github/workflows/lobby-smoke.yml` | Builds the web app, runs backend tests against disposable Postgres 16 and runs `node --test tools/*.test.mjs`. |
 | `game-performance` | `.github/workflows/lobby-smoke.yml` | Type-checks the client and runs loading/performance Node tests. A new project substitutes its own performance gate. |
 | `watchdog` | `.github/workflows/lobby-smoke.yml` | Runs startup and rollback Node tests. |

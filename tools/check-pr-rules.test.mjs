@@ -41,7 +41,7 @@ for (const p of PROTECTED_PATHS) {
   test(`collaborator cannot modify protected file ${p}`, () => {
     const r = evaluatePrRules(base({ author: "vsundramurthy", files: [p, "README.md"] }));
     assert.equal(r.ok, false);
-    assert.match(r.errors.join(" "), /read-only for collaborators/);
+    assert.match(r.errors.join(" "), /current head SHA/);
     assert.match(r.errors.join(" "), /@jayeshVenkat/);
     assert.deepEqual(r.protectedChanges, [p]);
   });
@@ -312,10 +312,84 @@ test("CLI reads PR_* environment variables", () => {
     env: { ...process.env, PR_AUTHOR: "vsundramurthy", PR_TITLE: "Docs (#93)", PR_BODY: "", PR_FILES: "AGENTS.md\nREADME.md" },
   });
   assert.equal(res.status, 1);
-  assert.match(res.stdout, /read-only for collaborators/);
+  assert.match(res.stdout, /current head SHA/);
 });
 
 test("CLI exits 2 on invalid input", () => {
   const res = runCli(["-"], { input: "{not json" });
   assert.equal(res.status, 2);
+});
+
+// ---------- Rule 1: maintainer approval on the current head ----------
+
+const HEAD = "a".repeat(40);
+const OLD = "b".repeat(40);
+
+const review = (over = {}) => ({
+  id: 1,
+  state: "APPROVED",
+  commit_id: HEAD,
+  submitted_at: "2026-12-29T20:00:00Z",
+  user: { login: "jayeshVenkat" },
+  ...over,
+});
+
+const protectedPr = (over = {}) => base({
+  author: "game-arena-grok-bot[bot]",
+  files: ["AGENTS.md"],
+  headSha: HEAD,
+  reviews: [],
+  ...over,
+});
+
+test("author jayeshVenkat passes a protected-file change without a review", () => {
+  const r = evaluatePrRules(protectedPr({ author: "jayeshVenkat" }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("jayeshVenkat approval on the current head passes a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review()] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("jayeshVenkat approval on an older head fails a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ commit_id: OLD })] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /current head SHA/);
+});
+
+test("another account's approval on the current head fails a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "vsundramurthy" } })] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /any other account/);
+});
+
+test("a dismissed jayeshVenkat approval fails a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({
+    reviews: [
+      review({ id: 1, state: "APPROVED" }),
+      review({ id: 2, state: "DISMISSED", submitted_at: "2026-12-29T21:00:00Z" }),
+    ],
+  }));
+  assert.equal(r.ok, false);
+});
+
+test("a jayeshVenkat approval superseded by CHANGES_REQUESTED fails a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({
+    reviews: [
+      review({ id: 1, state: "APPROVED" }),
+      review({ id: 2, state: "CHANGES_REQUESTED", submitted_at: "2026-12-29T21:00:00Z" }),
+    ],
+  }));
+  assert.equal(r.ok, false);
+});
+
+test("a later comment does not replace jayeshVenkat's approval on the current head", () => {
+  const r = evaluatePrRules(protectedPr({
+    reviews: [
+      review({ id: 1, state: "APPROVED" }),
+      review({ id: 2, state: "COMMENTED", submitted_at: "2026-12-29T21:00:00Z" }),
+    ],
+  }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
 });
