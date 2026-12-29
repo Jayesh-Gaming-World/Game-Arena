@@ -79,6 +79,11 @@ def initialize_feature_schemas() -> None:
 
     init_ci_queue()
 
+    # Build the lookup indexes after their tables exist and outside the core transaction.
+    from app.user_lookup_indexes import ensure_user_lookup_indexes
+
+    ensure_user_lookup_indexes()
+
     from app.review_knowledge import init_review_knowledge
 
     init_review_knowledge()
