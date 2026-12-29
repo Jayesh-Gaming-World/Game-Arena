@@ -4,31 +4,26 @@ on:
     branches: [main, backend-test-isolation]
   pull_request:
     # edited re-runs enforce-rules when a title or body changes, as before.
-    # ready_for_review moves a draft into the fast lane. Label events are handled
-    # only by priority-lane.yml, so adding a label never starts this workflow.
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    # labeled and unlabeled start a run so adding or removing ci:admitted
+    # starts heavy CI or stops it (feedback #305). Other label changes start a
+    # run too; cheap checks rerun and heavy CI runs only when ci:admitted is set.
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
   workflow_dispatch:
 
-# Priority lanes (feedback #272). GitHub locks a run's concurrency group when
-# the run starts, so each lane gets its own group:
-#   main pushes, manual runs, ready-for-review PRs, priority:high drafts and
-#   priority:critical drafts: one group per pull request (fast lane).
-#   standard drafts: two shared slots, queued with queue: max.
-# queue: max is never combined with cancel-in-progress enabled, and nothing here
-# cancels a run on main.
+# One workflow per pull request (feedback #305). Multiplayer browser and
+# Isolated Game Arena preview are called from this workflow, so every pull
+# request has one run in the group lobby-pr-<number>. A new pull request event
+# cancels that pull request's older run, except edited, which only re-runs
+# enforce-rules and must not cancel a full run. Pushes to main and manual runs
+# use a group per run and never cancel each other. queue: max is not used.
 concurrency:
   group: >-
     ${{
-      github.event_name != 'pull_request'
-      && format('{0}-fast-{1}', github.workflow, github.run_id)
-      || (github.event.pull_request.draft != true
-          || contains(github.event.pull_request.labels.*.name, 'priority:critical')
-          || contains(github.event.pull_request.labels.*.name, 'priority:high'))
-      && format('{0}-fast-pr-{1}', github.workflow, github.event.pull_request.number)
-      || format('{0}-draft-slot-{1}', github.workflow, ((endsWith(format('{0}', github.event.pull_request.number), '0') || endsWith(format('{0}', github.event.pull_request.number), '2') || endsWith(format('{0}', github.event.pull_request.number), '4') || endsWith(format('{0}', github.event.pull_request.number), '6') || endsWith(format('{0}', github.event.pull_request.number), '8')) && 0 || 1))
+      github.event_name == 'pull_request'
+      && format('lobby-pr-{0}', github.event.pull_request.number)
+      || format('lobby-run-{0}', github.run_id)
     }}
-  cancel-in-progress: false
-  queue: max
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' }}
 
 permissions:
   contents: read
@@ -54,25 +49,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Yield while a priority:critical pull request is active
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft == true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          RUN_ID: ${{ github.run_id }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          REPO: ${{ github.repository }}
-        run: node tools/ci-priority-lane.mjs gate
-      - name: Preempt lower-tier drafts for priority:critical
-        if: >-
-          github.event_name == 'pull_request' && github.event.pull_request.draft == true &&
-          contains(github.event.pull_request.labels.*.name, 'priority:critical')
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: node tools/ci-priority-lane.mjs preempt
       - name: Plan the browser checks for this run
         id: plan
         env:
@@ -97,6 +73,28 @@ jobs:
             # than silently scheduling an obsolete subset of the browser checks.
           fi
 
+  # Admission (feedback #305). Heavy CI runs only for pull requests labeled
+  # ci:admitted. The queue manager keeps at most 15 pull requests admitted.
+  # When a pull request is not admitted this job fails with
+  # "waiting for ci:admitted", so the run is never green while heavy CI has
+  # not run. Skipped heavy jobs would otherwise read as success.
+  ci-admission:
+    name: ci-admission
+    if: github.event_name == 'pull_request' && github.event.action != 'edited'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the ci:admitted label
+        env:
+          ADMITTED: ${{ contains(github.event.pull_request.labels.*.name, 'ci:admitted') }}
+        run: |
+          if [ "$ADMITTED" = "true" ]; then
+            echo "This pull request is labeled ci:admitted; heavy CI runs after the mandatory checks pass."
+            exit 0
+          fi
+          echo "::error title=waiting for ci:admitted::waiting for ci:admitted. Heavy CI (browser shards, multiplayer, preview) runs only after the queue manager adds ci:admitted. The mandatory checks still ran."
+          exit 1
+
   enforce-rules:
     # Only pull requests have rules to enforce; pushes to main skip this job.
     if: github.event_name == 'pull_request'
@@ -120,7 +118,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" > pr-files-pages.json
+          node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" pr-files-pages.json
           node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";
             const pages = JSON.parse(readFileSync("pr-files-pages.json", "utf8"));
@@ -138,6 +136,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels) }}
         run: node tools/ci-priority-lane.mjs check-labels
 
   security:
@@ -262,10 +261,11 @@ jobs:
     # Mandatory-first CI (feedback #237): the plan job decides which browser
     # checks this run needs, so checks a pull request does not need never queue
     # and never boot a runner. The browser checks start only after all four
-    # mandatory checks pass, and at most 6 run at once so one full-suite run
+    # mandatory checks pass, and at most 14 run at once so one full-suite run
     # leaves runner slots for mandatory checks on other pull requests.
     needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
     if: >-
+      (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
       !cancelled() && needs.plan.result == 'success' &&
       needs.plan.outputs.has_suites == 'true' &&
       (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
@@ -276,17 +276,15 @@ jobs:
       needs.watchdog.result == 'success'
     strategy:
       fail-fast: false
-      # Priority lanes (feedback #272): priority:critical drafts 20,
-      # priority:high drafts, ready-for-review PRs, main and manual runs 10,
-      # standard drafts 4.
-      max-parallel: >-
-        ${{
-          contains(github.event.pull_request.labels.*.name, 'priority:critical') && 20
-          || (github.event_name != 'pull_request'
-              || github.event.pull_request.draft != true
-              || contains(github.event.pull_request.labels.*.name, 'priority:high')) && 10
-          || 4
-        }}
+      # Per-PR runner budget (feedback #305): at most 20 concurrent jobs per
+      # pull request across this run, including the called workflows.
+      #   Lobby startup: 14 browser shards + the browser startup check = 15
+      #     (before the matrix, plan, ci-admission and the 4 mandatory checks
+      #     run together, which is only 6)
+      #   Multiplayer browser: 4 shards = 4
+      #   Isolated Game Arena preview: 1 job = 1
+      #   Total: 15 + 4 + 1 = 20
+      max-parallel: 14
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
     # Some browser checks play whole runs under software rendering.
@@ -433,6 +431,7 @@ jobs:
     # just to skip itself. It starts only after the mandatory checks pass.
     # Pushes to main keep the production alias check and guarded rollback.
     if: >-
+      (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
       !cancelled() && needs.plan.result == 'success' &&
       (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
       (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
@@ -482,3 +481,44 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
+
+  # Heavy CI folded into this workflow (feedback #305). Called workflows run
+  # only after the mandatory checks pass, and on pull requests only when
+  # ci:admitted is present. Main pushes and manual runs always run them.
+  multiplayer:
+    name: multiplayer
+    needs: [plan, enforce-rules, security, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      needs.plan.result == 'success' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success'
+    uses: ./.github/workflows/multiplayer-browser.yml
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      issues: write
+
+  preview:
+    name: preview
+    needs: [plan, enforce-rules, security, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      needs.plan.result == 'success' &&
+      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
+      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success'
+    uses: ./.github/workflows/isolated-preview.yml
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      issues: write
