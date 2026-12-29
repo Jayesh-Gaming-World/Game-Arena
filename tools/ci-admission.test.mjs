@@ -1,5 +1,5 @@
-// Feedback #305: admit at most 15 pull requests with ci:admitted, one workflow
-// per pull request, a 20-job budget per pull request, and cancel-on-push for
+// Feedback #305 and #312: admit at most 3 pull requests with ci:admitted, one workflow
+// per pull request, a 5-job budget per pull request (8 on main), and cancel-on-push for
 // pull requests only.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -108,19 +108,65 @@ test("heavy CI runs only for admitted pull requests, and always on main and manu
   }
 });
 
-test("one pull request uses at most 20 concurrent jobs across the run and its called workflows", () => {
-  const lobbyParallel = Number(lobby.jobs.lobby.strategy["max-parallel"]);
-  const multiParallel = Number(multi.jobs["multiplayer-suites"].strategy["max-parallel"]);
-  assert.equal(lobbyParallel, 14);
-  assert.equal(multiParallel, 4);
+const MAX_ADMITTED_PRS = 3;
+
+function budget(event, ref = "refs/heads/main") {
+  const github = { ...prEvent(321, "synchronize", ["ci:admitted"]), event_name: event, ref };
+  const lobbyParallel = evaluate(lobby.jobs.lobby.strategy["max-parallel"], github);
+  const multiParallel = evaluate(multi.jobs["multiplayer-suites"].strategy["max-parallel"], github);
+  return { lobbyParallel, multiParallel, lobbyHeavy: lobbyParallel + 1 };
+}
+
+test("one pull request uses at most 5 concurrent jobs across the run and its called workflows", async () => {
+  const { lobbyParallel, multiParallel, lobbyHeavy } = budget("pull_request", "refs/pull/321/merge");
+  assert.equal(lobbyParallel, 2);
+  assert.equal(multiParallel, 1);
   assert.deepEqual(multi.jobs["multiplayer-suites"].strategy.matrix.group, ["turbo-live", "layouts", "interactions", "club-duel-final"]);
-  const cheapPhase = ["plan", "ci-admission", "enforce-rules", "security", "game-performance", "watchdog"].length;
-  const lobbyHeavy = lobbyParallel + 1; // shards plus the browser startup check
-  const multiPeak = multiParallel; // plan, build and two-players run one at a time around the shards
+  const { fullPlan } = await import("./ci-affected-checks.mjs");
+  assert.equal(JSON.parse(fullPlan().matrix).include.length, 21);
+
+  // The initial phase starts plan and the four mandatory checks together.
+  const initialRoots = Object.entries(lobby.jobs).filter(([, job]) => !job.needs).map(([name]) => name);
+  assert.deepEqual(initialRoots, ["plan", "enforce-rules", "security", "game-performance", "watchdog"]);
+  const gate = lobby.jobs["ci-admission"];
+  assert.equal(gate.needs, "plan");
+  assert.equal(gate.if.replace(/\s+/g, " ").trim(), "!cancelled() && github.event_name == 'pull_request' && github.event.action != 'edited'");
+  const heavyJobs = ["lobby", "browser", "multiplayer", "preview"];
+  for (const name of heavyJobs) {
+    assert.ok(lobby.jobs[name].needs.includes("ci-admission"), name + " must wait until the initial phase finishes");
+    for (const dep of initialRoots) assert.ok(lobby.jobs[name].needs.includes(dep), name + " needs " + dep);
+    assert.match(lobby.jobs[name].if, /!cancelled\(\)/, name + " must still run on main when ci-admission is skipped");
+  }
+  const manual = lobby.jobs["manual-browser-build"];
+  assert.deepEqual(manual.needs, ["plan"]);
+  assert.match(manual.if, /github.event_name == 'workflow_dispatch'/);
+
+  // Every top-level job belongs to one of the two accounted phases.
+  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", "manual-browser-build", ...heavyJobs].sort());
+  assert.deepEqual(Object.keys(multi.jobs), ["multiplayer-plan", "multiplayer-build", "multiplayer-suites", "two-players"]);
+  assert.equal(multi.jobs["multiplayer-build"].needs, "multiplayer-plan");
+  assert.deepEqual(multi.jobs["multiplayer-suites"].needs, ["multiplayer-plan", "multiplayer-build"]);
+  assert.deepEqual(multi.jobs["two-players"].needs, ["multiplayer-plan", "multiplayer-build", "multiplayer-suites"]);
+
   const previewPeak = Object.keys(preview.jobs).length;
   assert.equal(previewPeak, 1);
-  const heavyPhase = lobbyHeavy + multiPeak + previewPeak;
-  assert.equal(heavyPhase, 20);
-  assert.ok(Math.max(cheapPhase, heavyPhase) <= 20);
-  assert.match(read("docs/ci.md"), /\| \*\*Total\*\* \| \| \*\*20\*\* \|/);
+  const heavyPhase = lobbyHeavy + multiParallel + previewPeak;
+  assert.equal(heavyPhase, 5);
+  assert.ok(Math.max(initialRoots.length, heavyPhase) <= 5);
+  assert.equal(MAX_ADMITTED_PRS * heavyPhase, 15);
+  const docs = read("docs/ci.md");
+  assert.match(docs, /\| \*\*Total\*\* \| \| \*\*5\*\* \| \*\*8\*\* \|/);
+  assert.match(docs, /keeps at most 3 open pull requests labeled `ci:admitted`/);
+});
+
+test("main and manual runs use at most 8 concurrent jobs without cancelling main", () => {
+  for (const [event, ref] of [["push", "refs/heads/main"], ["push", "refs/heads/backend-test-isolation"], ["workflow_dispatch", "refs/heads/main"]]) {
+    const { lobbyParallel, multiParallel, lobbyHeavy } = budget(event, ref);
+    assert.equal(lobbyParallel, 4);
+    assert.equal(multiParallel, 2);
+    assert.equal(lobbyHeavy + multiParallel + Object.keys(preview.jobs).length, 8);
+    assert.equal(evaluate(lobby.concurrency["cancel-in-progress"], { event_name: event, ref }), false);
+  }
+  assert.equal(lobby.jobs.lobby.strategy["fail-fast"], false);
+  assert.equal(multi.jobs["multiplayer-suites"].strategy["fail-fast"], false);
 });
