@@ -526,6 +526,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
       - name: Exercise the exported app
         env:
+          STORY_VIEWS: ${{ matrix.storyView }}
           BROWSER_CHECK: ${{ matrix.check }}
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
@@ -581,9 +582,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Story campaigns UI'
+        if: always() && matrix.storyView != ''
         with:
-          name: Story campaign screenshots
+          name: Story campaign screenshots (${{ matrix.storyView }})
           path: story-*.png
           if-no-files-found: ignore
           retention-days: 5
