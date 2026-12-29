@@ -35,3 +35,8 @@
   background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 2px 0; text-align: left;
 }
 .devba-audit { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+@media (pointer: coarse) {
+  .devba-tabs button, .devba-filters button, .devba-request-toggle {
+    box-sizing: border-box; min-height: 44px;
+  }
+}

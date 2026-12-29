@@ -59,6 +59,7 @@ export interface AdminActionRequest {
 }
 
 export interface BotActionCatalog {
+  request_status?: RequestStatus | "all";
   categories: ActionCategory[];
   actions: BotAction[];
   bots: RegisteredBot[];
@@ -67,8 +68,10 @@ export interface BotActionCatalog {
   generated_at: string;
 }
 
-export async function getBotActionCatalog(apiBase: string, token: string, signal?: AbortSignal): Promise<BotActionCatalog> {
-  const response = await fetch(apiBase + "/api/dev/agent-communication/actions", {
+export async function getBotActionCatalog(apiBase: string, token: string, signal?: AbortSignal,
+  status: RequestStatus | "all" = "all"): Promise<BotActionCatalog> {
+  const query = status === "all" ? "" : "?status=" + encodeURIComponent(status);
+  const response = await fetch(apiBase + "/api/dev/agent-communication/actions" + query, {
     headers: token ? { Authorization: "Bearer " + token } : {},
     credentials: "include",
     signal,

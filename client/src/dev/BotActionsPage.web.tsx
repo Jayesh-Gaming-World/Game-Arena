@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./feedbacks.css";
 import "./botActions.css";
 import type { BotActionsPageProps } from "./BotActionsPage";
@@ -22,23 +22,28 @@ export function BotActionsPage({ apiBase, token, onBack, onClose }: BotActionsPa
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const requestController = useRef<AbortController | null>(null);
+  const load = useCallback(async () => {
+    requestController.current?.abort();
+    const controller = new AbortController();
+    requestController.current = controller;
     setLoading(true);
     setError(null);
     try {
-      setData(await getBotActionCatalog(apiBase, token, signal));
+      const result = await getBotActionCatalog(apiBase, token, controller.signal, status);
+      if (!controller.signal.aborted) setData({ ...result, request_status: status });
     } catch (err) {
+      if (controller.signal.aborted) return;
       if (err instanceof DOMException && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Failed to load the bot action catalog.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [apiBase, token]);
+  }, [apiBase, token, status]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    void load();
+    return () => requestController.current?.abort();
   }, [load]);
 
   useEffect(() => {
@@ -57,6 +62,9 @@ export function BotActionsPage({ apiBase, token, onBack, onClose }: BotActionsPa
   const adminActions = actions.filter((action) => action.bot_type === "admin");
   const contributorActions = actions.filter((action) => action.bot_type === "contributor");
   const requests = (data?.requests ?? []).filter((request) => status === "all" || request.status === status);
+  const totalRequests = data ? STATUSES.reduce((sum, item) => sum + (data.request_counts[item] ?? 0), 0) : 0;
+  const matchingRequests = data ? (status === "all" ? totalRequests : data.request_counts[status] ?? 0) : 0;
+  const currentResults = data !== null && (data.request_status ?? "all") === status;
 
   const renderActions = (title: string, list: typeof actions, empty: string) => (
     <section className="devba-section" aria-label={title}>
@@ -126,7 +134,7 @@ export function BotActionsPage({ apiBase, token, onBack, onClose }: BotActionsPa
         <>
           <div className="devba-filters" role="group" aria-label="Status filter">
             <button type="button" aria-pressed={status === "all"} onClick={() => setStatus("all")}>
-              All ({data ? data.requests.length : 0})
+              All ({totalRequests})
             </button>
             {STATUSES.map((item) => (
               <button key={item} type="button" aria-pressed={status === item} onClick={() => setStatus(item)}>
@@ -134,7 +142,15 @@ export function BotActionsPage({ apiBase, token, onBack, onClose }: BotActionsPa
               </button>
             ))}
           </div>
-          {requests.length === 0 ? <p className="devba-empty">No admin action requests.</p> : null}
+          {currentResults && requests.length < matchingRequests ? (
+            <p className="devba-empty" role="status">
+              Showing the latest {requests.length} of {matchingRequests} {status === "all" ? "" : status + " "}requests.
+            </p>
+          ) : null}
+          {!currentResults && loading ? <p className="devba-empty">Loading requests…</p> : null}
+          {requests.length === 0 && (currentResults || !loading) && !error ? (
+            <p className="devba-empty">No admin action requests.</p>
+          ) : null}
           <ul className="devba-list" aria-label="Admin action requests">
             {requests.map((request) => (
               <li key={request.request_id} className="devba-card devba-request" data-status={request.status}>

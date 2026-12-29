@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1603,
+  "total_tests": 1608,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 642,
+      "test_count": 647,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -763,96 +763,128 @@
           "test_name": "test_tools_are_discoverable_and_admin_tools_hidden_from_contributors",
           "description": "Verifies tools are discoverable and admin tools hidden from contributors. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 53,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L53"
+          "line_number": 54,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L54"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_seeded_admin_catalog_has_categories_rules_and_approver",
           "test_name": "test_seeded_admin_catalog_has_categories_rules_and_approver",
           "description": "Verifies seeded admin catalog has categories rules and approver. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 64,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L64"
+          "line_number": 65,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L65"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_admin_only_handoffs_category_for_bot_to_bot_handoffs",
           "test_name": "test_admin_only_handoffs_category_for_bot_to_bot_handoffs",
           "description": "Verifies admin only handoffs category for bot to bot handoffs. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 78,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L78"
+          "line_number": 87,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L87"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_categories_are_extensible_by_admins_only",
           "test_name": "test_categories_are_extensible_by_admins_only",
           "description": "Verifies categories are extensible by admins only. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 89,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L89"
+          "line_number": 102,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L102"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_bot_type_registration_admin_requires_maintainer",
           "test_name": "test_bot_type_registration_admin_requires_maintainer",
           "description": "Verifies bot type registration admin requires maintainer. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 100,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L100"
+          "line_number": 113,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L113"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_contributor_cannot_publish_admin_actions_but_publishes_own",
           "test_name": "test_contributor_cannot_publish_admin_actions_but_publishes_own",
           "description": "Verifies contributor cannot publish admin actions but publishes own. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 109,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L109"
+          "line_number": 122,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L122"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_request_lifecycle_and_audit_trail",
           "test_name": "test_request_lifecycle_and_audit_trail",
           "description": "Verifies request lifecycle and audit trail. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 131,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L131"
+          "line_number": 144,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L144"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_request_validation",
           "test_name": "test_request_validation",
           "description": "Verifies request validation. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 160,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L160"
+          "line_number": 174,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L174"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_ci_rerun_requests_are_unavailable",
           "test_name": "test_ci_rerun_requests_are_unavailable",
           "description": "Verifies ci rerun requests are unavailable. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 169,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L169"
+          "line_number": 183,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L183"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_admin_action_logged_to_ci_queue_decisions_when_present",
           "test_name": "test_admin_action_logged_to_ci_queue_decisions_when_present",
           "description": "Verifies admin action logged to ci queue decisions when present. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 180,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L180"
+          "line_number": 194,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L194"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_init_is_idempotent_and_reads_do_not_create_tables",
           "test_name": "test_init_is_idempotent_and_reads_do_not_create_tables",
           "description": "Verifies init is idempotent and reads do not create tables. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 200,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L200"
+          "line_number": 214,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L214"
         },
         {
           "test_id": "backend/tests/test_bot_actions.py::test_init_removes_legacy_ci_rerun_data_and_keeps_other_requests",
           "test_name": "test_init_removes_legacy_ci_rerun_data_and_keeps_other_requests",
           "description": "Verifies init removes legacy ci rerun data and keeps other requests. (bot actions)",
           "file_path": "backend/tests/test_bot_actions.py",
-          "line_number": 208,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L208"
+          "line_number": 222,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L222"
+        },
+        {
+          "test_id": "backend/tests/test_bot_actions.py::test_idempotency_key_rejects_a_different_request",
+          "test_name": "test_idempotency_key_rejects_a_different_request",
+          "description": "Verifies idempotency key rejects a different request. (bot actions)",
+          "file_path": "backend/tests/test_bot_actions.py",
+          "line_number": 285,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L285"
+        },
+        {
+          "test_id": "backend/tests/test_bot_actions.py::test_retired_actions_cannot_be_requested_or_published",
+          "test_name": "test_retired_actions_cannot_be_requested_or_published",
+          "description": "Verifies retired actions cannot be requested or published. (bot actions)",
+          "file_path": "backend/tests/test_bot_actions.py",
+          "line_number": 314,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L314"
+        },
+        {
+          "test_id": "backend/tests/test_bot_actions.py::test_startup_migrates_existing_catalog_and_preserves_history",
+          "test_name": "test_startup_migrates_existing_catalog_and_preserves_history",
+          "description": "Verifies startup migrates existing catalog and preserves history. (bot actions)",
+          "file_path": "backend/tests/test_bot_actions.py",
+          "line_number": 324,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L324"
+        },
+        {
+          "test_id": "backend/tests/test_bot_actions.py::test_startup_preserves_admin_customized_category_description",
+          "test_name": "test_startup_preserves_admin_customized_category_description",
+          "description": "Verifies startup preserves admin customized category description. (bot actions)",
+          "file_path": "backend/tests/test_bot_actions.py",
+          "line_number": 406,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_actions.py#L406"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_discovery_and_maintainer_privilege_are_role_and_identity_scoped",
@@ -1941,6 +1973,14 @@
           "file_path": "backend/tests/test_dev_bot_actions.py",
           "line_number": 41,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_bot_actions.py#L41"
+        },
+        {
+          "test_id": "backend/tests/test_dev_bot_actions.py::test_catalog_counts_all_requests_and_filters_before_limiting",
+          "test_name": "test_catalog_counts_all_requests_and_filters_before_limiting",
+          "description": "Verifies catalog counts all requests and filters before limiting. (dev bot actions)",
+          "file_path": "backend/tests/test_dev_bot_actions.py",
+          "line_number": 69,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_bot_actions.py#L69"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_monitor_auth_checked_before_db_or_github",

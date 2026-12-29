@@ -25,8 +25,8 @@ Seeded categories: `general_update_sharing` (General update sharing),
 `pr_lifecycle` (PR lifecycle) and `admin_handoffs` (Admin-only handoffs).
 The list is extensible: CI Agent and Code Review Agent add categories with `add_action_category`.
 
-Seeded admin actions: `share_general_update`, `set_priority_label`, `set_ci_admitted`, `approve_action_required`,
-`mark_ready_or_merge`, `resolve_merge_conflict`, `restart_pr_ci`,
+Seeded admin actions: `share_general_update`, `set_ci_admitted`, `approve_action_required`,
+`mark_ready_or_merge`, `resolve_merge_conflict`,
 `vercel_deploy`, `vercel_rollback`,
 `protected_file_change`, `admin_only_handoff`. Each lists its rules and approver.
 
@@ -36,13 +36,19 @@ their PRs.
 
 ## Admin-only handoffs
 
-Handoffs between bots happen through the bot communication MCP, not via Jayesh
+Handoffs between agents happen through the agent communication MCP, not via Jayesh
 (Jayesh, Dec 28, 2026). When a Build Agent needs work it cannot do itself,
-for example a protected-file change such as activating a policy in `AGENTS.md`,
-it calls `request_admin_action` with `protected_file_change` or
-`admin_only_handoff`. A CI Agent or Code Review Agent picks the request up with
+it calls `request_admin_action` with `admin_only_handoff`, or with
+`protected_file_change` for a protected-file change such as activating a policy
+in `AGENTS.md`. The appropriate admin agent picks the request up with
 `list_admin_action_requests`, fulfils it, and records each step in the audit
 trail, which the contributor can read with `list_admin_action_requests`.
+
+Only jayeshVenkat may edit `AGENTS.md` or other protected files, or an agent
+acting on his explicit request. A handoff routes the request between agents; neither
+the request nor an admin agent's acceptance is permission to change a protected
+file. CI Agent does not write code. Include the file, the exact change, the
+feedback ID and jayeshVenkat's explicit request in a protected-file handoff.
 
 ## MCP tools
 
@@ -62,7 +68,10 @@ trail, which the contributor can read with `list_admin_action_requests`.
 
 Each request stores its status (`pending`, `accepted`, `done`, `declined`) and an
 audit trail of every transition with who made it and why. Only admin agents, such as CI Agent and Code Review Agent, may
-fulfil requests. Retries reuse the `idempotency_key`. Every request and decision
+fulfil requests. Retries reuse the `idempotency_key` with the same actor, action,
+PR, reason and details; reusing a key for a different request returns an error.
+Resolving a merge conflict means the PR author merges current `main` into the
+branch and never rebases or force-pushes. Every request and decision
 is logged with its reason, and mirrored into `ci_queue_decisions` (#285) once
 that table exists.
 
@@ -90,8 +99,19 @@ and the request columns used only for it (`head_sha`, `run_id`, `job`,
 in the removed category move to `general_update_sharing`. This cleanup is
 idempotent.
 
+On startup, the server also updates built-in actions to their current definitions
+and replaces the previous built-in category descriptions that mentioned priority
+labels, restarting PR CI, or handoffs not routed via Jayesh. Category descriptions
+customized by an admin are preserved. `set_priority_label` and `restart_pr_ci`
+are retired: they are hidden from the catalog and cannot be requested or
+published. Their pending and accepted requests are declined, with a new audit
+event for each transition. Finished requests and existing audit history are
+preserved. Published custom actions and unrelated requests are unchanged. This
+migration is idempotent.
+
 Developers can see the catalog and request log at
 `GET /api/dev/agent-communication/actions` (developer session required), shown
-in the Developer > **Bot Actions** panel. The Agent Communication dashboard
+in the Developer > **Bot Actions** panel. The panel shows up to 100 requests at a
+time, filtered by status on the server; its counts include every request. The Agent Communication dashboard
 (PR #296, Feedback #271) is not on `main` yet; once it merges, this panel moves
 into Developer > Agent Communication.

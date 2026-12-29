@@ -38,7 +38,7 @@ const fixture = {
   ],
   actions: [
     action("vercel_deploy", "admin", "vercel_deploys", "Vercel deploys", "Deploy or promote on Vercel", "Only merged main is deployed to production.", "grok-bot"),
-    action("set_priority_label", "admin", "ci_queue_priority", "CI queue/priority", "Set priority:high or priority:critical", "Dependency order.", "grok-bot"),
+    action("set_ci_admitted", "admin", "ci_queue_priority", "CI queue/priority", "Admit a PR to CI (ci:admitted)", "Runner capacity.", "grok-bot"),
     action("vercel_rollback", "admin", "vercel_deploys", "Vercel deploys", "Roll back a Vercel deployment", "Logged with reason.", "grok-bot"),
     action("mark_ready_or_merge", "admin", "pr_lifecycle", "PR lifecycle", "Mark ready or merge a PR", "All checks must pass.", "grok-bot"),
     action("protected_file_change", "admin", "admin_handoffs", "Admin-only handoffs", "Change a protected file (e.g. AGENTS.md policy activation)", "Request via bot communication MCP.", "grok-bot"),
@@ -60,7 +60,7 @@ const fixture = {
       ],
     },
     {
-      request_id: 6, action_id: "set_priority_label", action_title: "Set priority:high or priority:critical", category: "ci_queue_priority",
+      request_id: 6, action_id: "set_ci_admitted", action_title: "Admit a PR to CI (ci:admitted)", category: "ci_queue_priority",
       requester_login: "vsundramurthy", requester_actor: "claude", requester_bot_type: "contributor",
       pr_number: 292, reason: "Blocks feedback closure",
       details: "", status: "pending", decision_reason: null, decided_by_login: null, created_at: ago(15), updated_at: ago(15),
@@ -138,6 +138,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     serviceWorkers: "block", reducedMotion: "reduce",
   });
   await context.addCookies([{ url: site, name: "mb_session", value: "bot-actions-fixture", httpOnly: true, secure: true }]);
+  let expandedFixture = false;
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -156,7 +157,16 @@ async function exerciseViewport(browser, viewport, mobile, label) {
       if (path === "/api/me") return route.fulfill({ json: { display_name: "ArenaTester", provider: "google", games_played: 0, best_score: 0, average_score: 0, progress_scope: "fixture", is_dev: true } });
       if (path === "/api/games/status") return route.fulfill({ json: { games: [] } });
       if (path === "/api/dev/active-players") return route.fulfill({ json: { summary: { total_online: 1, playing: 0, hanging_out: 1, solo: 0, dual: 0, one_v_one: 0, desktop: 1, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
-      if (path === "/api/dev/agent-communication/actions") return route.fulfill({ json: fixture });
+      if (path === "/api/dev/agent-communication/actions") {
+        const status = url.searchParams.get("status");
+        if (expandedFixture) {
+          const requests = status === "pending" ? [fixture.requests[1]] : [fixture.requests[0]];
+          return route.fulfill({ json: { ...fixture, requests,
+            request_counts: { pending: 1, accepted: 0, done: 101, declined: 0 } } });
+        }
+        return route.fulfill({ json: { ...fixture,
+          requests: fixture.requests.filter(request => !status || request.status === status) } });
+      }
       return route.fulfill({ json: {} });
     }
     if (path === "/health") return route.fulfill({ json: { status: "ok" } });
@@ -204,7 +214,24 @@ async function exerciseViewport(browser, viewport, mobile, label) {
 
   await dialog.getByRole("button", { name: /^pending/ }).click();
   await page.waitForFunction(() => document.querySelectorAll(".devba-request").length === 1);
+  await dialog.getByRole("button", { name: "Refresh", exact: true }).waitFor();
   await assertLayout(page, dialog, label + " status filter");
+
+  expandedFixture = true;
+  await dialog.getByRole("button", { name: /^All \(/ }).click();
+  await dialog.getByRole("button", { name: "All (102)", exact: true }).waitFor();
+  assert.ok((await dialog.innerText()).includes("Showing the latest 1 of 102 requests."), label + " reports truncated requests");
+  await page.waitForFunction(() => [...document.querySelectorAll(".devba button")].some(b => b.textContent === "Refresh" && !b.disabled));
+  await dialog.getByRole("button", { name: "pending (1)", exact: true }).click();
+  await dialog.getByText("Blocks feedback closure", { exact: true }).waitFor();
+  await assertLayout(page, dialog, label + " older pending requests");
+
+  if (mobile) {
+    for (const control of await dialog.locator(".devba-tabs button, .devba-filters button, .devba-request-toggle").all()) {
+      const box = await control.boundingBox();
+      assert.ok(box && box.height >= 44, label + " touch target is at least 44 px: " + await control.innerText());
+    }
+  }
 
   await dialog.getByRole("button", { name: "← Developer" }).click();
   await page.getByRole("button", { name: "Bot Actions", exact: true }).first().waitFor();

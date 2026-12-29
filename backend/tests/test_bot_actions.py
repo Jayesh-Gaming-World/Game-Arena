@@ -20,6 +20,7 @@ def catalog(client, github, monkeypatch):
     with db.get_connection() as connection:
         connection.execute("TRUNCATE bot_action_request_events, bot_action_requests RESTART IDENTITY CASCADE")
         connection.execute("DELETE FROM bot_actions WHERE NOT builtin")
+        connection.execute("DELETE FROM bot_actions WHERE retired")
         connection.execute("DELETE FROM bot_action_bots")
         connection.execute("DELETE FROM bot_action_categories WHERE NOT builtin")
 
@@ -67,9 +68,17 @@ def test_seeded_admin_catalog_has_categories_rules_and_approver(client, catalog)
             "admin_handoffs"} <= categories
     actions = ok(client, catalog["contributor"], "list_admin_actions")["actions"]
     ids = {a["action_id"] for a in actions}
-    assert {"set_priority_label", "set_ci_admitted", "mark_ready_or_merge",
-            "resolve_merge_conflict", "vercel_deploy", "vercel_rollback", "restart_pr_ci",
+    assert {"set_ci_admitted", "mark_ready_or_merge",
+            "resolve_merge_conflict", "vercel_deploy", "vercel_rollback",
             "approve_action_required"} <= ids
+    assert not {"set_priority_label", "restart_pr_ci"} & ids
+    conflict = next(a for a in actions if a["action_id"] == "resolve_merge_conflict")
+    assert "merges current main into the branch" in conflict["rules"]
+    assert "never rebases or force-pushes" in conflict["rules"]
+    descriptions = {c["category"]: c["description"] for c in
+                    ok(client, catalog["contributor"], "list_action_categories")["categories"]}
+    assert "priority labels" not in descriptions["ci_queue_priority"]
+    assert "restarting PR CI" not in descriptions["pr_lifecycle"]
     assert "ci_reruns" not in categories
     assert "ci_rerun_infra" not in ids
     assert all(a["approver"] and a["bot_type"] == "admin" for a in actions)
@@ -79,7 +88,11 @@ def test_admin_only_handoffs_category_for_bot_to_bot_handoffs(client, catalog):
     actions = ok(client, catalog["contributor"], "list_admin_actions", category="admin_handoffs")["actions"]
     assert {a["action_id"] for a in actions} == {"protected_file_change", "admin_only_handoff"}
     protected = next(a for a in actions if a["action_id"] == "protected_file_change")
-    assert "AGENTS.md" in protected["title"] and "instead of asking Jayesh" in protected["rules"]
+    assert "AGENTS.md" in protected["title"]
+    assert "Only jayeshVenkat may edit AGENTS.md or other protected files" in protected["rules"]
+    assert "an agent acting on his explicit request" in protected["rules"]
+    assert "not permission" in protected["rules"]
+    assert "CI Agent does not write code" in protected["rules"]
     request = ok(client, catalog["contributor"], "request_admin_action", action_id="protected_file_change",
                  actor="chatgpt", reason="Activate review knowledge rule in AGENTS.md",
                  details={"file": "AGENTS.md", "feedback": 304}, idempotency_key="handoff-1")["request"]
@@ -120,7 +133,7 @@ def test_contributor_cannot_publish_admin_actions_but_publishes_own(client, cata
     assert len(listed) == 3
     rejected(client, catalog["other"], "publish_bot_action", actor="claude", action_id="chatgpt_pr_status",
              category="general_update_sharing", title="hijack", description="hijack")
-    rejected(client, catalog["admin"], "publish_bot_action", actor="grok-bot", action_id="set_priority_label",
+    rejected(client, catalog["admin"], "publish_bot_action", actor="grok-bot", action_id="vercel_deploy",
              category="ci_queue_priority", title="x", description="y")
     admin_action = ok(client, catalog["admin"], "publish_bot_action", actor="grok-bot",
                       action_id="rotate_priority", category="ci_queue_priority", title="Rotate priority",
@@ -129,13 +142,14 @@ def test_contributor_cannot_publish_admin_actions_but_publishes_own(client, cata
 
 
 def test_request_lifecycle_and_audit_trail(client, catalog):
-    request = ok(client, catalog["contributor"], "request_admin_action", action_id="set_priority_label",
-                 actor="chatgpt", pr=PR, reason="Blocks feedback closure", details={"label": "priority:high"},
+    request = ok(client, catalog["contributor"], "request_admin_action", action_id="vercel_deploy",
+                 actor="chatgpt", pr=PR, reason="Blocks feedback closure", details={"revision": "main", "target": "production"},
                  idempotency_key="req-1")["request"]
     assert request["status"] == "pending" and request["requester_bot_type"] == "contributor"
-    assert request["details"] == '{"label": "priority:high"}'
-    replay = ok(client, catalog["contributor"], "request_admin_action", action_id="set_priority_label",
-                actor="chatgpt", pr=PR, reason="Blocks feedback closure", idempotency_key="req-1")
+    assert request["details"] == '{"revision": "main", "target": "production"}'
+    replay = ok(client, catalog["contributor"], "request_admin_action", action_id="vercel_deploy",
+                actor="chatgpt", pr=PR, reason="  Blocks feedback closure  ",
+                details={"target": "production", "revision": "main"}, idempotency_key="req-1")
     assert replay["replayed"] is True and replay["request"]["request_id"] == request["request_id"]
     rid = request["request_id"]
     assert "admin" in rejected(client, catalog["contributor"], "update_admin_action_request", request_id=rid,
@@ -146,7 +160,7 @@ def test_request_lifecycle_and_audit_trail(client, catalog):
                   reason="Dependency confirmed")["request"]
     assert accepted["status"] == "accepted"
     done = ok(client, catalog["admin"], "update_admin_action_request", request_id=rid, status="done",
-              reason="Label applied")["request"]
+              reason="Deployment completed")["request"]
     assert [e["to_status"] for e in done["audit"]] == ["pending", "accepted", "done"]
     assert done["decided_by_login"] == "jayeshvenkat"
     rejected(client, catalog["admin"], "update_admin_action_request", request_id=rid, status="declined", reason="late")
@@ -187,11 +201,11 @@ def test_admin_action_logged_to_ci_queue_decisions_when_present(client, catalog)
         """)
         connection.execute("TRUNCATE ci_queue_decisions")
     try:
-        ok(client, catalog["contributor"], "request_admin_action", action_id="set_priority_label",
+        ok(client, catalog["contributor"], "request_admin_action", action_id="vercel_deploy",
            actor="chatgpt", pr=PR, reason="Blocks feedback closure", idempotency_key="action-log")
         with db.get_connection() as connection:
             rows = connection.execute("SELECT pr_number, action, reason FROM ci_queue_decisions").fetchall()
-        assert rows and rows[0]["pr_number"] == PR and "set_priority_label" in rows[0]["action"]
+        assert rows and rows[0]["pr_number"] == PR and "vercel_deploy" in rows[0]["action"]
     finally:
         with db.get_connection() as connection:
             connection.execute("DROP TABLE ci_queue_decisions")
@@ -201,12 +215,12 @@ def test_init_is_idempotent_and_reads_do_not_create_tables(client, catalog):
     bot_actions.init_bot_actions()
     bot_actions.init_bot_actions()
     with db.get_connection() as connection:
-        count = connection.execute("SELECT COUNT(*) AS n FROM bot_actions WHERE builtin").fetchone()["n"]
+        count = connection.execute("SELECT COUNT(*) AS n FROM bot_actions WHERE builtin AND NOT retired").fetchone()["n"]
     assert count == len(bot_actions.SEED_ADMIN_ACTIONS)
 
 
 def test_init_removes_legacy_ci_rerun_data_and_keeps_other_requests(client, catalog):
-    kept = ok(client, catalog["contributor"], "request_admin_action", action_id="set_priority_label",
+    kept = ok(client, catalog["contributor"], "request_admin_action", action_id="vercel_deploy",
               actor="chatgpt", pr=PR, reason="Blocks feedback closure", idempotency_key="kept")["request"]
     with db.get_connection() as connection:
         connection.execute("INSERT INTO bot_action_categories (category_id, label, builtin) "
@@ -257,3 +271,148 @@ def test_init_removes_legacy_ci_rerun_data_and_keeps_other_requests(client, cata
     requests = ok(client, catalog["admin"], "list_admin_action_requests")["requests"]
     assert [r["request_id"] for r in requests] == [kept["request_id"]]
     assert len(requests[0]["audit"]) == 1
+
+
+def snapshot():
+    with db.get_connection() as connection:
+        return {
+            table: [dict(row) for row in connection.execute(
+                f"SELECT * FROM {table} ORDER BY 1").fetchall()]
+            for table in TABLES
+        }
+
+
+def test_idempotency_key_rejects_a_different_request(client, catalog):
+    original = dict(action_id="vercel_deploy", actor="chatgpt", pr=PR, reason="Deploy merged main",
+                    details={"target": "production"}, idempotency_key="shared-key")
+    first = ok(client, catalog["contributor"], "request_admin_action", **original)["request"]
+    before = snapshot()
+    for change in (
+        {"actor": "claude"},
+        {"action_id": "vercel_rollback"},
+        {"pr": PR + 1},
+        {"pr": None},
+        {"reason": "Another reason"},
+        {"details": {"target": "preview"}},
+        {"details": None},
+    ):
+        error = rejected(client, catalog["contributor"], "request_admin_action", **{**original, **change})
+        assert "idempotency_key" in error and "different request" in error
+    assert snapshot() == before
+    replay = ok(client, catalog["contributor"], "request_admin_action", **original)
+    assert replay["replayed"] is True and replay["request"]["request_id"] == first["request_id"]
+    other = ok(client, catalog["other"], "request_admin_action", **{**original, "actor": "claude"})
+    assert other["replayed"] is False
+
+    minimal = dict(action_id="vercel_deploy", actor="chatgpt", reason="Deploy", idempotency_key="minimal")
+    created = ok(client, catalog["contributor"], "request_admin_action", **minimal)["request"]
+    same = ok(client, catalog["contributor"], "request_admin_action", **minimal, details="", pr=None)
+    assert same["replayed"] is True and same["request"]["request_id"] == created["request_id"]
+
+
+@pytest.mark.parametrize("action_id", ["set_priority_label", "restart_pr_ci"])
+def test_retired_actions_cannot_be_requested_or_published(client, catalog, action_id):
+    for who in ("admin", "contributor"):
+        error = rejected(client, catalog[who], "request_admin_action", action_id=action_id,
+                         actor="chatgpt", pr=PR, reason="Try retired action", idempotency_key="retired")
+        assert "retired" in error
+    rejected(client, catalog["admin"], "publish_bot_action", actor="grok-bot", action_id=action_id,
+             category="pr_lifecycle", title="Restore", description="Restore retired action")
+    assert ok(client, catalog["admin"], "list_admin_action_requests")["requests"] == []
+
+
+def test_startup_migrates_existing_catalog_and_preserves_history(client, catalog):
+    kept = ok(client, catalog["contributor"], "request_admin_action", action_id="vercel_deploy",
+              actor="chatgpt", pr=PR, reason="Deploy", idempotency_key="keep-open")["request"]
+    custom = ok(client, catalog["contributor"], "publish_bot_action", actor="claude",
+                action_id="claude_update", category="general_update_sharing", title="Custom update",
+                description="My custom action.")["action"]
+    expected = {}
+    with db.get_connection() as connection:
+        # Recreate the schema and catalog left by the earlier version of this branch.
+        connection.execute("ALTER TABLE bot_actions DROP COLUMN retired")
+        for action_id, category in (("set_priority_label", "ci_queue_priority"),
+                                    ("restart_pr_ci", "pr_lifecycle")):
+            connection.execute("""
+                INSERT INTO bot_actions (action_id, bot_type, category_id, title, description, builtin)
+                VALUES (%s, 'admin', %s, 'Legacy action', 'Legacy action', TRUE)
+            """, (action_id, category))
+            for status in ("pending", "accepted", "done", "declined"):
+                rid = connection.execute("""
+                    INSERT INTO bot_action_requests (action_id, requester_id, requester_login, requester_actor,
+                        requester_bot_type, pr_number, reason, status, idempotency_key)
+                    VALUES (%s, '202', 'second-writer', 'chatgpt', 'contributor', 321, 'Legacy request', %s, %s)
+                    RETURNING request_id
+                """, (action_id, status, f"{action_id}-{status}")).fetchone()["request_id"]
+                connection.execute("""
+                    INSERT INTO bot_action_request_events (request_id, to_status, actor_login, actor_bot_type, note)
+                    VALUES (%s, 'pending', 'second-writer', 'contributor', 'Legacy request')
+                """, (rid,))
+                expected[rid] = status
+        for category_id, description in bot_actions.LEGACY_CATEGORY_DESCRIPTIONS.items():
+            connection.execute("UPDATE bot_action_categories SET description = %s WHERE category_id = %s",
+                               (description, category_id))
+        connection.execute("UPDATE bot_actions SET rules = 'Old rule' WHERE action_id IN "
+                           "('resolve_merge_conflict', 'protected_file_change')")
+
+    bot_actions.init_bot_actions()
+    after = snapshot()
+    bot_actions.init_bot_actions()
+    assert snapshot() == after
+
+    with db.get_connection() as connection:
+        categories = {r["category_id"]: r["description"] for r in connection.execute(
+            "SELECT category_id, description FROM bot_action_categories").fetchall()}
+        assert categories == {c[0]: c[2] for c in bot_actions.SEED_CATEGORIES}
+        stored = {r["request_id"]: r for r in connection.execute("SELECT * FROM bot_action_requests").fetchall()}
+        for rid, status in expected.items():
+            events = connection.execute(
+                "SELECT * FROM bot_action_request_events WHERE request_id = %s ORDER BY event_id", (rid,)
+            ).fetchall()
+            assert events[0]["note"] == "Legacy request"
+            if status in ("pending", "accepted"):
+                assert stored[rid]["status"] == "declined"
+                assert stored[rid]["decided_by_login"] == "system"
+                assert len(events) == 2
+                assert events[1]["from_status"] == status and events[1]["to_status"] == "declined"
+            else:
+                assert stored[rid]["status"] == status and len(events) == 1
+        seeds = {a["action_id"]: a for a in connection.execute("SELECT * FROM bot_actions").fetchall()}
+        for action_id, category_id, title, description, rules in bot_actions.SEED_ADMIN_ACTIONS:
+            row = seeds[action_id]
+            assert (row["category_id"], row["title"], row["description"], row["rules"]) == (
+                category_id, title, description, rules)
+            assert row["retired"] is False
+        assert all(seeds[a]["retired"] for a in bot_actions.RETIRED_ACTIONS)
+
+    requests = {r["request_id"]: r for r in
+                ok(client, catalog["admin"], "list_admin_action_requests")["requests"]}
+    assert requests[kept["request_id"]] == kept
+    assert set(requests) == set(expected) | {kept["request_id"]}
+    listed = {a["action_id"] for a in ok(client, catalog["admin"], "list_bot_actions")["actions"]}
+    assert not set(bot_actions.RETIRED_ACTIONS) & listed
+    assert custom["action_id"] in listed
+    dev = bot_actions.catalog_snapshot()
+    assert not set(bot_actions.RETIRED_ACTIONS) & {a["action_id"] for a in dev["actions"]}
+    counts = {c["category"]: c["action_count"] for c in
+              ok(client, catalog["admin"], "list_action_categories")["categories"]}
+    assert counts["ci_queue_priority"] == 2
+    rejected(client, catalog["contributor"], "request_admin_action", action_id="restart_pr_ci",
+             actor="chatgpt", pr=PR, reason="Legacy request", idempotency_key="restart_pr_ci-pending")
+    rejected(client, catalog["admin"], "publish_bot_action", actor="grok-bot", action_id="set_priority_label",
+             category="ci_queue_priority", title="Restore", description="Restore")
+
+
+def test_startup_preserves_admin_customized_category_description(client, catalog):
+    try:
+        ok(client, catalog["admin"], "add_action_category", category="pr_lifecycle",
+           label="PR lifecycle", description="Custom description")
+        bot_actions.init_bot_actions()
+        categories = {c["category"]: c["description"] for c in
+                      ok(client, catalog["admin"], "list_action_categories")["categories"]}
+        assert categories["pr_lifecycle"] == "Custom description"
+    finally:
+        default = next(c[2] for c in bot_actions.SEED_CATEGORIES if c[0] == "pr_lifecycle")
+        with db.get_connection() as connection:
+            connection.execute("UPDATE bot_action_categories SET description = %s WHERE category_id = 'pr_lifecycle'",
+                               (default,))

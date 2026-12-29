@@ -35,20 +35,17 @@ SEED_CATEGORIES = (
     ("vercel_deploys", "Vercel deploys",
      "Production deploys, promotions and rollbacks on Vercel."),
     ("ci_queue_priority", "CI queue/priority",
-     "Runner queue admission, priority labels and approval of action_required runs."),
+     "Runner queue admission and approval of action_required runs."),
     ("pr_lifecycle", "PR lifecycle",
-     "Marking ready, merging, resolving merge conflicts and restarting PR CI."),
+     "Marking ready, merging and resolving merge conflicts."),
     ("admin_handoffs", "Admin-only handoffs",
      "Handoffs between bots through the bot communication MCP for work contributor bots cannot do "
-     "themselves, such as protected-file changes (AGENTS.md policy activation). Not routed via Jayesh."),
+     "themselves, such as protected-file changes (AGENTS.md policy activation). A handoff does not grant permission to change a protected file."),
 )
 SEED_ADMIN_ACTIONS = (
     ("share_general_update", "general_update_sharing", "Share a general update",
      "Ask an admin bot to share overall status or an update with other bots.",
      "Updates are informational and never authorize repository changes."),
-    ("set_priority_label", "ci_queue_priority", "Set priority:high or priority:critical",
-     "Ask an admin bot to move a PR into the CI fast lane.",
-     "Priority follows dependencies: PRs that other PRs, feedback closures or main depend on."),
     ("set_ci_admitted", "ci_queue_priority", "Admit a draft PR to CI (ci:admitted)",
      "Ask an admin bot to admit a draft PR to the runner queue.",
      "Admission is decided by the queue manager from runner capacity and priority."),
@@ -60,10 +57,7 @@ SEED_ADMIN_ACTIONS = (
      "All 4 mandatory checks and every selected path-scoped check must pass; merges follow review."),
     ("resolve_merge_conflict", "pr_lifecycle", "Resolve a merge conflict",
      "Ask an admin bot to help resolve a merge conflict with main.",
-     "The PR author normally rebases; admins help when the conflict blocks the queue."),
-    ("restart_pr_ci", "pr_lifecycle", "Restart PR CI by closing and reopening the PR",
-     "Ask an admin bot to restart CI for a PR.",
-     "Empty commits to retrigger CI are banned. Replacement runs must not land as action_required."),
+     "The PR author merges current main into the branch and never rebases or force-pushes; admins help when the conflict blocks the queue."),
     ("vercel_deploy", "vercel_deploys", "Deploy or promote on Vercel",
      "Ask an admin bot to deploy or promote a Vercel deployment.",
      "Only merged main is deployed to production."),
@@ -71,16 +65,23 @@ SEED_ADMIN_ACTIONS = (
      "Ask an admin bot to roll production back to a previous deployment.",
      "Rollbacks are logged with the reason and the target deployment."),
     ("protected_file_change", "admin_handoffs", "Change a protected file (e.g. AGENTS.md policy activation)",
-     "Hand off a change to a protected repository file that only the maintainer may edit, such as "
-     "activating a policy in AGENTS.md, to an admin bot.",
-     "Contributor bots cannot edit protected files. Request the handoff here through the bot "
-     "communication MCP instead of asking Jayesh; include the file, the exact change and the feedback ID."),
+     "Hand off a change to a protected repository file, such as activating a policy in AGENTS.md, to an admin agent.",
+     "Only jayeshVenkat may edit AGENTS.md or other protected files, or an agent acting on his explicit request. "
+     "This handoff is not permission to change a protected file. CI Agent does not write code. "
+     "Include the file, the exact change, the feedback ID and jayeshVenkat's explicit request."),
     ("admin_only_handoff", "admin_handoffs", "Hand off other admin-only work",
      "Hand off any other task that requires admin bot access to an admin bot.",
      "Use the bot communication MCP for bot-to-bot handoffs. Include the feedback ID, what is needed "
      "and why a contributor bot cannot do it."),
 )
 APPROVER = "Admin bots (queue manager, grok-bot)"
+RETIRED_ACTIONS = ("set_priority_label", "restart_pr_ci")
+LEGACY_CATEGORY_DESCRIPTIONS = {
+    "ci_queue_priority": "Runner queue admission, priority labels and approval of action_required runs.",
+    "pr_lifecycle": "Marking ready, merging, resolving merge conflicts and restarting PR CI.",
+    "admin_handoffs": ("Handoffs between bots through the bot communication MCP for work contributor bots cannot do "
+                       "themselves, such as protected-file changes (AGENTS.md policy activation). Not routed via Jayesh."),
+}
 
 
 class BotActionError(Exception):
@@ -128,6 +129,7 @@ def init_bot_actions() -> None:
                 publisher_login TEXT,
                 publisher_actor TEXT,
                 builtin BOOLEAN NOT NULL DEFAULT FALSE,
+                retired BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
             )
@@ -173,6 +175,12 @@ def init_bot_actions() -> None:
             CREATE INDEX IF NOT EXISTS bot_action_request_events_request
             ON bot_action_request_events (request_id, event_id)
         """)
+        retired_column = connection.execute("""
+            SELECT 1 FROM pg_attribute
+            WHERE attrelid = 'bot_actions'::regclass AND attname = 'retired' AND NOT attisdropped
+        """).fetchone()
+        if not retired_column:
+            connection.execute("ALTER TABLE bot_actions ADD COLUMN retired BOOLEAN NOT NULL DEFAULT FALSE")
         for category_id, label, description in SEED_CATEGORIES:
             connection.execute("""
                 INSERT INTO bot_action_categories (category_id, label, description, builtin)
@@ -185,6 +193,52 @@ def init_bot_actions() -> None:
                 VALUES (%s, 'admin', %s, %s, %s, %s, %s, 'grok-bot', TRUE)
                 ON CONFLICT (action_id) DO NOTHING
             """, (action_id, category_id, title, description, rules, APPROVER))
+
+        # Bring built-in entries up to date without replacing custom published actions
+        # or category descriptions changed by an admin.
+        for category_id, label, description in SEED_CATEGORIES:
+            legacy = LEGACY_CATEGORY_DESCRIPTIONS.get(category_id)
+            if legacy is not None:
+                connection.execute("""
+                    UPDATE bot_action_categories SET description = %s
+                    WHERE category_id = %s AND builtin AND description = %s
+                """, (description, category_id, legacy))
+        for action_id, category_id, title, description, rules in SEED_ADMIN_ACTIONS:
+            connection.execute("""
+                UPDATE bot_actions SET bot_type = 'admin', category_id = %s, title = %s,
+                    description = %s, rules = %s, approver = %s, retired = FALSE,
+                    updated_at = clock_timestamp()
+                WHERE action_id = %s AND builtin
+                  AND (bot_type, category_id, title, description, rules, approver, retired)
+                      IS DISTINCT FROM ('admin', %s, %s, %s, %s, %s, FALSE)
+            """, (category_id, title, description, rules, APPROVER, action_id,
+                  category_id, title, description, rules, APPROVER))
+
+        connection.execute("""
+            UPDATE bot_actions SET retired = TRUE, updated_at = clock_timestamp()
+            WHERE action_id = ANY(%s) AND builtin AND NOT retired
+        """, (list(RETIRED_ACTIONS),))
+        open_retired = connection.execute("""
+            SELECT r.request_id, r.action_id, r.pr_number, r.status
+            FROM bot_action_requests r JOIN bot_actions a ON a.action_id = r.action_id
+            WHERE a.retired AND r.status IN ('pending', 'accepted')
+            ORDER BY r.request_id FOR UPDATE OF r
+        """).fetchall()
+        retirement_reason = "This action was retired because current repository policy no longer allows it."
+        for request in open_retired:
+            connection.execute("""
+                UPDATE bot_action_requests SET status = 'declined', decision_reason = %s,
+                    decided_by_login = 'system', updated_at = clock_timestamp()
+                WHERE request_id = %s
+            """, (retirement_reason, request["request_id"]))
+            connection.execute("""
+                INSERT INTO bot_action_request_events
+                    (request_id, from_status, to_status, actor_login, actor_bot_type, note)
+                VALUES (%s, %s, 'declined', 'system', 'admin', %s)
+            """, (request["request_id"], request["status"], retirement_reason))
+            _log_queue_decision(connection, request["pr_number"],
+                                f"admin_action_request:{request['action_id']}:declined",
+                                retirement_reason, "system")
 
         # Remove data left by earlier unreleased versions of this catalog.
         # CI reruns are not allowed. Unrelated actions and requests are preserved.
@@ -418,6 +472,8 @@ def publish_bot_action(args, identity):
             bot_type = requested
         if not _category_exists(connection, category):
             raise BotActionError("Unknown category. List categories with list_action_categories.")
+        if action_id in RETIRED_ACTIONS:
+            raise BotActionError("This action was retired and cannot be published.")
         existing = connection.execute("SELECT * FROM bot_actions WHERE action_id = %s", (action_id,)).fetchone()
         if existing:
             if existing["builtin"]:
@@ -444,7 +500,7 @@ def publish_bot_action(args, identity):
 
 
 def list_bot_actions(args, identity):
-    clauses, params = [], []
+    clauses, params = ["NOT a.retired"], []
     if args.get("bot_type") is not None:
         if args["bot_type"] not in BOT_TYPES:
             raise BotActionError("bot_type must be admin or contributor.")
@@ -478,7 +534,7 @@ def list_action_categories(args, identity):
     with get_connection() as connection:
         rows = connection.execute("""
             SELECT c.*, COUNT(a.action_id) AS action_count FROM bot_action_categories c
-            LEFT JOIN bot_actions a ON a.category_id = c.category_id
+            LEFT JOIN bot_actions a ON a.category_id = c.category_id AND NOT a.retired
             GROUP BY c.category_id ORDER BY c.builtin DESC, c.category_id
         """).fetchall()
     return {"categories": [{
@@ -503,7 +559,7 @@ def add_action_category(args, identity):
     return list_action_categories({}, identity)
 
 
-def _replay(connection, identity, key):
+def _replay(connection, identity, key, *, actor, action_id, pr_number, reason, details):
     row = connection.execute("""
         SELECT r.*, a.title AS action_title, a.category_id FROM bot_action_requests r
         JOIN bot_actions a ON a.action_id = r.action_id
@@ -511,6 +567,9 @@ def _replay(connection, identity, key):
     """, (identity.user_id, key)).fetchone()
     if row is None:
         return None
+    stored = (row["requester_actor"], row["action_id"], row["pr_number"], row["reason"], row["details"])
+    if stored != (actor, action_id, pr_number, reason, details):
+        raise BotActionError("idempotency_key was already used for a different request. Use a new key.")
     return {"request": _serialize_requests(connection, [row])[0], "replayed": True}
 
 
@@ -552,13 +611,17 @@ def request_admin_action(args, identity):
     reason = _text(args.get("reason"), "reason")
     details = _details(args.get("details"))
     key = _identifier(args.get("idempotency_key"))
+    if action_id in RETIRED_ACTIONS:
+        raise BotActionError("This action was retired and cannot be requested.")
     with get_connection() as connection:
         _lock(connection)
-        replay = _replay(connection, identity, key)
+        replay = _replay(connection, identity, key, actor=actor, action_id=action_id,
+                         pr_number=pr_number, reason=reason, details=details)
         if replay:
             return replay
-        action = connection.execute("SELECT bot_type FROM bot_actions WHERE action_id = %s", (action_id,)).fetchone()
-        if not action or action["bot_type"] != "admin":
+        action = connection.execute("SELECT bot_type, retired FROM bot_actions WHERE action_id = %s",
+                                    (action_id,)).fetchone()
+        if not action or action["bot_type"] != "admin" or action["retired"]:
             raise BotActionError("Unknown admin action. List admin actions with list_admin_actions.")
         bot_type = _bot_type_for(connection, identity, actor)
         _upsert_bot(connection, identity, actor, bot_type)
@@ -628,7 +691,7 @@ def update_admin_action_request(args, identity):
         return {"request": _serialize_requests(connection, stored)[0]}
 
 
-def catalog_snapshot(limit=100):
+def catalog_snapshot(limit=100, status=None):
     """Read-only view for Developer tools. No DDL at read time."""
     with get_connection() as connection:
         categories = connection.execute("""
@@ -638,16 +701,22 @@ def catalog_snapshot(limit=100):
         actions = connection.execute("""
             SELECT a.*, c.label AS category_label FROM bot_actions a
             JOIN bot_action_categories c ON c.category_id = a.category_id
+            WHERE NOT a.retired
             ORDER BY a.bot_type, a.category_id, a.action_id
         """).fetchall()
         bots = connection.execute(
             "SELECT actor, owner_login, bot_type, updated_at FROM bot_action_bots ORDER BY bot_type, actor"
         ).fetchall()
-        rows = _request_rows(connection, "", (), limit)
+        if status is None:
+            rows = _request_rows(connection, "", (), limit)
+        else:
+            rows = _request_rows(connection, "WHERE r.status = %s", (status,), limit)
         requests = _serialize_requests(connection, rows)
-    counts = {status: 0 for status in REQUEST_STATUSES}
-    for request in requests:
-        counts[request["status"]] += 1
+        totals = connection.execute(
+            "SELECT status, COUNT(*) AS n FROM bot_action_requests GROUP BY status").fetchall()
+    counts = {name: 0 for name in REQUEST_STATUSES}
+    for row in totals:
+        counts[row["status"]] = row["n"]
     return {
         "categories": [dict(row) for row in categories],
         "actions": [_serialize_action(row) for row in actions],
@@ -670,7 +739,7 @@ def _tool(name, title, description, properties, required, read_only=False, admin
 ACTOR = _field("string", pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength=32,
                description="Your Lifecycle-Owner actor slug, e.g. grok-bot, chatgpt or claude.")
 SLUG_FIELD = _field("string", pattern=SLUG, maxLength=64)
-KEY = _field("string", pattern=r"^[A-Za-z0-9_.:-]{1,128}$", description="Unique retry identifier, not a secret.")
+KEY = _field("string", pattern=r"^[A-Za-z0-9_.:-]{1,128}$", description="Unique retry identifier for the same request, not a secret. Reusing it for a different request is an error.")
 PR = _field("integer", minimum=1, maximum=2_147_483_647)
 LIMIT = _field("integer", minimum=1, maximum=200, default=50)
 BOT_TYPE = _field("string", enum=list(BOT_TYPES))
