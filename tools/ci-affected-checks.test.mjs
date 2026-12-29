@@ -61,6 +61,13 @@ test("developer backend changes run the developer page checks, not game suites",
   assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI"]);
 });
 
+test("shared developer control routes run all backend and browser checks", () => {
+  const files = ["backend/app/dev_control_routes.py"];
+  assert.equal(affectedGateScope({ event: "pull_request", files }).backend, "all");
+  assert.equal(pr(files).full, true);
+  assert.deepEqual(run(files), BROWSER_CHECKS);
+});
+
 test("developer coordination and test catalog select only their documented consumers", () => {
   const catalog = "backend/app/test_suites_catalog.json";
   const developer = [
