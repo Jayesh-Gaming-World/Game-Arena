@@ -49,6 +49,50 @@ export interface WorkflowClaim {
   review_send_backs?: number | null;
 }
 
+export type PreReadyStepStatus = "completed" | "active" | "failed" | "optional" | "pending";
+
+export interface PreReadyStep {
+  key: "feedback" | "build_verify" | "draft_pr" | "draft_ci" | "ready";
+  label: string;
+  status: PreReadyStepStatus;
+  detail?: string | null;
+  badge?: string | null;
+}
+
+export interface PreReadyCiSummary {
+  total: number;
+  passed: number;
+  failed: number;
+  pending: number;
+}
+
+export interface PreReadySummary {
+  summary_key: string;
+  summary_label: string;
+  summary_tone: string;
+  created_at?: string | null;
+  in_progress_at?: string | null;
+  author_phase?: "implementing" | "local_verification" | null;
+  author_branch?: string | null;
+  author_note?: string | null;
+  author_phase_at?: string | null;
+  draft_created_at?: string | null;
+  head_ref?: string | null;
+  head_sha?: string | null;
+  ci?: PreReadyCiSummary | null;
+  fix_iterations: number;
+  pass_count: number;
+  send_backs: number;
+  steps: PreReadyStep[];
+}
+
+export interface PostReadyStep {
+  key: "review" | "merge" | "verify" | "closed";
+  label: string;
+  status: PreReadyStepStatus;
+  detail?: string | null;
+}
+
 export interface WorkflowRow {
   feedback_id: number;
   message: string;
@@ -68,6 +112,7 @@ export interface WorkflowRow {
   failed_checks?: number;
   total_checks?: number;
   claims: WorkflowClaim[];
+  pre_ready?: PreReadySummary | null;
 }
 
 export type PriorityTier = "critical" | "high" | "standard";
@@ -309,8 +354,11 @@ function workflowRowSignature(row: WorkflowRow) {
     claim.last_verified_action, Boolean(claim.completed_at),
     claim.review_outcome ?? null, claim.review_send_backs ?? null,
   ])).sort();
+  const pre = row.pre_ready;
+  const preSig = pre ? [pre.summary_key, pre.summary_label, pre.author_phase ?? null, pre.pass_count,
+    pre.ci?.passed ?? null, pre.ci?.failed ?? null, pre.ci?.total ?? null] : null;
   return JSON.stringify([row.feedback_status, row.stage, row.pr_number, row.pr_state,
-    row.owner_login, row.actor, claims]);
+    row.owner_login, row.actor, claims, preSig]);
 }
 
 export function workflowRowChanged(previous: WorkflowRow, next: WorkflowRow) {
@@ -366,6 +414,106 @@ export function filterWorkflowRows(rows: readonly WorkflowRow[], filters: Workfl
       (!filters.worker || (claim.worker_id ?? (effectiveClaimState(claim, now) === "completed" ? "" : "unclaimed")) === filters.worker) &&
       (!filters.claim || effectiveClaimState(claim, now) === filters.claim));
   });
+}
+
+export function derivePreReady(row: WorkflowRow): PreReadySummary {
+  if (row.pre_ready && Array.isArray(row.pre_ready.steps) && row.pre_ready.steps.length) {
+    return row.pre_ready;
+  }
+  const stage = consistentWorkflowStage(row);
+  const status = row.feedback_status || "unknown";
+  const postReady = stage === "pr_ready" || stage === "merged" || stage === "post_merge" || stage === "closed";
+  const isDraft = stage === "pr_draft" || (!postReady && row.pr_state === "draft");
+  const sendBacks = row.claims.reduce((max, c) => c.job_type === "pr_review" ? Math.max(max, c.review_send_backs ?? 0) : max, 0);
+  const readyClaim = row.claims.find(c => c.job_type === "address_ci_failures")
+    ?? row.claims.find(c => c.job_type === "ready_for_review") ?? null;
+  const readyGen = readyClaim?.generation ?? 0;
+  const fixIterations = Math.max(sendBacks, Math.max(0, readyGen - 1));
+  const passCount = 1 + fixIterations;
+
+  let summary_key = "unknown";
+  let summary_label = "Unknown";
+  let summary_tone = "closed";
+  if (postReady) {
+    summary_key = "ready"; summary_label = "Ready"; summary_tone = "fixed";
+  } else if (isDraft) {
+    if (fixIterations > 0) {
+      summary_key = "fixing"; summary_label = `Fixing · pass ${passCount}`; summary_tone = "in_progress";
+    } else {
+      summary_key = "draft_opened"; summary_label = "Draft PR"; summary_tone = "in_progress";
+    }
+  } else if (status === "in_progress") {
+    summary_key = "claimed"; summary_label = "Claimed"; summary_tone = "in_progress";
+  } else if (status === "open") {
+    summary_key = "open"; summary_label = "Open"; summary_tone = "open";
+  }
+
+  const readyStatus: PreReadyStepStatus = postReady || readyClaim?.status === "completed" ? "completed"
+    : readyClaim && (readyClaim.status === "active" || readyClaim.status === "recovery_needed" || readyClaim.status === "expired") ? "active"
+    : "pending";
+
+  return {
+    summary_key,
+    summary_label,
+    summary_tone,
+    fix_iterations: fixIterations,
+    pass_count: passCount,
+    send_backs: sendBacks,
+    steps: [
+      { key: "feedback", label: "Feedback", status: status !== "open" ? "completed" : "active", detail: status !== "open" ? "Claimed" : "Open", badge: null },
+      { key: "build_verify", label: "Build & Verify", status: "optional", detail: "Optional", badge: null },
+      { key: "draft_pr", label: "Draft PR", status: postReady ? "completed" : isDraft ? "active" : "pending", detail: row.pr_number ? `PR #${row.pr_number}` : null, badge: null },
+      { key: "draft_ci", label: "Draft CI", status: postReady ? "completed" : isDraft ? "active" : "pending", detail: postReady ? "Passed" : isDraft ? "Waiting for CI" : null, badge: passCount > 1 ? `×${passCount}` : null },
+      { key: "ready", label: "Ready", status: readyStatus, detail: postReady ? "Promoted" : null, badge: null },
+    ],
+  };
+}
+
+/** Collapsed rows show ONE compact pre-ready summary pill only for pre-ready / ready rows,
+ *  keeping merged, post-merge, closed and open rows uncluttered. */
+export function showPreReadyRowPill(row: WorkflowRow, preReady: PreReadySummary): boolean {
+  const stage = consistentWorkflowStage(row);
+  if (stage === "merged" || stage === "post_merge" || stage === "closed" || stage === "open") return false;
+  if (stage === "unknown" && (preReady.summary_key === "unknown" || preReady.summary_key === "open")) return false;
+  return Boolean(preReady.summary_label);
+}
+
+export function derivePostReadySteps(row: WorkflowRow, now: number | null): PostReadyStep[] {
+  const stage = consistentWorkflowStage(row);
+  const reviewClaim = row.claims.find(c => c.job_type === "pr_review") ?? null;
+  const verifyClaim = row.claims.find(c => c.job_type === "post_merge_verification") ?? null;
+  const reviewState = reviewClaim ? effectiveClaimState(reviewClaim, now) : null;
+  const verifyState = verifyClaim ? effectiveClaimState(verifyClaim, now) : null;
+
+  const isClosed = stage === "closed" || row.feedback_status === "closed";
+  const isMergedOrLater = isClosed || stage === "merged" || stage === "post_merge";
+  const isReady = stage === "pr_ready";
+
+  const reviewStatus: PreReadyStepStatus = isMergedOrLater || (reviewState === "completed" && reviewClaim?.review_outcome === "approved_merged")
+    ? "completed"
+    : reviewState === "completed" && reviewClaim?.review_outcome === "changes_requested"
+    ? "failed"
+    : isReady || (reviewState !== null && reviewState !== "unclaimed")
+    ? "active"
+    : "pending";
+  const reviewDetail = reviewClaim?.review_outcome === "changes_requested" ? "Changes requested"
+    : isMergedOrLater ? "Approved"
+    : isReady ? "Awaiting review" : null;
+
+  const mergeStatus: PreReadyStepStatus = isMergedOrLater ? "completed" : "pending";
+  const verifyStatus: PreReadyStepStatus = isClosed || verifyState === "completed" ? "completed"
+    : stage === "post_merge" || (isMergedOrLater && verifyState !== null && verifyState !== "unclaimed") ? "active"
+    : isMergedOrLater ? "active" : "pending";
+  const verifyDetail = isClosed || verifyState === "completed" ? "Verified"
+    : stage === "post_merge" ? "Verifying"
+    : stage === "merged" ? "Awaiting check" : null;
+
+  return [
+    { key: "review", label: "Review", status: reviewStatus, detail: reviewDetail },
+    { key: "merge", label: "Merge", status: mergeStatus, detail: isMergedOrLater ? "Merged" : null },
+    { key: "verify", label: "Verify", status: verifyStatus, detail: verifyDetail },
+    { key: "closed", label: "Closed", status: isClosed ? "completed" : "pending", detail: isClosed ? "Closed" : null },
+  ];
 }
 
 
