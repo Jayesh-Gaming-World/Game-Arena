@@ -88,6 +88,9 @@ class Pull:
     login: str
     actor: str | None
     has_owner_header: bool = False
+    title: str | None = None
+    head_sha: str | None = None
+    priority: str | None = None
 
 
 @dataclass(frozen=True)
@@ -145,7 +148,17 @@ def _parse_pull(raw: object) -> Pull | None:
     owner_headers = _OWNER_PREFIX.findall(body)
     actor = (owners[0][1] if len(owners) == len(owner_headers) and len(set(owners)) == 1
              and owners[0][0] == login else None)
-    return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers))
+    title = raw.get("title")
+    title = title[:240] if isinstance(title, str) and title.strip() else None
+    head = raw.get("head")
+    sha = head.get("sha") if isinstance(head, dict) else None
+    sha = sha.lower() if isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha) else None
+    labels = raw.get("labels")
+    names = {label.get("name") for label in labels if isinstance(label, dict)
+             and isinstance(label.get("name"), str)} if isinstance(labels, list) else set()
+    priority = "critical" if "priority:critical" in names else "high" if "priority:high" in names else None
+    return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
+                title, sha, priority)
 
 
 @dataclass(frozen=True)
