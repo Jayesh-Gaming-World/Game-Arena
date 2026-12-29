@@ -116,7 +116,7 @@ contributors. The owner row cannot be revoked or demoted.
 
 | Endpoint | Access | Purpose |
 | --- | --- | --- |
-| `POST /mcp`, `GET /mcp`, `DELETE /mcp` | GitHub OAuth bearer token | Feedback MCP (JSON-RPC). Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`. |
+| `POST /mcp`, `GET /mcp`, `DELETE /mcp` | GitHub OAuth bearer token | Feedback MCP (JSON-RPC). Tools: `who_am_i`, `list_feedback`, `list_lessons`, `create_feedback`, `triage_feedback`, `close_feedback`. |
 | `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-authorization-server`, `/oauth/*` | Public OAuth flow | MCP OAuth discovery, registration, GitHub sign-in and token exchange (`backend/app/mcp_oauth.py`). |
 | `POST /api/feedback`, `POST /api/feedback/private` | App clients | Players file feedback. |
 | `GET /api/feedback`, `GET /api/feedback/mine`, `GET /api/feedback/private` | App / `FEEDBACK_READ_TOKEN` for private reads | Read feedback. |

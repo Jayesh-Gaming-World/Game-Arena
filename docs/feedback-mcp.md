@@ -31,7 +31,7 @@ Add `https://game-arena-live.vercel.app/mcp` as a custom MCP server (ChatGPT, Co
 Maintainer Agent). Choose OAuth; no client ID or secret is needed. Sign in with GitHub, check the app and
 destination on the approval screen, and press Allow.
 
-Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`.
+Tools: `who_am_i`, `list_feedback`, `list_lessons`, `create_feedback`, `triage_feedback`, `close_feedback`.
 `create_feedback` needs writer access. It files a new open report; only `message` is required, and
 `reporter` (who filed the report) defaults to the signed-in GitHub username. Reports return the
 name as `reporter`; the legacy argument `player_name` is still accepted as an alias for `reporter`.
@@ -64,6 +64,61 @@ tag). Use it to standardize historical reporter names, e.g. `jayeshVenkat (GitHu
 changing their status. Omitting `reporter` keeps the stored name; blank or `null` is rejected.
 The reviewer REST endpoints (`POST /api/feedback/{id}/triage`, `POST /api/feedback/{id}/close` and
 `GET /api/feedback/private`) accept the same fields and filters.
+
+## Reading lessons with list_lessons
+
+`list_lessons` is a read-only tool with the same sign-in, read scope and visibility as
+`list_feedback`. It returns only feedback items whose `learning` is non-empty, across all statuses.
+Build Agents can call it with their pull request or changed files without knowing any tags:
+
+- `list_lessons({ pr_number: 123 })`
+- `list_lessons({ paths: ["client/src/LiteLobby.tsx"] })`
+- `list_lessons({ preset: "perf" })`
+
+At least one of `pr_number`, `paths`, `preset`, `tags`, `scope`, `game` or `q` is required.
+An unfiltered call returns an error listing these options.
+
+| Argument | Meaning |
+| --- | --- |
+| `pr_number` | The server reads the pull request's changed files, including previous names of renamed files, from the GitHub API for Jayesh-Gaming-World/Game-Arena. It uses `GITHUB_TOKEN` if set; otherwise it uses the same public read access as the Git Workflow monitor. If GitHub cannot be read, the error asks the caller to pass `paths`. |
+| `paths` | Up to 200 repository-relative paths, mapped by [review-knowledge-areas.json](review-knowledge-areas.json). |
+| `preset` | `new_game`, `ui_change`, `multiplayer`, `ci_change` or `perf`. Each expands to the quality-goal and area tags defined in the same JSON file. |
+| `tags`, `tags_mode` | Match any requested tag (`any`, default) or every requested tag (`all`). Case-insensitive; underscores and hyphens are equivalent. |
+| `scope` | Exact scope: `all_games`, `multiplayer`, `arena_shell` or `single_game`. |
+| `game` | Game slug, such as `fast_hoops`. Matches the lesson's game, the game the report came from, or, when neither is stored, a game tag. |
+| `q` | Case-insensitive literal text searched in the lesson and in the original report message (feedback reports have no separate title). The message itself is not returned. |
+| `limit` | 1 to 25, default 15. |
+| `cursor`, `offset` | Pass the returned `next_cursor` with the same filters to get the next page, or pass an `offset`. |
+
+The mapping file contains case-insensitive globs from repository paths to `area`, `game` and
+`scope`. `*` and `?` match within one path segment; `**` matches across segments. Areas are
+lobby, multiplayer, hud, controls, auth, presence, shop, ci-queue, lifecycle and docs. Every
+matching glob applies. Lessons match by area tag, by game, or by the multiplayer scope of shared
+multiplayer files. The file also lists legacy tag aliases, such as `ci` for `ci-queue`, used by
+smart mode and presets. Manual tag filters match the tags exactly.
+
+With `pr_number` or `paths`, lessons whose scope is `all_games` are always added. Providing both
+paths and a pull request combines their files. When a preset is combined with paths or a pull
+request, lessons matching either are returned. Manual filters (`tags`, `scope`, `game`, `q`)
+then narrow that combined result.
+
+The response is `{ lessons, total, next_cursor }`; `next_cursor` is null on the last page.
+Each lesson contains only `feedback_id`, `learning` (as stored, up to 500 characters), `tags`,
+`scope`, `game`, `pr` (`{ number, url }` or null), `updated_at` (UTC) and `matched`.
+Only the linked pull request number and URL are extracted from stored pull request details.
+`updated_at` is recorded when feedback is edited; items edited only before this was added use
+their creation time. `matched` is a short reason, for example
+`area:lobby via client/src/*Lobby*.*`, `preset:perf`, `all_games` or `tag:netcode`.
+
+Results are ordered with lessons tagged `blocker` first, then by repetition, then by newest
+`updated_at`, then by descending feedback id. Repetition is the number of recorded review
+applications of the lesson plus the number of other visible feedback items containing the same
+lesson (compared after normalizing whitespace and case, including lessons appended with
+` | `).
+
+The server caches the parsed mapping and reloads it when the file changes. Ranked results,
+including the pull request file lookup, are cached in each process for 60 seconds, keyed by the
+normalized query and separated by caller. Editing feedback clears that process's cache.
 
 ## Access control
 

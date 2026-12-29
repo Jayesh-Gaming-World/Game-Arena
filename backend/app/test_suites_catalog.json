@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1534,
+  "total_tests": 1558,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 616,
+      "test_count": 637,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -4071,6 +4071,174 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_v2.py#L99"
         },
         {
+          "test_id": "backend/tests/test_list_lessons.py::test_checked_in_map_is_valid_and_covers_repository_areas",
+          "test_name": "test_checked_in_map_is_valid_and_covers_repository_areas",
+          "description": "Verifies checked in map is valid and covers repository areas. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 71,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L71"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_invalid_mapping_globs_are_rejected",
+          "test_name": "test_invalid_mapping_globs_are_rejected",
+          "description": "Verifies invalid mapping globs are rejected. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 90,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L90"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_map_validation_rejects_unknown_tags",
+          "test_name": "test_map_validation_rejects_unknown_tags",
+          "description": "Verifies map validation rejects unknown tags. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 95,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L95"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_paths_map_to_area_tags",
+          "test_name": "test_paths_map_to_area_tags",
+          "description": "Verifies paths map to area tags. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 119,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L119"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_glob_segments",
+          "test_name": "test_glob_segments",
+          "description": "Verifies glob segments. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 124,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L124"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_returns_only_lessons_and_allowed_fields",
+          "test_name": "test_returns_only_lessons_and_allowed_fields",
+          "description": "Lessons exclude empty learnings and never return the original private report fields.",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 131,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L131"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_tag_filters_any_and_all",
+          "test_name": "test_tag_filters_any_and_all",
+          "description": "Verifies tag filters any and all. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 161,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L161"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_scope_game_and_text_filters",
+          "test_name": "test_scope_game_and_text_filters",
+          "description": "Verifies scope game and text filters. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 171,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L171"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_smart_paths_include_area_game_scope_and_all_games",
+          "test_name": "test_smart_paths_include_area_game_scope_and_all_games",
+          "description": "Verifies smart paths include area game scope and all games. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 188,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L188"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_pr_number_reads_github_files_including_renames",
+          "test_name": "test_pr_number_reads_github_files_including_renames",
+          "description": "Verifies pr number reads github files including renames. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 228,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L228"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_pr_number_errors_tell_caller_to_pass_paths",
+          "test_name": "test_pr_number_errors_tell_caller_to_pass_paths",
+          "description": "Verifies pr number errors tell caller to pass paths. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 259,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L259"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_presets",
+          "test_name": "test_presets",
+          "description": "Verifies presets. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 279,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L279"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_manual_filters_narrow_smart_mode_and_presets",
+          "test_name": "test_manual_filters_narrow_smart_mode_and_presets",
+          "description": "Verifies manual filters narrow smart mode and presets. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 286,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L286"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_ranking_blockers_then_repeated_then_newest",
+          "test_name": "test_ranking_blockers_then_repeated_then_newest",
+          "description": "Verifies ranking blockers then repeated then newest. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 297,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L297"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_pagination_default_and_maximum",
+          "test_name": "test_pagination_default_and_maximum",
+          "description": "Verifies pagination default and maximum. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 330,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L330"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_unfiltered_calls_are_refused",
+          "test_name": "test_unfiltered_calls_are_refused",
+          "description": "Verifies unfiltered calls are refused. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 354,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L354"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_invalid_arguments_are_refused",
+          "test_name": "test_invalid_arguments_are_refused",
+          "description": "Verifies invalid arguments are refused. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 370,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L370"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_result_cache_hits_expiry_and_normalization",
+          "test_name": "test_result_cache_hits_expiry_and_normalization",
+          "description": "Verifies result cache hits expiry and normalization. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 374,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L374"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_feedback_update_records_timestamp_and_invalidates_cache",
+          "test_name": "test_feedback_update_records_timestamp_and_invalidates_cache",
+          "description": "Verifies feedback update records timestamp and invalidates cache. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 406,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L406"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_map_cache_loads_once_and_reloads_on_change",
+          "test_name": "test_map_cache_loads_once_and_reloads_on_change",
+          "description": "Verifies map cache loads once and reloads on change. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 416,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L416"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_list_lessons_uses_same_read_access_as_list_feedback",
+          "test_name": "test_list_lessons_uses_same_read_access_as_list_feedback",
+          "description": "Verifies list lessons uses same read access as list feedback.",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 443,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L443"
+        },
+        {
           "test_id": "backend/tests/test_neutral_nicknames.py::test_new_oauth_account_gets_neutral_nickname",
           "test_name": "test_new_oauth_account_gets_neutral_nickname",
           "description": "Verifies new oauth account gets neutral nickname. (neutral nicknames)",
@@ -4974,7 +5142,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 798,
+      "test_count": 801,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",

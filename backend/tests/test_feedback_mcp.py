@@ -16,7 +16,7 @@ REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
 VERIFIER = "v" * 64
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
 EXPECTED_WRITER_TOOLS = {
-    "who_am_i", "list_feedback", "create_feedback", "triage_feedback", "close_feedback",
+    "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge",
@@ -498,7 +498,7 @@ def test_reader_cannot_write(client, github):
     _, tokens = sign_in(client, github, "readerdev")
     token = tokens["access_token"]
     names = [tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]]
-    assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests", "get_review_knowledge",
+    assert names == ["who_am_i", "list_feedback", "list_lessons", "get_request_status", "list_my_requests", "get_review_knowledge",
                      "ci_queue_state", "list_ci_queue_work_orders"]
     assert call(client, token, "who_am_i")["structuredContent"]["role"] == "reader"
     assert len(call(client, token, "list_feedback")["structuredContent"]["feedback"]) == 1
