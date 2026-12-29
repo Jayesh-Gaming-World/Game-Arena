@@ -188,14 +188,12 @@ const RULES = [
   // Backend: developer tooling pages, game servers, then shared gameplay/auth/lobby code.
   [/^backend\/app\/schema_[^/]+\.py$/, full("shared database schema")],
   [/^backend\/(app|tests)\/.*dev_ac_reload/, scoped("developer AC reload", uniq([DEV_PAGES, BOOSTS]))],
-  // Feedback #317: generated test metadata and clearly feature-scoped developer
+  // Feedback #317: the catalog, CI queue and review knowledge are handled by
+  // developerFeatureScope below. Other feature-scoped developer
   // modules run only their own browser checks. Shared and unknown backend files
   // still reach the full-suite fallback below.
-  [/^backend\/app\/test_suites_catalog\.json$/, scoped("test suites catalog", ["Test Suites UI"])],
   [/^backend\/(app\/dev_git_workflow|tests\/test_dev_git_workflow)\.py$/, scoped("git workflow", ["Git Workflow UI"])],
-  [/^backend\/app\/ci_queue\.py$/, scoped("git workflow CI queue", ["Git Workflow UI"])],
   [/^backend\/(app\/dev_test_suites|tests\/test_dev_test_suites)\.py$/, scoped("test suites", ["Test Suites UI"])],
-  [/^backend\/app\/review_knowledge\.py$/, scoped("review knowledge", ["Active Players UI"])],
   // Agent Skillset UI is introduced separately. Until it is registered, use the
   // existing developer page checks.
   [/^backend\/(app\/agent_skillsets\/.+|app\/dev_agent_skillset\.py|tests\/test_dev_agent_skillset\.py)$/, scoped("agent skillset", AGENT_SKILLSET)],
