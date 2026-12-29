@@ -51,14 +51,16 @@ const CONTRACT = [
   ["names renewal and the verified retry", /`renew_pr_claim`[\s\S]*`retry_pr_action`/],
   ["fails closed when coordination is unavailable", /do not mark (the pull request|it) ready( for review)? and do not close the feedback item/],
   ["states PR bodies do not need a claim ID", /PR bodies do not need a claim ID/],
-  ["keeps the Feedback and Lifecycle-Owner lines", /`Feedback: #<id>`[\s\S]*`Lifecycle-Owner: <github_login> \(<actor>\)`/],
+  ["keeps the Feedback and Lifecycle-Owner lines", /`` Feedback: `#<id>` ``[\s\S]*`Lifecycle-Owner: <github_login> \(<actor>\)`/],
   ["links the lifecycle claims protocol", /\[PR lifecycle coordination through MCP\]\((docs\/)?pr-lifecycle-claims\.md\)/],
 ];
 
 for (const doc of DOCS) {
   for (const [name, pattern] of CONTRACT) {
     test(doc + " lifecycle-claims contract: " + name, () => {
-      assert.match(section(doc), pattern, doc + " is missing: " + name);
+      const expected = doc === "AGENTS.md" && name === "keeps the Feedback and Lifecycle-Owner lines"
+        ? /(?:`` Feedback: `#<id>` ``|`Feedback: #<id>`)[\s\S]*`Lifecycle-Owner: <github_login> \(<actor>\)`/ : pattern;
+      assert.match(section(doc), expected, doc + " is missing: " + name);
     });
   }
 
@@ -140,7 +142,7 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   assert.match(rows[0], /^\| 1 \| Build \| Build Agent \(Maintainer or Contributor\) \(`Lifecycle-Owner`\) \| none \|/);
   assert.match(rows[0], /No claim, no CI wait/);
   assert.match(rows[1], /^\| 2 \| CI admission \| CI Agent \(Maintainer\) \|.*`ci:admitted`/);
-  assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI Agent \(Maintainer\) \| none \| On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed\. CI Agent \(Maintainer\) turns every open PR that conflicts with `main` back to draft, admitted or not \(and removes `ci:admitted` if it holds a slot\), and posts one `ci-conflict` note per head\. \|$/);
+  assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI Agent \(Maintainer\) \| none \| On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed\. CI Agent \(Maintainer\) moves every open PR that conflicts with `main` to draft, whatever state it is in\. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft\. If the PR is ready for review but not admitted, CI Agent converts it to draft too\. This also applies to PRs being held out of admission\. CI Agent posts one `ci-conflict` note per head\. Once the PR is a draft, the owner's Build Agent merges `main` \(never rebases\), resolves the conflicts and marks the PR ready again\. \|$/);
   assert.match(rows[3], /^\| 4 \| Fix \| Build Agent \(Maintainer or Contributor\) \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
   assert.match(rows[4], /^\| 5 \| Review and merge \| Code Review Agent \(Maintainer\) reviews, CI Agent \(Maintainer\) merges \|.*`claim_pr_job` with `job_type: "pr_review"`/);
   assert.match(rows[5], /^\| 6 \| Post-merge verification \| Build Agent \(Contributor\) \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
@@ -184,7 +186,7 @@ test("every link to the lifecycle-claims section resolves", () => {
 });
 
 test("workflow documentation no longer requires CI or a claim before the first ready", () => {
-  const docs = [...DOCS, "docs/pr-lifecycle-claims.md", "docs/ci.md", "docs/bot-hooks.md", "docs/PROJECT_SETUP_PLAYBOOK.md"];
+  const docs = [...DOCS, "docs/pr-lifecycle-claims.md", "docs/ci.md", "docs/agent-hooks.md", "docs/PROJECT_SETUP_PLAYBOOK.md"];
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");
     assert.doesNotMatch(text, /Claim `address_ci_failures` before marking a pull request ready/, doc);
