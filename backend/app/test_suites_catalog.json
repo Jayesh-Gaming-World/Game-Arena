@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 27,
-  "total_tests": 1525,
+  "total_tests": 1534,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 615,
+      "test_count": 621,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -3063,6 +3063,14 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L747"
         },
         {
+          "test_id": "backend/tests/test_feedback_mcp.py::test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle",
+          "test_name": "test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle",
+          "description": "Verifies feedback mcp instructions describe six stage pr lifecycle.",
+          "file_path": "backend/tests/test_feedback_mcp.py",
+          "line_number": 788,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L788"
+        },
+        {
           "test_id": "backend/tests/test_feedback_provider.py::test_signed_in_report_is_tagged_once_from_the_session",
           "test_name": "test_signed_in_report_is_tagged_once_from_the_session",
           "description": "Verifies signed in report is tagged once from the session. (feedback provider)",
@@ -4235,168 +4243,208 @@
           "test_name": "test_cloud_priority_boundary_is_exactly_five_minutes",
           "description": "Verifies cloud priority boundary is exactly five minutes. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 113,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L113"
+          "line_number": 120,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L120"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_local_claims_immediately_and_cloud_waits_five_minutes",
           "test_name": "test_local_claims_immediately_and_cloud_waits_five_minutes",
           "description": "Verifies local claims immediately and cloud waits five minutes. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 124,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L124"
+          "line_number": 131,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L131"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_job_specific_lease_duration_on_claim_and_renewal",
           "test_name": "test_job_specific_lease_duration_on_claim_and_renewal",
           "description": "Verifies job specific lease duration on claim and renewal. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 139,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L139"
+          "line_number": 146,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L146"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_simultaneous_workers_acquire_exactly_one_claim",
           "test_name": "test_simultaneous_workers_acquire_exactly_one_claim",
           "description": "Verifies simultaneous workers acquire exactly one claim. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 151,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L151"
+          "line_number": 158,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L158"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_different_prs_can_be_claimed_at_once",
           "test_name": "test_different_prs_can_be_claimed_at_once",
           "description": "Verifies different prs can be claimed at once. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 171,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L171"
+          "line_number": 178,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L178"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_expiry_allows_recovery_but_old_claim_cannot_mutate",
           "test_name": "test_expiry_allows_recovery_but_old_claim_cannot_mutate",
           "description": "Verifies expiry allows recovery but old claim cannot mutate. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 178,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L178"
+          "line_number": 185,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L185"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_expired_in_flight_action_blocks_takeover_and_release",
           "test_name": "test_expired_in_flight_action_blocks_takeover_and_release",
           "description": "Verifies expired in flight action blocks takeover and release. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 199,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L199"
+          "line_number": 206,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L206"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_expired_action_can_only_be_cleared_by_verified_original_invocation",
           "test_name": "test_expired_action_can_only_be_cleared_by_verified_original_invocation",
           "description": "Verifies expired action can only be cleared by verified original invocation. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 216,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L216"
+          "line_number": 223,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L223"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_stale_action_recovery_requires_both_expiry_and_elapsed_grace",
           "test_name": "test_stale_action_recovery_requires_both_expiry_and_elapsed_grace",
           "description": "Verifies stale action recovery requires both expiry and elapsed grace. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 238,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L238"
+          "line_number": 245,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L245"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_elapsed_action_grace_does_not_displace_renewed_lease",
           "test_name": "test_elapsed_action_grace_does_not_displace_renewed_lease",
           "description": "Verifies elapsed action grace does not displace renewed lease. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 286,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L286"
+          "line_number": 293,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L293"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_retry_permit_is_one_time_across_takeovers",
           "test_name": "test_retry_permit_is_one_time_across_takeovers",
           "description": "Verifies retry permit is one time across takeovers. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 304,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L304"
+          "line_number": 311,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L311"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_closed_feedback_recovery_finishes_without_retrying_close",
           "test_name": "test_closed_feedback_recovery_finishes_without_retrying_close",
           "description": "Verifies closed feedback recovery finishes without retrying close. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 339,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L339"
+          "line_number": 346,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L346"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_same_invocation_can_supersede_ready_head_without_inflight_action",
           "test_name": "test_same_invocation_can_supersede_ready_head_without_inflight_action",
           "description": "Verifies same invocation can supersede ready head without inflight action. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 380,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L380"
+          "line_number": 387,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L387"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_invalid_claim_input_is_rejected",
           "test_name": "test_invalid_claim_input_is_rejected",
           "description": "Verifies invalid claim input is rejected. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 417,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L417"
+          "line_number": 424,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L424"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_invalid_mutation_proof_is_rejected",
           "test_name": "test_invalid_mutation_proof_is_rejected",
           "description": "Verifies invalid mutation proof is rejected. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 423,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L423"
+          "line_number": 430,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L430"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_post_merge_completion_requires_actual_closed_feedback",
           "test_name": "test_post_merge_completion_requires_actual_closed_feedback",
           "description": "Verifies post merge completion requires actual closed feedback. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 435,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L435"
+          "line_number": 442,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L442"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_same_pr_cannot_claim_both_job_types",
           "test_name": "test_same_pr_cannot_claim_both_job_types",
           "description": "Verifies same pr cannot claim both job types. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 458,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L458"
+          "line_number": 465,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L465"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_fork_sync_action_lock_is_shared_by_contributors_jobs",
           "test_name": "test_fork_sync_action_lock_is_shared_by_contributors_jobs",
           "description": "Verifies fork sync action lock is shared by contributors jobs. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 464,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L464"
+          "line_number": 471,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L471"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_completed_revision_cannot_be_claimed_again",
           "test_name": "test_completed_revision_cannot_be_claimed_again",
           "description": "Verifies completed revision cannot be claimed again. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 493,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L493"
+          "line_number": 500,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L500"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_actor_login_and_feedback_status_are_validated",
           "test_name": "test_actor_login_and_feedback_status_are_validated",
           "description": "Verifies actor login and feedback status are validated. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 508,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L508"
+          "line_number": 515,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L515"
         },
         {
           "test_id": "backend/tests/test_pr_lifecycle.py::test_mcp_tools_enforce_auth_and_writer_scope",
           "test_name": "test_mcp_tools_enforce_auth_and_writer_scope",
           "description": "Verifies mcp tools enforce auth and writer scope. (pr lifecycle)",
           "file_path": "backend/tests/test_pr_lifecycle.py",
-          "line_number": 527,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L527"
+          "line_number": 534,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L534"
+        },
+        {
+          "test_id": "backend/tests/test_pr_lifecycle.py::test_address_ci_failures_claim_uses_ready_lease_and_mark_ready",
+          "test_name": "test_address_ci_failures_claim_uses_ready_lease_and_mark_ready",
+          "description": "Verifies address ci failures claim uses ready lease and mark ready. (pr lifecycle)",
+          "file_path": "backend/tests/test_pr_lifecycle.py",
+          "line_number": 575,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L575"
+        },
+        {
+          "test_id": "backend/tests/test_pr_lifecycle.py::test_ready_for_review_is_a_deprecated_alias",
+          "test_name": "test_ready_for_review_is_a_deprecated_alias",
+          "description": "Verifies ready for review is a deprecated alias. (pr lifecycle)",
+          "file_path": "backend/tests/test_pr_lifecycle.py",
+          "line_number": 594,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L594"
+        },
+        {
+          "test_id": "backend/tests/test_pr_lifecycle.py::test_stored_legacy_ready_rows_are_migrated",
+          "test_name": "test_stored_legacy_ready_rows_are_migrated",
+          "description": "Verifies stored legacy ready rows are migrated. (pr lifecycle)",
+          "file_path": "backend/tests/test_pr_lifecycle.py",
+          "line_number": 611,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L611"
+        },
+        {
+          "test_id": "backend/tests/test_pr_lifecycle.py::test_completed_fix_same_head_reclaims_when_pr_is_draft",
+          "test_name": "test_completed_fix_same_head_reclaims_when_pr_is_draft",
+          "description": "Verifies completed fix same head reclaims when pr is draft. (pr lifecycle)",
+          "file_path": "backend/tests/test_pr_lifecycle.py",
+          "line_number": 628,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L628"
+        },
+        {
+          "test_id": "backend/tests/test_pr_lifecycle.py::test_concurrent_fix_claims_grant_exactly_one",
+          "test_name": "test_concurrent_fix_claims_grant_exactly_one",
+          "description": "Verifies concurrent fix claims grant exactly one. (pr lifecycle)",
+          "file_path": "backend/tests/test_pr_lifecycle.py",
+          "line_number": 646,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_pr_lifecycle.py#L646"
         },
         {
           "test_id": "backend/tests/test_pr_review_lifecycle.py::test_review_rounds_track_generation_and_send_backs",
@@ -4966,7 +5014,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 788,
+      "test_count": 791,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -9997,32 +10045,56 @@
           "test_name": "AGENTS.md and CONTRIBUTING.md point their workflow steps at the lifecycle-claims section",
           "description": "AGENTS.md and CONTRIBUTING.md point their workflow steps at the lifecycle-claims section.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 79,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L79"
+          "line_number": 82,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L82"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::scheduler copy-ready prompts require both lifecycle claims",
           "test_name": "scheduler copy-ready prompts require both lifecycle claims",
           "description": "Scheduler copy-ready prompts require both lifecycle claims.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 88,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L88"
+          "line_number": 91,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L91"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::documented lifecycle tool names exist in the Feedback MCP",
           "test_name": "documented lifecycle tool names exist in the Feedback MCP",
           "description": "Documented lifecycle tool names exist in the Feedback MCP.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 99,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L99"
+          "line_number": 106,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L106"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::the lifecycle claims protocol guide still exists",
           "test_name": "the lifecycle claims protocol guide still exists",
           "description": "The lifecycle claims protocol guide still exists.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 114,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L114"
+          "line_number": 121,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L121"
+        },
+        {
+          "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-stage lifecycle",
+          "test_name": "AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-stage lifecycle",
+          "description": "AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-stage lifecycle.",
+          "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
+          "line_number": 127,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L127"
+        },
+        {
+          "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::every link to the lifecycle-claims section resolves",
+          "test_name": "every link to the lifecycle-claims section resolves",
+          "description": "Every link to the lifecycle-claims section resolves.",
+          "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
+          "line_number": 163,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L163"
+        },
+        {
+          "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::workflow documentation no longer requires CI or a claim before the first ready",
+          "test_name": "workflow documentation no longer requires CI or a claim before the first ready",
+          "description": "Workflow documentation no longer requires CI or a claim before the first ready.",
+          "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
+          "line_number": 177,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L177"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",

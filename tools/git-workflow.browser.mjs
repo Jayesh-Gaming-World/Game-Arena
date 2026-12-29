@@ -206,9 +206,24 @@ async function checkQueueView(page, queue, mobile, expanded) {
     const focus = queue.locator(expanded ? ".devcq-actions" : ".devcq-entry").last();
     await focus.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
     await assertLayout(page, queue, label + " after scrolling");
-    const options = { animations: "disabled", caret: "hide" };
-    const capture = await page.screenshot({ ...options, path: "git-workflow-" + label + ".png" });
-    assert.ok(capture.equals(await page.screenshot(options)), label + " must render consistently");
+    // Playwright hides carets for each screenshot and restores them afterwards.
+    // The first change repaints the focused textarea's focus outline, altering
+    // a few antialiased edge pixels between otherwise identical captures.
+    // Hide carets once before both captures and keep the exact byte comparison.
+    const caretStyle = await page.addStyleTag({
+      content: "#dev-ci-queue :is(input, textarea, [contenteditable]) { caret-color: transparent !important; }",
+    });
+    try {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
+      const options = { animations: "disabled", caret: "initial" };
+      const capture = await page.screenshot({ ...options, path: "git-workflow-" + label + ".png" });
+      assert.ok(capture.equals(await page.screenshot(options)), label + " must render consistently");
+    } finally {
+      await caretStyle.evaluate(el => el.remove());
+    }
   }
   if (mobile) await rotate(original);
 }
