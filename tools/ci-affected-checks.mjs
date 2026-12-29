@@ -6,8 +6,8 @@
 // file or folder can never silently skip coverage.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
-import { LOBBY_MATRIX } from "./ci-browser-suites.mjs";
+import { pathToFileURL, fileURLToPath } from "node:url";
+import { BROWSER_SUITES, LOBBY_MATRIX } from "./ci-browser-suites.mjs";
 export { LOBBY_MATRIX };
 
 /** Every browser check CI runs, by its GitHub Actions check name. */
@@ -151,6 +151,7 @@ const RULES = [
 
   // The selector itself and shared browser harnesses.
   [/^tools\/(ci-affected-checks|ci-browser-suites)(\.test)?\.mjs$/, full("path-scoping helper")],
+  [/^tools\/ci-backend-dependencies\.py$/, full("backend dependency index")],
   [/^tools\/(build-web\.ts|pack-models\.mjs|check-packed-models\.mjs|check-web-chunks\.mjs|precompress\.mjs|startup-document\.mjs|startup\.mjs|startup\.html|game-catalog-fixture\.mjs|lobby-catalog\.mjs|nav-screenshot\.mjs|nav-screenshot\.test\.mjs|lobby-smoke\.mjs|github-preview\.mjs)$/, full("shared build or browser harness")],
 
   // Dedicated browser test scripts select the check that runs them.
@@ -182,6 +183,8 @@ const RULES = [
   [/^tools\/blender\//, none("offline asset tooling")],
 
   // Backend: developer tooling pages, game servers, then shared gameplay/auth/lobby code.
+  [/^backend\/app\/schema_[^/]+\.py$/, full("shared database schema")],
+  [/^backend\/(app|tests)\/.*dev_ac_reload/, scoped("developer AC reload", uniq([DEV_PAGES, BOOSTS]))],
   // Feedback #317: generated test metadata and clearly feature-scoped developer
   // modules run only their own browser checks. Shared and unknown backend files
   // still reach the full-suite fallback below.
@@ -262,7 +265,13 @@ export function classifyFile(input) {
   if (/^client\/assets\/(models|arena|bullseye|cricket|galaxy)\//.test(file) || /^client\/assets\/fast-hoops-card\.png$/.test(file)) {
     return assetGame(file) ?? full("shared model or lobby asset");
   }
-  for (const [pattern, result] of RULES) if (pattern.test(file)) return result;
+  const owned = BROWSER_SUITES.filter(suite => suite.commands.some(args => args.includes(file))).map(suite => suite.suite);
+  for (const [pattern, result] of RULES) if (pattern.test(file)) {
+    if (result.kind !== "full" && owned.length) return scoped(result.label, uniq([result.checks, owned]));
+    return result;
+  }
+  if (owned.length) return scoped("browser manifest command", uniq([owned]));
+  if (/^tools\/.*\.browser\.mjs$/.test(file)) return full("unrecognised browser script");
   if (/^client\/assets\/sounds\/dart-/.test(file)) return game("bullseye");
   if (/^client\/assets\/sounds\//.test(file)) return full("shared sound asset");
   if (/^client\/src\//.test(file)) return full("shared client code");
@@ -404,10 +413,6 @@ const CI_NODE_TESTS = [
   "tools/github-preview.test.mjs",
 ];
 
-function backendModules() {
-  return listDir("backend/app").filter(name => name.endsWith(".py")).map(name => name.replace(/\.py$/, ""));
-}
-
 function moduleImports(text) {
   const found = new Set();
   for (const m of text.matchAll(/^\s*from\s+app\.(\w+)\s+import\s+([^\n]+)/gm)) {
@@ -428,38 +433,58 @@ function moduleImports(text) {
   return found;
 }
 
-/** module -> set of modules that import it (direct). */
-function backendDependents() {
-  const modules = new Set(backendModules());
-  const dependents = new Map([...modules].map(m => [m, new Set()]));
-  for (const m of modules) {
-    for (const imported of moduleImports(readText("backend/app/" + m + ".py"))) {
-      // main.py and db.py import every module to register routes and schemas, so
-      // they do not make a module shared; a broken import still fails the
-      // selected tests, which start the app through main.
-      if (m === "main" || m === "db") continue;
-      if (modules.has(imported) && imported !== m) dependents.get(imported).add(m);
+// AST-based inventory from the candidate tree, including nested app and test
+// packages. Never import application code or trust incomplete index output.
+function backendIndex(root = repoRoot) {
+  const raw = execFileSync("python3", [fileURLToPath(new URL("tools/ci-backend-dependencies.py", repoRoot)), fileURLToPath(root)], {
+    encoding: "utf8", timeout: 20000, maxBuffer: 8 * 1024 * 1024,
+  });
+  const data = JSON.parse(raw);
+  if (!data || !Object.values(data).some(m => m.path.startsWith("backend/app/")) ||
+      !Object.values(data).some(m => /\/test_[^/]+\.py$/.test(m.path))) {
+    throw new Error("incomplete backend module inventory");
+  }
+  return data;
+}
+function isAppModule(m) { return m.path.startsWith("backend/app/"); }
+function isTestModule(m) { return /^backend\/tests\/(?:.*\/)?test_[^/]+\.py$/.test(m.path); }
+function backendDependents(index, root = repoRoot) {
+  const dependents = new Map(Object.keys(index).map(m => [m, new Set()]));
+  const byLeaf = new Map();
+  for (const name of Object.keys(index).filter(name => isAppModule(index[name]))) {
+    const leaf = name.split(".").pop();
+    if (!byLeaf.has(leaf)) byLeaf.set(leaf, []);
+    byLeaf.get(leaf).push(name);
+  }
+  for (const [name, meta] of Object.entries(index)) {
+    // Stable bootstrap registration boundaries. Ordinary app modules and test
+    // helpers are not barriers: transitively follow their consumers.
+    if (name === "app.main" || name === "app.db") continue;
+    const imports = new Set(meta.imports);
+    if (isAppModule(meta)) {
+      const text = readFileSync(new URL(meta.path, root), "utf8");
+      for (const leaf of moduleImports(text)) for (const m of byLeaf.get(leaf) ?? []) imports.add(m);
     }
+    for (const imported of imports) if (imported !== name && dependents.has(imported)) dependents.get(imported).add(name);
   }
   return dependents;
 }
 
-function withDependents(start, dependents) {
-  const seen = new Set(start);
-  const queue = [...start];
+function withDependents(start, dependents, index) {
+  const seen = new Set(start), queue = [...start];
   while (queue.length) {
     const m = queue.shift();
     for (const d of dependents.get(m) ?? []) {
-      // Shared modules (auth, schemas, ...) use many features; a change below
-      // them does not make every test of the shared module relevant.
-      if (SHARED_BACKEND.has("backend/app/" + d + ".py")) continue;
+      // Follow semantic imports even through shared modules. The only
+      // excluded edges are main/db bootstrap registration consumers above.
       if (!seen.has(d)) { seen.add(d); queue.push(d); }
     }
   }
   return seen;
 }
 
-function pytestFiles() {
+function pytestFiles(index = null) {
+  if (index) return Object.values(index).filter(isTestModule).map(m => m.path).sort();
   return listDir("backend/tests").filter(name => /^test_.*\.py$/.test(name)).map(name => "backend/tests/" + name);
 }
 
@@ -471,16 +496,52 @@ function mentionsModule(text, module) {
   return new RegExp("(^|[^\\w])" + escapeRe(module) + "([^\\w]|$)").test(text);
 }
 
-function backendTestsForModules(modules) {
+function backendTestsForModules(modules, index, dependents, root = repoRoot) {
   const selected = new Set();
-  for (const file of pytestFiles()) {
-    const text = readText(file);
-    const imports = moduleImports(text);
-    for (const m of modules) {
-      if (imports.has(m) || mentionsModule(text, m) || mentionsModule(text, m.replace(/_/g, "-"))) { selected.add(file); break; }
+  const appNames = [...modules].filter(m => isAppModule(index[m]));
+  // Always retain the legacy textual matching and add same-name tests, actual
+  // imports (including test/helper imports), and routes composed from literals.
+  for (const [name, meta] of Object.entries(index)) {
+    if (isAppModule(meta)) continue;
+    const text = readFileSync(new URL(meta.path, root), "utf8");
+    const legacyImports = moduleImports(text);
+    for (const m of appNames) {
+      const leaf = m.split(".").pop();
+      if (name.split(".").pop() === "test_" + leaf || meta.imports.includes(m) ||
+          legacyImports.has(leaf) || mentionsModule(text, leaf) || mentionsModule(text, leaf.replace(/_/g, "-")) ||
+          index[m].routes.some(route => text.includes(route))) {
+        selected.add(name);
+        break;
+      }
     }
+    if (modules.has(name)) selected.add(name);
   }
-  return selected;
+  const testClosure = withDependents(selected, dependents, index);
+  if ([...testClosure].some(m => /\/(conftest|__init__)\.py$/.test(index[m].path))) {
+    return new Set(pytestFiles(index)); // implicit pytest fixture/import consumers
+  }
+  return new Set([...testClosure].filter(m => isTestModule(index[m])).map(m => index[m].path));
+}
+
+// Expose pure selection for fixture/repository regression tests. Unmapped or
+// uncertain app code runs the complete backend suite instead of zero tests.
+export function backendTestsForPaths(paths, root = repoRoot) {
+  try {
+    const index = backendIndex(root);
+    const byPath = new Map(Object.entries(index).map(([name, meta]) => [meta.path, name]));
+    const starts = paths.map(path => byPath.get(path));
+    if (starts.some(m => !m || (!isAppModule(index[m]) && !isTestModule(index[m])))) return "all";
+    if (starts.some(m => SHARED_BACKEND.has(index[m].path) || /\/schema_[^/]+\.py$/.test(index[m].path))) return "all";
+    const dependents = backendDependents(index, root);
+    const closure = withDependents(starts, dependents, index);
+    // An unresolved app or test/helper import could hide a dependency on the
+    // changed module; do not assume it is unrelated.
+    if (Object.values(index).some(m => m.unresolved)) return "all";
+    const selected = backendTestsForModules(closure, index, dependents, root);
+    return selected.size ? [...selected].sort() : "all";
+  } catch {
+    return "all";
+  }
 }
 
 function nodeTestsReferencing(predicate) {
@@ -511,18 +572,12 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
   let backendAll = false;
   let nodeAll = false;
   let web = false;
-  const dependents = backendDependents();
-  const modules = new Set(backendModules());
   const labels = new Set();
 
-  const addBackendModules = names => {
-    // The changed modules plus the modules that import them directly.
-    const start = names.filter(n => modules.has(n));
-    const closure = new Set(start);
-    for (const n of start) for (const d of dependents.get(n) ?? []) {
-      if (!SHARED_BACKEND.has("backend/app/" + d + ".py")) closure.add(d);
-    }
-    for (const t of backendTestsForModules(closure)) backend.add(t);
+  const addBackendModules = paths => {
+    const chosen = backendTestsForPaths(paths);
+    if (chosen === "all") backendAll = true;
+    else for (const t of chosen) backend.add(t);
   };
   const addNode = set => { for (const t of set) node.add(t); };
 
@@ -542,26 +597,47 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
     }
     // Backend.
     if (/^backend\//.test(path)) {
-      if (SHARED_BACKEND.has(path) || /^backend\/(requirements[^/]*|pyproject\.toml|pytest\.ini)$/.test(path)) {
+      if (SHARED_BACKEND.has(path) || /^backend\/app\/schema_[^/]+\.py$/.test(path) || /^backend\/(requirements[^/]*|pyproject\.toml|pytest\.ini)$/.test(path)) {
         backendAll = true; labels.add("shared backend");
-      } else if (/^backend\/tests\/test_.*\.py$/.test(path)) {
-        backend.add(path);
+      } else if (/^backend\/tests\/(?:.*\/)?test_[^/]+\.py$/.test(path)) {
+        addBackendModules([path]);
+      } else if (/^backend\/app\/.*\.py$/.test(path)) {
+        addBackendModules([path]);
       } else if (/^backend\/app\/agent_skillsets\/.+$/.test(path)) {
-        const tests = new Set(backendTestsForModules(["dev_agent_skillset", "agent_skillsets"]));
-        if (pytestFiles().includes("backend/tests/test_dev_agent_skillset.py")) tests.add("backend/tests/test_dev_agent_skillset.py");
-        if (!tests.size) {
+        // Map data to its consumers, then use the same transitive dependency
+        // index as Python changes. Missing or uncertain dependencies run everything.
+        try {
+          const index = backendIndex();
+          const starts = new Set(["backend/app/dev_agent_skillset.py"]);
+          for (const [name, meta] of Object.entries(index)) {
+            if (meta.path.startsWith("backend/app/agent_skillsets/") ||
+                meta.path === "backend/tests/test_dev_agent_skillset.py") {
+              starts.add(meta.path);
+              continue;
+            }
+            const text = readFileSync(new URL(meta.path, repoRoot), "utf8");
+            const readsData = mentionsModule(text, "agent_skillsets") || mentionsModule(text, "agent-skillsets");
+            const mentionsFeature = readsData || mentionsModule(text, "dev_agent_skillset");
+            if (name === "app.main" || name === "app.db") {
+              // Registration imports are excluded by the dependency index;
+              // a bootstrap module reading the data itself needs full coverage.
+              if (readsData) backendAll = true;
+            } else if (isAppModule(meta) || isTestModule(meta)) {
+              if (mentionsFeature) starts.add(meta.path);
+            } else if (mentionsFeature) {
+              // A test helper or fixture reading the data may affect many tests.
+              backendAll = true;
+            }
+          }
+          addBackendModules([...starts]);
+        } catch {
           backendAll = true; labels.add("unrecognised backend path");
-        } else {
-          addBackendModules(["dev_agent_skillset"]);
-          for (const t of tests) backend.add(t);
         }
         addNode(nodeTestsReferencing(text => text.includes("agent_skillsets") || text.includes("dev_agent_skillset")));
-      } else if (/^backend\/app\/(\w+)\.py$/.test(path)) {
-        addBackendModules([path.match(/^backend\/app\/(\w+)\.py$/)[1]]);
       } else if (/^backend\/app\/.*\.json$/.test(path)) {
         backend.add("backend/tests/test_dev_test_suites.py");
       } else if (/^backend\/tools\//.test(path)) {
-        addBackendModules(["dev_feedback", "feedback_mcp", "pr_lifecycle", "retention"]);
+        addBackendModules(["dev_feedback", "feedback_mcp", "pr_lifecycle", "retention"].map(m => "backend/app/" + m + ".py"));
         for (const t of pytestFiles()) if (/verify_restore|retention/.test(t)) backend.add(t);
       } else {
         backendAll = true; labels.add("unrecognised backend path");
@@ -572,7 +648,7 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
     }
     // Node tooling and tests.
     if (/^tools\//.test(path)) {
-      if (/^tools\/(test-backend\.sh|check_db_guard\.py|verify-cache-header-results\.py)$/.test(path)) backendAll = true;
+      if (/^tools\/(test-backend\.sh|check_db_guard\.py|verify-cache-header-results\.py|ci-backend-dependencies\.py|ci-affected-checks\.mjs)$/.test(path)) backendAll = true;
       if (/^tools\/.*\.test\.mjs$/.test(path)) node.add(path);
       const stem = path.replace(/^tools\//, "").replace(/\.(test\.)?(mjs|cjs|js|ts|sh|py)$/, "");
       addNode(nodeTestsReferencing((text, file) => file !== path && (text.includes(path) || (stem.length >= 4 && text.includes(stem)))));
@@ -609,9 +685,8 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
     backend.add("backend/tests/test_cache_headers.py");
     backend.add("backend/tests/test_static_assets.py");
   }
-  const existingPytest = new Set(pytestFiles());
   const existingNode = new Set(nodeTestFiles());
-  const backendList = backendAll ? "all" : [...backend].filter(f => existingPytest.has(f)).sort();
+  const backendList = backendAll || [...backend].some(f => !existsSync(new URL(f, repoRoot))) ? "all" : [...backend].sort();
   const nodeList = nodeAll ? "all" : [...node].filter(f => existingNode.has(f)).sort();
   const describe = list => list === "all" ? "all" : (list.length ? list.length + " file(s)" : "none");
   return {
@@ -627,6 +702,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let result;
   let check;
   let plan = false;
+  let gateScope = process.argv.includes("--gate-scope");
   try {
     const options = parseArgs(process.argv.slice(2));
     check = options.check;
@@ -688,7 +764,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
   } catch (error) {
     // Fail open: a broken selector must never skip a browser check.
-    if (plan) {
+    if (gateScope) {
+      console.log("Could not scope gate tests (" + (error?.message ?? error) + "); running everything");
+      writeOutputs([["backend", "all"], ["node", "all"], ["web", "true"]]);
+    } else if (plan) {
       const outputs = fullPlan();
       console.log("Could not plan affected browser checks (" + (error?.message ?? error) + "); running the full browser suite.");
       writeOutputs([["matrix", outputs.matrix], ["has_suites", "true"], ["browser", "true"], ["two_players", "true"]]);
