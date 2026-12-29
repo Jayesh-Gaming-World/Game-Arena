@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 27,
-  "total_tests": 1548,
+  "total_tests": 1549,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 627,
+      "test_count": 628,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1877,6 +1877,14 @@
           "file_path": "backend/tests/test_dev_agent_skillset.py",
           "line_number": 267,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L267"
+        },
+        {
+          "test_id": "backend/tests/test_dev_agent_skillset.py::test_skillset_loader_includes_additional_manifests",
+          "test_name": "test_skillset_loader_includes_additional_manifests",
+          "description": "Additional published manifests, such as Contributor Bot, are served beside Bot Admin.",
+          "file_path": "backend/tests/test_dev_agent_skillset.py",
+          "line_number": 292,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L292"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_monitor_auth_checked_before_db_or_github",

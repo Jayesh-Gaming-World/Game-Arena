@@ -182,15 +182,67 @@ MAX_NOTES = 240
 
 
 SKILLSET_DIR = Path(__file__).resolve().parent / "agent_skillsets"
-SKILLSET_FILES: tuple[str, ...] = ("bot-admin.json",)
 BOT_TYPES: tuple[str, ...] = ("admin", "contributor")
+ASSIGN_BY: tuple[str, ...] = ("skill", "skillset", "role")
 
 
 def load_skillsets() -> list[dict[str, Any]]:
-    """Published skillset bundles (skills that are also declared capability flags)."""
-    bundles = []
-    for name in SKILLSET_FILES:
-        bundles.append(json.loads((SKILLSET_DIR / name).read_text(encoding="utf-8")))
+    """Read every skillset manifest, sorted by id. Invalid manifests are skipped."""
+    bundles: list[dict[str, Any]] = []
+    if not SKILLSET_DIR.is_dir():
+        return bundles
+    defaults = {skill["id"]: skill for skill in DEFAULT_SKILLS}
+    for path in sorted(SKILLSET_DIR.glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or data.get("bot_type") not in BOT_TYPES:
+            continue
+        if not isinstance(data.get("id"), str) or not SKILL_ID_RE.fullmatch(data["id"]):
+            continue
+        skills = []
+        for skill in data.get("skills") or []:
+            if not isinstance(skill, dict) or not SKILL_ID_RE.fullmatch(str(skill.get("id", ""))):
+                continue
+            if skill.get("category") not in CATEGORIES:
+                continue
+            default = defaults.get(skill["id"], {})
+            skills.append({
+                **skill,
+                "id": skill["id"],
+                "name": str(skill.get("name", skill["id"])),
+                "capability": str(skill.get("capability", "")),
+                "category": skill["category"],
+                "summary": str(skill.get("summary", "")),
+                "doc_path": str(skill.get("doc_path", "")),
+                "required_capabilities": [
+                    str(k) for k in skill.get("required_capabilities", default.get("required_capabilities", [])) or []
+                ],
+                "requires_admin_access": bool(skill.get("requires_admin_access", data["bot_type"] == "admin")),
+                "skill_and_capability": True,
+            })
+        assignment = data.get("assignment") if isinstance(data.get("assignment"), dict) else {}
+        bundles.append({
+            **data,
+            "id": data["id"],
+            "name": str(data.get("name", data["id"])),
+            "bot_type": data["bot_type"],
+            "feedback_id": data.get("feedback_id"),
+            "description": str(data.get("description", "")),
+            "audience": str(data.get("audience", "")),
+            "doc_path": str(data.get("doc_path", "")),
+            "requires_admin_access": bool(data.get("requires_admin_access", data["bot_type"] == "admin")),
+            "assignment": {
+                **assignment,
+                "assign_by": list(assignment.get("assign_by") or ASSIGN_BY),
+                "interchangeable": bool(assignment.get("interchangeable", True)),
+                "note": str(assignment.get("note", "")),
+            },
+            "skills": skills,
+            "capabilities": [s["capability"] for s in skills],
+        })
+    bundles.sort(key=lambda b: b["id"])
     return bundles
 
 

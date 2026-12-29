@@ -287,3 +287,47 @@ def test_bot_admin_skillset_docs_and_agents_link(client, dev, skillset_db):
     assert "docs/skillsets/bot-admin/README.md" in agents
     manifest = json.loads((repo / "backend/app/agent_skillsets/bot-admin.json").read_text(encoding="utf-8"))
     assert manifest["bot_type"] == "admin"
+
+
+def test_skillset_loader_includes_additional_manifests(client, dev, skillset_db, tmp_path, monkeypatch):
+    """Additional published manifests, such as Contributor Bot, are served beside Bot Admin."""
+    from pathlib import Path
+
+    from app import dev_agent_skillset
+
+    repo = Path(__file__).resolve().parents[2]
+    admin = json.loads((repo / "backend/app/agent_skillsets/bot-admin.json").read_text(encoding="utf-8"))
+    contributor = {
+        "id": "contributor-bot",
+        "name": "Contributor Bot skillset",
+        "bot_type": "contributor",
+        "feedback_id": 301,
+        "requires_admin_access": False,
+        "assignment": {"assign_by": ["skill", "skillset", "role"], "interchangeable": True},
+        "skills": [{
+            "id": "contributor-develop",
+            "name": "Develop",
+            "capability": "develop",
+            "category": "operations",
+            "required_capabilities": ["approved_contributor"],
+            "requires_admin_access": False,
+            "summary": "Feedback-first development.",
+        }],
+    }
+    (tmp_path / "bot-admin.json").write_text(json.dumps(admin), encoding="utf-8")
+    (tmp_path / "contributor-bot.json").write_text(json.dumps(contributor), encoding="utf-8")
+    (tmp_path / "invalid.json").write_text("{", encoding="utf-8")
+    monkeypatch.setattr(dev_agent_skillset, "SKILLSET_DIR", tmp_path)
+
+    listed = client.get(f"{BASE}/skillsets", headers=dev)
+    assert listed.status_code == 200, listed.text
+    assert [b["id"] for b in listed.json()["skillsets"]] == ["bot-admin", "contributor-bot"]
+    loaded_admin = client.get(f"{BASE}/skillsets/bot-admin", headers=dev).json()
+    assert loaded_admin["admin_access"] == admin["admin_access"]
+    admin_skills = {m["id"]: m for m in loaded_admin["skills"]}
+    assert "admin_bot_access" in admin_skills["ci-reruns"]["required_capabilities"]
+    loaded_contributor = client.get(f"{BASE}/skillsets/contributor-bot", headers=dev)
+    assert loaded_contributor.status_code == 200
+    assert loaded_contributor.json()["bot_type"] == "contributor"
+    assert loaded_contributor.json()["capabilities"] == ["develop"]
+    assert loaded_contributor.json()["skills"][0]["requires_admin_access"] is False
