@@ -2,7 +2,7 @@
 
 This playbook describes how Game Arena is built, governed and automated, so
 that a new project can be set up the same way. It is written for people and
-for any AI coding assistant (Claude, ChatGPT, Gemini, Grok Bot, Codex or
+for any AI coding assistant (Claude, ChatGPT, Gemini, Maintainer Agent, Codex or
 another assistant). Every assistant and every person follows the same rules.
 
 It is grounded in the files on `main` of
@@ -24,7 +24,7 @@ addresses into the repository, pull requests, feedback items or chat.
 3. [Private Contributors governance (public vs. private repo)](#3-private-contributors-governance-public-vs-private-repo)
 4. [GitHub Actions CI and PR governance](#4-github-actions-ci-and-pr-governance)
 5. [Multi-human and multi-AI PR lifecycle contract](#5-multi-human-and-multi-ai-pr-lifecycle-contract)
-6. [Automated PR review and auto-merge webhook bot](#6-automated-pr-review-and-auto-merge-webhook-bot)
+6. [Automated PR review and auto-merge webhook agent](#6-automated-pr-review-and-auto-merge-webhook-agent)
 7. [Vercel Pro and environment configuration](#7-vercel-pro-and-environment-configuration)
 8. [Local development (Docker) and cloud execution](#8-local-development-docker-and-cloud-execution)
 9. [Quick-start bootstrap checklist](#9-quick-start-bootstrap-checklist)
@@ -38,8 +38,8 @@ addresses into the repository, pull requests, feedback items or chat.
 | Vercel (Pro) | Hosts the FastAPI backend and the exported web app. Only `main` is deployed automatically (see [section 7](#7-vercel-pro-and-environment-configuration)). |
 | Feedback MCP | Remote MCP server at `<production-url>/mcp` with GitHub OAuth. Lets approved contributors' assistants read, file, triage and close feedback without database credentials. |
 | GitHub Actions | Required pull request verification: `enforce-rules`, `security`, `game-performance` and `watchdog`. |
-| Review and auto-merge bot | A maintainer bot started by a GitHub `pull_request` webhook. It reviews non-draft pull requests and merges only when satisfied. Its review/gate routine also auto-closes pull requests from unapproved or revoked authors and syncs `actor:<slug>` labels from the `Lifecycle-Owner` line. |
-| Cloud execution box (optional) | A persistent Linux machine where bots clone the repo, run tests, push branches and resolve merge conflicts while the owner's laptop is closed. |
+| Review and auto-merge agent | A maintainer agent started by a GitHub `pull_request` webhook. It reviews non-draft pull requests and merges only when satisfied. Its review/gate routine also auto-closes pull requests from unapproved or revoked authors and syncs `actor:<slug>` labels from the `Lifecycle-Owner` line. |
+| Cloud execution box (optional) | A persistent Linux machine where agents clone the repo, run tests, push branches and resolve merge conflicts while the owner's laptop is closed. |
 
 Game Arena itself is a FastAPI backend (`backend/app/`) that serves an Expo
 web build (`client/`) from `web/`. A new project can use a different
@@ -279,7 +279,7 @@ needed. A new public project should do the same. Do not enable
 `pull_request_target` just for this gate, because a future workflow could
 accidentally run untrusted fork code with write permissions.
 
-The review bot must always check the approved list itself before merging, so
+The review agent must always check the approved list itself before merging, so
 a missed gate event can never let an unapproved pull request merge.
 
 ## 5. Multi-human and multi-AI PR lifecycle contract
@@ -309,17 +309,17 @@ The same contract applies to every person and every assistant.
    review/gate routine applies the matching `actor:<slug>` label.
 4. **Mark ready after local testing.** Finish, test locally and push, then
    mark the PR **ready for review** the first time with no claim and no CI
-   wait. Grok Bot admits ready PRs first. If a check fails or the PR
-   conflicts with `main`, Grok Bot removes `ci:admitted` and converts it to
+   wait. CI admits ready PRs first. If a check fails or the PR
+   conflicts with `main`, CI removes `ci:admitted` and converts it to
    draft. The author then acquires `address_ci_failures` with `claim_pr_job`
    (`job_type: "address_ci_failures"`) before fixing it, pushes and marks it
    ready again with `begin_pr_action` (`action: "mark_ready"`). Never rerun a
    failed job and never push empty commits.
 5. **Review.** Once `enforce-rules`, `security`, `game-performance`,
    `watchdog` and every selected path-scoped check pass on the latest head,
-   Grok Bot acquires `pr_review` with `claim_pr_job` (`job_type: "pr_review"`)
-   and reviews the diff, tests and quality. It merges only when satisfied;
-   otherwise it sends the PR back to draft with comments, returning it to
+   Code review acquires `pr_review` with `claim_pr_job` (`job_type: "pr_review"`)
+   and reviews the diff, tests and quality. CI merges only when the review is
+   satisfactory; otherwise CI sends the PR back to draft with comments, returning it to
    stage 4 (Fix).
 6. **After merge: `fixed`.** Record the PR URL and merge commit in
    `pr_details`, add an `implementation` summary, keep the learning metadata
@@ -335,9 +335,9 @@ The same contract applies to every person and every assistant.
 
 `ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
-### Scheduler and multi-bot discovery
+### Scheduler and multi-agent discovery
 
-Bots and schedulers find their own work with the `actor:*` labels:
+Agents and schedulers find their own work with the `actor:*` labels:
 
 - **Open PRs:** `is:pr is:open author:<login> label:actor:<actor>`
 - **Merged PRs:** `is:pr is:merged author:<login> label:actor:<actor>`, to
@@ -360,18 +360,18 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
 
 ### 5.4 Pre-ready author workflow visibility (Git Workflow monitor)
 
-To make in-flight bot work visible before a PR is marked ready without
-cluttering the monitor or adding mandatory bot ceremony:
+To make in-flight agent work visible before a PR is marked ready without
+cluttering the monitor or adding mandatory agent ceremony:
 
-- **Automatic derivation (zero extra bot calls):** `Feedback` (`in_progress`),
+- **Automatic derivation (zero extra agent calls):** `Feedback` (`in_progress`),
   `Draft PR` (opened timestamp and branch), `Draft CI` (bounded, best-effort
   check-run counts for open draft PRs), fix/sync iterations (head SHA changes,
   review send-backs, or ready-claim rounds), and `Ready` promotion are derived
   automatically from Feedback, GitHub PR observations, and lifecycle claims.
-- **Optional pre-PR phase updates:** bots may optionally pass
+- **Optional pre-PR phase updates:** agents may optionally pass
   `author_phase` (`implementing` or `local_verification`), `author_branch`,
   and `author_note` to `triage_feedback` while working locally before opening
-  a draft PR. Omitting them never blocks human contributors or existing bots.
+  a draft PR. Omitting them never blocks human contributors or existing agents.
 - **Uncluttered UI layout:** collapsed rows display at most one compact
   pre-ready summary pill (`Coding`, `Local check`, `Draft · CI 5/7`,
   `Fixing · pass 2`, `Ready`); the expandable details drawer groups the
@@ -379,16 +379,16 @@ cluttering the monitor or adding mandatory bot ceremony:
   (`Review` → `Merge` → `Verify` → `Closed`) and keeps unreported optional
   steps muted.
 
-## 6. Automated PR review and auto-merge webhook bot
+## 6. Automated PR review and auto-merge webhook agent
 
 ### 6.1 Webhook
 
 1. In the repository, go to Settings → Webhooks → Add webhook.
-2. Payload URL: `<YOUR_WEBHOOK_URL>` (the bot routine's webhook endpoint).
+2. Payload URL: `<YOUR_WEBHOOK_URL>` (the agent routine's webhook endpoint).
    Content type: `application/json`. Secret: `<WEBHOOK_SECRET>`, stored only
-   in the bot's secret store and verified on every delivery.
+   in the agent's secret store and verified on every delivery.
 3. Events: **Pull requests** only.
-4. The bot acts only on these `pull_request` actions, and only when
+4. The agent acts only on these `pull_request` actions, and only when
    `pull_request.draft == false`:
    - `ready_for_review`
    - `synchronize` (re-review after new commits)
@@ -434,7 +434,7 @@ cluttering the monitor or adding mandatory bot ceremony:
 
 ### 6.3 Cloud git push and conflict resolution
 
-The maintainer's bots can push branches and resolve conflicts from a cloud
+The maintainer's agents can push branches and resolve conflicts from a cloud
 machine with a fine-grained GitHub personal access token limited to this
 repository, stored as an environment secret (in Game Arena:
 `GAME_ARENA_GITHUB_PUSH_TOKEN`). Pass it only for the single command:
@@ -497,7 +497,7 @@ git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$<PU
 `VERCEL`, `VERCEL_ENV`, `VERCEL_GIT_COMMIT_SHA` and `VERCEL_DEPLOYMENT_ID`
 are set by Vercel automatically.
 
-Bot-side secrets (not Vercel): the webhook secret `<WEBHOOK_SECRET>` and the
+Agent-side secrets (not Vercel): the webhook secret `<WEBHOOK_SECRET>` and the
 fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
 
 ## 8. Local development (Docker) and cloud execution
@@ -508,7 +508,7 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
   web game are at [http://127.0.0.1:8000](http://127.0.0.1:8000)
   (`docker-compose.yml`, `Dockerfile`). `bash tools/rebuild.sh` rebuilds with
   the Git revision.
-- Bots work in their own isolated clone with a task-specific Compose project
+- Agents work in their own isolated clone with a task-specific Compose project
   and a free host port other than `8000`, leaving the owner's checkout and
   port `8000` untouched.
 - Keep local OAuth overrides (client IDs, secrets, `DEV_MODE_EMAILS`) in an
@@ -552,11 +552,11 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
 9. Add the workflows: `enforce-rules`, `security`, the performance gate
    (`game-performance`) and `watchdog`. Do not add a `pull_request_target`
    contributor gate workflow on a public repo (section 4).
-10. Create the review/auto-merge bot routine, including the contributor
+10. Create the review/auto-merge agent routine, including the contributor
     gate (auto-close unapproved or revoked authors' pull requests and sync
     `actor:<slug>` labels), and the GitHub `pull_request` webhook pointing
     at `<YOUR_WEBHOOK_URL>` with `<WEBHOOK_SECRET>`.
-11. Store the fine-grained push token as a bot environment secret, and connect
+11. Store the fine-grained push token as an agent environment secret, and connect
     a GitHub connector or App for opening and merging PRs.
 12. Connect each assistant to the Feedback MCP at `<production-url>/mcp`.
 13. Pilot with one real feedback item: open it, mark it `in_progress`, open a
