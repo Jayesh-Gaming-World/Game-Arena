@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1574,
+  "total_tests": 1583,
   "suites": [
     {
       "suite_name": "security",
@@ -5118,7 +5118,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 819,
+      "test_count": 828,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6967,6 +6967,78 @@
           "file_path": "tools/ci-failure-callback.test.mjs",
           "line_number": 321,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L321"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::checked-in ci-feature-ownership.json validates against the real files and browser workflows",
+          "test_name": "checked-in ci-feature-ownership.json validates against the real files and browser workflows",
+          "description": "Checked-in ci-feature-ownership.json validates against the real files and browser workflows.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 17,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L17"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::nested feature ownership is segment bounded and transitive",
+          "test_name": "nested feature ownership is segment bounded and transitive",
+          "description": "Nested feature ownership is segment bounded and transitive.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 34,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L34"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::duplicate or overlapping paths cannot silently pick a winner",
+          "test_name": "duplicate or overlapping paths cannot silently pick a winner",
+          "description": "Duplicate or overlapping paths cannot silently pick a winner.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 45,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L45"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::unknown dependency, cyclic dependency and missing backend evidence are rejected",
+          "test_name": "unknown dependency, cyclic dependency and missing backend evidence are rejected",
+          "description": "Unknown dependency, cyclic dependency and missing backend evidence are rejected.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 55,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L55"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::browser command ownership requires every logical suite and known command",
+          "test_name": "browser command ownership requires every logical suite and known command",
+          "description": "Browser command ownership requires every logical suite and known command.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 67,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L67"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::route-only and dedicated backend evidence and browser command fixes are in the proposal",
+          "test_name": "route-only and dedicated backend evidence and browser command fixes are in the proposal",
+          "description": "Route-only and dedicated backend evidence and browser command fixes are in the proposal.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 80,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L80"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::safe coverage unions actual current selector rather than dropping its tests",
+          "test_name": "safe coverage unions actual current selector rather than dropping its tests",
+          "description": "Safe coverage unions actual current selector rather than dropping its tests.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 88,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L88"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::coverage union preserves baseline-only tests, full sentinels, and web requirements",
+          "test_name": "coverage union preserves baseline-only tests, full sentinels, and web requirements",
+          "description": "Coverage union preserves baseline-only tests, full sentinels, and web requirements.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 106,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L106"
+        },
+        {
+          "test_id": "tools/ci-feature-ownership.test.mjs::empty, unknown, unsafe, main and manual changes always fail open",
+          "test_name": "empty, unknown, unsafe, main and manual changes always fail open",
+          "description": "Empty, unknown, unsafe, main and manual changes always fail open.",
+          "file_path": "tools/ci-feature-ownership.test.mjs",
+          "line_number": 113,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L113"
         },
         {
           "test_id": "tools/ci-guide.test.mjs::docs/ci.md gives the local command for every browser test in",
