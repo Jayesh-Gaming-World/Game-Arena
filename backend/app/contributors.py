@@ -5,10 +5,15 @@ Developer UI access remains strictly gated by the trusted DEV_MODE_EMAILS list i
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import os
 import re
+import threading
+import time
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, HTTPException, Response
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -369,3 +374,98 @@ def update_contributor(
         connection.commit()
 
     return {"contributor": _admin_item(row)}
+
+
+# ---------------------------------------------------------------------------
+# PR owner identity check (private contributor database)
+# ---------------------------------------------------------------------------
+#
+# The PR owner labeler asks this endpoint whether a verified GitHub identity is
+# an approved Private Contributor and whether the claimed actor is a maintainer
+# agent. It answers with two booleans only: no logins, emails or other PII.
+# It never reads or writes sessions and never grants Developer UI access.
+
+OWNER_CHECK_PATH = "/api/contributors/owner-check"
+OWNER_CHECK_TOKEN_ENV = "OWNER_CHECK_TOKEN"
+MAINTAINER_ACTORS = frozenset({"ci", "review"})
+OWNER_CHECK_RATE_LIMIT = 120
+OWNER_CHECK_RATE_WINDOW_SECONDS = 60
+ACTOR_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+APP_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,60}[A-Za-z0-9])?\[bot\]$")
+_owner_check_hits: dict[str, list[float]] = {}
+_owner_check_lock = threading.Lock()
+
+
+def _owner_check_reply(status_code: int, body: dict[str, Any], extra: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse(body, status_code=status_code, headers={**NO_STORE, **(extra or {})})
+
+
+def owner_check_token_matches(authorization: str | None, secret: str) -> bool:
+    """Constant-time check for `Authorization: Bearer <OWNER_CHECK_TOKEN>`."""
+    if not authorization or not secret:
+        return False
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return False
+    given = hashlib.sha256(token.strip().encode("utf-8")).digest()
+    expected = hashlib.sha256(secret.encode("utf-8")).digest()
+    return hmac.compare_digest(given, expected)
+
+
+def _owner_check_rate_limited(key: str, now: float | None = None) -> bool:
+    now = time.monotonic() if now is None else now
+    with _owner_check_lock:
+        hits = [t for t in _owner_check_hits.get(key, []) if now - t < OWNER_CHECK_RATE_WINDOW_SECONDS]
+        if len(hits) >= OWNER_CHECK_RATE_LIMIT:
+            _owner_check_hits[key] = hits
+            return True
+        hits.append(now)
+        _owner_check_hits[key] = hits
+        if len(_owner_check_hits) > 10000:
+            for k in [k for k, v in _owner_check_hits.items() if not v or now - v[-1] >= OWNER_CHECK_RATE_WINDOW_SECONDS]:
+                _owner_check_hits.pop(k, None)
+        return False
+
+
+def owner_identity_status(github_login: str, actor: str) -> dict[str, bool]:
+    """Return {approved, maintainer} for a GitHub login plus actor slug.
+
+    approved: the login has an active approved_contributors row.
+    maintainer: approved, the row has role 'owner' (the repository owner), and
+    the actor is a maintainer agent actor (ci or review). The human repository
+    owner with any other actor is approved but not a maintainer agent.
+    """
+    login = (github_login or "").strip()
+    slug = (actor or "").strip().lower()
+    if login.startswith("@"):
+        login = login[1:]
+    if not (GITHUB_LOGIN_RE.fullmatch(login) or APP_LOGIN_RE.fullmatch(login)) or not ACTOR_SLUG_RE.fullmatch(slug):
+        return {"approved": False, "maintainer": False}
+    with get_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT role FROM approved_contributors
+            WHERE github_login_lower = %s AND status = 'active'
+            LIMIT 1
+            """,
+            (login.lower(),),
+        ).fetchone()
+    approved = row is not None
+    maintainer = bool(approved and row["role"] == "owner" and slug in MAINTAINER_ACTORS)
+    return {"approved": approved, "maintainer": maintainer}
+
+
+@router.get(OWNER_CHECK_PATH, include_in_schema=False)
+def check_owner_identity(
+    request: Request,
+    login: str = "",
+    actor: str = "",
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    secret = os.environ.get(OWNER_CHECK_TOKEN_ENV, "").strip()
+    client = request.client.host if request.client and request.client.host else "unknown"
+    if _owner_check_rate_limited(client):
+        return _owner_check_reply(429, {"detail": "Too many owner checks. Try again shortly."})
+    if not secret or not owner_check_token_matches(authorization, secret):
+        return _owner_check_reply(401, {"detail": "Unauthorized"}, {"WWW-Authenticate": "Bearer"})
+    return _owner_check_reply(200, owner_identity_status(login, actor))

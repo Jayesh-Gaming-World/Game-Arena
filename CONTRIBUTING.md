@@ -452,9 +452,14 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     Build Agent that owns the pull request end to end until merge and then
     runs post-merge verification as Contributor. Maintainer agents belong to
     lifecycle stages, not to pull requests, and stay owner-blind. The
-    contract and the owner registry are in
-    [Pull request ownership](docs/bots/ownership.md) and
-    [`docs/bots/owners.yml`](docs/bots/owners.yml).
+    contract is in [Pull request ownership](docs/bots/ownership.md).
+    Owner identity comes from the private contributor database (Private
+    Contributors), not from a file in this repository. The PR owner labeler
+    checks the verified GitHub author or pushing app, plus the claimed
+    actor, through an authenticated backend endpoint that returns only
+    whether the owner is approved and a maintainer. The check fails when the
+    verified owner is not approved, and CI does not admit or merge pull
+    requests from unapproved owners.
   - **Header order.** `` Feedback: `#<id>` `` is line 1,
     `Lifecycle-Owner: <github_login> (<actor>)` is line 2 and
     `Rules: <sha>` is line 3 of every pull request body, before the summary.

@@ -9,6 +9,9 @@ import {
   checkHeaderLines,
   checkRulesLine,
   checkIdentity,
+  checkProtectedChanges,
+  createOwnerChecker,
+  ownerCheckLogin,
   headerExample,
   parseRegistryYaml,
   validateRegistry,
@@ -29,14 +32,14 @@ const registry = loadRegistry(new URL("../docs/bots/owners.yml", import.meta.url
 
 // --- registry ---------------------------------------------------------------
 
-test("committed registry is valid and maps the known owner pairs", () => {
+test("committed registry is valid and lists only the maintainer agents", () => {
   assert.deepEqual(registry.errors, []);
-  assert.equal(registry.owners.get("jayeshvenkat/grok-bot").label, "actor:grok-bot");
-  assert.equal(registry.owners.get("vsundramurthy/chatgpt").label, "actor:chatgpt");
-  assert.equal(registry.owners.get("vsundramurthy/claude").label, "actor:claude");
+  assert.deepEqual(Object.keys(parseRegistryYaml(registryText)).sort(), ["maintainers", "version"]);
+  assert.deepEqual([...registry.owners.keys()].sort(), ["jayeshvenkat/ci", "jayeshvenkat/review"]);
   for (const o of registry.owners.values()) {
-    if (o.role === "maintainer") assert.ok(["CI Agent", "Code Review Agent"].includes(o.build_agent));
-    else assert.equal(o.build_agent, "Build Agent");
+    assert.equal(o.role, "maintainer");
+    assert.ok(["CI Agent", "Code Review Agent"].includes(o.build_agent));
+    assert.equal(o.identities, undefined);
   }
 });
 
@@ -51,27 +54,24 @@ test("registry lists maintainer agents with their stages", () => {
   assert.deepEqual(review.stages, ["review", "lesson-catalog"]);
 });
 
-test("registry validation rejects bad labels, duplicates and missing maintainers", () => {
+test("registry validation rejects contributor lists, bad labels and missing maintainers", () => {
   const bad = validateRegistry(parseRegistryYaml(`version: 1
 owners:
   - login: a-user
     actor: grok-bot
-    build_agent: Build Agent
-    label: actor:other
-  - login: a-user
-    actor: grok-bot
-    build_agent: Build Agent
-    label: actor:grok-bot
 maintainers:
   - agent: CI Agent
+    login: jayeshVenkat
+    actor: ci
+    label: actor:other
     stages:
       - admission
 `));
   assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => /must not list contributors/.test(e)));
   assert.ok(bad.errors.some((e) => /label must be/.test(e)));
-  assert.ok(bad.errors.some((e) => /duplicate owner pair/.test(e)));
   assert.ok(bad.errors.some((e) => /Code Review Agent/.test(e)));
-  const noHeader = validateRegistry(parseRegistryYaml("version: 1\nowners: []\n"), { rawText: "version: 1" });
+  const noHeader = validateRegistry(parseRegistryYaml("version: 1\nmaintainers: []\n"), { rawText: "version: 1" });
   assert.ok(noHeader.errors.some((e) => /dashboard/.test(e)));
 });
 
@@ -89,19 +89,21 @@ test("resolves plain, bulleted and bold Lifecycle-Owner lines case-insensitively
   }
 });
 
-test("missing, malformed and unregistered owners are problems", () => {
-  assert.match(resolveOwnerPair("Feedback: #1", registry.owners).reason, /missing/);
+test("missing and malformed owners are problems; any well-formed pair resolves", () => {
+  assert.match(resolveOwnerPair("Feedback: `#1`", registry.owners).reason, /missing/);
   assert.match(resolveOwnerPair("Lifecycle-Owner: nobody", registry.owners).reason, /malformed/);
-  assert.match(resolveOwnerPair("Lifecycle-Owner: someoneelse (gemini)", registry.owners).reason, /unregistered/);
-  // Same actor under a different login is a different pair.
-  assert.equal(resolveOwnerPair("Lifecycle-Owner: vsundramurthy (grok-bot)", registry.owners).ok, false);
+  const other = resolveOwnerPair("Lifecycle-Owner: some-contributor (gemini)", registry.owners);
+  assert.equal(other.ok, true);
+  assert.equal(other.entry.label, "actor:gemini");
+  assert.equal(other.entry.role, "contributor");
+  assert.equal(resolveOwnerPair("Lifecycle-Owner: jayeshVenkat (ci)", registry.owners).entry.role, "maintainer");
 });
 
-test("label plan adds the registered label and removes other registered actor labels only", () => {
-  const entry = registry.owners.get("jayeshvenkat/grok-bot");
-  assert.deepEqual(planLabels(["ci:admitted"], entry, registry.owners), { add: ["actor:grok-bot"], remove: [] });
-  assert.deepEqual(planLabels(["actor:grok-bot"], entry, registry.owners), { add: [], remove: [] });
-  assert.deepEqual(planLabels(["actor:claude", "actor:custom"], entry, registry.owners), { add: ["actor:grok-bot"], remove: ["actor:claude"] });
+test("label plan adds the actor label and removes other actor labels", () => {
+  const entry = resolveOwnerPair("Lifecycle-Owner: jayeshVenkat (grok-bot)", registry.owners).entry;
+  assert.deepEqual(planLabels(["ci:admitted"], entry), { add: ["actor:grok-bot"], remove: [] });
+  assert.deepEqual(planLabels(["actor:grok-bot"], entry), { add: [], remove: [] });
+  assert.deepEqual(planLabels(["actor:claude", "actor:custom"], entry), { add: ["actor:grok-bot"], remove: ["actor:claude", "actor:custom"] });
 });
 
 // --- notes ------------------------------------------------------------------
@@ -175,11 +177,11 @@ test("backfill labels unlabeled PRs and posts one note per head, updating instea
   assert.match(client.store[1][0].body, /conflicts with main/);
 });
 
-test("missing or unregistered owner fails the check", async () => {
-  const client = fakeClient([pr(3, "", { body: "Feedback: #1\nno owner" }), pr(4, "nobody (gemini)")]);
+test("missing or malformed owner fails the check", async () => {
+  const client = fakeClient([pr(3, "", { body: "Feedback: #1\nno owner" }), pr(4, "", { body: "Feedback: `#1`\nLifecycle-Owner: nobody" })]);
   const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait });
   assert.ok(r.problems.some((p) => /#3: missing/.test(p)));
-  assert.ok(r.problems.some((p) => /#4: unregistered/.test(p)));
+  assert.ok(r.problems.some((p) => /#4: malformed/.test(p)));
 });
 
 test("pull request events handle only that PR, and read-only runs write nothing", async () => {
@@ -409,6 +411,22 @@ function verifiedClient(p, { committer = "game-arena-grok-bot[bot]", files = [] 
   return client;
 }
 
+// Mock of the private contributor database endpoint.
+const OWNER_DB = {
+  "jayeshvenkat/grok-bot": { approved: true, maintainer: false },
+  "jayeshvenkat/human": { approved: true, maintainer: false },
+  "jayeshvenkat/ci": { approved: true, maintainer: true },
+  "jayeshvenkat/review": { approved: true, maintainer: true },
+  "contributor-one/chatgpt": { approved: true, maintainer: false },
+  "contributor-one/claude": { approved: true, maintainer: false },
+  "contributor-one/ci": { approved: true, maintainer: false },
+};
+const ownerCalls = [];
+const mockCheckOwner = async (login, actor) => {
+  ownerCalls.push([login, actor]);
+  return OWNER_DB[String(login).toLowerCase() + "/" + String(actor).toLowerCase()] ?? { approved: false, maintainer: false };
+};
+
 test("ownership matches the real GitHub author and committer", async () => {
   const owner = resolveOwnerPair(hdr("jayeshVenkat (grok-bot)"), registry.owners);
   const good = pr(10, "jayeshVenkat (grok-bot)", { user: { login: "jayeshVenkat" } });
@@ -423,7 +441,7 @@ test("ownership matches the real GitHub author and committer", async () => {
 
   const spoof = { ...good, user: { login: "vsundramurthy" }, body: good.body + "\nRules: " + RULES };
   const client = verifiedClient(spoof);
-  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
+  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true, checkOwner: mockCheckOwner });
   assert.ok(r.problems.some((p) => /pull request author vsundramurthy/.test(p)));
   assert.equal(client.calls.filter((c) => c[0] === "add").length, 0);
   assert.match(client.store[10][0].body, /Fix the pull request ownership/);
@@ -434,7 +452,7 @@ test("only registered maintainer agents may change AGENTS.md", async () => {
     const p = pr(11, claimed, { user: { login: "jayeshVenkat" }, body: hdr(claimed) + "\nRules: " + RULES, ...extra });
     return runOwnerLabels({
       client: verifiedClient(p, { files }), registry, log: quiet, wait: noWait,
-      rulesSha: RULES, verifyIdentity: true,
+      rulesSha: RULES, verifyIdentity: true, checkOwner: mockCheckOwner,
     });
   };
   const changed = [{ filename: "AGENTS.md", status: "modified" }];
@@ -463,7 +481,7 @@ test("a rules change on main fails existing PRs and the note gives the new commi
     labels: [{ name: "actor:grok-bot" }],
   });
   const client = verifiedClient(p);
-  const check = (rulesSha) => runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha, verifyIdentity: true });
+  const check = (rulesSha) => runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha, verifyIdentity: true, checkOwner: mockCheckOwner });
   assert.deepEqual((await check(RULES)).problems, []);
   const stale = await check(NEW_RULES);
   assert.ok(stale.problems.some((p) => /stale/.test(p)));
@@ -517,4 +535,126 @@ test("main and scheduled runs report PR problems without failing; PR runs fail",
   assert.ok(logs.some((l) => l.startsWith("::error ")));
   assert.equal(reportOwnerLabels({ ...sweep, problems: [], writeErrors: [] }, { eventName: "pull_request", log: quiet }), 0);
   assert.equal(reportOwnerLabels({ ...sweep, writeErrors: ["#13: write failed"] }, { eventName: "push", log: quiet }), 1);
+});
+
+// --- private contributor database owner check -------------------------------
+
+const okBody = (owner, extra = {}) => ({ body: hdr(owner) + "\nRules: " + RULES, ...extra });
+
+test("owner check sends the verified author plus the claimed actor", async () => {
+  ownerCalls.length = 0;
+  const p = pr(20, "contributor-one (chatgpt)", okBody("contributor-one (chatgpt)", { user: { login: "Contributor-One" } }));
+  const client = verifiedClient(p, { committer: "contributor-one" });
+  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true, checkOwner: mockCheckOwner });
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(ownerCalls, [["Contributor-One", "chatgpt"]]);
+  assert.deepEqual(client.calls.filter((c) => c[0] === "add"), [["add", 20, "actor:chatgpt"]]);
+});
+
+test("spoofed Lifecycle-Owner fails even when the claimed owner is approved", async () => {
+  ownerCalls.length = 0;
+  // An unapproved author claims an approved contributor's pair.
+  const p = pr(21, "contributor-one (chatgpt)", okBody("contributor-one (chatgpt)", { user: { login: "intruder" } }));
+  const client = verifiedClient(p, { committer: "intruder" });
+  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true, checkOwner: mockCheckOwner });
+  assert.ok(r.problems.some((x) => /author intruder does not match/.test(x)));
+  assert.ok(r.problems.some((x) => /intruder \(chatgpt\) is not an approved/.test(x)));
+  assert.deepEqual(ownerCalls, [["intruder", "chatgpt"]]);
+  assert.equal(client.calls.filter((c) => c[0] === "add").length, 0);
+});
+
+test("spoofed maintainer actor fails", async () => {
+  const p = pr(22, "contributor-one (ci)", okBody("contributor-one (ci)", { user: { login: "contributor-one" } }));
+  const client = verifiedClient(p, { committer: "contributor-one", files: [{ filename: "AGENTS.md" }] });
+  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true, checkOwner: mockCheckOwner });
+  assert.ok(r.problems.some((x) => /claims maintainer actor ci/.test(x)));
+  assert.ok(r.problems.some((x) => /changes AGENTS\.md/.test(x)));
+});
+
+test("unapproved owner fails and is not labeled", async () => {
+  const p = pr(23, "revoked-user (human)", okBody("revoked-user (human)", { user: { login: "revoked-user" } }));
+  const client = verifiedClient(p, { committer: "revoked-user" });
+  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true, checkOwner: mockCheckOwner });
+  assert.ok(r.problems.some((x) => /not an approved Private Contributor/.test(x)));
+  assert.equal(client.calls.filter((c) => c[0] === "add").length, 0);
+});
+
+test("a head commit by another account fails", async () => {
+  const p = pr(24, "contributor-one (claude)", okBody("contributor-one (claude)", { user: { login: "contributor-one" } }));
+  const client = verifiedClient(p, { committer: "someone-else" });
+  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true, checkOwner: mockCheckOwner });
+  assert.ok(r.problems.some((x) => /head committer someone-else/.test(x)));
+});
+
+test("an app author is checked with the claimed login", () => {
+  const owner = resolveOwnerPair(hdr("jayeshVenkat (grok-bot)"), registry.owners);
+  assert.equal(ownerCheckLogin({ pr: { user: { login: "game-arena-grok-bot[bot]" } }, owner }), "jayeshVenkat");
+  assert.equal(ownerCheckLogin({ pr: { user: { login: "jayeshVenkat" } }, owner }), "jayeshVenkat");
+});
+
+test("rule files: maintainers pass, others fail, human owner may change only AGENTS.md", async () => {
+  const run = async (claimed, login, files, extra = {}) => {
+    const p = pr(25, claimed, okBody(claimed, { user: { login }, ...extra }));
+    return runOwnerLabels({
+      client: verifiedClient(p, { committer: login, files }), registry, log: quiet, wait: noWait,
+      rulesSha: RULES, verifyIdentity: true, checkOwner: mockCheckOwner,
+    });
+  };
+  const fails = (r) => r.problems.some((x) => /only CI Agent and Code Review Agent may change/.test(x));
+  for (const m of ["jayeshVenkat (ci)", "jayeshVenkat (review)"]) {
+    assert.equal(fails(await run(m, "jayeshVenkat", [{ filename: "docs/bots/ownership.md" }, { filename: ".github/workflows/x.yml" }])), false, m);
+  }
+  assert.equal(fails(await run("jayeshVenkat (human)", "jayeshVenkat", [{ filename: "AGENTS.md" }])), false);
+  assert.equal(fails(await run("jayeshVenkat (human)", "jayeshVenkat", [{ filename: "AGENTS.md" }, { filename: "docs/bots/x.md" }])), true);
+  assert.equal(fails(await run("jayeshVenkat (grok-bot)", "jayeshVenkat", [{ filename: ".github/CODEOWNERS" }])), true);
+  assert.equal(fails(await run("contributor-one (chatgpt)", "contributor-one", [{ filename: "docs/bots/owners.yml" }])), true);
+  assert.equal(fails(await run("contributor-one (chatgpt)", "contributor-one", [{ filename: "old.md", previous_filename: "AGENTS.md" }])), true);
+  assert.equal(fails(await run("contributor-one (chatgpt)", "contributor-one", [{ filename: "README.md" }])), false);
+  const spoof = await run("jayeshVenkat (ci)", "contributor-one", [{ filename: "AGENTS.md" }]);
+  assert.equal(fails(spoof), true);
+  const truncated = await run("jayeshVenkat (ci)", "jayeshVenkat", [{ filename: "README.md" }], { changed_files: 3 });
+  assert.ok(truncated.problems.some((x) => /every changed file/.test(x)));
+});
+
+test("owner checker fails closed without a secret, when unreachable, or on bad answers", async () => {
+  await assert.rejects(createOwnerChecker({ token: "" })("a", "b"), /OWNER_CHECK_TOKEN is not set/);
+  const unreachable = createOwnerChecker({ token: "s", fetchImpl: async () => { throw new Error("ECONNREFUSED"); } });
+  await assert.rejects(unreachable("a", "b"), /unreachable.*fails closed/);
+  for (const status of [401, 429, 500, 503]) {
+    const c = createOwnerChecker({ token: "s", fetchImpl: async () => ({ ok: false, status }) });
+    await assert.rejects(c("a", "b"), new RegExp("HTTP " + status + ".*fails closed"));
+  }
+  const bad = createOwnerChecker({ token: "s", fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ approved: "yes" }) }) });
+  await assert.rejects(bad("a", "b"), /unexpected answer/);
+});
+
+test("owner checker sends the bearer secret to the default production URL", async () => {
+  const seen = [];
+  const c = createOwnerChecker({ token: "secret-value", baseUrl: "", fetchImpl: async (url, init) => {
+    seen.push([String(url), init.headers.authorization]);
+    return { ok: true, status: 200, json: async () => ({ approved: true, maintainer: false, email: "x" }) };
+  } });
+  assert.deepEqual(await c("contributor-one", "chatgpt"), { approved: true, maintainer: false });
+  await c("contributor-one", "chatgpt");
+  assert.equal(seen.length, 1);
+  assert.match(seen[0][0], /^https:\/\/game-arena-live\.vercel\.app\/api\/contributors\/owner-check\?login=contributor-one&actor=chatgpt$/);
+  assert.equal(seen[0][1], "Bearer secret-value");
+});
+
+test("an unavailable owner check fails the run as an error, even on sweeps", async () => {
+  const p = pr(26, "contributor-one (chatgpt)", okBody("contributor-one (chatgpt)", { user: { login: "contributor-one" } }));
+  const client = verifiedClient(p, { committer: "contributor-one" });
+  const failing = createOwnerChecker({ token: "" });
+  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true, checkOwner: failing });
+  assert.ok(r.writeErrors.some((x) => /OWNER_CHECK_TOKEN is not set/.test(x)));
+  assert.equal(reportOwnerLabels(r, { eventName: "push", log: quiet }), 1);
+  assert.equal(client.calls.filter((c) => c[0] === "add").length, 0);
+});
+
+test("workflow passes OWNER_CHECK_TOKEN and OWNER_CHECK_URL and keeps pull_request", () => {
+  const wf = read(".github/workflows/pr-owner-labels.yml");
+  assert.match(wf, /OWNER_CHECK_TOKEN: \$\{\{ secrets\.OWNER_CHECK_TOKEN \}\}/);
+  assert.match(wf, /OWNER_CHECK_URL: \$\{\{ vars\.OWNER_CHECK_URL \|\| secrets\.OWNER_CHECK_URL \}\}/);
+  assert.match(wf, /^  pull_request:/m);
+  assert.doesNotMatch(wf, /^\s*pull_request_target:/m);
 });

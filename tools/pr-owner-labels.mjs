@@ -101,7 +101,10 @@ const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const ACTOR = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const pairKey = (login, actor) => `${String(login).toLowerCase()}/` + String(actor).toLowerCase();
 
-/** Validate a parsed registry. Returns { ok, errors, owners: Map, maintainers }. */
+/** Validate a parsed registry. Returns { ok, errors, owners: Map, maintainers }.
+ * The registry lists only maintainer agents. Contributor identities live in the
+ * private contributor database, so any contributor list here is an error.
+ */
 export function validateRegistry(doc, { rawText = "" } = {}) {
   const errors = [];
   const owners = new Map();
@@ -110,20 +113,10 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
   if (rawText && !/future dashboard will edit this file/i.test(rawText)) {
     errors.push("header comment must say Jayesh's future dashboard will edit this file");
   }
-  if (!Array.isArray(doc.owners) || doc.owners.length === 0) errors.push("owners must be a non-empty list");
-  for (const [i, o] of (Array.isArray(doc.owners) ? doc.owners : []).entries()) {
-    const where = `owners[${i}]`;
-    if (!o || typeof o !== "object") { errors.push(`${where} must be a mapping`); continue; }
-    for (const key of Object.keys(o)) {
-      if (!["login", "actor", "build_agent", "label", "identities"].includes(key)) errors.push(`${where}: unknown key ${key}`);
+  for (const key of Object.keys(doc)) {
+    if (!["version", "maintainers"].includes(key)) {
+      errors.push(`registry must not list contributors: unexpected key ${key}`);
     }
-    if (!LOGIN.test(String(o.login ?? ""))) errors.push(`${where}: invalid login "${o.login ?? ""}"`);
-    if (!ACTOR.test(String(o.actor ?? ""))) errors.push(`${where}: invalid actor "${o.actor ?? ""}"`);
-    if (!String(o.build_agent ?? "").trim()) errors.push(`${where}: build_agent is required`);
-    if (o.label !== `${ACTOR_LABEL_PREFIX}${o.actor}`) errors.push(`${where}: label must be actor:${o.actor}`);
-    const key = pairKey(o.login, o.actor);
-    if (owners.has(key)) errors.push(`${where}: duplicate owner pair ${o.login} (${o.actor})`);
-    owners.set(key, o);
   }
   const maintainers = Array.isArray(doc.maintainers) ? doc.maintainers : [];
   if (!maintainers.length) errors.push("maintainers must be a non-empty list");
@@ -133,6 +126,9 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
     if (!m || typeof m !== "object" || !String(m.agent ?? "").trim()) { errors.push(`${where}: agent is required`); continue; }
     if (seen.has(m.agent)) errors.push(`${where}: duplicate agent ${m.agent}`);
     seen.add(m.agent);
+    for (const key of Object.keys(m)) {
+      if (!["agent", "login", "actor", "label", "stages"].includes(key)) errors.push(`${where}: unknown key ${key}`);
+    }
     if (!LOGIN.test(String(m.login ?? "")) || !ACTOR.test(String(m.actor ?? ""))) {
       errors.push(where + ": maintainer login and actor are required");
     }
@@ -140,30 +136,14 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
     if (!Array.isArray(m.stages) || !m.stages.length || m.stages.some((s) => typeof s !== "string" || !s.trim())) {
       errors.push(`${where}: stages must be a non-empty list`);
     }
+    const key = pairKey(m.login, m.actor);
+    if (owners.has(key)) errors.push(where + ": duplicate owner pair");
+    else owners.set(key, { ...m, build_agent: m.agent, role: "maintainer" });
   }
   for (const agent of ["CI Agent", "Code Review Agent"]) {
     if (!seen.has(agent)) errors.push(`maintainers must list ${agent}`);
   }
-  for (const [i, m] of maintainers.entries()) {
-    const key = pairKey(m?.login, m?.actor);
-    if (owners.has(key)) errors.push("maintainers[" + i + "]: duplicate owner pair");
-    else owners.set(key, { ...m, build_agent: m?.agent, role: "maintainer" });
-  }
-  const humans = Array.isArray(doc.humans) ? doc.humans : [];
-  for (const [i, h] of humans.entries()) {
-    const key = pairKey(h?.login, h?.actor);
-    if (!h || !LOGIN.test(String(h.login ?? "")) || h.actor !== "human" || h.label !== "actor:human") {
-      errors.push("humans[" + i + "]: expected a login and actor human");
-    } else if (owners.has(key)) errors.push("humans[" + i + "]: duplicate owner pair");
-    else owners.set(key, { ...h, role: "human" });
-  }
-  for (const [key, o] of owners) {
-    if (!Array.isArray(o.identities) || !o.identities.length ||
-        o.identities.some((id) => typeof id !== "string" || !/^[A-Za-z0-9-]+(\[bot\])?$/.test(id))) {
-      errors.push(key + ": identities must list real GitHub logins or apps");
-    }
-  }
-  return { ok: errors.length === 0, errors, owners, maintainers, humans };
+  return { ok: errors.length === 0, errors, owners, maintainers };
 }
 
 export function loadRegistry(path = REGISTRY_PATH) {
@@ -223,46 +203,119 @@ export function checkRulesLine(body, rulesSha) {
 
 const lower = (v) => String(v ?? "").toLowerCase();
 
+const isApp = (login) => /\[bot\]$/i.test(String(login ?? ""));
+
 /**
- * Match the claimed owner against GitHub's own account data: the pull request
- * author and the account linked to the head commit.
+ * Work out the verified GitHub identity of a pull request from GitHub's own
+ * data, never from the Lifecycle-Owner text alone:
+ * - the pull request author login, or the pushing app when the author is an app;
+ * - the head commit's committer (its author when GitHub's web-flow committed it).
+ * The claimed login must equal the verified login, unless the verified identity
+ * is an app, which acts for the account that owns it. The head commit must be
+ * linked to the same login or written by an app.
+ * Returns { login, app, problems }.
  */
-export function checkIdentity({ pr, owner, commit }) {
-  if (!owner.ok) return ["the pull request author cannot be matched to a registered Lifecycle-Owner"];
-  const allowed = new Set((owner.entry.identities ?? []).map(lower));
+export function verifiedIdentity({ pr, commit }) {
   const problems = [];
-  const who = owner.login + " (" + owner.actor + ")";
   const author = pr?.user?.login ?? "";
-  if (!author || !allowed.has(lower(author))) {
-    problems.push("pull request author " + (author || "(unknown)") + " is not a registered identity for " + who);
-  }
+  if (!author) problems.push("the pull request author could not be read");
   if (!commit) {
     problems.push("the head commit could not be read");
-    return problems;
+    return { login: author, app: isApp(author), problems };
   }
   if (commit.sha && pr?.head?.sha && commit.sha !== pr.head.sha) problems.push("the head commit changed during the check");
   const committer = commit.committer?.login ?? "";
   const commitAuthor = commit.author?.login ?? "";
-  // GitHub (web-flow) commits edits made in the web interface or through the API.
   const pusher = lower(committer) === "web-flow" ? commitAuthor : committer;
-  if (!pusher || !allowed.has(lower(pusher))) {
-    problems.push("head committer " + (pusher || "(unknown)") + " is not a registered identity for " + who);
+  if (!pusher) problems.push("the head commit is not linked to a GitHub account");
+  return { login: author, app: isApp(author), pusher, problems };
+}
+
+export function checkIdentity({ pr, owner, commit }) {
+  const v = verifiedIdentity({ pr, commit });
+  const problems = [...v.problems];
+  if (!owner.ok) return problems;
+  const claimed = lower(owner.login);
+  const who = owner.login + " (" + owner.actor + ")";
+  if (v.login && !v.app && lower(v.login) !== claimed) {
+    problems.push("pull request author " + v.login + " does not match the claimed Lifecycle-Owner " + who);
   }
-  if (commitAuthor && commitAuthor !== pusher && !allowed.has(lower(commitAuthor))) {
-    problems.push("head commit author " + commitAuthor + " is not a registered identity for " + who);
+  if (v.pusher && !isApp(v.pusher) && lower(v.pusher) !== claimed && !(v.login && lower(v.pusher) === lower(v.login))) {
+    problems.push("head committer " + v.pusher + " does not match the claimed Lifecycle-Owner " + who);
   }
   return problems;
 }
 
-/** Only maintainer agents may change AGENTS.md. */
-export function checkAgentsChange({ files = [], pr, owner, identityProblems = [] }) {
-  const touches = files.some((f) => [f?.filename, f?.previous_filename].some((p) => lower(p) === "agents.md"));
+/** The login sent to the owner check: the verified author, unless it is an app. */
+export function ownerCheckLogin({ pr, owner }) {
+  const author = pr?.user?.login ?? "";
+  return author && !isApp(author) ? author : owner.login;
+}
+
+export const DEFAULT_OWNER_CHECK_URL = "https://game-arena-live.vercel.app";
+
+/**
+ * Ask the private contributor database, through the authenticated backend
+ * endpoint, whether a login plus actor is approved and a maintainer.
+ * Throws when the secret is missing, the endpoint is unreachable, or the
+ * answer is not { approved: boolean, maintainer: boolean }.
+ */
+export function createOwnerChecker({ token, baseUrl, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+  const secret = String(token ?? "").trim();
+  const base = String(baseUrl ?? "").trim() || DEFAULT_OWNER_CHECK_URL;
+  const cache = new Map();
+  return async function checkOwner(login, actor) {
+    if (!secret) throw new Error("OWNER_CHECK_TOKEN is not set; the owner check fails closed");
+    const key = lower(login) + "/" + lower(actor);
+    if (cache.has(key)) return cache.get(key);
+    const url = new URL("/api/contributors/owner-check", base);
+    url.searchParams.set("login", String(login ?? ""));
+    url.searchParams.set("actor", String(actor ?? ""));
+    let res;
+    try {
+      res = await fetchImpl(url, {
+        headers: { authorization: "Bearer " + secret, accept: "application/json" },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      throw new Error("owner check endpoint unreachable (" + String(err?.message ?? err) + "); the owner check fails closed");
+    }
+    if (!res.ok) throw new Error("owner check endpoint answered HTTP " + res.status + "; the owner check fails closed");
+    let body;
+    try { body = await res.json(); } catch { throw new Error("owner check endpoint returned invalid JSON; the owner check fails closed"); }
+    if (!body || typeof body.approved !== "boolean" || typeof body.maintainer !== "boolean") {
+      throw new Error("owner check endpoint returned an unexpected answer; the owner check fails closed");
+    }
+    const answer = { approved: body.approved, maintainer: body.maintainer };
+    cache.set(key, answer);
+    return answer;
+  };
+}
+
+const RULE_FILE = (p) => {
+  const f = lower(p);
+  return f === "agents.md" || f.startsWith("docs/bots/") || f.startsWith(".github/");
+};
+
+/**
+ * Only maintainer agents may change AGENTS.md, docs/bots/** or .github/**.
+ * The human repository owner (approved, actor human, maintainer login) may
+ * change AGENTS.md, but not docs/bots/** or .github/**.
+ */
+export function checkProtectedChanges({ files = [], pr, owner, status = null, identityProblems = [], humanOwnerLogins = new Set(), verifiedLogin = "" }) {
+  const paths = files.flatMap((f) => [f?.filename, f?.previous_filename]).filter(Boolean);
+  const touched = paths.filter(RULE_FILE);
   const truncated = Number(pr?.changed_files ?? 0) > files.length;
-  if (!touches && !truncated) return [];
-  const allowed = owner?.ok && owner.entry.role === "maintainer";
-  if (allowed && !identityProblems.length) return [];
-  if (!touches && truncated) return ["could not read every changed file to check for changes to AGENTS.md"];
-  return ["this pull request changes AGENTS.md; only CI Agent and Code Review Agent may write AGENTS.md"];
+  if (!touched.length && !truncated) return [];
+  if (!touched.length && truncated) return ["could not read every changed file to check for changes to rule files"];
+  const verified = owner?.ok && !identityProblems.length && status?.approved;
+  if (verified && status.maintainer) return [];
+  const onlyAgents = touched.every((p) => lower(p) === "agents.md");
+  const humanOwner = verified && onlyAgents && lower(owner.actor) === "human" && humanOwnerLogins.has(lower(verifiedLogin || owner.login));
+  if (humanOwner) return [];
+  const names = [...new Set(touched)].slice(0, 5).join(", ") || "rule files";
+  return ["this pull request changes " + names + "; only CI Agent and Code Review Agent may change AGENTS.md, docs/bots/** or .github/**"
+    + (onlyAgents ? " (the human repository owner may also change AGENTS.md)" : "")];
 }
 
 /** Two correct first lines for the owner to copy into the pull request body. */
@@ -289,25 +342,25 @@ export function headerExample({ title = "", body = "", rulesSha = "" } = {}) {
 // Decisions
 // ---------------------------------------------------------------------------
 
-/** Classify a pull request body against the registry. */
+/** Classify a pull request body. Approval comes from the private contributor database. */
 export function resolveOwnerPair(body, owners) {
   const parsed = parseLifecycleOwner(body);
   if (!parsed.valid) {
     return { ok: false, reason: parsed.present ? `malformed Lifecycle-Owner line "${parsed.raw}"` : "missing Lifecycle-Owner line" };
   }
-  const entry = owners.get(pairKey(parsed.login, parsed.actor));
-  if (!entry) return { ok: false, login: parsed.login, actor: parsed.actor, reason: `unregistered owner pair ${parsed.login} (${parsed.actor})` };
+  const entry = owners.get(pairKey(parsed.login, parsed.actor)) ?? {
+    label: ACTOR_LABEL_PREFIX + String(parsed.actor).toLowerCase(),
+    build_agent: "Build Agent",
+    role: "contributor",
+  };
   return { ok: true, login: parsed.login, actor: parsed.actor, entry };
 }
 
-/** Label changes that leave exactly the registered actor label (plus any non-actor labels). */
-export function planLabels(currentLabels, entry, owners) {
+/** Label changes that leave exactly the actor label for the claimed actor. */
+export function planLabels(currentLabels, entry) {
   const labels = currentLabels ?? [];
-  const registered = new Set([...owners.values()].map((o) => o.label));
   const add = labels.includes(entry.label) ? [] : [entry.label];
-  // Only registered actor labels of other owners are removed; unknown actor:*
-  // labels are left for the maintainer to look at.
-  const remove = labels.filter((l) => l !== entry.label && registered.has(l));
+  const remove = labels.filter((l) => l !== entry.label && String(l).startsWith(ACTOR_LABEL_PREFIX));
   return { add, remove };
 }
 
@@ -470,13 +523,14 @@ async function mergeableState(client, pr, { delays = [2000, 4000, 8000], wait = 
  * prNumber set: handle only that pull request (pull_request events).
  * canWrite false: read and check only (fork pull requests get a read-only token).
  */
-export async function runOwnerLabels({ client, registry, prNumber = null, canWrite = true, log = console.log, wait, rulesSha = null, verifyIdentity = false }) {
+export async function runOwnerLabels({ client, registry, prNumber = null, canWrite = true, log = console.log, wait, rulesSha = null, verifyIdentity = false, checkOwner = null }) {
   const result = { checked: 0, labeled: [], notes: [], problems: [], writeErrors: [] };
   if (!registry.ok) {
     result.problems.push(...registry.errors.map((e) => `registry: ${e}`));
     return result;
   }
   const owners = registry.owners;
+  const humanOwnerLogins = new Set([...owners.values()].map((o) => lower(o.login)));
   let prs;
   if (prNumber) {
     prs = [await client.getPullRequest(prNumber)];
@@ -488,7 +542,6 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
     const n = pr.number;
     result.checked += 1;
     try {
-      // The list endpoint omits mergeable_state, so read the pull request itself.
       const detail = await client.getPullRequest(n);
       const owner = resolveOwnerPair(detail.body, owners);
       if (!owner.ok) {
@@ -500,21 +553,42 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
         log(`#${n}: ${problem}`);
       }
       const rulesProblems = rulesSha ? checkRulesLine(detail.body, rulesSha) : [];
-      const identityProblems = verifyIdentity
-        ? checkIdentity({ pr: detail, owner, commit: await client.getCommit(detail.head.sha) })
-        : [];
-      const agentProblems = verifyIdentity
-        ? checkAgentsChange({ files: await client.listFiles(n), pr: detail, owner, identityProblems })
-        : [];
-      // A missing or unregistered owner already fails on its own.
+      const identityProblems = [];
+      const approvalProblems = [];
+      const protectedProblems = [];
+      let status = null;
+      let verifiedLogin = "";
+      if (verifyIdentity) {
+        const commit = await client.getCommit(detail.head.sha);
+        identityProblems.push(...checkIdentity({ pr: detail, owner, commit }));
+        if (owner.ok) {
+          if (!checkOwner) throw new Error("owner check is not configured; the owner check fails closed");
+          verifiedLogin = ownerCheckLogin({ pr: detail, owner });
+          // Ask about the verified identity plus the claimed actor, never the
+          // Lifecycle-Owner text alone.
+          status = await checkOwner(verifiedLogin, owner.actor);
+          if (!status.approved) {
+            approvalProblems.push("the verified owner " + verifiedLogin + " (" + owner.actor + ") is not an approved Private Contributor");
+          }
+          // A claimed maintainer actor must really be a maintainer.
+          const claimedMaintainer = [...owners.values()].some((o) => lower(o.actor) === lower(owner.actor));
+          if (claimedMaintainer && status.approved && !status.maintainer) {
+            approvalProblems.push("Lifecycle-Owner claims maintainer actor " + owner.actor + ", but the verified owner is not a maintainer");
+          }
+          protectedProblems.push(...checkProtectedChanges({
+            files: await client.listFiles(n), pr: detail, owner, status, identityProblems, humanOwnerLogins, verifiedLogin,
+          }));
+        }
+      }
       const shownIdentity = owner.ok ? identityProblems : [];
-      for (const problem of [...rulesProblems, ...shownIdentity, ...agentProblems]) {
+      for (const problem of [...rulesProblems, ...shownIdentity, ...approvalProblems, ...protectedProblems]) {
         result.problems.push("#" + n + ": " + problem);
         log("#" + n + ": " + problem);
       }
       const labels = (detail.labels ?? pr.labels ?? []).map((l) => (typeof l === "string" ? l : l.name));
-      if (owner.ok && canWrite && !identityProblems.length) {
-        const plan = planLabels(labels, owner.entry, owners);
+      const trusted = owner.ok && !identityProblems.length && !approvalProblems.length && (!verifyIdentity || status?.approved);
+      if (trusted && canWrite) {
+        const plan = planLabels(labels, owner.entry);
         if (plan.add.length) { await client.addLabels(n, plan.add); result.labeled.push(n); }
         for (const l of plan.remove) await client.removeLabel(n, l);
         if (plan.add.length || plan.remove.length) log(`#${n}: labels +${plan.add.join(",")} -${plan.remove.join(",")}`);
@@ -531,13 +605,12 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
       const headerProblems = checkHeaderLines(detail.body);
       if (headerProblems.length) reasons.push("header");
       if (rulesProblems.length) reasons.push("rules");
-      if (shownIdentity.length) reasons.push("identity");
-      if (agentProblems.length) reasons.push("agents");
+      if (shownIdentity.length || approvalProblems.length) reasons.push("identity");
+      if (protectedProblems.length) reasons.push("agents");
       const existing = findOwnerNote(comments, detail.head.sha);
-      // Update an earlier note once its header problem has been fixed.
       const headerFixed = !reasons.length && existing && ["**Fix the pull request description:**", "**Fix the Rules line:**", "**Fix the pull request ownership or protected files:**"].some((m) => String(existing.body).includes(m));
       if (reasons.length || headerFixed) {
-        const body = buildOwnerNote({ headSha: detail.head.sha, owner, reasons, headerProblems, rulesProblems, rulesSha: rulesSha ?? "", securityProblems: [...shownIdentity, ...agentProblems], prBody: detail.body ?? "", title: detail.title ?? "" });
+        const body = buildOwnerNote({ headSha: detail.head.sha, owner, reasons, headerProblems, rulesProblems, rulesSha: rulesSha ?? "", securityProblems: [...shownIdentity, ...approvalProblems, ...protectedProblems], prBody: detail.body ?? "", title: detail.title ?? "" });
         if (!canWrite) {
           log(`#${n}: read-only run; note (${reasons.join(", ")}) left to the schedule or main-push run`);
         } else if (!existing) {
@@ -602,7 +675,8 @@ if (isMain) {
     console.log("::error title=PR owner labeler::" + String(err?.message ?? err).replace(/\r?\n/g, " "));
     process.exit(1);
   }
-  const result = await runOwnerLabels({ client, registry, prNumber, canWrite, rulesSha, verifyIdentity: true });
+  const checkOwner = createOwnerChecker({ token: process.env.OWNER_CHECK_TOKEN, baseUrl: process.env.OWNER_CHECK_URL });
+  const result = await runOwnerLabels({ client, registry, prNumber, canWrite, rulesSha, verifyIdentity: true, checkOwner });
   process.exitCode = reportOwnerLabels(result, {
     eventName: process.env.EVENT_NAME ?? "",
     summaryPath: process.env.GITHUB_STEP_SUMMARY ?? "",

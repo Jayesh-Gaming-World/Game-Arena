@@ -1,7 +1,8 @@
 name: PR owner labels
 
-# Reads each open pull request's Lifecycle-Owner line, applies the actor:*
-# label registered for that owner pair in docs/bots/owners.yml, and keeps one
+# Reads each open pull request's Lifecycle-Owner line, checks the verified
+# owner against the private contributor database, applies the actor:* label
+# for the claimed actor, and keeps one
 # owner-tagged note per head for draft, conflicting, needs-main or ci-stopped
 # pull requests (feedback #350).
 #
@@ -56,6 +57,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          # Owner identity comes from the private contributor database through
+          # GET /api/contributors/owner-check. A missing secret or an
+          # unreachable endpoint fails this check closed; it cancels nothing.
+          OWNER_CHECK_TOKEN: ${{ secrets.OWNER_CHECK_TOKEN }}
+          OWNER_CHECK_URL: ${{ vars.OWNER_CHECK_URL || secrets.OWNER_CHECK_URL }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then

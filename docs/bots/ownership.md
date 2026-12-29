@@ -60,11 +60,38 @@ needed.
 
 CI Agent notes and Code Review Agent reviews include the same `Rules: <sha>`.
 
-The owner is the verified creator: the real GitHub author login or app, plus
-the actor. The `Lifecycle-Owner` line must match it. The check requires the
-pull request's GitHub author and the GitHub account linked to its head commit
-to be listed in the `identities` of that owner pair in
-[owners.yml](owners.yml). Otherwise the check fails.
+The owner is the verified creator: the real GitHub author login or pushing
+app, plus the actor. The `Lifecycle-Owner` line must match it. The pull
+request author must be the claimed login, unless the author is a GitHub App,
+and the head commit must be linked to that login or written by an app.
+Otherwise the check fails.
+
+## Private contributor database
+
+Owner identity comes from the private contributor database (Private
+Contributors, the `approved_contributors` table in Neon), not from a file in
+this repository. The repository does not publish who the contributors are.
+
+- The backend serves `GET /api/contributors/owner-check?login=<github-login>&actor=<actor>`.
+  It requires `Authorization: Bearer <OWNER_CHECK_TOKEN>`, compared in
+  constant time, and answers `401` without it. It returns only
+  `{ "approved": bool, "maintainer": bool }`: no logins, emails or other
+  personal data. It never grants Developer UI access and does not touch
+  sessions. `approved` is true when the login has an active row.
+  `maintainer` is true only when that row is the repository owner and the
+  actor is a maintainer agent actor.
+- The PR owner labeler calls the endpoint with the verified identity and the
+  claimed actor, using the Actions secret `OWNER_CHECK_TOKEN`. The URL comes
+  from the repository variable or secret `OWNER_CHECK_URL`, and defaults to
+  the production backend `https://game-arena-live.vercel.app`.
+- If the verified owner is not approved, the check fails.
+- If a non-maintainer changes `AGENTS.md`, `docs/bots/**` or `.github/**`,
+  the check fails. The human repository owner may change `AGENTS.md`.
+- If the endpoint is unreachable, answers an error, or the secret is
+  missing, the check fails closed with a clear message. It only fails; it
+  never cancels runs or touches other pull requests.
+- CI does not admit or merge a pull request whose verified owner is not an
+  approved Private Contributor.
 
 CI Agent opens its rule-change pull requests as
 `Lifecycle-Owner: jayeshVenkat (ci)` and Code Review Agent as
@@ -99,9 +126,9 @@ whoever owns it.
 
 ## Registry
 
-[owners.yml](owners.yml) maps each owner pair to its Build Agent and its
-`actor:*` label, and lists the maintainer agents with their stages. Jayesh's
-future dashboard will edit this file.
+[owners.yml](owners.yml) lists only the maintainer agents with their stages.
+It lists no contributors; contributor identity comes from the private
+contributor database. Jayesh's future dashboard will edit this file.
 
 ## Owner labeler
 
@@ -116,7 +143,7 @@ future dashboard will edit this file.
   `Lifecycle-Owner` line are not the first two lines of the body, in that
   order, when line 3 is not the current `Rules: <sha>`, and when the `Feedback:` line is not in the backticked form or
   contains any link.
-- It fails when the real GitHub author or head committer does not match the claimed owner, or when a pull request from anyone other than CI Agent or Code Review Agent changes `AGENTS.md`.
+- It fails when the real GitHub author or head committer does not match the claimed owner, when the verified owner is not an approved Private Contributor, and when a non-maintainer changes `AGENTS.md`, `docs/bots/**` or `.github/**`.
 - When the header check fails, the owner note lists the problems and gives a
   copy-and-paste example of the three correct first lines. When the Rules line is missing or stale, the note gives the current rules commit. Fixing the body only
   needs an edit to the pull request description.
