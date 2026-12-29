@@ -265,7 +265,7 @@ def test_skillset_routes_require_developer(client, dev, monkeypatch, skillset_db
 
 
 def test_bot_admin_skillset_docs_and_agents_link(client, dev, skillset_db):
-    """Every Bot Admin skill has its how-to doc, the docs carry no contact details, and AGENTS.md links the skillset."""
+    """Every Bot Admin skill has its how-to doc, the docs carry no contact details, and the Agent Skillset guide links the skillset."""
     import re
     from pathlib import Path
 
@@ -284,7 +284,7 @@ def test_bot_admin_skillset_docs_and_agents_link(client, dev, skillset_db):
     for member in bundle["skills"]:
         assert Path(member["doc_path"]).name in readme
     agents = (repo / "AGENTS.md").read_text(encoding="utf-8")
-    assert "docs/skillsets/bot-admin/README.md" in agents
+    assert "(skillsets/bot-admin/README.md)" in (repo / "docs/agent-skillset.md").read_text(encoding="utf-8")
     manifest = json.loads((repo / "backend/app/agent_skillsets/bot-admin.json").read_text(encoding="utf-8"))
     assert manifest["bot_type"] == "admin"
 

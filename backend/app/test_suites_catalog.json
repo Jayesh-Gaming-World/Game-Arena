@@ -1905,7 +1905,7 @@
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_bot_admin_skillset_docs_and_agents_link",
           "test_name": "test_bot_admin_skillset_docs_and_agents_link",
-          "description": "Every Bot Admin skill has its how-to doc, the docs carry no contact details, and AGENTS.md links the skillset.",
+          "description": "Every Bot Admin skill has its how-to doc, the docs carry no contact details, and the Agent Skillset guide links the skillset.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
           "line_number": 267,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L267"

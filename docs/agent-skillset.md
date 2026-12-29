@@ -88,6 +88,10 @@ Every write returns the refreshed overview.
 - Frontend: `client/src/dev/AgentSkillsetPage.web.tsx`, `AgentSkillsetPage.tsx` (native stub), `agentSkillset.css`, `agentSkillsetModel.ts`, `agentSkillsetApi.ts`, and the **Agent Skillset** entry in `DeveloperTools.tsx`.
 - Tests: `backend/tests/test_dev_agent_skillset.py` and `tools/agent-skillset.browser.mjs` (desktop 1280×800, mobile 390×844, landscape 844×390).
 
+## Maintainer Agent skillset
+
+See the [Maintainer Agent skillset](skillsets/bot-admin/README.md).
+
 ## Reusing this on another project
 
 1. Copy the backend module and create the three tables at startup, not on reads.
