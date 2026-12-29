@@ -157,6 +157,10 @@ export const RULES = [
       /\bbefore\b[^.;|]{0,30}?\b(?:marked|marking)\b[^.;|]{0,20}?\bready\b[^.;|]{0,60}?\b(?:checks?|CI)\b[^.;|]{0,30}?\b(?:must|should|need)/gi,
       /\b(?:wait|waits|waiting)\s+(?:for|until)\s+(?:CI|the checks|checks|all checks)\b[^.;|]{0,40}?\bbefore\b[^.;|]{0,30}?\bready\b/gi,
       /\bmark(?:s|ed|ing)?\b[^.;|]{0,30}?\bready\b[^.;|]{0,20}?\b(?:only\s+)?(?:after|once|when)\s+(?:CI|all checks|the checks|checks|every check)\b[^.;|]{0,30}?\b(?:pass|green|succeed)/gi,
+      // Keeping a PR in draft until CI passes is the same wait, worded from the draft side.
+      /\b(?:keep|keeps|kept|stay|stays|remain|remains|leave|leaves|left)\b[^.;|]{0,40}?\bdraft\b[^.;|]{0,40}?\buntil\b[^.;|]{0,60}?\b(?:CI|checks?)\b[^.;|]{0,30}?\b(?:pass(?:es)?|green|succeed)/gi,
+      // "Do not mark the PR ready until all checks pass" delays readiness on CI.
+      /\b(?:do not|don't|never|must not|should not)\s+mark\b[^.;|]{0,30}?\bready\b[^.;|]{0,20}?\buntil\b[^.;|]{0,60}?\b(?:CI|checks?)\b[^.;|]{0,30}?\b(?:pass(?:es)?|green|succeed)/gi,
     ],
     allowed: (flat, m) => {
       if (prohibited(flat, m)) return true;
@@ -306,8 +310,8 @@ const SAMPLES = {
     allowed: ["Merge main instead of rebasing your branch.", "Force-pushing is forbidden.", "Do not force-push.", "Do not force-push or discard local work.", "fixes, merges main (never rebases), pushes", "Never force-push.", "push without force using the expected tip."],
   },
   "ready-anytime": {
-    flagged: ["If the PR is not a draft, wait for CI before marking the PR ready.", "All four mandatory checks must pass before it is marked ready for review or merged.", "Wait for CI to be green before marking the PR ready.", "Mark the PR ready only after all checks pass."],
-    allowed: ["Don't wait for CI before marking the PR ready.", "You don't need to wait for CI before marking the PR ready.", "Waiting for CI before marking the PR ready is not required.", "mark it ready for review the first time directly, with no claim and no CI wait.", "Before merging, all four mandatory checks must pass.", "must pass on the latest head before it is reviewed or merged.", "Before merging a pull request (marking ready doesn't need it), find a successful run."],
+    flagged: ["If the PR is not a draft, wait for CI before marking the PR ready.", "All four mandatory checks must pass before it is marked ready for review or merged.", "Wait for CI to be green before marking the PR ready.", "Mark the PR ready only after all checks pass.", "Keep the PR in draft until all four mandatory checks pass, then mark it ready.", "Keep the pull request as a draft until CI is green, then mark it ready for review.", "The PR should stay draft until checks are green.", "Do not mark the PR ready until all checks pass."],
+    allowed: ["Don't wait for CI before marking the PR ready.", "You don't need to wait for CI before marking the PR ready.", "Waiting for CI before marking the PR ready is not required.", "mark it ready for review the first time directly, with no claim and no CI wait.", "Before merging, all four mandatory checks must pass.", "must pass on the latest head before it is reviewed or merged.", "Before merging a pull request (marking ready doesn't need it), find a successful run.", "Keep the PR in draft until the fix is pushed, then mark it ready.", "Leave the PR in draft until review changes are addressed."],
   },
   "agent-role-names": {
     flagged: ["The CI bot admits ready PRs.", "The Build bot fixes it.", "The Review bot reviews.", "The Code Review bot approves.", "Author Bot", "Maintainer bot"],

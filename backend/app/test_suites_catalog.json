@@ -8189,40 +8189,40 @@
           "test_name": "the policy sources under test are all present",
           "description": "The policy sources under test are all present.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 190,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L190"
+          "line_number": 194,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L194"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::AGENTS.md states the canonical",
           "test_name": "AGENTS.md states the canonical",
           "description": "AGENTS.md states the canonical.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 265,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L265"
+          "line_number": 269,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L269"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::CONTRIBUTING.md says to merge main and never rebase",
           "test_name": "CONTRIBUTING.md says to merge main and never rebase",
           "description": "CONTRIBUTING.md says to merge main and never rebase.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 270,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L270"
+          "line_number": 274,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L274"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::canonical checks accept equivalent wording and fail when the rule is missing",
           "test_name": "canonical checks accept equivalent wording and fail when the rule is missing",
           "description": "Canonical checks accept equivalent wording and fail when the rule is missing.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 277,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L277"
+          "line_number": 281,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L281"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::the",
           "test_name": "the",
           "description": "The.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 319,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L319"
+          "line_number": 323,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L323"
         },
         {
           "test_id": "tools/duel-bar.test.mjs::a finished match reads Final, not Waiting for rival",
