@@ -33,3 +33,4 @@ or reviews a head that isn't green.
 - [Review knowledge catalog](../../review-knowledge.md)
 - [CI agent](ci.md)
 - [PR lifecycle coordination through MCP](../../pr-lifecycle-claims.md)
+- [Pull request ownership](../ownership.md) and the [owner registry](../owners.yml)
