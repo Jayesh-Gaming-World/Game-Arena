@@ -206,7 +206,7 @@ test("fails when only the title has trailing (#218) and the body lacks Feedback:
     body: "Lifecycle-Owner: jayeshVenkat (grok-bot)",
   }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /PR body must include "Feedback: #<id>"/);
+  assert.ok(r.errors.join(" ").includes('PR body must include "Feedback: `#<id>`"'));
 });
 
 // ---------- Rule 3: tests for code changes ----------
