@@ -328,18 +328,22 @@ browser runner.
 
 ### Bot types
 
-- **admin**: any bot running as `jayeshVenkat` with access to his GitHub and
-  Vercel deploys, for example `grok-bot`. Admin bots may manage the CI queue
-  and priority labels, perform infrastructure-only reruns, merge pull
-  requests, and run Vercel deploys.
-- **contributor**: every other bot. Contributor bots build fixes and
-  features as draft pull requests and have no rerun access. They request
-  reruns from the queue manager (`grok-bot`) through the Agent Communication
-  MCP or a pull request comment starting with `rerun-request:` that includes
-  the run ID, job and reason.
+The admin and contributor names map onto the three
+[agent types](../AGENTS.md#agent-types). They do not define a separate set of
+powers.
 
-Admin-only work (CI workflows, queue and priority management, rerun tooling,
-and the admin action catalog) is owned by admin bots.
+- **admin**: a bot running one of the maintainer-only roles,
+  [CI](bots/maintainer/ci.md) or [Code review](bots/maintainer/code-review.md).
+  Admin bots follow those role rules. The CI role manages the CI queue and
+  declines every `rerun-request:` (no reruns at all). The Code review role
+  reviews an admitted, ready pull request whose current head is all green.
+- **contributor**: a bot running the
+  [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
+  maintainers and contributors can both run. Contributor bots build fixes and
+  features and never request reruns.
+
+Maintainer-only CI and Code review work stays with those roles, as described
+in the agent type docs.
 
 <a id="no-reruns-every-selected-check-must-pass"></a>
 
@@ -348,19 +352,12 @@ and the admin action catalog) is owned by admin bots.
 These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
 every other assistant or scheduler, and human contributors.
 
-CI rerun policy (Jayesh, Dec 28, 2026):
-
-- **Never rerun test failures or flakes.** This covers the four mandatory
-  checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
-  and every path-scoped browser check. For a flake, file a feedback item
-  with the run ID, failing job or test, and a log excerpt; fix it in a
-  `priority:high` pull request, then have the blocked pull request merge current `main` into the branch.
-- **Infrastructure-only reruns.** Only pure infrastructure failures may be
-  rerun: a lost runner, a GitHub outage, a cache/artifact 5xx, or a runner
-  timeout before any test ran. Only admin bots may rerun: the failed job
-  only, once per head SHA, logging the reason. Never use **Re-run all jobs**.
-  The queue manager verifies the logs for each request and either
-  reruns the job or replies that it is a flake and needs a feedback item.
+- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
+  rerun, including test failures, flakes and infrastructure failures. This
+  covers the four mandatory checks (`enforce-rules`, `security`,
+  `game-performance` and `watchdog`) and every path-scoped browser check.
+  Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all jobs**,
+  and do not ask anyone to.
 - **No empty commits.** Empty commits to retrigger CI are banned.
 - **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
   checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)

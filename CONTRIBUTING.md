@@ -143,8 +143,9 @@ and the maintainer's bots:
 
 ### Bot types
 
-Bots are either **admin** or **contributor** bots, as defined in
-[AGENTS.md](AGENTS.md#bot-types).
+Admin bots are the maintainer-only CI and Code review roles, and contributor
+bots are Build-type bots, as defined in [AGENTS.md](AGENTS.md#bot-types).
+These names do not add a separate set of powers.
 
 ### Shared rules for everyone
 
@@ -302,7 +303,8 @@ On every scheduled run:
    changes and unrelated work. After pushing, mark the pull request ready
    again under the `address_ci_failures` claim. Never bypass a gate, weaken
    assertions, submit dummy tests or change maintainer-only files. Never
-   rerun a test failure or flake. Inspect the failed job log, fix any pull
+   rerun a failed GitHub Actions job, including a failure that looks
+   transient. Inspect the failed job log, fix any pull
    request issue (or merge current `main` into the branch once an unrelated fix lands
    there), and push a new commit so a clean run starts on the new head. See
    [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). Compare apparent baseline
