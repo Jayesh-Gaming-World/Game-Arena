@@ -4,8 +4,8 @@ Only maintainers can run the CI agent.
 
 ## Responsibilities
 
-- **Gatekeeping:** Closes PRs from non-approved contributors and sets the
-  `actor:*` label from `Lifecycle-Owner:`.
+- **Gatekeeping:** Closes PRs from non-approved contributors.
+- **Actor labels:** CI Agent owns `actor:*` labels: it applies the label matching each PR's `Lifecycle-Owner: <login> (<actor>)` line on every PR event, backfills unlabelled open PRs, and posts one note per head when the line is missing or names an unknown actor. Labelling never triggers, reruns or cancels CI.
 - **Admission:** Adds `ci:admitted` to up to 3 running PRs, ready PRs only
   (never drafts). Admits main fixes first, then the safest picks. Skips
   conflicting PRs with a note. Cancels CI on any non-admitted PR.
@@ -37,3 +37,4 @@ says "commit override" or "fast merge".
 - [Public lifecycle contract](../../../CONTRIBUTING.md#public-lifecycle-contract)
 - [Code review agent](code-review.md)
 - [PR lifecycle coordination through MCP](../../pr-lifecycle-claims.md)
+- [Pull request ownership](../ownership.md) and the [owner registry](../owners.yml)

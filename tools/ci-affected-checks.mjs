@@ -131,6 +131,8 @@ function assetGame(file) {
   return null;
 }
 
+const AGENT_SKILLSET = BROWSER_CHECKS.includes("Agent Skillset UI") ? ["Agent Skillset UI"] : DEV_PAGES;
+
 // Ordered rules: the first match classifies the file.
 const RULES = [
   // Documentation never changes the running app.
@@ -185,7 +187,17 @@ const RULES = [
 
   // Backend: developer tooling pages, game servers, then shared gameplay/auth/lobby code.
   [/^backend\/app\/schema_[^/]+\.py$/, full("shared database schema")],
+  [/^backend\/app\/dev_control_routes\.py$/, full("shared developer control routes")],
   [/^backend\/(app|tests)\/.*dev_ac_reload/, scoped("developer AC reload", uniq([DEV_PAGES, BOOSTS]))],
+  // Feedback #317: the catalog, CI queue and review knowledge are handled by
+  // developerFeatureScope below. Other feature-scoped developer
+  // modules run only their own browser checks. Shared and unknown backend files
+  // still reach the full-suite fallback below.
+  [/^backend\/(app\/dev_git_workflow|tests\/test_dev_git_workflow)\.py$/, scoped("git workflow", ["Git Workflow UI"])],
+  [/^backend\/(app\/dev_test_suites|tests\/test_dev_test_suites)\.py$/, scoped("test suites", ["Test Suites UI"])],
+  // Agent Skillset UI is introduced separately. Until it is registered, use the
+  // existing developer page checks.
+  [/^backend\/(app\/agent_skillsets\/.+|app\/dev_agent_skillset\.py|tests\/test_dev_agent_skillset\.py)$/, scoped("agent skillset", AGENT_SKILLSET)],
   [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
   [/^backend\/.*club/, game("pool-masters")],
   [/^backend\/.*hyper_puck/, game("hyper-puck")],
@@ -249,9 +261,24 @@ const RULES = [
   [/^client\/assets\/lobby-lounge\.mp3$/, scoped("lobby music", LOBBY)],
 ];
 
+// Do not activate narrower feature scopes until the coverage-restoring
+// dependency helper from feedback #318 is present on the candidate tree.
+export function developerFeatureScope(file, coverageReady) {
+  let result = null;
+  if (file === "backend/app/test_suites_catalog.json") {
+    result = scoped("test suites catalog", ["Test Suites UI"]);
+  } else if (/^backend\/app\/(ci_queue|review_knowledge|bot_collaboration|bot_admin_actions)\.py$/.test(file)
+      || file === "backend/tests/test_bot_collaboration.py") {
+    result = scoped("developer coordination", DEV_PAGES);
+  }
+  return result && !coverageReady ? full("waiting for dependency coverage foundation") : result;
+}
+
 export function classifyFile(input) {
   const file = String(input ?? "").trim().replace(/\\/g, "/").replace(/^\.\//, "");
   if (!file) return null;
+  const developerScope = developerFeatureScope(file, existsSync(new URL("./ci-backend-dependencies.py", import.meta.url)));
+  if (developerScope) return developerScope;
   if (/^client\/assets\/(models|arena|bullseye|cricket|galaxy)\//.test(file) || /^client\/assets\/fast-hoops-card\.png$/.test(file)) {
     return assetGame(file) ?? full("shared model or lobby asset");
   }
@@ -371,6 +398,7 @@ const SHARED_BACKEND = new Set([
   "backend/app/main.py",
   "backend/app/db.py",
   "backend/app/auth.py",
+  "backend/app/dev_control_routes.py",
   "backend/app/schemas.py",
   "backend/app/api_security.py",
   "backend/app/game_control.py",
@@ -593,6 +621,37 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
         addBackendModules([path]);
       } else if (/^backend\/app\/.*\.py$/.test(path)) {
         addBackendModules([path]);
+      } else if (/^backend\/app\/agent_skillsets\/.+$/.test(path)) {
+        // Map data to its consumers, then use the same transitive dependency
+        // index as Python changes. Missing or uncertain dependencies run everything.
+        try {
+          const index = backendIndex();
+          const starts = new Set(["backend/app/dev_agent_skillset.py"]);
+          for (const [name, meta] of Object.entries(index)) {
+            if (meta.path.startsWith("backend/app/agent_skillsets/") ||
+                meta.path === "backend/tests/test_dev_agent_skillset.py") {
+              starts.add(meta.path);
+              continue;
+            }
+            const text = readFileSync(new URL(meta.path, repoRoot), "utf8");
+            const readsData = mentionsModule(text, "agent_skillsets") || mentionsModule(text, "agent-skillsets");
+            const mentionsFeature = readsData || mentionsModule(text, "dev_agent_skillset");
+            if (name === "app.main" || name === "app.db") {
+              // Registration imports are excluded by the dependency index;
+              // a bootstrap module reading the data itself needs full coverage.
+              if (readsData) backendAll = true;
+            } else if (isAppModule(meta) || isTestModule(meta)) {
+              if (mentionsFeature) starts.add(meta.path);
+            } else if (mentionsFeature) {
+              // A test helper or fixture reading the data may affect many tests.
+              backendAll = true;
+            }
+          }
+          addBackendModules([...starts]);
+        } catch {
+          backendAll = true; labels.add("unrecognised backend path");
+        }
+        addNode(nodeTestsReferencing(text => text.includes("agent_skillsets") || text.includes("dev_agent_skillset")));
       } else if (/^backend\/app\/.*\.json$/.test(path)) {
         backend.add("backend/tests/test_dev_test_suites.py");
       } else if (/^backend\/tools\//.test(path)) {

@@ -361,6 +361,15 @@ jobs:
           npm run build
           test -f web/index.html
           bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/arena-web"
+      - name: Publish exact candidate web build early
+        if: steps.scope.outputs.web == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web/
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
       - run: python3 tools/check_db_guard.py
       - name: Run backend tests against disposable Postgres
         id: backend-tests
@@ -403,15 +412,6 @@ jobs:
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "Node unit tests" --type unit --junit /tmp/node-junit.xml --status "${{ steps.node-tests.outcome }}"
-      - name: Publish the validated browser build
-        if: steps.scope.outputs.web == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arena-web/
-          retention-days: 1
-          compression-level: 1
-          if-no-files-found: error
 
   # Manual runs have no security job; produce the same full web artifact once.
   manual-browser-build:

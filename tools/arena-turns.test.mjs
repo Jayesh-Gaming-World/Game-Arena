@@ -8,6 +8,7 @@ import * as turbo from "../client/src/turbo.ts";
 import * as galaxy from "../client/src/galaxy.ts";
 import * as hardcore from "../client/src/hardcore.ts";
 import * as bowling from "../client/src/bowling/game.ts";
+import * as stageActions from "../client/src/bowling/stageActions.ts";
 
 const ts = createRequire(new URL("../client/package.json", import.meta.url))("typescript");
 const noop = () => {};
@@ -65,6 +66,7 @@ function player(game, seat, events=[]) {
     "./gameSessionContext": { useGameSession: value => { mode = value; }, useGameSessionVisible: () => true },
     "../gameSessionContext": { useGameSession: value => { mode = value; } },
     "./StageNote": { StageNote: "note" },
+    "./stageActions": stageActions,
     "./game": bowling, "./camera": { angles: [] }, "./Lane": { Lane: "lane" },
     "./sound": { effects: () => ({ roll:noop, pause:noop }) }, "../graphicsQuality": { useCanvasQuality: noop },
     "@react-native-async-storage/async-storage": { __esModule:true, default: { getItem: async () => null } },

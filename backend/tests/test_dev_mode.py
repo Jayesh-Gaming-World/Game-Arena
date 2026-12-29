@@ -14,6 +14,7 @@ FEEDBACK_KEYS = {
     "pr_details", "implementation", "client_build", "server_build", "created_at",
     "scope", "game", "reported_game", "tags", "learning", "fixer", "in_progress_at",
     "reporter_actor", "fixer_actor",
+    "author_phase", "author_branch", "author_note", "author_phase_at",
 }
 
 

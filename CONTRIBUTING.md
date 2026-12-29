@@ -431,13 +431,28 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     `grok-bot`, `chatgpt`, `claude`, `gemini` or another assistant name.
     The header may also be written `Lifecycle owner:`. `enforce-rules`
     fails when this line is missing or malformed.
+  - **Who owns the pull request.** The `Lifecycle-Owner` pair names the
+    Build Agent that owns the pull request end to end until merge and then
+    runs post-merge verification as Contributor. Maintainer agents belong to
+    lifecycle stages, not to pull requests, and stay owner-blind. The
+    contract and the owner registry are in
+    [Pull request ownership](docs/bots/ownership.md) and
+    [`docs/bots/owners.yml`](docs/bots/owners.yml).
+  - **Header order.** `Feedback: #<id>` is line 1 and
+    `Lifecycle-Owner: <github_login> (<actor>)` is line 2 of every pull
+    request body, before the summary. The `Feedback:` line must not link to
+    `/pull/<id>` or `/issues/<id>`, because a feedback id is not a pull
+    request number; GitHub also turns a bare `#<id>` into a link to pull
+    request or issue `<id>`. The PR owner labeler check fails when the two
+    lines are not at the top or the `Feedback:` line links to a pull request
+    or issue. See [Pull request ownership](docs/bots/ownership.md).
   - Every pull request title must end with `(#<id>)` matching that same
     feedback ID, for example `Fix lobby layout (#220)`. `enforce-rules`
     fails when the trailing title ID is missing, when it is a pull-request
     mention such as `PR (#<id>)`, or when it does not match
     `Feedback: #<id>` in the body. The body line is still required.
 - **`actor:*` labels and scheduler discovery.** For an approved author,
-  the webhook review/gate routine turns `<actor>` into a kebab-case slug and
+  the CI Agent's webhook review/gate routine turns `<actor>` into a kebab-case slug and
   keeps exactly one
   `actor:<slug>` label on the pull request. Each person, assistant or
   scheduler uses these labels to find only its own pull requests:
@@ -463,8 +478,8 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
-  (and record the handoff in the conversation); the webhook review/gate
-  routine then swaps the `actor:*` label.
+  (and record the handoff in the conversation); the CI Agent's webhook
+  review/gate routine then swaps the `actor:*` label.
 - **Feedback actors.** Feedback MCP calls use the same kebab-case `<actor>`
   slug as `Lifecycle-Owner: <github_login> (<actor>)` (for example
   `grok-bot`, `chatgpt`, `claude`, `gemini` or `human`). `create_feedback`
