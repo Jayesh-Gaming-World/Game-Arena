@@ -1,3 +1,4 @@
+import { STORY_VIEWS } from "./story-campaign-views.mjs";
 // Browser suite execution and scheduling. Keep the original logical check names
 // in the path selector; each selected logical check expands to every one of its
 // jobs. The estimates (seconds) are scheduling hints from completed CI runs,
@@ -31,7 +32,10 @@ export const BROWSER_SUITES = [
   suite("Hyper Puck V2 UI", 149, [command("hyper-puck-v2")], 15),
   suite("Strike Zone UI", 154, [command("strike-camera")], 15),
   suite("Turbo Rush UI", 405, [command("turbo-idle"), command("garage")], 15),
-  suite("Story campaigns UI", 273, [command("story-campaigns")], 15),
+  ...STORY_VIEWS.map(({ name }) => ({
+    ...suite("Story campaigns UI (" + name + ")", name === "landscape" ? 60 : 130, [command("story-campaigns")], 15),
+    storyView: name,
+  })),
   suite("Turbo Tracks UI", 290, [command("turbo-tracks")], 15),
   suite("Hardcore UI", 270, [command("hardcore", "--shard=layout")], 25),
   suite("Hardcore UI - desktop", 200, [command("hardcore", "--shard=desktop")], 25, "Hardcore UI"),

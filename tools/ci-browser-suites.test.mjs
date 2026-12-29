@@ -22,7 +22,9 @@ const oldCommands = {
   "Hyper Puck V2 UI": ["hyper-puck-v2"],
   "Strike Zone UI": ["strike-camera"],
   "Turbo Rush UI": ["turbo-idle", "garage"],
-  "Story campaigns UI": ["story-campaigns"],
+  "Story campaigns UI (desktop)": ["story-campaigns"],
+  "Story campaigns UI (phone)": ["story-campaigns"],
+  "Story campaigns UI (landscape)": ["story-campaigns"],
   "Turbo Tracks UI": ["turbo-tracks"],
 };
 
