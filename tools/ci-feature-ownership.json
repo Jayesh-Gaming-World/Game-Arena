@@ -507,7 +507,7 @@
       "paths": [
         ".github/workflows/pr-owner-labels.yml",
         "tools/pr-owner-labels.mjs",
-        "docs/bots/owners.yml",
+        "docs/agents/owners.yml",
         "tools/rules-sha.mjs",
         ".github/CODEOWNERS"
       ],

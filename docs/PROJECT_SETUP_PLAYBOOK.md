@@ -10,7 +10,7 @@ It is grounded in the files on `main` of
 When this playbook and a rule file disagree, the rule files win:
 [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md),
 [docs/feedback-mcp.md](feedback-mcp.md), [docs/ci.md](ci.md) and
-[docs/bot-hooks.md](bot-hooks.md).
+[docs/agent-hooks.md](agent-hooks.md).
 
 Placeholders such as `<ENV_VAR_NAME>`, `<YOUR_WEBHOOK_URL>`,
 `<owner>/<repo>` and `<production-url>` stand for values you supply.
