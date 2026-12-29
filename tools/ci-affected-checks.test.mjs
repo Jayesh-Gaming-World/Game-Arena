@@ -207,6 +207,14 @@ test("localized shell game features run their game and dependent cross-game chec
   assert.equal(pr([...mixed, "client/App.tsx"]).full, true);
 });
 
+test("Agent Skillset portal changes run the Agent Skillset UI browser check", () => {
+  assert.deepEqual(run(["tools/agent-skillset.browser.mjs"]), ["Agent Skillset UI"]);
+  assert.deepEqual(run(["client/src/dev/AgentSkillsetPage.web.tsx"]), ["Agent Skillset UI"]);
+  assert.deepEqual(run(["client/src/dev/agentSkillsetModel.ts"]), ["Agent Skillset UI"]);
+  assert.ok(run(["backend/app/dev_agent_skillset.py"]).includes("Agent Skillset UI"));
+  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Skillset UI" && entry.suite === "Agent Skillset UI"));
+});
+
 // Feedback #317: workflow-only and single-tool changes no longer run every browser suite.
 test("workflow-only and single-tool changes skip the browser suites", () => {
   for (const file of [".github/workflows/lobby-smoke.yml", ".github/workflows/multiplayer-browser.yml", "tools/rollback.mjs", "tools/check_pr_rules.mjs"]) {
@@ -331,14 +339,6 @@ test("nested imports, HTTP route-only helpers and unresolved ownership fail open
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("Agent Skillset portal changes run the Agent Skillset UI browser check", () => {
-  assert.deepEqual(run(["tools/agent-skillset.browser.mjs"]), ["Agent Skillset UI"]);
-  assert.deepEqual(run(["client/src/dev/AgentSkillsetPage.web.tsx"]), ["Agent Skillset UI"]);
-  assert.deepEqual(run(["client/src/dev/agentSkillsetModel.ts"]), ["Agent Skillset UI"]);
-  assert.ok(run(["backend/app/dev_agent_skillset.py"]).includes("Agent Skillset UI"));
-  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Skillset UI" && entry.suite === "Agent Skillset UI"));
 });
 
 test("Agent Skillset manifest changes run the Agent Skillset backend tests", () => {
