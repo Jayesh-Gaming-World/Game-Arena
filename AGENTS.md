@@ -150,7 +150,7 @@ Resume from there when the blocker is resolved.
 
 | Agent type | Who can run it | Rules |
 | --- | --- | --- |
-| Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) |
+| Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) · [Keep your PRs mergeable](CONTRIBUTING.md#keep-your-prs-mergeable) |
 | CI | Maintainers only | [CI](docs/bots/maintainer/ci.md) |
 | Code review | Maintainers only | [Code review](docs/bots/maintainer/code-review.md) |
 
