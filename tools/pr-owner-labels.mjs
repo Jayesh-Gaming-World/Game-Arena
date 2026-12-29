@@ -427,7 +427,7 @@ export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], r
     extra.push(
       "**Fix the pull request ownership or protected files:**", "",
       ...securityProblems.map((p) => "- " + p), "",
-      "The Lifecycle-Owner must match the real GitHub account or app that opened the pull request, as listed in docs/bots/owners.yml on main. Remove changes to AGENTS.md or ask CI Agent or Code Review Agent to make them.", "",
+      "The Lifecycle-Owner must match the real GitHub account or app that opened the pull request, and that owner must be an approved Private Contributor in the private contributor database. Remove changes to AGENTS.md, docs/bots/** or .github/**, or ask CI Agent or Code Review Agent to make them.", "",
     );
   }
   return [
