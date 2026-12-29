@@ -50,7 +50,7 @@ test("collaborator rewriting enforce-rules steps so the checker is never invoked
 test("collaborator setting jobs.enforce-rules if to false fails the base guard", () => {
   const head = replaceOnce(
     WORKFLOW,
-    "    if: github.event_name == 'pull_request'\n    name: enforce-rules",
+    "    if: >-\n      github.event_name == 'pull_request' &&\n      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')\n    name: enforce-rules",
     "    if: false\n    name: enforce-rules",
   );
   const r = evaluateBaseGuard(pr({

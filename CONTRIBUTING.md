@@ -604,10 +604,24 @@ per AGENTS.md.
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. Since feedback #237, the four mandatory checks and the browser suites share the Lobby startup workflow: a fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and those browser checks start only after all four mandatory checks pass, at most 14 at a time (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If that post-merge run fails,
+Every push to `main` runs the full browser suite. Since feedback #237, the four mandatory checks and the browser suites share the Lobby startup workflow: a fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and those browser checks start alongside the four mandatory checks (the run is cancelled if a mandatory check fails), at most 4 at a time on pull requests and 4 on `main` (at most 2 admitted pull requests × 7 runners each) (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If that post-merge run fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
 [path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+
+`ci-admission` is green with admitted yes/no. It reads the pull request's
+current labels from the GitHub API and outputs `admitted=true` or
+`admitted=false`; heavy CI runs only when that output is `true` and the
+other dependencies pass. A pull request that is not admitted still gets a
+green `ci-admission` check, with `Admitted: no — heavy CI will skip` in its
+summary. `ci-admission` fails only when it cannot determine admission, for
+example after the GitHub API fails three attempts. A green workflow run can
+therefore be one whose heavy CI was skipped. Mark a pull request ready or
+merge it only after a successful admitted run on its current head: check the
+`ci-admission` summary (or its `Admitted: yes — heavy CI will run` step
+through the Actions jobs API) and every selected check. Pushes to `main` and
+manual runs are always admitted. See
+[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
 
 ## Verify and finish
 

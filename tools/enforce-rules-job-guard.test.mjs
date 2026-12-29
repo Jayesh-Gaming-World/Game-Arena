@@ -72,7 +72,7 @@ test("collaborator modifying a step inside jobs.enforce-rules fails", () => {
 });
 
 test("collaborator changing the enforce-rules if condition fails", () => {
-  const head = replaceOnce(WORKFLOW, "    if: github.event_name == 'pull_request'\n    name: enforce-rules", "    if: false\n    name: enforce-rules");
+  const head = replaceOnce(WORKFLOW, "    if: >-\n      github.event_name == 'pull_request' &&\n      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')\n    name: enforce-rules", "    if: false\n    name: enforce-rules");
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
   assert.equal(r.ok, false);
   assert.match(r.errors.join(" "), /was modified/);
@@ -106,10 +106,10 @@ test("collaborator deleting lobby-smoke.yml fails", () => {
   assert.match(r.errors.join(" "), /deleted or renamed/);
 });
 
-for (const dropped of ["edited", "opened", "synchronize", "reopened"]) {
+for (const dropped of ["edited", "opened", "synchronize", "reopened", "labeled", "unlabeled"]) {
   test(`collaborator dropping ${dropped} from on.pull_request.types fails`, () => {
-    const types = ["opened", "edited", "synchronize", "reopened", "ready_for_review", "labeled", "unlabeled"].filter((t) => t !== dropped);
-    const head = replaceOnce(WORKFLOW, "types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]", `types: [${types.join(", ")}]`);
+    const types = ["opened", "edited", "synchronize", "reopened", "labeled", "unlabeled"].filter((t) => t !== dropped);
+    const head = replaceOnce(WORKFLOW, "types: [opened, edited, synchronize, reopened, labeled, unlabeled]", `types: [${types.join(", ")}]`);
     const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
     assert.equal(r.ok, false);
     assert.match(r.errors.join(" "), new RegExp("activity types that run enforce-rules were removed: .*" + dropped));
@@ -117,7 +117,7 @@ for (const dropped of ["edited", "opened", "synchronize", "reopened"]) {
 }
 
 test("collaborator removing the types list drops edited and fails", () => {
-  const head = replaceOnce(WORKFLOW, "    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]\n", "");
+  const head = replaceOnce(WORKFLOW, "    types: [opened, edited, synchronize, reopened, labeled, unlabeled]\n", "");
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
   assert.equal(r.ok, false);
   assert.match(r.errors.join(" "), /removed: edited/);
@@ -134,14 +134,15 @@ test("collaborator removing the pull_request trigger fails", () => {
 });
 
 test("adding ready_for_review to the trigger types is not a removal", () => {
-  const base = replaceOnce(WORKFLOW, "types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]", "types: [opened, edited, synchronize, reopened, labeled, unlabeled]");
-  const r = evaluatePrRules(pr({ workflowGuard: guard(WORKFLOW, base) }));
+  // Since feedback #315 main no longer lists ready_for_review, so the head adds it.
+  const head = replaceOnce(WORKFLOW, "types: [opened, edited, synchronize, reopened, labeled, unlabeled]", "types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]");
+  const r = evaluatePrRules(pr({ workflowGuard: guard(head, WORKFLOW) }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
 test("dropping ready_for_review fails once the base trigger includes it", () => {
-  const head = replaceOnce(WORKFLOW, "types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]", "types: [opened, edited, synchronize, reopened, labeled, unlabeled]");
-  const problems = compareEnforceRulesGuard({ baseText: WORKFLOW, headText: head });
+  const base = replaceOnce(WORKFLOW, "types: [opened, edited, synchronize, reopened, labeled, unlabeled]", "types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]");
+  const problems = compareEnforceRulesGuard({ baseText: base, headText: WORKFLOW });
   assert.match(problems.join(" "), /ready_for_review/);
 });
 
@@ -162,8 +163,8 @@ test("collaborator changing top-level permissions fails", () => {
 test("equivalent block-style types list passes", () => {
   const head = replaceOnce(
     WORKFLOW,
-    "types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]",
-    "types:\n      - opened\n      - edited\n      - synchronize\n      - reopened\n      - ready_for_review\n      - labeled\n      - unlabeled",
+    "types: [opened, edited, synchronize, reopened, labeled, unlabeled]",
+    "types:\n      - opened\n      - edited\n      - synchronize\n      - reopened\n      - labeled\n      - unlabeled",
   );
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
   assert.equal(r.ok, true, r.errors.join("\n"));
