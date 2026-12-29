@@ -70,7 +70,7 @@ test("developer coordination and test catalog select only their documented consu
     "backend/app/bot_admin_actions.py",
     "backend/tests/test_bot_collaboration.py",
   ];
-  const devChecks = ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
+  const devChecks = ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI"];
   const ready = existsSync(new URL("./ci-backend-dependencies.py", import.meta.url));
   assert.deepEqual(developerFeatureScope(catalog, true).checks, ["Test Suites UI"]);
   assert.equal(developerFeatureScope(catalog, false).kind, "full");
