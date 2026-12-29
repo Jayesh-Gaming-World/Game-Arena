@@ -61,7 +61,10 @@ _HEADER = r"^[ \t]*(?:[-*+][ \t]+)?[*_]{0,3}"
 _COLON = r"[*_]{0,3}[ \t]*:"
 _VALUE = _COLON + r"[*_]{0,3}[ \t]*[*_]{0,3}"
 _END = r"[*_]{0,3}[ \t]*\r?$"
-_FEEDBACK_HEADER = re.compile(_HEADER + "Feedback" + _VALUE + r"#([1-9][0-9]{0,9})" + _END, re.I | re.M)
+_FEEDBACK_HEADER = re.compile(
+    _HEADER + "Feedback" + _VALUE
+    + r"(?:#([1-9][0-9]{0,9})|`#([1-9][0-9]{0,9})`)" + _END, re.I | re.M
+)
 _FEEDBACK_PREFIX = re.compile(_HEADER + "Feedback" + _COLON, re.I | re.M)
 _OWNER_HEADER = re.compile(
     _HEADER + "Lifecycle[- ]Owner" + _VALUE
@@ -156,7 +159,7 @@ def _parse_pull(raw: object) -> Pull | None:
     body = raw.get("body") if isinstance(raw.get("body"), str) else ""
     body = _CODE_OR_COMMENT.sub(lambda match: "" if match["comment"] else match[0], body)
     # Repeated headers are fine when every one is well formed and they all agree.
-    matches = _FEEDBACK_HEADER.findall(body)
+    matches = [plain or coded for plain, coded in _FEEDBACK_HEADER.findall(body)]
     headers = _FEEDBACK_PREFIX.findall(body)
     feedback_id = int(matches[0]) if len(matches) == len(headers) and len(set(matches)) == 1 else None
     owners = [(owner.casefold(), name.casefold()) for owner, name in _OWNER_HEADER.findall(body)]
