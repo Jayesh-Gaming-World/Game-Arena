@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1477,
+  "total_tests": 1492,
   "suites": [
     {
       "suite_name": "security",
@@ -763,144 +763,144 @@
           "test_name": "test_discovery_and_maintainer_privilege_are_role_and_identity_scoped",
           "description": "Verifies discovery and maintainer privilege are role and identity scoped. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 120,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L120"
+          "line_number": 121,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L121"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_contributor_read_scope_cannot_submit_and_revoke_takes_effect",
           "test_name": "test_contributor_read_scope_cannot_submit_and_revoke_takes_effect",
           "description": "Verifies contributor read scope cannot submit and revoke takes effect. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 140,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L140"
+          "line_number": 194,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L194"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_request_visibility_isolation_and_reply_permissions",
           "test_name": "test_request_visibility_isolation_and_reply_permissions",
           "description": "Verifies request visibility isolation and reply permissions. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 169,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L169"
+          "line_number": 223,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L223"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_submit_fails_closed_if_upstream_ownership_or_revision_is_unverifiable",
           "test_name": "test_submit_fails_closed_if_upstream_ownership_or_revision_is_unverifiable",
           "description": "Verifies submit fails closed if upstream ownership or revision is unverifiable. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 211,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L211"
+          "line_number": 265,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L265"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_invalid_input_does_not_create_requests",
           "test_name": "test_invalid_input_does_not_create_requests",
           "description": "Verifies invalid input does not create requests. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 252,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L252"
+          "line_number": 306,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L306"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_exact_idempotency_replays_and_payload_conflict_do_not_duplicate",
           "test_name": "test_exact_idempotency_replays_and_payload_conflict_do_not_duplicate",
           "description": "Verifies exact idempotency replays and payload conflict do not duplicate. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 257,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L257"
+          "line_number": 311,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L311"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_simultaneous_submit_retries_create_one_durable_request",
           "test_name": "test_simultaneous_submit_retries_create_one_durable_request",
           "description": "Verifies simultaneous submit retries create one durable request. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 267,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L267"
+          "line_number": 321,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L321"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_atomic_claim_fencing_recovery_and_exact_reply",
           "test_name": "test_atomic_claim_fencing_recovery_and_exact_reply",
           "description": "Verifies atomic claim fencing recovery and exact reply. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 280,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L280"
+          "line_number": 334,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L334"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_pr_ownership_handoff_while_claimed_blocks_reply",
           "test_name": "test_pr_ownership_handoff_while_claimed_blocks_reply",
           "description": "Verifies pr ownership handoff while claimed blocks reply. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 341,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L341"
+          "line_number": 395,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L395"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_mailbox_lists_reject_invalid_bounds",
           "test_name": "test_mailbox_lists_reject_invalid_bounds",
           "description": "Verifies mailbox lists reject invalid bounds. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 352,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L352"
+          "line_number": 406,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L406"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_unauthenticated_cannot_discover_or_read_mailbox",
           "test_name": "test_unauthenticated_cannot_discover_or_read_mailbox",
           "description": "Verifies unauthenticated cannot discover or read mailbox. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 357,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L357"
+          "line_number": 411,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L411"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_failed_github_lookups_consume_budget_but_exact_retries_and_replies_do_not",
           "test_name": "test_failed_github_lookups_consume_budget_but_exact_retries_and_replies_do_not",
           "description": "Verifies failed github lookups consume budget but exact retries and replies do not. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 367,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L367"
+          "line_number": 421,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L421"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_backlog_limit_and_expiration_are_durable",
           "test_name": "test_backlog_limit_and_expiration_are_durable",
           "description": "Verifies backlog limit and expiration are durable. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 390,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L390"
+          "line_number": 444,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L444"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_github_transport_is_fixed_bounded_and_never_redirected",
           "test_name": "test_github_transport_is_fixed_bounded_and_never_redirected",
           "description": "Verifies github transport is fixed bounded and never redirected. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 411,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L411"
+          "line_number": 465,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L465"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_unconfigured_mailbox_rejects_new_requests_but_preserves_existing",
           "test_name": "test_unconfigured_mailbox_rejects_new_requests_but_preserves_existing",
           "description": "Verifies unconfigured mailbox rejects new requests but preserves existing. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 449,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L449"
+          "line_number": 503,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L503"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_global_and_per_account_ask_budgets_are_separate_and_roll_over",
           "test_name": "test_global_and_per_account_ask_budgets_are_separate_and_roll_over",
           "description": "Verifies global and per account ask budgets are separate and roll over. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 460,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L460"
+          "line_number": 514,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L514"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_maintainer_reply_uses_own_global_budget_not_contributor_account_cap",
           "test_name": "test_maintainer_reply_uses_own_global_budget_not_contributor_account_cap",
           "description": "Verifies maintainer reply uses own global budget not contributor account cap. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 482,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L482"
+          "line_number": 536,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L536"
         },
         {
           "test_id": "backend/tests/test_bot_collaboration.py::test_concurrent_different_replies_only_one_response_persists",
           "test_name": "test_concurrent_different_replies_only_one_response_persists",
           "description": "Verifies concurrent different replies only one response persists. (bot collaboration)",
           "file_path": "backend/tests/test_bot_collaboration.py",
-          "line_number": 497,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L497"
+          "line_number": 551,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_bot_collaboration.py#L551"
         },
         {
           "test_id": "backend/tests/test_cache_headers.py::test_html_entry_is_never_cached",
@@ -2147,144 +2147,144 @@
           "test_name": "test_signed_out_and_guest_requests_get_401",
           "description": "Verifies signed out and guest requests get 401. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 123,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L123"
+          "line_number": 124,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L124"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_list_returns_private_and_legacy_reports_newest_first",
           "test_name": "test_list_returns_private_and_legacy_reports_newest_first",
           "description": "Verifies list returns private and legacy reports newest first. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 131,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L131"
+          "line_number": 133,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L133"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_feedback_preserves_the_game_where_it_was_filed",
           "test_name": "test_feedback_preserves_the_game_where_it_was_filed",
           "description": "Verifies feedback preserves the game where it was filed. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 151,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L151"
+          "line_number": 153,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L153"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_feedback_rejects_an_unknown_reported_game",
           "test_name": "test_feedback_rejects_an_unknown_reported_game",
           "description": "Verifies feedback rejects an unknown reported game. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 187,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L187"
+          "line_number": 189,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L189"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_list_filters_search_and_limit",
           "test_name": "test_list_filters_search_and_limit",
           "description": "Verifies list filters search and limit. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 195,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L195"
+          "line_number": 197,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L197"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_list_rejects_bad_filters",
           "test_name": "test_list_rejects_bad_filters",
           "description": "Verifies list rejects bad filters. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 221,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L221"
+          "line_number": 223,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L223"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_persists_every_editable_field",
           "test_name": "test_edit_persists_every_editable_field",
           "description": "Verifies edit persists every editable field. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 225,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L225"
+          "line_number": 227,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L227"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_updates_legacy_reports",
           "test_name": "test_edit_updates_legacy_reports",
           "description": "Verifies edit updates legacy reports. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 245,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L245"
+          "line_number": 247,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L247"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_rejects_invalid_changes",
           "test_name": "test_edit_rejects_invalid_changes",
           "description": "Verifies edit rejects invalid changes. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 263,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L263"
+          "line_number": 265,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L265"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_missing_report_is_404",
           "test_name": "test_edit_missing_report_is_404",
           "description": "Verifies edit missing report is 404. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 270,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L270"
+          "line_number": 272,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L272"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_cookie_edits_need_a_trusted_origin",
           "test_name": "test_cookie_edits_need_a_trusted_origin",
           "description": "Verifies cookie edits need a trusted origin. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 274,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L274"
+          "line_number": 276,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L276"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_edit_saves_and_clears_learning_metadata",
           "test_name": "test_edit_saves_and_clears_learning_metadata",
           "description": "Verifies edit saves and clears learning metadata. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 284,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L284"
+          "line_number": 286,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L286"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_ui_records_the_developer_as_fixer",
           "test_name": "test_developer_ui_records_the_developer_as_fixer",
           "description": "Verifies developer ui records the developer as fixer. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 303,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L303"
+          "line_number": 312,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L312"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_ui_filters_by_fixer_and_searches_it",
           "test_name": "test_developer_ui_filters_by_fixer_and_searches_it",
           "description": "Verifies developer ui filters by fixer and searches it. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 327,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L327"
+          "line_number": 336,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L336"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_ui_fixer_on_legacy_reports",
           "test_name": "test_developer_ui_fixer_on_legacy_reports",
           "description": "Verifies developer ui fixer on legacy reports. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 346,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L346"
+          "line_number": 355,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L355"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_can_set_update_and_clear_reported_game",
           "test_name": "test_developer_can_set_update_and_clear_reported_game",
           "description": "#148: the triage drawer can backfill, change and clear the game a report was filed from.",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 357,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L357"
+          "line_number": 366,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L366"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_reported_game_updates_legacy_public_reports",
           "test_name": "test_developer_reported_game_updates_legacy_public_reports",
           "description": "Verifies developer reported game updates legacy public reports. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 387,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L387"
+          "line_number": 396,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L396"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_developer_reported_game_rejects_unknown_games",
           "test_name": "test_developer_reported_game_rejects_unknown_games",
           "description": "Verifies developer reported game rejects unknown games. (dev mode)",
           "file_path": "backend/tests/test_dev_mode.py",
-          "line_number": 404,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L404"
+          "line_number": 413,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_mode.py#L413"
         },
         {
           "test_id": "backend/tests/test_dev_test_suites.py::test_dev_auth_enforced_on_all_read_and_sync_routes",
@@ -2891,120 +2891,120 @@
           "test_name": "test_reader_cannot_write",
           "description": "Verifies reader cannot write. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 486,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L486"
+          "line_number": 494,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L494"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_create_feedback_is_listed_for_writers_only",
           "test_name": "test_create_feedback_is_listed_for_writers_only",
           "description": "Verifies create feedback is listed for writers only. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 508,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L508"
+          "line_number": 516,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L516"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_writer_creates_feedback_with_defaults",
           "test_name": "test_writer_creates_feedback_with_defaults",
           "description": "Verifies writer creates feedback with defaults. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 522,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L522"
+          "line_number": 530,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L530"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_writer_creates_feedback_with_explicit_fields",
           "test_name": "test_writer_creates_feedback_with_explicit_fields",
           "description": "Verifies writer creates feedback with explicit fields. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 550,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L550"
+          "line_number": 558,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L558"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_create_feedback_takes_reporter_and_legacy_player_name",
           "test_name": "test_create_feedback_takes_reporter_and_legacy_player_name",
           "description": "Feedback #96: reporter is canonical; player_name stays accepted for older bots.",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 565,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L565"
+          "line_number": 573,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L573"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_players_cannot_claim_the_mcp_source",
           "test_name": "test_players_cannot_claim_the_mcp_source",
           "description": "Verifies players cannot claim the mcp source. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 588,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L588"
+          "line_number": 596,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L596"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_reader_cannot_create_feedback",
           "test_name": "test_reader_cannot_create_feedback",
           "description": "Verifies reader cannot create feedback. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 594,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L594"
+          "line_number": 602,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L602"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_create_feedback_rejects_invalid_input",
           "test_name": "test_create_feedback_rejects_invalid_input",
           "description": "Verifies create feedback rejects invalid input. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 620,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L620"
+          "line_number": 628,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L628"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_client_id_metadata_document",
           "test_name": "test_client_id_metadata_document",
           "description": "Verifies client id metadata document. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 629,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L629"
+          "line_number": 637,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L637"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_client_metadata_rejects_private_hosts",
           "test_name": "test_client_metadata_rejects_private_hosts",
           "description": "Verifies client metadata rejects private hosts. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 640,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L640"
+          "line_number": 648,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L648"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_client_metadata_fetch",
           "test_name": "test_client_metadata_fetch",
           "description": "Verifies client metadata fetch. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 653,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L653"
+          "line_number": 661,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L661"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_existing_rest_tokens_are_separate",
           "test_name": "test_existing_rest_tokens_are_separate",
           "description": "Verifies existing rest tokens are separate. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 672,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L672"
+          "line_number": 680,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L680"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_mcp_report_names_carry_one_account_tag",
           "test_name": "test_mcp_report_names_carry_one_account_tag",
           "description": "Verifies mcp report names carry one account tag. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 688,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L688"
+          "line_number": 696,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L696"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_triage_feedback_backfills_reported_game",
           "test_name": "test_triage_feedback_backfills_reported_game",
           "description": "#148: developers and bots can set, change and clear reported_game through MCP triage.",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 703,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L703"
+          "line_number": 711,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L711"
         },
         {
           "test_id": "backend/tests/test_feedback_mcp.py::test_triage_feedback_rejects_unknown_reported_game",
           "test_name": "test_triage_feedback_rejects_unknown_reported_game",
           "description": "Verifies triage feedback rejects unknown reported game. (feedback mcp)",
           "file_path": "backend/tests/test_feedback_mcp.py",
-          "line_number": 735,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L735"
+          "line_number": 743,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_feedback_mcp.py#L743"
         },
         {
           "test_id": "backend/tests/test_feedback_provider.py::test_signed_in_report_is_tagged_once_from_the_session",
@@ -4910,7 +4910,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 751,
+      "test_count": 765,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6161,6 +6161,62 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L318"
         },
         {
+          "test_id": "tools/ci-admission.test.mjs::only Lobby startup runs on pull requests; multiplayer and preview are called workflows",
+          "test_name": "only Lobby startup runs on pull requests; multiplayer and preview are called workflows",
+          "description": "Only Lobby startup runs on pull requests; multiplayer and preview are called workflows.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 31,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L31"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::labeled and unlabeled start Lobby startup so admission changes start a run",
+          "test_name": "labeled and unlabeled start Lobby startup so admission changes start a run",
+          "description": "Labeled and unlabeled start Lobby startup so admission changes start a run.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 41,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L41"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::each pull request has one concurrency group, and a new pull request event cancels its older run",
+          "test_name": "each pull request has one concurrency group, and a new pull request event cancels its older run",
+          "description": "Each pull request has one concurrency group, and a new pull request event cancels its older run.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 46,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L46"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::main pushes and manual runs never cancel each other",
+          "test_name": "main pushes and manual runs never cancel each other",
+          "description": "Main pushes and manual runs never cancel each other.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 61,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L61"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::admission gate fails with waiting for ci:admitted when the label is missing",
+          "test_name": "admission gate fails with waiting for ci:admitted when the label is missing",
+          "description": "Admission gate fails with waiting for ci:admitted when the label is missing.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 79,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L79"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::heavy CI runs only for admitted pull requests, and always on main and manual runs",
+          "test_name": "heavy CI runs only for admitted pull requests, and always on main and manual runs",
+          "description": "Heavy CI runs only for admitted pull requests, and always on main and manual runs.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 91,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L91"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::one pull request uses at most 20 concurrent jobs across the run and its called workflows",
+          "test_name": "one pull request uses at most 20 concurrent jobs across the run and its called workflows",
+          "description": "One pull request uses at most 20 concurrent jobs across the run and its called workflows.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 111,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L111"
+        },
+        {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
           "test_name": "the check list matches the browser checks in the workflows",
           "description": "The check list matches the browser checks in the workflows.",
@@ -6465,9 +6521,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L48"
         },
         {
-          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 6, and gated on all four mandatory checks",
-          "test_name": "the browser matrix is dynamic, capped at 6, and gated on all four mandatory checks",
-          "description": "The browser matrix is dynamic, capped at 6, and gated on all four mandatory checks.",
+          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 14, and gated on all four mandatory checks",
+          "test_name": "the browser matrix is dynamic, capped at 14, and gated on all four mandatory checks",
+          "description": "The browser matrix is dynamic, capped at 14, and gated on all four mandatory checks.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
           "line_number": 56,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L56"
@@ -6477,136 +6533,136 @@
           "test_name": "the browser startup check is planned and gated the same way",
           "description": "The browser startup check is planned and gated the same way.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 72,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L72"
+          "line_number": 69,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L69"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::no workflow cancels superseded runs on main",
           "test_name": "no workflow cancels superseded runs on main",
           "description": "No workflow cancels superseded runs on main.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 80,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L80"
+          "line_number": 77,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L77"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::plan outputs list only the Lobby startup checks a pull request needs",
           "test_name": "plan outputs list only the Lobby startup checks a pull request needs",
           "description": "Plan outputs list only the Lobby startup checks a pull request needs.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 93,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L93"
+          "line_number": 94,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L94"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::pushes to main and manual runs plan the full browser suite",
           "test_name": "pushes to main and manual runs plan the full browser suite",
           "description": "Pushes to main and manual runs plan the full browser suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 107,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L107"
+          "line_number": 108,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L108"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the plan command writes GitHub outputs and fails open to the full suite",
           "test_name": "the plan command writes GitHub outputs and fails open to the full suite",
           "description": "The plan command writes GitHub outputs and fails open to the full suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 118,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L118"
+          "line_number": 119,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L119"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::browser jobs consume a successful same-revision artifact without rebuilding",
           "test_name": "browser jobs consume a successful same-revision artifact without rebuilding",
           "description": "Browser jobs consume a successful same-revision artifact without rebuilding.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 144,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L144"
+          "line_number": 145,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L145"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",
           "test_name": "lane selection: critical, high, ready-for-review and standard drafts",
           "description": "Lane selection: critical, high, ready-for-review and standard drafts.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 26,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L26"
+          "line_number": 27,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L27"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::only priority labels are promotion events",
           "test_name": "only priority labels are promotion events",
           "description": "Only priority labels are promotion events.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 36,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L36"
+          "line_number": 37,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L37"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::maintainer check uses the last labeled event across pages",
           "test_name": "maintainer check uses the last labeled event across pages",
           "description": "Maintainer check uses the last labeled event across pages.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 44,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L44"
+          "line_number": 45,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L45"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::preemption targets only healthy lower-tier draft pull request runs",
           "test_name": "preemption targets only healthy lower-tier draft pull request runs",
           "description": "Preemption targets only healthy lower-tier draft pull request runs.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 71,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L71"
+          "line_number": 72,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L72"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::resume only considers cancelled runs with no failed job",
           "test_name": "resume only considers cancelled runs with no failed job",
           "description": "Resume only considers cancelled runs with no failed job.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 97,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L97"
+          "line_number": 98,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L98"
         },
         {
-          "test_id": "tools/ci-priority-lane.test.mjs::workflow lanes, labeled gating, and queue rules",
-          "test_name": "workflow lanes, labeled gating, and queue rules",
-          "description": "Workflow lanes, labeled gating, and queue rules.",
+          "test_id": "tools/ci-priority-lane.test.mjs::priority-lane.yml is deleted and no workflow calls the priority lane tooling except check-labels",
+          "test_name": "priority-lane.yml is deleted and no workflow calls the priority lane tooling except check-labels",
+          "description": "Priority-lane.yml is deleted and no workflow calls the priority lane tooling except check-labels.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 108,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L108"
+          "line_number": 109,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L109"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::superseded priority runs are older duplicates of the same workflow",
           "test_name": "superseded priority runs are older duplicates of the same workflow",
           "description": "Superseded priority runs are older duplicates of the same workflow.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 140,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L140"
+          "line_number": 121,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L121"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::ready_for_review promotion spares the fresh runs when draft checks already finished",
           "test_name": "ready_for_review promotion spares the fresh runs when draft checks already finished",
           "description": "Ready_for_review promotion spares the fresh runs when draft checks already finished.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 204,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L204"
+          "line_number": 185,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L185"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::ready_for_review promotion cancels only an older in-progress draft run",
           "test_name": "ready_for_review promotion cancels only an older in-progress draft run",
           "description": "Ready_for_review promotion cancels only an older in-progress draft run.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 231,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L231"
+          "line_number": 212,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L212"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::ready_for_review transition uses the earlier timestamp and spares unknown times",
           "test_name": "ready_for_review transition uses the earlier timestamp and spares unknown times",
           "description": "Ready_for_review transition uses the earlier timestamp and spares unknown times.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 254,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L254"
+          "line_number": 235,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L235"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::priority label promotion still cancels active runs of that draft before reopening it",
           "test_name": "priority label promotion still cancels active runs of that draft before reopening it",
           "description": "Priority label promotion still cancels active runs of that draft before reopening it.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 265,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L265"
+          "line_number": 246,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L246"
         },
         {
           "test_id": "tools/ci-web-artifact.test.mjs::exact-revision CI artifact roundtrip and fail-closed verification",
@@ -6677,8 +6733,8 @@
           "test_name": "the Multiplayer browser workflow runs the full two-player suite on main",
           "description": "The Multiplayer browser workflow runs the full two-player suite on main.",
           "file_path": "tools/club-duel-ci.test.mjs",
-          "line_number": 26,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/club-duel-ci.test.mjs#L26"
+          "line_number": 27,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/club-duel-ci.test.mjs#L27"
         },
         {
           "test_id": "tools/club-hoops.test.mjs::Both Fast Hoops seats get all ten identical targets regardless of makes, and solo clears the room seed",
@@ -8319,6 +8375,54 @@
           "file_path": "tools/git-workflow-model.test.mjs",
           "line_number": 269,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L269"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::403 rate limit is retried and then succeeds",
+          "test_name": "403 rate limit is retried and then succeeds",
+          "description": "403 rate limit is retried and then succeeds.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 14,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L14"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::429 with Retry-After waits the requested time",
+          "test_name": "429 with Retry-After waits the requested time",
+          "description": "429 with Retry-After waits the requested time.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 24,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L24"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::a non-rate-limit 403 fails fast without retrying",
+          "test_name": "a non-rate-limit 403 fails fast without retrying",
+          "description": "A non-rate-limit 403 fails fast without retrying.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 33,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L33"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::x-ratelimit-reset is used when the primary limit is exhausted",
+          "test_name": "x-ratelimit-reset is used when the primary limit is exhausted",
+          "description": "X-ratelimit-reset is used when the primary limit is exhausted.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 42,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L42"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::after the retry budget the error says infra: GitHub API rate limit",
+          "test_name": "after the retry budget the error says infra: GitHub API rate limit",
+          "description": "After the retry budget the error says infra: GitHub API rate limit.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 49,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L49"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::getPages follows Link next and returns one entry per page",
+          "test_name": "getPages follows Link next and returns one entry per page",
+          "description": "GetPages follows Link next and returns one entry per page.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 57,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L57"
         },
         {
           "test_id": "tools/github-preview.test.mjs::preview matches the checked out revision and the HTML build",
@@ -10425,6 +10529,14 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L187"
         },
         {
+          "test_id": "tools/test-suites-catalog.test.mjs::Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape",
+          "test_name": "Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape",
+          "description": "Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape.",
+          "file_path": "tools/test-suites-catalog.test.mjs",
+          "line_number": 198,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L198"
+        },
+        {
           "test_id": "tools/turbo-live.test.mjs::two players see the same traffic at the same moment, however they drive",
           "test_name": "two players see the same traffic at the same moment, however they drive",
           "description": "Two players see the same traffic at the same moment, however they drive.",
@@ -11401,24 +11513,24 @@
           "test_name": "checkDeveloperMenu",
           "description": "#188: keep every developer action visible and reachable in the responsive menu.",
           "file_path": "tools/active-players.browser.mjs",
-          "line_number": 236,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/active-players.browser.mjs#L236"
+          "line_number": 243,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/active-players.browser.mjs#L243"
         },
         {
           "test_id": "tools/active-players.browser.mjs::checkIdentity",
           "test_name": "checkIdentity",
           "description": "#193: \"game name (actual name)\" with the email on hover/focus of the actual name; guests unchanged.",
           "file_path": "tools/active-players.browser.mjs",
-          "line_number": 345,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/active-players.browser.mjs#L345"
+          "line_number": 352,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/active-players.browser.mjs#L352"
         },
         {
           "test_id": "tools/active-players.browser.mjs::checkGameRows",
           "test_name": "checkGameRows",
           "description": "Verifies check game rows. (active players)",
           "file_path": "tools/active-players.browser.mjs",
-          "line_number": 480,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/active-players.browser.mjs#L480"
+          "line_number": 487,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/active-players.browser.mjs#L487"
         }
       ]
     },
@@ -11454,23 +11566,31 @@
       "type_label": "UI",
       "workflow_name": "Lobby startup",
       "description": "Playwright verification for the Developer Test Suites dashboard on desktop, mobile, and landscape.",
-      "test_count": 2,
+      "test_count": 3,
       "tests": [
+        {
+          "test_id": "tools/test-suites.browser.mjs::assertHeaderNoOverlap",
+          "test_name": "assertHeaderNoOverlap",
+          "description": "Verifies assert header no overlap. (test suites)",
+          "file_path": "tools/test-suites.browser.mjs",
+          "line_number": 175,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L175"
+        },
         {
           "test_id": "tools/test-suites.browser.mjs::assertNoHorizontalOverflow",
           "test_name": "assertNoHorizontalOverflow",
           "description": "Verifies assert no horizontal overflow. (test suites)",
           "file_path": "tools/test-suites.browser.mjs",
-          "line_number": 175,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L175"
+          "line_number": 226,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L226"
         },
         {
           "test_id": "tools/test-suites.browser.mjs::exerciseViewport",
           "test_name": "exerciseViewport",
           "description": "Verifies exercise viewport. (test suites)",
           "file_path": "tools/test-suites.browser.mjs",
-          "line_number": 191,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L191"
+          "line_number": 242,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites.browser.mjs#L242"
         }
       ]
     },
