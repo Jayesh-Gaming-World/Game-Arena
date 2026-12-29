@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1562,
+  "total_tests": 1564,
   "suites": [
     {
       "suite_name": "security",
@@ -4974,7 +4974,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 826,
+      "test_count": 827,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5445,24 +5445,24 @@
           "test_name": "Bullseye freezes a solo dart mid-flight and scores it once after resume",
           "description": "Bullseye freezes a solo dart mid-flight and scores it once after resume.",
           "file_path": "tools/arena-turns.test.mjs",
-          "line_number": 121,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-turns.test.mjs#L121"
+          "line_number": 123,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-turns.test.mjs#L123"
         },
         {
           "test_id": "tools/arena-turns.test.mjs::Strike Zone calls a full rack cleared after a gutter a spare on both seats",
           "test_name": "Strike Zone calls a full rack cleared after a gutter a spare on both seats",
           "description": "Strike Zone calls a full rack cleared after a gutter a spare on both seats.",
           "file_path": "tools/arena-turns.test.mjs",
-          "line_number": 201,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-turns.test.mjs#L201"
+          "line_number": 203,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-turns.test.mjs#L203"
         },
         {
           "test_id": "tools/arena-turns.test.mjs::Strike Zone distinguishes new racks from spare attempts on tenth-frame bonuses",
           "test_name": "Strike Zone distinguishes new racks from spare attempts on tenth-frame bonuses",
           "description": "Strike Zone distinguishes new racks from spare attempts on tenth-frame bonuses.",
           "file_path": "tools/arena-turns.test.mjs",
-          "line_number": 213,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-turns.test.mjs#L213"
+          "line_number": 215,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/arena-turns.test.mjs#L215"
         },
         {
           "test_id": "tools/audio-settings.test.mjs::no game or sound-effect module reads the old lobby music mute",
@@ -5767,6 +5767,14 @@
           "file_path": "tools/bowling.test.mjs",
           "line_number": 96,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/bowling.test.mjs#L96"
+        },
+        {
+          "test_id": "tools/bowling.test.mjs::Strike Zone secondary actions fit below camera and keep the playfield clear",
+          "test_name": "Strike Zone secondary actions fit below camera and keep the playfield clear",
+          "description": "Strike Zone secondary actions fit below camera and keep the playfield clear.",
+          "file_path": "tools/bowling.test.mjs",
+          "line_number": 109,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/bowling.test.mjs#L109"
         },
         {
           "test_id": "tools/browser-suite-pool.test.mjs::concurrency defaults to 2 and honours BROWSER_SUITE_CONCURRENCY",
@@ -11873,7 +11881,7 @@
         {
           "test_id": "tools/strike-camera.browser.mjs::strike-camera",
           "test_name": "strike-camera",
-          "description": "Feedback #202: Strike Zone's camera angles live in a compact menu on the lane instead of a permanent row under it. Runs the exported app with real mouse, touch and keyboard input.",
+          "description": "Feedback #202: Strike Zone's camera angles live in a compact menu on the lane instead of a permanent row under it. Feedback #234 adds the compact secondary action rail beside the lane. Runs the exported app with real...",
           "file_path": "tools/strike-camera.browser.mjs",
           "line_number": 1,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/strike-camera.browser.mjs#L1"
@@ -12276,7 +12284,7 @@
       "type_label": "Performance",
       "workflow_name": "Lobby startup",
       "description": "TypeScript typecheck plus game loading, medium-quality, and performance budget tests.",
-      "test_count": 41,
+      "test_count": 42,
       "tests": [
         {
           "test_id": "tools/game-loading.test.mjs::a fresh mount recovers a failed game import and reuses successful downloads",
@@ -12605,6 +12613,14 @@
           "file_path": "tools/bowling.test.mjs",
           "line_number": 96,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/bowling.test.mjs#L96"
+        },
+        {
+          "test_id": "tools/bowling.test.mjs::Strike Zone secondary actions fit below camera and keep the playfield clear",
+          "test_name": "Strike Zone secondary actions fit below camera and keep the playfield clear",
+          "description": "Strike Zone secondary actions fit below camera and keep the playfield clear.",
+          "file_path": "tools/bowling.test.mjs",
+          "line_number": 109,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/bowling.test.mjs#L109"
         }
       ]
     },
