@@ -478,7 +478,11 @@ jobs:
       # Only concurrency is limited; every shard and check is retained.
       max-parallel: ${{ github.event_name == 'pull_request' && 4 || 4 }}
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
-    runs-on: ubuntu-24.04
+    # Self-hosted box runners (feedback #361): only when the repo variable
+    # HEAVY_RUNNER is 'box'. Pull requests from forks never use the box; the job
+    # already runs only for ci:admitted pull requests (ci-admission) and for
+    # pushes to main / manual runs. Unset the variable to return to ubuntu-24.04.
+    runs-on: ${{ vars.HEAVY_RUNNER == 'box' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","game-arena-box"]') || 'ubuntu-24.04' }}
     # Some browser checks play whole runs under software rendering.
     # Includes waiting for the shared web build that security publishes.
     timeout-minutes: ${{ matrix.minutes || 35 }}

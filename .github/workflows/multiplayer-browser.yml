@@ -124,7 +124,11 @@ jobs:
     name: Multiplayer / ${{ matrix.group }}
     needs: [multiplayer-plan, multiplayer-build]
     if: needs.multiplayer-plan.outputs.run != 'false'
-    runs-on: ubuntu-24.04
+    # Self-hosted box runners (feedback #361): only when the repo variable
+    # HEAVY_RUNNER is 'box'. Pull requests from forks never use the box; the job
+    # already runs only for ci:admitted pull requests (ci-admission) and for
+    # pushes to main / manual runs. Unset the variable to return to ubuntu-24.04.
+    runs-on: ${{ vars.HEAVY_RUNNER == 'box' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","game-arena-box"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
