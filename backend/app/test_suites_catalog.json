@@ -10813,96 +10813,96 @@
           "test_name": "main and scheduled runs report PR problems without failing; PR runs fail",
           "description": "Main and scheduled runs report PR problems without failing; PR runs fail.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 525,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L525"
+          "line_number": 530,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L530"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)",
           "test_name": "the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)",
           "description": "The jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot).",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 552,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L552"
+          "line_number": 557,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L557"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::owner check sends the verified author plus the claimed actor",
           "test_name": "owner check sends the verified author plus the claimed actor",
           "description": "Owner check sends the verified author plus the claimed actor.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 581,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L581"
+          "line_number": 586,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L586"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::spoofed Lifecycle-Owner fails even when the claimed owner is approved",
           "test_name": "spoofed Lifecycle-Owner fails even when the claimed owner is approved",
           "description": "Spoofed Lifecycle-Owner fails even when the claimed owner is approved.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 591,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L591"
+          "line_number": 596,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L596"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::unapproved owner fails and is not labeled",
           "test_name": "unapproved owner fails and is not labeled",
           "description": "Unapproved owner fails and is not labeled.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 602,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L602"
+          "line_number": 607,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L607"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::a head commit by another account fails",
           "test_name": "a head commit by another account fails",
           "description": "A head commit by another account fails.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 610,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L610"
+          "line_number": 615,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L615"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::an app author is checked with the claimed login",
           "test_name": "an app author is checked with the claimed login",
           "description": "An app author is checked with the claimed login.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 617,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L617"
+          "line_number": 622,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L622"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::rule files: the maintainer account passes, others fail, human owner may change only AGENTS.md",
           "test_name": "rule files: the maintainer account passes, others fail, human owner may change only AGENTS.md",
           "description": "Rule files: the maintainer account passes, others fail, human owner may change only AGENTS.md.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 623,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L623"
+          "line_number": 628,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L628"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::owner checker fails closed without a secret, when unreachable, or on bad answers",
           "test_name": "owner checker fails closed without a secret, when unreachable, or on bad answers",
           "description": "Owner checker fails closed without a secret, when unreachable, or on bad answers.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 639,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L639"
+          "line_number": 644,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L644"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::owner checker sends the bearer secret to the default production URL",
           "test_name": "owner checker sends the bearer secret to the default production URL",
           "description": "Owner checker sends the bearer secret to the default production URL.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 651,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L651"
+          "line_number": 656,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L656"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::an unavailable owner check fails the run as an error, even on sweeps",
           "test_name": "an unavailable owner check fails the run as an error, even on sweeps",
           "description": "An unavailable owner check fails the run as an error, even on sweeps.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 664,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L664"
+          "line_number": 669,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L669"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::workflow keeps pull_request; the owner-check env is applied by CI Agent",
           "test_name": "workflow keeps pull_request; the owner-check env is applied by CI Agent",
           "description": "Workflow keeps pull_request; the owner-check env is applied by CI Agent.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 673,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L673"
+          "line_number": 678,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L678"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",
