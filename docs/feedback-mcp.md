@@ -120,7 +120,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   without waiting for CI. A pull request is merged only after all four
   mandatory GitHub Actions checks (`enforce-rules`, `security`,
   `game-performance` and `watchdog`) and every selected path-scoped check
-  pass on its current head.
+  pass on its current head. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
   In stage 4 (Fix), after the pull request is converted back to draft for a
   failed check, a merge conflict or a review send-back, and before fixing it,
   the worker MUST atomically claim the `address_ci_failures` job with

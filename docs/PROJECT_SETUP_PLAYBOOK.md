@@ -221,7 +221,7 @@ Inspect the failed job log, fix
 the pull request or merge current `main` into the branch once an unrelated fix lands there,
 and push a new commit so a clean run starts. All four mandatory checks and
 every selected path-scoped check that runs on the pull request must pass
-before it is reviewed or merged. See
+before it is reviewed or merged. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge. See
 [CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass).
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
@@ -320,7 +320,7 @@ The same contract applies to every person and every assistant.
 5. **Review.** Once `enforce-rules`, `security`, `game-performance`,
    `watchdog` and every selected path-scoped check pass on the latest head,
    Code review acquires `pr_review` with `claim_pr_job` (`job_type: "pr_review"`)
-   and reviews the diff, tests and quality. CI merges only when the review is
+   and reviews the diff, tests and quality. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge. CI merges only when the review is
    satisfactory; otherwise CI sends the PR back to draft with comments, returning it to
    stage 4 (Fix).
 6. **After merge: `fixed`.** Record the PR URL and merge commit in

@@ -215,15 +215,42 @@ was removed.
 The default-branch guard applies the same pull request rules and the
 structural `enforce-rules` comparison. It also fails a collaborator pull
 request that changes the guard workflow or its scripts, renames one of the
-workflows that starts the guard, or adds another workflow that reports the
-check name `enforce-rules`. The guard publishes a check named `enforce-rules-guard` on the pull
+workflows that starts the guard, adds another workflow that reports the
+check name `enforce-rules` or `enforce-rules-guard`, or adds or changes
+a workflow that can publish checks or commit statuses. Collaborator workflow
+changes must declare explicit permissions and must not grant `checks: write`, `statuses: write` or `write-all`.
+The guard publishes a check named `enforce-rules-guard` on the pull
 request head SHA, because a `workflow_run` job is attached to the default
-branch rather than the pull request. That check must pass before the pull
-request is marked ready or merged. A rule violation does not fail the
+branch rather than the pull request. A rule violation does not fail the
 default-branch workflow run itself.
 
+**Review and merge gate.** CI Agent, before sending a pull request to review
+as green, Code Review Agent, before claiming `pr_review`, and CI Agent again
+immediately before merging must run the gate from a checkout of the default
+branch, never from the pull request:
+
+```sh
+node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>
+```
+
+It reads GitHub only and exits 0 only when the latest trusted
+`enforce-rules-guard` check on the current head is completed with conclusion
+`success`. A missing, pending, failed, skipped or unreadable result, or an API
+error, means the head is not green, even if renaming or removing the
+`Lobby startup` name stopped the guard from running. Merge only that same
+head SHA. The gate accepts only a check whose id, pull request, head and
+conclusion are recorded in a notice annotation on a job in the check suite of
+a `workflow_run` of `.github/workflows/enforce-rules-guard.yml` on the default
+branch. Checks and commit statuses supplied by any other workflow are not
+accepted. Run this gate for every author once the guard is on `main`.
+
+Authors may still mark a finished pull request ready before CI, as the
+[lifecycle](pr-lifecycle-claims.md) allows. Marking it ready does not make
+the head green.
+
 The guard starts only after this workflow exists on `main`. Until then, the
-in-workflow checker remains the backstop.
+gate reports the initial bootstrap exception and the in-workflow checker
+remains the backstop.
 
 **Reuse on another project.** Keep the protected job in the shared workflow,
 copy `tools/enforce_rules_job_guard.mjs`, call it from the rule checker with
@@ -458,7 +485,7 @@ every other assistant or scheduler, and human contributors.
   it is not needed: it logs `Skipping two-players` and exits 0, which counts
   as a pass. A failed or pending selected check, or a selected check that
   should have run but is missing, blocks review and merge, even
-  when the four mandatory checks passed.
+  when the four mandatory checks passed. Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge.
 - **Action on failure.** Inspect the failed job log. Fix any problem in the
   pull request, or merge current `main` into the branch once an unrelated
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
@@ -490,7 +517,7 @@ For a [PR from a personal fork](../CONTRIBUTING.md), open the upstream PR's
 SHA. If GitHub shows **Awaiting approval**, ask a maintainer to review and
 approve the run. A Vercel preview authorization notice does not block review.
 
-1. Check `enforce-rules`, `security`, `game-performance` and `watchdog`.
+1. Check `enforce-rules`, `security`, `game-performance` and `watchdog`. Also run the [default-branch review and merge gate](#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
    Report each result and a link to its run on the PR. Inspect other jobs
    for regressions, including the lobby and dialog tests.
 2. Match the [isolated preview](#isolated-preview-in-github-actions) to the

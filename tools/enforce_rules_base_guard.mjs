@@ -20,6 +20,7 @@ import { pathToFileURL } from "node:url";
 import { evaluatePrRules } from "./check_pr_rules.mjs";
 import { LOBBY_WORKFLOW, parseWorkflowYaml } from "./enforce_rules_job_guard.mjs";
 import { OWNER } from "./check_pr_rules.mjs";
+import { formatGuardRecord, guardExternalId, guardPublisherErrors } from "./enforce_rules_review_gate.mjs";
 
 export const GUARD_WORKFLOW = ".github/workflows/enforce-rules-guard.yml";
 
@@ -30,6 +31,7 @@ export const TRUSTED_GUARD_PATHS = [
   GUARD_WORKFLOW,
   ".github/workflows/enforce-rules-guard.yaml",
   "tools/enforce_rules_base_guard.mjs",
+  "tools/enforce_rules_review_gate.mjs",
   "tools/check_pr_rules.mjs",
   "tools/enforce_rules_job_guard.mjs",
   "tools/approved_contributor_gate.mjs",
@@ -130,6 +132,19 @@ export function baseGuardExtraErrors({ author = "", files = [], workflowTexts = 
   }
   for (const path of paths) {
     if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) continue;
+    if (!TRUSTED_GUARD_PATHS.includes(path)) {
+      let pair = workflowTexts[path];
+      if (!pair && path === LOBBY_WORKFLOW && workflowGuard?.checked) pair = workflowGuard;
+      if (pair && pair.checked !== false && typeof pair.headText === "string") {
+        try {
+          errors.push(...guardPublisherErrors(path, parseWorkflowYaml(pair.headText)));
+        } catch {
+          errors.push(path + " could not be parsed while checking whether it can publish enforce-rules-guard. Failing closed.");
+        }
+      } else if (!(pair && pair.checked !== false && pair.headText === null)) {
+        errors.push(path + " changed, but the base-branch guard could not verify whether it can publish enforce-rules-guard. Failing closed.");
+      }
+    }
     if (path === LOBBY_WORKFLOW) continue;
     if (TRUSTED_GUARD_PATHS.includes(path)) continue;
     const pair = workflowTexts[path];
@@ -284,7 +299,7 @@ export async function inspectPullRequest({ pr, repo, token, fetchImpl = fetch })
 }
 
 
-export async function publishPullRequestCheck({ repo, token, sha, conclusion, summary, fetchImpl = fetch }) {
+export async function publishPullRequestCheck({ repo, token, sha, conclusion, summary, fetchImpl = fetch, runId = process.env.GITHUB_RUN_ID, prNumber = null }) {
   const res = await fetchImpl(`https://api.github.com/repos/${repo}/check-runs`, {
     method: "POST",
     headers: { ...apiHeaders(token), "Content-Type": "application/json" },
@@ -292,6 +307,10 @@ export async function publishPullRequestCheck({ repo, token, sha, conclusion, su
       name: "enforce-rules-guard",
       head_sha: sha,
       status: "completed",
+      ...(runId && prNumber ? {
+        external_id: guardExternalId(runId, prNumber),
+        details_url: "https://github.com/" + repo + "/actions/runs/" + runId,
+      } : {}),
       conclusion,
       output: {
         title: conclusion === "success" ? "enforce-rules-guard passed" : "enforce-rules-guard failed",
@@ -300,8 +319,23 @@ export async function publishPullRequestCheck({ repo, token, sha, conclusion, su
     }),
   });
   if (!res.ok) throw new Error(`Could not publish enforce-rules-guard on ${sha}: ${res.status}`);
+  return res.json();
 }
 
+// This annotation belongs to the default-branch guard's own job. The review
+// and merge gate reads it from that job to authenticate the published check.
+export function guardRecordAnnotation({ check, prNumber, sha, conclusion, runId }) {
+  if (!check || !Number.isSafeInteger(check.id)) throw new Error("Published enforce-rules-guard check has no id");
+  if (!/^\d+$/.test(String(runId ?? ""))) throw new Error("Guard workflow run id is unavailable");
+  return formatGuardRecord({
+    version: 1,
+    check_id: check.id,
+    pr: Number(prNumber),
+    head_sha: sha,
+    run_id: String(runId),
+    conclusion,
+  });
+}
 async function main() {
   const eventPath = process.env.GITHUB_EVENT_PATH;
   const repo = process.env.GITHUB_REPOSITORY || process.env.REPO;
@@ -364,7 +398,10 @@ async function main() {
     // Publish on the pull request head. workflow_run jobs themselves are
     // attached to the default branch, so a failed job there would look like a
     // main failure and would not appear on the pull request.
-    await publishPullRequestCheck({ repo, token, sha, conclusion, summary });
+    const runId = process.env.GITHUB_RUN_ID;
+    if (!/^\d+$/.test(String(runId ?? ""))) throw new Error("Guard workflow run id is unavailable");
+    const check = await publishPullRequestCheck({ repo, token, sha, conclusion, summary, runId, prNumber: pr.number });
+    console.log(guardRecordAnnotation({ check, prNumber: pr.number, sha, conclusion, runId }));
   }
 }
 

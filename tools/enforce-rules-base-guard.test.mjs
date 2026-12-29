@@ -27,7 +27,9 @@ test("base-branch guard workflow runs from workflow_run and never checks out pul
   assert.match(GUARD_WF, /workflows: \["Lobby startup", "Multiplayer browser", "Isolated Game Arena preview"\]/);
   assert.match(GUARD_WF, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.doesNotMatch(GUARD_WF, /pull_request\.head/);
-  assert.doesNotMatch(GUARD_WF, /github\.event\.workflow_run\.head_sha/);
+  // The triggering SHA may appear only in the display title, never in checkout.
+  const execution = GUARD_WF.split(/\r?\n/).filter((line) => !line.startsWith("run-name:")).join("\n");
+  assert.doesNotMatch(execution, /github\.event\.workflow_run\.head_sha/);
   assert.match(GUARD_WF, /node tools\/enforce_rules_base_guard\.mjs/);
   assert.match(GUARD_WF, /persist-credentials: false/);
   assert.match(GUARD_WF, /contents: read/);

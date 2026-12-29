@@ -118,7 +118,7 @@ and the maintainer's agents:
 - **Checks first.** The reviewer waits until the four mandatory GitHub
   Actions checks (`enforce-rules`, `security`, `game-performance` and
   `watchdog`) and every selected path-scoped check that runs on the pull
-  request finish on the latest head commit.
+  request finish on the latest head commit. Also run the [default-branch review and merge gate](docs/ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
 - **Full review.** The reviewer claims `pr_review` with `claim_pr_job`
   (`job_type: "pr_review"`) and reads the whole diff, the tests and the
   quality of the change, including visual quality for UI and game changes,
@@ -132,7 +132,8 @@ and the maintainer's agents:
 - **Merge only when satisfied.** The reviewer merges a pull request only
   when the four mandatory checks and every selected path-scoped check that
   runs on the pull request pass and the review is satisfactory, and
-  resolves merge conflicts onto `main` when needed. After the merge, the
+  resolves merge conflicts onto `main` when needed.
+  Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge. See [docs/ci.md](docs/ci.md#protected-enforce-rules-job-feedback-249). After the merge, the
   linked feedback item is marked `fixed`.
 - **Upstream access and operations.** The maintainer's agents push branches
   directly to `Jayesh-Gaming-World/Game-Arena`. The maintainer verifies
@@ -541,7 +542,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   without waiting for CI. A pull request is merged only after all four
   mandatory GitHub Actions checks (`enforce-rules`, `security`,
   `game-performance` and `watchdog`) and every selected path-scoped check
-  pass on its current head.
+  pass on its current head. Also run the [default-branch review and merge gate](docs/ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
   In stage 4 (Fix), after the pull request is converted back to draft for a
   failed check, a merge conflict or a review send-back, and before fixing it,
   the worker MUST atomically claim the `address_ci_failures` job with
@@ -777,7 +778,7 @@ manual runs are always admitted. See
   [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
   Follow the [fork PR checks](docs/ci.md#checks-for-pull-requests-from-forks)
   on the latest head. Post the results on the PR. CI merges only after
-  the four mandatory checks and every selected path-scoped check pass.
+  the four mandatory checks and every selected path-scoped check pass. Also run the [default-branch review and merge gate](docs/ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
 - If the pull request is converted back to draft for a failure, conflict or
   review send-back, atomically claim the `address_ci_failures` lifecycle job
   with `claim_pr_job` (`job_type: "address_ci_failures"`) before making changes

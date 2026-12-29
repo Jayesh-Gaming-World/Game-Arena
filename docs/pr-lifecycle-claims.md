@@ -48,7 +48,7 @@ per-job MCP claims, without a machine heartbeat or a separate state store.
 Each PR has exactly one owner per stage. Marking ready starts no CI. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
-path-scoped check must pass on the current head.
+path-scoped check must pass on the current head. Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge.
 Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits.
 
 In stage 4, claim `address_ci_failures` on the PR's current head before starting
@@ -83,7 +83,7 @@ green to claim `address_ci_failures` or mark the PR ready. Before claiming
 `pr_review`, reviewing and merging, Code review and CI validate all four mandatory
 checks (`enforce-rules`, `security`, `game-performance` and `watchdog`), every
 selected path-scoped check that runs on the pull request, and applicable
-verification on that SHA. A failed check is resolved
+verification on that SHA. Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge. A failed check is resolved
 by inspecting its log, fixing the
 pull request or merging current `main` into the branch after an unrelated fix lands there,
 and pushing a new commit. See

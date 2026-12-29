@@ -62,7 +62,7 @@ match is uncertain, check each PR’s **Checks** tab directly.
   `claim_pr_job` (`job_type: "address_ci_failures"`) before making changes and
   mark it ready again under that `address_ci_failures` claim. All four checks
   and every selected path-scoped check must pass on the same head before
-  Code review claims `pr_review` and CI merges. Recheck the head immediately before
+  Code review claims `pr_review` and CI merges. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge. Recheck the head immediately before
   marking it ready.
   If it moved, repeat verification. Leave merging to upstream.
 - **Merged into upstream main.** Follow the [post-merge steps](../CONTRIBUTING.md#verify-and-finish).

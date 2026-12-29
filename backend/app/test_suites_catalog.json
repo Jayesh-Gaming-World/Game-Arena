@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1622,
+  "total_tests": 1635,
   "suites": [
     {
       "suite_name": "security",
@@ -5062,7 +5062,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 874,
+      "test_count": 887,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -8277,56 +8277,56 @@
           "test_name": "collaborator rewriting enforce-rules steps so the checker is never invoked fails the base guard",
           "description": "Collaborator rewriting enforce-rules steps so the checker is never invoked fails the base guard.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 37,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L37"
+          "line_number": 39,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L39"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator setting jobs.enforce-rules if to false fails the base guard",
           "test_name": "collaborator setting jobs.enforce-rules if to false fails the base guard",
           "description": "Collaborator setting jobs.enforce-rules if to false fails the base guard.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 50,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L50"
+          "line_number": 52,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L52"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator editing an unrelated lobby job still passes the base guard",
           "test_name": "collaborator editing an unrelated lobby job still passes the base guard",
           "description": "Collaborator editing an unrelated lobby job still passes the base guard.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 63,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L63"
+          "line_number": 65,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L65"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::owner may rewrite jobs.enforce-rules",
           "test_name": "owner may rewrite jobs.enforce-rules",
           "description": "Owner may rewrite jobs.enforce-rules.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 71,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L71"
+          "line_number": 73,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L73"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator changing the default-branch guard workflow fails",
           "test_name": "collaborator changing the default-branch guard workflow fails",
           "description": "Collaborator changing the default-branch guard workflow fails.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 84,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L84"
+          "line_number": 86,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L86"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator renaming a guard trigger workflow fails",
           "test_name": "collaborator renaming a guard trigger workflow fails",
           "description": "Collaborator renaming a guard trigger workflow fails.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 92,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L92"
+          "line_number": 94,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L94"
         },
         {
           "test_id": "tools/enforce-rules-base-guard.test.mjs::collaborator adding another workflow that reports enforce-rules fails",
           "test_name": "collaborator adding another workflow that reports enforce-rules fails",
           "description": "Collaborator adding another workflow that reports enforce-rules fails.",
           "file_path": "tools/enforce-rules-base-guard.test.mjs",
-          "line_number": 102,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L102"
+          "line_number": 104,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-base-guard.test.mjs#L104"
         },
         {
           "test_id": "tools/enforce-rules-job-guard.test.mjs::workflow parses and the unchanged workflow passes the guard",
@@ -8551,6 +8551,110 @@
           "file_path": "tools/enforce-rules-job-guard.test.mjs",
           "line_number": 261,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-job-guard.test.mjs#L261"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::collaborator",
+          "test_name": "collaborator",
+          "description": "Collaborator.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 139,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L139"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::a trusted successful guard check on the current head allows review and merge",
+          "test_name": "a trusted successful guard check on the current head allows review and merge",
+          "description": "A trusted successful guard check on the current head allows review and merge.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 164,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L164"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::a missing guard check blocks review and merge, including when only an older head passed",
+          "test_name": "a missing guard check blocks review and merge, including when only an older head passed",
+          "description": "A missing guard check blocks review and merge, including when only an older head passed.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 171,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L171"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::failed, pending, skipped, neutral and cancelled trusted guard results block",
+          "test_name": "failed, pending, skipped, neutral and cancelled trusted guard results block",
+          "description": "Failed, pending, skipped, neutral and cancelled trusted guard results block.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 180,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L180"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::the latest trusted result decides, and failed guard workflows or pending newer runs block",
+          "test_name": "the latest trusted result decides, and failed guard workflows or pending newer runs block",
+          "description": "The latest trusted result decides, and failed guard workflows or pending newer runs block.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 194,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L194"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::checks supplied by a pull request workflow or another app cannot satisfy the gate",
+          "test_name": "checks supplied by a pull request workflow or another app cannot satisfy the gate",
+          "description": "Checks supplied by a pull request workflow or another app cannot satisfy the gate.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 223,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L223"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::guard records must come from the default-branch workflow_run",
+          "test_name": "guard records must come from the default-branch workflow_run",
+          "description": "Guard records must come from the default-branch workflow_run.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 257,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L257"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::a forged newer success does not replace a trusted result, and later pages are read",
+          "test_name": "a forged newer success does not replace a trusted result, and later pages are read",
+          "description": "A forged newer success does not replace a trusted result, and later pages are read.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 277,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L277"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::API errors and a changed head fail closed",
+          "test_name": "API errors and a changed head fail closed",
+          "description": "API errors and a changed head fail closed.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 292,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L292"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::only the default branch determines the initial bootstrap exception",
+          "test_name": "only the default branch determines the initial bootstrap exception",
+          "description": "Only the default branch determines the initial bootstrap exception.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 309,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L309"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::collaborators cannot add workflows that can publish enforce-rules-guard",
+          "test_name": "collaborators cannot add workflows that can publish enforce-rules-guard",
+          "description": "Collaborators cannot add workflows that can publish enforce-rules-guard.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 330,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L330"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::collaborators cannot change the review and merge gate",
+          "test_name": "collaborators cannot change the review and merge gate",
+          "description": "Collaborators cannot change the review and merge gate.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 360,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L360"
+        },
+        {
+          "test_id": "tools/enforce-rules-review-gate.test.mjs::guard workflow and review instructions use the default-branch gate",
+          "test_name": "guard workflow and review instructions use the default-branch gate",
+          "description": "Guard workflow and review instructions use the default-branch gate.",
+          "file_path": "tools/enforce-rules-review-gate.test.mjs",
+          "line_number": 371,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review-gate.test.mjs#L371"
         },
         {
           "test_id": "tools/fast-hoops-hands.test.mjs::hands are compact and built from finite, outward-facing geometry",

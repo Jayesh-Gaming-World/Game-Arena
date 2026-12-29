@@ -5,7 +5,7 @@ Only maintainers can run the Code review agent.
 ## Responsibilities
 
 - Reviews only when CI sends a `ci-review-request` for an admitted ready PR
-  whose current head is all green.
+  whose current head is all green. Once the guard is on `main`, run `node tools/enforce_rules_review_gate.mjs <pr-number> --sha <head-sha>` from the default branch before treating the head as green, before review and before merging; a missing, unsuccessful or untrusted `enforce-rules-guard` result blocks review and merge.
 - Claims `pr_review` per round. Reviews the full diff and all earlier threads
   for correctness, security, tests, desktop/mobile/landscape for UI, focused
   scope, and PR rules. Any unaddressed earlier comment means the review is not

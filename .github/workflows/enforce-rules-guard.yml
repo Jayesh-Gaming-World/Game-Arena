@@ -1,4 +1,5 @@
 name: Enforce rules guard
+run-name: Enforce rules guard ${{ github.event.workflow_run.head_sha }}
 
 # Default-branch guard for feedback #249.
 # workflow_run workflows are loaded from the default branch, so a pull request
