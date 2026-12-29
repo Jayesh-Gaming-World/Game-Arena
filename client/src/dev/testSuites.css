@@ -389,6 +389,10 @@
    which is fine for icon buttons but clips Test Suites text labels. Mobile
    landscape (844x390) is wider than 720px, so restore label-sized buttons there. */
 @media (max-height: 500px) and (min-width: 721px) {
+  /* Let rows scroll past the header in the short landscape list. */
+  .devts-tablehead {
+    position: static;
+  }
   .devts .devfb-heading .devfb-btn {
     width: auto;
     min-width: 40px;

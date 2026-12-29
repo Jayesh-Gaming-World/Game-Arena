@@ -26,7 +26,7 @@
 // approval because GITHUB_TOKEN reopened the pull request are approved (#298).
 
 import { appendFileSync } from "node:fs";
-import { fetchWithRetry, RateLimitError, INFRA_MESSAGE } from "./github-api-retry.mjs";
+import { fetchWithRetry, cliRetryDeps, RateLimitError, INFRA_MESSAGE } from "./github-api-retry.mjs";
 import { pathToFileURL } from "node:url";
 
 export const CRITICAL_LABEL = "priority:critical";
@@ -164,7 +164,7 @@ export function isHealthyCancelledRun(run, jobs) {
 // GitHub API client
 // ---------------------------------------------------------------------------
 
-export function createClient({ token, repo, api = "https://api.github.com", fetchImpl = fetch, log = console.log } = {}) {
+export function createClient({ token, repo, api = "https://api.github.com", fetchImpl = fetch, log = console.log, retryDeps = {} } = {}) {
   const headers = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
@@ -172,7 +172,7 @@ export function createClient({ token, repo, api = "https://api.github.com", fetc
   };
   async function request(method, path, body) {
     const url = path.startsWith("http") ? path : `${api}/repos/${repo}${path}`;
-    const res = await fetchWithRetry(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, { fetchImpl });
+    const res = await fetchWithRetry(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, { ...retryDeps, fetchImpl });
     let data = null;
     const text = await res.text();
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
@@ -608,8 +608,8 @@ export async function cancelSupersededPriorityRuns(client) {
 async function main() {
   const cmd = process.argv[2];
   const env = process.env;
-  const client = createClient({ token: env.GITHUB_TOKEN || env.GH_TOKEN, repo: env.REPO || env.GITHUB_REPOSITORY });
   try {
+    const client = createClient({ token: env.GITHUB_TOKEN || env.GH_TOKEN, repo: env.REPO || env.GITHUB_REPOSITORY, retryDeps: cliRetryDeps(env) });
     if (cmd === "check-labels") {
       let eventLabels;
       try { eventLabels = env.PR_LABELS ? JSON.parse(env.PR_LABELS) : undefined; } catch { eventLabels = undefined; }

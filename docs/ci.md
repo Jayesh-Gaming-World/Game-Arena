@@ -241,6 +241,12 @@ for up to about 12 minutes. Other errors fail at once. If the limit is still
 in place after the budget, the job fails with `infra: GitHub API rate limit`,
 which marks an infrastructure failure rather than an author failure.
 
+CLI calls share one cumulative waiting budget across paginated requests and all
+steps in the same GitHub Actions job (feedback #307). `enforce-rules` sets
+`GITHUB_API_RETRY_BUDGET_MINUTES` to 8 minutes and its job timeout to 12 minutes,
+leaving 4 minutes for normal work and for reporting the infrastructure failure.
+Every job using the helper must have a timeout greater than its retry budget.
+
 `enforce-rules` lists pull request files through this helper instead of
 `gh api`. The priority label check reads the labels from the event payload and
 only calls the API for issue events when a priority label is present.
