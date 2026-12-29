@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1564,
+  "total_tests": 1568,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 616,
+      "test_count": 620,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1717,6 +1717,38 @@
           "file_path": "backend/tests/test_contributors.py",
           "line_number": 246,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_contributors.py#L246"
+        },
+        {
+          "test_id": "backend/tests/test_db_schema.py::test_core_schema_order_and_one_time_identity_migration",
+          "test_name": "test_core_schema_order_and_one_time_identity_migration",
+          "description": "Verifies core schema order and one time identity migration. (db schema)",
+          "file_path": "backend/tests/test_db_schema.py",
+          "line_number": 79,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L79"
+        },
+        {
+          "test_id": "backend/tests/test_db_schema.py::test_startup_features_run_in_original_order_after_commit_and_retry",
+          "test_name": "test_startup_features_run_in_original_order_after_commit_and_retry",
+          "description": "Verifies startup features run in original order after commit and retry. (db schema)",
+          "file_path": "backend/tests/test_db_schema.py",
+          "line_number": 112,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L112"
+        },
+        {
+          "test_id": "backend/tests/test_db_schema.py::test_core_failure_retries_before_any_post_commit_initializer",
+          "test_name": "test_core_failure_retries_before_any_post_commit_initializer",
+          "description": "Verifies core failure retries before any post commit initializer. (db schema)",
+          "file_path": "backend/tests/test_db_schema.py",
+          "line_number": 149,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L149"
+        },
+        {
+          "test_id": "backend/tests/test_db_schema.py::test_repeated_schema_initialization_preserves_existing_domain_rows",
+          "test_name": "test_repeated_schema_initialization_preserves_existing_domain_rows",
+          "description": "Verifies repeated schema initialization preserves existing domain rows. (db schema)",
+          "file_path": "backend/tests/test_db_schema.py",
+          "line_number": 167,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L167"
         },
         {
           "test_id": "backend/tests/test_dev_ac_reload.py::test_empty_whitelist_disables_reload_even_for_a_developer",
