@@ -25,6 +25,7 @@
 // API: failed jobs are never rerun.
 
 import { appendFileSync } from "node:fs";
+import { fetchWithRetry, RateLimitError, INFRA_MESSAGE } from "./github-api-retry.mjs";
 import { pathToFileURL } from "node:url";
 
 export const CRITICAL_LABEL = "priority:critical";
@@ -170,7 +171,7 @@ export function createClient({ token, repo, api = "https://api.github.com", fetc
   };
   async function request(method, path, body) {
     const url = path.startsWith("http") ? path : `${api}/repos/${repo}${path}`;
-    const res = await fetchImpl(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetchWithRetry(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, { fetchImpl });
     let data = null;
     const text = await res.text();
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
@@ -254,10 +255,16 @@ function summary(line) {
 // Commands
 // ---------------------------------------------------------------------------
 
-export async function checkLabels(client, prNumber) {
-  const pr = await client.request("GET", `/pulls/${prNumber}`);
-  if (!pr.ok) throw new Error(`Could not read pull request #${prNumber}: HTTP ${pr.status}`);
-  const labels = labelNames(pr.data);
+export async function checkLabels(client, prNumber, eventLabels) {
+  let labels;
+  if (Array.isArray(eventLabels)) {
+    // The pull_request payload already lists the labels; no API call needed.
+    labels = labelNames({ labels: eventLabels });
+  } else {
+    const pr = await client.request("GET", `/pulls/${prNumber}`);
+    if (!pr.ok) throw new Error(`Could not read pull request #${prNumber}: HTTP ${pr.status}`);
+    labels = labelNames(pr.data);
+  }
   if (!labels.some((l) => PRIORITY_LABELS.includes(l))) {
     return { ok: true, errors: [], checked: [], skipped: true };
   }
@@ -516,7 +523,9 @@ async function main() {
   const client = createClient({ token: env.GITHUB_TOKEN || env.GH_TOKEN, repo: env.REPO || env.GITHUB_REPOSITORY });
   try {
     if (cmd === "check-labels") {
-      const result = await checkLabels(client, env.PR_NUMBER);
+      let eventLabels;
+      try { eventLabels = env.PR_LABELS ? JSON.parse(env.PR_LABELS) : undefined; } catch { eventLabels = undefined; }
+      const result = await checkLabels(client, env.PR_NUMBER, eventLabels);
       if (result.skipped) console.log("priority labels: none on this pull request.");
       for (const c of result.checked) console.log(`priority labels: ${c.label} last applied by ${c.actor ?? "unknown"}`);
       if (!result.ok) {
@@ -561,6 +570,10 @@ async function main() {
     console.error("usage: ci-priority-lane.mjs check-labels|gate|promote|preempt|preempt-active|resume");
     process.exit(2);
   } catch (err) {
+    if (cmd === "check-labels" && err instanceof RateLimitError) {
+      console.log(`::error title=${INFRA_MESSAGE}::${err.message}. This is an infrastructure failure, not an author failure.`);
+      process.exit(1);
+    }
     if (cmd === "check-labels") {
       console.log(`::error title=enforce-rules::Could not verify who applied the priority labels: ${err.message}`);
       process.exit(1);

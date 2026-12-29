@@ -105,33 +105,15 @@ test("resume only considers cancelled runs with no failed job", () => {
   assert.deepEqual([...ids], [44]);
 });
 
-test("workflow lanes, labeled gating, and queue rules", () => {
-  const lobby = read(".github/workflows/lobby-smoke.yml");
-  const multi = read(".github/workflows/multiplayer-browser.yml");
-  const preview = read(".github/workflows/isolated-preview.yml");
-  const promoter = read(".github/workflows/priority-lane.yml");
-  for (const text of [lobby, multi, preview]) {
-    assert.match(text, /queue: max/);
-    assert.match(text, /cancel-in-progress: false/);
-    assert.doesNotMatch(text.split(/\njobs:/)[0], /^\s*cancel-in-progress: true\s*$/m);
-    assert.match(text, /draft-slot-/);
-    assert.match(text, /priority:critical/);
-    assert.match(text, /priority:high/);
-    assert.doesNotMatch(text, /labeled/, "main CI workflows must not start on label events");
-    assert.doesNotMatch(text, /ignored-label-event/);
-    assert.doesNotMatch(text, /priority-promotion/);
-    assert.match(text, /ready_for_review/);
-  }
-  assert.match(lobby, /^      max-parallel: 20$/m);
-  assert.match(lobby, /node tools\/ci-priority-lane\.mjs check-labels/);
-  assert.match(lobby, /node tools\/ci-priority-lane\.mjs gate/);
-  assert.match(promoter, /types: \[labeled, ready_for_review\]/);
-  assert.match(promoter, /github\.event\.label\.name == 'priority:critical'/);
-  assert.match(promoter, /github\.event\.label\.name == 'priority:high'/);
-  assert.doesNotMatch(promoter, /^\s*pull_request_target\s*:/m);
-  assert.doesNotMatch(promoter, /rerun/);
+test("priority-lane.yml is deleted and no workflow calls the priority lane tooling except check-labels", () => {
   const files = readdirSync(new URL(".github/workflows/", root));
-  assert.ok(files.includes("priority-lane.yml"));
+  assert.ok(!files.includes("priority-lane.yml"));
+  for (const name of files) {
+    const text = read(".github/workflows/" + name);
+    assert.doesNotMatch(text, /ci-priority-lane\.mjs (gate|preempt|promote|resume|preempt-active)/, name);
+    assert.doesNotMatch(text, /draft-slot-/, name);
+  }
+  assert.match(read(".github/workflows/lobby-smoke.yml"), /node tools\/ci-priority-lane\.mjs check-labels/);
   void yaml;
 });
 
@@ -277,46 +259,4 @@ test("priority label promotion still cancels active runs of that draft before re
   assert.deepEqual(cancelled, [100]);
   assert.equal(result.restarted, true);
   assert.deepEqual(patches, [{ state: "closed" }, { state: "open" }]);
-});
-
-test("Lobby startup assigns standard drafts to 15 queued slots and preserves the fast lane", () => {
-  const lobby = read(".github/workflows/lobby-smoke.yml");
-  const top = lobby.split(/\njobs:/)[0];
-  const block = top.match(/\nconcurrency:\n  group: >-\n([\s\S]*?)\n  cancel-in-progress:([^\n]*)\n  queue:([^\n]*)/);
-  assert.ok(block, "top-level concurrency block");
-  assert.equal(block[2].trim(), "false");
-  assert.equal(block[3].trim(), "max");
-  assert.match(top, /standard drafts: 15 shared slots, queued with queue: max/);
-  const expression = block[1].trim();
-  assert.ok(expression.startsWith("$" + "{{") && expression.endsWith("}}"));
-  const body = expression.slice(3, -2).replace(/github\.event\.pull_request\.labels\.\*\.name/g, "labelNames(github)");
-  assert.ok(body.length < 21000, "GitHub expression length limit");
-  const format = (pattern, ...args) => pattern.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
-  const endsWith = (value, suffix) => String(value).toLowerCase().endsWith(String(suffix).toLowerCase());
-  const contains = (values, item) => values.includes(item);
-  const labelNames = github => (github.event.pull_request?.labels ?? []).map(label => label.name);
-  const evaluate = new Function("github", "format", "endsWith", "contains", "labelNames", "return (" + body + ");");
-  const group = (event, number, draft = true, labels = []) => evaluate({
-    workflow: "Lobby startup", run_id: 9000, event_name: event,
-    event: event === "pull_request" ? { pull_request: { number, draft, labels: labels.map(name => ({ name })) } } : {},
-  }, format, endsWith, contains, labelNames);
-
-  const counts = new Map();
-  for (let number = 1; number <= 1000; number++) {
-    const suffix = number % 100;
-    const expected = "Lobby startup-draft-slot-" + (suffix % 15);
-    assert.equal(group("pull_request", number), expected, "PR #" + number);
-    assert.equal(group("pull_request", number, true, ["actor:grok-bot"]), expected);
-    if (number >= 100 && number < 200) counts.set(expected, (counts.get(expected) ?? 0) + 1);
-  }
-  assert.equal(counts.size, 15);
-  for (const count of counts.values()) assert.ok(count === 6 || count === 7);
-
-  for (const number of [1, 10, 300, 314, 321]) {
-    assert.equal(group("pull_request", number, false), "Lobby startup-fast-pr-" + number);
-    for (const label of ["priority:high", "priority:critical"])
-      assert.equal(group("pull_request", number, true, [label]), "Lobby startup-fast-pr-" + number);
-  }
-  assert.equal(group("push"), "Lobby startup-fast-9000");
-  assert.equal(group("workflow_dispatch"), "Lobby startup-fast-9000");
 });
