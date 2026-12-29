@@ -117,6 +117,7 @@ def test_removing_an_email_revokes_existing_sessions(client, monkeypatch, dev):
     assert client.get("/api/dev/feedback", headers=dev).status_code == 200
     monkeypatch.setenv("DEV_MODE_EMAILS", "someone@else.test")
     assert client.get("/api/dev/feedback", headers=dev).status_code == 403
+    assert client.get("/api/dev/review-knowledge", headers=dev).status_code == 403
     assert client.get("/api/me", headers=dev).json()["is_dev"] is False
 
 
@@ -124,6 +125,7 @@ def test_removing_an_email_revokes_existing_sessions(client, monkeypatch, dev):
 def test_signed_out_and_guest_requests_get_401(client, headers):
     assert client.get("/api/me", headers=headers).status_code == 401
     assert client.get("/api/dev/feedback", headers=headers).status_code == 401
+    assert client.get("/api/dev/review-knowledge", headers=headers).status_code == 401
     assert client.patch("/api/dev/feedback/1", headers=headers, json={"priority": "P0"}).status_code == 401
     guest = {**headers, "X-Guest-Id": str(uuid.uuid4())}
     assert client.get("/api/dev/feedback", headers=guest).status_code == 401
@@ -289,15 +291,22 @@ def test_edit_saves_and_clears_learning_metadata(client, dev):
         "scope": "all_games", "game": "Fast Hoops", "tags": "Mobile, hud, mobile", "learning": "  Keep   headers clear. "})
     assert saved.status_code == 200, saved.text
     row = saved.json()["feedback"]
+    assert row["status"] == report["status"]
     assert (row["scope"], row["game"], row["tags"], row["learning"]) == (
         "all_games", "fast_hoops", ["mobile", "hud"], "Keep headers clear.")
     listed = client.get("/api/dev/feedback", headers=dev, params={"q": "headers"}).json()["feedback"]
     assert [item["id"] for item in listed] == [report["id"]]
+    assert client.patch(url,headers=dev,json={"status":"fixed"}).status_code == 200
+    knowledge=client.get("/api/dev/review-knowledge",headers=dev,params={"q":"headers","game":"fast_hoops","tag":"hud","limit":1})
+    assert knowledge.status_code==200 and knowledge.headers["cache-control"]=="private, no-store"
+    assert knowledge.json()["total"]==1 and knowledge.json()["rules"][0]["rule"]=="Keep headers clear."
+    assert client.get("/api/dev/review-knowledge",headers=dev,params={"limit":201}).status_code==422
     cleared = client.patch(url, headers=dev, json={"scope": None, "game": "", "tags": "", "learning": None})
     assert cleared.status_code == 200, cleared.text
     row = cleared.json()["feedback"]
     assert (row["scope"], row["game"], row["tags"], row["learning"]) == (None, None, [], None)
-    assert row["status"] == report["status"]
+    assert row["status"] == "fixed"
+    assert client.get("/api/dev/review-knowledge",headers=dev,params={"q":"headers"}).json()["total"]==0
     for bad in ({"scope": "everything"}, {"game": "no!"}, {"tags": "bad!"}):
         assert client.patch(url, headers=dev, json=bad).status_code == 422, bad
 
@@ -409,3 +418,4 @@ def test_developer_reported_game_rejects_unknown_games(client, dev, bad):
     assert response.status_code == 422, response.text
     listed = client.get("/api/dev/feedback", headers=dev).json()["feedback"]
     assert [row["reported_game"] for row in listed if row["id"] == report["id"]] == ["bullseye"]
+

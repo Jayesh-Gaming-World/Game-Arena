@@ -10,7 +10,7 @@ import {
 } from "./gitWorkflowModel";
 import "./gitWorkflow.css";
 
-type Props = { apiBase: string; token: string; onBack: () => void; onFeedbacks: () => void; onClose: () => void };
+type Props = { apiBase: string; token: string; onBack: () => void; onFeedbacks: () => void; onClose: () => void; onCiQueue?: () => void };
 type ObservedSnapshot = { data: WorkflowSnapshot; observedAt: number; serverMs: number | null; changedUntil: Map<number, number> };
 
 const displayTime = (value: string | null | undefined) => {
@@ -241,7 +241,7 @@ function parseFeedbackId(input: string): number | null | undefined {
   return Number.isSafeInteger(number) && number > 0 && number <= 2147483647 ? number : undefined;
 }
 
-export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose }: Props) {
+export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, onCiQueue }: Props) {
   const [snapshot, setSnapshot] = useState<ObservedSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -388,6 +388,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose }
         <span className="devgw-muted">Read-only lifecycle monitor · All actors · Times shown in your local timezone</span>
         <span className="devgw-live-status" data-live-state={liveState} role="status" title={liveLabel} aria-label={liveLabel}>{liveText}</span>
       </div>
+      {onCiQueue && <div><button type="button" className="devfb-btn" onClick={onCiQueue}>Live CI Queue</button></div>}
       <div className="devgw-summary" aria-label="Summary of loaded feedback">
         {[["Active claims", data?.summary_counts?.active_claims ?? active, "deployed"], ["Needs attention", data?.summary_counts?.needs_attention ?? attention, "urgent"], ["Awaiting verification", data?.summary_counts?.awaiting_verification ?? waiting, "open"], ["Closed feedback", data?.summary_counts?.closed_feedback ?? closed, "closed"]].map(([label, count, tone]) =>
           <div className="devfb-stat" data-tone={tone} key={label}><strong>{data ? count : "–"}</strong><span>{label}</span></div>)}

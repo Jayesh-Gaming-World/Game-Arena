@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { checkProgress, queueEntries, overrideValid, validMetric } from "../client/src/dev/ciQueueModel.ts";
 import {
   CLAIM_LABELS, claimResultLabel, claimShowsTick, derivePostReadySteps, derivePreReady, orderedClaims, reviewCommentsUrl, showPreReadyRowPill, workflowJobLabel,
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
@@ -41,6 +42,20 @@ test("legacy or invalid telemetry cannot manufacture claim duration", () => {
   assert.equal(elapsedLabel(stamp(-125), now), "2m 5s");
   assert.equal(effectiveClaimState(job({lease_expires_at:null}), now), "unknown");
   assert.equal(effectiveClaimState(job(), null), "unknown");
+  assert.deepEqual(checkProgress({ expected_checks: 12, completed_checks: 3 }), { label: "3 / 12 checks completed", value: 3, max: 12 });
+  assert.deepEqual(checkProgress({ expected_checks: 12, completed_checks: 5 }), { label: "5 / 12 checks completed", value: 5, max: 12 });
+  assert.equal(checkProgress({ expected_checks: null, completed_checks: 3 }).max, null);
+  assert.equal(checkProgress({ expected_checks: 12, completed_checks: null }).value, null);
+  assert.equal(checkProgress({ expected_checks: 0, completed_checks: 0 }).value, null);
+  assert.equal(checkProgress({ expected_checks: 12, completed_checks: 15 }).value, null);
+  assert.equal(validMetric(null), false);
+  assert.equal(validMetric(0), true);
+  assert.deepEqual(queueEntries([{ tier: "high", position: 2, pr_number: 3 }, { tier: "high", position: 1, pr_number: 2 },
+    { tier: "main", position: 0, pr_number: null }], "high").map(entry => entry.pr_number), [2, 3]);
+  assert.equal(overrideValid({ reason: " ", tier: "high" }), false);
+  assert.equal(overrideValid({ reason: "reason", tier: "high", move: "up" }), false);
+  assert.equal(overrideValid({ reason: "reason", move: "up" }), true);
+  assert.equal(overrideValid({ reason: "reason", reset: true }), true);
 });
 test("combined actor, worker and state filters must describe one claim", () => {
   const mixed = row({claims:[job(), job({worker_id:"cloud-standby", actor:"grok-bot", status:"recovery_needed"})]});

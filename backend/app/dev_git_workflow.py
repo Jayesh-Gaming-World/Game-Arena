@@ -90,10 +90,12 @@ class Pull:
     login: str
     actor: str | None
     has_owner_header: bool = False
+    title: str | None = None
+    head_sha: str | None = None
+    priority: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
     head_ref: str | None = None
-    head_sha: str | None = None
     ci_total: int | None = None
     ci_passed: int | None = None
     ci_failed: int | None = None
@@ -155,15 +157,22 @@ def _parse_pull(raw: object) -> Pull | None:
     owner_headers = _OWNER_PREFIX.findall(body)
     actor = (owners[0][1] if len(owners) == len(owner_headers) and len(set(owners)) == 1
              and owners[0][0] == login else None)
+    title = raw.get("title")
+    title = title[:240] if isinstance(title, str) and title.strip() else None
+    head = raw.get("head") if isinstance(raw.get("head"), dict) else None
+    sha = head.get("sha") if head else None
+    sha = sha.lower() if isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha) else None
+    labels = raw.get("labels")
+    names = {label.get("name") for label in labels if isinstance(label, dict)
+             and isinstance(label.get("name"), str)} if isinstance(labels, list) else set()
+    priority = "critical" if "priority:critical" in names else "high" if "priority:high" in names else None
     created_at = raw.get("created_at") if isinstance(raw.get("created_at"), str) and len(raw["created_at"]) <= 64 else None
     updated_at = raw.get("updated_at") if isinstance(raw.get("updated_at"), str) and len(raw["updated_at"]) <= 64 else None
-    head = raw.get("head") if isinstance(raw.get("head"), dict) else None
     raw_ref = head.get("ref") if head else None
     head_ref = raw_ref[:120] if isinstance(raw_ref, str) and raw_ref.strip() else None
-    raw_sha = head.get("sha") if head else None
-    head_sha = raw_sha.casefold() if isinstance(raw_sha, str) and re.fullmatch(r"[0-9a-f]{40}", raw_sha, re.I) else None
     return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
-                created_at=created_at, updated_at=updated_at, head_ref=head_ref, head_sha=head_sha)
+                title, sha, priority,
+                created_at=created_at, updated_at=updated_at, head_ref=head_ref)
 
 
 @dataclass(frozen=True)
