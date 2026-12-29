@@ -14,6 +14,10 @@
 # The PR owner labeler (.github/workflows/pr-owner-labels.yml,
 # tools/pr-owner-labels.mjs) reads this file from the default branch.
 # tools/pr-owner-labels.test.mjs validates it.
+# AGENTS.md on main is the primary rulebook. Only the maintainer agents below
+# may change AGENTS.md.
+# "identities" lists the real GitHub accounts and apps allowed to open pull
+# requests for that pair and to write its head commit.
 version: 1
 
 owners:
@@ -21,22 +25,41 @@ owners:
     actor: grok-bot
     build_agent: Build Agent
     label: actor:grok-bot
+    identities:
+      - jayeshVenkat
+      - game-arena-grok-bot[bot]
   - login: vsundramurthy
     actor: chatgpt
     build_agent: Build Agent
     label: actor:chatgpt
+    identities:
+      - vsundramurthy
   - login: vsundramurthy
     actor: claude
     build_agent: Build Agent
     label: actor:claude
+    identities:
+      - vsundramurthy
 
 maintainers:
   - agent: CI Agent
+    login: jayeshVenkat
+    actor: ci
+    label: actor:ci
+    identities:
+      - jayeshVenkat
+      - game-arena-grok-bot[bot]
     stages:
       - admission
       - ci-notes
       - merge
   - agent: Code Review Agent
+    login: jayeshVenkat
+    actor: review
+    label: actor:review
+    identities:
+      - jayeshVenkat
+      - game-arena-grok-bot[bot]
     stages:
       - review
       - lesson-catalog

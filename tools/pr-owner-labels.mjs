@@ -10,9 +10,11 @@
 //
 // Only Node built-ins are used.
 
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
+import { bodyFeedbackIds, trailingTitleFeedbackId } from "./check_pr_rules.mjs";
+import { remoteRulesSha } from "./rules-sha.mjs";
 
 export const REGISTRY_PATH = "docs/bots/owners.yml";
 export const ACTOR_LABEL_PREFIX = "actor:";
@@ -113,7 +115,7 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
     const where = `owners[${i}]`;
     if (!o || typeof o !== "object") { errors.push(`${where} must be a mapping`); continue; }
     for (const key of Object.keys(o)) {
-      if (!["login", "actor", "build_agent", "label"].includes(key)) errors.push(`${where}: unknown key ${key}`);
+      if (!["login", "actor", "build_agent", "label", "identities"].includes(key)) errors.push(`${where}: unknown key ${key}`);
     }
     if (!LOGIN.test(String(o.login ?? ""))) errors.push(`${where}: invalid login "${o.login ?? ""}"`);
     if (!ACTOR.test(String(o.actor ?? ""))) errors.push(`${where}: invalid actor "${o.actor ?? ""}"`);
@@ -131,6 +133,10 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
     if (!m || typeof m !== "object" || !String(m.agent ?? "").trim()) { errors.push(`${where}: agent is required`); continue; }
     if (seen.has(m.agent)) errors.push(`${where}: duplicate agent ${m.agent}`);
     seen.add(m.agent);
+    if (!LOGIN.test(String(m.login ?? "")) || !ACTOR.test(String(m.actor ?? ""))) {
+      errors.push(where + ": maintainer login and actor are required");
+    }
+    if (m.label !== ACTOR_LABEL_PREFIX + m.actor) errors.push(where + ": label must be actor:" + m.actor);
     if (!Array.isArray(m.stages) || !m.stages.length || m.stages.some((s) => typeof s !== "string" || !s.trim())) {
       errors.push(`${where}: stages must be a non-empty list`);
     }
@@ -138,7 +144,26 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
   for (const agent of ["CI Agent", "Code Review Agent"]) {
     if (!seen.has(agent)) errors.push(`maintainers must list ${agent}`);
   }
-  return { ok: errors.length === 0, errors, owners, maintainers };
+  for (const [i, m] of maintainers.entries()) {
+    const key = pairKey(m?.login, m?.actor);
+    if (owners.has(key)) errors.push("maintainers[" + i + "]: duplicate owner pair");
+    else owners.set(key, { ...m, build_agent: m?.agent, role: "maintainer" });
+  }
+  const humans = Array.isArray(doc.humans) ? doc.humans : [];
+  for (const [i, h] of humans.entries()) {
+    const key = pairKey(h?.login, h?.actor);
+    if (!h || !LOGIN.test(String(h.login ?? "")) || h.actor !== "human" || h.label !== "actor:human") {
+      errors.push("humans[" + i + "]: expected a login and actor human");
+    } else if (owners.has(key)) errors.push("humans[" + i + "]: duplicate owner pair");
+    else owners.set(key, { ...h, role: "human" });
+  }
+  for (const [key, o] of owners) {
+    if (!Array.isArray(o.identities) || !o.identities.length ||
+        o.identities.some((id) => typeof id !== "string" || !/^[A-Za-z0-9-]+(\[bot\])?$/.test(id))) {
+      errors.push(key + ": identities must list real GitHub logins or apps");
+    }
+  }
+  return { ok: errors.length === 0, errors, owners, maintainers, humans };
 }
 
 export function loadRegistry(path = REGISTRY_PATH) {
@@ -150,17 +175,16 @@ export function loadRegistry(path = REGISTRY_PATH) {
 // Header lines (Jayesh, Dec 29, 2026, 11:26 AM PT)
 // ---------------------------------------------------------------------------
 
-// "Feedback: #<id>" with the same decorations enforce-rules accepts (list
-// markers, quotes, emphasis) and an optional code span around the id.
-const FEEDBACK_LINE = /^[\s>*_`-]*feedback(?:\s+item)?[*_`]*\s*:[*_`]*\s*[*_`]*`?#\s*\d+`?[*_`]*\s*$/i;
+// Line 1 must be exactly the standard backticked form (Jayesh, Dec 29, 2026,
+// 11:33 AM PT): the Feedback line is just the feedback id, with no link.
+const FEEDBACK_LINE = /^Feedback: `#\d+`[ \t]*$/;
+// Any line that declares a Feedback header, used to find links in other forms.
+const ANY_FEEDBACK_HEADER = /^[\s>*_\`-]*feedback(?:\s+item)?[*_\`]*\s*:/i;
+const FEEDBACK_LINK = /\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])|<\/?[a-z][^>]*>|(?:https?:\/\/|ftp:\/\/|www\.)\S+|github\.com\/\S*|\/(?:pull|issues)\/\d+|\bGH-\d+\b/i;
 const LIFECYCLE_LINE = /^[\s>*_`-]*lifecycle(?:-|\s+)owner[*_`]*\s*:[*_`]*\s*@?[^\s()]+\s*\(\s*[^()]+?\s*\)\s*[*_`]*\s*$/i;
-// Explicit links on the Feedback line: markdown links or raw URLs to a pull
-// request or issue. A feedback id is not a pull request number.
-const EXPLICIT_PR_LINK = /\]\([^)]*\/(?:pull|issues)\/\d+|https?:\/\/\S*\/(?:pull|issues)\/\d+/i;
-
 /**
- * Check that line 1 is "Feedback: #<id>" and line 2 is the Lifecycle-Owner
- * line, and that the Feedback line has no explicit link to /pull/ or /issues/.
+ * Check that line 1 is the standard backticked Feedback line and line 2 is the
+ * Lifecycle-Owner line, and that no Feedback line contains a link.
  * Returns a list of problems (empty when the header is correct).
  */
 export function checkHeaderLines(body) {
@@ -168,16 +192,97 @@ export function checkHeaderLines(body) {
   const problems = [];
   const first = lines[0] ?? "";
   const second = lines[1] ?? "";
-  if (!FEEDBACK_LINE.test(first)) problems.push('line 1 must be "Feedback: #<id>"');
+  if (!FEEDBACK_LINE.test(first)) problems.push('line 1 must be "Feedback: `#<id>`"');
   if (!LIFECYCLE_LINE.test(second)) problems.push('line 2 must be "Lifecycle-Owner: <github-login> (<actor>)"');
-  const feedbackLines = lines.filter((l) => FEEDBACK_LINE.test(l));
-  for (const l of [first, ...feedbackLines]) {
-    if (EXPLICIT_PR_LINK.test(l)) {
-      problems.push("the Feedback line must not link to /pull/ or /issues/, because a feedback id is not a pull request number");
+  const feedbackLines = lines.filter((l, i) => i === 0 || ANY_FEEDBACK_HEADER.test(l));
+  for (const l of feedbackLines) {
+    // The one backticked id is code, so GitHub does not turn it into a link.
+    const outside = l.replace(/`#\d+`/g, "");
+    if (FEEDBACK_LINK.test(l) || /#\s*\d+/.test(outside)) {
+      problems.push("the Feedback line must not contain any link (markdown link, URL, or an id without backticks), because a feedback id is not a pull request or issue number");
       break;
     }
   }
   return problems;
+}
+
+/**
+ * Line 3 proves which version of the rules the agent read. It must be exactly
+ * "Rules: <full sha>" and equal the current rules commit on main. An older,
+ * newer, unknown or differently formatted commit fails.
+ */
+export function checkRulesLine(body, rulesSha) {
+  if (!/^[0-9a-f]{40}$/.test(String(rulesSha ?? ""))) throw new Error("current rules commit is unknown");
+  const third = String(body ?? "").replace(/^\uFEFF/, "").split(/\r?\n/)[2] ?? "";
+  if (!third.trim()) return ['line 3 must be "Rules: ' + rulesSha + '" (the Rules line is missing)'];
+  const m = /^Rules: ([0-9a-f]{40})[ \t]*$/.exec(third);
+  if (!m) return ['line 3 must be "Rules: <sha>" with the full 40-character rules commit'];
+  if (m[1] !== rulesSha) return ["the Rules line is stale or does not match the current rules commit on main " + rulesSha];
+  return [];
+}
+
+const lower = (v) => String(v ?? "").toLowerCase();
+
+/**
+ * Match the claimed owner against GitHub's own account data: the pull request
+ * author and the account linked to the head commit.
+ */
+export function checkIdentity({ pr, owner, commit }) {
+  if (!owner.ok) return ["the pull request author cannot be matched to a registered Lifecycle-Owner"];
+  const allowed = new Set((owner.entry.identities ?? []).map(lower));
+  const problems = [];
+  const who = owner.login + " (" + owner.actor + ")";
+  const author = pr?.user?.login ?? "";
+  if (!author || !allowed.has(lower(author))) {
+    problems.push("pull request author " + (author || "(unknown)") + " is not a registered identity for " + who);
+  }
+  if (!commit) {
+    problems.push("the head commit could not be read");
+    return problems;
+  }
+  if (commit.sha && pr?.head?.sha && commit.sha !== pr.head.sha) problems.push("the head commit changed during the check");
+  const committer = commit.committer?.login ?? "";
+  const commitAuthor = commit.author?.login ?? "";
+  // GitHub (web-flow) commits edits made in the web interface or through the API.
+  const pusher = lower(committer) === "web-flow" ? commitAuthor : committer;
+  if (!pusher || !allowed.has(lower(pusher))) {
+    problems.push("head committer " + (pusher || "(unknown)") + " is not a registered identity for " + who);
+  }
+  if (commitAuthor && commitAuthor !== pusher && !allowed.has(lower(commitAuthor))) {
+    problems.push("head commit author " + commitAuthor + " is not a registered identity for " + who);
+  }
+  return problems;
+}
+
+/** Only maintainer agents may change AGENTS.md. */
+export function checkAgentsChange({ files = [], pr, owner, identityProblems = [] }) {
+  const touches = files.some((f) => [f?.filename, f?.previous_filename].some((p) => lower(p) === "agents.md"));
+  const truncated = Number(pr?.changed_files ?? 0) > files.length;
+  if (!touches && !truncated) return [];
+  const allowed = owner?.ok && owner.entry.role === "maintainer";
+  if (allowed && !identityProblems.length) return [];
+  if (!touches && truncated) return ["could not read every changed file to check for changes to AGENTS.md"];
+  return ["this pull request changes AGENTS.md; only CI Agent and Code Review Agent may write AGENTS.md"];
+}
+
+/** Two correct first lines for the owner to copy into the pull request body. */
+export function headerExample({ title = "", body = "", rulesSha = "" } = {}) {
+  const ids = new Set(bodyFeedbackIds(body ?? ""));
+  const parsed = parseLifecycleOwner(body);
+  let id = ids.size === 1 ? [...ids][0] : null;
+  if (id === null) {
+    const lines = String(body ?? "").split(/\r?\n/).filter((l) => ANY_FEEDBACK_HEADER.test(l));
+    const found = new Set();
+    for (const l of lines) {
+      const m = /#\s*(\d+)\b/.exec(l);
+      if (m) found.add(Number(m[1]));
+    }
+    if (found.size === 1) id = [...found][0];
+  }
+  if (id === null) id = trailingTitleFeedbackId(title);
+  // Only echo a well-formed owner; never copy arbitrary body text into a note.
+  const ownerValue = parsed.valid ? parsed.login + " (" + parsed.actor + ")" : "<github-login> (<actor>)";
+  return "Feedback: "+String.fromCharCode(96)+"#"+ (id ?? "<id>") +String.fromCharCode(96)+ String.fromCharCode(10)+"Lifecycle-Owner: "+ownerValue+(rulesSha ? String.fromCharCode(10)+"Rules: "+rulesSha : "");
 }
 
 // ---------------------------------------------------------------------------
@@ -228,20 +333,61 @@ const REASON_TEXT = {
   conflicting: "it conflicts with main",
   "needs-main": "CI asked for current main to be merged into it (ci-needs-main on this head)",
   "ci-stopped": "CI stopped it on this head (ci-stopped)",
+  "rules": "its Rules line is missing or out of date",
+  "identity": "its Lifecycle-Owner does not match the real GitHub author or committer",
+  "agents": "it makes an unauthorized change to AGENTS.md",
+  "header": "its description does not start with the two required lines in the correct form",
 };
 
-export function buildOwnerNote({ headSha, owner, reasons }) {
+export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], rulesProblems = [], rulesSha = "", securityProblems = [], prBody = "", title = "" }) {
   const who = owner.ok
     ? `${owner.login} (${owner.actor}), ${owner.entry.build_agent}`
     : "unassigned (no registered Lifecycle-Owner)";
+  const otherReasons = reasons.filter((r) => !["header", "rules", "identity", "agents"].includes(r));
+  const headerInstructions = reasons.includes("header")
+    ? [
+        "**Fix the pull request description:**",
+        "",
+        ...headerProblems.map((p) => "- " + p),
+        "",
+        "Edit this pull request's description so that its first lines are exactly the following, and remove any duplicate copies of these lines further down:",
+        "",
+        "```text",
+        headerExample({ title, body: prBody, rulesSha }),
+        "```",
+        "",
+        "Keep the backticks around the feedback id. Line 1 must contain only the feedback id: no markdown link, no URL, and no id without backticks. Put the rest of the description after these lines. Editing the description is enough; no commit is needed.",
+        "",
+      ]
+    : [];
+  const extra = [];
+  if (reasons.includes("rules")) {
+    extra.push(
+      "**Fix the Rules line:**", "",
+      ...rulesProblems.map((p) => "- " + p), "",
+      "Fetch the latest main and re-read AGENTS.md, CONTRIBUTING.md, docs/bots/**, docs/review-knowledge.md and .github/PULL_REQUEST_TEMPLATE.md. Then edit this pull request's description and set line 3, right after the Feedback and Lifecycle-Owner lines, to:", "",
+      "```text", "Rules: " + rulesSha, "```", "",
+      "Replace any older Rules line instead of adding a second one. Print the current value with `node tools/rules-sha.mjs`. Editing the description is enough; no commit is needed.", "",
+    );
+  }
+  if (securityProblems.length) {
+    extra.push(
+      "**Fix the pull request ownership or protected files:**", "",
+      ...securityProblems.map((p) => "- " + p), "",
+      "The Lifecycle-Owner must match the real GitHub account or app that opened the pull request, as listed in docs/bots/owners.yml on main. Remove changes to AGENTS.md or ask CI Agent or Code Review Agent to make them.", "",
+    );
+  }
   return [
     noteMarker(headSha),
     `To the Lifecycle-Owner ${who}: this pull request needs its owner's attention at ${headSha.slice(0, 7)} because:`,
     "",
     ...reasons.map((r) => `- ${REASON_TEXT[r] ?? r}`),
     "",
-    "The Build Agent registered for this owner takes care of it: merge current main if needed (normal merge, no rebase, no force-push), fix what CI or review sent back, push, and mark it ready. You can mark it ready as soon as the fix is pushed; there is no need to wait for CI.",
-    "",
+    ...headerInstructions,
+    ...extra,
+    ...(rulesSha ? ["Rules: " + rulesSha, ""] : []),
+    ...(otherReasons.length ? ["The Build Agent registered for this owner takes care of it: merge current main if needed (normal merge, no rebase, no force-push), fix what CI or review sent back, push, and mark it ready. You can mark it ready as soon as the fix is pushed; there is no need to wait for CI.", ""] : []),
+    ...(!reasons.length ? ["The header lines are now correct.", ""] : []),
   ].join("\n");
 }
 
@@ -295,6 +441,8 @@ export function createGitHubClient({ token, repository, fetchImpl = fetch, apiBa
       try { await call("DELETE", `${base}/issues/${n}/labels/${encodeURIComponent(label)}`); return true; }
       catch (err) { if (err.status === 404) return false; throw err; }
     },
+    listFiles: (n) => pages(base + "/pulls/" + n + "/files"),
+    getCommit: (sha) => call("GET", base + "/commits/" + encodeURIComponent(sha)),
     createComment: (n, body) => call("POST", `${base}/issues/${n}/comments`, { body }),
     updateComment: (id, body) => call("PATCH", `${base}/issues/comments/${id}`, { body }),
   };
@@ -322,7 +470,7 @@ async function mergeableState(client, pr, { delays = [2000, 4000, 8000], wait = 
  * prNumber set: handle only that pull request (pull_request events).
  * canWrite false: read and check only (fork pull requests get a read-only token).
  */
-export async function runOwnerLabels({ client, registry, prNumber = null, canWrite = true, log = console.log, wait }) {
+export async function runOwnerLabels({ client, registry, prNumber = null, canWrite = true, log = console.log, wait, rulesSha = null, verifyIdentity = false }) {
   const result = { checked: 0, labeled: [], notes: [], problems: [], writeErrors: [] };
   if (!registry.ok) {
     result.problems.push(...registry.errors.map((e) => `registry: ${e}`));
@@ -351,8 +499,21 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
         result.problems.push(`#${n}: ${problem}`);
         log(`#${n}: ${problem}`);
       }
+      const rulesProblems = rulesSha ? checkRulesLine(detail.body, rulesSha) : [];
+      const identityProblems = verifyIdentity
+        ? checkIdentity({ pr: detail, owner, commit: await client.getCommit(detail.head.sha) })
+        : [];
+      const agentProblems = verifyIdentity
+        ? checkAgentsChange({ files: await client.listFiles(n), pr: detail, owner, identityProblems })
+        : [];
+      // A missing or unregistered owner already fails on its own.
+      const shownIdentity = owner.ok ? identityProblems : [];
+      for (const problem of [...rulesProblems, ...shownIdentity, ...agentProblems]) {
+        result.problems.push("#" + n + ": " + problem);
+        log("#" + n + ": " + problem);
+      }
       const labels = (detail.labels ?? pr.labels ?? []).map((l) => (typeof l === "string" ? l : l.name));
-      if (owner.ok && canWrite) {
+      if (owner.ok && canWrite && !identityProblems.length) {
         const plan = planLabels(labels, owner.entry, owners);
         if (plan.add.length) { await client.addLabels(n, plan.add); result.labeled.push(n); }
         for (const l of plan.remove) await client.removeLabel(n, l);
@@ -367,9 +528,16 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
         comments,
         headSha: detail.head.sha,
       });
+      const headerProblems = checkHeaderLines(detail.body);
+      if (headerProblems.length) reasons.push("header");
+      if (rulesProblems.length) reasons.push("rules");
+      if (shownIdentity.length) reasons.push("identity");
+      if (agentProblems.length) reasons.push("agents");
       const existing = findOwnerNote(comments, detail.head.sha);
-      if (reasons.length) {
-        const body = buildOwnerNote({ headSha: detail.head.sha, owner, reasons });
+      // Update an earlier note once its header problem has been fixed.
+      const headerFixed = !reasons.length && existing && ["**Fix the pull request description:**", "**Fix the Rules line:**", "**Fix the pull request ownership or protected files:**"].some((m) => String(existing.body).includes(m));
+      if (reasons.length || headerFixed) {
+        const body = buildOwnerNote({ headSha: detail.head.sha, owner, reasons, headerProblems, rulesProblems, rulesSha: rulesSha ?? "", securityProblems: [...shownIdentity, ...agentProblems], prBody: detail.body ?? "", title: detail.title ?? "" });
         if (!canWrite) {
           log(`#${n}: read-only run; note (${reasons.join(", ")}) left to the schedule or main-push run`);
         } else if (!existing) {
@@ -390,6 +558,34 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
   return result;
 }
 
+/**
+ * Pull request runs fail on problems with that pull request. Sweeps (push to
+ * main, schedule, manual dispatch) report them as warnings and in the job
+ * summary, while still writing owner notes. Infrastructure errors fail in
+ * either case.
+ */
+export function reportOwnerLabels(result, { eventName = "", summaryPath = "", log = console.log } = {}) {
+  const reportOnly = ["push", "schedule", "workflow_dispatch"].includes(eventName);
+  const level = reportOnly ? "warning" : "error";
+  const clean = (s) => String(s).replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+  log("Checked " + result.checked + "; labeled " + result.labeled.length + "; notes written " + result.notes.length + "; problems " + result.problems.length + "; errors " + result.writeErrors.length);
+  for (const p of result.problems) log("::" + level + " title=PR owner labeler::" + clean(p));
+  for (const e of result.writeErrors) log("::error title=PR owner labeler::" + clean(e));
+  if (summaryPath) {
+    const lines = ["## PR owner labels", "", "Checked " + result.checked + " pull request(s); " + result.problems.length + " problem(s).", ""];
+    const plain = (s) => String(s).replace(/[^A-Za-z0-9 #:,.()/_-]/g, (ch) => "&#" + ch.codePointAt(0) + ";");
+    for (const p of result.problems) lines.push("- " + plain(p));
+    for (const e of result.writeErrors) lines.push("- Error: " + plain(e));
+    try {
+      appendFileSync(summaryPath, lines.join("\n") + "\n");
+    } catch (err) {
+      log("Could not write the job summary: " + String(err?.message ?? err));
+    }
+  }
+  if (result.writeErrors.length) return 1;
+  return result.problems.length && !reportOnly ? 1 : 0;
+}
+
 const isMain = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
 if (isMain) {
   const registry = (() => {
@@ -399,9 +595,16 @@ if (isMain) {
   const prNumber = process.env.PR_NUMBER && /^\d+$/.test(process.env.PR_NUMBER) ? Number(process.env.PR_NUMBER) : null;
   const canWrite = process.env.CAN_WRITE !== "false";
   const client = createGitHubClient({ token: process.env.GITHUB_TOKEN, repository: process.env.GITHUB_REPOSITORY });
-  const result = await runOwnerLabels({ client, registry, prNumber, canWrite });
-  console.log(`Checked ${result.checked}; labeled ${result.labeled.length}; notes written ${result.notes.length}; problems ${result.problems.length}; errors ${result.writeErrors.length}`);
-  for (const p of result.problems) console.log(`::error title=PR owner labeler::${p}`);
-  for (const e of result.writeErrors) console.log(`::error title=PR owner labeler::${e}`);
-  if (result.problems.length || result.writeErrors.length) process.exitCode = 1;
+  let rulesSha;
+  try {
+    rulesSha = await remoteRulesSha({ token: process.env.GITHUB_TOKEN, repository: process.env.GITHUB_REPOSITORY });
+  } catch (err) {
+    console.log("::error title=PR owner labeler::" + String(err?.message ?? err).replace(/\r?\n/g, " "));
+    process.exit(1);
+  }
+  const result = await runOwnerLabels({ client, registry, prNumber, canWrite, rulesSha, verifyIdentity: true });
+  process.exitCode = reportOwnerLabels(result, {
+    eventName: process.env.EVENT_NAME ?? "",
+    summaryPath: process.env.GITHUB_STEP_SUMMARY ?? "",
+  });
 }
