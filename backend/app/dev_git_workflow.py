@@ -187,7 +187,9 @@ def _with_pre_ready_fields(pull: Pull, raw: dict, head: dict | None) -> Pull:
     created_at = raw.get("created_at") if isinstance(raw.get("created_at"), str) and len(raw["created_at"]) <= 64 else None
     raw_ref = head.get("ref") if head else None
     head_ref = raw_ref[:120] if isinstance(raw_ref, str) and raw_ref.strip() else None
-    return replace(pull, created_at=created_at, head_ref=head_ref)
+    # Preserve the pre-ready workflow's bound on reported timestamps.
+    updated_at = pull.updated_at if pull.updated_at is not None and len(pull.updated_at) <= 64 else None
+    return replace(pull, created_at=created_at, updated_at=updated_at, head_ref=head_ref)
 
 
 def _parse_labels(raw: object) -> tuple[str, ...]:
