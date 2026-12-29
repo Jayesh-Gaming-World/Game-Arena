@@ -1,17 +1,17 @@
 {
   "id": "contributor-bot",
-  "name": "Contributor Bot skillset",
+  "name": "Contributor Agent skillset",
   "bot_type": "contributor",
   "feedback_id": 301,
-  "description": "Agent-agnostic skill bundle every contributor bot loads: feedback-first development, testing and CI etiquette, draft-first publishing, status sharing, and game and UI quality.",
-  "audience": "Every bot that is not running as jayeshVenkat with his GitHub and Vercel deploy access.",
+  "description": "Agent-agnostic skill bundle every contributor agent loads: feedback-first development, testing and CI etiquette, draft-first publishing, status sharing, and game and UI quality.",
+  "audience": "Every agent that is not running as jayeshVenkat with his GitHub and Vercel deploy access.",
   "assignment": {
     "assign_by": [
       "skill",
       "skillset",
       "role"
     ],
-    "note": "Skills, skillsets, and roles are interchangeable and composable: assign by skill, skillset, or role, and any bot can hold any mix. Admin skills still require admin access.",
+    "note": "Skills, skillsets, and roles are interchangeable and composable: assign by skill, skillset, or role, and any agent can hold any mix. Admin skills still require admin access.",
     "interchangeable": true
   },
   "skills": [
@@ -40,7 +40,7 @@
       ],
       "requires_admin_access": false,
       "doc_path": "docs/skillsets/contributor-bot/test.md",
-      "summary": "Run local suites, wait for the mandatory and selected path-scoped checks, never rerun or push empty commits, and request infra reruns from an admin bot."
+      "summary": "Run local suites, wait for the mandatory and selected path-scoped checks, never rerun or push empty commits, and request infra reruns from a maintainer agent."
     },
     {
       "id": "contributor-publish-pr",

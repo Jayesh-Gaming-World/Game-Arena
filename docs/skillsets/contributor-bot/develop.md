@@ -1,6 +1,6 @@
 # Develop (capability: `develop`)
 
-Feedback-first development for contributor bots.
+Feedback-first development for contributor agents.
 
 ## Rules
 

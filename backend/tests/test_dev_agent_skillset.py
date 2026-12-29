@@ -119,7 +119,7 @@ def test_unconfigured_maintainer_mailbox_blocks_collaboration_skill(client, dev,
 
 
 def test_assign_and_unassign_skill(client, dev, skillset_db):
-    """Assigning enables a skill for a bot; unassigning hides it and survives re-seeding."""
+    """Assigning enables a skill for an agent; unassigning hides it and survives re-seeding."""
     res = client.put(f"{BASE}/assignments", headers=dev, json={
         "bot_key": "Y3shw8nth/Claude", "skill_id": "post-merge-visual-verification", "enabled": True})
     assert res.status_code == 200, res.text
@@ -197,7 +197,7 @@ REPO_ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
 
 
 def test_contributor_skillset_is_listed_with_skills_capabilities_and_bot_type(client, dev, skillset_db):
-    """Feedback #301: the API lists the Contributor Bot skillset with bot_type=contributor."""
+    """Feedback #301: the API lists the Contributor Agent skillset with bot_type=contributor."""
     data = client.get(BASE, headers=dev).json()
     assert data["bot_types"] == ["admin", "contributor"]
     bundle = next(b for b in data["skillsets"] if b["id"] == "contributor-bot")

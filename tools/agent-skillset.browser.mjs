@@ -40,7 +40,7 @@ const SKILLS = [
   ["require-feedback-item-for-all-work", "Require feedback item for all work", "operations", "Operations", ["approved_contributor", "feedback_mcp"]],
 ].map(([id, name, category, category_label, required_capabilities]) => ({
   id, name, category, category_label, required_capabilities,
-  description: name + " workflow for Game Arena bots.",
+  description: name + " workflow for Game Arena agents.",
   portable: true, created_at: null, updated_at: null,
 }));
 
@@ -49,7 +49,7 @@ function check(key, status, notes) {
   return {
     key, label, provenance, status,
     detail: notes || (status === "granted" ? "Granted." : status === "missing" ? "Missing." : "Not attested yet."),
-    remediation: status === "granted" ? null : "Grant " + label + " to this bot, then mark it granted here.",
+    remediation: status === "granted" ? null : "Grant " + label + " to this agent, then mark it granted here.",
     attested_by: null, attested_at: null,
   };
 }
@@ -256,7 +256,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   await dialog.locator(".devsk-bot").first().waitFor();
   await assertHeaderAndLayoutClean(page, label + " bots");
   assert.equal(await dialog.locator(".devsk-bot").count(), 3, label + " should list 3 bots");
-  assert.equal(await dialog.getByRole("tab", { name: "Bot Assignments" }).getAttribute("aria-selected"), "true", label + " Bot Assignments is default");
+  assert.equal(await dialog.getByRole("tab", { name: "Agent Assignments" }).getAttribute("aria-selected"), "true", label + " Agent Assignments is default");
 
   const grok = dialog.locator('[data-bot-key="jayeshvenkat/grok-bot"]');
   const grokPills = grok.locator(".devsk-pills .devsk-pill");

@@ -1825,7 +1825,7 @@
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_assign_and_unassign_skill",
           "test_name": "test_assign_and_unassign_skill",
-          "description": "Assigning enables a skill for a bot; unassigning hides it and survives re-seeding.",
+          "description": "Assigning enables a skill for an agent; unassigning hides it and survives re-seeding.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
           "line_number": 121,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L121"
@@ -1849,7 +1849,7 @@
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_contributor_skillset_is_listed_with_skills_capabilities_and_bot_type",
           "test_name": "test_contributor_skillset_is_listed_with_skills_capabilities_and_bot_type",
-          "description": "Feedback #301: the API lists the Contributor Bot skillset with bot_type=contributor.",
+          "description": "Feedback #301: the API lists the Contributor Agent skillset with bot_type=contributor.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
           "line_number": 199,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L199"
@@ -6421,8 +6421,8 @@
           "test_name": "main and manual runs use at most 8 concurrent jobs without cancelling main",
           "description": "Main and manual runs use at most 8 concurrent jobs without cancelling main.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 382,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L382"
+          "line_number": 377,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L377"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",

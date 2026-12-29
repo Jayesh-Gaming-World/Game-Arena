@@ -246,10 +246,10 @@ export function AgentSkillsetPage({ apiBase, token, onBack, onClose }: AgentSkil
         <div className="devfb-heading">
           <button type="button" className="devfb-btn" onClick={onBack}>← Developer</button>
           <h1>Agent Skillset</h1>
-          <span className="devfb-count">{summary ? summary.tracked_bots + " bots" : "Loading…"}</span>
+          <span className="devfb-count">{summary ? summary.tracked_bots + " agents" : "Loading…"}</span>
           <div className="devsk-controls">
             <div className="devsk-tabs" role="tablist" aria-label="Agent Skillset views">
-              <button type="button" role="tab" aria-selected={tab === "bots"} onClick={() => setTab("bots")}>Bot Assignments</button>
+              <button type="button" role="tab" aria-selected={tab === "bots"} onClick={() => setTab("bots")}>Agent Assignments</button>
               <button type="button" role="tab" aria-selected={tab === "catalog"} onClick={() => setTab("catalog")}>Skills Catalog</button>
             </div>
             <button type="button" className="devfb-btn" disabled={loading} onClick={() => void load()}>
@@ -275,7 +275,7 @@ export function AgentSkillsetPage({ apiBase, token, onBack, onClose }: AgentSkil
           aria-pressed={tab === "bots" && !hasFilters}
           onClick={() => { setTab("bots"); clearFilters(); }}
         >
-          <span className="devsk-card-label">Tracked Bots</span>
+          <span className="devsk-card-label">Tracked Agents</span>
           <span className="devsk-card-val">{summary ? summary.tracked_bots : "—"}</span>
           <span className="devsk-card-sub">Accounts and actors</span>
         </button>
@@ -307,11 +307,11 @@ export function AgentSkillsetPage({ apiBase, token, onBack, onClose }: AgentSkil
 
       {tab === "bots" ? (
         <>
-          <div className="devsk-filters" role="group" aria-label="Filter bot assignments">
+          <div className="devsk-filters" role="group" aria-label="Filter agent assignments">
             <label className="devsk-field">
-              <span>Bot</span>
-              <select className="devsk-select" value={botFilter} onChange={(e) => setBotFilter(e.target.value)} aria-label="Filter by bot">
-                <option value="all">All bots</option>
+              <span>Agent</span>
+              <select className="devsk-select" value={botFilter} onChange={(e) => setBotFilter(e.target.value)} aria-label="Filter by agent">
+                <option value="all">All agents</option>
                 {bots.map((b) => <option key={b.bot_key} value={b.bot_key}>{b.label}</option>)}
               </select>
             </label>
@@ -335,18 +335,18 @@ export function AgentSkillsetPage({ apiBase, token, onBack, onClose }: AgentSkil
             </label>
             <label className="devsk-field devsk-field-search">
               <span>Search</span>
-              <input className="devsk-input" type="search" placeholder="Bot or skill" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search bots or skills" />
+              <input className="devsk-input" type="search" placeholder="Agent or skill" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search agents or skills" />
             </label>
             {hasFilters ? (
               <button type="button" className="devsk-link-btn" onClick={clearFilters}>Clear filters</button>
             ) : null}
           </div>
 
-          <div className="devsk-scroll" aria-label="Bot assignments">
+          <div className="devsk-scroll" aria-label="Agent assignments">
             {loading && !data ? (
-              <div className="devsk-empty">Loading bot assignments…</div>
+              <div className="devsk-empty">Loading agent assignments…</div>
             ) : visibleBots.length === 0 ? (
-              <div className="devsk-empty">No bots match these filters.</div>
+              <div className="devsk-empty">No agents match these filters.</div>
             ) : (
               visibleBots.map(({ bot, assignments }) => {
                 const expanded = expandedBot === bot.bot_key;
@@ -458,7 +458,7 @@ export function AgentSkillsetPage({ apiBase, token, onBack, onClose }: AgentSkil
                         </div>
 
                         <div className="devsk-drawer-col">
-                          <h2 className="devsk-h2">Access for this bot</h2>
+                          <h2 className="devsk-h2">Access for this agent</h2>
                           <p className="devsk-muted devsk-help">Runtime checks come from live config. Attested access is confirmed by a developer.</p>
                           <ul className="devsk-caps" aria-label={bot.label + " capability access"}>
                             {bot.capabilities.map((cap) => (

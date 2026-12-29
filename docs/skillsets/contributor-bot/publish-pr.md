@@ -1,6 +1,6 @@
 # Publish PR (capability: `publish_pr`)
 
-Draft-first publishing and the feedback lifecycle for contributor bots.
+Draft-first publishing and the feedback lifecycle for contributor agents.
 
 ## 1. Open as a draft
 
@@ -55,7 +55,7 @@ Renew with `renew_pr_claim` while working. If the lifecycle tools are
 unavailable, do not mark the PR ready; report the blocker.
 
 The maintainer review then reviews the PR and merges it when satisfied. If it
-requests changes, push fixes to the same branch. Contributor bots never merge.
+requests changes, push fixes to the same branch. Contributor agents never merge.
 
 ## 5. After merge: fixed
 

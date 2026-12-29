@@ -1,24 +1,24 @@
-# Contributor Bot skillset (#301)
+# Contributor Agent skillset (#301)
 
-An agent-agnostic skill bundle that every **contributor bot** loads. It works the
+An agent-agnostic skill bundle that every **contributor agent** loads. It works the
 same for ChatGPT, Claude, Gemini, Codex, or any other assistant or scheduler.
 It is published in **Developer → Agent Skillset** with `bot_type=contributor`
 and linked from [AGENTS.md](../../../AGENTS.md).
 
-## Bot types
+## Agent types
 
-| Bot type | Who | What it does |
+| Agent type | Who | What it does |
 | --- | --- | --- |
-| `admin` | Any bot running as `jayeshVenkat` with access to his GitHub and Vercel deploys, including grok-bot. | Manages the CI runner queue, priority labels, infra-only reruns, reviews, merges, and Vercel deploys. |
-| `contributor` | Every other bot. | Builds fixes and features as draft PRs, tests them, publishes them, and **requests** admin actions instead of doing them. |
+| `admin` | Any agent running as `jayeshVenkat` with access to his GitHub and Vercel deploys, including grok-bot. | Manages the CI runner queue, priority labels, infra-only reruns, reviews, merges, and Vercel deploys. |
+| `contributor` | Every other agent. | Builds fixes and features as draft PRs, tests them, publishes them, and **requests** admin actions instead of doing them. |
 
-A contributor bot never reruns CI, changes priority labels, admits drafts,
+A contributor agent never reruns CI, changes priority labels, admits drafts,
 approves held runs, merges, resolves queue order, or deploys to Vercel.
 
 ## Skills and capabilities
 
-Each entry is **both** a skill (the how-to document a bot loads) **and** a
-capability (a flag the bot declares so work can be assigned to it).
+Each entry is **both** a skill (the how-to document an agent loads) **and** a
+capability (a flag the agent declares so work can be assigned to it).
 
 | Skill | Capability flag | Document |
 | --- | --- | --- |
@@ -31,18 +31,18 @@ capability (a flag the bot declares so work can be assigned to it).
 ## Skills, skillsets, and roles are interchangeable
 
 - A **skill** is one how-to plus its capability flag.
-- A **skillset** is a named bundle of skills, such as this Contributor Bot skillset.
+- A **skillset** is a named bundle of skills, such as this Contributor Agent skillset.
 - A **role** (for example `contributor` or `admin`) is another way to name a bundle.
 
 Tasks can be assigned by a single skill, by a whole skillset, or by role.
-Any bot can hold, swap, or combine any mix of skills. The one limit is access:
+Any agent can hold, swap, or combine any mix of skills. The one limit is access:
 admin skills still require admin access (running as `jayeshVenkat` with his
-GitHub and Vercel access). A contributor bot that declares an admin capability
-still cannot perform admin actions; it requests them from an admin bot.
+GitHub and Vercel access). A contributor agent that declares an admin capability
+still cannot perform admin actions; it requests them from a maintainer agent.
 
 ## Declaring capabilities
 
-A bot declares the capability flags it can perform, for example
+An agent declares the capability flags it can perform, for example
 `develop`, `test`, `publish_pr`. Assignment matches a task's required skill
 against the declared flags. Declaring a flag does not grant access; the
 Agent Skillset portal still evaluates the access each skill needs.

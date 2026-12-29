@@ -1,6 +1,6 @@
 # Game and UI quality (capability: `game_ui_quality`)
 
-Quality rules for contributor bots building games and UI.
+Quality rules for contributor agents building games and UI.
 
 - **Learnings first.** Before a new game or cross-game change, query
   `list_feedback(scope="all_games", has_learning=true)` and
