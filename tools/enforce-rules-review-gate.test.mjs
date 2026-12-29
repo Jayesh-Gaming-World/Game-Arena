@@ -372,7 +372,7 @@ test("guard workflow and review instructions use the default-branch gate", () =>
   assert.equal(GUARD["run-name"], "Enforce rules guard " + "$" + "{{ github.event.workflow_run.head_sha }}");
   for (const path of [
     "docs/ci.md", "CONTRIBUTING.md", "CLAUDE.md", "docs/pr-lifecycle-claims.md",
-    "docs/bots/maintainer/ci.md", "docs/bots/maintainer/code-review.md", "backend/app/feedback_mcp.py",
+    "docs/agents/maintainer/ci.md", "docs/agents/maintainer/code-review.md", "backend/app/feedback_mcp.py",
   ]) {
     const text = read(path);
     assert.ok(text.includes("tools/enforce_rules_review_gate.mjs"), path + " must name the review and merge gate");
