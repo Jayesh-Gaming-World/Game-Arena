@@ -11149,16 +11149,16 @@
           "test_name": "main and scheduled runs report PR problems without failing; PR runs fail",
           "description": "Main and scheduled runs report PR problems without failing; PR runs fail.",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 520,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L520"
+          "line_number": 525,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L525"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)",
           "test_name": "the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)",
           "description": "The jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot).",
           "file_path": "tools/pr-owner-labels.test.mjs",
-          "line_number": 547,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L547"
+          "line_number": 552,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L552"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",
@@ -11333,8 +11333,8 @@
           "test_name": "enforce-rules still blocks non-maintainer protected-file changes",
           "description": "Enforce-rules still blocks non-maintainer protected-file changes.",
           "file_path": "tools/protected-files-docs.test.mjs",
-          "line_number": 77,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L77"
+          "line_number": 79,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/protected-files-docs.test.mjs#L79"
         },
         {
           "test_id": "tools/reload-ac.test.mjs::only whole amounts from 1 to 10,000 are accepted",
