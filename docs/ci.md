@@ -318,6 +318,12 @@ which checks are needed:
 - **Documentation-only changes** (`docs/**`, `*.md`) and Node unit test changes
   (`tools/*.test.mjs`) skip the browser suites. `security` still runs
   `node --test tools/*.test.mjs`, including `tools/ci-guide.test.mjs`.
+- **Feature-scoped developer backend changes** run their own browser checks:
+  the generated `backend/app/test_suites_catalog.json` and `dev_test_suites`
+  run Test Suites UI; `dev_git_workflow` runs Git Workflow UI;
+  `ci_queue` and `review_knowledge` run all developer page checks; `dev_agent_skillset` and
+  `backend/app/agent_skillsets/**` run Agent Skillset UI when that suite exists,
+  otherwise the developer page checks.
 - **Backend changes** to developer, feedback or PR lifecycle endpoints run the
   Active Players and Git Workflow checks. Game backend changes (Club, Hyper
   Puck, garage, penalty, boosts, account) run the matching checks. Shared
