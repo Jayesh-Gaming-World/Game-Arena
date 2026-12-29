@@ -4,6 +4,9 @@ name: Isolated Game Arena preview
 # run and one concurrency group. It has no triggers of its own.
 on:
   workflow_call:
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET:
+        required: false
 
 permissions:
   contents: read
@@ -82,3 +85,10 @@ jobs:
           path: preview-evidence/
           retention-days: 5
           if-no-files-found: error
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: preview / preview
