@@ -17,12 +17,32 @@ test('rejects wrong revision, stale attempts, expired artifacts and different wo
     assert.equal(await findCandidate(options([r],[artifact])),null);
   }
 });
-test('missing/failed discovery falls back within bounded attempts; manual always local',async()=>{
-  let pauses=0;
-  assert.equal(await pollCandidate(options([],[]),{pause:async()=>{pauses++}}),null);
-  assert.equal(pauses,2);
-  assert.equal(await pollCandidate({...options([],[]),request:async()=>{throw Error('API unavailable')}}),null);
-  assert.equal(await findCandidate({...options([run],[artifact]),event:'workflow_dispatch'}),null);
+test('finds the exact candidate when security publishes after the original polling window', async () => {
+  let elapsed = 0;
+  const lookup = options([run], []);
+  const request = async path => path.includes('/workflows/')
+    ? {workflow_runs: [run]}
+    : {artifacts: elapsed >= 41_000 ? [artifact] : []};
+  const result = await pollCandidate({...lookup, request}, {
+    now: () => elapsed,
+    pause: async ms => { elapsed += ms; },
+  });
+  assert.deepEqual(result, {run_id: 42, name: artifact.name});
+  assert.equal(elapsed, 45_000);
+});
+test('missing discovery falls back at the time limit; failed and manual discovery fall back immediately', async () => {
+  let elapsed = 0;
+  const clock = {
+    now: () => elapsed,
+    pause: async ms => { elapsed += ms; },
+  };
+  assert.equal(await pollCandidate(options([], []), clock), null);
+  assert.equal(elapsed, 90_000);
+  assert.equal(await pollCandidate({...options([], []), request: async () => { throw Error('API unavailable'); }}, clock), null);
+  const manual = {...options([run], [artifact]), event: 'workflow_dispatch'};
+  assert.equal(await findCandidate(manual), null);
+  assert.equal(await pollCandidate(manual, clock), null);
+  assert.equal(elapsed, 90_000);
 });
 test('security build publication comes before backend test; multiplayer still runs all four scripts',()=>{
   const lobby=readFileSync(new URL('../.github/workflows/lobby-smoke.yml',import.meta.url),'utf8');

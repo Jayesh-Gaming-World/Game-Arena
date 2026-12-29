@@ -2,6 +2,9 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
+const DISCOVERY_TIMEOUT_MS = 90_000;
+const POLL_INTERVAL_MS = 5_000;
+
 const shaPattern = /^[a-f0-9]{40}$/;
 const validId = value => Number.isSafeInteger(value) && value > 0;
 
@@ -31,8 +34,10 @@ export async function findCandidate({ request, candidate, head, event }) {
   return null;
 }
 
-export async function pollCandidate(options, { attempts = 3, pause = delay } = {}) {
-  for (let i = 0; i < attempts; i++) {
+export async function pollCandidate(options, { pause = delay, now = () => performance.now() } = {}) {
+  if (!shaPattern.test(options.candidate) || !['push', 'pull_request'].includes(options.event)) return null;
+  const deadline = now() + DISCOVERY_TIMEOUT_MS;
+  while (now() < deadline) {
     try {
       const result = await findCandidate(options);
       if (result) return result;
@@ -40,7 +45,8 @@ export async function pollCandidate(options, { attempts = 3, pause = delay } = {
       // API unavailability is a cache miss. Never print request headers.
       return null;
     }
-    if (i + 1 < attempts) await pause(5000);
+    const remaining = deadline - now();
+    if (remaining > 0) await pause(Math.min(POLL_INTERVAL_MS, remaining));
   }
   return null;
 }
@@ -48,7 +54,7 @@ export async function pollCandidate(options, { attempts = 3, pause = delay } = {
 async function main() {
   const env = process.env;
   // Limit the entire discovery phase, including API requests.
-  const signal = AbortSignal.timeout(30000);
+  const signal = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS);
   const request = async path => {
     const response = await fetch(env.GITHUB_API_URL + '/repos/' + env.GITHUB_REPOSITORY + path, {
       signal, headers: { Authorization: 'Bearer ' + env.GH_TOKEN,
