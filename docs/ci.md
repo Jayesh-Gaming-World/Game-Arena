@@ -170,7 +170,11 @@ admission.
   admits the next eligible pull request, giving fresh work a chance to run.
 - Lobby startup also runs on `labeled` and `unlabeled`, so adding
   `ci:admitted` starts a run whose heavy CI executes, and removing it starts a
-  run whose heavy CI does not. Any other label change also starts a run.
+  run whose heavy CI does not. Any other label change, such as adding
+  `actor:chatgpt`, starts no jobs and cancels nothing (feedback #315).
+- Marking a pull request ready for review does not trigger Lobby startup.
+  That change only asks for review through the separate review webhook; the
+  checks already completed on the same commit remain valid.
 - `ci-admission` fails with `waiting for ci:admitted` while the label is
   missing. Skipped jobs read as success to branch protection, so without this
   failing gate a pull request whose heavy CI never ran could look green. Treat
@@ -178,12 +182,14 @@ admission.
   It is not an author failure; it clears when the pull request is admitted.
 - Pushes to `main` and manual runs always run the full heavy CI.
 
-**Concurrency.** Every pull request run uses the group `lobby-pr-<number>`
-with `cancel-in-progress` enabled for every pull request action except
-`edited`, so a new push cancels that pull request's older run. `edited` only
-re-runs `enforce-rules` and does not cancel a full run. Pushes to `main` and
-manual runs use `lobby-run-<run_id>`, one group per run, and never cancel each
-other. `queue: max` is not used.
+**Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`,
+and `labeled` or `unlabeled` on `ci:admitted` use the group `lobby-pr-<number>`
+with `cancel-in-progress` enabled, so a new push cancels that pull request's
+older run. `edited` only re-runs `enforce-rules`, and other label changes run
+no jobs. Both of those use a separate group per run with `cancel-in-progress`
+disabled, so they neither cancel a full run nor replace a pending one. Pushes
+to `main` and manual runs use `lobby-run-<run_id>`, one group per run, and
+never cancel each other. `queue: max` is not used.
 
 **Priority lane removed.** `priority-lane.yml` is deleted, along with its
 close/reopen promotion, preemption and resume. `tools/ci-priority-lane.mjs`

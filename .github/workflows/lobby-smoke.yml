@@ -3,27 +3,51 @@ on:
   push:
     branches: [main, backend-test-isolation]
   pull_request:
+    # Marking a pull request ready starts no tests (feedback #315).
     # edited re-runs enforce-rules when a title or body changes, as before.
-    # labeled and unlabeled start a run so adding or removing ci:admitted
-    # starts heavy CI or stops it (feedback #305). Other label changes start a
-    # run too; cheap checks rerun and heavy CI runs only when ci:admitted is set.
-    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    # labeled and unlabeled are needed so adding or removing ci:admitted
+    # starts heavy CI or stops it (feedback #305). GitHub cannot filter these
+    # events by label, so the jobs skip every other label change.
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
 # One workflow per pull request (feedback #305). Multiplayer browser and
 # Isolated Game Arena preview are called from this workflow, so every pull
-# request has one run in the group lobby-pr-<number>. A new pull request event
-# cancels that pull request's older run, except edited, which only re-runs
-# enforce-rules and must not cancel a full run. Pushes to main and manual runs
-# use a group per run and never cancel each other. queue: max is not used.
+# request has one run in the group lobby-pr-<number>. Only opened, synchronize,
+# reopened, and adding or removing ci:admitted enter that group and cancel the
+# older run. edited only re-runs enforce-rules; other label changes start no
+# jobs. Both get a group per run so they cannot cancel or displace a full run.
+# Pushes to main and manual runs use a group per run and never cancel each
+# other. queue: max is not used.
 concurrency:
   group: >-
     ${{
       github.event_name == 'pull_request'
+      && (
+        github.event.action == 'opened'
+        || github.event.action == 'synchronize'
+        || github.event.action == 'reopened'
+        || (
+          (github.event.action == 'labeled' || github.event.action == 'unlabeled')
+          && github.event.label.name == 'ci:admitted'
+        )
+      )
       && format('lobby-pr-{0}', github.event.pull_request.number)
       || format('lobby-run-{0}', github.run_id)
     }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'edited' }}
+  cancel-in-progress: >-
+    ${{
+      github.event_name == 'pull_request'
+      && (
+        github.event.action == 'opened'
+        || github.event.action == 'synchronize'
+        || github.event.action == 'reopened'
+        || (
+          (github.event.action == 'labeled' || github.event.action == 'unlabeled')
+          && github.event.label.name == 'ci:admitted'
+        )
+      )
+    }}
 
 permissions:
   contents: read
@@ -37,7 +61,9 @@ jobs:
   # the dynamic browser matrix. It installs nothing, so it finishes in seconds.
   plan:
     name: plan
-    if: github.event_name != 'pull_request' || github.event.action != 'edited'
+    if: >-
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -85,7 +111,8 @@ jobs:
     needs: plan
     if: >-
       !cancelled() &&
-      github.event_name == 'pull_request' && github.event.action != 'edited'
+      github.event_name == 'pull_request' && github.event.action != 'edited' &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -102,7 +129,9 @@ jobs:
 
   enforce-rules:
     # Only pull requests have rules to enforce; pushes to main skip this job.
-    if: github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'pull_request' &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     name: enforce-rules
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -148,7 +177,8 @@ jobs:
     # security never ran on manual runs; title or body edits only re-run enforce-rules.
     if: >-
       github.event_name != 'workflow_dispatch' &&
-      (github.event_name != 'pull_request' || github.event.action != 'edited')
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -269,6 +299,7 @@ jobs:
     # main) so each run leaves runner slots for other work.
     needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, ci-admission]
     if: >-
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
       (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
       !cancelled() && needs.plan.result == 'success' &&
       needs.plan.outputs.has_suites == 'true' &&
@@ -386,7 +417,9 @@ jobs:
           retention-days: 5
 
   game-performance:
-    if: github.event_name != 'pull_request' || github.event.action != 'edited'
+    if: >-
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -411,7 +444,9 @@ jobs:
         run: node tools/report-ci-test-suite.mjs --suite "game-performance" --type performance --junit /tmp/perf-junit.xml --status "${{ steps.perf-tests.outcome }}"
 
   watchdog:
-    if: github.event_name != 'pull_request' || github.event.action != 'edited'
+    if: >-
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -436,6 +471,7 @@ jobs:
     # just to skip itself. It starts only after the mandatory checks pass.
     # Pushes to main keep the production alias check and guarded rollback.
     if: >-
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
       (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
       !cancelled() && needs.plan.result == 'success' &&
       (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
@@ -494,6 +530,7 @@ jobs:
     name: multiplayer
     needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]
     if: >-
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
       !cancelled() &&
       (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
@@ -513,6 +550,7 @@ jobs:
     name: preview
     needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]
     if: >-
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
       !cancelled() &&
       (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&

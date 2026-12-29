@@ -6,11 +6,13 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, fullPlan, planOutputs } from "./ci-affected-checks.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = path => readFileSync(new URL(path, root), "utf8");
 const workflow = read(".github/workflows/lobby-smoke.yml");
+const loadYaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml").load;
 const MANDATORY = ["enforce-rules", "security", "game-performance", "watchdog"];
 
 function job(name) {
@@ -40,7 +42,7 @@ test("enforce-rules and security run once, inside the unified Lobby startup work
   assert.match(job("security"), /bash tools\/test-backend\.sh/);
   assert.match(job("security"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.
-  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled\]/);
+  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, labeled, unlabeled\]/);
   assert.match(workflow, /^  pull-requests: read$/m);
   assert.match(job("enforce-rules"), /github\.event_name == 'pull_request'/);
 });
@@ -81,7 +83,8 @@ test("no workflow cancels superseded runs on main", () => {
     if (/concurrency:/.test(top)) {
       // Feedback #305: pull request runs may cancel that pull request's older
       // run, but only when the event is a pull_request event, so main never cancels.
-      assert.match(top, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' && github\.event\.action != 'edited' \}\}/, name);
+      const cancel = loadYaml(text).concurrency["cancel-in-progress"].split(/\s+/).join(" ").trim();
+      assert.equal(cancel, "$" + "{{ github.event_name == 'pull_request' && ( github.event.action == 'opened' || github.event.action == 'synchronize' || github.event.action == 'reopened' || ( (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name == 'ci:admitted' ) ) }}", name);
       assert.match(top, /format\('lobby-run-\{0\}', github\.run_id\)/, name + " main and manual runs use one group per run");
       assert.doesNotMatch(top, /cancel-in-progress: true/, name + " must not cancel superseded runs on main");
       assert.doesNotMatch(top, /^\s*queue:/m, name + " must not combine queue with cancel-in-progress");

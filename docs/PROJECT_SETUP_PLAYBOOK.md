@@ -207,7 +207,7 @@ never boot a runner. The matrix waits for all four mandatory checks to pass
 at most 2 browser checks at once on pull requests and 4 on `main`. At most 3
 pull requests are admitted, each using at most 5 concurrent jobs; each `main`
 run uses at most 8 (feedback #312). Pushes to `main` still
-run the full suite. A new pull request event cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). See
+run the full suite. Opening, reopening or pushing to a pull request, or adding or removing `ci:admitted`, cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). Marking a pull request ready starts no CI, and other label changes start no jobs and cancel nothing (feedback #315). See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
 **No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the
