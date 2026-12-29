@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1534,
+  "total_tests": 1551,
   "suites": [
     {
       "suite_name": "security",
@@ -4974,7 +4974,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 798,
+      "test_count": 815,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6749,40 +6749,40 @@
           "test_name": "plan outputs list only the Lobby startup checks a pull request needs",
           "description": "Plan outputs list only the Lobby startup checks a pull request needs.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 98,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L98"
+          "line_number": 107,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L107"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::pushes to main and manual runs plan the full browser suite",
           "test_name": "pushes to main and manual runs plan the full browser suite",
           "description": "Pushes to main and manual runs plan the full browser suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 112,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L112"
+          "line_number": 121,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L121"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the plan command writes GitHub outputs and fails open to the full suite",
           "test_name": "the plan command writes GitHub outputs and fails open to the full suite",
           "description": "The plan command writes GitHub outputs and fails open to the full suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 123,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L123"
+          "line_number": 132,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L132"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::browser jobs consume a successful same-revision artifact without rebuilding",
           "test_name": "browser jobs consume a successful same-revision artifact without rebuilding",
           "description": "Browser jobs consume a successful same-revision artifact without rebuilding.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 149,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L149"
+          "line_number": 158,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L158"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::each mandatory check has a fail-fast watcher that cancels only this run",
           "test_name": "each mandatory check has a fail-fast watcher that cancels only this run",
           "description": "Each mandatory check has a fail-fast watcher that cancels only this run.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 167,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L167"
+          "line_number": 176,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L176"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",
@@ -7383,6 +7383,118 @@
           "file_path": "tools/club.test.mjs",
           "line_number": 64,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/club.test.mjs#L64"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::workflow runs only on pushes to main and manual dispatch, with narrow permissions and its own group",
+          "test_name": "workflow runs only on pushes to main and manual dispatch, with narrow permissions and its own group",
+          "description": "Workflow runs only on pushes to main and manual dispatch, with narrow permissions and its own group.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 26,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L26"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::UNKNOWN mergeable is retried with 2/4/8/8 s backoff and stops once known",
+          "test_name": "UNKNOWN mergeable is retried with 2/4/8/8 s backoff and stops once known",
+          "description": "UNKNOWN mergeable is retried with 2/4/8/8 s backoff and stops once known.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 49,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L49"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::UNKNOWN mergeable gives up after 5 reads",
+          "test_name": "UNKNOWN mergeable gives up after 5 reads",
+          "description": "UNKNOWN mergeable gives up after 5 reads.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 58,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L58"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::a known mergeable on the first read is not retried",
+          "test_name": "a known mergeable on the first read is not retried",
+          "description": "A known mergeable on the first read is not retried.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 67,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L67"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::marker check matches only the current head",
+          "test_name": "marker check matches only the current head",
+          "description": "Marker check matches only the current head.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 74,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L74"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::plan: conflicting PRs are drafted, label removed only when present, note skipped when it exists",
+          "test_name": "plan: conflicting PRs are drafted, label removed only when present, note skipped when it exists",
+          "description": "Plan: conflicting PRs are drafted, label removed only when present, note skipped when it exists.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 82,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L82"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::owner comes from the Lifecycle-Owner line, falling back to the PR author",
+          "test_name": "owner comes from the Lifecycle-Owner line, falling back to the PR author",
+          "description": "Owner comes from the Lifecycle-Owner line, falling back to the PR author.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 98,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L98"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::note starts with the head marker, addresses the owner, and asks to merge main without rebasing",
+          "test_name": "note starts with the head marker, addresses the owner, and asks to merge main without rebasing",
+          "description": "Note starts with the head marker, addresses the owner, and asks to merge main without rebasing.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 108,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L108"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::run drafts conflicting non-draft PRs, removes ci:admitted, posts one note, and leaves the rest",
+          "test_name": "run drafts conflicting non-draft PRs, removes ci:admitted, posts one note, and leaves the rest",
+          "description": "Run drafts conflicting non-draft PRs, removes ci:admitted, posts one note, and leaves the rest.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 141,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L141"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::run retries UNKNOWN and leaves a PR that stays UNKNOWN",
+          "test_name": "run retries UNKNOWN and leaves a PR that stays UNKNOWN",
+          "description": "Run retries UNKNOWN and leaves a PR that stays UNKNOWN.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 164,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L164"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::run drafts a PR whose UNKNOWN resolves to CONFLICTING",
+          "test_name": "run drafts a PR whose UNKNOWN resolves to CONFLICTING",
+          "description": "Run drafts a PR whose UNKNOWN resolves to CONFLICTING.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 173,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L173"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::one PR failing does not stop the others and is reported",
+          "test_name": "one PR failing does not stop the others and is reported",
+          "description": "One PR failing does not stop the others and is reported.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 182,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L182"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::GitHub client paginates open PRs and comments and treats a missing label as removed",
+          "test_name": "GitHub client paginates open PRs and comments and treats a missing label as removed",
+          "description": "GitHub client paginates open PRs and comments and treats a missing label as removed.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 190,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L190"
+        },
+        {
+          "test_id": "tools/conflict-draft.test.mjs::docs name the workflow as the automatic backstop for CI's conflict-draft duty",
+          "test_name": "docs name the workflow as the automatic backstop for CI's conflict-draft duty",
+          "description": "Docs name the workflow as the automatic backstop for CI's conflict-draft duty.",
+          "file_path": "tools/conflict-draft.test.mjs",
+          "line_number": 217,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/conflict-draft.test.mjs#L217"
         },
         {
           "test_id": "tools/cookie-banner.test.mjs::cookie prompt only renders on the lobby or name screen",

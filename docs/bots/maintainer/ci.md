@@ -12,6 +12,7 @@ Only maintainers can run the CI agent.
 - **Failure or conflict:** Removes the label, cancels runs, converts the PR to
   draft, posts one `ci-stopped` or `ci-conflict` note, and fills the slot.
 - **Conflicts:** CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head.
+- **Automatic backstop:** The [conflict-draft workflow](../../../.github/workflows/conflict-draft.yml) is the automatic backstop for CI's conflict-draft duty. On every push to `main`, and when started by hand, it turns every open non-draft PR that conflicts with `main` back to draft, removes `ci:admitted` if present, and posts one `ci-conflict` note per head.
 - **Going green:** Asks Review with a `ci-review-request` comment. CI, and only CI, posts the `ci-review-request:<sha>` comment when an admitted, ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
 - **Verdicts:**
   - Approval: merge, remove the label, mark the Feedback item fixed, and post

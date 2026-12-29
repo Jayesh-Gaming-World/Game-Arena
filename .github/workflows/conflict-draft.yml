@@ -1,0 +1,41 @@
+name: Conflict draft backstop
+
+# Automatic backstop for the CI agent's conflict-draft duty: after every push to
+# main, turn every open non-draft pull request that conflicts with main back to
+# draft, remove ci:admitted if present, and post one ci-conflict note per head.
+# It uses only the default GITHUB_TOKEN, pushes nothing and dispatches nothing,
+# so it starts no other workflow.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Its own group, shared with no other workflow, so it can never cancel a main
+# run of Lobby startup or any other workflow. Runs of this workflow queue
+# instead of cancelling each other, so a run is never stopped between drafting
+# a pull request and posting its note.
+concurrency:
+  group: conflict-draft-backstop
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  conflict-draft:
+    name: conflict-draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Draft conflicting pull requests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/conflict-draft.mjs

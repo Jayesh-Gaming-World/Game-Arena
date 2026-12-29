@@ -69,7 +69,17 @@ Lobby startup browser matrix and the `browser` startup check, and it calls
 no triggers of their own. Every check keeps its exact name inside the called
 workflows, but GitHub prefixes called jobs with the caller job name, so they
 appear as `multiplayer / two-players`, `multiplayer / Multiplayer / layouts`
-and `preview / preview`. `enforce-rules` runs only on pull requests, including
+and `preview / preview`.
+
+`.github/workflows/conflict-draft.yml` (Conflict draft backstop) runs only on
+pushes to `main` and on manual dispatch, never on pull requests. It is the
+automatic backstop for CI's conflict-draft duty: it turns every open non-draft
+PR that conflicts with `main` back to draft, removes `ci:admitted` if present,
+and posts one `ci-conflict` note per head. It uses its own concurrency group and
+only the default `GITHUB_TOKEN`, so it never cancels main runs and starts no
+other workflow.
+
+`enforce-rules` runs only on pull requests, including
 `edited` events, so fixing a title or body re-runs it; a title or body edit
 re-runs only `enforce-rules`. `security` runs on pull requests and pushes, as
 before, and not on manual runs.
