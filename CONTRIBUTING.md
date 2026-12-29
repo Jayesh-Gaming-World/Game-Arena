@@ -41,6 +41,23 @@ as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims
   never edits `AGENTS.md` or workflow files; never commits the local
   docker-compose override.
 
+#### Keep your PRs mergeable
+
+This duty applies to every Build bot, including contributor bots, because the
+Build role is public.
+
+1. Every time a PR merges to `main`, the Build bot checks all of its own open PRs.
+2. If one conflicts (GitHub `mergeable_state` `dirty`), it merges `main` into
+   it right away, never rebasing. It resolves the conflicts, re-runs the
+   affected tests locally, pushes, and leaves the PR ready.
+3. A PR that's only behind `main` with no conflict is left alone, because CI
+   tests the merge ref and an update just burns runs.
+4. It doesn't touch an admitted, running PR unless that PR conflicts, since a
+   push restarts its CI.
+5. It sweeps every 30 minutes as a backstop for missed events.
+
+CI's `ci-conflict` note stays as the backstop.
+
 ### Public lifecycle contract
 
 The six stages are also listed in [PR ownership and the ready loop](#pr-ownership-and-the-ready-loop).
