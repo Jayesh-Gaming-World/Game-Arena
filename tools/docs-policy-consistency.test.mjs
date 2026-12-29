@@ -29,7 +29,7 @@ export function mcpInstructions(source) {
 }
 
 function loadSources() {
-  const files = ["AGENTS.md", "CONTRIBUTING.md", "CLAUDE.md", "docs/ci.md", ...walk("docs/bots")];
+  const files = ["AGENTS.md", "CONTRIBUTING.md", "CLAUDE.md", "docs/ci.md", ...walk("docs/agents")];
   const sources = files.map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
   const mcp = "backend/app/feedback_mcp.py";
   sources.push({ path: mcp + " (INSTRUCTIONS)", text: mcpInstructions(readFileSync(join(root, mcp), "utf8")) });
@@ -193,7 +193,7 @@ const agents = sources.find((s) => s.path === SOURCE_OF_TRUTH);
 
 test("the policy sources under test are all present", () => {
   const paths = sources.map((s) => s.path);
-  for (const required of ["AGENTS.md", "CONTRIBUTING.md", "CLAUDE.md", "docs/ci.md", "docs/bots/maintainer/ci.md", "docs/bots/maintainer/code-review.md"]) {
+  for (const required of ["AGENTS.md", "CONTRIBUTING.md", "CLAUDE.md", "docs/ci.md", "docs/agents/maintainer/ci.md", "docs/agents/maintainer/code-review.md"]) {
     assert.ok(paths.includes(required), "missing policy source " + required);
   }
   assert.ok(sources.some((s) => s.path.startsWith("backend/app/feedback_mcp.py")), "missing Feedback MCP instructions");
@@ -315,7 +315,7 @@ const SAMPLES = {
   },
   "agent-role-names": {
     flagged: ["The CI bot admits ready PRs.", "The Build bot fixes it.", "The Review bot reviews.", "The Code Review bot approves.", "Author Bot", "Maintainer bot"],
-    allowed: ["Lifecycle-Owner: jayeshVenkat (grok-bot)", "[CI](docs/bots/maintainer/ci.md)", "the bot communication MCP", "CI Agent (Maintainer)"],
+    allowed: ["Lifecycle-Owner: jayeshVenkat (grok-bot)", "[CI](docs/agents/maintainer/ci.md)", "the bot communication MCP", "CI Agent (Maintainer)"],
   },
 };
 

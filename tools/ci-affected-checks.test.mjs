@@ -273,14 +273,14 @@ test("pushes to main and manual runs run every backend and Node test", () => {
   }
 });
 
-test("every Markdown file under docs/bots selects the docs policy consistency test", () => {
-  for (const file of ["docs/bots/maintainer/ci.md", "docs/bots/maintainer/code-review.md", "docs/bots/new-policy.md", "docs/bots/contributor/agent.md", "docs/bots/contributor/nested/agent.md"]) {
+test("every Markdown file under docs/agents selects the docs policy consistency test", () => {
+  for (const file of ["docs/agents/maintainer/ci.md", "docs/agents/maintainer/code-review.md", "docs/agents/new-policy.md", "docs/agents/contributor/agent.md", "docs/agents/contributor/nested/agent.md"]) {
     const result = gate([file]);
     assert.ok(Array.isArray(result.node) && result.node.includes("tools/docs-policy-consistency.test.mjs"), file);
     assert.deepEqual(result.backend, [], file);
     assert.equal(result.web, false, file);
   }
-  for (const file of ["docs/bots-other/agent.md", "docs/bots/contributor/notes.txt"]) {
+  for (const file of ["docs/agents-other/agent.md", "docs/agents/contributor/notes.txt"]) {
     const result = gate([file]);
     assert.ok(Array.isArray(result.node) && !result.node.includes("tools/docs-policy-consistency.test.mjs"), file);
   }

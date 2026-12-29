@@ -605,7 +605,7 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
       addNode(nodeTestsReferencing(text => text.includes(path) || mentionsBase(text, path)));
       // The policy contract test recursively reads every Markdown file here,
       // including newly added agent documents that it cannot name in advance.
-      if (/^docs\/bots\/(?:.+\/)?[^/]+\.md$/.test(path) && existsSync(new URL("tools/docs-policy-consistency.test.mjs", repoRoot))) {
+      if (/^docs\/agents\/(?:.+\/)?[^/]+\.md$/.test(path) && existsSync(new URL("tools/docs-policy-consistency.test.mjs", repoRoot))) {
         node.add("tools/docs-policy-consistency.test.mjs");
       }
       labels.add("docs");

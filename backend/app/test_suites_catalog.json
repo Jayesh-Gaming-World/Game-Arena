@@ -6673,9 +6673,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L267"
         },
         {
-          "test_id": "tools/ci-affected-checks.test.mjs::every Markdown file under docs/bots selects the docs policy consistency test",
-          "test_name": "every Markdown file under docs/bots selects the docs policy consistency test",
-          "description": "Every Markdown file under docs/bots selects the docs policy consistency test.",
+          "test_id": "tools/ci-affected-checks.test.mjs::every Markdown file under docs/agents selects the docs policy consistency test",
+          "test_name": "every Markdown file under docs/agents selects the docs policy consistency test",
+          "description": "Every Markdown file under docs/agents selects the docs policy consistency test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
           "line_number": 276,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L276"
