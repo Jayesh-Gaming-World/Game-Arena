@@ -1907,8 +1907,8 @@
           "test_name": "test_contributor_skillset_routes_list_it_and_require_developer",
           "description": "GET /skillsets and /skillsets/contributor-bot list the bundle; both routes are developer only.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 253,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L253"
+          "line_number": 252,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L252"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_monitor_auth_checked_before_db_or_github",

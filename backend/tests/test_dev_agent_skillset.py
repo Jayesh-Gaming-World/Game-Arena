@@ -246,8 +246,7 @@ def test_contributor_skillset_docs_state_the_rules_without_secrets():
 
 
 def test_agents_md_links_the_contributor_skillset():
-    agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    assert "docs/skillsets/contributor-bot/README.md" in agents
+    assert "(skillsets/contributor-bot/README.md)" in (REPO_ROOT / "docs/agent-skillset.md").read_text(encoding="utf-8")
 
 
 def test_contributor_skillset_routes_list_it_and_require_developer(client, dev, monkeypatch, skillset_db):
