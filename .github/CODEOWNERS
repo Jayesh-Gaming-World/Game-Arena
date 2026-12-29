@@ -1,5 +1,6 @@
+# Maintainer agents (CI Agent and Code Review Agent) use this GitHub account.
 /AGENTS.md @jayeshVenkat
+/docs/bots/** @jayeshVenkat
+/docs/bots/owners.yml @jayeshVenkat
+/.github/** @jayeshVenkat
 /docs/feedback-mcp.md @jayeshVenkat
-/.github/CODEOWNERS @jayeshVenkat
-/.github/workflows/enforce-rules.yml @jayeshVenkat
-/.github/PULL_REQUEST_TEMPLATE.md @jayeshVenkat
