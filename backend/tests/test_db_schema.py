@@ -1,9 +1,13 @@
 """Database startup domains must keep the existing transaction and dependency order."""
 
-from importlib import import_module
 from uuid import uuid4
 
-from app import db
+from app import (
+    boost_prices, boosts, bot_collaboration, ci_queue, contributors, db,
+    dev_ac_reload, dev_git_workflow, game_challenges, game_metrics, garage,
+    pr_lifecycle, presence, review_knowledge, wallet,
+)
+import tools
 from app.schema_registry import initialize_core_schema
 
 
@@ -46,21 +50,21 @@ _CORE_TABLES = [
 ]
 
 _FEATURE_INITIALIZERS = [
-    ("app.wallet", "init_wallet"),
-    ("app.dev_ac_reload", "init_dev_ac_reload"),
-    ("app.boosts", "init_boosts"),
-    ("app.boost_prices", "init_boost_prices"),
-    ("app.garage", "init_garage"),
-    ("app.game_challenges", "init_game_challenges"),
-    ("tools", "init_tools"),
-    ("app.presence", "init_presence"),
-    ("app.game_metrics", "init_game_metrics"),
-    ("app.contributors", "init_contributors"),
-    ("app.pr_lifecycle", "init_pr_lifecycle"),
-    ("app.bot_collaboration", "init_bot_collaboration"),
-    ("app.dev_git_workflow", "init_workflow_monitor"),
-    ("app.ci_queue", "init_ci_queue"),
-    ("app.review_knowledge", "init_review_knowledge"),
+    (wallet, "init_wallet"),
+    (dev_ac_reload, "init_dev_ac_reload"),
+    (boosts, "init_boosts"),
+    (boost_prices, "init_boost_prices"),
+    (garage, "init_garage"),
+    (game_challenges, "init_game_challenges"),
+    (tools, "init_tools"),
+    (presence, "init_presence"),
+    (game_metrics, "init_game_metrics"),
+    (contributors, "init_contributors"),
+    (pr_lifecycle, "init_pr_lifecycle"),
+    (bot_collaboration, "init_bot_collaboration"),
+    (dev_git_workflow, "init_workflow_monitor"),
+    (ci_queue, "init_ci_queue"),
+    (review_knowledge, "init_review_knowledge"),
 ]
 
 
@@ -129,7 +133,7 @@ def test_startup_features_run_in_original_order_after_commit_and_retry(monkeypat
         return initialize
 
     for module, name in _FEATURE_INITIALIZERS:
-        monkeypatch.setattr(import_module(module), name, record_feature(name))
+        monkeypatch.setattr(module, name, record_feature(name))
     db.init_db()
 
     core = events[:events.index("commit")]
