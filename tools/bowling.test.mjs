@@ -103,3 +103,28 @@ test("the camera menu fits every lane size without clipping an angle",()=>{
   for(const [height,columns] of [[370,1],[369,2],[244,2],[243,4]]) assert.equal(menuColumns(480,height),columns);
   for(let height=160;height<=620;height++) assert.ok(bottom(menuColumns(480,height))+8<=height,String(height));
 });
+
+import { actionHeight, actionRailGap, actionRailRight, actionRailTop, portraitStageMinHeight, stageActionLayout } from "../client/src/bowling/stageActions.ts";
+
+test("Strike Zone secondary actions fit below camera and keep the playfield clear", () => {
+  const sizes = [
+    [699, 410, 1], // typical desktop
+    [560, 300, 1], // narrow desktop
+    [274, portraitStageMinHeight - 6, 1], // small portrait, including maximize
+    [344, 300, 1], // portrait
+    [492, 170, 2], // short landscape
+    [699, 194, 2], // short maximized stage
+  ];
+  for (const [width, height, columns] of sizes) {
+    const layout = stageActionLayout(width, height);
+    assert.equal(layout.columns, columns);
+    assert.ok(layout.buttonWidth >= 44 && actionHeight >= 44);
+    const rows = Math.ceil(4 / columns);
+    assert.ok(actionRailTop + rows * actionHeight + (rows - 1) * actionRailGap + actionRailRight <= height);
+    assert.ok(layout.railWidth + 2 * actionRailRight === layout.reservedWidth);
+    assert.ok(layout.reservedWidth < width / 2, "actions cross the stage center");
+    if (columns === 1) assert.ok((width - layout.reservedWidth) / width >= .75, "column steals too much playfield");
+  }
+  assert.equal(stageActionLayout(699, 410).reservedWidth, 86);
+  assert.equal(stageActionLayout(274, portraitStageMinHeight - 6).reservedWidth, 64);
+});
