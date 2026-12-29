@@ -1825,7 +1825,7 @@
         {
           "test_id": "backend/tests/test_dev_agent_skillset.py::test_assign_and_unassign_skill",
           "test_name": "test_assign_and_unassign_skill",
-          "description": "Assigning enables a skill for a bot; unassigning hides it and survives re-seeding.",
+          "description": "Assigning enables a skill for an agent; unassigning hides it and survives re-seeding.",
           "file_path": "backend/tests/test_dev_agent_skillset.py",
           "line_number": 120,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L120"

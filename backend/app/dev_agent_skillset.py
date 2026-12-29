@@ -1,5 +1,5 @@
-"""Developer > Agent Skillset: which skills each bot/actor is assigned, and whether
-that bot actually has the access required to execute them.
+"""Developer > Agent Skillset: which skills each agent/actor is assigned, and whether
+that agent actually has the access required to execute them.
 
 Every route requires require_developer (allowlisted developer session): 401 without a
 session, 403 for anyone who is not an allowlisted developer. Tables are created and the
@@ -41,7 +41,7 @@ CAPABILITIES: dict[str, dict[str, str]] = {
     "approved_contributor": {
         "label": "Approved contributor",
         "provenance": RUNTIME,
-        "description": "The bot's GitHub account is active in the approved contributors allowlist.",
+        "description": "The agent's GitHub account is active in the approved contributors allowlist.",
     },
     "feedback_mcp": {
         "label": "Feedback MCP",
@@ -56,7 +56,7 @@ CAPABILITIES: dict[str, dict[str, str]] = {
     "maintainer_review_role": {
         "label": "Maintainer review role",
         "provenance": RUNTIME,
-        "description": "The bot's GitHub account holds the owner (maintainer) role.",
+        "description": "The agent's GitHub account holds the owner (maintainer) role.",
     },
     "github_pr_write": {
         "label": "GitHub PR write",
@@ -358,7 +358,7 @@ def _discover_bots(connection: Any, assignments: list[dict[str, Any]], grants: l
                 if actor and match:
                     index.add_bot(index.add_account(match[1]), actor, table)
 
-    # Bots that only exist because a developer assigned a skill or attested a capability.
+    # Agents that only exist because a developer assigned a skill or attested a capability.
     for row in [*assignments, *grants]:
         bot_key = str(row["bot_key"])
         login, sep, actor = bot_key.partition("/")
@@ -424,7 +424,7 @@ def _evaluate_capability(
     else:
         if grant is None:
             status, detail = "unknown", "Not attested yet."
-            remediation = f"Confirm {label} for this bot, then mark it granted here."
+            remediation = f"Confirm {label} for this agent, then mark it granted here."
         else:
             status = grant["status"]
             detail = grant.get("notes") or {
@@ -433,7 +433,7 @@ def _evaluate_capability(
                 "unknown": "Admin marked as unknown.",
             }[status]
             if status != "granted":
-                remediation = f"Grant {label} to this bot, then mark it granted here."
+                remediation = f"Grant {label} to this agent, then mark it granted here."
 
     return {
         "key": key,
@@ -581,7 +581,7 @@ def _overview_response() -> dict[str, Any]:
 
 @router.get("")
 def get_agent_skillset(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    """Skills, bot assignments, and live execution readiness. Developer only."""
+    """Skills, agent assignments, and live execution readiness. Developer only."""
     require_developer(authorization)
     return _overview_response()
 

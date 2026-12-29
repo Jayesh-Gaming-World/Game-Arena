@@ -100,7 +100,7 @@ def test_readiness_ready_partial_and_blocked(client, dev, skillset_db):
     missing = next(c for c in runner["capabilities"] if c["key"] == "github_actions_write")
     assert missing["remediation"]
 
-    # A collaborator bot never has the maintainer review role.
+    # A Contributor Agent never has the maintainer review role.
     res = client.put(f"{BASE}/assignments", headers=dev, json={
         "bot_key": "vsundramurthy/chatgpt", "skill_id": "pr-review-auto-merge", "enabled": True})
     collab = _assignment(res.json(), "vsundramurthy/chatgpt", "pr-review-auto-merge")
@@ -118,7 +118,7 @@ def test_unconfigured_maintainer_mailbox_blocks_collaboration_skill(client, dev,
 
 
 def test_assign_and_unassign_skill(client, dev, skillset_db):
-    """Assigning enables a skill for a bot; unassigning hides it and survives re-seeding."""
+    """Assigning enables a skill for an agent; unassigning hides it and survives re-seeding."""
     res = client.put(f"{BASE}/assignments", headers=dev, json={
         "bot_key": "Y3shw8nth/Claude", "skill_id": "post-merge-visual-verification", "enabled": True})
     assert res.status_code == 200, res.text
