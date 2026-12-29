@@ -325,9 +325,11 @@ test("one pull request uses at most 7 concurrent jobs across the run and its cal
   assert.equal(multiParallel, 1);
   assert.deepEqual(multi.jobs["multiplayer-suites"].strategy.matrix.group, ["turbo-live", "layouts", "interactions", "club-duel-final"]);
   const { fullPlan } = await import("./ci-affected-checks.mjs");
-  const fullMatrix = JSON.parse(fullPlan().matrix).include;
-  assert.equal(fullMatrix.length, 22);
-  assert.ok(fullMatrix.some((entry) => entry.check === "Agent Skillset UI"));
+  const checks = JSON.parse(fullPlan().matrix).include;
+  assert.equal(checks.length, 24);
+  assert.deepEqual(checks.filter(job => job.storyView).map(job => job.storyView).sort(),
+    ["desktop", "landscape", "phone"]);
+  assert.ok(checks.some((entry) => entry.check === "Agent Skillset UI"));
 
   // The initial phase starts plan and the four mandatory checks together.
   const initialRoots = Object.entries(lobby.jobs).filter(([, job]) => !job.needs).map(([name]) => name);
