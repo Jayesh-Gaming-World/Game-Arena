@@ -61,8 +61,6 @@ The maintainer role documents are
 [docs/bots/maintainer/code-review.md](docs/bots/maintainer/code-review.md).
 
 ### Build (maintainers and contributors)
-
-The Build Agent's role document is [docs/bots/build.md](docs/bots/build.md).
 All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
 
 - Opens a Feedback item before any work. Uses one branch and one PR per item.
