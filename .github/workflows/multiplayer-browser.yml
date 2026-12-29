@@ -105,8 +105,9 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # Per-PR runner budget (feedback #305): all 4 shards may run together.
-      max-parallel: 4
+      # Runner budget (feedback #312): 1 shard at a time on pull requests,
+      # 2 on main and manual runs. All 4 shards still run.
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 2 }}
       matrix:
         # Longest groups first; each uses its own server, Postgres and browser.
         group: [turbo-live, layouts, interactions, club-duel-final]

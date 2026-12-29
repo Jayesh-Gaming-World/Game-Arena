@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, classifyFile } from "./ci-affected-checks.mjs";
+import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, affectedGateScope, classifyFile } from "./ci-affected-checks.mjs";
 
 const run = files => BROWSER_CHECKS.filter(check => affectedChecks({ event: "pull_request", files }).checks[check]);
 const pr = files => affectedChecks({ event: "pull_request", files });
@@ -61,14 +61,13 @@ test("club changes run the two-player browser check", () => {
   assert.ok(run(["backend/app/club.py"]).includes("two-players"));
 });
 
-test("shared client, dependency and workflow changes run the full browser suite", () => {
+test("shared client, dependency and build changes run the full browser suite", () => {
   for (const file of [
     "client/App.tsx",
     "client/src/GameFrame.tsx",
     "client/src/PanelHeader.tsx",
     "client/package.json",
     "package.json",
-    ".github/workflows/lobby-smoke.yml",
     "tools/build-web.ts",
     "tools/ci-affected-checks.mjs",
   ]) {
@@ -195,4 +194,77 @@ test("localized shell game features run their game and dependent cross-game chec
   assert.equal(pr(mixed).full, false);
   includesAll(mixed, [...expected["fast-hoops"], ...expected.story, ...lobby]);
   assert.equal(pr([...mixed, "client/App.tsx"]).full, true);
+});
+
+// Feedback #317: workflow-only and single-tool changes no longer run every browser suite.
+test("workflow-only and single-tool changes skip the browser suites", () => {
+  for (const file of [".github/workflows/lobby-smoke.yml", ".github/workflows/multiplayer-browser.yml", "tools/rollback.mjs", "tools/check_pr_rules.mjs"]) {
+    assert.equal(pr([file]).full, false, file);
+    assert.deepEqual(run([file]), [], file);
+  }
+  assert.equal(pr([".github/workflows/lobby-smoke.yml", "client/App.tsx"]).full, true);
+});
+
+const gate = files => affectedGateScope({ event: "pull_request", files });
+
+test("pushes to main and manual runs run every backend and Node test", () => {
+  for (const event of ["push", "workflow_dispatch"]) {
+    const result = affectedGateScope({ event, files: ["docs/ci.md"] });
+    assert.equal(result.backend, "all", event);
+    assert.equal(result.node, "all", event);
+    assert.equal(result.web, true, event);
+  }
+});
+
+test("docs-only changes run no backend tests and no web build", () => {
+  const result = gate(["docs/ci.md", "README.md"]);
+  assert.deepEqual(result.backend, []);
+  assert.equal(result.web, false);
+  assert.ok(Array.isArray(result.node) && result.node.includes("tools/ci-guide.test.mjs"));
+  assert.ok(result.node.length < 30, "docs run only the docs tests");
+});
+
+test("workflow-only changes run the CI Node tests, not backend tests", () => {
+  const result = gate([".github/workflows/lobby-smoke.yml"]);
+  assert.deepEqual(result.backend, []);
+  assert.ok(result.node.includes("tools/ci-admission.test.mjs"));
+  assert.ok(result.node.includes("tools/ci-mandatory-first.test.mjs"));
+});
+
+test("a single backend module runs its own backend tests, not all of them", () => {
+  const result = gate(["backend/app/garage.py"]);
+  assert.ok(Array.isArray(result.backend));
+  assert.ok(result.backend.includes("backend/tests/test_garage.py"));
+  assert.ok(result.backend.length < 30, "garage selects " + result.backend.length);
+  const penalty = gate(["backend/tests/test_penalty.py"]);
+  assert.deepEqual(penalty.backend, ["backend/tests/test_penalty.py"]);
+});
+
+test("shared backend code runs every backend test", () => {
+  for (const file of ["backend/app/main.py", "backend/app/db.py", "backend/app/auth.py", "backend/tests/conftest.py", "backend/requirements.txt"]) {
+    assert.equal(gate([file]).backend, "all", file);
+  }
+});
+
+test("a client game change builds the web output and runs the cache-header checks", () => {
+  const result = gate(["client/src/bowling/Lane.tsx"]);
+  assert.equal(result.web, true);
+  assert.ok(result.backend.includes("backend/tests/test_cache_headers.py"));
+  assert.ok(result.node.includes("tools/bowling.test.mjs"));
+});
+
+test("an unknown path runs every backend and Node test", () => {
+  const result = gate(["some/new/place.txt"]);
+  assert.equal(result.backend, "all");
+  assert.equal(result.node, "all");
+  assert.equal(pr([]).full, true);
+  assert.equal(gate([]).backend, "all");
+});
+
+test("the security job uses the gate scope and keeps the full commands for main", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  assert.match(workflow, /--gate-scope/);
+  assert.match(workflow, /bash tools\/test-backend\.sh\n/);
+  assert.match(workflow, /node --test tools\/\*\.test\.mjs/);
+  assert.match(workflow, /python3 tools\/check_db_guard\.py/);
 });

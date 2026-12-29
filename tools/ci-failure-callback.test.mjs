@@ -95,7 +95,8 @@ test("notification conditions exclude success, cancellation, main pushes and man
   }
   const lobby = workflows["lobby-smoke.yml"];
   for (const id of ["lobby", "browser", "multiplayer", "preview"]) {
-    assert.match(lobby.jobs[id].if, /contains\(github\.event\.pull_request\.labels\.\*\.name, 'ci:admitted'\)/);
+    // Admission moved to the live ci-admission output (feedback #305).
+    assert.match(lobby.jobs[id].if, /needs\.ci-admission\.outputs\.admitted == 'true'/);
   }
 });
 
