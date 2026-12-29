@@ -74,7 +74,7 @@ test("path scoping starts no postgres runner when multiplayer is not selected", 
 test("every original browser script remains selected with bounded isolated runners and one build", () => {
   const build = job("multiplayer-build"), shards = job("multiplayer-suites");
   assert.match(shards, /fail-fast: false/);
-  assert.match(shards, /&& 3 \|\| 4/);
+  assert.match(shards, /^      max-parallel: 4$/m);
   assert.match(shards, /group: \[turbo-live, layouts, interactions, club-duel-final\]/);
   const scripts = [...shards.matchAll(/\bnode (tools\/[\w-]+\.browser\.mjs) http:\/\/127\.0\.0\.1:8046/g)].map(match => match[1]);
   assert.deepEqual(scripts, [
