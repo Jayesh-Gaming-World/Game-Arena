@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1511,
+  "total_tests": 1513,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 610,
+      "test_count": 612,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -4741,6 +4741,22 @@
           "file_path": "backend/tests/test_retention.py",
           "line_number": 359,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_retention.py#L359"
+        },
+        {
+          "test_id": "backend/tests/test_route_composition.py::test_score_router_preserves_http_contract",
+          "test_name": "test_score_router_preserves_http_contract",
+          "description": "The existing HTTP integration tests still exercise every moved endpoint.",
+          "file_path": "backend/tests/test_route_composition.py",
+          "line_number": 14,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_route_composition.py#L14"
+        },
+        {
+          "test_id": "backend/tests/test_route_composition.py::test_dev_control_router_registration_preserves_order_and_metadata",
+          "test_name": "test_dev_control_router_registration_preserves_order_and_metadata",
+          "description": "Verifies dev control router registration preserves order and metadata. (route composition)",
+          "file_path": "backend/tests/test_route_composition.py",
+          "line_number": 46,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_route_composition.py#L46"
         },
         {
           "test_id": "backend/tests/test_service_timing.py::test_warm_catalog_has_zero_wait_and_preserves_existing_headers",
