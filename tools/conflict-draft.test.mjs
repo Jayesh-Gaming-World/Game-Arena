@@ -28,7 +28,7 @@ test("workflow runs only on pushes to main and manual dispatch, with narrow perm
   const on = doc.on ?? doc[true];
   assert.deepEqual(Object.keys(on).sort(), ["push", "workflow_dispatch"]);
   assert.deepEqual(on.push.branches, ["main"]);
-  assert.deepEqual(doc.permissions, { contents: "read", "pull-requests": "write", issues: "write" });
+  assert.deepEqual(doc.permissions, { contents: "read", "pull-requests": "write", issues: "write", actions: "write" });
   assert.equal(doc.concurrency.group, "conflict-draft-backstop");
   assert.equal(doc.concurrency["cancel-in-progress"], false);
   assert.ok(!doc.concurrency.group.includes("lobby"), "group is not shared with Lobby startup");
@@ -108,7 +108,13 @@ test("owner comes from the Lifecycle-Owner line, falling back to the PR author",
 test("note starts with the head marker, addresses the owner, and asks to merge main without rebasing", () => {
   const note = buildConflictNote({ headSha: SHA_A, owner: resolveOwner("Lifecycle-Owner: jayeshVenkat (grok-bot)", "x") });
   assert.ok(note.startsWith("<!-- ci-conflict:" + SHA_A + " -->\n"));
-  assert.match(note, /To jayeshVenkat \(grok-bot\) \(Lifecycle-Owner: jayeshVenkat \(grok-bot\)\)/);
+  assert.match(note, /To Build Agent \(Lifecycle-Owner: jayeshVenkat \(grok-bot\)\):/);
+  assert.doesNotMatch(note, /To jayeshVenkat/);
+  const customOwners = new Map([["contributor/custom", { login: "contributor", actor: "custom", build_agent: "Custom Build Agent" }]]);
+  assert.match(buildConflictNote({ headSha: SHA_A, owner: resolveOwner("Lifecycle-Owner: Contributor (custom)", "x"), owners: customOwners }),
+    /To Custom Build Agent \(Lifecycle-Owner: Contributor \(custom\)\):/);
+  assert.match(buildConflictNote({ headSha: SHA_A, owner: resolveOwner("Lifecycle-Owner: vsundramurthy (chatgpt)", "x") }),
+    /To vsundramurthy \(chatgpt\) \(Lifecycle-Owner: vsundramurthy \(chatgpt\)\):/);
   assert.match(note, /merge latest main/);
   assert.match(note, /no rebase/);
   assert.match(note, /resolve the conflicts/);
@@ -129,6 +135,9 @@ function fakeClient(prs, comments = {}) {
     async listComments(n) { calls.push(["comments", n]); return comments[n] ?? []; },
     async convertToDraft(id) { calls.push(["draft", id]); for (const p of byNumber.values()) if (p.id === id) p.isDraft = true; },
     async removeLabel(n, label) { calls.push(["unlabel", n, label]); return true; },
+    runs: [],
+    async listWorkflowRuns(headSha) { calls.push(["runs", headSha]); return this.runs; },
+    async cancelWorkflowRun(id) { calls.push(["cancel", id]); return true; },
     async postComment(n, body) { calls.push(["comment", n, body]); (comments[n] ??= []).push({ body }); },
   };
 }
@@ -214,7 +223,117 @@ test("GitHub client paginates open PRs and comments and treats a missing label a
   assert.ok(requests.some((r) => r[1].includes("/issues/1/labels/ci%3Aadmitted")));
 });
 
+const run = (id, extra = {}) => ({ id, head_sha: SHA_A, event: "pull_request", status: "queued", pull_requests: [{ number: 11 }], ...extra });
+
+test("after drafting, cancels unfinished pull request runs for that head and preserves main and other runs", async () => {
+  const client = fakeClient([
+    pr(11, { mergeable: "CONFLICTING", labels: { nodes: [{ name: "ci:admitted" }] } }),
+    pr(12, { mergeable: "MERGEABLE", headRefOid: SHA_B }),
+  ]);
+  client.runs = [
+    run(1, { status: "queued" }),
+    run(2, { status: "in_progress" }),
+    run(3, { status: "pending" }),
+    run(4, { status: "waiting" }),
+    run(5, { status: "requested" }),
+    run(6, { status: "completed" }),
+    run(7, { head_sha: SHA_B, status: "in_progress" }),
+    run(8, { event: "push", head_branch: "main", status: "in_progress" }),
+    run(9, { event: "workflow_dispatch" }),
+    run(10, { event: "schedule" }),
+    run(11, { pull_requests: [{ number: 99 }] }),
+    run(12, { pull_requests: [], status: "in_progress" }), // fork pull request
+    run(1, { status: "in_progress" }),
+  ];
+  const summary = await runConflictDraft({ client, log: () => {}, sleep: async () => {} });
+  assert.deepEqual(summary.drafted, [11]);
+  assert.deepEqual(summary.failed, []);
+  assert.deepEqual(client.calls.filter((c) => c[0] === "runs"), [["runs", SHA_A]]);
+  assert.deepEqual(client.calls.filter((c) => c[0] === "cancel").map((c) => c[1]), [1, 2, 3, 4, 5, 12]);
+  const order = client.calls.map((c) => c[0]);
+  assert.ok(order.indexOf("draft") < order.indexOf("runs"));
+  assert.ok(order.indexOf("cancel") < order.indexOf("comment"));
+  assert.match(client.calls.find((c) => c[0] === "comment")[2], /To Build Agent \(Lifecycle-Owner: jayeshVenkat \(grok-bot\)\):/);
+});
+
+test("cancels runs even when the note already exists, and cancels nothing if drafting fails", async () => {
+  const client = fakeClient([pr(11, { mergeable: "CONFLICTING" })], { 11: [{ body: conflictMarker(SHA_A) }] });
+  client.runs = [run(1)];
+  await runConflictDraft({ client, log: () => {}, sleep: async () => {} });
+  assert.deepEqual(client.calls.filter((c) => c[0] === "cancel"), [["cancel", 1]]);
+  assert.ok(!client.calls.some((c) => c[0] === "comment"));
+
+  const failed = fakeClient([pr(11, { mergeable: "CONFLICTING" })]);
+  failed.runs = [run(1)];
+  failed.convertToDraft = async () => { throw new Error("draft failed"); };
+  const summary = await runConflictDraft({ client: failed, log: () => {}, sleep: async () => {} });
+  assert.deepEqual(summary.failed, [11]);
+  assert.ok(!failed.calls.some((c) => c[0] === "runs" || c[0] === "cancel"));
+});
+
+test("cancellation errors still cancel other runs and post the note, then report the failure", async () => {
+  const client = fakeClient([pr(11, { mergeable: "CONFLICTING" }), pr(12, { mergeable: "CONFLICTING" })]);
+  client.runs = [run(1), run(2)];
+  client.cancelWorkflowRun = async (id) => {
+    client.calls.push(["cancel", id]);
+    if (id === 1) throw new Error("cancel failed");
+    return true;
+  };
+  // Only the first PR has runs.
+  client.listWorkflowRuns = async () => client.calls.filter((c) => c[0] === "draft").length === 1 ? client.runs : [];
+  const summary = await runConflictDraft({ client, log: () => {}, sleep: async () => {} });
+  assert.deepEqual(summary.failed, [11]);
+  assert.deepEqual(summary.drafted, [12]);
+  assert.deepEqual(client.calls.filter((c) => c[0] === "cancel"), [["cancel", 1], ["cancel", 2]]);
+  assert.deepEqual(client.calls.filter((c) => c[0] === "comment").map((c) => c[1]), [11, 12]);
+});
+
+test("GitHub client lists active runs for a head across pages and tolerates a run that already completed", async () => {
+  const requests = [];
+  let completed = true;
+  const fetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    const method = init.method ?? "GET";
+    requests.push([method, u.pathname + u.search]);
+    const reply = (status, body) => ({
+      ok: status < 300, status,
+      text: async () => body === undefined ? "" : JSON.stringify(body),
+      json: async () => body,
+    });
+    if (method === "GET" && u.pathname === "/repos/o/r/actions/runs") {
+      assert.equal(u.searchParams.get("head_sha"), SHA_A);
+      const status = u.searchParams.get("status");
+      const page = Number(u.searchParams.get("page"));
+      if (status === "queued" && page === 1) return reply(200, { workflow_runs: Array.from({ length: 100 }, (_, i) => run(i + 1)) });
+      if (status === "queued" && page === 2) return reply(200, { workflow_runs: [run(101)] });
+      if (status === "in_progress") return reply(200, { workflow_runs: [run(101, { status }), run(102, { status })] });
+      if (status === "pending") return reply(200, { workflow_runs: [run(103, { status })] });
+      return reply(200, { workflow_runs: [] });
+    }
+    if (method === "POST" && u.pathname === "/repos/o/r/actions/runs/1/cancel") return reply(202, {});
+    if (method === "POST" && u.pathname === "/repos/o/r/actions/runs/2/cancel") return reply(409, { message: "Cannot cancel" });
+    if (method === "GET" && u.pathname === "/repos/o/r/actions/runs/2") return reply(200, run(2, { status: completed ? "completed" : "in_progress" }));
+    if (method === "POST") return reply(403, { message: "Forbidden" });
+    throw new Error("unexpected request " + method + " " + url);
+  };
+  const client = createGitHubClient({ token: "t", repository: "o/r", fetchImpl });
+  const runs = await client.listWorkflowRuns(SHA_A);
+  assert.equal(runs.length, 103);
+  assert.deepEqual(
+    [...new Set(requests.map(([, url]) => new URL("https://api.github.com" + url).searchParams.get("status")))].sort(),
+    ["in_progress", "pending", "queued", "requested", "waiting"],
+  );
+  assert.equal(await client.cancelWorkflowRun(1), true);
+  assert.equal(await client.cancelWorkflowRun(2), false);
+  completed = false;
+  await assert.rejects(client.cancelWorkflowRun(2), /HTTP 409/);
+  await assert.rejects(client.cancelWorkflowRun(3), /HTTP 403/);
+});
+
 test("docs name the workflow as the automatic backstop for CI's conflict-draft duty", () => {
   assert.match(read("docs/agents/maintainer/ci.md"), /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/);
   assert.match(read("docs/ci.md"), /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/);
+  for (const path of ["docs/agents/maintainer/ci.md", "docs/ci.md"]) {
+    assert.match(read(path).replace(/\s+/g, " "), /cancels? (?:its |the )?(?:queued and in-progress|unfinished)/, path);
+  }
 });

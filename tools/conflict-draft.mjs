@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Conflict-draft backstop: on every push to main (and on manual runs), turn every
 // open non-draft pull request that conflicts with main back to draft, remove
-// ci:admitted if it holds a slot, and post one ci-conflict note per head.
+// ci:admitted if it holds a slot, cancel unfinished pull request runs for that
+// head, and post one ci-conflict note per head.
 //
-// This is the automatic backstop for the CI agent's conflict-draft duty. It uses
+// This is the automatic backstop for the CI Agent's conflict-draft duty. It uses
 // only the workflow GITHUB_TOKEN, pushes nothing and dispatches no workflow, so
 // it starts no other CI.
 //
@@ -19,14 +20,20 @@
 //   (for example it was marked ready without merging main), the PR is still
 //   converted to draft and ci:admitted is still removed, but the note is not
 //   posted again. One note per head, and a conflicting PR never stays ready.
-// - The note is addressed to the Lifecycle-Owner parsed from the PR body, and
-//   falls back to the PR author when the body has no valid Lifecycle-Owner line.
+// - Events caused by GITHUB_TOKEN do not retrigger other workflows, so after
+//   drafting, unfinished pull_request runs for that head are cancelled directly.
+//   Runs from push, schedule and workflow_dispatch (including main) are kept.
+// - The note is addressed to the build_agent in docs/agents/owners.yml for the
+//   Lifecycle-Owner parsed from the PR body, and falls back to the PR author
+//   when the body has no valid Lifecycle-Owner line.
 // - One PR failing does not stop the others; the job fails at the end if any did.
 
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
+import { loadRegistry } from "./pr-owner-labels.mjs";
 
 export const ADMITTED_LABEL = "ci:admitted";
+export const ACTIVE_RUN_STATUSES = ["queued", "in_progress", "pending", "waiting", "requested"];
 export const UNKNOWN_RETRY_DELAYS_MS = [2000, 4000, 8000, 8000];
 export const READY_ANYTIME_LINE =
   "You can mark this ready as soon as your fix is pushed; you don't need to wait for a ci-green note. The review-knowledge check is optional.";
@@ -47,10 +54,23 @@ export function resolveOwner(body, authorLogin) {
   return { login: String(authorLogin ?? "").trim(), actor: "", source: "author" };
 }
 
-export function buildConflictNote({ headSha, owner }) {
-  const who = owner.source === "lifecycle-owner"
-    ? `${owner.login} (${owner.actor}) (Lifecycle-Owner: ${owner.login} (${owner.actor}))`
-    : `@${owner.login} (PR author)`;
+export function loadOwnerRegistry() {
+  const registry = loadRegistry(fileURLToPath(new URL("../docs/agents/owners.yml", import.meta.url)));
+  if (!registry.ok) throw new Error("Invalid docs/agents/owners.yml: " + registry.errors.join("; "));
+  return registry.owners;
+}
+
+export function buildConflictNote({ headSha, owner, owners }) {
+  let who;
+  if (owner.source === "lifecycle-owner") {
+    const key = String(owner.login).toLowerCase() + "/" + String(owner.actor).toLowerCase();
+    const entry = (owners ?? loadOwnerRegistry()).get(key);
+    const agent = typeof entry?.build_agent === "string" ? entry.build_agent.trim() : "";
+    const addressee = agent || owner.login + " (" + owner.actor + ")";
+    who = `${addressee} (Lifecycle-Owner: ${owner.login} (${owner.actor}))`;
+  } else {
+    who = `@${owner.login} (PR author)`;
+  }
   return [
     conflictMarker(headSha),
     `To ${who}: this PR conflicts with main, so it was converted to draft. Please claim \`address_ci_failures\`, merge latest main into this branch (normal merge, no rebase, no force-push), resolve the conflicts, re-run the relevant checks locally, push, and mark the PR ready.`,
@@ -186,6 +206,34 @@ export function createGitHubClient({ token, repository, fetchImpl = fetch, apiBa
         throw err;
       }
     },
+    async listWorkflowRuns(headSha) {
+      if (!headSha) throw new Error("head SHA is required to list workflow runs");
+      const runs = new Map();
+      for (const status of ACTIVE_RUN_STATUSES) {
+        for (let page = 1; ; page += 1) {
+          const query = new URLSearchParams({ head_sha: headSha, status, per_page: "100", page: String(page) });
+          const data = await rest("GET", `/repos/${owner}/${repo}/actions/runs?${query}`);
+          const batch = data?.workflow_runs;
+          if (!Array.isArray(batch)) throw new Error("GitHub returned no workflow_runs list");
+          for (const item of batch) if (!runs.has(item.id)) runs.set(item.id, item);
+          if (batch.length < 100) break;
+        }
+      }
+      return [...runs.values()];
+    },
+    async cancelWorkflowRun(id) {
+      try {
+        await rest("POST", `/repos/${owner}/${repo}/actions/runs/${encodeURIComponent(id)}/cancel`);
+        return true;
+      } catch (err) {
+        if (err.status === 409) {
+          // The run may have finished between listing and cancelling.
+          const current = await rest("GET", `/repos/${owner}/${repo}/actions/runs/${encodeURIComponent(id)}`);
+          if (current?.status === "completed") return false;
+        }
+        throw err;
+      }
+    },
     async postComment(number, body) {
       const res = await fetchImpl(`${apiBase}/repos/${owner}/${repo}/issues/${number}/comments`, {
         method: "POST",
@@ -199,7 +247,9 @@ export function createGitHubClient({ token, repository, fetchImpl = fetch, apiBa
 
 const labelNames = (pr) => (pr?.labels?.nodes ?? []).map((l) => l.name);
 
-export async function runConflictDraft({ client, log = console.log, sleep = sleepDefault, delays = UNKNOWN_RETRY_DELAYS_MS }) {
+export async function runConflictDraft({ client, log = console.log, sleep = sleepDefault, delays = UNKNOWN_RETRY_DELAYS_MS, owners, currentRunId = process.env.GITHUB_RUN_ID }) {
+  // Read the registry before changing any PR, so a bad registry drafts nothing.
+  owners ??= loadOwnerRegistry();
   const open = await client.listOpenPullRequests();
   const candidates = open.filter((pr) => !pr.isDraft);
   const summary = { open: open.length, nonDraft: candidates.length, drafted: [], skipped: [], unknown: [], failed: [] };
@@ -237,19 +287,55 @@ export async function runConflictDraft({ client, log = console.log, sleep = slee
         continue;
       }
       await client.convertToDraft(pr.id);
+      // Once drafted, the next pass skips this PR, so attempt every remaining
+      // step even if one fails, and report the failures at the end.
+      const errors = [];
       let removed = false;
-      if (plan.removeAdmitted) removed = await client.removeLabel(n, ADMITTED_LABEL);
+      let removeFailed = false;
+      if (plan.removeAdmitted) {
+        try { removed = await client.removeLabel(n, ADMITTED_LABEL); }
+        catch (err) { removeFailed = true; errors.push(err?.message ?? String(err)); }
+      }
+      const cancelled = [];
+      try {
+        const runs = await client.listWorkflowRuns(headSha);
+        const seen = new Set();
+        for (const run of runs) {
+          if (seen.has(run.id)) continue;
+          seen.add(run.id);
+          if (!headSha || run.head_sha !== headSha || !ACTIVE_RUN_STATUSES.includes(run.status)) continue;
+          // Only pull request runs: never cancel push, schedule or manual runs,
+          // which include every run on main.
+          if (run.event !== "pull_request") continue;
+          if (currentRunId != null && String(run.id) === String(currentRunId)) continue;
+          // Fork runs can have an empty pull_requests list; use the head SHA then.
+          const linked = Array.isArray(run.pull_requests) ? run.pull_requests : [];
+          if (linked.length && !linked.some((p) => p.number === n)) continue;
+          try {
+            if (await client.cancelWorkflowRun(run.id)) cancelled.push(run.id);
+          } catch (err) { errors.push(err?.message ?? String(err)); }
+        }
+      } catch (err) { errors.push(err?.message ?? String(err)); }
       let posted = false;
+      let noteFailed = false;
       if (plan.postNote) {
-        // Check again just before posting so a note CI posted meanwhile is not duplicated.
-        if (!hasConflictNote(await client.listComments(n), headSha)) {
-          const owner = resolveOwner(pr.body, pr.author?.login);
-          await client.postComment(n, buildConflictNote({ headSha, owner }));
-          posted = true;
+        try {
+          // Check again just before posting so a note CI posted meanwhile is not duplicated.
+          if (!hasConflictNote(await client.listComments(n), headSha)) {
+            const owner = resolveOwner(pr.body, pr.author?.login);
+            await client.postComment(n, buildConflictNote({ headSha, owner, owners }));
+            posted = true;
+          }
+        } catch (err) {
+          noteFailed = true;
+          errors.push(err?.message ?? String(err));
         }
       }
+      const labelState = !plan.removeAdmitted ? "not present" : removed ? "removed" : removeFailed ? "removal failed" : "already gone";
+      const noteState = posted ? "posted" : noteFailed ? "failed" : "already existed for this head";
+      log(`#${n}: CONFLICTING at ${headSha.slice(0, 7)}; converted to draft; ci:admitted ${labelState}; cancelled runs ${cancelled.length} [${cancelled.join(", ")}]; note ${noteState}`);
+      if (errors.length) throw new Error(errors.join("; "));
       summary.drafted.push(n);
-      log(`#${n}: CONFLICTING at ${headSha.slice(0, 7)}; converted to draft; ci:admitted ${plan.removeAdmitted ? (removed ? "removed" : "already gone") : "not present"}; note ${posted ? "posted" : "already existed for this head"}`);
     } catch (err) {
       summary.failed.push(n);
       log(`#${n}: error: ${err?.message ?? err}`);

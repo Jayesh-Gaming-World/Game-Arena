@@ -1,8 +1,10 @@
 name: Conflict draft backstop
 
-# Automatic backstop for the CI agent's conflict-draft duty: after every push to
+# Automatic backstop for the CI Agent's conflict-draft duty: after every push to
 # main, turn every open non-draft pull request that conflicts with main back to
-# draft, remove ci:admitted if present, and post one ci-conflict note per head.
+# draft, remove ci:admitted if present, cancel unfinished pull request runs for
+# that head, and post one ci-conflict note per head. Events from GITHUB_TOKEN
+# start no workflow, so the runs must be cancelled explicitly.
 # It uses only the default GITHUB_TOKEN, pushes nothing and dispatches nothing,
 # so it starts no other workflow.
 on:
@@ -22,6 +24,7 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
+  actions: write
 
 jobs:
   conflict-draft:

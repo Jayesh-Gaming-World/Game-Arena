@@ -82,7 +82,8 @@ test("no workflow cancels superseded runs on main", () => {
     const text = read(".github/workflows/" + name);
     if (name === "conflict-draft.yml") {
       // The conflict-draft backstop has its own group, shared with no other
-      // workflow, and never cancels a run, so it cannot cancel a main run.
+      // workflow. It cancels only pull request runs through the API (tested in
+      // tools/conflict-draft.test.mjs), never a main run.
       const doc = loadYaml(text);
       assert.equal(doc.concurrency.group, "conflict-draft-backstop");
       assert.equal(doc.concurrency["cancel-in-progress"], false);

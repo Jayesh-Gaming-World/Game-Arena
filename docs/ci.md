@@ -75,9 +75,16 @@ and `preview / preview`.
 pushes to `main` and on manual dispatch, never on pull requests. It is the
 automatic backstop for CI's conflict-draft duty: it turns every open non-draft
 PR that conflicts with `main` back to draft, removes `ci:admitted` if present,
-and posts one `ci-conflict` note per head. It uses its own concurrency group and
-only the default `GITHUB_TOKEN`, so it never cancels main runs and starts no
-other workflow.
+cancels queued and in-progress pull request runs for that head SHA (as well as
+pending, waiting and requested ones), and posts one `ci-conflict` note per head.
+Events caused by the default `GITHUB_TOKEN` do not start other workflows, so
+drafting and removing the label do not retrigger Lobby startup's concurrency
+group; the backstop cancels those runs itself through the GitHub Actions API
+with `actions: write`. It never cancels push, schedule or manual runs, including
+runs on `main`. The note is addressed to the owner's `build_agent` from
+`docs/agents/owners.yml`, or to the PR author when there is no Lifecycle-Owner.
+It uses its own concurrency group and only the default `GITHUB_TOKEN`, and starts
+no other workflow.
 
 `enforce-rules` runs only on pull requests, including
 `edited` events, so fixing a title or body re-runs it; a title or body edit
