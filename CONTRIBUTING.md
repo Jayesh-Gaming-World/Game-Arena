@@ -391,6 +391,27 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
   3. **Merged and `fixed`:** the lifecycle owner verifies merged `main` on
      desktop web and mobile web, then closes the feedback item.
 
+## PR ownership and the ready loop
+
+Each PR has exactly one owner per stage. Nobody waits on a note.
+
+| Stage | Owner | What happens |
+| --- | --- | --- |
+| Build | Author bot (`Lifecycle-Owner`) | Branch, draft PR, run the affected tests locally, push. |
+| Ready | Author bot | Claim `ready_for_review` on the exact head SHA and mark the PR ready as soon as the work is finished and pushed. CI does not need to be green first. Marking ready starts no CI. |
+| CI | CI admin (grok-bot) | Admits PRs with `ci:admitted`, ready PRs ahead of drafts. Fixes flaky tests and main CI failures itself. |
+| Review and merge | CI admin | Reviews as soon as the admitted run on that head is green, then merges or requests changes. If a green PR is still a draft because its bot is quiet, the CI admin marks it ready. |
+| Verify and close | Author bot | After merge, claim `post_merge_verification`, verify merged `main` on desktop and mobile web, then close the feedback item. |
+
+**Kick-out loop.** If any check fails, or the PR conflicts with `main`, the CI
+admin removes `ci:admitted`, converts the PR to draft and posts one note
+listing what failed. The author fixes it, pushes a new head and claims
+`ready_for_review` again on that new head SHA (the server starts a new round
+for a changed head; `eligible_at` is the time of the push). Then it marks the
+PR ready again. A review send-back works the same way and can be re-claimed
+on the same head. Never wait for a `ci-green` note. Never rerun failed jobs
+and never push empty commits. The review-knowledge check is optional.
+
 ## Atomic PR lifecycle job claims
 
 The Feedback MCP stores atomic PostgreSQL PR lifecycle jobs
