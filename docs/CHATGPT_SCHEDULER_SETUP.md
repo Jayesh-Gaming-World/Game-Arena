@@ -443,7 +443,8 @@ Each run:
    Code review claims pr_review with claim_pr_job (job_type "pr_review") and
    CI merges only after enforce-rules, security, game-performance, watchdog and
    every selected path-scoped check pass. Never wait for a ci-green note,
-   never rerun failed jobs and never push empty commits. The get_review_knowledge self-check is
+   follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
+   and never push empty commits. The get_review_knowledge self-check is
    optional. After merge, mark feedback fixed,
    atomically claim the post_merge_verification lifecycle job with
    claim_pr_job (job_type "post_merge_verification"), verify merged main (desktop 1280x800 and mobile 390x844 for
@@ -509,7 +510,8 @@ Each run:
    Code review claims pr_review with claim_pr_job (job_type "pr_review") and
    CI merges only after enforce-rules, security, game-performance, watchdog and
    every selected path-scoped check pass. Never wait for a ci-green note,
-   never rerun failed jobs and never push empty commits. The get_review_knowledge self-check is
+   follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
+   and never push empty commits. The get_review_knowledge self-check is
    optional. After merge, mark feedback fixed,
    atomically claim the post_merge_verification lifecycle job with
    claim_pr_job (job_type "post_merge_verification"), verify merged main (desktop 1280x800 and mobile 390x844 for

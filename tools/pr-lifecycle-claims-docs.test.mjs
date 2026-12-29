@@ -147,7 +147,12 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
 
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");
-    assert.match(text, /Never wait for a `ci-green` note\. The `get_review_knowledge` self-check is optional\. Never rerun failed jobs and never push empty commits\./, doc);
+    const policyTarget = {
+      "AGENTS.md": "#ci-rerun-policy-every-selected-check-must-pass",
+      "CONTRIBUTING.md": "AGENTS.md#ci-rerun-policy-every-selected-check-must-pass",
+      "docs/pr-lifecycle-claims.md": "../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass",
+    }[doc];
+    assert.ok(text.includes('Never wait for a `ci-green` note. The `get_review_knowledge` self-check is optional. Follow the [CI rerun policy](' + policyTarget + ') and never push empty commits.'), doc);
   }
 
   const server = read("backend/app/pr_lifecycle.py");
