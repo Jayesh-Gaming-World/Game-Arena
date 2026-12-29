@@ -206,9 +206,24 @@ async function checkQueueView(page, queue, mobile, expanded) {
     const focus = queue.locator(expanded ? ".devcq-actions" : ".devcq-entry").last();
     await focus.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
     await assertLayout(page, queue, label + " after scrolling");
-    const options = { animations: "disabled", caret: "hide" };
-    const capture = await page.screenshot({ ...options, path: "git-workflow-" + label + ".png" });
-    assert.ok(capture.equals(await page.screenshot(options)), label + " must render consistently");
+    // Playwright hides carets for each screenshot and restores them afterwards.
+    // The first change repaints the focused textarea's focus outline, altering
+    // a few antialiased edge pixels between otherwise identical captures.
+    // Hide carets once before both captures and keep the exact byte comparison.
+    const caretStyle = await page.addStyleTag({
+      content: "#dev-ci-queue :is(input, textarea, [contenteditable]) { caret-color: transparent !important; }",
+    });
+    try {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
+      const options = { animations: "disabled", caret: "initial" };
+      const capture = await page.screenshot({ ...options, path: "git-workflow-" + label + ".png" });
+      assert.ok(capture.equals(await page.screenshot(options)), label + " must render consistently");
+    } finally {
+      await caretStyle.evaluate(el => el.remove());
+    }
   }
   if (mobile) await rotate(original);
 }
@@ -496,7 +511,7 @@ async function exercise(browser, mobile) {
     assert.deepEqual(jobs.map(j => j.type), ["ready_for_review", "post_merge_verification"], label + " lifecycle order");
     assert.equal(jobs[1].line, "Post-merge check · In progress (Local primary)");
     // Completed steps show a tick (accessible name "Completed") and the time, not the word "Completed".
-    assert.match(jobs[0].line, /^✓\s*Mark ready for review · \S/);
+    assert.match(jobs[0].line, /^✓\s*Address CI failures · \S/);
     assert.doesNotMatch(jobs[0].line, /Completed/);
     assert.equal(await row(206).locator(".devgw-claim-row").first().getByRole("img", { name: "Completed" }).count(), 2,
       label + " completed step tick has accessible name");
@@ -504,7 +519,7 @@ async function exercise(browser, mobile) {
       type: n.dataset.jobType, line: n.querySelector(".devgw-job").textContent })));
     assert.deepEqual(reviewJobs.map(j => j.type), ["ready_for_review", "pr_review", "post_merge_verification"],
       label + " PR review sits between ready and post-merge");
-    assert.match(reviewJobs[0].line, /^✓\s*Mark ready for review · .*Round 2$/);
+    assert.match(reviewJobs[0].line, /^✓\s*Address CI failures · .*Round 2$/);
     assert.match(reviewJobs[1].line, /^✓\s*PR review · Approved & merged · .*Round 2 · 1 send-back$/);
     assert.match(reviewJobs[2].line, /^✓\s*Post-merge check · /);
     const comments = row(231).getByRole("link", { name: "PR comments for PR #270 (opens in a new tab)" });
@@ -701,7 +716,7 @@ async function exercise(browser, mobile) {
     assert.match(holderText, /vsundramurthy\(chatgpt\) · Local primary/, label + " claim holder is login(actor) plus worker: " + holderText);
     assert.equal((holderText.match(/vsundramurthy/g) || []).length, 1, label + " claim holder does not repeat the owner login");
     const doneDetail = await details.locator('.devgw-claim-detail[data-claim-status="completed"]').innerText();
-    assert.match(doneDetail, /^✓\s*Mark ready for review/);
+    assert.match(doneDetail, /^✓\s*Address CI failures/);
     assert.doesNotMatch(doneDetail, /Lease expires|Current action|Claim held for|Last renewal/i, label + " finished job details stay relevant");
     assert.ok(!detailText.includes("invocation_id"), label + " no proof secret shown");
     await assertLayout(page, monitor, label + " workflow detail");
