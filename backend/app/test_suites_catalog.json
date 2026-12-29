@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1594,
+  "total_tests": 1603,
   "suites": [
     {
       "suite_name": "security",
@@ -5062,7 +5062,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 846,
+      "test_count": 855,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -10261,64 +10261,136 @@
           "test_name": "overlay guard: the source list names every game in the catalog",
           "description": "Overlay guard: the source list names every game in the catalog.",
           "file_path": "tools/overlay-guard-contract.test.mjs",
-          "line_number": 117,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L117"
+          "line_number": 914,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L914"
         },
         {
           "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every overlay App renders is in the source list",
           "test_name": "overlay guard: every overlay App renders is in the source list",
           "description": "Overlay guard: every overlay App renders is in the source list.",
           "file_path": "tools/overlay-guard-contract.test.mjs",
-          "line_number": 126,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L126"
+          "line_number": 926,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L926"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every overlay discovered in each game holds that game's play",
+          "test_name": "overlay guard: every overlay discovered in each game holds that game's play",
+          "description": "Overlay guard: every overlay discovered in each game holds that game's play.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 932,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L932"
         },
         {
           "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every registered overlay is in the gameplay pause guard",
           "test_name": "overlay guard: every registered overlay is in the gameplay pause guard",
           "description": "Overlay guard: every registered overlay is in the gameplay pause guard.",
           "file_path": "tools/overlay-guard-contract.test.mjs",
-          "line_number": 158,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L158"
+          "line_number": 938,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L938"
         },
         {
           "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: the loading screen blocks every game",
           "test_name": "overlay guard: the loading screen blocks every game",
           "description": "Overlay guard: the loading screen blocks every game.",
           "file_path": "tools/overlay-guard-contract.test.mjs",
-          "line_number": 166,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L166"
+          "line_number": 946,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L946"
         },
         {
           "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every game receives the shell pause guard through blocked",
           "test_name": "overlay guard: every game receives the shell pause guard through blocked",
           "description": "Overlay guard: every game receives the shell pause guard through blocked.",
           "file_path": "tools/overlay-guard-contract.test.mjs",
-          "line_number": 177,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L177"
+          "line_number": 957,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L957"
         },
         {
           "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every game pauses play and ignores keyboard input while blocked",
           "test_name": "overlay guard: every game pauses play and ignores keyboard input while blocked",
           "description": "Overlay guard: every game pauses play and ignores keyboard input while blocked.",
           "file_path": "tools/overlay-guard-contract.test.mjs",
-          "line_number": 194,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L194"
+          "line_number": 974,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L974"
         },
         {
           "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: overlays owned by one game hold that game's play",
           "test_name": "overlay guard: overlays owned by one game hold that game's play",
           "description": "Overlay guard: overlays owned by one game hold that game's play.",
           "file_path": "tools/overlay-guard-contract.test.mjs",
-          "line_number": 217,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L217"
+          "line_number": 997,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L997"
         },
         {
           "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: closing an overlay restores the earlier pause state",
           "test_name": "overlay guard: closing an overlay restores the earlier pause state",
           "description": "Overlay guard: closing an overlay restores the earlier pause state.",
           "file_path": "tools/overlay-guard-contract.test.mjs",
-          "line_number": 240,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L240"
+          "line_number": 1014,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1014"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: CI selects this test when a scanned overlay component changes",
+          "test_name": "overlay guard: CI selects this test when a scanned overlay component changes",
+          "description": "Overlay guard: CI selects this test when a scanned overlay component changes.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 1147,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1147"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard regression: inline && wrapper",
+          "test_name": "overlay guard regression: inline && wrapper",
+          "description": "Overlay guard regression: inline && wrapper.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 1176,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1176"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard regression: ternary wrapper",
+          "test_name": "overlay guard regression: ternary wrapper",
+          "description": "Overlay guard regression: ternary wrapper.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 1180,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1180"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard regression: visible combined with a listed flag",
+          "test_name": "overlay guard regression: visible combined with a listed flag",
+          "description": "Overlay guard regression: visible combined with a listed flag.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 1184,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1184"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard regression: custom overlay component",
+          "test_name": "overlay guard regression: custom overlay component",
+          "description": "Overlay guard regression: custom overlay component.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 1190,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1190"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard regression: overlay inside GameTabs",
+          "test_name": "overlay guard regression: overlay inside GameTabs",
+          "description": "Overlay guard regression: overlay inside GameTabs.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 1200,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1200"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard regression: new in-game overlay state",
+          "test_name": "overlay guard regression: new in-game overlay state",
+          "description": "Overlay guard regression: new in-game overlay state.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 1208,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1208"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard regression: a new overlay in a game without existing in-game overlays",
+          "test_name": "overlay guard regression: a new overlay in a game without existing in-game overlays",
+          "description": "Overlay guard regression: a new overlay in a game without existing in-game overlays.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 1223,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L1223"
         },
         {
           "test_id": "tools/panel-dismiss.test.mjs::the 44px close target and the separate backdrop each invoke the supplied action once",
