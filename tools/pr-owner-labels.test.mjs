@@ -24,8 +24,8 @@ import {
 } from "./pr-owner-labels.mjs";
 
 const read = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
-const registryText = read("docs/bots/owners.yml");
-const registry = loadRegistry(new URL("../docs/bots/owners.yml", import.meta.url).pathname);
+const registryText = read("docs/agents/owners.yml");
+const registry = loadRegistry(new URL("../docs/agents/owners.yml", import.meta.url).pathname);
 
 // --- registry ---------------------------------------------------------------
 
@@ -89,19 +89,31 @@ test("resolves plain, bulleted and bold Lifecycle-Owner lines case-insensitively
   }
 });
 
-test("missing, malformed and unregistered owners are problems", () => {
+test("missing and malformed Lifecycle-Owner lines are problems", () => {
   assert.match(resolveOwnerPair("Feedback: #1", registry.owners).reason, /missing/);
   assert.match(resolveOwnerPair("Lifecycle-Owner: nobody", registry.owners).reason, /malformed/);
-  assert.match(resolveOwnerPair("Lifecycle-Owner: someoneelse (gemini)", registry.owners).reason, /unregistered/);
-  // Same actor under a different login is a different pair.
-  assert.equal(resolveOwnerPair("Lifecycle-Owner: vsundramurthy (grok-bot)", registry.owners).ok, false);
 });
 
-test("label plan adds the registered label and removes other registered actor labels only", () => {
+test("contributors choose their own actor name; names outside the registry are accepted", () => {
+  const gemini = resolveOwnerPair("Lifecycle-Owner: someoneelse (gemini)", registry.owners);
+  assert.equal(gemini.ok, true);
+  assert.equal(gemini.entry.label, "actor:gemini");
+  assert.equal(gemini.registered, false);
+  // Same actor under a different login is still accepted, with that actor's label.
+  const other = resolveOwnerPair("Lifecycle-Owner: vsundramurthy (grok-bot)", registry.owners);
+  assert.equal(other.ok, true);
+  assert.equal(other.entry.label, "actor:grok-bot");
+  const review = resolveOwnerPair("Lifecycle-Owner: jayeshVenkat (Review)", registry.owners);
+  assert.equal(review.ok, true);
+  assert.equal(review.entry.label, "actor:review");
+  assert.equal(resolveOwnerPair("Lifecycle-Owner: jayeshVenkat (grok-bot)", registry.owners).registered, true);
+});
+
+test("label plan adds the line's actor label and removes every other actor label", () => {
   const entry = registry.owners.get("jayeshvenkat/grok-bot");
-  assert.deepEqual(planLabels(["ci:admitted"], entry, registry.owners), { add: ["actor:grok-bot"], remove: [] });
-  assert.deepEqual(planLabels(["actor:grok-bot"], entry, registry.owners), { add: [], remove: [] });
-  assert.deepEqual(planLabels(["actor:claude", "actor:custom"], entry, registry.owners), { add: ["actor:grok-bot"], remove: ["actor:claude"] });
+  assert.deepEqual(planLabels(["ci:admitted"], entry), { add: ["actor:grok-bot"], remove: [] });
+  assert.deepEqual(planLabels(["actor:grok-bot"], entry), { add: [], remove: [] });
+  assert.deepEqual(planLabels(["actor:claude", "actor:custom"], entry), { add: ["actor:grok-bot"], remove: ["actor:claude", "actor:custom"] });
 });
 
 // --- notes ------------------------------------------------------------------
@@ -175,11 +187,18 @@ test("backfill labels unlabeled PRs and posts one note per head, updating instea
   assert.match(client.store[1][0].body, /conflicts with main/);
 });
 
-test("missing or unregistered owner fails the check", async () => {
-  const client = fakeClient([pr(3, "", { body: "Feedback: #1\nno owner" }), pr(4, "nobody (gemini)")]);
+test("missing Lifecycle-Owner fails the check", async () => {
+  const client = fakeClient([pr(3, "", { body: "Feedback: #1\nno owner" })]);
   const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait });
   assert.ok(r.problems.some((p) => /#3: missing/.test(p)));
-  assert.ok(r.problems.some((p) => /#4: unregistered/.test(p)));
+});
+
+test("an actor name outside the registry is labeled, not failed", async () => {
+  const client = fakeClient([pr(4, "someoneelse (gemini)", { draft: true })]);
+  const r = await runOwnerLabels({ client, registry, log: quiet, wait: noWait });
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(client.calls, [["add", 4, "actor:gemini"], ["create", 4]]);
+  assert.match(client.store[4][0].body, /someoneelse \(gemini\), Build Agent/);
 });
 
 test("pull request events handle only that PR, and read-only runs write nothing", async () => {
@@ -216,13 +235,13 @@ test("workflow is cheap, safe and never dispatches or uses pull_request_target",
 });
 
 test("ownership contract is published and linked from CONTRIBUTING.md", () => {
-  const doc = read("docs/bots/ownership.md");
+  const doc = read("docs/agents/ownership.md");
   for (const term of ["Lifecycle-Owner: <github-login> (<actor>)", "one account per actor", "owner-blind", "CI Agent", "Code Review Agent", "owners.yml"]) {
     assert.ok(doc.includes(term), term);
   }
-  assert.match(read("CONTRIBUTING.md"), /docs\/bots\/ownership\.md/);
-  assert.match(read("docs/bots/maintainer/ci.md"), /ownership\.md/);
-  assert.match(read("docs/bots/maintainer/code-review.md"), /ownership\.md/);
+  assert.match(read("CONTRIBUTING.md"), /docs\/agents\/ownership\.md/);
+  assert.match(read("docs/agents/maintainer/ci.md"), /ownership\.md/);
+  assert.match(read("docs/agents/maintainer/code-review.md"), /ownership\.md/);
 });
 
 // --- header lines -----------------------------------------------------------
@@ -328,7 +347,7 @@ test("PR template starts with the Feedback, Lifecycle-Owner and Rules lines", ()
 
 test("docs show only the backticked Feedback line", () => {
   for (const doc of [
-    ".github/PULL_REQUEST_TEMPLATE.md", "CONTRIBUTING.md", "docs/bots/ownership.md",
+    ".github/PULL_REQUEST_TEMPLATE.md", "CONTRIBUTING.md", "docs/agents/ownership.md",
     "docs/CHATGPT_SCHEDULER_SETUP.md", "docs/PROJECT_SETUP_PLAYBOOK.md",
     "docs/ci.md", "docs/feedback-mcp.md",
   ]) {
@@ -379,7 +398,7 @@ test("rules helper finds the latest rules change locally and through the API", a
   try {
     git("init", "-q");
     const first = commit("AGENTS.md", "one");
-    const second = commit("docs/bots/ownership.md", "two");
+    const second = commit("docs/agents/ownership.md", "two");
     commit("README.md", "unrelated");
     git("update-ref", "refs/remotes/origin/main", "HEAD");
     assert.equal(localRulesSha({ cwd: dir }), second);
@@ -477,7 +496,7 @@ test("a rules change on main fails existing PRs and the note gives the new commi
 });
 
 test("agent docs require current main rules and restrict AGENTS.md to maintainers", () => {
-  for (const doc of ["CONTRIBUTING.md", "docs/bots/ownership.md", "docs/bots/maintainer/ci.md", "docs/bots/maintainer/code-review.md"]) {
+  for (const doc of ["CONTRIBUTING.md", "docs/agents/ownership.md", "docs/agents/maintainer/ci.md", "docs/agents/maintainer/code-review.md"]) {
     const text = read(doc).replace(/\s+/g, " ");
     assert.match(text, /AGENTS\.md\]\([^)]+\) on .main. is the primary rulebook for every agent/, doc);
     assert.ok(text.includes("## Before any PR work"), doc);
@@ -487,7 +506,7 @@ test("agent docs require current main rules and restrict AGENTS.md to maintainer
     assert.ok(text.includes("Only the maintainer agents, CI Agent and Code Review Agent, may write"), doc);
   }
   const owners = read(".github/CODEOWNERS");
-  for (const p of ["/AGENTS.md", "/docs/bots/**", "/docs/bots/owners.yml", "/.github/**"]) {
+  for (const p of ["/AGENTS.md", "/docs/agents/**", "/docs/agents/owners.yml", "/.github/**"]) {
     assert.ok(owners.split("\n").some((l) => l.startsWith(p + " @")), p);
   }
 });

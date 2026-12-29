@@ -182,7 +182,7 @@ test("every link to the lifecycle-claims section resolves", () => {
 });
 
 test("workflow documentation no longer requires CI or a claim before the first ready", () => {
-  const docs = [...DOCS, "docs/pr-lifecycle-claims.md", "docs/ci.md", "docs/bot-hooks.md", "docs/PROJECT_SETUP_PLAYBOOK.md"];
+  const docs = [...DOCS, "docs/pr-lifecycle-claims.md", "docs/ci.md", "docs/agent-hooks.md", "docs/PROJECT_SETUP_PLAYBOOK.md"];
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");
     assert.doesNotMatch(text, /Claim `address_ci_failures` before marking a pull request ready/, doc);
