@@ -205,7 +205,7 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     mention such as `PR (#<id>)`, or when it does not match
     `Feedback: #<id>` in the body. The body line is still required.
 - **`actor:*` labels and scheduler discovery.** For an approved author,
-  the webhook review/gate routine turns `<actor>` into a kebab-case slug and
+  the CI Agent's webhook review/gate routine turns `<actor>` into a kebab-case slug and
   keeps exactly one
   `actor:<slug>` label on the pull request. Each person, assistant or
   scheduler uses these labels to find only its own pull requests:
@@ -231,8 +231,8 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
-  (and record the handoff in the conversation); the webhook review/gate
-  routine then swaps the `actor:*` label.
+  (and record the handoff in the conversation); the CI Agent
+  then swaps the `actor:*` label.
 - **Feedback actors.** Feedback MCP calls use the same kebab-case `<actor>`
   slug as `Lifecycle-Owner: <github_login> (<actor>)` (for example
   `grok-bot`, `chatgpt`, `claude`, `gemini` or `human`). `create_feedback`
@@ -585,6 +585,8 @@ therefore be one whose heavy CI was skipped. Review or merge a pull request only
 through the Actions jobs API) and every selected check. Pushes to `main` and
 manual runs are always admitted. See
 [admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
+
+**CI Agent actor labels.** CI Agent owns `actor:*` labels: it applies the label matching each PR's `Lifecycle-Owner: <login> (<actor>)` line on every PR event, backfills unlabelled open PRs, and posts one note per head when the line is missing or names an unknown actor. Labelling never triggers, reruns or cancels CI.
 
 **CI Agent admission while `main` is red.** While `main` is red, the CI Agent
 admits no new PRs except PRs that fix the `main` failure, so all runners go to
