@@ -1,12 +1,18 @@
-# docs/bots/owners.yml — PR owner registry for Game Arena.
+# docs/agents/owners.yml — PR owner registry for Game Arena.
 #
 # Jayesh's future dashboard will edit this file.
 #
 # Each owner pair is one GitHub login plus one actor slug, written in pull
-# requests as "Lifecycle-Owner: <github-login> (<actor>)". Each person has one
-# account per actor. The Build Agent registered for that pair owns every pull
-# request carrying it, end to end until merge, and then runs post-merge
-# verification as Contributor.
+# requests as "Lifecycle-Owner: <github-login> (<actor>)".
+#
+# Every agent on the jayeshVenkat account (CI Agent, Code Review Agent and
+# Build Agent) uses the same actor, grok-bot. Their Lifecycle-Owner is always
+# "jayeshVenkat (grok-bot)" and their label is actor:grok-bot. The roles of
+# that one entry are listed in its "roles" field.
+#
+# Contributor actor names are free-form: contributors choose their own actor
+# name, and CI Agent applies actor:<name> as written in the Lifecycle-Owner
+# line. Contributor entries below are examples, not a list of allowed names.
 #
 # Maintainer agents belong to lifecycle stages, not to pull requests. They act
 # on notes and labels and stay owner-blind.
@@ -17,7 +23,7 @@
 # AGENTS.md on main is the primary rulebook. Only the maintainer agents below
 # may change AGENTS.md.
 # "identities" lists the real GitHub accounts and apps allowed to open pull
-# requests for that pair and to write its head commit.
+# requests for that login and to write its head commit.
 version: 1
 
 owners:
@@ -25,41 +31,33 @@ owners:
     actor: grok-bot
     build_agent: Build Agent
     label: actor:grok-bot
+    roles:
+      - ci
+      - code-review
+      - build
     identities:
       - jayeshVenkat
       - game-arena-grok-bot[bot]
   - login: vsundramurthy
     actor: chatgpt
-    build_agent: Build Agent
     label: actor:chatgpt
     identities:
       - vsundramurthy
   - login: vsundramurthy
     actor: claude
-    build_agent: Build Agent
     label: actor:claude
     identities:
       - vsundramurthy
 
 maintainers:
   - agent: CI Agent
-    login: jayeshVenkat
-    actor: ci
-    label: actor:ci
-    identities:
-      - jayeshVenkat
-      - game-arena-grok-bot[bot]
+    role: ci
     stages:
       - admission
       - ci-notes
       - merge
   - agent: Code Review Agent
-    login: jayeshVenkat
-    actor: review
-    label: actor:review
-    identities:
-      - jayeshVenkat
-      - game-arena-grok-bot[bot]
+    role: code-review
     stages:
       - review
       - lesson-catalog
