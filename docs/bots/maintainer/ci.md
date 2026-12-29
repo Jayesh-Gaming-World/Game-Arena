@@ -9,18 +9,21 @@ Only maintainers can run the CI agent.
 - **Admission:** Adds `ci:admitted` to up to 3 running PRs, ready PRs only
   (never drafts). Admits main fixes first, then the safest picks. Skips
   conflicting PRs with a note. Cancels CI on any non-admitted PR.
+  - **While `main` is red:** To help keep `main` green, the CI Agent admits no new PRs except PRs that fix the `main` failure, so all runners go to getting `main` green again. Already-admitted PRs keep running. Normal admission resumes automatically once the latest push run on `main` is green.
 - **Failure or conflict:** Removes the label, cancels runs, converts the PR to
   draft, posts one `ci-stopped` or `ci-conflict` note, and fills the slot.
+- **Conflicts:** CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head.
 - **Going green:** Asks Review with a `ci-review-request` comment. CI, and only CI, posts the `ci-review-request:<sha>` comment when an admitted, ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
 - **Verdicts:**
   - Approval: merge, remove the label, mark the Feedback item fixed, and post
     `ci-merged`.
   - Changes requested: remove the label and convert the PR to draft.
 - **Also handles:**
-  - Main CI failures: hands the fix to Build.
   - `admin-request:` comments.
   - `rerun-request:` comments: declines every one (no reruns at all).
   - Reporting: reports each action to Jayesh in one line.
+- **Keep `main` green:** CI maintains `main` and keeps it green. It watches every `main` run, and when `main` goes red it gets the fix opened right away by the Build Agent (Contributor), puts that fix at the front of the queue, and sends it through the pipeline (CI and Code review). It also holds new merges, if needed, until `main` is green again.
+- **Conflict backstop:** Once it lands, the main-branch conflict-draft workflow is CI's automatic backstop for its conflict-draft duty.
 
 ## Never
 

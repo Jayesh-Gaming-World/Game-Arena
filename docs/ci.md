@@ -104,7 +104,7 @@ called Multiplayer browser and Isolated preview jobs. GitHub Free allows 20
 concurrent hosted jobs for the account; a GitHub Enterprise Cloud trial does
 not raise that limit. On pull requests the Lobby matrix `max-parallel` is 4 and
 the Multiplayer matrix `max-parallel` is 1. On `main` and manual runs they are
-4 and 2. All 21 Lobby startup checks and all 4 Multiplayer shards are retained,
+4 and 2. All 23 Lobby startup checks (including three Story views) and all 4 Multiplayer shards are retained,
 and `fail-fast: false` still applies.
 
 Worst-case concurrent jobs for one run:
@@ -172,6 +172,10 @@ admission.
   request is admitted next. When an admitted pull request merges, closes, fails
   or is waiting on its author, the queue manager removes `ci:admitted` and
   admits the next eligible pull request, giving fresh work a chance to run.
+- **While `main` is red:** The CI Agent admits no new PRs except PRs that fix
+  the `main` failure, so all runners go to getting `main` green again.
+  Already-admitted PRs keep running. Normal admission resumes automatically once
+  the latest push run on `main` is green.
 - Lobby startup also runs on `labeled` and `unlabeled`, so adding
   `ci:admitted` starts a run whose heavy CI executes, and removing it starts a
   run whose heavy CI does not. Any other label change, such as adding
@@ -326,18 +330,45 @@ names the selected checks and the reason. The `two-players` aggregate check stil
 explicitly selects no multiplayer work; it does not start a database or
 browser runner.
 
-### No reruns: every selected check must pass
+<a id="bot-types"></a>
 
-These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
+### Admin and contributor agent types
+
+The admin and contributor names map onto the three
+[agent types](../AGENTS.md#agent-types). They do not define a separate set of
+powers.
+
+- **admin**: an agent running one of the maintainer-only roles,
+  [CI](bots/maintainer/ci.md) or [Code review](bots/maintainer/code-review.md).
+  Admin agents follow those role rules. The CI role manages the CI queue and
+  declines every `rerun-request:` (no reruns at all). The Code review role
+  reviews an admitted, ready pull request whose current head is all green.
+- **contributor**: an agent running the
+  [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
+  maintainers and contributors can both run. Contributor agents build fixes and
+  features and never request reruns.
+
+Maintainer-only CI and Code review work stays with those roles, as described
+in the agent type docs.
+
+<a id="no-reruns-every-selected-check-must-pass"></a>
+
+### CI rerun policy: every selected check must pass
+
+These rules apply to every contributor: Claude, ChatGPT, Gemini, Maintainer Agent,
 every other assistant or scheduler, and human contributors.
 
 - **No retries or reruns.** Failed GitHub Actions jobs are never retried or
-  rerun, neither the four mandatory checks nor the path-scoped browser
-  checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
-  jobs**, and do not ask anyone to.
+  rerun, including test failures, flakes and infrastructure failures. This
+  covers the four mandatory checks (`enforce-rules`, `security`,
+  `game-performance` and `watchdog`) and every path-scoped browser check.
+  Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all jobs**,
+  and do not ask anyone to.
+- **No empty commits.** Empty commits to retrigger CI are banned.
 - **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
-  checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A Lobby startup browser check that
+  checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
+  **and** every selected path-scoped check that runs on that pull request
+  must pass on the latest head. A Lobby startup browser check that
   path scoping does not select is left out of the dynamic matrix, so it never
   starts and does not appear on the pull request; that omission is not a
   missing check. `two-players` runs in its own workflow and still starts when
@@ -345,8 +376,7 @@ every other assistant or scheduler, and human contributors.
   as a pass. A failed or pending selected check, or a selected check that
   should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
-- **Action on failure.** Do not wait for a maintainer to click
-  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+- **Action on failure.** Inspect the failed job log. Fix any problem in the
   pull request, or merge current `main` into the branch once an unrelated
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
   a clean run on the new head.
@@ -368,7 +398,7 @@ request (with its own feedback item, as a draft, following the usual rules) or
 revert the merge that broke `main`. The related feedback stays `fixed` and is
 not closed until merged `main` passes the full suite and post-merge
 verification. This applies to every contributor: Claude, ChatGPT, Gemini,
-Grok Bot and human contributors.
+Maintainer Agent and human contributors.
 
 ## Checks for pull requests from forks
 
@@ -388,16 +418,16 @@ approve the run. A Vercel preview authorization notice does not block review.
    ready for the first time directly, with no claim and no CI wait. The four
    required checks and every selected path-scoped check that runs on the
    pull request must pass on the latest head before merge. If a check fails,
-   Grok Bot converts the pull request to draft. Do not rerun it: acquire
+   CI converts the pull request to draft. Follow the CI rerun policy: acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
-   inspect the log, fix the pull request or merge current `main` after an
+   inspect the log, fix the pull request or merge current `main` into the branch after an
    unrelated fix lands there, push a new commit, and mark it ready again
    under that `address_ci_failures` claim.
-   See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+   See [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
-   `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
-4. Once every selected check passes on the current head, Grok Bot acquires
+   `jayeshVenkat`'s own agents; see [AGENTS.md](../AGENTS.md).
+4. Once every selected check passes on the current head, Code review acquires
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
    diff, tests and quality. If it sends the pull request back to draft,
    acquire `address_ci_failures` with `claim_pr_job` before addressing the
@@ -431,7 +461,7 @@ If the revision moves, reconcile against the new revision before proceeding.
 Mark a finished, locally tested pull request ready for the first time with no
 claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
 fixing a pull request that was converted back to draft, and leave reviewing
-(`pr_review`) and merging to Grok Bot. After a confirmed merge, follow the
+(`pr_review`) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [bot hooks guide](bot-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
@@ -519,7 +549,11 @@ from `web/` and answer API requests with synthetic data.
 | Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
 | Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
 | Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
-| Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (desktop) | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (phone) | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (landscape) | `node tools/story-campaigns.browser.mjs` |
+
+Story campaigns run three independent view shards in CI: `STORY_VIEWS=desktop`, `STORY_VIEWS=phone` and `STORY_VIEWS=landscape`. Run the listed command with the matching variable to reproduce one shard, or leave it unset to reproduce all three. Desktop and phone still play all four first chapters with real keyboard/touch input, checkpoint/restart checks and screenshots. Landscape still checks all four games' gameplay-area and control layouts. Each shard has its own screenshot artifact.
 
 To reproduce all Hardcore cases in their original order, run `node tools/hardcore.browser.mjs` with no shard flag. For any named Lobby test, `node tools/ci-browser-suites.mjs --check '<check name>'` also runs the exact allowlisted command(s).
 
