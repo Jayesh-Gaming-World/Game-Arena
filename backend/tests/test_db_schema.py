@@ -5,7 +5,7 @@ from uuid import uuid4
 from app import (
     boost_prices, boosts, bot_collaboration, ci_queue, contributors, db,
     dev_ac_reload, dev_git_workflow, game_challenges, game_metrics, garage,
-    pr_lifecycle, presence, review_knowledge, wallet,
+    pr_lifecycle, presence, review_knowledge, user_lookup_indexes, wallet,
 )
 import tools
 from app.schema_registry import initialize_core_schema
@@ -23,11 +23,13 @@ class RecordingConnection:
     def __exit__(self, error_type, error, traceback):
         self.events.append("rollback" if error_type else "exit")
 
-    def execute(self, sql):
+    def execute(self, sql, params=None):
         self.events.append(" ".join(sql.split()))
         return self
 
     def fetchone(self):
+        if "FROM pg_attribute" in self.events[-1]:
+            return {"exists": 1} if self.migrated else None
         return {"done": "idx_gamer_id_changes_user" if self.migrated else None}
 
     def commit(self):
@@ -64,6 +66,7 @@ _FEATURE_INITIALIZERS = [
     (bot_collaboration, "init_bot_collaboration"),
     (dev_git_workflow, "init_workflow_monitor"),
     (ci_queue, "init_ci_queue"),
+    (user_lookup_indexes, "ensure_user_lookup_indexes"),
     (review_knowledge, "init_review_knowledge"),
 ]
 
@@ -94,6 +97,7 @@ def test_core_schema_order_and_one_time_identity_migration():
     assert events.index("SELECT to_regclass('idx_gamer_id_changes_user') AS done") < events.index(
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id TEXT"
     )
+    assert "ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email TEXT" in events
     assert "commit" not in events
 
     events.clear()
@@ -105,7 +109,7 @@ def test_core_schema_order_and_one_time_identity_migration():
     )
     assert _table_order(events) == [table for table in _CORE_TABLES if table != "gamer_id_changes"]
     assert "ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id TEXT" not in events
-    assert "ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email TEXT" in events
+    assert not any(statement.startswith("ALTER TABLE user_identities") for statement in events)
     assert "commit" not in events
 
 

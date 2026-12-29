@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { checkProgress, queueEntries, overrideValid, validMetric } from "../client/src/dev/ciQueueModel.ts";
 import {
-  CLAIM_LABELS, claimResultLabel, claimShowsTick, orderedClaims, reviewCommentsUrl, workflowJobLabel,
+  CLAIM_LABELS, claimResultLabel, claimShowsTick, derivePostReadySteps, derivePreReady, orderedClaims, reviewCommentsUrl, showPreReadyRowPill, workflowJobLabel,
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
   ownerActorLabel, safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
   workflowRowKey, workflowRowChanged, updatedWorkflowRows, sortWorkflowRows, workflowPriorityTier, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
@@ -300,6 +300,59 @@ test("PR comments link uses a safe stored review URL or falls back to the PR dis
   assert.equal(reviewCommentsUrl({ ...review, pr_number: undefined }, { ...base, pr_number: null }), null);
 });
 
+test("pre-ready fallback derives compact summary, quiet optional step, and pass badge only when > 1", () => {
+  const claimed = row({ feedback_status: "in_progress", stage: "in_progress", pr_number: null, pr_state: null, pr_url: null, claims: [] });
+  const preClaimed = derivePreReady(claimed);
+  assert.equal(preClaimed.summary_label, "Claimed");
+  assert.equal(showPreReadyRowPill(claimed, preClaimed), true);
+  assert.equal(preClaimed.steps.find(s => s.key === "build_verify").status, "optional");
+  assert.equal(preClaimed.steps.find(s => s.key === "draft_ci").badge, null);
+
+  const fixing = row({
+    feedback_status: "in_progress", stage: "pr_draft", pr_state: "draft",
+    claims: [job({ job_type: "pr_review", status: "completed", review_outcome: "changes_requested", review_send_backs: 2, completed_at: stamp(-60) })],
+  });
+  const preFixing = derivePreReady(fixing);
+  assert.equal(preFixing.summary_label, "Fixing · pass 3");
+  assert.equal(preFixing.steps.find(s => s.key === "draft_ci").badge, "×3");
+  assert.equal(showPreReadyRowPill(fixing, preFixing), true);
+
+  const merged = row({ feedback_status: "fixed", stage: "merged", pr_state: "merged", claims: [] });
+  const preMerged = derivePreReady(merged);
+  assert.equal(preMerged.summary_label, "Ready");
+  assert.equal(showPreReadyRowPill(merged, preMerged), false);
+});
+
+test("post-ready stepper separates Review, Merge, Verify and Closed cleanly", () => {
+  const ready = row({ feedback_status: "in_progress", stage: "pr_ready", pr_state: "ready", claims: [] });
+  assert.deepEqual(derivePostReadySteps(ready, now).map(s => [s.key, s.status]), [
+    ["review", "active"], ["merge", "pending"], ["verify", "pending"], ["closed", "pending"],
+  ]);
+
+  const closed = row({ feedback_status: "closed", stage: "closed", pr_state: "merged", claims: [] });
+  assert.deepEqual(derivePostReadySteps(closed, now).map(s => [s.key, s.status]), [
+    ["review", "completed"], ["merge", "completed"], ["verify", "completed"], ["closed", "completed"],
+  ]);
+});
+
+test("workflowRowChanged detects pre-ready phase and draft CI progress transitions", () => {
+  const base = row({
+    feedback_status: "in_progress", stage: "pr_draft", pr_state: "draft", claims: [],
+    pre_ready: {
+      summary_key: "draft_ci", summary_label: "Draft · CI 4/7", summary_tone: "in_progress",
+      fix_iterations: 0, pass_count: 1, send_backs: 0,
+      ci: { total: 7, passed: 4, failed: 0, pending: 3 },
+      steps: [],
+    },
+  });
+  const next = {
+    ...base,
+    pre_ready: { ...base.pre_ready, summary_label: "Draft · CI 7/7", ci: { total: 7, passed: 7, failed: 0, pending: 0 } },
+  };
+  assert.equal(workflowRowChanged(base, base), false);
+  assert.equal(workflowRowChanged(base, next), true);
+});
+
 
 test("priority and moving sorts rank critical, high, then active CI", () => {
   const rows = [
@@ -324,4 +377,19 @@ test("priority ties break by running checks, then queued checks, then recency", 
     row({ feedback_id: 24, priority_tier: "critical", running_checks: 1, queued_checks: 1, pr_updated_at: stamp(-4) }),
   ];
   assert.deepEqual(sortWorkflowRows(rows, "priority_moving").map(item => item.feedback_id), [23, 21, 22, 24]);
+});
+
+test("pre-ready fallback recognizes current and legacy stage 4 claims", () => {
+  for (const job_type of ["address_ci_failures", "ready_for_review"]) {
+    for (const [status, expected] of [["active", "active"], ["completed", "completed"]]) {
+      const draft = row({
+        feedback_status: "in_progress", stage: "pr_draft", pr_state: "draft",
+        claims: [job({ job_type, generation: 3, status })],
+      });
+      const pre = derivePreReady(draft);
+      assert.equal(pre.fix_iterations, 2);
+      assert.equal(pre.pass_count, 3);
+      assert.equal(pre.steps.find(s => s.key === "ready").status, expected);
+    }
+  }
 });

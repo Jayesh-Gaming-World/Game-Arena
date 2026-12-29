@@ -360,6 +360,27 @@ The `actor:*` label is applied by the maintainer's webhook review/gate
 routine from the `Lifecycle-Owner` line. If a label is missing, the
 lifecycle owner can ask the maintainer to apply it so discovery still works.
 
+### 5.4 Pre-ready author workflow visibility (Git Workflow monitor)
+
+To make in-flight agent work visible before a PR is marked ready without
+cluttering the monitor or adding mandatory agent ceremony:
+
+- **Automatic derivation (zero extra agent calls):** `Feedback` (`in_progress`),
+  `Draft PR` (opened timestamp and branch), `Draft CI` (bounded, best-effort
+  check-run counts for open draft PRs), fix/sync iterations (head SHA changes,
+  review send-backs, or ready-claim rounds), and `Ready` promotion are derived
+  automatically from Feedback, GitHub PR observations, and lifecycle claims.
+- **Optional pre-PR phase updates:** agents may optionally pass
+  `author_phase` (`implementing` or `local_verification`), `author_branch`,
+  and `author_note` to `triage_feedback` while working locally before opening
+  a draft PR. Omitting them never blocks human contributors or existing agents.
+- **Uncluttered UI layout:** collapsed rows display at most one compact
+  pre-ready summary pill (`Coding`, `Local check`, `Draft · CI 5/7`,
+  `Fixing · pass 2`, `Ready`); the expandable details drawer groups the
+  5-step pre-ready track separately from the 4-step post-ready track
+  (`Review` → `Merge` → `Verify` → `Closed`) and keeps unreported optional
+  steps muted.
+
 ## 6. Automated PR review and auto-merge webhook agent
 
 ### 6.1 Webhook
