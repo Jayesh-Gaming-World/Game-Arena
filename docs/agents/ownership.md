@@ -41,7 +41,7 @@ and the [owner registry](owners.yml).
   The labeler then swaps the `actor:*` label.
 - Contributors choose their own actor name. CI Agent applies `actor:<name>` exactly as written in the
   pull request's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not
-  check the name against [owners.yml](owners.yml). Ownership identity is the GitHub login.
+  check the name against [owners.yml](owners.yml). Ownership identity is the GitHub login. Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses the same actor: its Lifecycle-Owner is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the jayeshVenkat account, or one whose Lifecycle-Owner names jayeshVenkat, uses any other actor.
 
 ## Rules line and real GitHub identity
 
@@ -70,10 +70,10 @@ to be listed in the `identities` of that GitHub login in
 [owners.yml](owners.yml). The actor name is not part of this identity check.
 Otherwise the check fails.
 
-CI Agent opens its rule-change pull requests as
-`Lifecycle-Owner: jayeshVenkat (ci)` and Code Review Agent as
-`Lifecycle-Owner: jayeshVenkat (review)`. Only these maintainer entries may
-change `AGENTS.md`. [.github/CODEOWNERS](../../.github/CODEOWNERS) names the
+CI Agent and Code Review Agent open their rule-change pull requests as
+`Lifecycle-Owner: jayeshVenkat (grok-bot)`, like every agent on that account.
+Only pull requests from that account, opened by CI Agent or Code Review Agent,
+may change `AGENTS.md`. [.github/CODEOWNERS](../../.github/CODEOWNERS) names the
 GitHub account used by the maintainer agents as code owner of the rule files.
 
 Every pull request, including a commit-override pull request, opens as a draft.
