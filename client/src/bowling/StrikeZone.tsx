@@ -5,6 +5,8 @@ import { CameraMenu } from "./CameraMenu";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import Svg, { Circle, Path } from "react-native-svg";
+import { actionHeight, actionRailGap, actionRailRight, actionRailTop, portraitStageMinHeight, stageActionLayout } from "./stageActions";
 import { Canvas } from "./Canvas";
 import { Lane } from "./Lane";
 import { advance, markRoll, newMatch, simulate, symbols, totals, type Roll, type Shot } from "./game";
@@ -33,6 +35,29 @@ function Button({title,action,disabled=false,primary=false,label}:{
     style={({pressed})=>[styles.btn,primary&&styles.primary,pressed&&styles.pressed,disabled&&styles.disabled]}>
     <View pointerEvents="none" style={[styles.btnGloss,primary&&styles.primaryGloss]}/>
     <Text style={[styles.txt,primary&&styles.primaryTxt]}>{title}</Text>
+  </Pressable>;
+}
+
+type StageIcon = "players" | "replay" | "ball" | "sound";
+function StageAction({title,shortTitle,icon,action,disabled=false,compact,width,ballColor,muted}:{
+  title:string;shortTitle:string;icon:StageIcon;action:()=>void;disabled?:boolean;
+  compact:boolean;width:number;ballColor?:string;muted?:boolean;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{disabled}}
+    disabled={disabled} onPress={action} {...(Platform.OS==="web"?{title} as object:{})}
+    style={({pressed})=>[styles.stageAction,{width},
+      pressed&&styles.pressed,disabled&&styles.disabled]}>
+    <View pointerEvents="none" style={styles.actionIcon}>
+      <Svg width={18} height={18} viewBox="0 0 24 24">
+        {icon==="ball"?<>
+          <Circle cx={12} cy={12} r={9.5} fill={ballColor} stroke="#ffe2a8" strokeWidth={1.4}/>
+          <Path d="M8 7h.01M13 6h.01M10.5 11h.01" stroke="#19132a" strokeWidth={3} strokeLinecap="round"/>
+        </>:<Path
+          d={icon==="players"?"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8":icon==="replay"?"M3 12a9 9 0 1 1 2.6 6.4M3 4v8h8":muted?"M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6l-6 6":"M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"}
+          stroke="#ffe2a8" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" fill="none"/>}
+      </Svg>
+    </View>
+    <Text numberOfLines={1} style={[styles.stageActionText,compact&&styles.stageActionCompactText]}>{shortTitle}</Text>
   </Pressable>;
 }
 
@@ -94,6 +119,9 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
   const {width,height}=useWindowDimensions();
   const [stage,setStage]=useState({width:0,height:0});
   const compactCamera=stage.width<560;
+  const portraitMin=width<=480&&height>width?portraitStageMinHeight:0;
+  const stageHeight=Math.max(205,portraitMin,Math.min(500,height*.46,(width-40)*.8));
+  const rail=stageActionLayout(stage.width||width-40,stage.height||stageHeight-6);
   const card=match.cards[match.player];
   const frame=card[card.length-1];
   const applied=match.cards.reduce((n,c)=>n+c.flat().length,0);
@@ -207,6 +235,8 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
     if(Platform.OS!=="web")return;
     function key(e:KeyboardEvent){
       if(locked||blocked||e.altKey||e.ctrlKey||e.metaKey)return;
+      // The focused in-stage actions own their keys; arrow navigation must never change aim.
+      if((e.target as HTMLElement)?.closest?.("#bowling-stage-actions"))return;
       if(e.key==="ArrowLeft"||e.key==="ArrowRight")change("aim",e.key==="ArrowLeft"?-.1:.1);
       else if(e.code==="Space" && !(e.target as HTMLElement)?.closest?.('button,[role="button"]')){
         if(!e.repeat)launch();
@@ -245,12 +275,14 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       </View>;
     })}
     </View>}
-    <View nativeID="bowling-stage" onLayout={e=>{const {width:w,height:h}=e.nativeEvent.layout;setStage({width:w-6,height:h-6});}} style={[styles.stage,{height:Math.max(205,Math.min(500,height*.46,(width-40)*.8))}]}>
-      <StagePoster source={require("../../assets/arena/strike-zone.jpg")} /><Canvas {...quality} camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#0b0a1c",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#0b0a1c",1)}}>
+    <View nativeID="bowling-stage" onLayout={e=>{const {width:w,height:h}=e.nativeEvent.layout;setStage({width:w-6,height:h-6});}} style={[styles.stage,{height:stageHeight,minHeight:portraitMin}]}>
+      <View nativeID="bowling-playfield" style={[styles.playfield,{marginRight:rail.reservedWidth}]}>
+        <StagePoster source={require("../../assets/arena/strike-zone.jpg")} /><Canvas {...quality} camera={{position:[0,2.36,78.3],near:.07,far:125,fov:34}} gl={{antialias:true,alpha:false}} style={{backgroundColor:"#0b0a1c",opacity:0,zIndex:1,position:"relative"}} onCreated={({gl})=>{gl.debug.checkShaderErrors=false;gl.setClearColor("#0b0a1c",1)}}>
         <Lane shot={shot} rack={match.rack} roll={turn?.roll??null} replay={!!turn?.replay}
           color={turn?.color??colors[color]} angle={angle} paused={pauseMotion} onFinish={finish}
           onHit={()=>{if(sound&&turn)audio.hit(turn.roll.contacts.length);}}/>
-      <WarmShaders /></Canvas>
+        <WarmShaders /></Canvas>
+      </View>
       <View pointerEvents="none" style={[styles.overlay,{right:compactCamera?112:180}]} {...({dataSet:{laneStatus:""}} as object)}>
         <Text style={styles.chip}>{stageLabel}</Text>
         <StageNote text={waitingToStart||turn||duel&&match.done?"":match.done?outcome:result} style={styles.chip}/>
@@ -258,6 +290,23 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
       <View pointerEvents="none" style={styles.stageRim}/>
       <CameraMenu angle={angle} onChange={setAngle} stage={stage} compact={compactCamera} blocked={blocked}/>
       <MaximizeButton />
+      <View nativeID="bowling-stage-actions" pointerEvents="box-none"
+        style={[styles.actionRail,{width:rail.railWidth}]}>
+        {!duel&&!waitingToStart&&<>
+          <StageAction icon="players" title={last?"New game":match.cards.length===1?"2 players":"Solo"}
+            shortTitle={last?"New game":match.cards.length===1?"2 players":"Solo"}
+            disabled={!!turn||reset} action={()=>last?setReset(true):start(match.cards.length===1?2:1)}
+            compact={rail.compact} width={rail.buttonWidth}/>
+          <StageAction icon="replay" title="Replay" shortTitle="Replay"
+            action={()=>launch(true)} disabled={!last||!!turn||reset} compact={rail.compact} width={rail.buttonWidth}/>
+        </>}
+        <StageAction icon="ball" title={"Ball · "+["Violet","Ocean","Cherry"][color]}
+          shortTitle={["Violet","Ocean","Cherry"][color]} ballColor={colors[color]}
+          action={()=>setColor((color+1)%3)} disabled={!!turn} compact={rail.compact} width={rail.buttonWidth}/>
+        {Platform.OS==="web"&&<StageAction icon="sound" title={sound?"Sound on":"Sound off"}
+          shortTitle={sound?"Sound on":"Sound off"} muted={!sound}
+          action={()=>{if(sound)audio.close();setSound(!sound);}} compact={rail.compact} width={rail.buttonWidth}/>}
+      </View>
     </View>
     <View nativeID="bowling-controls" style={styles.section}>
     {!duel&&match.done&&!turn?<View nativeID="bowling-gameover" style={styles.gameOver}>
@@ -291,16 +340,7 @@ export function StrikeZone({blocked,onRoll,onGameOver}:{
         <Button title="Reset aim" action={()=>setShot(initial)} disabled={locked}/>
       </View>
     </>}
-    {!duel&&!waitingToStart&&<View nativeID="bowling-replay" style={styles.row}>
-      <Button title="Replay" action={()=>launch(true)} disabled={!last||!!turn||reset}/>
-      <Button title={last?"New game":match.cards.length===1?"2 players":"Solo"} disabled={!!turn||reset}
-        action={()=>last?setReset(true):start(match.cards.length===1?2:1)}/>
-    </View>}
-    <View nativeID="bowling-ball" style={styles.row}>
-      <Button title={"Ball · "+["Violet","Ocean","Cherry"][color]} action={()=>setColor((color+1)%3)} disabled={!!turn}/>
-      {Platform.OS==="web"&&<Button title={sound?"Sound on":"Sound off"} action={()=>{if(sound)audio.close();setSound(!sound);}}/>}
-    </View>
-    </View>
+     </View>
   </GameFrame>;
 }
 const styles=StyleSheet.create({
@@ -336,6 +376,13 @@ const styles=StyleSheet.create({
   mark:{fontSize:11,fontWeight:"800",color:"#fff"},
   stage:{...gameStageFrame,backgroundColor:"#161326",
     boxShadow:"0 14px 36px rgba(0,0,0,0.5), 0 0 0 1px rgba(120,80,200,0.25)"},
+  playfield:{flex:1,minWidth:0,overflow:"hidden",backgroundColor:"#0b0a1c"},
+  actionRail:{position:"absolute",zIndex:4,top:actionRailTop,right:actionRailRight,flexDirection:"row",flexWrap:"wrap",gap:actionRailGap},
+  stageAction:{height:actionHeight,flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,borderRadius:10,
+    backgroundColor:"rgba(8,12,24,0.88)",borderWidth:1,borderColor:"rgba(255,207,107,0.55)"},
+  actionIcon:{height:18,width:18,alignItems:"center",justifyContent:"center"},
+  stageActionText:{color:"#ffe2a8",fontSize:11,fontWeight:"800",textAlign:"center"},
+  stageActionCompactText:{fontSize:9,letterSpacing:0},
   stageRim:{position:"absolute",top:0,left:0,right:0,bottom:0,borderRadius:16,borderWidth:1,borderColor:"rgba(255,255,255,0.06)",
     boxShadow:"inset 0 0 60px rgba(5,3,16,0.55), inset 0 1px 0 rgba(255,226,168,0.25)"},
   overlay:{position:"absolute",zIndex:2,top:8,left:8,flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:3},
