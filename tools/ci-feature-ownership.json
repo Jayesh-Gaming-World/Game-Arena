@@ -403,13 +403,16 @@
       "id": "story",
       "paths": [
         "client/src/story/",
-        "client/src/gameFeatures/story.ts"
+        "client/src/gameFeatures/story.ts",
+        "tools/story-campaign-views.mjs"
       ],
       "dependsOn": [
         "core"
       ],
       "browserChecks": [
-        "Story campaigns UI",
+        "Story campaigns UI (desktop)",
+        "Story campaigns UI (phone)",
+        "Story campaigns UI (landscape)",
         "Lobby smoke",
         "Dialog regressions",
         "Lobby startup performance"
@@ -567,7 +570,9 @@
       "browser"
     ],
     "tools/story-campaigns.browser.mjs": [
-      "Story campaigns UI"
+      "Story campaigns UI (desktop)",
+      "Story campaigns UI (landscape)",
+      "Story campaigns UI (phone)"
     ],
     "tools/strike-camera.browser.mjs": [
       "Strike Zone UI"

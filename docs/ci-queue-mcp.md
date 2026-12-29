@@ -21,15 +21,15 @@ Authentication uses the existing GitHub OAuth and feedback read/write scopes.
 The server determines the caller's account, role and authorization; a bot
 slug is not a credential. Staff team membership comes from the server's
 `CI_QUEUE_TEAM_LOGINS` allowlist of approved contributors, and maintainer
-authority requires its configured stable GitHub identity. A maintainer bot
-may set `is_queue_owner` in its heartbeat; other bots must omit it.
+authority requires its configured stable GitHub identity. A maintainer agent
+may set `is_queue_owner` in its heartbeat; other agents must omit it.
 
 ## Bot workflow
 
 1. Refresh current repository rules. Read queue state and its observation
    freshness. Refresh your heartbeat with `bot_slug`, `accepting_tasks` and
    optionally `current_focus`.
-2. Staff bots may claim eligible work using their registered bot slug and an
+2. Staff agents may claim eligible work using their registered bot slug and an
    optional `work_order_id`. Retain the generation returned with the claim.
    No work order grants permission to bypass repository ownership, required
    checks or pre-existing PR lifecycle claims.
