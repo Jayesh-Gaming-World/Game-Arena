@@ -1,20 +1,19 @@
+import { authHeaders } from "../auth";
+import { apiRequest, isApiError } from "../api";
 import type {
   SuiteTypeFilter,
   TestSuiteDetailResponse,
   TestSuitesOverviewResponse,
 } from "./testSuitesModel";
 
-function headers(token: string): Record<string, string> {
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-async function readJson<T>(response: Response): Promise<T> {
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const detail = data && typeof data.detail === "string" ? data.detail : `Request failed (${response.status})`;
-    throw new Error(detail);
+async function request<T>(apiBase: string, path: string, init: RequestInit): Promise<T> {
+  try {
+    return await apiRequest<T>(apiBase, path, init);
+  } catch (error) {
+    // Preserve the dashboard's plain-English API errors.
+    if (isApiError(error)) throw new Error(error.detail || `Request failed (${error.status})`);
+    throw error;
   }
-  return data as T;
 }
 
 export async function listTestSuites(
@@ -26,11 +25,9 @@ export async function listTestSuites(
   if (options.type && options.type !== "all") params.set("type", options.type);
   if (options.windowDays) params.set("window_days", String(options.windowDays));
   const qs = params.toString();
-  const response = await fetch(`${apiBase}/api/dev/test-suites${qs ? "?" + qs : ""}`, {
-    headers: headers(token),
-    credentials: "include",
+  return request<TestSuitesOverviewResponse>(apiBase, `/api/dev/test-suites${qs ? "?" + qs : ""}`, {
+    headers: authHeaders(token), cache: "no-store",
   });
-  return readJson<TestSuitesOverviewResponse>(response);
 }
 
 export async function getTestSuiteDetail(
@@ -40,24 +37,17 @@ export async function getTestSuiteDetail(
   windowDays = 14,
 ): Promise<TestSuiteDetailResponse> {
   const encoded = encodeURIComponent(suiteName);
-  const response = await fetch(
-    `${apiBase}/api/dev/test-suites/${encoded}?window_days=${encodeURIComponent(String(windowDays))}`,
-    {
-      headers: headers(token),
-      credentials: "include",
-    },
+  return request<TestSuiteDetailResponse>(apiBase,
+    `/api/dev/test-suites/${encoded}?window_days=${encodeURIComponent(String(windowDays))}`,
+    { headers: authHeaders(token), cache: "no-store" },
   );
-  return readJson<TestSuiteDetailResponse>(response);
 }
 
 export async function syncGithubTestRuns(
   apiBase: string,
   token: string,
 ): Promise<{ ok: boolean; runs_checked: number; jobs_synced: number; message: string }> {
-  const response = await fetch(`${apiBase}/api/dev/test-suites/sync-github`, {
-    method: "POST",
-    headers: headers(token),
-    credentials: "include",
+  return request(apiBase, "/api/dev/test-suites/sync-github", {
+    method: "POST", headers: authHeaders(token),
   });
-  return readJson(response);
 }
