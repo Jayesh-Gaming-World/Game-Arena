@@ -71,6 +71,10 @@ the ownership contract in [ownership.md](ownership.md).
 - The Build Agent registered for an owner pair owns every pull request with
   that pair, end to end until merge, and then runs post-merge verification.
   See [ownership.md](ownership.md#build-agents-own-pull-requests).
+- All contributor agents are Build Agents. A Build Agent never changes a
+  pull request while it is ready for review; it works only on draft pull
+  requests. CI Agent moves a conflicting or failed pull request to draft
+  first.
 - Home pull requests stay conflict-free with `main` and ready for CI, with
   review changes and failures addressed. A pull request that is only behind
   `main` with no conflict is left alone, because CI tests the merge ref and
@@ -80,20 +84,23 @@ the ownership contract in [ownership.md](ownership.md).
   sent back by review.
 - On every sweep, after each merge to `main` and every 30 minutes, the
   Build Agent marks a finished, locally tested draft ready, and repairs an
-  owned pull request when it conflicts or when the latest current-head note
-  on a ready pull request is `ci-needs-main`, `ci-stopped`,
-  `ci-conflict` or `ci-review-changes`, or Code Review Agent has
-  requested changes. Unfinished drafts stay drafts. The Build Agent does not
-  change a pull request that `jayeshVenkat` has put on hold, and does not
-  push to an admitted running pull request unless it conflicts.
+  owned draft pull request when it conflicts or when its latest current-head
+  note is `ci-needs-main`, `ci-stopped`, `ci-conflict` or
+  `ci-review-changes`, or Code Review Agent has requested changes. A pull request that
+  is ready for review is left for CI Agent to send back to draft first.
+  Unfinished drafts stay drafts. The Build Agent does not change a pull
+  request that `jayeshVenkat` has put on hold.
 - On every sweep, the Build Agent checks the header lines of each owned pull
   request against `.github/PULL_REQUEST_TEMPLATE.md` and corrects those
-  lines on its own pull requests, preserving the rest of the body.
+  lines on its own draft pull requests, preserving the rest of the body. On
+  its own ready pull requests it corrects the header lines by editing the
+  description only, which pushes nothing and starts no CI.
 - On every sweep, the Build Agent checks whether one of its own open pull
   requests would cause conflicts for other open pull requests. If its pull
   request is the source, it fixes that conflict in its own pull request
   where practical, preserving both changes, and does not push to another
-  owner's pull request.
+  owner's pull request. If its own pull request is ready for review, it
+  waits until CI Agent moves it to draft.
 - Before pushing commits, marking a pull request ready or updating its
   Feedback item, the Build Agent re-reads the `Lifecycle-Owner` line and
   checks the remote branch tip. It stops if another owner took over or the
@@ -104,9 +111,9 @@ the ownership contract in [ownership.md](ownership.md).
 - The Build Agent acts on a CI lifecycle note only when the note is posted
   by CI Agent and, for a note naming a head SHA, that SHA is the pull
   request's current head. Duplicate or stale notes end without changes.
-- On `ci-needs-main`, the Build Agent merges current `main` into its pull
-  request, runs the affected tests locally, pushes and leaves the pull
-  request ready.
+- On `ci-needs-main`, once the pull request is a draft, the Build Agent
+  merges current `main` into it, runs the affected tests locally, pushes and
+  marks the pull request ready.
 - The Build Agent takes no action on `rerun-request:` or
   `admin-request:` comments; `admin-request:` is for CI Agent.
 - When repairing a pull request, the Build Agent pushes the fix and marks
