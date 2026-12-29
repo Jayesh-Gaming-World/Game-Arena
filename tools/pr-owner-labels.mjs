@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // PR owner labeler (feedback #350).
 //
-// Reads docs/bots/owners.yml from the default branch, reads each open pull
-// request's Lifecycle-Owner line, applies the registered actor:* label, and
+// Reads docs/agents/owners.yml from the default branch, reads each open pull
+// request's Lifecycle-Owner line, applies the actor:<name> label exactly as the
+// line names it (contributors choose their own actor name; GitHub creates the
+// label when it does not exist yet), and
 // keeps one owner-tagged note per head for pull requests that are drafts,
 // conflict with main, or whose current head has a ci-needs-main or ci-stopped
-// note. It fails when the line is missing, malformed, or names an unregistered
-// pair. It pushes nothing and dispatches no workflow, so it starts no CI run.
+// note. It fails when the line is missing or malformed. It pushes nothing and dispatches no workflow, so it starts no CI run.
 //
 // Only Node built-ins are used.
 
@@ -16,7 +17,7 @@ import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
 import { bodyFeedbackIds, trailingTitleFeedbackId } from "./check_pr_rules.mjs";
 import { remoteRulesSha } from "./rules-sha.mjs";
 
-export const REGISTRY_PATH = "docs/bots/owners.yml";
+export const REGISTRY_PATH = "docs/agents/owners.yml";
 export const ACTOR_LABEL_PREFIX = "actor:";
 export const NOTE_MARKER_PREFIX = "<!-- pr-owner-note:";
 
@@ -31,7 +32,7 @@ function stripComment(line) {
 }
 
 /**
- * Parse the restricted YAML subset used by docs/bots/owners.yml:
+ * Parse the restricted YAML subset used by docs/agents/owners.yml:
  * a top-level "version", and "owners" / "maintainers" lists of mappings whose
  * values are scalars or a nested list of scalars ("- item").
  */
@@ -115,11 +116,15 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
     const where = `owners[${i}]`;
     if (!o || typeof o !== "object") { errors.push(`${where} must be a mapping`); continue; }
     for (const key of Object.keys(o)) {
-      if (!["login", "actor", "build_agent", "label", "identities"].includes(key)) errors.push(`${where}: unknown key ${key}`);
+      if (!["login", "actor", "build_agent", "label", "identities", "roles"].includes(key)) errors.push(`${where}: unknown key ${key}`);
     }
     if (!LOGIN.test(String(o.login ?? ""))) errors.push(`${where}: invalid login "${o.login ?? ""}"`);
     if (!ACTOR.test(String(o.actor ?? ""))) errors.push(`${where}: invalid actor "${o.actor ?? ""}"`);
-    if (!String(o.build_agent ?? "").trim()) errors.push(`${where}: build_agent is required`);
+    // build_agent is optional: only the jayeshVenkat account's entry names Build Agent.
+    if (o.build_agent !== undefined && !String(o.build_agent ?? "").trim()) errors.push(`${where}: build_agent must not be empty`);
+    if (o.roles !== undefined && (!Array.isArray(o.roles) || !o.roles.length || o.roles.some((r) => typeof r !== "string" || !r.trim()))) {
+      errors.push(`${where}: roles must be a non-empty list`);
+    }
     if (o.label !== `${ACTOR_LABEL_PREFIX}${o.actor}`) errors.push(`${where}: label must be actor:${o.actor}`);
     const key = pairKey(o.login, o.actor);
     if (owners.has(key)) errors.push(`${where}: duplicate owner pair ${o.login} (${o.actor})`);
@@ -133,21 +138,18 @@ export function validateRegistry(doc, { rawText = "" } = {}) {
     if (!m || typeof m !== "object" || !String(m.agent ?? "").trim()) { errors.push(`${where}: agent is required`); continue; }
     if (seen.has(m.agent)) errors.push(`${where}: duplicate agent ${m.agent}`);
     seen.add(m.agent);
-    if (!LOGIN.test(String(m.login ?? "")) || !ACTOR.test(String(m.actor ?? ""))) {
-      errors.push(where + ": maintainer login and actor are required");
+    // Maintainer agents share the jayeshVenkat (grok-bot) owner, so they carry a
+    // role instead of their own login, actor or label.
+    for (const key of Object.keys(m)) {
+      if (!["agent", "role", "stages"].includes(key)) errors.push(where + ": unknown key " + key + " (maintainer agents use the jayeshVenkat (grok-bot) owner)");
     }
-    if (m.label !== ACTOR_LABEL_PREFIX + m.actor) errors.push(where + ": label must be actor:" + m.actor);
+    if (!String(m.role ?? "").trim()) errors.push(where + ": role is required");
     if (!Array.isArray(m.stages) || !m.stages.length || m.stages.some((s) => typeof s !== "string" || !s.trim())) {
       errors.push(`${where}: stages must be a non-empty list`);
     }
   }
   for (const agent of ["CI Agent", "Code Review Agent"]) {
     if (!seen.has(agent)) errors.push(`maintainers must list ${agent}`);
-  }
-  for (const [i, m] of maintainers.entries()) {
-    const key = pairKey(m?.login, m?.actor);
-    if (owners.has(key)) errors.push("maintainers[" + i + "]: duplicate owner pair");
-    else owners.set(key, { ...m, build_agent: m?.agent, role: "maintainer" });
   }
   const humans = Array.isArray(doc.humans) ? doc.humans : [];
   for (const [i, h] of humans.entries()) {
@@ -223,12 +225,32 @@ export function checkRulesLine(body, rulesSha) {
 
 const lower = (v) => String(v ?? "").toLowerCase();
 
+// Every agent on the jayeshVenkat account (CI Agent, Code Review Agent and
+// Build Agent) uses Lifecycle-Owner: jayeshVenkat (grok-bot).
+export const MAINTAINER_LOGIN = "jayeshvenkat";
+export const MAINTAINER_ACTOR = "grok-bot";
+const MAINTAINER_AUTHORS = new Set(["jayeshvenkat", "game-arena-grok-bot[bot]"]);
+
+/**
+ * A pull request from the jayeshVenkat account, or one whose Lifecycle-Owner
+ * names jayeshVenkat, must use actor grok-bot. Contributor actor names stay free-form.
+ */
+export function checkMaintainerActor({ pr, owner }) {
+  if (!owner?.ok) return [];
+  const author = lower(pr?.user?.login);
+  const fromAccount = MAINTAINER_AUTHORS.has(author);
+  const claimsAccount = lower(owner.login) === MAINTAINER_LOGIN;
+  if (!fromAccount && !claimsAccount) return [];
+  if (claimsAccount && lower(owner.actor) === MAINTAINER_ACTOR) return [];
+  return ["every agent on the jayeshVenkat account uses Lifecycle-Owner: jayeshVenkat (grok-bot), but this pull request says " + owner.login + " (" + owner.actor + ")"];
+}
+
 /**
  * Match the claimed owner against GitHub's own account data: the pull request
  * author and the account linked to the head commit.
  */
 export function checkIdentity({ pr, owner, commit }) {
-  if (!owner.ok) return ["the pull request author cannot be matched to a registered Lifecycle-Owner"];
+  if (!owner.ok) return ["the pull request author cannot be matched to a Lifecycle-Owner because the line is missing or malformed"];
   const allowed = new Set((owner.entry.identities ?? []).map(lower));
   const problems = [];
   const who = owner.login + " (" + owner.actor + ")";
@@ -259,7 +281,8 @@ export function checkAgentsChange({ files = [], pr, owner, identityProblems = []
   const touches = files.some((f) => [f?.filename, f?.previous_filename].some((p) => lower(p) === "agents.md"));
   const truncated = Number(pr?.changed_files ?? 0) > files.length;
   if (!touches && !truncated) return [];
-  const allowed = owner?.ok && owner.entry.role === "maintainer";
+  // Every maintainer agent uses the jayeshVenkat (grok-bot) owner.
+  const allowed = owner?.ok && lower(owner.login) === MAINTAINER_LOGIN && lower(owner.actor) === MAINTAINER_ACTOR;
   if (allowed && !identityProblems.length) return [];
   if (!touches && truncated) return ["could not read every changed file to check for changes to AGENTS.md"];
   return ["this pull request changes AGENTS.md; only CI Agent and Code Review Agent may write AGENTS.md"];
@@ -289,25 +312,35 @@ export function headerExample({ title = "", body = "", rulesSha = "" } = {}) {
 // Decisions
 // ---------------------------------------------------------------------------
 
-/** Classify a pull request body against the registry. */
+/** Classify a pull request body. The actor name is the contributor's choice and is not checked against the registry. */
 export function resolveOwnerPair(body, owners) {
   const parsed = parseLifecycleOwner(body);
   if (!parsed.valid) {
     return { ok: false, reason: parsed.present ? `malformed Lifecycle-Owner line "${parsed.raw}"` : "missing Lifecycle-Owner line" };
   }
-  const entry = owners.get(pairKey(parsed.login, parsed.actor));
-  if (!entry) return { ok: false, login: parsed.login, actor: parsed.actor, reason: `unregistered owner pair ${parsed.login} (${parsed.actor})` };
-  return { ok: true, login: parsed.login, actor: parsed.actor, entry };
+  // Contributors choose their own actor name. Any well-formed Lifecycle-Owner
+  // line is accepted, whether or not the pair is listed in the registry, and
+  // the actor:* label is actor:<name> from the line itself. Ownership identity
+  // is the GitHub login: the identities of every registry entry with that login.
+  const registered = owners.get(pairKey(parsed.login, parsed.actor));
+  const identities = new Set();
+  for (const o of owners.values()) {
+    if (lower(o.login) === lower(parsed.login)) for (const id of o.identities ?? []) identities.add(id);
+  }
+  if (!identities.size) identities.add(parsed.login);
+  const entry = {
+    ...(registered ?? { login: parsed.login, actor: parsed.actor, build_agent: 'Build Agent', label: `${ACTOR_LABEL_PREFIX}${parsed.actor}` }),
+    identities: [...identities],
+  };
+  return { ok: true, login: parsed.login, actor: parsed.actor, entry, registered: Boolean(registered) };
 }
 
-/** Label changes that leave exactly the registered actor label (plus any non-actor labels). */
-export function planLabels(currentLabels, entry, owners) {
+/** Label changes that leave exactly the actor label from the Lifecycle-Owner line (plus any non-actor labels). */
+export function planLabels(currentLabels, entry) {
   const labels = currentLabels ?? [];
-  const registered = new Set([...owners.values()].map((o) => o.label));
   const add = labels.includes(entry.label) ? [] : [entry.label];
-  // Only registered actor labels of other owners are removed; unknown actor:*
-  // labels are left for the maintainer to look at.
-  const remove = labels.filter((l) => l !== entry.label && registered.has(l));
+  // Every other actor:* label is removed, so a pull request keeps exactly one.
+  const remove = labels.filter((l) => l !== entry.label && String(l).toLowerCase().startsWith(ACTOR_LABEL_PREFIX));
   return { add, remove };
 }
 
@@ -336,14 +369,15 @@ const REASON_TEXT = {
   "rules": "its Rules line is missing or out of date",
   "identity": "its Lifecycle-Owner does not match the real GitHub author or committer",
   "agents": "it makes an unauthorized change to AGENTS.md",
+  "account": "it is from the jayeshVenkat account but does not use Lifecycle-Owner: jayeshVenkat (grok-bot)",
   "header": "its description does not start with the two required lines in the correct form",
 };
 
 export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], rulesProblems = [], rulesSha = "", securityProblems = [], prBody = "", title = "" }) {
   const who = owner.ok
-    ? `${owner.login} (${owner.actor}), ${owner.entry.build_agent}`
-    : "unassigned (no registered Lifecycle-Owner)";
-  const otherReasons = reasons.filter((r) => !["header", "rules", "identity", "agents"].includes(r));
+    ? `${owner.login} (${owner.actor})` + (owner.entry.build_agent ? `, ${owner.entry.build_agent}` : "")
+    : "unassigned (missing or malformed Lifecycle-Owner)";
+  const otherReasons = reasons.filter((r) => !["header", "rules", "identity", "agents", "account"].includes(r));
   const headerInstructions = reasons.includes("header")
     ? [
         "**Fix the pull request description:**",
@@ -365,16 +399,23 @@ export function buildOwnerNote({ headSha, owner, reasons, headerProblems = [], r
     extra.push(
       "**Fix the Rules line:**", "",
       ...rulesProblems.map((p) => "- " + p), "",
-      "Fetch the latest main and re-read AGENTS.md, CONTRIBUTING.md, docs/bots/**, docs/review-knowledge.md and .github/PULL_REQUEST_TEMPLATE.md. Then edit this pull request's description and set line 3, right after the Feedback and Lifecycle-Owner lines, to:", "",
+      "Fetch the latest main and re-read AGENTS.md, CONTRIBUTING.md, docs/agents/**, docs/review-knowledge.md and .github/PULL_REQUEST_TEMPLATE.md. Then edit this pull request's description and set line 3, right after the Feedback and Lifecycle-Owner lines, to:", "",
       "```text", "Rules: " + rulesSha, "```", "",
       "Replace any older Rules line instead of adding a second one. Print the current value with `node tools/rules-sha.mjs`. Editing the description is enough; no commit is needed.", "",
+    );
+  }
+  if (reasons.includes("account")) {
+    extra.push(
+      "**Fix the Lifecycle-Owner line:**", "",
+      "Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses Lifecycle-Owner: jayeshVenkat (grok-bot), with the label actor:grok-bot. Edit this pull request's description so line 2 is:", "",
+      "```text", "Lifecycle-Owner: jayeshVenkat (grok-bot)", "```", "",
     );
   }
   if (securityProblems.length) {
     extra.push(
       "**Fix the pull request ownership or protected files:**", "",
       ...securityProblems.map((p) => "- " + p), "",
-      "The Lifecycle-Owner must match the real GitHub account or app that opened the pull request, as listed in docs/bots/owners.yml on main. Remove changes to AGENTS.md or ask CI Agent or Code Review Agent to make them.", "",
+      "The Lifecycle-Owner must match the real GitHub account or app that opened the pull request, as listed in docs/agents/owners.yml on main. Remove changes to AGENTS.md or ask CI Agent or Code Review Agent to make them.", "",
     );
   }
   return [
@@ -506,15 +547,16 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
       const agentProblems = verifyIdentity
         ? checkAgentsChange({ files: await client.listFiles(n), pr: detail, owner, identityProblems })
         : [];
-      // A missing or unregistered owner already fails on its own.
+      const accountProblems = checkMaintainerActor({ pr: detail, owner });
+      // A missing or malformed owner already fails on its own.
       const shownIdentity = owner.ok ? identityProblems : [];
-      for (const problem of [...rulesProblems, ...shownIdentity, ...agentProblems]) {
+      for (const problem of [...rulesProblems, ...shownIdentity, ...agentProblems, ...accountProblems]) {
         result.problems.push("#" + n + ": " + problem);
         log("#" + n + ": " + problem);
       }
       const labels = (detail.labels ?? pr.labels ?? []).map((l) => (typeof l === "string" ? l : l.name));
-      if (owner.ok && canWrite && !identityProblems.length) {
-        const plan = planLabels(labels, owner.entry, owners);
+      if (owner.ok && canWrite && !identityProblems.length && !accountProblems.length) {
+        const plan = planLabels(labels, owner.entry);
         if (plan.add.length) { await client.addLabels(n, plan.add); result.labeled.push(n); }
         for (const l of plan.remove) await client.removeLabel(n, l);
         if (plan.add.length || plan.remove.length) log(`#${n}: labels +${plan.add.join(",")} -${plan.remove.join(",")}`);
@@ -533,9 +575,10 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
       if (rulesProblems.length) reasons.push("rules");
       if (shownIdentity.length) reasons.push("identity");
       if (agentProblems.length) reasons.push("agents");
+      if (accountProblems.length) reasons.push("account");
       const existing = findOwnerNote(comments, detail.head.sha);
       // Update an earlier note once its header problem has been fixed.
-      const headerFixed = !reasons.length && existing && ["**Fix the pull request description:**", "**Fix the Rules line:**", "**Fix the pull request ownership or protected files:**"].some((m) => String(existing.body).includes(m));
+      const headerFixed = !reasons.length && existing && ["**Fix the pull request description:**", "**Fix the Rules line:**", "**Fix the pull request ownership or protected files:**", "**Fix the Lifecycle-Owner line:**"].some((m) => String(existing.body).includes(m));
       if (reasons.length || headerFixed) {
         const body = buildOwnerNote({ headSha: detail.head.sha, owner, reasons, headerProblems, rulesProblems, rulesSha: rulesSha ?? "", securityProblems: [...shownIdentity, ...agentProblems], prBody: detail.body ?? "", title: detail.title ?? "" });
         if (!canWrite) {
