@@ -30,6 +30,12 @@ FeedbackPriority = Literal["P0", "P1", "P2", "P3"]
 
 FeedbackStatus = Literal["open", "in_progress", "fixed", "deployed", "closed"]
 FeedbackSource = Literal["arena", "game", "mcp"]
+# Optional pre-ready author workflow phase reported before a draft PR exists.
+AuthorPhase = Literal["implementing", "local_verification"]
+AUTHOR_PHASES = ("implementing", "local_verification")
+AUTHOR_BRANCH_MAX = 120
+AUTHOR_NOTE_MAX = 200
+AUTHOR_BRANCH_PATTERN = re.compile(r"^[A-Za-z0-9._/-]+$")
 # Reusable-learning metadata: where a lesson applies when designing the next game.
 FeedbackScope = Literal["all_games", "multiplayer", "arena_shell", "single_game"]
 SCOPES = ("all_games", "multiplayer", "arena_shell", "single_game")
@@ -132,6 +138,54 @@ def clean_learning(value: str | None) -> str | None:
     return cleaned
 
 
+def clean_author_phase(value: object) -> str | None:
+    """Optional pre-ready author phase: implementing or local_verification; blank or null clears it."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("author_phase must be implementing or local_verification")
+    phase = value.strip().lower().replace("-", "_").replace(" ", "_")
+    if not phase:
+        return None
+    if phase not in AUTHOR_PHASES:
+        raise ValueError("author_phase must be implementing or local_verification")
+    return phase
+
+
+def clean_author_branch(value: object) -> str | None:
+    """Optional working git branch reported before a draft PR exists."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("author_branch must be a git branch name")
+    branch = value.strip()
+    if not branch:
+        return None
+    if (
+        len(branch) > AUTHOR_BRANCH_MAX
+        or ".." in branch
+        or branch.startswith("/")
+        or branch.endswith("/")
+        or not AUTHOR_BRANCH_PATTERN.fullmatch(branch)
+    ):
+        raise ValueError(f"author_branch must be a valid branch name up to {AUTHOR_BRANCH_MAX} characters")
+    return branch
+
+
+def clean_author_note(value: object) -> str | None:
+    """Optional concise pre-ready progress or local-check summary."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("author_note must be a string")
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        return None
+    if len(cleaned) > AUTHOR_NOTE_MAX:
+        raise ValueError(f"author_note may be at most {AUTHOR_NOTE_MAX} characters")
+    return cleaned
+
+
 def clean_reported_game(value: object) -> object:
     """Keep a known Arena catalog slug (e.g. turbo-rush); blank or null clears the game of origin."""
     if value is None:
@@ -201,7 +255,9 @@ FEEDBACK_COLUMNS = (
     # Who is fixing the report, and when it was last moved to in_progress (UTC, like created_at).
     f"fixer, {_utc('in_progress_at')} AS in_progress_at, "
     # Which assistant or human filed the report, and which one is fixing it. Null on older rows.
-    "reporter_actor, fixer_actor"
+    "reporter_actor, fixer_actor, "
+    # Optional pre-ready author workflow phase reported before a draft PR opens.
+    f"author_phase, author_branch, author_note, {_utc('author_phase_at')} AS author_phase_at"
 )
 # Statuses that record the acting developer as the fixer when the report has none yet.
 FIXER_STATUSES = ("in_progress", "fixed", "closed")
@@ -312,6 +368,25 @@ class FeedbackUpdate(LearningFields, FixerField, ActorFields):
     reporter: str | None = Field(default=None, max_length=PLAYER_NAME_MAX)
     # The game the report was filed from. Omitted keeps it; null or blank clears it.
     reported_game: str | None = Field(default=None, max_length=80)
+    # Optional pre-ready author workflow progress (implementing / local_verification).
+    author_phase: AuthorPhase | None = None
+    author_branch: str | None = Field(default=None, max_length=AUTHOR_BRANCH_MAX)
+    author_note: str | None = Field(default=None, max_length=AUTHOR_NOTE_MAX)
+
+    @field_validator("author_phase", mode="before")
+    @classmethod
+    def normalize_author_phase(cls, value: object) -> object:
+        return clean_author_phase(value)
+
+    @field_validator("author_branch", mode="before")
+    @classmethod
+    def normalize_author_branch(cls, value: object) -> object:
+        return clean_author_branch(value)
+
+    @field_validator("author_note", mode="before")
+    @classmethod
+    def normalize_author_note(cls, value: object) -> object:
+        return clean_author_note(value)
 
     @field_validator("fixer_actor", mode="before")
     @classmethod
@@ -394,6 +469,10 @@ class FeedbackOut(BaseModel):
     in_progress_at: str | None = None
     reporter_actor: str | None = None
     fixer_actor: str | None = None
+    author_phase: str | None = None
+    author_branch: str | None = None
+    author_note: str | None = None
+    author_phase_at: str | None = None
 
 
 class FeedbackMcpCreate(BaseModel):
@@ -587,6 +666,14 @@ def init_feedback() -> None:
             _add_missing_columns(connection, table, [
                 ("fixer", "TEXT"),
                 ("in_progress_at", "TIMESTAMPTZ"),
+            ])
+        # Optional pre-ready author workflow phase reported before a draft PR exists.
+        for table in ("feedback", "private_feedback"):
+            _add_missing_columns(connection, table, [
+                ("author_phase", "TEXT"),
+                ("author_branch", "TEXT"),
+                ("author_note", "TEXT"),
+                ("author_phase_at", "TIMESTAMPTZ"),
             ])
         # Actor slugs for who filed and who is fixing a report. Nullable, so historical rows stay valid.
         for table in ("feedback", "private_feedback"):
@@ -845,7 +932,8 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
     # Only explicitly selected model fields can become SQL identifiers.
     editable = ("kind", "priority", "message", "reporter", "platform", "source", "status",
                 "pr_details", "implementation", "scope", "game", "tags", "learning", "fixer",
-                "reported_game", "reporter_actor", "fixer_actor")
+                "reported_game", "reporter_actor", "fixer_actor",
+                "author_phase", "author_branch", "author_note")
     columns = [key for key in editable if key in changes]
     if not columns:
         raise HTTPException(status_code=422, detail="Specify priority, status or learning metadata.")
@@ -875,6 +963,11 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
                     values.append(actor)
             if new_status == "in_progress" and current["status"] != "in_progress":
                 assignments.append("in_progress_at = NOW()")
+            if "author_phase" in changes:
+                if changes["author_phase"] is None:
+                    assignments.append("author_phase_at = NULL")
+                else:
+                    assignments.append("author_phase_at = NOW()")
             row = connection.execute(
                 f"UPDATE {table} SET {', '.join(assignments)} WHERE id = %s RETURNING {FEEDBACK_COLUMNS}",
                 (*values, feedback_id),

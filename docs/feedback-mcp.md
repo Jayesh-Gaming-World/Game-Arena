@@ -72,6 +72,13 @@ changing their status. Omitting `reporter` keeps the stored name; blank or `null
 The reviewer REST endpoints (`POST /api/feedback/{id}/triage`, `POST /api/feedback/{id}/close` and
 `GET /api/feedback/private`) accept the same fields and filters.
 
+`triage_feedback` also accepts three strictly optional pre-ready author workflow fields:
+`author_phase` (`implementing` or `local_verification`), `author_branch` (git branch name, up to
+120 chars), and `author_note` (short progress or local test summary, up to 200 chars). Agents may
+report these while working before a draft PR exists; omitting them never blocks human contributors
+or agents, and the Developer Git Workflow monitor renders the optional Build & Verify step quietly
+when omitted.
+
 ## Access control
 
 - The username lists are checked on every request and token refresh. Removing someone and
