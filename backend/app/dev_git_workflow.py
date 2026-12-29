@@ -175,10 +175,15 @@ def _parse_pull(raw: object) -> Pull | None:
     updated = raw.get("updated_at")
     updated_at = updated if isinstance(updated, str) and updated else None
     pull = Pull(
-            number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
-            title, sha, priority,
-            labels=_parse_labels(labels), updated_at=updated_at,
-        )
+        number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
+        title, sha, priority,
+        labels=_parse_labels(labels), updated_at=updated_at,
+    )
+    return _with_pre_ready_fields(pull, raw, head)
+
+
+def _with_pre_ready_fields(pull: Pull, raw: dict, head: dict | None) -> Pull:
+    """Attach feedback #253 pre-ready fields without changing the shared Pull(...) call."""
     created_at = raw.get("created_at") if isinstance(raw.get("created_at"), str) and len(raw["created_at"]) <= 64 else None
     raw_ref = head.get("ref") if head else None
     head_ref = raw_ref[:120] if isinstance(raw_ref, str) and raw_ref.strip() else None
