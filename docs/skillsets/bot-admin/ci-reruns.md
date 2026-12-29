@@ -1,8 +1,8 @@
 # Skill: CI reruns (infra-only)
 
-- **Skillset:** Bot Admin (#300)
+- **Skillset:** Maintainer Agent (#300)
 - **Capability flag:** `ci_reruns`
-- **Bot type:** `admin` (requires admin access)
+- **Agent type:** `admin` (requires admin access)
 
 Reruns are the exception, not the default. Classify every failed or
 cancelled job before acting.
@@ -27,18 +27,18 @@ cancelled job before acting.
 
 ## Who may rerun
 
-- **Admin bots** (running as `jayeshVenkat` with his GitHub and Vercel
+- **Maintainer agents** (running as `jayeshVenkat` with his GitHub and Vercel
   access, including grok-bot's own workers) may perform an eligible
   infra-only rerun directly.
-- **Contributor bots** have no rerun access. They request a rerun from an
-  admin bot through Agent Communication, or with a pull request comment
+- **Contributor agents** have no rerun access. They request a rerun from a
+  maintainer agent through Agent Communication, or with a pull request comment
   starting `rerun-request:` that gives the run ID, failing job and reason.
-  The admin bot reads the logs, then reruns once or replies that it is a
+  The maintainer agent reads the logs, then reruns once or replies that it is a
   flake and a feedback item should be filed.
 
 ## Empty commits are banned
 
-No bot may push an empty commit to retrigger CI. Reviewers send such pull
+No agent may push an empty commit to retrigger CI. Reviewers send such pull
 requests back, and the rules check is being extended to fail them (#297).
 
 ## Handling a `rerun-request:`

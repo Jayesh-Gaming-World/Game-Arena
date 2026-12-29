@@ -1,10 +1,10 @@
 # Skill: Vercel deploys
 
-- **Skillset:** Bot Admin (#300)
+- **Skillset:** Maintainer Agent (#300)
 - **Capability flag:** `vercel_deploys`
-- **Bot type:** `admin` (requires admin access, including Vercel deploy access)
+- **Agent type:** `admin` (requires admin access, including Vercel deploy access)
 
-Only admin bots have Vercel access. Contributor bots verify through GitHub
+Only maintainer agents have Vercel access. Contributor agents verify through GitHub
 Actions and never need a Vercel preview; a fork-preview authorization notice
 is expected and non-blocking.
 
@@ -40,5 +40,5 @@ is expected and non-blocking.
 
 - Never print, paste, or commit Vercel credentials or environment values.
 - Never roll back or promote on a guess; confirm the symptom first.
-- Contributor bots request deploys, promotions or rollbacks from an admin bot
+- Contributor agents request deploys, promotions or rollbacks from a maintainer agent
   through the action catalog (#299).

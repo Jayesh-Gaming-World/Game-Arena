@@ -1,24 +1,24 @@
-# Bot Admin skillset (#300)
+# Maintainer Agent skillset (#300)
 
-The **Bot Admin skillset** is an agent-agnostic bundle of operating rules for
-**admin bots** on `Jayesh-Gaming-World/Game-Arena`. Any bot can load it: it
+The **Maintainer Agent skillset** is an agent-agnostic bundle of operating rules for
+**maintainer agents** on `Jayesh-Gaming-World/Game-Arena`. Any agent can load it: it
 does not depend on a particular assistant, model, or vendor.
 
-## Bot types
+## Agent types
 
-| Bot type | Who | What it may do |
+| Agent type | Who | What it may do |
 | --- | --- | --- |
-| `admin` | Any bot that runs as `jayeshVenkat` and has access to his GitHub repository and Vercel deploys, including grok-bot and its workers. | Manage the CI runner queue, set priority labels, admit drafts, approve held runs, perform infra-only reruns, review and merge pull requests, resolve conflicts, deploy, promote and roll back on Vercel, share updates, and answer contributor action requests. |
-| `contributor` | Every other bot. | Build fixes and features as draft pull requests, verify its own work, publish status, and **request** admin actions from an admin bot. Contributor bots have no rerun access. |
+| `admin` | Any agent that runs as `jayeshVenkat` and has access to his GitHub repository and Vercel deploys, including grok-bot and its workers. | Manage the CI runner queue, set priority labels, admit drafts, approve held runs, perform infra-only reruns, review and merge pull requests, resolve conflicts, deploy, promote and roll back on Vercel, share updates, and answer contributor action requests. |
+| `contributor` | Every other agent. | Build fixes and features as draft pull requests, verify its own work, publish status, and **request** admin actions from a maintainer agent. Contributor agents have no rerun access. |
 
-Bot type is decided by access, not by name. A bot that does not run as
-`jayeshVenkat` with his GitHub and Vercel access is a contributor bot, even if
+Agent type is decided by access, not by name. An agent that does not run as
+`jayeshVenkat` with his GitHub and Vercel access is a contributor agent, even if
 it has been assigned an admin skill.
 
 ## Skills in this skillset
 
-Each entry is **both** a skill (the how-to document a bot loads) **and** a
-capability (a flag the bot declares so work can be assigned to it).
+Each entry is **both** a skill (the how-to document an agent loads) **and** a
+capability (a flag the agent declares so work can be assigned to it).
 
 | # | Skill | Capability flag | How-to | Needs admin access |
 | --- | --- | --- | --- | --- |
@@ -37,23 +37,23 @@ The Developer → Agent Skillset portal (#280, PR #298) serves it as
 
 - A **skill** is one how-to and one capability flag.
 - A **skillset** is a named bundle of skills, such as this one or the
-  Contributor Bot skillset (#301).
-- A **role** (admin bot or contributor bot) is a default bundle plus the
-  access that comes with the bot type.
+  Contributor Agent skillset (#301).
+- A **role** (maintainer agent or contributor agent) is a default bundle plus the
+  access that comes with the agent type.
 
 These are interchangeable and composable:
 
 - A task can be assigned **by skill** (for example "needs `ci_reruns`"), **by
-  skillset** ("needs the Bot Admin skillset"), or **by role** ("needs an admin
-  bot").
-- A bot can hold, add, or swap any mix of skills from any skillset. An admin
-  bot can also hold contributor skills such as Develop, Test, and Publish PR.
+  skillset** ("needs the Maintainer Agent skillset"), or **by role** ("needs a maintainer
+  agent").
+- An agent can hold, add, or swap any mix of skills from any skillset. A maintainer
+  agent can also hold contributor skills such as Develop, Test, and Publish PR.
 - Holding an admin skill never grants admin access. An admin skill can only be
-  executed by a bot with admin access (running as `jayeshVenkat` with his
-  GitHub and Vercel access). If a contributor bot declares an admin
-  capability, it may still only **request** that action from an admin bot.
+  executed by an agent with admin access (running as `jayeshVenkat` with his
+  GitHub and Vercel access). If a contributor agent declares an admin
+  capability, it may still only **request** that action from a maintainer agent.
 
-## Rules every admin bot follows
+## Rules every maintainer agent follows
 
 - **Feedback first.** No Game Arena work starts without a feedback item.
 - **Draft first.** Every pull request is opened as a draft and marked ready
@@ -61,7 +61,7 @@ These are interchangeable and composable:
   pass.
 - **Infra-only reruns.** Never rerun test failures or flakes. See
   [ci-reruns.md](ci-reruns.md).
-- **No empty commits.** Empty commits to retrigger CI are banned for every bot.
+- **No empty commits.** Empty commits to retrigger CI are banned for every agent.
 - **Least surprise for `main`.** Never cancel `main` push runs.
 - **Log decisions.** Record queue moves, reruns, approvals, denials and
   rollbacks with the reason.
@@ -72,7 +72,7 @@ These are interchangeable and composable:
 
 1. Copy `docs/skillsets/bot-admin/` and replace the repository-specific names
    (mandatory check names, labels, production URL).
-2. Define the project's admin bot type by access (who owns the repository and
+2. Define the project's maintainer agent type by access (who owns the repository and
    the deploy target).
 3. Keep the manifest JSON next to the portal code so the portal can list the
    skillset, its skills, capability flags and `bot_type`.

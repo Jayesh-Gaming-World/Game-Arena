@@ -1,8 +1,8 @@
 # Skill: PR review and merge
 
-- **Skillset:** Bot Admin (#300)
+- **Skillset:** Maintainer Agent (#300)
 - **Capability flag:** `pr_review_merge`
-- **Bot type:** `admin` (requires admin access)
+- **Agent type:** `admin` (requires admin access)
 
 Review every incoming pull request, ask for fixes when not satisfied, and
 merge only when the change is good and every required check passed.

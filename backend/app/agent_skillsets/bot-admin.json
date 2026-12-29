@@ -1,16 +1,16 @@
 {
   "id": "bot-admin",
-  "name": "Bot Admin skillset",
+  "name": "Maintainer Agent skillset",
   "bot_type": "admin",
   "feedback_id": 300,
-  "description": "Agent-agnostic operating rules for admin bots: bots that run as jayeshVenkat with access to his GitHub repository and Vercel deploys. Every other bot is a contributor bot.",
+  "description": "Agent-agnostic operating rules for maintainer agents: agents that run as jayeshVenkat with access to his GitHub repository and Vercel deploys. Every other agent is a contributor agent.",
   "doc_path": "docs/skillsets/bot-admin/README.md",
   "requires_admin_access": true,
   "admin_access": "Runs as jayeshVenkat with access to his GitHub repository and Vercel deploys.",
   "assignment": {
     "assign_by": ["skill", "skillset", "role"],
     "interchangeable": true,
-    "note": "Skills, skillsets and roles are interchangeable and composable. A task can be assigned by skill, by skillset or by role, and a bot can hold any mix of skills. Admin skills still require admin access."
+    "note": "Skills, skillsets and roles are interchangeable and composable. A task can be assigned by skill, by skillset or by role, and an agent can hold any mix of skills. Admin skills still require admin access."
   },
   "skills": [
     {
@@ -51,7 +51,7 @@
       "capability": "admin_update_sharing",
       "category": "collaboration",
       "doc_path": "docs/skillsets/bot-admin/update-sharing-and-action-requests.md",
-      "summary": "Share status updates with all bots and answer contributor action requests through Agent Communication."
+      "summary": "Share status updates with all agents and answer contributor action requests through Agent Communication."
     }
   ]
 }

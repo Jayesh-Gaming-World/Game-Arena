@@ -1,19 +1,19 @@
 # Developer → Agent Skillset (V1)
 
-**Developer → Agent Skillset** is a Developer-only portal that shows which skills are assigned to each bot/actor and whether that bot actually has the access required to execute each skill.
+**Developer → Agent Skillset** is a Developer-only portal that shows which skills are assigned to each agent/actor and whether that agent actually has the access required to execute each skill.
 
 It is web-only and lazy-loaded from the Developer menu, so players never download it. Every API route is gated by `require_developer`: `401` without a session and `403` for signed-in accounts that are not allowlisted developers.
 
 ## What it shows
 
-- **KPI cards:** Total Skills, Tracked Bots, Ready Assignments, and Access Gaps (partial + blocked assignments). The cards are clickable filters.
-- **Bot Assignments (default tab):** one row per bot (`<GitHub login> / <actor>`) with its assigned skills as pills colored by execution readiness:
+- **KPI cards:** Total Skills, Tracked Agents, Ready Assignments, and Access Gaps (partial + blocked assignments). The cards are clickable filters.
+- **Agent Assignments (default tab):** one row per agent (`<GitHub login> / <actor>`) with its assigned skills as pills colored by execution readiness:
   - **Ready**: every required capability is granted.
   - **Partial**: nothing is missing, but at least one required capability is unknown (for example, not attested yet).
   - **Blocked**: at least one required capability is missing.
-  Expanding a bot opens a drawer with each skill's capability checklist, labelled **Runtime** (checked live) or **Attested** (confirmed by a developer), the exact missing access, and a remediation hint. The drawer also has one-click Assign / Unassign and inline toggles for admin-attested capabilities (unknown → granted → missing → unknown).
+  Expanding an agent opens a drawer with each skill's capability checklist, labelled **Runtime** (checked live) or **Attested** (confirmed by a developer), the exact missing access, and a remediation hint. The drawer also has one-click Assign / Unassign and inline toggles for admin-attested capabilities (unknown → granted → missing → unknown).
 - **Skills Catalog:** every skill with its category, description, required capability badges, and assigned / ready / partial / blocked counts, plus a New / Edit / Delete skill panel.
-- Filters: Bot, Readiness, Category, and Search.
+- Filters: Agent, Readiness, Category, and Search.
 
 ## Data model (Neon Postgres)
 
@@ -40,16 +40,16 @@ Default seeded skills:
 
 `jayeshvenkat/grok-bot` starts with these six skills assigned.
 
-## Bot discovery
+## Agent discovery
 
-Bots are discovered from:
+Agents are discovered from:
 
 - known active actors (`jayeshvenkat/grok-bot`);
 - `approved_contributors` (an approved account with no observed actor appears as `<login>/unspecified`);
 - `pr_lifecycle_jobs` (`owner_login`, `actor`);
 - `bot_collaboration_requests` (`requester_login`, `actor`);
 - `feedback` and `private_feedback` actor slugs, when the reporter or fixer name ends in `(GitHub)`;
-- any bot that has an assignment or capability attestation.
+- any agent that has an assignment or capability attestation.
 
 Missing tables are skipped, so the portal still loads on a fresh database.
 
@@ -73,7 +73,7 @@ The portal never stores or returns tokens, secrets, or credential values. It onl
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/dev/agent-skillset` | Summary, capabilities, skills with counts, and bots with assignments and readiness. |
+| GET | `/api/dev/agent-skillset` | Summary, capabilities, skills with counts, and agents with assignments and readiness. |
 | POST | `/api/dev/agent-skillset/skills` | Create a skill (`409` if the id exists). |
 | PATCH | `/api/dev/agent-skillset/skills/{skill_id}` | Edit a skill. |
 | DELETE | `/api/dev/agent-skillset/skills/{skill_id}` | Delete a skill and its assignments. A deleted default skill is re-seeded on the next startup. |

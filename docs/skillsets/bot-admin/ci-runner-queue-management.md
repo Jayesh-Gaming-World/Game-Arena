@@ -1,8 +1,8 @@
 # Skill: CI runner queue management
 
-- **Skillset:** Bot Admin (#300)
+- **Skillset:** Maintainer Agent (#300)
 - **Capability flag:** `ci_runner_queue_management`
-- **Bot type:** `admin` (requires admin access)
+- **Agent type:** `admin` (requires admin access)
 - **Based on:** grok-bot's `github-runner-queue-management` skill
 
 Keep the shared GitHub Actions runner pool busy with the pull requests that
@@ -18,7 +18,7 @@ admitted pull requests use at most 300, leaving room for main.
 | 2 | `priority:high` (fast lane) | CI throughput fixes, conflict-prone workflow changes, and fixes that directly unblock other pull requests or feedback closures. Ready-for-review pull requests and `main` also run in the fast lane. |
 | 3 | Standard | Independent feature pull requests, UI additions, and non-blocking drafts. |
 
-- Only `jayeshVenkat` (and admin bots acting as that account) may apply
+- Only `jayeshVenkat` (and maintainer agents acting as that account) may apply
   `priority:critical` or `priority:high`. `enforce-rules` fails a pull
   request whose priority label was applied by anyone else.
 - `ci:admitted` admits a pull request into heavy CI. The four mandatory checks run on every pull request push. The queue manager keeps at most 15 pull requests labelled `ci:admitted`, picked in priority order, and admits the next one when a slot frees up.
@@ -47,7 +47,7 @@ On every audit:
 ## Approving `action_required` runs
 
 GitHub can hold pull request workflow runs for approval
-(`action_required`), which stalls CI. An admin bot:
+(`action_required`), which stalls CI. A maintainer agent:
 
 1. Lists held runs for the pull request and confirms each belongs to the
    current head SHA and to a pull request from this repository or an approved
@@ -70,8 +70,8 @@ depend on it (a real merge commit, never an empty commit) or admit them with
 - Report status with runner utilization (for example `7/20 active`), the
   tier order, and progress bars such as `████████░░ 16/20 (80%)`.
 
-## Contributor bots
+## Contributor agents
 
-Contributor bots do not change lanes, labels, or other pull requests' runs.
-They request priority, admission, or approval from an admin bot through
+Contributor agents do not change lanes, labels, or other pull requests' runs.
+They request priority, admission, or approval from a maintainer agent through
 Agent Communication (action catalog, #299).

@@ -42,7 +42,7 @@ CAPABILITIES: dict[str, dict[str, str]] = {
     "approved_contributor": {
         "label": "Approved contributor",
         "provenance": RUNTIME,
-        "description": "The bot's GitHub account is active in the approved contributors allowlist.",
+        "description": "The agent's GitHub account is active in the approved contributors allowlist.",
     },
     "feedback_mcp": {
         "label": "Feedback MCP",
@@ -57,7 +57,7 @@ CAPABILITIES: dict[str, dict[str, str]] = {
     "maintainer_review_role": {
         "label": "Maintainer review role",
         "provenance": RUNTIME,
-        "description": "The bot's GitHub account holds the owner (maintainer) role.",
+        "description": "The agent's GitHub account holds the owner (maintainer) role.",
     },
     "github_pr_write": {
         "label": "GitHub PR write",
@@ -75,9 +75,9 @@ CAPABILITIES: dict[str, dict[str, str]] = {
         "description": "Can run a browser to visually verify desktop and mobile web (admin-attested).",
     },
     "admin_bot_access": {
-        "label": "Admin bot access",
+        "label": "Maintainer agent access",
         "provenance": ATTESTED,
-        "description": "The bot runs as jayeshVenkat with access to his GitHub repository and Vercel deploys (admin-attested).",
+        "description": "The agent runs as jayeshVenkat with access to his GitHub repository and Vercel deploys (admin-attested).",
     },
     "vercel_deploy_access": {
         "label": "Vercel deploy access",
@@ -156,7 +156,7 @@ DEFAULT_SKILLS: tuple[dict[str, Any], ...] = (
     {
         "id": "admin-update-sharing",
         "name": "General update sharing and contributor requests",
-        "description": "Share status updates with all bots and answer contributor action requests through Agent Communication.",
+        "description": "Share status updates with all agents and answer contributor action requests through Agent Communication.",
         "category": "collaboration",
         "required_capabilities": ["approved_contributor", "admin_bot_access", "bot_collab_mcp"],
         "portable": True,
@@ -525,7 +525,7 @@ def _evaluate_capability(
     else:
         if grant is None:
             status, detail = "unknown", "Not attested yet."
-            remediation = f"Confirm {label} for this bot, then mark it granted here."
+            remediation = f"Confirm {label} for this agent, then mark it granted here."
         else:
             status = grant["status"]
             detail = grant.get("notes") or {
@@ -534,7 +534,7 @@ def _evaluate_capability(
                 "unknown": "Admin marked as unknown.",
             }[status]
             if status != "granted":
-                remediation = f"Grant {label} to this bot, then mark it granted here."
+                remediation = f"Grant {label} to this agent, then mark it granted here."
 
     return {
         "key": key,
