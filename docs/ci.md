@@ -485,7 +485,7 @@ positive-path smoke check after a contributor-gate change. Do not create
 fake player reports, change the approved list, or manually apply an actor
 label to make the test pass.
 
-- Open the draft with one `Feedback: #<id>` reference and the correct
+- Open the draft with one `` Feedback: `#<id>` `` reference and the correct
   `Lifecycle-Owner: <github_login> (<actor>)` header. Confirm the webhook
   leaves the approved author's PR open and applies exactly one
   `actor:<actor>` label without manual intervention.
