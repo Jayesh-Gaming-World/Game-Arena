@@ -172,6 +172,10 @@ admission.
   request is admitted next. When an admitted pull request merges, closes, fails
   or is waiting on its author, the queue manager removes `ci:admitted` and
   admits the next eligible pull request, giving fresh work a chance to run.
+- **While `main` is red:** The CI Agent admits no new PRs except PRs that fix
+  the `main` failure, so all runners go to getting `main` green again.
+  Already-admitted PRs keep running. Normal admission resumes automatically once
+  the latest push run on `main` is green.
 - Lobby startup also runs on `labeled` and `unlabeled`, so adding
   `ci:admitted` starts a run whose heavy CI executes, and removing it starts a
   run whose heavy CI does not. Any other label change, such as adding

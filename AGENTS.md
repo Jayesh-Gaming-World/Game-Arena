@@ -556,6 +556,11 @@ through the Actions jobs API) and every selected check. Pushes to `main` and
 manual runs are always admitted. See
 [admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
 
+**CI Agent admission while `main` is red.** While `main` is red, the CI Agent
+admits no new PRs except PRs that fix the `main` failure, so all runners go to
+getting `main` green again. Already-admitted PRs keep running. Normal admission
+resumes automatically once the latest push run on `main` is green.
+
 Use synthetic test data and isolated services. Never send test feedback to
 production. Run applicable tests and type checks locally and report the commands,
 results and any gaps. See [browser CI](docs/ci.md) for the local dialog checks.
