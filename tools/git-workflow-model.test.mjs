@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { checkProgress, queueEntries, overrideValid, validMetric } from "../client/src/dev/ciQueueModel.ts";
 import {
   CLAIM_LABELS, claimResultLabel, claimShowsTick, orderedClaims, reviewCommentsUrl, workflowJobLabel,
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
   ownerActorLabel, safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
-  workflowRowKey, workflowRowChanged, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
+  workflowRowKey, workflowRowChanged, updatedWorkflowRows, sortWorkflowRows, workflowPriorityTier, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
 } from "../client/src/dev/gitWorkflowModel.ts";
 
 const now = Date.parse("2026-12-28T03:00:00Z");
@@ -41,6 +42,20 @@ test("legacy or invalid telemetry cannot manufacture claim duration", () => {
   assert.equal(elapsedLabel(stamp(-125), now), "2m 5s");
   assert.equal(effectiveClaimState(job({lease_expires_at:null}), now), "unknown");
   assert.equal(effectiveClaimState(job(), null), "unknown");
+  assert.deepEqual(checkProgress({ expected_checks: 12, completed_checks: 3 }), { label: "3 / 12 checks completed", value: 3, max: 12 });
+  assert.deepEqual(checkProgress({ expected_checks: 12, completed_checks: 5 }), { label: "5 / 12 checks completed", value: 5, max: 12 });
+  assert.equal(checkProgress({ expected_checks: null, completed_checks: 3 }).max, null);
+  assert.equal(checkProgress({ expected_checks: 12, completed_checks: null }).value, null);
+  assert.equal(checkProgress({ expected_checks: 0, completed_checks: 0 }).value, null);
+  assert.equal(checkProgress({ expected_checks: 12, completed_checks: 15 }).value, null);
+  assert.equal(validMetric(null), false);
+  assert.equal(validMetric(0), true);
+  assert.deepEqual(queueEntries([{ tier: "high", position: 2, pr_number: 3 }, { tier: "high", position: 1, pr_number: 2 },
+    { tier: "main", position: 0, pr_number: null }], "high").map(entry => entry.pr_number), [2, 3]);
+  assert.equal(overrideValid({ reason: " ", tier: "high" }), false);
+  assert.equal(overrideValid({ reason: "reason", tier: "high", move: "up" }), false);
+  assert.equal(overrideValid({ reason: "reason", move: "up" }), true);
+  assert.equal(overrideValid({ reason: "reason", reset: true }), true);
 });
 test("combined actor, worker and state filters must describe one claim", () => {
   const mixed = row({claims:[job(), job({worker_id:"cloud-standby", actor:"grok-bot", status:"recovery_needed"})]});
@@ -283,4 +298,30 @@ test("PR comments link uses a safe stored review URL or falls back to the PR dis
     "https://evil.example/?u=https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244",
   ]) assert.equal(reviewCommentsUrl({ ...review, review_url: bad }, base), fallback, bad);
   assert.equal(reviewCommentsUrl({ ...review, pr_number: undefined }, { ...base, pr_number: null }), null);
+});
+
+
+test("priority and moving sorts rank critical, high, then active CI", () => {
+  const rows = [
+    row({ feedback_id: 1, pr_number: 11, priority_tier: "standard", running_checks: 4, queued_checks: 0, pr_updated_at: stamp(-10) }),
+    row({ feedback_id: 2, pr_number: 12, labels: ["priority:high"], running_checks: 1, queued_checks: 3, pr_updated_at: stamp(-20) }),
+    row({ feedback_id: 3, pr_number: 13, labels: ["priority:critical"], running_checks: 0, queued_checks: 1, pr_updated_at: stamp(-30) }),
+    row({ feedback_id: 4, pr_number: 14, priority_tier: "high", running_checks: 2, queued_checks: 0, pr_updated_at: stamp(-5) }),
+    row({ feedback_id: 5, pr_number: 15, priority_tier: "standard", running_checks: 0, queued_checks: 8, pr_updated_at: stamp(-1) }),
+  ];
+  assert.equal(workflowPriorityTier(rows[1]), "high");
+  assert.equal(workflowPriorityTier(rows[2]), "critical");
+  assert.deepEqual(sortWorkflowRows(rows, "priority_moving").map(item => item.feedback_id), [3, 4, 2, 1, 5]);
+  assert.deepEqual(sortWorkflowRows(rows, "moving").map(item => item.feedback_id), [1, 4, 2, 5, 3]);
+  assert.deepEqual(sortWorkflowRows(rows, "updated").map(item => item.feedback_id), [5, 4, 1, 2, 3]);
+});
+
+test("priority ties break by running checks, then queued checks, then recency", () => {
+  const rows = [
+    row({ feedback_id: 21, priority_tier: "critical", running_checks: 1, queued_checks: 4, pr_updated_at: stamp(-2) }),
+    row({ feedback_id: 22, priority_tier: "critical", running_checks: 1, queued_checks: 1, pr_updated_at: stamp(-1) }),
+    row({ feedback_id: 23, priority_tier: "critical", running_checks: 3, queued_checks: 0, pr_updated_at: stamp(-9) }),
+    row({ feedback_id: 24, priority_tier: "critical", running_checks: 1, queued_checks: 1, pr_updated_at: stamp(-4) }),
+  ];
+  assert.deepEqual(sortWorkflowRows(rows, "priority_moving").map(item => item.feedback_id), [23, 21, 22, 24]);
 });

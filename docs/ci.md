@@ -60,21 +60,19 @@ without a worker id, so it never imports `psycopg`.
 Feedback #237 (Option B) puts the four mandatory checks ahead of the browser
 suites and stops skipped browser checks from using runners.
 
-**One workflow.** `.github/workflows/lobby-smoke.yml` (Lobby startup) now runs
-`plan`, `enforce-rules`, `security`, `game-performance`, `watchdog`, the
-Lobby startup browser matrix and the `browser` startup check. The separate
-`enforce-rules.yml` and `backend-security.yml` files were removed so those
-checks do not run twice. Every check keeps its exact name, so branch rules,
-review routines and contributor tooling keep working. `enforce-rules` runs
-only on pull requests, including `edited` events, so fixing a title or body
-re-runs it; a title or body edit re-runs only `enforce-rules`. `security`
-runs on pull requests and pushes, as before, and not on manual runs.
-`isolated-preview.yml` (`preview`) still builds the exact PR head and verifies
-both viewports independently. `multiplayer-browser.yml` stays separate;
-a lightweight planner selects multiplayer work before any database container
-starts, a build job produces one candidate artifact and four disposable-server
-shards run with at most three runners. The original `two-players` check
-aggregates the selected work and fails closed if any shard is missing or fails.
+**One workflow.** `.github/workflows/lobby-smoke.yml` (Lobby startup) is the only
+workflow that runs on pull requests (feedback #305). It runs `plan`,
+`ci-admission`, `enforce-rules`, `security`, `game-performance`, `watchdog`, the
+Lobby startup browser matrix and the `browser` startup check, and it calls
+`multiplayer-browser.yml` and `isolated-preview.yml` as reusable
+`workflow_call` workflows alongside the mandatory checks. Those two files have
+no triggers of their own. Every check keeps its exact name inside the called
+workflows, but GitHub prefixes called jobs with the caller job name, so they
+appear as `multiplayer / two-players`, `multiplayer / Multiplayer / layouts`
+and `preview / preview`. `enforce-rules` runs only on pull requests, including
+`edited` events, so fixing a title or body re-runs it; a title or body edit
+re-runs only `enforce-rules`. `security` runs on pull requests and pushes, as
+before, and not on manual runs.
 
 **Order.**
 
@@ -87,21 +85,55 @@ aggregates the selected work and fails closed if any shard is missing or fails.
    `browser` (`true` or `false`). Pushes to `main` and manual runs plan the
    full suite. A changed-file planning error plans the full suite; if the
    suite manifest itself cannot load, the plan fails and blocks review.
-3. The Lobby startup matrix waits for `plan`, all four mandatory checks,
-   and the manual-build result (skipped for PR/push). It starts only after
-   `plan` succeeds and the mandatory checks pass. A pull request that fails a mandatory check
-   never starts a browser suite. On pushes to `main`, `enforce-rules` is
-   skipped, which does not block the matrix.
+3. The Lobby startup matrix waits for `plan`, `ci-admission` and the
+   manual-build result (skipped for PR/push). It starts alongside the four
+   mandatory checks once `plan` and `ci-admission` succeed (feedback #317).
+   Each Lobby shard then waits for the shared web build that `security`
+   publishes. If any mandatory check fails, its `gate-fail-fast` watcher
+   cancels the rest of that same run, so a failing pull request does not keep
+   using browser runners. On pushes to `main`, `enforce-rules` is skipped,
+   which does not block the matrix.
 4. When no Lobby startup check is needed (for example a documentation-only
    pull request), `has_suites` is `false` and the matrix job is skipped, so
    GitHub Actions never receives an empty matrix. The `browser` startup check
    is skipped the same way when `plan` reports `browser=false`.
 
-**Runner budget.** The Lobby matrix `max-parallel` depends on the priority
-lane (feedback #272): 20 for a `priority:critical` draft, 10 for a
-`priority:high` draft, a ready-for-review pull request, `main` and manual
-runs, and 4 for a standard draft. `fail-fast: false` still applies.
-Browser checks that path scoping does not select are left out of the matrix,
+**Runner budget.** Feedback #316 admits at most 2 pull requests at a time
+and allows at most 7 concurrent jobs for each pull request run, counting the
+called Multiplayer browser and Isolated preview jobs. GitHub Free allows 20
+concurrent hosted jobs for the account; a GitHub Enterprise Cloud trial does
+not raise that limit. On pull requests the Lobby matrix `max-parallel` is 4 and
+the Multiplayer matrix `max-parallel` is 1. On `main` and manual runs they are
+4 and 2. All 21 Lobby startup checks and all 4 Multiplayer shards are retained,
+and `fail-fast: false` still applies.
+
+Worst-case concurrent jobs for one run:
+
+| Workflow | Jobs that can run together | Pull request | `main` / manual |
+| --- | --- | --- | --- |
+| Lobby startup | 4 browser shards on pull requests (4 on `main`) plus the `browser` startup check. Before the heavy jobs, the initial phase uses at most 5. | 5 | 5 |
+| Multiplayer browser (called) | 4 shards (`turbo-live`, `layouts`, `interactions`, `club-duel-final`), 1 at a time on pull requests and 2 on `main`. `multiplayer-plan`, `multiplayer-build` and `two-players` run one at a time around them. | 1 | 2 |
+| Isolated Game Arena preview (called) | `preview` | 1 | 1 |
+| **Total** | | **7** | **8** |
+
+During the initial phase, `plan`, `enforce-rules`, `security`,
+`game-performance` and `watchdog` start together. `ci-admission` starts after
+`plan` finishes, even if `plan` failed, which keeps that phase at 5 jobs. Every
+heavy job waits for `ci-admission` as well, so the initial and heavy phases do
+not overlap. On `main` and manual runs `ci-admission` always reports admitted
+and does not call the GitHub API.
+
+With 2 admitted pull requests, the planned load is at most 14 jobs,
+leaving about 6 of the account's 20 slots for `main` and for the mandatory
+checks that run on every pull request push. If a `main` run uses its full 8
+while both admitted pull requests are busy, the excess jobs wait in GitHub's
+queue; the cap ensures that one `main` run cannot take the whole account.
+
+To resize this for another plan or project, choose the account limit, reserve
+some slots for `main`, and divide the rest between admitted pull requests.
+Set each matrix's `max-parallel`, keep the shard count unchanged, and update
+`tools/ci-admission.test.mjs`, which checks both budgets.
+
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
 successful checks that skipped themselves; the `plan` log lists the selected
@@ -110,121 +142,108 @@ Hardcore expands into four disjoint jobs (layout, desktop, phone and
 landscape), preserving all 19 scenarios and the original primary check name.
 
 **Post-merge CI on main.** Every push to `main` and every manual run still
-executes the full browser suite after the mandatory checks pass. No workflow
-cancels superseded runs, so every post-merge `main` run finishes and
-regressions stay visible.
+executes the full browser suite alongside the mandatory checks. Each of these
+runs is capped at 8 concurrent jobs (4 Lobby shards, `browser`, 2 Multiplayer
+shards and `preview`), which finishes the full suite faster than a pull request
+without taking all 20 account slots. No workflow cancels superseded runs, so
+every post-merge `main` run finishes and regressions stay visible.
 
 To reuse this on another project, keep the mandatory jobs and the browser
 matrix in one workflow, add a `plan` job that outputs a matrix of the checks
 the change needs plus a `has_suites` flag, gate the matrix on
-`needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
+`needs: [plan]` with `has_suites == 'true'`, cancel the run when a mandatory
+job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
-## Priority lanes (`priority:critical` and `priority:high`)
+## Admission with `ci:admitted` (2 pull requests at a time)
 
-GitHub-hosted runners have no native priority queue. On the Free plan the
-account runs at most 20 jobs at once, and queued jobs start roughly in the
-order they were queued. Feedback #272 adds three lanes so a blocker pull
-request can take the runners it needs.
+Feedback #305 replaces the priority lanes and the shared draft slots with label
+admission.
 
-| Tier | Who | Concurrency group | Lobby `max-parallel` | Preempted? |
-| --- | --- | --- | --- | --- |
-| 1 | Draft pull request labeled `priority:critical` | Own group per pull request | 20 | Never |
-| 2 | Draft labeled `priority:high`, every ready-for-review pull request, pushes to `main`, manual runs | Own group per pull request, or one group per run on `main` | 10 | A `priority:high` draft yields only while a tier 1 run is active. Ready-for-review pull requests and `main` are never preempted. |
-| 3 | Standard draft with neither priority label | Two shared slots, `draft-slot-0` and `draft-slot-1`, with `queue: max` | 4 | Yields while a tier 1 run is active. |
+- `plan` and the four mandatory checks (`enforce-rules`, `security`,
+  `game-performance`, `watchdog`) run on every pull request push, admitted or
+  not, so authors see cheap failures quickly.
+- The heavy CI (the Lobby browser shards, the `browser` startup check, the
+  called Multiplayer browser workflow and the called Isolated preview
+  workflow) runs on a pull request only when it has the `ci:admitted` label.
+- The queue manager keeps at most 2 open pull requests labeled `ci:admitted`,
+  chosen in priority order (feedback #316). Priority only decides which pull
+  request is admitted next. When an admitted pull request merges, closes, fails
+  or is waiting on its author, the queue manager removes `ci:admitted` and
+  admits the next eligible pull request, giving fresh work a chance to run.
+- Lobby startup also runs on `labeled` and `unlabeled`, so adding
+  `ci:admitted` starts a run whose heavy CI executes, and removing it starts a
+  run whose heavy CI does not. Any other label change, such as adding
+  `actor:chatgpt`, starts no jobs and cancels nothing (feedback #315).
+- Marking a pull request ready for review does not trigger Lobby startup.
+  That change only asks for review through the separate review webhook; the
+  checks already completed on the same commit remain valid.
+- `ci-admission` is green with admitted yes/no (feedback #315). It reads the
+  pull request's current labels from the GitHub API (`GET /repos/{owner}/{repo}/pulls/{pull_number}`),
+  not from the event payload, and sets the job output `admitted` to `'true'`
+  or `'false'`. Its job summary says `Admitted: yes — heavy CI will run` or
+  `Admitted: no — heavy CI will skip`. Not being admitted is not a failure.
+- Every heavy job (`lobby`, `browser`, `multiplayer`, `preview`) requires
+  `needs.ci-admission.result == 'success' && needs.ci-admission.outputs.admitted == 'true'`,
+  in addition to `!cancelled()`, the plan result and the mandatory checks.
+- If the API lookup fails, `ci-admission` retries up to 3 attempts in total.
+  If it still cannot read the labels, it fails with an error and publishes no
+  admission output, so heavy CI does not run. Treat that as a real failure.
+- Before merging a pull request (marking ready doesn't need it), find a successful Lobby
+  startup run on the current head whose `ci-admission` reported
+  `admitted=true`. GitHub treats skipped jobs as success, so a successful
+  workflow run, or a green `ci-admission` job, does not by itself mean that
+  heavy CI ran. Job outputs and summaries are not exposed by the Actions REST
+  API; outside the workflow, read the `ci-admission` job's steps from
+  `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`. The successful step
+  named `Admitted: yes — heavy CI will run` or
+  `Admitted: no — heavy CI will skip` records the decision. The same text is
+  also a notice annotation on that job.
+- Pushes to `main` and manual runs always run the full heavy CI.
 
-Only `jayeshVenkat` may apply `priority:critical` or `priority:high`.
-`enforce-rules` reads the pull request's issue events, follows pagination,
-and uses the last `labeled` event for each priority label that is still on
-the pull request. If anyone else applied it, `enforce-rules` fails and says
-to remove the label or ask `jayeshVenkat` to apply it.
+**Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`,
+and `labeled` or `unlabeled` on `ci:admitted` use the group `lobby-pr-<number>`
+with `cancel-in-progress` enabled, so a new push cancels that pull request's
+older run. `edited` only re-runs `enforce-rules`, and other label changes run
+no jobs. Both of those use a separate group per run with `cancel-in-progress`
+disabled, so they neither cancel a full run nor replace a pending one. Pushes
+to `main` and manual runs use `lobby-run-<run_id>`, one group per run, and
+never cancel each other. `queue: max` is not used.
 
-**Live promotion.** A run's concurrency group and `max-parallel` are fixed
-when the run starts, so adding a label cannot move an existing run into
-another lane. The main CI workflows (`lobby-smoke.yml`,
-`multiplayer-browser.yml` and `isolated-preview.yml`) do **not** listen to
-`labeled`. They run on `opened`, `synchronize`, `reopened` and
-`ready_for_review` (Lobby startup also runs on `edited`). Adding
-`documentation`, `actor:*` or any other label therefore never starts those
-workflows and never creates skipped checks that replace the real check list.
+**Priority lane removed.** `priority-lane.yml` is deleted, along with its
+close/reopen promotion, preemption and resume. `tools/ci-priority-lane.mjs`
+stays only because `enforce-rules` still calls its `check-labels` command,
+which checks that any `priority:critical` or `priority:high` label was applied
+by `jayeshVenkat`.
 
-Only `priority-lane.yml` listens to `labeled`. Its jobs are named `promote`
-and `coordinate`, which are not required checks. The `promote` job runs only
-when the added label is `priority:critical` or `priority:high`. If
-`jayeshVenkat` applied the label to a draft, it cancels older queued or
-in-progress CI runs of that same pull request and head SHA, then closes and
-reopens the draft. The `reopened` event starts a fresh `pull_request` run
-whose payload includes the new labels, so that run uses the priority lane.
+Feedback #298 added approval of replacement runs to the legacy `promote` and
+`resume` functions in that helper. Those functions approve only held
+replacement CI runs for the same pull request and head that
+`github-actions[bot]` created after closing the pull request; a refused
+approval leaves the run for a maintainer. No current workflow invokes them,
+and they never call the rerun API.
 
-**No manual approval after promotion (feedback #298).** GitHub creates
-`pull_request` runs for the `opened`, `synchronize` and `reopened`
-activities in an approval-required state when the pull request was created or
-updated by a workflow using `GITHUB_TOKEN`, even when the branch is in the
-same repository. The replacement Lobby startup, Multiplayer browser and
-Isolated Game Arena preview runs therefore arrived as `action_required` with
-no jobs (PR #296 runs 52399102424, 52399102425 and 52399102503), and a
-maintainer had to approve each one. The reopen is kept, because a re-run of the
-older run would reuse its original event payload, which does not contain the
-new priority label, so the run would stay in the draft lane. Instead, after
-reopening, `promote` polls the pull request's runs for up to about 15 seconds
-and approves each replacement run with
-`POST /actions/runs/{run_id}/approve` (`actions: write`, already granted to
-this workflow). It approves only CI runs of this pull request at its current
-head SHA that `github-actions[bot]` created after the close and that are
-waiting for approval. Runs that start normally are left alone. If an approval
-is refused, the job logs a warning and the run stays held for a maintainer.
-This needs no new secret and no GitHub App, does not use
-`pull_request_target`, and never calls the rerun API. Resume uses the same
-close, reopen and approve path for drafts that yielded to a
-`priority:critical` pull request.
+To reuse this on another project, run the cheap checks on every pull request,
+gate the heavy jobs on an admission label, add a gate job that reads the label
+live and skips heavy jobs through an output while the label is missing, call secondary workflows with `workflow_call` from the main
+workflow, give each pull request one concurrency group with cancel-in-progress
+for pull request events only, and size `max-parallel` so one pull request stays
+within its runner budget.
 
-Marking a draft ready for review already starts a fast-lane run, so that
-event only cancels the older draft-lane runs of the same pull request.
-Those older runs are the active runs created before the `ready_for_review`
-transition. The Lobby startup, Multiplayer browser and Isolated Game Arena
-preview runs started by that same event are created together with the
-`promote` run, so promotion leaves them alone and does not restart them.
-Promotion never uses the rerun API.
+## GitHub API rate limits in CI
 
-**Preemption and resume.** When a `priority:critical` draft starts, it
-cancels healthy in-flight runs of `priority:high` drafts and standard
-drafts. It never cancels `main`, ready-for-review pull requests, or another
-`priority:critical` pull request. Each cancelled run is recorded with a
-pull request comment containing `[yielded-to-priority:critical]`. A draft
-that starts while tier 1 is active cancels itself in `plan` after recording
-the same marker, so it does not take a runner.
+Feedback #305 keeps GitHub API rate limits from failing CI jobs as if the
+author broke something. `tools/github-api-retry.mjs` retries HTTP 429 and
+rate-limit or secondary-limit HTTP 403 responses. It honors `Retry-After`,
+then `x-ratelimit-reset`, and otherwise uses exponential backoff with jitter,
+for up to about 12 minutes. Other errors fail at once. If the limit is still
+in place after the budget, the job fails with `infra: GitHub API rate limit`,
+which marks an infrastructure failure rather than an author failure.
 
-When a CI workflow run completes, `Priority lane` resumes yielded drafts if
-no `priority:critical` run is still active. It resumes a draft only when the
-yielded run was cancelled, none of its jobs failed, the pull request is
-still an open draft at the same head SHA, and no newer run exists for that
-head. Resume closes and reopens the draft, which starts a fresh
-`pull_request` run, and approves the replacement runs if GitHub holds them
-for approval (#298). Failed jobs are never rerun. A run that failed is left
-failed.
-
-`queue: max` lets several standard drafts wait in a slot instead of
-cancelling the previously pending run. It cannot be combined with
-`cancel-in-progress: true`. These workflows set `cancel-in-progress: false`,
-and pushes to `main` use a unique group per run, so `main` is never
-cancelled by a newer run.
-
-Fork pull requests receive a read-only `GITHUB_TOKEN` on `pull_request`, so
-their own jobs cannot cancel runs. After this workflow is on `main`, the
-`workflow_run` job in `Priority lane` uses the default-branch token to
-cancel superseded runs and to preempt lower-tier drafts for a fork
-`priority:critical` pull request. A superseded run is an older active run
-of the same CI workflow for the same pull request and head SHA; promotion
-does not rename runs, so unrelated labels cannot create skipped checks and
-the newer run is identified by workflow and run id.
-
-To reuse this on another project, add the two labels, put the lane
-expression in workflow-level `concurrency` with `queue: max` and
-`cancel-in-progress: false`, scale `strategy.max-parallel` with the same
-expression, keep `labeled` off the main CI workflows so unrelated labels never create skipped checks, enforce
-the maintainer on the last `labeled` event, and resume only cancelled runs
-that recorded a yield marker and had no failed job.
+`enforce-rules` lists pull request files through this helper instead of
+`gh api`. The priority label check reads the labels from the event payload and
+only calls the API for issue events when a priority label is present.
 
 ## Shared build artifacts and browser shards
 
@@ -317,8 +336,7 @@ every other assistant or scheduler, and human contributors.
   rerun, neither the four mandatory checks nor the path-scoped browser
   checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
   jobs**, and do not ask anyone to.
-- **All selected checks must pass.** Before claiming `ready_for_review`,
-  marking a pull request ready for review, or merging it, all four mandatory
+- **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
   checks **and** every selected path-scoped check that runs on that pull
   request must pass on the latest head. A Lobby startup browser check that
   path scoping does not select is left out of the dynamic matrix, so it never
@@ -326,7 +344,7 @@ every other assistant or scheduler, and human contributors.
   missing check. `two-players` runs in its own workflow and still starts when
   it is not needed: it logs `Skipping two-players` and exits 0, which counts
   as a pass. A failed or pending selected check, or a selected check that
-  should have run but is missing, blocks ready for review and merge, even
+  should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
 - **Action on failure.** Do not wait for a maintainer to click
   **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
@@ -367,21 +385,28 @@ approve the run. A Vercel preview authorization notice does not block review.
    head SHA. Other PR jobs can check out GitHub's temporary merge commit.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
-3. After a new push, repeat these checks on the new head. Mark the draft
-   ready once the four required checks and every selected path-scoped check
-   that runs on the pull request pass and the change is verified. If a check
-   fails, do not rerun it: inspect the log, fix the pull request or merge
-   current `main` after an unrelated fix lands there, and push a new commit.
+3. When the work is finished, tested locally and pushed, mark the draft
+   ready for the first time directly, with no claim and no CI wait. The four
+   required checks and every selected path-scoped check that runs on the
+   pull request must pass on the latest head before merge. If a check fails,
+   Grok Bot converts the pull request to draft. Do not rerun it: acquire
+   `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
+   inspect the log, fix the pull request or merge current `main` after an
+   unrelated fix lands there, push a new commit, and mark it ready again
+   under that `address_ci_failures` claim.
    See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
-4. After the pull request is marked ready for review, the always-on
-   maintainer review checks the diff, tests and quality. Address any
-   requested changes on the same branch; the checks and the re-review run
-   again on the new head. The pull request is merged only when the reviewer
+4. Once every selected check passes on the current head, Grok Bot acquires
+   `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
+   diff, tests and quality. If it sends the pull request back to draft,
+   acquire `address_ci_failures` with `claim_pr_job` before addressing the
+   requested changes on the same branch, then mark it ready again. The pull request is merged only when the reviewer
    is satisfied. See
    [Roles & Responsibilities](../CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators).
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ## Unattended cloud PR lifecycle
 
@@ -404,8 +429,10 @@ Re-read the PR, branch tip and feedback before each applicable write. Use
 the expected tip for a non-force branch update. After an uncertain write,
 read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
-Keep a draft until the required jobs and applicable verification pass, and
-leave merging to the maintainer. After a confirmed merge, follow the
+Mark a finished, locally tested pull request ready for the first time with no
+claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
+fixing a pull request that was converted back to draft, and leave reviewing
+(`pr_review`) and merging to Grok Bot. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [bot hooks guide](bot-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
@@ -432,8 +459,9 @@ label to make the test pass.
   ownership header. If the label is missing or inconsistent, record the
   PR and observed metadata for the maintainer; do not claim a passed
   gate or adopt another actor's work.
-- Confirm the lifecycle worker discovers the same PR, checks the latest
-  head and required Actions, and marks it ready only after verification.
+- Confirm the lifecycle worker discovers the same PR and marks the finished,
+  locally tested PR ready, and that the latest head and required Actions are
+  verified before merge.
   Record the actual worker execution and check results; a scheduled task
   merely starting does not prove follow-up.
 - After maintainer merge, verify the PR is discoverable through

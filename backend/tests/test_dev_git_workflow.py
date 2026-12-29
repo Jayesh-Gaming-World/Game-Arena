@@ -66,6 +66,7 @@ def test_monitor_auth_checked_before_db_or_github(client, dev, monkeypatch, moni
     other = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
     assert client.get(PATH, headers=other).status_code == 403
     assert client.get(PATH, headers=other, params={"feedback_status": "fixed"}).status_code == 403
+    _verify_ci_queue_control_plane(client, dev, other, monkeypatch)
     # This also verifies existing sessions lose access on allowlist removal.
     monkeypatch.setenv("DEV_MODE_EMAILS", "different@example.test")
     assert client.get(PATH, headers=dev).status_code == 403
@@ -436,6 +437,8 @@ def test_template_pr_keeps_its_stage_once_claimed(client, dev, monitor_db, monke
 def test_github_fixed_pagination_is_bounded_and_never_follows_remote_links(monkeypatch):
     seen = []
     def handler(request):
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request)
         page = int(request.url.params["page"])
         assert request.url.host == "api.github.com"
@@ -814,6 +817,8 @@ def mock_github(monkeypatch, handler):
 def test_unchanged_first_page_reuses_cached_pulls_on_304(client, workflow_cache, monkeypatch):
     seen = []
     def handler(request):
+        if "/actions/" in request.url.path:
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request.headers.get("if-none-match"))
         assert "authorization" not in request.headers
         if request.headers.get("if-none-match") == 'W/"inventory-1"':
@@ -873,6 +878,8 @@ def test_not_modified_does_not_consume_rolling_hour_attempt(client, workflow_cac
     seen = []
 
     def handler(request):
+        if "/actions/" in request.url.path:
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request.headers.get("if-none-match"))
         if request.headers.get("if-none-match") == 'W/"inventory-1"':
             return httpx.Response(304)
@@ -953,7 +960,7 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
     monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(pull(2301, feedback, "draft")))
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     claims = {claim["job_type"]: claim for claim in view["claims"]}
-    assert set(claims) == {"ready_for_review", "pr_review"}
+    assert set(claims) == {"address_ci_failures", "pr_review"}
     seen = claims["pr_review"]
     assert seen["actor"] == "grok-bot"
     assert seen["status"] == "completed"
@@ -1048,3 +1055,163 @@ def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):
         FeedbackClose(status="closed", pr_details=f"https://github.com/{REPO}/pull/2922"),
         f"{LOGIN} (GitHub)",
     )
+
+
+def _verify_ci_queue_control_plane(client, dev, other, monkeypatch):
+    """Exercise authenticated queue operations with the same real Postgres fixture."""
+    from app import ci_queue
+    from app.mcp_oauth import Identity, READ, WRITE
+    monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", "101")
+    monkeypatch.setenv("CI_QUEUE_TEAM_LOGINS", "vsundramurthy")
+    owner = Identity("jayeshvenkat", "101", frozenset({READ, WRITE}))
+    team = Identity("vsundramurthy", "102", frozenset({READ, WRITE}))
+    contributor = Identity("y3shw8nth", "103", frozenset({READ, WRITE}))
+    path = "/api/dev/ci-queue"
+    head = "a" * 40
+    first = 9901
+    second = 9902
+    def current_sha(sha):
+        return snapshot(
+            {**pull(first, 1, "ready"), "head": {"sha": sha}, "title": "First"},
+            {**pull(second, 2, "ready"), "head": {"sha": head}, "title": "Second"},
+        )
+    def clear():
+        with get_connection() as conn:
+            conn.execute("TRUNCATE bot_heartbeats,ci_queue_overrides,ci_queue_work_orders,ci_queue_decisions,ci_queue_check_expectations")
+            conn.execute("UPDATE ci_queue_observations SET entries='[]'::jsonb, observed_at=NULL, runner_active=NULL")
+    clear()
+    try:
+        def forbidden():
+            pytest.fail("Unauthorized queue request attempted GitHub read.")
+        monkeypatch.setattr(ci_queue, "github_snapshot", forbidden)
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=other).status_code == 403
+        assert client.put(f"{path}/overrides/{first}", headers=other, json={"tier":"critical","reason":"Denied"}).status_code == 403
+        monkeypatch.setattr(ci_queue, "github_snapshot", lambda: current_sha(head))
+        state = client.get(path, headers=dev).json()
+        assert state["runner_active"] is None
+        assert [e["pr_number"] for e in state["entries"]] == [first, second]
+        assert state["entries"][0]["expected_checks"] is None
+        ci_queue.heartbeat(owner, {"bot_slug":"owner-test","accepting_tasks":True,"is_queue_owner":True})
+        ci_queue.heartbeat(owner, {"bot_slug":"owner-test","accepting_tasks":True})
+        ci_queue.heartbeat(team, {"bot_slug":"team-test","accepting_tasks":True})
+        ci_queue.heartbeat(contributor, {"bot_slug":"contributor-test","accepting_tasks":True})
+        assert ci_queue.queue_role(contributor) == "contributor"
+        assert ci_queue.queue_role(team) == "team_member"
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.heartbeat(contributor, {"bot_slug":"contributor-test","accepting_tasks":True,"is_queue_owner":True})
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.claim_work_order(contributor, {"bot_slug":"contributor-test"})
+        observation={"bot_slug":"owner-test","runner_active":7,"entries":[
+            {"pr_number":first,"head_sha":head,"tier":"high","expected_checks":10,"completed_checks":3,"active_checks":2}
+        ]}
+        ci_queue.publish_queue_observation(owner, observation)
+        assert client.get(path, headers=dev).json()["runner_active"] == 7
+        assert client.get(path, headers=dev).json()["entries"][0]["expected_checks"] == 10
+        changed = {**observation,"entries":[{**observation["entries"][0],"expected_checks":11}]}
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.publish_queue_observation(owner, changed)
+        monkeypatch.setattr(ci_queue, "github_snapshot", lambda: current_sha("b"*40))
+        assert client.get(path, headers=dev).json()["entries"][0]["expected_checks"] is None
+        monkeypatch.setattr(ci_queue, "github_snapshot", lambda: current_sha(head))
+        def override(**fields):
+            response=client.put(f"{path}/overrides/{first}", headers=dev,json={"reason":"QA verification",**fields})
+            assert response.status_code == 200, response.text
+            return response.json()["work_order"]
+        first_order = override(tier="critical", target_bot_slug="team-test")
+        coalesced = override(tier="high", target_bot_slug="team-test")
+        override(move="up", target_bot_slug="team-test")
+        override(move="down", target_bot_slug="team-test")
+        assert coalesced["id"] == first_order["id"]
+        assert [e["pr_number"] for e in client.get(path, headers=dev).json()["entries"]] == [second, first]
+        assert not ci_queue.claim_work_order(owner, {"bot_slug":"owner-test"})["claimed"]
+        claim = ci_queue.claim_work_order(team, {"bot_slug":"team-test"})["work_order"]
+        assert claim["generation"] == 1
+        successor=override(tier="paused")
+        assert successor["id"] != claim["id"]
+        assert not ci_queue.claim_work_order(owner, {"bot_slug":"owner-test"})["claimed"]
+        finish={"bot_slug":"team-test","work_order_id":claim["id"],"generation":claim["generation"],"status":"applied","reason":"Verified external state"}
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.finish_work_order(team, {**finish,"generation":2})
+        ci_queue.finish_work_order(team, finish)
+        next_claim=ci_queue.claim_work_order(owner, {"bot_slug":"owner-test"})["work_order"]
+        assert next_claim["id"] == successor["id"]
+        with get_connection() as conn:
+            conn.execute("UPDATE ci_queue_work_orders SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=%s",(successor["id"],))
+        reclaimed=ci_queue.claim_work_order(team, {"bot_slug":"team-test"})["work_order"]
+        assert reclaimed["generation"] == next_claim["generation"]+1
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.finish_work_order(owner, {**finish,"bot_slug":"owner-test","work_order_id":successor["id"],"generation":next_claim["generation"]})
+        ci_queue.finish_work_order(team, {**finish,"work_order_id":successor["id"],"generation":reclaimed["generation"]})
+        override(reset=True)
+        assert client.get(path, headers=dev).json()["decisions"]
+        with get_connection() as conn:
+            conn.execute("UPDATE ci_queue_observations SET observed_at=clock_timestamp()-interval '3 minutes'")
+        assert client.get(path, headers=dev).json()["runner_active"] is None
+    finally:
+        clear()
+
+
+def test_open_pull_exposes_priority_labels_and_ci_counts(client, dev, monitor_db, monkeypatch):
+    item = report(2810, status="in_progress")
+    raw = pull(2810, item, "draft")
+    raw["labels"] = [{"name": "actor:grok-bot"}, {"name": "priority:high"}]
+    raw["updated_at"] = NOW.isoformat()
+    raw["head"] = {"sha": "b" * 40}
+    parsed = workflow._parse_pull(raw)
+    assert parsed is not None
+    assert parsed.labels == ("actor:grok-bot", "priority:high")
+    assert workflow.priority_tier(parsed.labels) == "high"
+    critical = workflow._parse_pull({**raw, "labels": [{"name": "priority:high"}, {"name": "priority:critical"}]})
+    assert workflow.priority_tier(critical.labels) == "critical"
+    enriched = workflow.replace(parsed, running_checks=5, queued_checks=2, passed_checks=7, failed_checks=1, total_checks=15)
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("ok", NOW, True, (enriched,)))
+    row = next(row for row in read(client, dev, feedback_id=item)["rows"] if row["feedback_id"] == item)
+    assert row["labels"] == ["actor:grok-bot", "priority:high"]
+    assert row["priority_tier"] == "high"
+    assert row["pr_updated_at"] == NOW.isoformat()
+    assert (row["running_checks"], row["queued_checks"], row["passed_checks"], row["failed_checks"], row["total_checks"]) == (5, 2, 7, 1, 15)
+
+
+def test_ci_counts_use_active_run_jobs_without_per_pull_storm(monkeypatch):
+    sha = "c" * 40
+    raw = pull(2901, 1, "draft")
+    raw["head"] = {"sha": sha}
+    raw["labels"] = [{"name": "priority:critical"}]
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        assert "authorization" not in request.headers
+        if request.url.path == f"/repos/{REPO}/pulls":
+            return httpx.Response(200, json=[raw])
+        if request.url.path == f"/repos/{REPO}/actions/runs":
+            return httpx.Response(200, json={"workflow_runs": [{
+                "id": 77, "workflow_id": 1, "head_sha": sha, "status": "in_progress",
+                "conclusion": None, "created_at": NOW.isoformat(),
+            }, {
+                "id": 78, "workflow_id": 2, "head_sha": sha, "status": "completed",
+                "conclusion": "success", "created_at": NOW.isoformat(),
+            }]})
+        if request.url.path == f"/repos/{REPO}/actions/runs/77/jobs":
+            return httpx.Response(200, json={"jobs": [
+                {"status": "in_progress", "conclusion": None},
+                {"status": "in_progress", "conclusion": None},
+                {"status": "queued", "conclusion": None},
+                {"status": "completed", "conclusion": "success"},
+                {"status": "completed", "conclusion": "failure"},
+            ]})
+        raise AssertionError(request.url.path)
+
+    mock_github(monkeypatch, handler)
+    fetched = workflow._fetch_pulls()
+    found = fetched.pulls[0]
+    assert found.priority_tier if hasattr(found, "priority_tier") else workflow.priority_tier(found.labels) == "critical"
+    assert workflow.priority_tier(found.labels) == "critical"
+    assert found.running_checks == 2
+    assert found.queued_checks == 1
+    assert found.passed_checks == 2  # one job success plus one completed successful workflow
+    assert found.failed_checks == 1
+    assert found.total_checks == 6
+    assert calls.count(f"/repos/{REPO}/actions/runs") == 1
+    assert sum(path.endswith("/jobs") for path in calls) == 1
