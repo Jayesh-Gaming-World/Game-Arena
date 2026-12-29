@@ -174,10 +174,10 @@ export function workflowActionLabel(value: string | null) {
 }
 
 const JOB_LABELS: Record<string, string> = {
-  ready_for_review: "Mark ready for review", pr_review: "PR review", post_merge_verification: "Post-merge check",
+  address_ci_failures: "Address CI failures", ready_for_review: "Address CI failures", pr_review: "PR review", post_merge_verification: "Post-merge check",
 };
 
-const JOB_ORDER: Record<string, number> = { ready_for_review: 0, pr_review: 1, post_merge_verification: 2 };
+const JOB_ORDER: Record<string, number> = { address_ci_failures: 0, ready_for_review: 0, pr_review: 1, post_merge_verification: 2 };
 
 export function workflowJobLabel(jobType: string) {
   return JOB_LABELS[jobType] ?? workflowActionLabel(jobType);
@@ -232,7 +232,7 @@ export function claimResultLabel(claim: WorkflowClaim, now: number | null, forma
   return `${base}${rounds}`;
 }
 
-/** Lifecycle order: Mark ready for review, PR review, Post-merge check. Unknown job
+/** Lifecycle order: Address CI failures, PR review, Post-merge check. Unknown job
  *  types follow, unfinished first and then most recently completed. */
 export function orderedClaims(claims: readonly WorkflowClaim[], now: number | null): WorkflowClaim[] {
   const done = (claim: WorkflowClaim) => effectiveClaimState(claim, now) === "completed";
