@@ -311,8 +311,8 @@ The same contract applies to every person and every assistant.
    mark the PR **ready for review** the first time with no claim and no CI
    wait. Grok Bot admits ready PRs first. If a check fails or the PR
    conflicts with `main`, Grok Bot removes `ci:admitted` and converts it to
-   draft. The author then acquires `ready_for_review` with `claim_pr_job`
-   (`job_type: "ready_for_review"`) before fixing it, pushes and marks it
+   draft. The author then acquires `address_ci_failures` with `claim_pr_job`
+   (`job_type: "address_ci_failures"`) before fixing it, pushes and marks it
    ready again with `begin_pr_action` (`action: "mark_ready"`). Never rerun a
    failed job and never push empty commits.
 5. **Review.** Once `enforce-rules`, `security`, `game-performance`,
@@ -332,6 +332,8 @@ The same contract applies to every person and every assistant.
    the live production site. For docs, backend or operations changes, inspect
    the rendered document and links or run an end-to-end check. Only then mark
    the feedback item `closed`. If verification fails, leave it `fixed`.
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ### Scheduler and multi-bot discovery
 
@@ -404,7 +406,7 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
    - Docs and links are accurate.
 6. If not satisfied, leave review comments or `REQUEST_CHANGES` explaining
    what to fix, and convert the PR to draft. The author acquires
-   `ready_for_review` with `claim_pr_job` before making changes.
+   `address_ci_failures` with `claim_pr_job` before making changes.
 7. If satisfied and all required checks pass, merge into `main`, resolving
    merge conflicts when needed. Then make sure the linked feedback item is
    `fixed` with `pr_details` and `implementation`.
