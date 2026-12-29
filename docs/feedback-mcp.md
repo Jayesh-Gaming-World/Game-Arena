@@ -31,6 +31,13 @@ Add `https://game-arena-live.vercel.app/mcp` as a custom MCP server (ChatGPT, Co
 Maintainer Agent). Choose OAuth; no client ID or secret is needed. Sign in with GitHub, check the app and
 destination on the approval screen, and press Allow.
 
+**Required for every agent.** If the Game-Arena Feedback MCP isn't set up,
+the agent first tries to set it up itself. If it can't, it asks its human to
+set it up. If a tool or endpoint it needs (for example `claim_pr_job`, or
+`list_feedback` with `has_learning`) isn't visible, it asks its human to
+refresh or reconnect the MCP. The agent never skips the step or works around
+it without the MCP.
+
 Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`.
 `create_feedback` needs writer access. It files a new open report; only `message` is required, and
 `reporter` (who filed the report) defaults to the signed-in GitHub username. Reports return the
@@ -129,7 +136,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   complete the job with `complete_pr_job`. Use `retry_pr_action` only after a
   definite read-back that the action was not applied. Inspect job state with
   `list_pr_jobs` and `get_pr_job`, and release idle work with
-  `release_pr_claim`. Failed GitHub Actions jobs are never rerun.
+  `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
 - **Claim `pr_review` before reviewing and merging.** Once every selected
   check passes on the current head in an admitted run, Code review claims the
   review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
