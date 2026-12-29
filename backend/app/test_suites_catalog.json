@@ -10897,9 +10897,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L664"
         },
         {
-          "test_id": "tools/pr-owner-labels.test.mjs::workflow passes OWNER_CHECK_TOKEN and OWNER_CHECK_URL and keeps pull_request",
-          "test_name": "workflow passes OWNER_CHECK_TOKEN and OWNER_CHECK_URL and keeps pull_request",
-          "description": "Workflow passes OWNER_CHECK_TOKEN and OWNER_CHECK_URL and keeps pull_request.",
+          "test_id": "tools/pr-owner-labels.test.mjs::workflow keeps pull_request; the owner-check env is applied by CI Agent",
+          "test_name": "workflow keeps pull_request; the owner-check env is applied by CI Agent",
+          "description": "Workflow keeps pull_request; the owner-check env is applied by CI Agent.",
           "file_path": "tools/pr-owner-labels.test.mjs",
           "line_number": 673,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L673"

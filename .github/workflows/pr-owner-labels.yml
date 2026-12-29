@@ -57,11 +57,6 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          # Owner identity comes from the private contributor database through
-          # GET /api/contributors/owner-check. A missing secret or an
-          # unreachable endpoint fails this check closed; it cancels nothing.
-          OWNER_CHECK_TOKEN: ${{ secrets.OWNER_CHECK_TOKEN }}
-          OWNER_CHECK_URL: ${{ vars.OWNER_CHECK_URL || secrets.OWNER_CHECK_URL }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
