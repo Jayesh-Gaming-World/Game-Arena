@@ -13,8 +13,8 @@ Only maintainers can run the Code Review Agent.
 
 ## Responsibilities
 
+- The Code Review Agent reviews green admitted PRs for the CI Agent and
   maintains the review knowledge catalog.
-- Reviews only when the CI Agent sends a `ci-review-request` for an admitted ready PR
 - Reviews only when the CI Agent sends a `ci-review-request` for an admitted
   ready PR whose current head is all green. A review request the CI Agent
   sends by direct message counts the same as a `ci-review-request:<sha>`
