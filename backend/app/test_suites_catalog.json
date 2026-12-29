@@ -6277,8 +6277,8 @@
           "test_name": "main and manual runs use at most 8 concurrent jobs without cancelling main",
           "description": "Main and manual runs use at most 8 concurrent jobs without cancelling main.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 162,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L162"
+          "line_number": 164,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L164"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
