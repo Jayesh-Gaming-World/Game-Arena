@@ -187,6 +187,7 @@ const RULES = [
 
   // Backend: developer tooling pages, game servers, then shared gameplay/auth/lobby code.
   [/^backend\/app\/schema_[^/]+\.py$/, full("shared database schema")],
+  [/^backend\/app\/dev_control_routes\.py$/, full("shared developer control routes")],
   [/^backend\/(app|tests)\/.*dev_ac_reload/, scoped("developer AC reload", uniq([DEV_PAGES, BOOSTS]))],
   [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
   [/^backend\/.*club/, game("pool-masters")],
@@ -389,6 +390,7 @@ const SHARED_BACKEND = new Set([
   "backend/app/main.py",
   "backend/app/db.py",
   "backend/app/auth.py",
+  "backend/app/dev_control_routes.py",
   "backend/app/schemas.py",
   "backend/app/api_security.py",
   "backend/app/game_control.py",
