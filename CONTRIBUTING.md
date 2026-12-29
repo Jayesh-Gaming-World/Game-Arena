@@ -431,6 +431,21 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     `grok-bot`, `chatgpt`, `claude`, `gemini` or another assistant name.
     The header may also be written `Lifecycle owner:`. `enforce-rules`
     fails when this line is missing or malformed.
+  - **Who owns the pull request.** The `Lifecycle-Owner` pair names the
+    Build Agent that owns the pull request end to end until merge and then
+    runs post-merge verification as Contributor. Maintainer agents belong to
+    lifecycle stages, not to pull requests, and stay owner-blind. The
+    contract and the owner registry are in
+    [Pull request ownership](docs/bots/ownership.md) and
+    [`docs/bots/owners.yml`](docs/bots/owners.yml).
+  - **Header order.** `Feedback: #<id>` is line 1 and
+    `Lifecycle-Owner: <github_login> (<actor>)` is line 2 of every pull
+    request body, before the summary. The `Feedback:` line must not link to
+    `/pull/<id>` or `/issues/<id>`, because a feedback id is not a pull
+    request number; GitHub also turns a bare `#<id>` into a link to pull
+    request or issue `<id>`. The PR owner labeler check fails when the two
+    lines are not at the top or the `Feedback:` line links to a pull request
+    or issue. See [Pull request ownership](docs/bots/ownership.md).
   - Every pull request title must end with `(#<id>)` matching that same
     feedback ID, for example `Fix lobby layout (#220)`. `enforce-rules`
     fails when the trailing title ID is missing, when it is a pull-request
