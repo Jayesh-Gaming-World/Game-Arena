@@ -190,7 +190,7 @@ admission.
 - If the API lookup fails, `ci-admission` retries up to 3 attempts in total.
   If it still cannot read the labels, it fails with an error and publishes no
   admission output, so heavy CI does not run. Treat that as a real failure.
-- Before marking a pull request ready or merging it, find a successful Lobby
+- Before merging a pull request (marking ready doesn't need it), find a successful Lobby
   startup run on the current head whose `ci-admission` reported
   `admitted=true`. GitHub treats skipped jobs as success, so a successful
   workflow run, or a green `ci-admission` job, does not by itself mean that

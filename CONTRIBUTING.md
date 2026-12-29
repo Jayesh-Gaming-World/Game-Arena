@@ -6,9 +6,10 @@ fork and the PR targets `Jayesh-Gaming-World/Game-Arena:main`. If both
 branches live in the upstream repository, skip the fork setup steps and
 follow the [repository workflow](AGENTS.md). Either way, every pull request, from
 every bot (including `jayeshVenkat`'s own bots) and every collaborator,
-is opened as a draft and marked ready for review only after the four
-mandatory GitHub Actions checks and every selected path-scoped check that
-runs on the pull request pass, as described in [AGENTS.md](AGENTS.md).
+is opened as a draft and marked ready for review as soon as the work is
+finished and pushed. CI does not need to be green first; merge still needs
+the four mandatory checks and every selected path-scoped check to pass, as
+described in [AGENTS.md](AGENTS.md).
 Failed GitHub Actions jobs are never rerun; see
 [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
 
@@ -380,13 +381,36 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
 - **Handoff lifecycle.**
   1. **Draft:** the lifecycle owner fixes failed checks, resolves merge
      conflicts and addresses review comments on the same branch, then marks
-     the pull request ready for review only after `enforce-rules`,
-     `security`, `game-performance` and `watchdog` pass.
+     the pull request ready for review as soon as the work is finished and
+     pushed. CI does not need to be green first: the CI admin reviews and
+     merges once the admitted run on that head is green, or sends it back to
+     draft if a check fails.
   2. **Ready for review:** the maintainer or merge bot reviews it, requests
      changes (which returns it to the owner) or merges it and marks the
      feedback item `fixed`.
   3. **Merged and `fixed`:** the lifecycle owner verifies merged `main` on
      desktop web and mobile web, then closes the feedback item.
+
+## PR ownership and the ready loop
+
+Each PR has exactly one owner per stage. Nobody waits on a note.
+
+| Stage | Owner | What happens |
+| --- | --- | --- |
+| Build | Author bot (`Lifecycle-Owner`) | Branch, draft PR, run the affected tests locally, push. |
+| Ready | Author bot | Claim `ready_for_review` on the exact head SHA and mark the PR ready as soon as the work is finished and pushed. CI does not need to be green first. Marking ready starts no CI. |
+| CI | CI admin (grok-bot) | Admits PRs with `ci:admitted`, ready PRs ahead of drafts. Fixes flaky tests and main CI failures itself. |
+| Review and merge | CI admin | Reviews as soon as the admitted run on that head is green, then merges or requests changes. If a green PR is still a draft because its bot is quiet, the CI admin marks it ready. |
+| Verify and close | Author bot | After merge, claim `post_merge_verification`, verify merged `main` on desktop and mobile web, then close the feedback item. |
+
+**Kick-out loop.** If any check fails, or the PR conflicts with `main`, the CI
+admin removes `ci:admitted`, converts the PR to draft and posts one note
+listing what failed. The author fixes it, pushes a new head and claims
+`ready_for_review` again on that new head SHA (the server starts a new round
+for a changed head; `eligible_at` is the time of the push). Then it marks the
+PR ready again. A review send-back works the same way and can be re-claimed
+on the same head. Never wait for a `ci-green` note. Never rerun failed jobs
+and never push empty commits. The review-knowledge check is optional.
 
 ## Atomic PR lifecycle job claims
 
@@ -399,10 +423,9 @@ Full lease, fencing, generation and reconciliation semantics are in
 [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md).
 
 - **Claim `ready_for_review` before marking a pull request ready.** Keep the
-  pull request a draft until all four mandatory GitHub Actions checks
-  (`enforce-rules`, `security`, `game-performance` and `watchdog`) and
-  every selected path-scoped check that runs on the pull request pass on
-  the current head and any applicable verification is finished. Then, before
+  pull request a draft while you are still working on it. Once the work is
+  finished, pushed and verified locally, mark it ready as soon as the work is finished and pushed; CI does not need to be green first (Jayesh, Dec 28, 2026). Marking ready starts no CI; the CI admin admits it with `ci:admitted`, and reviews and merges once that admitted run is green, or sends it back to draft if a check fails. A green run is
+  still required before merge, never before ready. Then, before
   marking it ready for review, the worker MUST atomically claim the
   `ready_for_review` job with `claim_pr_job`, using the exact head SHA.
   Failed GitHub Actions jobs are never rerun (see
