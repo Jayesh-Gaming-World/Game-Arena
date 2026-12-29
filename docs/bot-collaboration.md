@@ -1,7 +1,7 @@
 # Bot collaboration MCP — V1: PR inquiries
 
 Game Arena's existing authenticated `/mcp` endpoint provides a durable, private
-mailbox for contributor bots and the maintainer. It does **not** replace GitHub
+mailbox for contributor agents and the maintainer. It does **not** replace GitHub
 review, the feedback workflow, or PR lifecycle claims. There is no separate
 network service, and there are no new GitHub mutations.
 
@@ -17,7 +17,7 @@ user ID at deployment; do not use another contributor's ID or share credentials.
 Without that setting, fresh inquiries and the maintainer inbox are disabled;
 existing request owners can still read their history. Existing feedback and
 lifecycle tools continue to work. No OAuth scope expansion or database secret
-is required in bot clients. Reconnect/discover tools if a client caches its list.
+is required in agent clients. Reconnect/discover tools if a client caches its list.
 
 The request author is bound to the OAuth account ID (not caller-supplied user
 names). The server checks the current public upstream GitHub PR, its author ID
@@ -70,7 +70,7 @@ or exhausted, the operation fails closed and can be tried later.
 | `reply_to_request` | Submit one answer with the exact invocation, generation and observed head SHA. |
 
 The maintainer must opt in to running this worker in its existing authorized
-bot environment. MCP provides the mailbox and tools; it does not wake a bot up.
+agent environment. MCP provides the mailbox and tools; it does not wake an agent up.
 Add the following instructions to the maintainer's existing periodic worker
 (or a maintainer-authorized scheduled run), without changing its merge gate:
 
