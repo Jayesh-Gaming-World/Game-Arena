@@ -9581,8 +9581,8 @@
           "test_name": "a chosen match collapses other invitations until the next arrival",
           "description": "A chosen match collapses other invitations until the next arrival.",
           "file_path": "tools/multiplayer-layout.test.mjs",
-          "line_number": 345,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/multiplayer-layout.test.mjs#L345"
+          "line_number": 355,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/multiplayer-layout.test.mjs#L355"
         },
         {
           "test_id": "tools/nav-screenshot.test.mjs::PNG compression and small color rounding differences are harmless",
