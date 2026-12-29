@@ -21,7 +21,7 @@ Rules: <sha>
     Lifecycle-Owner: vsundramurthy (chatgpt)
     Lifecycle-Owner: y3shw8nth (human)
   The maintainer's webhook review/gate routine applies a matching actor:<slug>
-  label so each owner can find only its own pull requests. See docs/bots/ownership.md.
+  label so each owner can find only its own pull requests. See docs/agents/ownership.md.
 -->
 
 ## Summary
