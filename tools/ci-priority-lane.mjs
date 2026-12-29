@@ -22,8 +22,8 @@
 //
 // Every subcommand exits 0 unless check-labels finds a violation (exit 1) or
 // bad input (exit 2). Promotion, preemption and resume never call the rerun
-// API: failed jobs are never rerun. Replacement runs that GitHub holds for
-// approval because GITHUB_TOKEN reopened the pull request are approved (#298).
+// API: this automation never reruns failed jobs. Replacement runs that GitHub
+// holds for approval because GITHUB_TOKEN reopened the pull request are approved (#298).
 
 import { appendFileSync } from "node:fs";
 import { fetchWithRetry, cliRetryDeps, RateLimitError, INFRA_MESSAGE } from "./github-api-retry.mjs";
