@@ -142,6 +142,14 @@ test("committed static test catalog covers all 6 suite types and matches repo st
   const fresh = buildCatalog(REPO_ROOT);
   assert.equal(committed.total_suites, fresh.total_suites);
   assert.equal(committed.total_tests, fresh.total_tests);
+  // Equal totals can hide a missing test when another test was removed or renamed.
+  const testIds = (suite) => suite.tests.map((entry) => entry.test_id).sort();
+  for (const suite of fresh.suites) {
+    const saved = committed.suites.find((entry) => entry.suite_name === suite.suite_name);
+    assert.ok(saved, "Missing suite in catalog: " + suite.suite_name);
+    assert.deepEqual(testIds(saved), testIds(suite),
+      "Stale test IDs in " + suite.suite_name + ". Run node tools/generate-test-catalog.mjs");
+  }
   const typesPresent = new Set(committed.suites.map((s) => s.suite_type));
   for (const t of SUITE_TYPES) {
     assert.ok(typesPresent.has(t.id), "Missing suite type in catalog: " + t.id);
