@@ -8537,9 +8537,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L244"
         },
         {
-          "test_id": "tools/git-workflow-model.test.mjs::PR review step sits between Mark ready for review and Post-merge check",
-          "test_name": "PR review step sits between Mark ready for review and Post-merge check",
-          "description": "PR review step sits between Mark ready for review and Post-merge check.",
+          "test_id": "tools/git-workflow-model.test.mjs::PR review step sits between Address CI failures and Post-merge check",
+          "test_name": "PR review step sits between Address CI failures and Post-merge check",
+          "description": "PR review step sits between Address CI failures and Post-merge check.",
           "file_path": "tools/git-workflow-model.test.mjs",
           "line_number": 256,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L256"
