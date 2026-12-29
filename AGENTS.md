@@ -75,11 +75,11 @@ user to run commands.
      check that runs on the pull request pass on the latest head, and
      finish any applicable verification. After a new push, wait for the
      checks on the new head again.
-   - Only once all four mandatory checks and every selected path-scoped
-     check are green, mark the pull request
-     **ready for review** (`ready_for_review`). Never mark it ready while
-     a mandatory or selected path-scoped check is pending, failing or
-     missing. Failed jobs are never rerun; see
+   - When the work is finished and pushed, mark the pull request
+     **ready for review** (`ready_for_review`) right away; CI does not need
+     to be green first. The CI admin reviews and merges only after the
+     admitted run on that head is green, and sends it back to draft if a
+     check fails. Failed jobs are never rerun; see
      [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
    - Before marking it ready for review, atomically claim the
      `ready_for_review` lifecycle job with `claim_pr_job`. See
@@ -236,8 +236,10 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
 - **Handoff lifecycle.**
   1. **Draft:** the lifecycle owner fixes failed checks, resolves merge
      conflicts and addresses review comments on the same branch, then marks
-     the pull request ready for review only after `enforce-rules`,
-     `security`, `game-performance` and `watchdog` pass.
+     the pull request ready for review as soon as the work is finished and
+     pushed. CI does not need to be green first: the CI admin reviews and
+     merges once the admitted run on that head is green, or sends it back to
+     draft if a check fails.
   2. **Ready for review:** the maintainer or merge bot reviews it, requests
      changes (which returns it to the owner) or merges it and marks the
      feedback item `fixed`.
@@ -255,10 +257,9 @@ Full lease, fencing, generation and reconciliation semantics are in
 [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md).
 
 - **Claim `ready_for_review` before marking a pull request ready.** Keep the
-  pull request a draft until all four mandatory GitHub Actions checks
-  (`enforce-rules`, `security`, `game-performance` and `watchdog`) and
-  every selected path-scoped check that runs on the pull request pass on
-  the current head and any applicable verification is finished. Then, before
+  pull request a draft while you are still working on it. Once the work is
+  finished, pushed and verified locally, mark it ready as soon as the work is finished and pushed; CI does not need to be green first (Jayesh, Dec 28, 2026). Marking ready starts no CI; the CI admin admits it with `ci:admitted`, and reviews and merges once that admitted run is green, or sends it back to draft if a check fails. A green run is
+  still required before merge, never before ready. Then, before
   marking it ready for review, the worker MUST atomically claim the
   `ready_for_review` job with `claim_pr_job`, using the exact head SHA.
   Failed GitHub Actions jobs are never rerun (see
