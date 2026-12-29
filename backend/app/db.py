@@ -241,6 +241,10 @@ def init_db() -> None:
             from app.dev_git_workflow import init_workflow_monitor
 
             init_workflow_monitor()
+            from app.ci_queue import init_ci_queue
+
+            init_ci_queue()
+
             # All referenced tables exist and schema transactions are committed.
             # Build these lookup indexes outside a transaction to allow ordinary writes.
             from app.user_lookup_indexes import ensure_user_lookup_indexes
@@ -253,4 +257,3 @@ def init_db() -> None:
                 break
             sleep(1)
     raise RuntimeError("Postgres is not ready") from last_error
-
