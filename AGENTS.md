@@ -434,6 +434,20 @@ open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
 [path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
 
+`ci-admission` is green with admitted yes/no. It reads the pull request's
+current labels from the GitHub API and outputs `admitted=true` or
+`admitted=false`; heavy CI runs only when that output is `true` and the
+other dependencies pass. A pull request that is not admitted still gets a
+green `ci-admission` check, with `Admitted: no — heavy CI will skip` in its
+summary. `ci-admission` fails only when it cannot determine admission, for
+example after the GitHub API fails three attempts. A green workflow run can
+therefore be one whose heavy CI was skipped. Mark a pull request ready or
+merge it only after a successful admitted run on its current head: check the
+`ci-admission` summary (or its `Admitted: yes — heavy CI will run` step
+through the Actions jobs API) and every selected check. Pushes to `main` and
+manual runs are always admitted. See
+[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
+
 Use synthetic test data and isolated services. Never send test feedback to
 production. Run applicable tests and type checks locally and report the commands,
 results and any gaps. See [browser CI](docs/ci.md) for the local dialog checks.

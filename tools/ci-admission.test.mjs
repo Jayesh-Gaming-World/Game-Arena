@@ -3,7 +3,11 @@
 // pull requests only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 
@@ -16,16 +20,40 @@ const multi = yaml.load(read(".github/workflows/multiplayer-browser.yml"));
 const preview = yaml.load(read(".github/workflows/isolated-preview.yml"));
 const on = (doc) => doc.on ?? doc[true];
 
-function evaluate(expr, github) {
-  const body = expr.trim().replace(/^\$\{\{/, "").replace(/\}\}$/, "");
+function evaluate(expr, github, skippedDependencies = [], admission = {}) {
+  let body = expr.trim().replace(/^\$\{\{/, "").replace(/\}\}$/, "");
+  // GitHub resolves missing event properties to null; JavaScript would throw.
+  body = body.replace(/\bgithub(?:\.[A-Za-z_]\w*)+/g, (path) =>
+    path.startsWith("github.event.pull_request.labels") ? path : path.replace(/\./g, "?."));
+  body = body.replace("github.event.pull_request.labels.*.name", "github.event.pull_request.labels.map((l) => l.name)");
+  body = body.replace(/\bneeds\.([A-Za-z0-9_-]+)/g, (_, name) => "needs[" + JSON.stringify(name) + "]");
   const format = (pattern, ...args) => pattern.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
   const contains = (values, item) => Array.isArray(values) && values.includes(item);
-  return new Function("github", "format", "contains", "return (" + body + ");")(github, format, contains);
+  const success = { success: true, result: "success", outputs: { has_suites: "true", browser: "true" } };
+  const skipped = github.event_name === "pull_request" ? ["manual-browser-build"] :
+    github.event_name === "push" ? ["enforce-rules", "manual-browser-build"] :
+    ["enforce-rules", "security"];
+  const needs = Object.fromEntries(Object.keys(lobby.jobs).map((name) => [name, { result: skipped.includes(name) || skippedDependencies.includes(name) ? "skipped" : success.result, outputs: skipped.includes(name) || skippedDependencies.includes(name) ? {} : success.outputs }]));
+  if (needs["ci-admission"].result === "success") {
+    const admitted = github.event_name !== "pull_request" || (github.event.pull_request?.labels ?? []).some((l) => l.name === "ci:admitted");
+    needs["ci-admission"] = { result: "success", outputs: { admitted: String(admitted) } };
+    if (admission.result || "output" in admission) {
+      needs["ci-admission"] = {
+        result: admission.result ?? "success",
+        outputs: admission.output === undefined ? {} : { admitted: admission.output },
+      };
+    }
+  }
+  return new Function("github", "format", "contains", "needs", "cancelled", "failure", "return (" + body + ");")(github, format, contains, needs, () => false, () => false);
 }
 
 const prEvent = (number, action, labels = [], draft = true) => ({
   event_name: "pull_request", run_id: 500, workflow: "Lobby startup",
-  event: { action, pull_request: { number, draft, labels: labels.map((name) => ({ name })) } },
+  event: {
+    action,
+    ...(action === "labeled" || action === "unlabeled" ? { label: { name: "ci:admitted" } } : {}),
+    pull_request: { number, draft, labels: labels.map((name) => ({ name })) },
+  },
 });
 
 test("only Lobby startup runs on pull requests; multiplayer and preview are called workflows", () => {
@@ -40,7 +68,8 @@ test("only Lobby startup runs on pull requests; multiplayer and preview are call
 
 test("labeled and unlabeled start Lobby startup so admission changes start a run", () => {
   const types = on(lobby).pull_request.types;
-  for (const t of ["opened", "edited", "synchronize", "reopened", "ready_for_review", "labeled", "unlabeled"]) assert.ok(types.includes(t), t);
+  // Feedback #315: marking a pull request ready only asks for review; it starts no tests.
+  assert.deepEqual(types, ["opened", "edited", "synchronize", "reopened", "labeled", "unlabeled"]);
 });
 
 test("each pull request has one concurrency group, and a new pull request event cancels its older run", () => {
@@ -58,6 +87,60 @@ test("each pull request has one concurrency group, and a new pull request event 
   assert.equal(lobby.concurrency.queue, undefined);
 });
 
+test("ready and non-admission label events neither start jobs nor cancel running CI (#315)", () => {
+  const selected = (github) => Object.entries(lobby.jobs)
+    .filter(([, job]) => Boolean(evaluate(job.if, github)))
+    .map(([name]) => name);
+  const fullInitial = ["plan", "ci-admission", "enforce-rules", "security", "game-performance", "watchdog"];
+  for (const action of ["opened", "synchronize", "reopened", "labeled", "unlabeled"]) {
+    for (const admitted of [false, true]) {
+      const labels = action === "labeled" || (admitted && action !== "unlabeled") ? ["ci:admitted"] : [];
+      const e = prEvent(321, action, labels, false);
+      assert.equal(evaluate(lobby.concurrency.group, e), "lobby-pr-321", action);
+      assert.equal(evaluate(lobby.concurrency["cancel-in-progress"], e), true, action);
+      const jobs = selected(e);
+      for (const name of fullInitial) assert.ok(jobs.includes(name), action + " runs " + name);
+      for (const name of ["lobby", "browser", "multiplayer", "preview"]) {
+        assert.equal(jobs.includes(name), labels.includes("ci:admitted"), action + " " + name);
+      }
+    }
+  }
+  for (const admitted of [false, true]) {
+    const labels = admitted ? ["ci:admitted", "actor:chatgpt"] : ["actor:chatgpt"];
+    const edited = prEvent(321, "edited", labels);
+    // Simulate the edited run: every initial job other than enforce-rules is skipped.
+    const done = {};
+    for (const [name, job] of Object.entries(lobby.jobs)) {
+      done[name] = Boolean(evaluate(job.if, edited, Object.keys(done).filter((n) => !done[n])));
+    }
+    assert.deepEqual(Object.keys(done).filter((n) => done[n]), ["enforce-rules"]);
+    assert.equal(evaluate(lobby.concurrency.group, edited), "lobby-run-500");
+    assert.equal(evaluate(lobby.concurrency["cancel-in-progress"], edited), false);
+    for (const action of ["labeled", "unlabeled"]) {
+      for (const label of ["actor:chatgpt", "bug", "ci:admitted-other"]) {
+        const e = prEvent(321, action, labels);
+        e.event.label = { name: label };
+        // Every dependency reports success here, so only each job's own
+        // condition can prevent an ignored label event from running.
+        assert.deepEqual(selected(e), [], action + " " + label);
+        assert.equal(evaluate(lobby.concurrency.group, e), "lobby-run-500");
+        assert.equal(evaluate(lobby.concurrency["cancel-in-progress"], e), false);
+        const second = { ...e, run_id: 501 };
+        assert.notEqual(evaluate(lobby.concurrency.group, second), evaluate(lobby.concurrency.group, e));
+      }
+    }
+  }
+  const main = { event_name: "push", ref: "refs/heads/main", run_id: 600, repository: "Jayesh-Gaming-World/Game-Arena", event: {} };
+  assert.deepEqual(selected(main), ["plan", "ci-admission", "security", "lobby", "game-performance", "watchdog", "browser", "multiplayer", "preview"]);
+  const manual = { ...main, event_name: "workflow_dispatch" };
+  assert.ok(selected(manual).includes("plan"));
+  assert.ok(selected(manual).includes("manual-browser-build"));
+  for (const e of [main, manual]) {
+    assert.equal(evaluate(lobby.concurrency.group, e), "lobby-run-600");
+    assert.equal(evaluate(lobby.concurrency["cancel-in-progress"], e), false);
+  }
+});
+
 test("main pushes and manual runs never cancel each other", () => {
   const group = lobby.concurrency.group;
   const cancel = lobby.concurrency["cancel-in-progress"];
@@ -71,40 +154,159 @@ test("main pushes and manual runs never cancel each other", () => {
   for (const doc of [multi, preview]) assert.equal(doc.concurrency, undefined);
 });
 
-function runAdmission(admitted) {
-  const step = lobby.jobs["ci-admission"].steps[0];
-  return spawnSync("bash", ["-c", step.run], { encoding: "utf8", env: { ...process.env, ADMITTED: String(admitted) } });
+// Run the actual gate script against a local fake of the GitHub pulls API.
+async function runAdmission(responses, { event = "pull_request", token = "test-token" } = {}) {
+  const gate = lobby.jobs["ci-admission"];
+  const step = gate.steps.find((x) => x.id === "admission");
+  const dir = mkdtempSync(join(tmpdir(), "ci-admission-"));
+  const output = join(dir, "output"), summary = join(dir, "summary");
+  writeFileSync(output, "");
+  writeFileSync(summary, "");
+  // Do not make unit tests wait for retry backoff.
+  writeFileSync(join(dir, "sitecustomize.py"), "import time\ntime.sleep = lambda seconds: None\n");
+  const requests = [];
+  const server = createServer((req, res) => {
+    requests.push({ method: req.method, url: req.url, authorization: req.headers.authorization });
+    const next = responses[Math.min(requests.length - 1, responses.length - 1)];
+    if (next === "disconnect") { req.socket.destroy(); return; }
+    const status = typeof next?.status === "number" ? next.status : 200;
+    res.writeHead(status, { "content-type": "application/json", ...(next?.headers ?? {}) });
+    if (next?.raw !== undefined) res.end(next.raw);
+    else if (status !== 200) res.end(JSON.stringify({ message: "error" }));
+    else res.end(JSON.stringify(next));
+  });
+  try {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const env = {
+      PATH: process.env.PATH, PYTHONPATH: dir,
+      GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary,
+      GITHUB_API_URL: "http://127.0.0.1:" + server.address().port,
+      GITHUB_REPOSITORY: "Jayesh-Gaming-World/Game-Arena",
+      EVENT_NAME: event, PR_NUMBER: "326", GH_TOKEN: token,
+    };
+    const result = await new Promise((resolve, reject) => {
+      const child = spawn("bash", ["-c", step.run], { env });
+      let stdout = "", stderr = "";
+      child.stdout.on("data", (d) => stdout += d);
+      child.stderr.on("data", (d) => stderr += d);
+      child.on("error", reject);
+      child.on("close", (status) => resolve({ status, stdout, stderr }));
+    });
+    return { ...result, output: readFileSync(output, "utf8"), summary: readFileSync(summary, "utf8"), requests };
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
+const livePR = (labels) => ({ number: 326, labels: labels.map((name) => ({ name })) });
 
-test("admission gate fails with waiting for ci:admitted when the label is missing", () => {
+test("admission gate is green with admitted yes/no from the live pull request labels", async () => {
   const gate = lobby.jobs["ci-admission"];
   assert.equal(gate.name, "ci-admission");
-  assert.match(gate.if, /github\.event_name == 'pull_request'/);
-  const waiting = runAdmission(false);
-  assert.equal(waiting.status, 1);
-  assert.match(waiting.stdout, /waiting for ci:admitted/);
-  assert.equal(runAdmission(true).status, 0);
-  // The gate reads the label from the event payload, not from the API.
-  assert.match(gate.steps[0].env.ADMITTED, /contains\(github\.event\.pull_request\.labels\.\*\.name, 'ci:admitted'\)/);
+  assert.equal(gate.outputs.admitted, "$" + "{{ steps.admission.outputs.admitted }}");
+  assert.equal(gate["continue-on-error"], undefined);
+  const step = gate.steps[0];
+  assert.equal(step.env.GH_TOKEN, "$" + "{{ github.token }}");
+  assert.equal(step.env.PR_NUMBER, "$" + "{{ github.event.pull_request.number }}");
+  assert.doesNotMatch(JSON.stringify(gate), /pull_request\.labels/);
+
+  for (const [labels, admitted] of [[[], false], [["actor:chatgpt", "ci:admitted-other"], false], [["ci:admitted"], true]]) {
+    const r = await runAdmission([livePR(labels)]);
+    const summary = admitted ? "Admitted: yes — heavy CI will run" : "Admitted: no — heavy CI will skip";
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.output, "admitted=" + admitted + "\n");
+    assert.equal(r.summary, summary + "\n");
+    assert.doesNotMatch(r.stdout, /::error/);
+    assert.deepEqual(r.requests, [{ method: "GET", url: "/repos/Jayesh-Gaming-World/Game-Arena/pulls/326", authorization: "Bearer test-token" }]);
+    const marker = gate.steps.find((x) => x.name === summary);
+    assert.ok(marker, "the jobs API exposes the decision through the step name");
+    assert.equal(marker.if, "steps.admission.outputs.admitted == '" + admitted + "'");
+  }
+  for (const event of ["push", "workflow_dispatch"]) {
+    const r = await runAdmission([], { event, token: "" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.output, "admitted=true\n");
+    assert.equal(r.summary, "Admitted: yes — heavy CI will run\n");
+    assert.equal(r.requests.length, 0);
+  }
+});
+
+test("admission gate retries API errors and fails loudly without admitting when lookups keep failing", async () => {
+  const recovered = await runAdmission([{ status: 503 }, livePR(["ci:admitted"])]);
+  assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr);
+  assert.equal(recovered.output, "admitted=true\n");
+  assert.equal(recovered.requests.length, 2);
+
+  for (const failure of [
+    { status: 500 }, { status: 429 }, { status: 404 }, "disconnect",
+    { raw: "not json" }, { number: 326 }, { number: 326, labels: [null] },
+    { number: 1, labels: [{ name: "ci:admitted" }] },
+  ]) {
+    const r = await runAdmission([failure]);
+    assert.equal(r.status, 1, JSON.stringify(failure) + " " + r.stdout + r.stderr);
+    assert.equal(r.output, "", "a failed lookup must not publish an admission output");
+    assert.equal(r.requests.length, 3);
+    assert.match(r.stdout, /::error title=CI admission lookup failed::/);
+    assert.match(r.summary, /Admitted: unknown — heavy CI will skip/);
+  }
+  const noToken = await runAdmission([livePR(["ci:admitted"])], { token: "" });
+  assert.equal(noToken.status, 1);
+  assert.equal(noToken.output, "");
+  assert.match(noToken.stdout, /::error/);
+});
+
+test("every heavy job follows the admission output, not the event payload labels", () => {
+  const heavy = Object.entries(lobby.jobs).filter(([, job]) => [job.needs ?? []].flat().includes("ci-admission"));
+  assert.deepEqual(heavy.map(([name]) => name).sort(), ["browser", "lobby", "multiplayer", "preview"]);
+  for (const [name, job] of heavy) {
+    assert.match(job.if, /needs\.ci-admission\.outputs\.admitted == 'true'/, name);
+    assert.match(job.if, /needs\.ci-admission\.result == 'success'/, name);
+    assert.match(job.if, /!cancelled\(\)/, name);
+    assert.match(job.if, /needs\.plan\.result == 'success'/, name);
+    // The label was added after the event snapshot: the live result admits it.
+    assert.equal(Boolean(evaluate(job.if, prEvent(326, "synchronize", []), [], { result: "success", output: "true" })), true, name);
+    const labeled = prEvent(326, "synchronize", ["ci:admitted"]);
+    for (const admission of [
+      { result: "success", output: "false" },
+      { result: "success" },
+      { result: "success", output: "unexpected" },
+      { result: "failure" },
+      { result: "failure", output: "true" },
+      { result: "cancelled", output: "true" },
+      { result: "skipped" },
+    ]) {
+      assert.equal(Boolean(evaluate(job.if, labeled, [], admission)), false, name + " " + JSON.stringify(admission));
+    }
+    assert.equal(Boolean(evaluate(job.if, labeled, ["plan"])), false, name + " still requires plan");
+    for (const event_name of ["push", "workflow_dispatch"]) {
+      const e = { event_name, ref: "refs/heads/main", repository: "Jayesh-Gaming-World/Game-Arena", event: {} };
+      assert.equal(Boolean(evaluate(job.if, e)), true, name + " on " + event_name);
+    }
+  }
 });
 
 test("heavy CI runs only for admitted pull requests, and always on main and manual runs", () => {
-  const admitted = (github) => github.event_name !== "pull_request" || (github.event.pull_request.labels ?? []).some((l) => l.name === "ci:admitted");
   for (const name of ["lobby", "browser", "multiplayer", "preview"]) {
     const cond = lobby.jobs[name].if;
-    assert.match(cond, /contains\(github\.event\.pull_request\.labels\.\*\.name, 'ci:admitted'\)/, name);
+    assert.equal(Boolean(evaluate(cond, prEvent(1, "synchronize"))), false, name);
+    assert.equal(Boolean(evaluate(cond, prEvent(1, "synchronize", ["ci:admitted"]))), true, name);
+    for (const event_name of ["push", "workflow_dispatch"]) {
+      assert.equal(Boolean(evaluate(cond, { event_name, ref: "refs/heads/main", repository: "Jayesh-Gaming-World/Game-Arena", event: {} })), true, name);
+    }
   }
-  assert.equal(admitted(prEvent(1, "synchronize")), false);
-  assert.equal(admitted(prEvent(1, "synchronize", ["ci:admitted"])), true);
-  assert.equal(admitted({ event_name: "push" }), true);
-  assert.equal(admitted({ event_name: "workflow_dispatch" }), true);
-  // Cheap checks are not gated on admission.
+  // Cheap checks are not gated on admission: opened and pushed pull requests
+  // run them whether or not they are admitted. Only unrelated label events skip them.
   for (const name of ["plan", "enforce-rules", "security", "game-performance", "watchdog"]) {
-    assert.doesNotMatch(String(lobby.jobs[name].if ?? ""), /ci:admitted/, name);
+    const cond = String(lobby.jobs[name].if ?? "");
+    assert.doesNotMatch(cond, /pull_request\.labels/, name);
+    for (const action of ["opened", "synchronize", "reopened"]) {
+      assert.equal(Boolean(evaluate(cond, prEvent(321, action, []))), true, name + " on unadmitted " + action);
+    }
   }
-  // Called workflows wait for the mandatory checks.
+  // Called workflows start alongside the mandatory checks (feedback #317).
   for (const name of ["multiplayer", "preview"]) {
-    for (const dep of ["plan", "enforce-rules", "security", "game-performance", "watchdog"]) assert.ok(lobby.jobs[name].needs.includes(dep), name + " needs " + dep);
+    assert.deepEqual([lobby.jobs[name].needs].flat(), ["plan", "ci-admission"], name + " waits only for plan and ci-admission");
   }
 });
 
@@ -130,19 +332,28 @@ test("one pull request uses at most 7 concurrent jobs across the run and its cal
   assert.deepEqual(initialRoots, ["plan", "enforce-rules", "security", "game-performance", "watchdog"]);
   const gate = lobby.jobs["ci-admission"];
   assert.equal(gate.needs, "plan");
-  assert.equal(gate.if.replace(/\s+/g, " ").trim(), "!cancelled() && github.event_name == 'pull_request' && github.event.action != 'edited'");
+  assert.match(gate.if.replace(/\s+/g, " ").trim(), /^!cancelled\(\) && /);
+  assert.equal(Boolean(evaluate(gate.if, prEvent(321, "synchronize"))), true);
+  assert.equal(Boolean(evaluate(gate.if, prEvent(321, "edited"))), false);
+  for (const event_name of ["push", "workflow_dispatch"]) {
+    assert.equal(Boolean(evaluate(gate.if, { event_name, event: {} })), true, event_name);
+  }
   const heavyJobs = ["lobby", "browser", "multiplayer", "preview"];
   for (const name of heavyJobs) {
-    assert.ok(lobby.jobs[name].needs.includes("ci-admission"), name + " must wait until the initial phase finishes");
-    for (const dep of initialRoots) assert.ok(lobby.jobs[name].needs.includes(dep), name + " needs " + dep);
-    assert.match(lobby.jobs[name].if, /!cancelled\(\)/, name + " must still run on main when ci-admission is skipped");
+    assert.ok(lobby.jobs[name].needs.includes("ci-admission"), name + " must wait for the admission result");
+    assert.ok(lobby.jobs[name].needs.includes("plan"), name + " needs plan");
+    for (const dep of ["enforce-rules", "security", "game-performance", "watchdog"]) {
+      assert.ok(![lobby.jobs[name].needs].flat().includes(dep), name + " must not wait for " + dep);
+    }
+    assert.match(lobby.jobs[name].if, /!cancelled\(\)/, name + " must still run on main when ci-admission or enforce-rules dependencies are skipped");
   }
   const manual = lobby.jobs["manual-browser-build"];
   assert.deepEqual(manual.needs, ["plan"]);
   assert.match(manual.if, /github.event_name == 'workflow_dispatch'/);
 
   // Every top-level job belongs to one of the two accounted phases.
-  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", "manual-browser-build", ...heavyJobs].sort());
+  const watchers = ["enforce-rules", "security", "game-performance", "watchdog"].map((gate) => "gate-fail-fast-" + gate);
+  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", "manual-browser-build", ...heavyJobs, ...watchers].sort());
   assert.deepEqual(Object.keys(multi.jobs), ["multiplayer-plan", "multiplayer-build", "multiplayer-suites", "two-players"]);
   assert.equal(multi.jobs["multiplayer-build"].needs, "multiplayer-plan");
   assert.deepEqual(multi.jobs["multiplayer-suites"].needs, ["multiplayer-plan", "multiplayer-build"]);

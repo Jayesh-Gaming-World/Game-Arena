@@ -6,11 +6,13 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, fullPlan, planOutputs } from "./ci-affected-checks.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = path => readFileSync(new URL(path, root), "utf8");
 const workflow = read(".github/workflows/lobby-smoke.yml");
+const loadYaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml").load;
 const MANDATORY = ["enforce-rules", "security", "game-performance", "watchdog"];
 
 function job(name) {
@@ -40,7 +42,7 @@ test("enforce-rules and security run once, inside the unified Lobby startup work
   assert.match(job("security"), /bash tools\/test-backend\.sh/);
   assert.match(job("security"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.
-  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled\]/);
+  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, labeled, unlabeled\]/);
   assert.match(workflow, /^  pull-requests: read$/m);
   assert.match(job("enforce-rules"), /github\.event_name == 'pull_request'/);
 });
@@ -53,22 +55,23 @@ test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
   assert.doesNotMatch(p, /npm ci|setup-node/, "the plan job must stay fast and install nothing");
 });
 
-test("the browser matrix is dynamic, capped at 4 on pull requests and 4 on main, and gated on all four mandatory checks", () => {
+test("the browser matrix is dynamic, capped at 4 on pull requests and 4 on main, and starts alongside the four mandatory checks", () => {
   const lobby = job("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
-  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, ci-admission\]/);
+  assert.match(lobby, /needs: \[plan, manual-browser-build, ci-admission\]/);
   assert.match(lobby, /^      max-parallel: \$\{\{ github\.event_name == 'pull_request' && 4 \|\| 4 \}\}$/m);
   assert.match(lobby, /fail-fast: false/);
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
   assert.match(lobby, /needs\.plan\.outputs\.has_suites == 'true'/);
-  for (const name of MANDATORY) assert.match(lobby, new RegExp("needs\\." + name + "\\.result == 'success'"), name);
+  for (const name of MANDATORY) assert.doesNotMatch(lobby, new RegExp("needs\\." + name + "\\.result"), name);
   assert.doesNotMatch(lobby, /steps\.affected/, "suites left out of the matrix never boot a runner");
   assert.doesNotMatch(lobby, /- check: /);
 });
 
 test("the browser startup check is planned and gated the same way", () => {
   const browser = job("browser");
-  assert.match(browser, /needs: \[plan, enforce-rules, security, game-performance, watchdog, ci-admission\]/);
+  assert.match(browser, /needs: \[plan, ci-admission\]/);
+  for (const name of MANDATORY) assert.doesNotMatch(browser, new RegExp("needs\\." + name + "\\.result"), name);
   assert.match(browser, /needs\.plan\.outputs\.browser == 'true'/);
   assert.doesNotMatch(browser, /steps\.affected/);
   assert.match(browser, /node tools\/rollback\.mjs/);
@@ -81,7 +84,8 @@ test("no workflow cancels superseded runs on main", () => {
     if (/concurrency:/.test(top)) {
       // Feedback #305: pull request runs may cancel that pull request's older
       // run, but only when the event is a pull_request event, so main never cancels.
-      assert.match(top, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' && github\.event\.action != 'edited' \}\}/, name);
+      const cancel = loadYaml(text).concurrency["cancel-in-progress"].split(/\s+/).join(" ").trim();
+      assert.equal(cancel, "$" + "{{ github.event_name == 'pull_request' && ( github.event.action == 'opened' || github.event.action == 'synchronize' || github.event.action == 'reopened' || ( (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name == 'ci:admitted' ) ) }}", name);
       assert.match(top, /format\('lobby-run-\{0\}', github\.run_id\)/, name + " main and manual runs use one group per run");
       assert.doesNotMatch(top, /cancel-in-progress: true/, name + " must not cancel superseded runs on main");
       assert.doesNotMatch(top, /^\s*queue:/m, name + " must not combine queue with cancel-in-progress");
@@ -158,4 +162,16 @@ test("browser jobs consume a successful same-revision artifact without rebuildin
   assert.match(lobby, /ci-web-artifact\.sh unpack/);
   assert.match(lobby, /ci-browser-suites\.mjs --check/);
   assert.doesNotMatch(lobby, /npm ci|build-web|build:models|npm run build/);
+});
+
+test("each mandatory check has a fail-fast watcher that cancels only this run", () => {
+  for (const gate of MANDATORY) {
+    const watcher = job("gate-fail-fast-" + gate);
+    assert.match(watcher, new RegExp("^    needs: " + gate + "$", "m"), gate);
+    assert.match(watcher, /^    if: failure\(\)$/m, gate);
+    assert.match(watcher, /actions: write/);
+    assert.match(watcher, /actions\/runs\/\$\{GITHUB_RUN_ID\}\/cancel/);
+    assert.doesNotMatch(watcher, /actions\/runs\?(?!\/\$\{GITHUB_RUN_ID\})/, "must not target other runs");
+  }
+  assert.match(job("lobby"), /Wait for the shared browser build/);
 });
