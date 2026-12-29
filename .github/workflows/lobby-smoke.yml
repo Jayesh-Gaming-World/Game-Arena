@@ -74,13 +74,18 @@ jobs:
           fi
 
   # Admission (feedback #305). Heavy CI runs only for pull requests labeled
-  # ci:admitted. The queue manager keeps at most 15 pull requests admitted.
+  # ci:admitted. The queue manager keeps at most 3 pull requests admitted (feedback #312).
   # When a pull request is not admitted this job fails with
   # "waiting for ci:admitted", so the run is never green while heavy CI has
   # not run. Skipped heavy jobs would otherwise read as success.
   ci-admission:
     name: ci-admission
-    if: github.event_name == 'pull_request' && github.event.action != 'edited'
+    # Feedback #312: run the admission gate after the short plan job so the
+    # initial phase uses at most 5 jobs. It still reports when plan fails.
+    needs: plan
+    if: >-
+      !cancelled() &&
+      github.event_name == 'pull_request' && github.event.action != 'edited'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -263,9 +268,9 @@ jobs:
     # Mandatory-first CI (feedback #237): the plan job decides which browser
     # checks this run needs, so checks a pull request does not need never queue
     # and never boot a runner. The browser checks start only after all four
-    # mandatory checks pass, and at most 14 run at once so one full-suite run
-    # leaves runner slots for mandatory checks on other pull requests.
-    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build]
+    # mandatory checks pass, and at most 2 run at once on pull requests (4 on
+    # main) so each run leaves runner slots for other work.
+    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, ci-admission]
     if: >-
       (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
       !cancelled() && needs.plan.result == 'success' &&
@@ -278,15 +283,16 @@ jobs:
       needs.watchdog.result == 'success'
     strategy:
       fail-fast: false
-      # Per-PR runner budget (feedback #305): at most 20 concurrent jobs per
-      # pull request across this run, including the called workflows.
-      #   Lobby startup: 14 browser shards + the browser startup check = 15
-      #     (before the matrix, plan, ci-admission and the 4 mandatory checks
-      #     run together, which is only 6)
-      #   Multiplayer browser: 4 shards = 4
-      #   Isolated Game Arena preview: 1 job = 1
-      #   Total: 15 + 4 + 1 = 20
-      max-parallel: 14
+      # Runner budget (feedback #312), across this run and its called workflows.
+      # GitHub Free allows 20 concurrent hosted jobs for the whole account.
+      #                                  pull request    main / manual
+      #   Lobby browser shards                2               4
+      #   browser startup check               1               1
+      #   Multiplayer browser                 1               2
+      #   Isolated Game Arena preview         1               1
+      #   Total                               5               8
+      # Only concurrency is limited; every shard and check is retained.
+      max-parallel: ${{ github.event_name == 'pull_request' && 2 || 4 }}
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
     # Some browser checks play whole runs under software rendering.
@@ -442,7 +448,7 @@ jobs:
       (github.event_name != 'pull_request' || needs.plan.outputs.browser == 'true') &&
       (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' &&
       (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena'))
-    needs: [plan, enforce-rules, security, game-performance, watchdog]
+    needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     concurrency:
@@ -489,7 +495,7 @@ jobs:
   # ci:admitted is present. Main pushes and manual runs always run them.
   multiplayer:
     name: multiplayer
-    needs: [plan, enforce-rules, security, game-performance, watchdog]
+    needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
@@ -508,7 +514,7 @@ jobs:
 
   preview:
     name: preview
-    needs: [plan, enforce-rules, security, game-performance, watchdog]
+    needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:admitted')) &&
