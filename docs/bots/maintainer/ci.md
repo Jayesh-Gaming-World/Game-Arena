@@ -4,15 +4,15 @@ Only maintainers can run the CI agent.
 
 ## Responsibilities
 
-- **Gatekeeping:** Closes PRs from non-approved contributors and sets the
-  `actor:*` label from `Lifecycle-Owner:`.
+- **Gatekeeping:** Closes PRs from non-approved contributors.
+- **Actor labels:** CI Agent owns `actor:*` labels: it applies the label matching each PR's `Lifecycle-Owner: <login> (<actor>)` line on every PR event, backfills unlabelled open PRs, and posts one note per head when the line is missing or names an unknown actor. Labelling never triggers, reruns or cancels CI.
 - **Admission:** Adds `ci:admitted` to up to 3 running PRs, ready PRs only
   (never drafts). Admits main fixes first, then the safest picks. Skips
   conflicting PRs with a note. Cancels CI on any non-admitted PR.
   - **While `main` is red:** To help keep `main` green, the CI Agent admits no new PRs except PRs that fix the `main` failure, so all runners go to getting `main` green again. Already-admitted PRs keep running. Normal admission resumes automatically once the latest push run on `main` is green.
 - **Failure or conflict:** Removes the label, cancels runs, converts the PR to
   draft, posts one `ci-stopped` or `ci-conflict` note, and fills the slot.
-- **Conflicts:** CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head.
+- **Conflicts:** CI Agent moves every open PR that conflicts with `main` to draft, whatever state it is in. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft. If the PR is ready for review but not admitted, CI Agent converts it to draft too. This also applies to PRs being held out of admission. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again.
 - **Going green:** Asks Review with a `ci-review-request` comment. CI, and only CI, posts the `ci-review-request:<sha>` comment when an admitted, ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
 - **Verdicts:**
   - Approval: merge, remove the label, mark the Feedback item fixed, and post
@@ -22,7 +22,7 @@ Only maintainers can run the CI agent.
   - `admin-request:` comments.
   - `rerun-request:` comments: declines every one (no reruns at all).
   - Reporting: reports each action to Jayesh in one line.
-- **Keep `main` green:** CI maintains `main` and keeps it green. It watches every `main` run, and when `main` goes red it gets the fix opened right away by the Build Agent (Contributor), puts that fix at the front of the queue, and sends it through the pipeline (CI and Code review). It also holds new merges, if needed, until `main` is green again.
+- **Keep `main` green:** CI Agent owns getting `main` green and keeping it green. It watches every `main` run, and when `main` goes red it gets the fix opened right away by the Build Agent (Contributor), puts that fix at the front of the queue, and sends it through the pipeline (CI and Code review). It also holds new merges, if needed, until `main` is green again. When `main` goes red frequently, CI Agent investigates the reasons, looking for patterns such as flaky tests, infrastructure problems or timeouts, merges that skipped checks, or tests that are out of date with templates, and proposes solutions to the maintainer.
 - **Conflict backstop:** Once it lands, the main-branch conflict-draft workflow is CI's automatic backstop for its conflict-draft duty.
 
 ## Never
@@ -37,3 +37,4 @@ says "commit override" or "fast merge".
 - [Public lifecycle contract](../../../CONTRIBUTING.md#public-lifecycle-contract)
 - [Code review agent](code-review.md)
 - [PR lifecycle coordination through MCP](../../pr-lifecycle-claims.md)
+- [Pull request ownership](../ownership.md) and the [owner registry](../owners.yml)

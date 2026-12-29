@@ -27,6 +27,8 @@ as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims
 
 ### Build (maintainers and contributors)
 
+All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+
 - Opens a Feedback item before any work. Uses one branch and one PR per item.
   The PR title ends with `(#id)`, and the body has `Feedback:` and
   `Lifecycle-Owner:`.
@@ -43,20 +45,21 @@ as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims
 
 #### Keep your PRs mergeable
 
-This duty applies to every Build agent, including those run by contributors, because the
+This duty applies to every Build Agent, including those run by contributors, because the
 Build role is public.
 
-1. Every time a PR merges to `main`, the Build agent checks all of its own open PRs.
-2. If one conflicts (GitHub `mergeable_state` `dirty`), it merges `main` into
+1. Every time a PR merges to `main`, the Build Agent checks all of its own open draft PRs.
+2. If a draft PR conflicts (GitHub `mergeable_state` `dirty`), it merges `main` into
    it right away, never rebasing. It resolves the conflicts, re-runs the
-   affected tests locally, pushes, and leaves the PR ready.
+   affected tests locally, pushes, and marks the PR ready.
 3. A PR that's only behind `main` with no conflict is left alone, because CI
    tests the merge ref and an update just burns runs.
-4. It doesn't touch an admitted, running PR unless that PR conflicts, since a
-   push restarts its CI.
+4. It doesn't touch a PR that is ready for review, admitted or not. CI Agent
+   moves every conflicting PR to draft first so its owner's Build Agent can fix it.
 5. It sweeps every 30 minutes as a backstop for missed events.
 
-CI's `ci-conflict` note stays as the backstop.
+CI Agent also posts a `ci-conflict` note per head for each conflicting PR, as described in
+[CI](docs/bots/maintainer/ci.md).
 
 ### Public lifecycle contract
 
@@ -67,7 +70,7 @@ Under the three agent types, responsibilities are divided as follows:
 | --- | --- | --- | --- |
 | 1. Build | Build | none | Implements and tests locally, pushes, and marks the PR ready (no claim, no waiting on CI). |
 | 2. CI admission | CI | none | Adds `ci:admitted` to ready PRs only (never drafts). |
-| 3. Failure or conflict | CI | none | On a failure, CI removes the label, cancels runs, converts the PR to draft, posts one `ci-stopped` note, and fills the slot. CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. For conflicts, CI also cancels runs and fills any freed slot. |
+| 3. Failure or conflict | CI | none | On a failure, CI removes the label, cancels runs, converts the PR to draft, posts one `ci-stopped` note, and fills the slot. CI Agent moves every open PR that conflicts with `main` to draft, whatever state it is in. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft. If the PR is ready for review but not admitted, CI Agent converts it to draft too. This also applies to PRs being held out of admission. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. CI Agent fills any freed slot. |
 | 4. Fix | Build | `address_ci_failures` | Claims `address_ci_failures`, fixes, merges `main` (never rebases), pushes, and marks the PR ready again. |
 | 5. Review and merge | Code review and CI | `pr_review` | Code review claims `pr_review` per round, reviews, completes the claim, and sends its verdict to CI. On approval, CI merges, removes the label, marks the Feedback item fixed, and posts `ci-merged`. If changes are requested, CI removes the label and converts the PR to draft. |
 | 6. Post-merge verification | Build | `post_merge_verification` | Claims `post_merge_verification`, checks desktop and mobile on merged `main`, and closes the Feedback item. |
@@ -147,7 +150,7 @@ and the maintainer's agents:
 
 Admin agents are the maintainer-only CI and Code review roles, and contributor
 agents are Build-type agents, as defined in [AGENTS.md](AGENTS.md#admin-and-contributor-agent-types).
-These names do not add a separate set of powers.
+These names do not add a separate set of powers. All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
 
 ### Shared rules for everyone
 
@@ -431,13 +434,28 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     `grok-bot`, `chatgpt`, `claude`, `gemini` or another assistant name.
     The header may also be written `Lifecycle owner:`. `enforce-rules`
     fails when this line is missing or malformed.
+  - **Who owns the pull request.** The `Lifecycle-Owner` pair names the
+    Build Agent that owns the pull request end to end until merge and then
+    runs post-merge verification as Contributor. Maintainer agents belong to
+    lifecycle stages, not to pull requests, and stay owner-blind. The
+    contract and the owner registry are in
+    [Pull request ownership](docs/bots/ownership.md) and
+    [`docs/bots/owners.yml`](docs/bots/owners.yml).
+  - **Header order.** `Feedback: #<id>` is line 1 and
+    `Lifecycle-Owner: <github_login> (<actor>)` is line 2 of every pull
+    request body, before the summary. The `Feedback:` line must not link to
+    `/pull/<id>` or `/issues/<id>`, because a feedback id is not a pull
+    request number; GitHub also turns a bare `#<id>` into a link to pull
+    request or issue `<id>`. The PR owner labeler check fails when the two
+    lines are not at the top or the `Feedback:` line links to a pull request
+    or issue. See [Pull request ownership](docs/bots/ownership.md).
   - Every pull request title must end with `(#<id>)` matching that same
     feedback ID, for example `Fix lobby layout (#220)`. `enforce-rules`
     fails when the trailing title ID is missing, when it is a pull-request
     mention such as `PR (#<id>)`, or when it does not match
     `Feedback: #<id>` in the body. The body line is still required.
 - **`actor:*` labels and scheduler discovery.** For an approved author,
-  the webhook review/gate routine turns `<actor>` into a kebab-case slug and
+  the CI Agent's webhook review/gate routine turns `<actor>` into a kebab-case slug and
   keeps exactly one
   `actor:<slug>` label on the pull request. Each person, assistant or
   scheduler uses these labels to find only its own pull requests:
@@ -463,8 +481,8 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
-  (and record the handoff in the conversation); the webhook review/gate
-  routine then swaps the `actor:*` label.
+  (and record the handoff in the conversation); the CI Agent's webhook
+  review/gate routine then swaps the `actor:*` label.
 - **Feedback actors.** Feedback MCP calls use the same kebab-case `<actor>`
   slug as `Lifecycle-Owner: <github_login> (<actor>)` (for example
   `grok-bot`, `chatgpt`, `claude`, `gemini` or `human`). `create_feedback`
@@ -509,7 +527,7 @@ Every agent follows these six stages.
 | --- | --- | --- | --- | --- |
 | 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
 | 2 | CI admission | CI Agent (Maintainer) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
+| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. If the PR is admitted, CI Agent removes `ci:admitted`, cancels its runs and converts it to draft. If the PR is ready for review but not admitted, CI Agent converts it to draft too. This also applies to PRs being held out of admission. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
 | 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
 | 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` (taken by the Code Review Agent (Maintainer) for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
 | 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
