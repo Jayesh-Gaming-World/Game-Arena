@@ -5,13 +5,13 @@ setup steps only when the branch you are submitting lives in your own
 fork and the PR targets `Jayesh-Gaming-World/Game-Arena:main`. If both
 branches live in the upstream repository, skip the fork setup steps and
 follow the [repository workflow](AGENTS.md). Either way, every pull request, from
-every bot (including `jayeshVenkat`'s own bots) and every collaborator,
+every agent (including `jayeshVenkat`'s own agents) and every collaborator,
 is opened as a draft and marked ready for review as soon as the work is
 finished and pushed. CI does not need to be green first; merge still needs
 the four mandatory checks and every selected path-scoped check to pass, as
 described in [AGENTS.md](AGENTS.md).
-Failed GitHub Actions jobs are never rerun; see
-[No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+For failed GitHub Actions jobs, see
+[CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 
 To replicate this repository's feedback, contributor, CI and merge setup on a
 new project, follow the
@@ -43,10 +43,10 @@ as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims
 
 #### Keep your PRs mergeable
 
-This duty applies to every Build bot, including contributor bots, because the
+This duty applies to every Build agent, including those run by contributors, because the
 Build role is public.
 
-1. Every time a PR merges to `main`, the Build bot checks all of its own open PRs.
+1. Every time a PR merges to `main`, the Build agent checks all of its own open PRs.
 2. If one conflicts (GitHub `mergeable_state` `dirty`), it merges `main` into
    it right away, never rebasing. It resolves the conflicts, re-runs the
    affected tests locally, pushes, and leaves the PR ready.
@@ -105,10 +105,10 @@ These roles apply to every contributor, whether a person or any AI coding
 assistant. Codex, Claude, Cursor and every other assistant follow the same
 rules on equal terms. The step-by-step workflow is in [AGENTS.md](AGENTS.md).
 
-### Maintainer and maintainer bots
+### Maintainer and maintainer agents
 
 These responsibilities belong to the repository maintainer (`jayeshVenkat`)
-and the maintainer's bots:
+and the maintainer's agents:
 
 - **Always-on pull request review and merge gatekeeping.** A GitHub webhook
   starts a review when a non-draft pull request is marked ready for review
@@ -134,16 +134,24 @@ and the maintainer's bots:
   runs on the pull request pass and the review is satisfactory, and
   resolves merge conflicts onto `main` when needed. After the merge, the
   linked feedback item is marked `fixed`.
-- **Upstream access and operations.** The maintainer's bots push branches
+- **Upstream access and operations.** The maintainer's agents push branches
   directly to `Jayesh-Gaming-World/Game-Arena`. The maintainer verifies
   production deployments on
   [game-arena-live.vercel.app](https://game-arena-live.vercel.app) and runs
   the maintainer's local development environment. Collaborators do not need
   Vercel access; GitHub Actions is the required pull request verification.
 
+<a id="bot-types"></a>
+
+### Admin and contributor agent types
+
+Admin agents are the maintainer-only CI and Code review roles, and contributor
+agents are Build-type agents, as defined in [AGENTS.md](AGENTS.md#admin-and-contributor-agent-types).
+These names do not add a separate set of powers.
+
 ### Shared rules for everyone
 
-These rules apply to the maintainer, the maintainer's bots, every
+These rules apply to the maintainer, the maintainer's agents, every
 collaborator and every AI assistant a collaborator uses.
 
 - **Feedback first.** Never start work without a Game Arena feedback item.
@@ -167,13 +175,13 @@ collaborator and every AI assistant a collaborator uses.
   - Before merging, `enforce-rules`, `security`,
     `game-performance` and `watchdog`, and every selected path-scoped
     check that runs on the pull request, must pass on the latest head commit.
-  - If Grok Bot converts it back to draft for a failure, conflict or review
+  - If CI converts it back to draft for a failure, conflict or review
     send-back, acquire the `address_ci_failures` claim with `claim_pr_job`
     before starting repairs.
-  - Never rerun a failed GitHub Actions job. Inspect the failed log, fix the
-    pull request or merge current `main` once an unrelated fix lands there,
-    and push a new commit. See
-    [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+  - For a failed GitHub Actions job, follow the
+    [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
+    Inspect the failed log, fix the pull request or merge current `main` into
+    the branch once an unrelated fix lands there, and push a new commit.
     - If the maintainer review requests changes, hold the `address_ci_failures`
     claim while pushing the requested changes to the same pull request branch,
     then mark it ready again under that claim.
@@ -190,7 +198,7 @@ collaborator and every AI assistant a collaborator uses.
 
 ### One owner from assignment to closure
 
-This applies to people and all assistants (ChatGPT/Codex, Grok Bot,
+This applies to people and all assistants (ChatGPT/Codex, Maintainer Agent,
 Claude Code, and others), even when multiple assistants use the same
 GitHub account. Choose a stable non-secret owner ID, such as
 `<your-login>/chatgpt-qe`, `<your-login>/grok` or
@@ -249,7 +257,7 @@ If shared state is unavailable use only one writer. Close once, not per watcher.
 The PR owner line is a coordination convention, not a permission or
 server-side lease. For the `address_ci_failures` step (stage 4, Fix),
 `pr_review` (stage 5) and `post_merge_verification` (stage 6), workers coordinate across machines and
-same-account bots with the atomic PR lifecycle job claims in
+same-account agents with the atomic PR lifecycle job claims in
 [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 Resolve contested or ambiguous ownership explicitly.
 
@@ -298,11 +306,10 @@ On every scheduled run:
    again under the `address_ci_failures` claim. Never bypass a gate, weaken
    assertions, submit dummy tests or change maintainer-only files. Never
    rerun a failed GitHub Actions job, including a failure that looks
-   transient. Inspect the failed job log, fix any pull request issue (or
-   merge current `main` once an unrelated fix lands there), and push a new
-   commit so a clean run starts on the new head. Do not wait for a
-   maintainer to click **Re-run failed jobs**. See
-   [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass). Compare apparent baseline
+   transient. Inspect the failed job log, fix any pull
+   request issue (or merge current `main` into the branch once an unrelated fix lands
+   there), and push a new commit so a clean run starts on the new head. See
+   [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). Compare apparent baseline
    failures with comparable upstream or independent PR evidence and report
    them separately; do not expand the change beyond its assigned scope. A
    baseline failure is not permission to skip a mandatory gate, and a
@@ -312,9 +319,10 @@ On every scheduled run:
    (Fix), mark the pull request ready under the held `address_ci_failures` claim
    using `begin_pr_action` (`action: "mark_ready"`) → mark ready →
    `finish_pr_action` → `complete_pr_job`. Keep review follow-up active and
-   leave merging to Grok Bot, which claims `pr_review` once `enforce-rules`,
+   leave reviewing to Code review, which claims `pr_review` once `enforce-rules`,
    `security`, `game-performance`, `watchdog` and every selected path-scoped
-   check pass on the exact latest head. After a confirmed merge, claim
+   check pass on the exact latest head, and leave merging to CI.
+   After a confirmed merge, claim
    `post_merge_verification` with `claim_pr_job`
    (`job_type: "post_merge_verification"`), reconcile fixed status, sync,
    verify merged behavior, close feedback with evidence, and read back the
@@ -343,7 +351,7 @@ claim protocol:
 Both local and cloud workers MUST hold the `address_ci_failures` claim
 (`claim_pr_job` with `job_type: "address_ci_failures"`) before editing or pushing
 a pull request in stage 4 (Fix), and renew it until the pull request is
-marked ready again. This stops a bot's local and cloud workers from both
+marked ready again. This stops an agent's local and cloud workers from both
 fixing the same pull request. An unavailable local machine does not prove
 that no source writer is active. Take over an expired `address_ci_failures`
 claim only through the claim protocol, and reconcile any uncertain prior
@@ -371,10 +379,10 @@ closed. Both workers can still do read-only diagnosis.
    exactly one `Feedback: #<id>` reference and a `Lifecycle-Owner: <github_login> (<actor>)` line.
 3. Once finished, tested locally and pushed, mark it **ready for review**
    directly, with no claim and no CI wait.
-4. Grok Bot admits ready pull requests first. If a check fails or the pull
-   request conflicts with `main`, Grok Bot removes `ci:admitted`, converts it
+4. CI admits ready pull requests first. If a check fails or the pull
+   request conflicts with `main`, CI removes `ci:admitted`, converts it
    to draft and posts one note.
-5. When every selected check passes on that head, Grok Bot acquires
+5. When every selected check passes on that head, Code review acquires
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`), then reviews the
    diff, tests and quality.
 6. For a failure, conflict or review send-back, the author acquires
@@ -391,7 +399,7 @@ closed. Both workers can still do read-only diagnosis.
 ## Private Contributors and pull request ownership
 
 This contract is the same for every contributor, whether a person or an AI
-coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
+coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
 
 - **Private Contributors allowlist.** Only approved Private Contributors may
   open pull requests against this repository and use the Feedback MCP. The
@@ -466,7 +474,7 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   doing the fix, unless the report already stores one. Omitting
   `fixer_actor` then keeps the stored value, so a merge step that marks a
   collaborator's report `fixed` does not replace the actor who claimed it.
-  The filing actor and the fixing actor may be different bots or humans.
+  The filing actor and the fixing actor may be different agents or humans.
   In-app player feedback records `reporter_actor` as `human` automatically.
   `list_feedback` returns both fields and can filter by `reporter_actor` or
   `fixer_actor`.
@@ -478,11 +486,12 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   1. **Build:** the lifecycle owner implements, tests locally, pushes and
      marks the pull request ready for review directly, with no claim and no
      CI wait.
-  2. **CI admission, review and merge:** Grok Bot admits ready pull requests
-     first. Once every selected check passes on that head, it acquires the
-     `pr_review` claim with `claim_pr_job`, then merges and marks the feedback
-     item `fixed`, or sends the pull request back to draft.
-  3. **Failure, conflict or review send-back:** Grok Bot converts the pull
+  2. **CI admission, review and merge:** CI admits ready pull requests
+     first. Once every selected check passes on that head, Code review acquires the
+     `pr_review` claim with `claim_pr_job` and reviews. On approval, CI merges and
+     marks the feedback item `fixed`; if changes are requested, CI sends the pull
+     request back to draft.
+  3. **Failure, conflict or review send-back:** CI converts the pull
      request to draft. The lifecycle owner acquires the `address_ci_failures`
      claim with `claim_pr_job` before fixing failed checks, resolving merge
      conflicts or addressing review comments on the same branch, then pushes
@@ -494,34 +503,34 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
 
 ## PR ownership and the ready loop
 
-Every bot follows these six stages.
+Every agent follows these six stages.
 
 | # | Stage | Owner | Claim | Responsibility |
 | --- | --- | --- | --- | --- |
-| 1 | Build | Author bot (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
-| 2 | CI admission | Grok Bot (CI admin) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | Grok Bot | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
-| 4 | Fix | Author bot | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops a bot's local and cloud workers from both fixing the same PR. |
-| 5 | Review and merge | Grok Bot | `pr_review` (taken by Grok Bot, the CI admin, for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
-| 6 | Post-merge verification | Author bot | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
+| 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
+| 2 | CI admission | CI Agent (Maintainer) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
+| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
+| 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
+| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` (taken by the Code Review Agent (Maintainer) for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
+| 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
 Each PR has exactly one owner per stage. Marking ready starts no CI. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
-path-scoped check must pass on the current head. If a green PR is still a
-draft because its author is quiet, the CI admin marks it ready itself.
-Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
-failed jobs and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
+path-scoped check must pass on the current head.
+Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 
 ## Atomic PR lifecycle job claims
+
+Claims exist to enable a multi-agent workflow, so a contributor or maintainer can put more than one agent on a job. A claim makes sure only one of those agents acts on a given stage at a time.
 
 `ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 The Feedback MCP stores atomic PostgreSQL PR lifecycle jobs
 (`pr_lifecycle_jobs`) for stage 4 (`address_ci_failures`), stage 5
-(`pr_review`) and stage 6 (`post_merge_verification`). Every bot, AI assistant, automated scheduler and
-human contributor, including Claude, ChatGPT, Gemini, Grok Bot,
-`jayeshVenkat`'s own bots and every collaborator, MUST use these claims.
+(`pr_review`) and stage 6 (`post_merge_verification`). Every agent, AI assistant, automated scheduler and
+human contributor, including Claude, ChatGPT, Gemini, Maintainer Agent,
+`jayeshVenkat`'s own agents and every collaborator, MUST use these claims.
 Full lease, fencing, generation and reconciliation semantics are in
 [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md).
 
@@ -537,7 +546,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   failed check, a merge conflict or a review send-back, and before fixing it,
   the worker MUST atomically claim the `address_ci_failures` job with
   `claim_pr_job` (`job_type: "address_ci_failures"`), using the current head
-  SHA. This `address_ci_failures` claim stops a bot's local and cloud workers
+  SHA. This `address_ci_failures` claim stops an agent's local and cloud workers
   from both fixing the same pull request. If the
   `address_ci_failures` claim is not acquired (for example busy, too early,
   blocked or already completed), do not start any repair work and do not mark the pull request ready; skip it or reconcile as
@@ -554,11 +563,12 @@ Full lease, fencing, generation and reconciliation semantics are in
   complete the job with `complete_pr_job`. Use `retry_pr_action` only after a
   definite read-back that the action was not applied. Inspect job state with
   `list_pr_jobs` and `get_pr_job`, and release idle work with
-  `release_pr_claim`. Failed GitHub Actions jobs are never rerun (see [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass)).
+  `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 - **Claim `pr_review` before reviewing and merging.** Once every selected
-  check passes on the current head in an admitted run, Grok Bot claims the
-  review with `claim_pr_job` (`job_type: "pr_review"`), then merges the pull
-  request or converts it back to draft with comments. It completes the
+  check passes on the current head in an admitted run, Code review claims the
+  review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
+  CI merges the pull request; if changes are requested, CI converts it back to
+  draft with comments. Code review completes the
   `pr_review` job with `complete_pr_job` (`outcome: "approved_merged"` or
   `outcome: "changes_requested"`). A send-back goes to stage 4 (Fix). See
   [PR review rounds](docs/pr-lifecycle-claims.md#pr-review-rounds-pr_review).
@@ -595,32 +605,16 @@ Full lease, fencing, generation and reconciliation semantics are in
   other Feedback MCP tools do not check the claim themselves, so every
   participant must follow this protocol.
 
-## No reruns: every selected check must pass
+## CI rerun policy: every selected check must pass
 
-These rules apply to every contributor on
-`Jayesh-Gaming-World/Game-Arena`: Claude, ChatGPT, Gemini, Grok Bot, every
-other assistant or scheduler, and human contributors.
+<a id="no-reruns-every-selected-check-must-pass"></a>
 
-- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
-  rerun. This covers the four mandatory checks (`enforce-rules`,
-  `security`, `game-performance` and `watchdog`) and every path-scoped
-  browser check. Do not use **Re-run jobs**, **Re-run failed jobs** or
-  **Re-run all jobs**, and do not ask anyone to.
-- **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
-  checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A Lobby startup browser check that
-  path scoping does not select is left out of the dynamic matrix, so it never
-  starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts when
-  it is not needed: it logs `Skipping two-players` and exits 0, which counts
-  as a pass. A failed or pending selected check, or a selected check that
-  should have run but is missing, blocks review and merge, even
-  when the four mandatory checks passed.
-- **Action on failure.** Do not wait for a maintainer to click
-  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
-  pull request, or merge current `main` into the branch once an unrelated
-  fix has landed on `main`. Then push a new commit so GitHub Actions starts
-  a clean run on the new head.
+Follow the [admin and contributor agent types](AGENTS.md#admin-and-contributor-agent-types) and the
+[CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) in AGENTS.md.
+All four mandatory checks (`enforce-rules`, `security`,
+`game-performance` and `watchdog`) and every selected path-scoped
+check that runs on the pull request must pass on the latest head before
+it is reviewed or merged.
 
 ## Protected repository files — mandatory pre-submission validation
 
@@ -662,7 +656,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   protected-file changes or rely on CI to catch them. The pre-submission
   check is the contributor's own responsibility.
 - **Everyone is covered.** This rule applies to every human, AI
-  assistant, bot, and automated scheduler.
+  assistant, agent, and automated scheduler.
 - **`enforce-rules` stays as a backstop.** The existing
   `enforce-rules` CI check is retained as a secondary enforcement
   mechanism. It does not replace this pre-submission validation, and
@@ -684,6 +678,13 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
    `writer` role. If you have read-only access, ask a maintainer for writer
    access. GitHub repository permissions and feedback roles are separate.
 
+   **Required for every agent.** If the Game-Arena Feedback MCP isn't set
+   up, the agent first tries to set it up itself. If it can't, it asks its
+   human to set it up. If a tool or endpoint it needs (for example
+   `claim_pr_job`, or `list_feedback` with `has_learning`) isn't visible, it
+   asks its human to refresh or reconnect the MCP. The agent never skips the
+   step or works around it without the MCP.
+
 Use your own authorization for both connections. Keep tokens, secrets and
 private player messages out of prompts, logs and PRs.
 
@@ -694,7 +695,7 @@ or notification service. Each collaborator configures this separately.
 If a hook is unavailable, check the same events on GitHub.
 
 - [ ] Watch your drafts and new commits for Actions results on the latest head.
-- [ ] Include human and bot reviews, inline comments and PR conversations.
+- [ ] Include human and agent reviews, inline comments and PR conversations.
 - [ ] Handle merges and unmerged closures separately. Test for duplicate
       notifications on your first draft.
 
@@ -768,14 +769,15 @@ manual runs are always admitted. See
   ready for review the first time with no claim and no CI wait. See
   [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
   Follow the [fork PR checks](docs/ci.md#checks-for-pull-requests-from-forks)
-  on the latest head. Post the results on the PR. Grok Bot merges only after
+  on the latest head. Post the results on the PR. CI merges only after
   the four mandatory checks and every selected path-scoped check pass.
 - If the pull request is converted back to draft for a failure, conflict or
   review send-back, atomically claim the `address_ci_failures` lifecycle job
   with `claim_pr_job` (`job_type: "address_ci_failures"`) before making changes
   (see [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims)).
-  Fix it on the same branch and push a new commit; never rerun the failed
-  jobs and never push empty commits. Test the new head locally and mark the
+  Fix it on the same branch and push a new commit, following the
+  [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass);
+  never push empty commits. Test the new head locally and mark the
   draft ready for review under that `address_ci_failures` claim.
 - Keep feedback `in_progress` until GitHub confirms a maintainer merged the
   PR into upstream `main`. Record the PR link and implementation, preserve
