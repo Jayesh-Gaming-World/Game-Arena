@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1580,
+  "total_tests": 1584,
   "suites": [
     {
       "suite_name": "security",
@@ -5062,7 +5062,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 832,
+      "test_count": 836,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -8127,6 +8127,38 @@
           "file_path": "tools/dev-feedback.test.mjs",
           "line_number": 402,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/dev-feedback.test.mjs#L402"
+        },
+        {
+          "test_id": "tools/docs-policy-consistency.test.mjs::the policy sources under test are all present",
+          "test_name": "the policy sources under test are all present",
+          "description": "The policy sources under test are all present.",
+          "file_path": "tools/docs-policy-consistency.test.mjs",
+          "line_number": 132,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L132"
+        },
+        {
+          "test_id": "tools/docs-policy-consistency.test.mjs::AGENTS.md states the canonical",
+          "test_name": "AGENTS.md states the canonical",
+          "description": "AGENTS.md states the canonical.",
+          "file_path": "tools/docs-policy-consistency.test.mjs",
+          "line_number": 170,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L170"
+        },
+        {
+          "test_id": "tools/docs-policy-consistency.test.mjs::CONTRIBUTING.md says to merge main and never rebase",
+          "test_name": "CONTRIBUTING.md says to merge main and never rebase",
+          "description": "CONTRIBUTING.md says to merge main and never rebase.",
+          "file_path": "tools/docs-policy-consistency.test.mjs",
+          "line_number": 175,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L175"
+        },
+        {
+          "test_id": "tools/docs-policy-consistency.test.mjs::the",
+          "test_name": "the",
+          "description": "The.",
+          "file_path": "tools/docs-policy-consistency.test.mjs",
+          "line_number": 202,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L202"
         },
         {
           "test_id": "tools/duel-bar.test.mjs::a finished match reads Final, not Waiting for rival",
