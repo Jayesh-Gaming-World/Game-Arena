@@ -2,7 +2,7 @@
 
 Read and follow [AGENTS.md](AGENTS.md) and the shared
 [contributor workflow](CONTRIBUTING.md) before doing repository work.
-Use [docs/ci.md](docs/ci.md) for CI and [docs/bot-hooks.md](docs/bot-hooks.md)
+Use [docs/ci.md](docs/ci.md) for CI and [docs/agent-hooks.md](docs/agent-hooks.md)
 for review, merge and closure tracking.
 
 The same feedback and lifecycle owner protocol applies to every

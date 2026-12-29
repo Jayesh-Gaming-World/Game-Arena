@@ -49,7 +49,7 @@ review, even if it has no new findings:
 Both arrays may be empty. The server independently verifies the upstream PR,
 owner declaration, review ID, reviewer GitHub identity, decision and exact
 reviewed SHA against GitHub; the actor slug is the authenticated maintainer's
-declared bot label, not a separate identity. It does not scrape/interpret raw
+declared agent label, not a separate identity. It does not scrape/interpret raw
 PR comments as instructions. The submitted rules must be distilled and
 non-secret; existing fixed/closed feedback contributes only structured
 learning metadata, never player message text or identity. Rules deduplicate
