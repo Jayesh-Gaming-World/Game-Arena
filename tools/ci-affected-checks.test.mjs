@@ -418,7 +418,7 @@ test("the generated test suites catalog runs only Test Suites UI", () => {
 test("feature-scoped developer backend files run their own browser checks", () => {
   const skillset = BROWSER_CHECKS.includes("Agent Skillset UI")
     ? ["Agent Skillset UI"]
-    : ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
+    : ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI"];
   const mappings = [
     [["backend/app/dev_git_workflow.py", "backend/tests/test_dev_git_workflow.py"], ["Git Workflow UI"]],
     [["backend/app/dev_test_suites.py", "backend/tests/test_dev_test_suites.py"], ["Test Suites UI"]],
