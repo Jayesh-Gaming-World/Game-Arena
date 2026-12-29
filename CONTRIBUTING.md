@@ -37,15 +37,16 @@ and the maintainer's bots:
   Actions checks (`enforce-rules`, `security`, `game-performance` and
   `watchdog`) and every selected path-scoped check that runs on the pull
   request finish on the latest head commit.
-- **Full review.** The reviewer reads the whole diff, the tests and the
+- **Full review.** The reviewer claims `pr_review` with `claim_pr_job`
+  (`job_type: "pr_review"`) and reads the whole diff, the tests and the
   quality of the change, including visual quality for UI and game changes,
   and checks that the pull request follows the shared rules below. For UI
   and game changes, the reviewer also checks desktop and mobile web
   responsiveness and viewport coverage.
 - **Changes requested when not satisfied.** If anything falls short, the
   reviewer leaves review comments or requests changes (`REQUEST_CHANGES`)
-  that explain what to fix. When the author pushes new commits, the
-  reviewer re-reviews the updated head automatically.
+  that explain what to fix, and converts the pull request to draft. The
+  author then follows stage 4 (Fix) with a `ready_for_review` claim.
 - **Merge only when satisfied.** The reviewer merges a pull request only
   when the four mandatory checks and every selected path-scoped check that
   runs on the pull request pass and the review is satisfactory, and
@@ -79,17 +80,21 @@ collaborator and every AI assistant a collaborator uses.
 - **Separate, focused, draft-first pull requests.** Give each feedback item
   its own branch and its own pull request, with clean, meaningful commits.
   - Always open the pull request as a draft (`draft: true`).
-  - Keep it a draft until `enforce-rules`, `security`,
+    - When the work is finished, tested locally and pushed, mark it ready for
+    review the first time directly, with no claim and no CI wait.
+  - Before merging, `enforce-rules`, `security`,
     `game-performance` and `watchdog`, and every selected path-scoped
-    check that runs on the pull request, pass on the latest head commit.
-  - Only then mark it ready for review.
+    check that runs on the pull request, must pass on the latest head commit.
+  - If Grok Bot converts it back to draft for a failure, conflict or review
+    send-back, acquire the `ready_for_review` claim with `claim_pr_job`
+    before starting repairs.
   - Never rerun a failed GitHub Actions job. Inspect the failed log, fix the
     pull request or merge current `main` once an unrelated fix lands there,
     and push a new commit. See
     [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
-  - If the maintainer review requests changes, push the fixes to the same
-    pull request branch. The checks run again on the new head, and the
-    reviewer re-reviews automatically.
+    - If the maintainer review requests changes, hold the `ready_for_review`
+    claim while pushing the requested changes to the same pull request branch,
+    then mark it ready again under that claim.
 - **Quality and visual verification.** Aim for high visual quality across
   games, backgrounds, home screens, buttons and the Developer UI. Add
   regression tests for fixes. After the merge, for any UI, layout or game
@@ -129,8 +134,9 @@ the owner is responsible for finishing the task, not merging it.
    cannot be verified, request assignment rather than guessing. Never
    create a competing PR because a watcher is offline.
 3. The same owner monitors reviews, exact-head CI and merge state, including
-   after marking ready. Address requested changes on the same branch and
-   record the last verified step. A notification or passing CI is not
+   after marking ready. If the PR is converted back to draft, acquire the
+   `ready_for_review` claim with `claim_pr_job`, address requested changes on
+   the same branch, mark it ready again and record the last verified step. A notification or passing CI is not
    completion. Set up durable event or periodic reconciliation per
    [bot hooks](docs/bot-hooks.md) before going unattended; report if the
    assistant host cannot run it.
@@ -159,8 +165,8 @@ writes with shared state and a lock or a designated single writer.
 If shared state is unavailable use only one writer. Close once, not per watcher.
 
 The PR owner line is a coordination convention, not a permission or
-server-side lease. For the `ready_for_review` and
-`post_merge_verification` steps, workers coordinate across machines and
+server-side lease. For the `ready_for_review` step (stage 4, Fix),
+`pr_review` (stage 5) and `post_merge_verification` (stage 6), workers coordinate across machines and
 same-account bots with the atomic PR lifecycle job claims in
 [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 Resolve contested or ambiguous ownership explicitly.
@@ -201,12 +207,13 @@ On every scheduled run:
    independently verified upstream baseline failure, and a human-only or
    protected-file blocker. Treat a review change request or merge conflict
    as actionable work as well.
-4. The designated source-repair writer MUST reproduce and resolve
+4. After acquiring the `ready_for_review` claim with `claim_pr_job`
+   (`job_type: "ready_for_review"`), the writer MUST reproduce and resolve
    change-related failures on the same owned PR branch, add or update
    meaningful regression tests in a recognized test path, run applicable
    tests, and push without force using the expected tip. Preserve upstream
-   changes and unrelated work. Recheck latest-head CI after each push and
-   follow the same repair loop until green. Never bypass a gate, weaken
+   changes and unrelated work. After pushing, mark the pull request ready
+   again under the `ready_for_review` claim. Never bypass a gate, weaken
    assertions, submit dummy tests or change maintainer-only files. Never
    rerun a failed GitHub Actions job, including a failure that looks
    transient. Inspect the failed job log, fix any pull request issue (or
@@ -218,11 +225,16 @@ On every scheduled run:
    them separately; do not expand the change beyond its assigned scope. A
    baseline failure is not permission to skip a mandatory gate, and a
    nonblocking check does not establish applicable feature verification.
-5. Once `enforce-rules`, `security`, `game-performance` and `watchdog`,
-   plus applicable verification, pass on the exact latest head, claim the
-   `ready_for_review` job and follow its locked-action protocol. Keep review
-   follow-up active and leave merging to the maintainer. After a confirmed
-   merge, claim `post_merge_verification`, reconcile fixed status, sync,
+5. If a finished, locally tested draft has never been marked ready, mark it
+   ready directly, with no claim and no CI wait. After finishing stage 4
+   (Fix), mark the pull request ready under the held `ready_for_review` claim
+   using `begin_pr_action` (`action: "mark_ready"`) → mark ready →
+   `finish_pr_action` → `complete_pr_job`. Keep review follow-up active and
+   leave merging to Grok Bot, which claims `pr_review` once `enforce-rules`,
+   `security`, `game-performance`, `watchdog` and every selected path-scoped
+   check pass on the exact latest head. After a confirmed merge, claim
+   `post_merge_verification` with `claim_pr_job`
+   (`job_type: "post_merge_verification"`), reconcile fixed status, sync,
    verify merged behavior, close feedback with evidence, and read back the
    result. Follow [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims)
    for all of these actions.
@@ -242,27 +254,23 @@ claim protocol:
 | Operation | Local primary | Cloud standby |
 | --- | --- | --- |
 | Discover owned PRs and diagnose CI/review failures | Yes | Yes, including when the local machine is offline |
-| Change PR source/tests, resolve conflicts, address review requests | Designated single writer | Only after an explicit exclusive handoff or a separately deployed, verified atomic source-repair lease |
-| Mark ready for review | Atomic `ready_for_review` claim | Same atomic claim, subject to cloud eligibility delay |
-| Post-merge verification and feedback closure | Atomic `post_merge_verification` claim | Same atomic claim, subject to cloud eligibility delay |
+| Mark a finished pull request ready for the first time | No claim, no CI wait | No claim, no CI wait |
+| Stage 4 (Fix): change PR source/tests, resolve conflicts, address review requests and mark ready again | Acquire `ready_for_review` with `claim_pr_job` before starting | Same `ready_for_review` claim, subject to cloud eligibility delay |
+| Post-merge verification and feedback closure | Atomic `post_merge_verification` claim | Same `post_merge_verification` claim, subject to cloud eligibility delay |
 
-The deployed lifecycle claim types do **not** serialize branch repair.
-An empty claim list, expired readiness claim, or unavailable local machine
-does not prove that no source writer is active. The cloud must not edit or
-push a branch merely because checks are failing or the local machine is
-offline. For a manual source-repair handoff, explicitly record the PR(s),
-new writer, current head and checkpoint, stop the previous writer and
-verify it has no in-flight branch edits before the new writer starts.
-Reconcile any uncertain prior write before continuing. The local primary
-must also serialize against its own overlapping runs and interactive agents;
-an expected-tip check protects a push but is not itself a writer lock.
-The original logical owner remains unchanged when only the worker changes.
-When shared coordination is missing or uncertain, fail closed; use a
-verified single writer rather than concurrent branch mutations. Both
-workers can still do read-only diagnosis and participate in the deployed
-atomic claims independently of source repair when those claim tools are
-healthy and the job is eligible (cloud eligibility requires at least five
-minutes per the [worker eligibility rules](docs/pr-lifecycle-claims.md#worker-identity-and-eligibility)).
+Both local and cloud workers MUST hold the `ready_for_review` claim
+(`claim_pr_job` with `job_type: "ready_for_review"`) before editing or pushing
+a pull request in stage 4 (Fix), and renew it until the pull request is
+marked ready again. This stops a bot's local and cloud workers from both
+fixing the same pull request. An unavailable local machine does not prove
+that no source writer is active. Take over an expired `ready_for_review`
+claim only through the claim protocol, and reconcile any uncertain prior
+write before continuing. If a previous writer did not follow this protocol,
+explicitly record the PR(s), new writer, current head and checkpoint, stop
+the previous writer and verify it has no in-flight branch edits before the
+new writer starts. The original logical owner remains unchanged when only
+the worker changes. When shared coordination is missing or uncertain, fail
+closed. Both workers can still do read-only diagnosis.
 
 ### Always-on and on-demand work
 
@@ -279,16 +287,22 @@ minutes per the [worker eligibility rules](docs/pr-lifecycle-claims.md#worker-id
 1. Open or create the feedback item and mark it `in_progress`.
 2. Work on a separate branch and open the pull request as a **draft** with
    exactly one `Feedback: #<id>` reference and a `Lifecycle-Owner: <github_login> (<actor>)` line.
-3. While it is a draft, wait until all four mandatory GitHub Actions checks
-   and every selected path-scoped check that runs on the pull request pass
-   on the latest head, then mark it **ready for review**.
-4. The always-on maintainer review waits for the checks, then reviews the
+3. Once finished, tested locally and pushed, mark it **ready for review**
+   directly, with no claim and no CI wait.
+4. Grok Bot admits ready pull requests first. If a check fails or the pull
+   request conflicts with `main`, Grok Bot removes `ci:admitted`, converts it
+   to draft and posts one note.
+5. When every selected check passes on that head, Grok Bot acquires
+   `pr_review` with `claim_pr_job` (`job_type: "pr_review"`), then reviews the
    diff, tests and quality.
-5. If changes are requested, push fixes to the same branch. The checks and
-   the re-review run again on the new head.
-6. When the reviewer is satisfied, the pull request is merged into `main`,
+6. For a failure, conflict or review send-back, the author acquires
+   `ready_for_review` with `claim_pr_job` (`job_type: "ready_for_review"`)
+   before fixing the same branch, then pushes and marks it ready again.
+7. When the reviewer is satisfied, the pull request is merged into `main`,
    and the linked feedback item is marked `fixed`.
-7. The lifecycle owner syncs and verifies merged `main`. After visual verification on both desktop web (e.g.,
+8. The lifecycle owner acquires `post_merge_verification` with `claim_pr_job`
+   (`job_type: "post_merge_verification"`), then syncs and verifies merged
+   `main`. After visual verification on both desktop web (e.g.,
    1280×800) and mobile web (e.g., 390×844, plus landscape when relevant)
    for UI, layout or game changes, the feedback item is marked `closed`.
 
@@ -341,7 +355,7 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
     `is:pr is:open author:<login> label:actor:<actor>` to find the pull
     requests you still own, then fix failed checks, resolve merge
     conflicts, address review feedback and mark each one ready for review
-    once the mandatory checks and every selected path-scoped check pass.
+as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
   - **Merged pull requests:** search
     `is:pr is:merged author:<login> label:actor:<actor>` to catch recently
     merged pull requests whose linked `Feedback: #<id>` is still
@@ -379,67 +393,91 @@ coding assistant such as ChatGPT, Claude, Gemini, Grok Bot or any other.
   logical owner can follow the
   [ChatGPT/Codex scheduler setup and failover guide](docs/CHATGPT_SCHEDULER_SETUP.md).
 - **Handoff lifecycle.**
-  1. **Draft:** the lifecycle owner fixes failed checks, resolves merge
-     conflicts and addresses review comments on the same branch, then marks
-     the pull request ready for review as soon as the work is finished and
-     pushed. CI does not need to be green first: the CI admin reviews and
-     merges once the admitted run on that head is green, or sends it back to
-     draft if a check fails.
-  2. **Ready for review:** the maintainer or merge bot reviews it, requests
-     changes (which returns it to the owner) or merges it and marks the
-     feedback item `fixed`.
-  3. **Merged and `fixed`:** the lifecycle owner verifies merged `main` on
-     desktop web and mobile web, then closes the feedback item.
+  1. **Build:** the lifecycle owner implements, tests locally, pushes and
+     marks the pull request ready for review directly, with no claim and no
+     CI wait.
+  2. **CI admission, review and merge:** Grok Bot admits ready pull requests
+     first. Once every selected check passes on that head, it acquires the
+     `pr_review` claim with `claim_pr_job`, then merges and marks the feedback
+     item `fixed`, or sends the pull request back to draft.
+  3. **Failure, conflict or review send-back:** Grok Bot converts the pull
+     request to draft. The lifecycle owner acquires the `ready_for_review`
+     claim with `claim_pr_job` before fixing failed checks, resolving merge
+     conflicts or addressing review comments on the same branch, then pushes
+     and marks it ready for review under that `ready_for_review` claim.
+  4. **Merged and `fixed`:** the lifecycle owner acquires the
+     `post_merge_verification` claim with `claim_pr_job`, verifies merged
+     `main` on desktop web and mobile web, then closes the feedback item.
+  See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 
 ## PR ownership and the ready loop
 
-Each PR has exactly one owner per stage. Nobody waits on a note.
+Every bot follows these six stages.
 
-| Stage | Owner | What happens |
-| --- | --- | --- |
-| Build | Author bot (`Lifecycle-Owner`) | Branch, draft PR, run the affected tests locally, push. |
-| Ready | Author bot | Claim `ready_for_review` on the exact head SHA and mark the PR ready as soon as the work is finished and pushed. CI does not need to be green first. Marking ready starts no CI. |
-| CI | CI admin (grok-bot) | Admits PRs with `ci:admitted`, ready PRs ahead of drafts. Fixes flaky tests and main CI failures itself. |
-| Review and merge | CI admin | Reviews as soon as the admitted run on that head is green, then merges or requests changes. If a green PR is still a draft because its bot is quiet, the CI admin marks it ready. |
-| Verify and close | Author bot | After merge, claim `post_merge_verification`, verify merged `main` on desktop and mobile web, then close the feedback item. |
+| # | Stage | Owner | Responsibility |
+| --- | --- | --- | --- |
+| 1 | Build | Author bot (`Lifecycle-Owner`) | Implement, test locally, push and mark ready. No claim, no CI wait. |
+| 2 | CI admission | Grok Bot (CI admin) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
+| 3 | Failure or conflict | Grok Bot | Remove `ci:admitted`, convert the PR to draft, post one note listing what failed. |
+| 4 | Fix | Author bot | Acquire `claim_pr_job` with `job_type: "ready_for_review"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "ready_for_review"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `ready_for_review` claim stops a bot's local and cloud workers from both fixing the same PR. |
+| 5 | Review and merge | Grok Bot | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
+| 6 | Post-merge verification | Author bot | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
-**Kick-out loop.** If any check fails, or the PR conflicts with `main`, the CI
-admin removes `ci:admitted`, converts the PR to draft and posts one note
-listing what failed. The author fixes it, pushes a new head and claims
-`ready_for_review` again on that new head SHA (the server starts a new round
-for a changed head; `eligible_at` is the time of the push). Then it marks the
-PR ready again. A review send-back works the same way and can be re-claimed
-on the same head. Never wait for a `ci-green` note. Never rerun failed jobs
-and never push empty commits. The review-knowledge check is optional.
+Each PR has exactly one owner per stage. Marking ready starts no CI. Before
+merging, all four mandatory GitHub Actions checks (`enforce-rules`,
+`security`, `game-performance` and `watchdog`) and every selected
+path-scoped check must pass on the current head. If a green PR is still a
+draft because its author is quiet, the CI admin marks it ready itself.
+Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
+failed jobs and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 
 ## Atomic PR lifecycle job claims
 
 The Feedback MCP stores atomic PostgreSQL PR lifecycle jobs
-(`pr_lifecycle_jobs`) for two steps: `ready_for_review` and
-`post_merge_verification`. Every bot, AI assistant, automated scheduler and
+(`pr_lifecycle_jobs`) for stage 4 (`ready_for_review`), stage 5
+(`pr_review`) and stage 6 (`post_merge_verification`). Every bot, AI assistant, automated scheduler and
 human contributor, including Claude, ChatGPT, Gemini, Grok Bot,
 `jayeshVenkat`'s own bots and every collaborator, MUST use these claims.
 Full lease, fencing, generation and reconciliation semantics are in
 [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md).
 
-- **Claim `ready_for_review` before marking a pull request ready.** Keep the
-  pull request a draft while you are still working on it. Once the work is
-  finished, pushed and verified locally, mark it ready as soon as the work is finished and pushed; CI does not need to be green first (Jayesh, Dec 28, 2026). Marking ready starts no CI; the CI admin admits it with `ci:admitted`, and reviews and merges once that admitted run is green, or sends it back to draft if a check fails. A green run is
-  still required before merge, never before ready. Marking ready no longer waits for CI, but a pull request is merged only after all four mandatory GitHub Actions checks (`enforce-rules`, `security`, `game-performance` and `watchdog`) pass on its current head. Then, before
-  marking it ready for review, the worker MUST atomically claim the
-  `ready_for_review` job with `claim_pr_job`, using the exact head SHA.
-  Failed GitHub Actions jobs are never rerun (see
-  [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass)). If the
-  claim is not acquired (for example busy, too early, blocked or already
-  completed), do not mark the pull request ready; skip it or reconcile as
-  the protocol describes. While holding the claim, renew it with
-  `renew_pr_claim`, lock the `mark_ready` action with `begin_pr_action`, mark
-  the pull request ready for review, read back that it is no longer a draft,
-  record the verified result with `finish_pr_action` (`verified: true`), and
+- **Mark ready the first time without a claim; claim `ready_for_review` in
+  the Fix stage (stage 4).** Keep the pull request a draft while you are still
+  working on it. The first time the work is finished, tested locally and
+  pushed, the worker marks it ready for review directly, without any claim and
+  without waiting for CI. A pull request is merged only after all four
+  mandatory GitHub Actions checks (`enforce-rules`, `security`,
+  `game-performance` and `watchdog`) and every selected path-scoped check
+  pass on its current head.
+  In stage 4 (Fix), after the pull request is converted back to draft for a
+  failed check, a merge conflict or a review send-back, and before fixing it,
+  the worker MUST atomically claim the `ready_for_review` job with
+  `claim_pr_job` (`job_type: "ready_for_review"`), using the current head
+  SHA. This `ready_for_review` claim stops a bot's local and cloud workers
+  from both fixing the same pull request. If the
+  `ready_for_review` claim is not acquired (for example busy, too early,
+  blocked or already completed), do not start any repair work and do not mark the pull request ready; skip it or reconcile as
+  the protocol describes. While holding the `ready_for_review` claim, renew
+  it with `renew_pr_claim`, fix the pull request and push a new commit. If
+  the head changed, call `claim_pr_job` again with
+  `job_type: "ready_for_review"`, the same `worker_id` and `invocation_id`,
+  and the new head SHA to move the `ready_for_review` claim to that head,
+  and use the returned generation. Then, with
+  `job_type: "ready_for_review"`, lock the action with `begin_pr_action`
+  (`action: "mark_ready"`), mark the pull request ready for review, read back
+  that it is no longer a draft, record the verified result with
+  `finish_pr_action` (`action: "mark_ready"`, `verified: true`), and
   complete the job with `complete_pr_job`. Use `retry_pr_action` only after a
   definite read-back that the action was not applied. Inspect job state with
   `list_pr_jobs` and `get_pr_job`, and release idle work with
-  `release_pr_claim`.
+  `release_pr_claim`. Failed GitHub Actions jobs are never rerun (see [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass)).
+- **Claim `pr_review` before reviewing and merging.** Once every selected
+  check passes on the current head in an admitted run, Grok Bot claims the
+  review with `claim_pr_job` (`job_type: "pr_review"`), then merges the pull
+  request or converts it back to draft with comments. It completes the
+  `pr_review` job with `complete_pr_job` (`outcome: "approved_merged"` or
+  `outcome: "changes_requested"`). A send-back goes to stage 4 (Fix). See
+  [PR review rounds](docs/pr-lifecycle-claims.md#pr-review-rounds-pr_review).
 - **Claim `post_merge_verification` before post-merge verification and
   closure.** After GitHub confirms the merge into upstream `main`, and before
   running post-merge verification of merged `main` (desktop web, e.g.
@@ -447,7 +485,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   UI, layout or game changes; rendered docs and links or an end-to-end check
   otherwise) and before closing the linked feedback item with
   `close_feedback` (`status: "closed"`), the worker MUST atomically claim the
-  `post_merge_verification` job with `claim_pr_job`, using the merge commit
+  `post_merge_verification` job with `claim_pr_job` (`job_type: "post_merge_verification"`), using the merge commit
   SHA. If the claim is not acquired, do not run the verification on behalf of
   another holder and do not close the feedback item. Lock the applicable
   `mark_fixed`, `sync_fork` and `close_feedback` actions with
@@ -460,9 +498,10 @@ Full lease, fencing, generation and reconciliation semantics are in
   once only when `retry_pr_action` grants it, and keep the lock and report
   the blocker when the outcome is uncertain.
 - **Unavailable coordination means no write.** If the lifecycle claim tools
-  are unavailable or the claim cannot be verified, do not mark the pull
-  request ready for review and do not close the feedback item; record the
-  blocker.
+  are unavailable or the required claim cannot be verified, stop work in
+  stages 4, 5 and 6: in those stages, do not mark the pull request ready for
+  review and do not close the feedback item; record the blocker. The first
+  time a pull request is marked ready in stage 1 (Build) needs no claim.
 - **PR bodies do not need a claim ID.** Keep the pull request body
   unchanged: exactly one `Feedback: #<id>` reference and the
   `Lifecycle-Owner: <github_login> (<actor>)` line. Claim IDs and lease
@@ -483,8 +522,7 @@ other assistant or scheduler, and human contributors.
   `security`, `game-performance` and `watchdog`) and every path-scoped
   browser check. Do not use **Re-run jobs**, **Re-run failed jobs** or
   **Re-run all jobs**, and do not ask anyone to.
-- **All selected checks must pass.** Before claiming `ready_for_review`,
-  marking a pull request ready for review, or merging it, all four mandatory
+- **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
   checks **and** every selected path-scoped check that runs on that pull
   request must pass on the latest head. A Lobby startup browser check that
   path scoping does not select is left out of the dynamic matrix, so it never
@@ -492,7 +530,7 @@ other assistant or scheduler, and human contributors.
   missing check. `two-players` runs in its own workflow and still starts when
   it is not needed: it logs `Skipping two-players` and exits 0, which counts
   as a pass. A failed or pending selected check, or a selected check that
-  should have run but is missing, blocks ready for review and merge, even
+  should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
 - **Action on failure.** Do not wait for a maintainer to click
   **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
@@ -588,8 +626,10 @@ identity and feedback access. Look for an existing branch or PR and resume
 it if available. Flag any step you cannot perform with your current access.
 Use an isolated checkout and leave my regular checkout and port 8000 alone.
 Run applicable tests. Open or reuse a draft from my fork to upstream main.
-Verify the diff and report Actions results on the PR. Mark it ready when
-the required checks pass and the change is verified. Leave merging to a
+Verify the diff locally. Mark it ready as soon as the work is finished and
+pushed, with no claim and no CI wait. If it is sent back to draft, claim
+ready_for_review with claim_pr_job (job_type "ready_for_review") before
+fixing it, then push and mark it ready again. Leave merging to a
 maintainer. Continue tracking until verified feedback closure. Record a stable lifecycle
 owner ID per CONTRIBUTING.md. After merge, sync, verify and update feedback
 per AGENTS.md.
@@ -632,8 +672,7 @@ other dependencies pass. A pull request that is not admitted still gets a
 green `ci-admission` check, with `Admitted: no — heavy CI will skip` in its
 summary. `ci-admission` fails only when it cannot determine admission, for
 example after the GitHub API fails three attempts. A green workflow run can
-therefore be one whose heavy CI was skipped. Mark a pull request ready or
-merge it only after a successful admitted run on its current head: check the
+therefore be one whose heavy CI was skipped. Review or merge a pull request only after a successful admitted run on its current head: check the
 `ci-admission` summary (or its `Admitted: yes — heavy CI will run` step
 through the Actions jobs API) and every selected check. Pushes to `main` and
 manual runs are always admitted. See
@@ -641,19 +680,27 @@ manual runs are always admitted. See
 
 ## Verify and finish
 
-- Follow the [fork PR checks](docs/ci.md#checks-for-pull-requests-from-forks)
-  on the latest head. Post the results on the PR. Fix failures on the same
-  branch and push a new commit; never rerun the failed jobs. Verify the new
-  head and mark the draft ready for review, after
-  atomically claiming the `ready_for_review` lifecycle job (see
-  [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims)).
+- When the work is finished, tested locally and pushed, mark the pull request
+  ready for review the first time with no claim and no CI wait. See
+  [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
+  Follow the [fork PR checks](docs/ci.md#checks-for-pull-requests-from-forks)
+  on the latest head. Post the results on the PR. Grok Bot merges only after
+  the four mandatory checks and every selected path-scoped check pass.
+- If the pull request is converted back to draft for a failure, conflict or
+  review send-back, atomically claim the `ready_for_review` lifecycle job
+  with `claim_pr_job` (`job_type: "ready_for_review"`) before making changes
+  (see [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims)).
+  Fix it on the same branch and push a new commit; never rerun the failed
+  jobs and never push empty commits. Test the new head locally and mark the
+  draft ready for review under that `ready_for_review` claim.
 - Keep feedback `in_progress` until GitHub confirms a maintainer merged the
   PR into upstream `main`. Record the PR link and implementation, preserve
   the learning metadata and confirm the report is `fixed`.
 - Check that upstream contains the merge. Fast-forward your fork, then the
   isolated checkout, and verify all three SHAs match. Stop on divergence.
   Before post-merge verification and before closing, atomically claim the
-  `post_merge_verification` lifecycle job (see
+  `post_merge_verification` lifecycle job with `claim_pr_job`
+  (`job_type: "post_merge_verification"`) (see
   [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims)).
   Check the push run for that revision. For UI, layout or game changes,
   visually verify merged `main` on both desktop web (e.g., 1280×800) and
