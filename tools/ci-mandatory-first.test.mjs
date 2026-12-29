@@ -55,22 +55,23 @@ test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
   assert.doesNotMatch(p, /npm ci|setup-node/, "the plan job must stay fast and install nothing");
 });
 
-test("the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks", () => {
+test("the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and starts alongside the four mandatory checks", () => {
   const lobby = job("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
-  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, ci-admission\]/);
+  assert.match(lobby, /needs: \[plan, manual-browser-build, ci-admission\]/);
   assert.match(lobby, /^      max-parallel: \$\{\{ github\.event_name == 'pull_request' && 2 \|\| 4 \}\}$/m);
   assert.match(lobby, /fail-fast: false/);
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
   assert.match(lobby, /needs\.plan\.outputs\.has_suites == 'true'/);
-  for (const name of MANDATORY) assert.match(lobby, new RegExp("needs\\." + name + "\\.result == 'success'"), name);
+  for (const name of MANDATORY) assert.doesNotMatch(lobby, new RegExp("needs\\." + name + "\\.result"), name);
   assert.doesNotMatch(lobby, /steps\.affected/, "suites left out of the matrix never boot a runner");
   assert.doesNotMatch(lobby, /- check: /);
 });
 
 test("the browser startup check is planned and gated the same way", () => {
   const browser = job("browser");
-  assert.match(browser, /needs: \[plan, enforce-rules, security, game-performance, watchdog, ci-admission\]/);
+  assert.match(browser, /needs: \[plan, ci-admission\]/);
+  for (const name of MANDATORY) assert.doesNotMatch(browser, new RegExp("needs\\." + name + "\\.result"), name);
   assert.match(browser, /needs\.plan\.outputs\.browser == 'true'/);
   assert.doesNotMatch(browser, /steps\.affected/);
   assert.match(browser, /node tools\/rollback\.mjs/);
@@ -161,4 +162,16 @@ test("browser jobs consume a successful same-revision artifact without rebuildin
   assert.match(lobby, /ci-web-artifact\.sh unpack/);
   assert.match(lobby, /ci-browser-suites\.mjs --check/);
   assert.doesNotMatch(lobby, /npm ci|build-web|build:models|npm run build/);
+});
+
+test("each mandatory check has a fail-fast watcher that cancels only this run", () => {
+  for (const gate of MANDATORY) {
+    const watcher = job("gate-fail-fast-" + gate);
+    assert.match(watcher, new RegExp("^    needs: " + gate + "$", "m"), gate);
+    assert.match(watcher, /^    if: failure\(\)$/m, gate);
+    assert.match(watcher, /actions: write/);
+    assert.match(watcher, /actions\/runs\/\$\{GITHUB_RUN_ID\}\/cancel/);
+    assert.doesNotMatch(watcher, /actions\/runs\?(?!\/\$\{GITHUB_RUN_ID\})/, "must not target other runs");
+  }
+  assert.match(job("lobby"), /Wait for the shared browser build/);
 });
