@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PanelHeader } from "../PanelHeader";
 import { gitWorkflowErrorMessage, listGitWorkflow, WORKFLOW_PAGE_LIMIT } from "./gitWorkflowApi";
 import {
-  CLAIM_LABELS, claimResultLabel, claimShowsTick, orderedClaims, reviewCommentsUrl, workflowJobLabel, EMPTY_WORKFLOW_FILTERS, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
+  CLAIM_LABELS, claimResultLabel, claimShowsTick, derivePostReadySteps, derivePreReady, orderedClaims, reviewCommentsUrl, showPreReadyRowPill, workflowJobLabel, EMPTY_WORKFLOW_FILTERS, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, effectiveClaimState,
   elapsedLabel, filterWorkflowRows, leaseLabel, ownerActorLabel, parsedTime, safePrUrl, workerLabel, workflowExpandedKey,
   githubObservationLagsLifecycle, reconcileWorkflowSnapshot,
+  DEFAULT_WORKFLOW_SORT, WORKFLOW_SORT_OPTIONS, sortWorkflowRows, workflowPriorityLabel, workflowPriorityTier,
+  type WorkflowSort,
   workflowActionLabel, workflowRowKey, workflowStageLabel, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_STALE_MS,
-  type ClaimState, type WorkflowClaim, type WorkflowFilters, type WorkflowFilterStage, type WorkflowRow, type WorkflowSnapshot,
+  type ClaimState, type PreReadyStepStatus, type PreReadySummary, type WorkflowClaim, type WorkflowFilters, type WorkflowFilterStage, type WorkflowRow, type WorkflowSnapshot,
 } from "./gitWorkflowModel";
 import "./gitWorkflow.css";
 
@@ -33,6 +35,20 @@ function StagePill({ stage }: { stage: WorkflowRow["stage"] }) {
   return <span className="devfb-status" data-tone={stageTone(stage)}>{workflowStageLabel(stage)}</span>;
 }
 
+function PreReadyPill({ preReady }: { preReady: PreReadySummary }) {
+  return <span className="devfb-status devgw-pre-pill" data-tone={preReady.summary_tone} data-pre-ready-summary={preReady.summary_key}>
+    {preReady.summary_label}
+  </span>;
+}
+
+function stepGlyph(status: PreReadyStepStatus) {
+  if (status === "completed") return "✓";
+  if (status === "active") return "●";
+  if (status === "failed") return "!";
+  if (status === "optional") return "○";
+  return "·";
+}
+
 function DoneTick() {
   return <span className="devgw-done-tick" role="img" aria-label="Completed" title="Completed">✓</span>;
 }
@@ -55,6 +71,18 @@ function ReviewCommentsLink({ claim, row }: { claim: WorkflowClaim; row: Workflo
   const pr = claim.pr_number ?? row.pr_number;
   return <a className="devfb-btn devgw-comments" href={href} target="_blank" rel="noopener noreferrer"
     aria-label={`PR comments for PR #${pr} (opens in a new tab)`}>PR comments <span aria-hidden="true">↗</span></a>;
+}
+
+function PriorityMarks({ row }: { row: WorkflowRow }) {
+  if (!row.pr_number) return null;
+  const tier = workflowPriorityTier(row);
+  const label = workflowPriorityLabel(tier);
+  const running = typeof row.running_checks === "number" && row.running_checks > 0 ? row.running_checks : 0;
+  if (!label && !running) return null;
+  return <span className="devgw-pr-meta">
+    {label ? <span className="devgw-priority" data-tier={tier}>{label}</span> : null}
+    {running ? <span className="devgw-moving" title={`${running} CI ${running === 1 ? "check" : "checks"} running`}>{running} running</span> : null}
+  </span>;
 }
 
 function PrLink({ row }: { row: WorkflowRow }) {
@@ -127,17 +155,60 @@ function Metric({ label, value, sub }: { label: string; value: string; sub?: str
 }
 
 function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) {
+  const preReady = derivePreReady(row);
+  const postReadySteps = derivePostReadySteps(row, now);
+  const preMeta: string[] = [];
+  if (preReady.head_ref) preMeta.push(`Branch: ${preReady.head_ref}`);
+  if (preReady.author_note) preMeta.push(preReady.author_note);
+  if (preReady.ci && preReady.ci.total > 0) {
+    const parts = [`${preReady.ci.passed}/${preReady.ci.total} passed`];
+    if (preReady.ci.failed > 0) parts.push(`${preReady.ci.failed} failed`);
+    if (preReady.ci.pending > 0) parts.push(`${preReady.ci.pending} running`);
+    preMeta.push(`CI: ${parts.join(", ")}`);
+  }
+  if (preReady.pass_count > 1) preMeta.push(`Pass ${preReady.pass_count}`);
+  if (preReady.draft_created_at) preMeta.push(`Draft opened ${displayTime(preReady.draft_created_at)}`);
+
   return <section className="devgw-detail" id="devgw-detail" aria-label={`Workflow details for feedback #${row.feedback_id}`}>
     <div className="devgw-detail-heading"><h2>Feedback #{row.feedback_id}</h2><PrLink row={row} /><StagePill stage={row.stage} /></div>
     <p>{row.message}</p>
-    <ol aria-label="Workflow stages" className="devgw-timeline">
-      {WORKFLOW_STAGES.filter(([key]) => key !== "unknown" || row.stage === "unknown").map(([key, label]) => (
-        <li key={key} data-current={key === row.stage} aria-current={key === row.stage ? "step" : undefined}>
-          <span className="devgw-timeline-dot" aria-hidden="true">{key === row.stage ? "●" : "·"}</span>{label}
-        </li>
-      ))}
-    </ol>
-    <p className="devgw-muted">Current observed stage; earlier steps are not an independently verified event history.</p>
+    <div className="devgw-tracks" aria-label="Workflow stages">
+      <div className="devgw-track" data-track="pre-ready">
+        <div className="devgw-track-head">
+          <span className="devgw-track-title">Pre-ready · Author workflow</span>
+          <PreReadyPill preReady={preReady} />
+        </div>
+        <ol aria-label="Pre-ready workflow steps" className="devgw-timeline devgw-stepper">
+          {preReady.steps.map((step) => (
+            <li key={step.key} data-step={step.key} data-step-status={step.status} data-current={step.status === "active"} aria-current={step.status === "active" ? "step" : undefined}>
+              <span className="devgw-timeline-dot" aria-hidden="true">{stepGlyph(step.status)}</span>
+              <span className="devgw-step-label">
+                {step.label}
+                {step.badge ? <span className="devgw-step-badge" title={`${preReady.pass_count} fix/sync passes`}>{step.badge}</span> : null}
+              </span>
+              {step.detail ? <span className="devgw-step-detail">{step.detail}</span> : null}
+            </li>
+          ))}
+        </ol>
+        {preMeta.length ? <p className="devgw-track-meta">{preMeta.join(" · ")}</p> : null}
+      </div>
+      <div className="devgw-track" data-track="post-ready">
+        <div className="devgw-track-head">
+          <span className="devgw-track-title">Post-ready · Review &amp; release</span>
+          <StagePill stage={row.stage} />
+        </div>
+        <ol aria-label="Post-ready workflow steps" className="devgw-timeline devgw-stepper">
+          {postReadySteps.map((step) => (
+            <li key={step.key} data-step={step.key} data-step-status={step.status} data-current={step.status === "active"} aria-current={step.status === "active" ? "step" : undefined}>
+              <span className="devgw-timeline-dot" aria-hidden="true">{stepGlyph(step.status)}</span>
+              <span className="devgw-step-label">{step.label}</span>
+              {step.detail ? <span className="devgw-step-detail">{step.detail}</span> : null}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+    <p className="devgw-muted">Optional Build &amp; Verify steps stay muted when omitted. Current observed stage reflects feedback, claims, and GitHub PR state.</p>
     <dl className="devgw-metrics">
       <Metric label="Feedback status" value={workflowActionLabel(row.feedback_status)} />
       <Metric label="GitHub PR state" value={row.pr_state ? workflowActionLabel(row.pr_state) : "Not known"} />
@@ -192,6 +263,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
   const [feedbackId, setFeedbackId] = useState<number | null>(null);
   const [offset, setOffset] = useState(0);
   const [filters, setFilters] = useState<WorkflowFilters>(EMPTY_WORKFLOW_FILTERS);
+  const [sort, setSort] = useState<WorkflowSort>(DEFAULT_WORKFLOW_SORT);
   const [selected, setSelected] = useState<string | null>(null);
   const [tick, setTick] = useState(() => performance.now());
   const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
@@ -286,7 +358,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
   const liveLabel = liveState === "live" ? "Feedback and claims auto-refresh every 5 seconds while visible. GitHub PR data has its own observation time." : liveText;
   const connecting = !data && !error && !hidden;
   const now = snapshot?.serverMs == null ? null : snapshot.serverMs + Math.max(0, tick - snapshot.observedAt);
-  const visible = filterWorkflowRows(rows, filters, now);
+  const visible = sortWorkflowRows(filterWorkflowRows(rows, filters, now), sort);
   const actors = [...new Set(rows.flatMap((row) => row.claims.length ? row.claims.map((claim) => claim.actor ?? row.actor) : [row.actor]).filter((actor): actor is string => Boolean(actor)))].sort();
   const workers = [...new Set(["local-primary", "cloud-standby", "unclaimed", ...rows.flatMap((row) => row.claims.map((claim) => claim.worker_id ?? "unclaimed"))])];
   const states = rows.flatMap((row) => row.claims.map((claim) => claimStatus(claim, now)));
@@ -311,7 +383,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
     if (stage === "fixed") return data.fixed_total ?? rows.filter(row => row.feedback_status === stage).length;
     return data.stage_counts?.[stage] ?? rows.filter(row => row.stage === stage).length;
   };
-  const clear = () => { setIdInput(""); setFeedbackId(null); setOffset(0); setFilters(EMPTY_WORKFLOW_FILTERS); setSelected(null); };
+  const clear = () => { setIdInput(""); setFeedbackId(null); setOffset(0); setFilters(EMPTY_WORKFLOW_FILTERS); setSort(DEFAULT_WORKFLOW_SORT); setSelected(null); };
   const total = data?.total ?? 0;
   const end = Math.min(offset + rows.length, total);
 
@@ -348,6 +420,11 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
         <SelectFilter label="Actor" value={filters.actor} options={[...new Set([...actors, ...(filters.actor ? [filters.actor] : [])])].map((actor) => ({ value: actor, label: actor }))} onChange={(value) => updateFilter("actor", value)} />
         <SelectFilter label="Worker" value={filters.worker} options={[...new Set([...workers, ...(filters.worker ? [filters.worker] : [])])].map((worker) => ({ value: worker, label: workerLabel(worker) }))} onChange={(value) => updateFilter("worker", value)} />
         <SelectFilter label="Claim status" value={filters.claim} options={Object.entries(CLAIM_LABELS).map(([value, label]) => ({ value, label }))} onChange={(value) => updateFilter("claim", value as ClaimState | "")} />
+        <label className="devfb-field"><span>Sort</span>
+          <select value={sort} aria-label="Sort pull requests" data-sort={sort} onChange={(event) => { setSelected(null); setSort(event.target.value as WorkflowSort); }}>
+            {WORKFLOW_SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </label>
         <button type="button" className="devfb-btn" onClick={clear}>Clear filters</button>
       </div>
       {invalidId ? <p className="devgw-warning" role="alert">Enter a valid positive feedback ID. Search has not changed.</p> : null}
@@ -362,15 +439,17 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
         {visible.map((row) => {
           const key = workflowRowKey(row);
           const expanded = selectedKey === key;
+          const preReady = derivePreReady(row);
+          const showPrePill = showPreReadyRowPill(row, preReady);
           return <article className="devgw-row" key={key} data-feedback-id={row.feedback_id} data-stage={row.stage} data-selected={expanded} data-changed={(snapshot?.changedUntil.get(row.feedback_id) ?? 0) > tick}>
             <div className="devgw-row-main">
               <div>
                 <button type="button" className="devgw-inspect" aria-label={`Inspect feedback #${row.feedback_id}`} aria-expanded={expanded} aria-controls={expanded ? "devgw-detail" : undefined} onClick={() => setSelected(expanded ? "" : key)}>
                   <span className="devfb-id">#{row.feedback_id}</span><span>{row.message}</span><span className="devgw-muted" aria-hidden="true">{expanded ? "▾" : "▸"}</span>
                 </button>
-                <PrLink row={row} />
+                <div className="devgw-pr-line"><PrLink row={row} /><PriorityMarks row={row} /></div>
               </div>
-              <div><span className="devgw-mobile-label">Workflow stage</span><StagePill stage={row.stage} />{row.pr_state === "unknown"
+              <div className="devgw-stage-cell"><span className="devgw-mobile-label">Workflow stage</span><div className="devgw-stage-pills"><StagePill stage={row.stage} />{showPrePill ? <PreReadyPill preReady={preReady} /> : null}</div>{row.pr_state === "unknown"
                 ? <span className="devgw-unknown-feedback" data-unknown-feedback={row.feedback_status} title="GitHub PR state is unknown; showing the feedback status instead"><span className="devfb-status" data-tone={row.feedback_status}>Feedback: {workflowActionLabel(row.feedback_status)}</span></span>
                 : <small>Feedback: {workflowActionLabel(row.feedback_status)}</small>}</div>
               <div className="devgw-claims">{row.claims.length ? orderedClaims(row.claims, now).map((claim, index) =>

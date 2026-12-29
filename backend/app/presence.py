@@ -16,7 +16,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from app.auth import require_developer, user_from_authorization
-from app.db import get_connection, get_schema_connection
+from app.db import column_exists, get_connection, get_schema_connection
 from app.game_control import STORY_GAME_SLUGS
 from app.game_metrics import close_game_play, finish_game_play, observe_game_play
 
@@ -127,15 +127,26 @@ def init_presence() -> None:
             )
             """
         )
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_active_player_sessions_seen ON active_player_sessions (last_seen_at)"
-        )
-        connection.execute(
-            "ALTER TABLE active_player_sessions ADD COLUMN IF NOT EXISTS client_key TEXT"
-        )
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_active_player_sessions_client ON active_player_sessions (client_key)"
-        )
+        # Skip existing DDL so a second startup cannot queue a conflicting lock
+        # while the lookup-index migration is building an index concurrently.
+        indexes = connection.execute(
+            """
+            SELECT to_regclass('idx_active_player_sessions_seen') AS seen,
+                   to_regclass('idx_active_player_sessions_client') AS client
+            """
+        ).fetchone()
+        if indexes["seen"] is None:
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_active_player_sessions_seen ON active_player_sessions (last_seen_at)"
+            )
+        if not column_exists(connection, "active_player_sessions", "client_key"):
+            connection.execute(
+                "ALTER TABLE active_player_sessions ADD COLUMN IF NOT EXISTS client_key TEXT"
+            )
+        if indexes["client"] is None:
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_active_player_sessions_client ON active_player_sessions (client_key)"
+            )
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS presence_writes (

@@ -26,6 +26,8 @@ function evaluate(expr, github, skippedDependencies = [], admission = {}) {
   body = body.replace(/\bgithub(?:\.[A-Za-z_]\w*)+/g, (path) =>
     path.startsWith("github.event.pull_request.labels") ? path : path.replace(/\./g, "?."));
   body = body.replace("github.event.pull_request.labels.*.name", "github.event.pull_request.labels.map((l) => l.name)");
+  // Object filters such as needs.*.result (notify-green, feedback #313).
+  body = body.replaceAll("needs.*.result", "Object.values(needs).map((n) => n.result)");
   body = body.replace(/\bneeds\.([A-Za-z0-9_-]+)/g, (_, name) => "needs[" + JSON.stringify(name) + "]");
   const format = (pattern, ...args) => pattern.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
   const contains = (values, item) => Array.isArray(values) && values.includes(item);
@@ -257,7 +259,7 @@ test("admission gate retries API errors and fails loudly without admitting when 
 });
 
 test("every heavy job follows the admission output, not the event payload labels", () => {
-  const heavy = Object.entries(lobby.jobs).filter(([, job]) => [job.needs ?? []].flat().includes("ci-admission"));
+  const heavy = Object.entries(lobby.jobs).filter(([name, job]) => name !== "notify-green" && [job.needs ?? []].flat().includes("ci-admission"));
   assert.deepEqual(heavy.map(([name]) => name).sort(), ["browser", "lobby", "multiplayer", "preview"]);
   for (const [name, job] of heavy) {
     assert.match(job.if, /needs\.ci-admission\.outputs\.admitted == 'true'/, name);
@@ -325,7 +327,10 @@ test("one pull request uses at most 7 concurrent jobs across the run and its cal
   assert.equal(multiParallel, 1);
   assert.deepEqual(multi.jobs["multiplayer-suites"].strategy.matrix.group, ["turbo-live", "layouts", "interactions", "club-duel-final"]);
   const { fullPlan } = await import("./ci-affected-checks.mjs");
-  assert.equal(JSON.parse(fullPlan().matrix).include.length, 21);
+  const checks = JSON.parse(fullPlan().matrix).include;
+  assert.equal(checks.length, 23);
+  assert.deepEqual(checks.filter(job => job.storyView).map(job => job.storyView).sort(),
+    ["desktop", "landscape", "phone"]);
 
   // The initial phase starts plan and the four mandatory checks together.
   const initialRoots = Object.entries(lobby.jobs).filter(([, job]) => !job.needs).map(([name]) => name);
@@ -353,7 +358,7 @@ test("one pull request uses at most 7 concurrent jobs across the run and its cal
 
   // Every top-level job belongs to one of the two accounted phases.
   const watchers = ["enforce-rules", "security", "game-performance", "watchdog"].map((gate) => "gate-fail-fast-" + gate);
-  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", "manual-browser-build", ...heavyJobs, ...watchers].sort());
+  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", "manual-browser-build", ...heavyJobs, ...watchers, "notify-green"].sort());
   assert.deepEqual(Object.keys(multi.jobs), ["multiplayer-plan", "multiplayer-build", "multiplayer-suites", "two-players"]);
   assert.equal(multi.jobs["multiplayer-build"].needs, "multiplayer-plan");
   assert.deepEqual(multi.jobs["multiplayer-suites"].needs, ["multiplayer-plan", "multiplayer-build"]);
