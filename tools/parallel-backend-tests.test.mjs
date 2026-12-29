@@ -22,7 +22,7 @@ test("backend script runs pytest-xdist with a serial fallback", () => {
   const script = read("tools/test-backend.sh");
   assert.match(script, /PYTEST_XDIST_WORKERS:-auto/);
   assert.match(script, /python3 -m pytest -q -n "\$workers" --dist load/);
-  assert.match(script, /python3 -m pytest -q\n/);
+  assert.match(script, /python3 -m pytest -q( "\$@")?\n/);
   assert.match(read("backend/requirements.txt"), /^pytest-xdist==/m);
 });
 

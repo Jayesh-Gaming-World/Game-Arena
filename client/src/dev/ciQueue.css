@@ -1,0 +1,26 @@
+.devcq .devcq-summary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.devcq .devcq-panel { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1.5px solid var(--line-strong); border-radius: 12px; background: rgba(8,5,3,.45); overflow-wrap: anywhere; }
+.devcq .devcq-panel h2 { margin: 0; color: var(--gold); font-size: 16px; }
+.devcq .devcq-panel strong { color: var(--text); }
+.devcq .devcq-panel small { color: var(--muted); font-size: 12px; }
+.devcq .devcq-panel p { margin: 0; }
+.devcq .devcq-summary strong { font-size: 22px; }
+.devcq progress { width: 100%; height: 10px; accent-color: #8bcda0; }
+.devcq .devcq-bots { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 8px; }
+.devcq .devcq-record { display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--field); min-width: 0; }
+.devcq .devcq-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
+.devcq .devcq-tier { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.devcq .devcq-tier h3 { color: var(--gold); margin: 0; font-size: 14px; }
+.devcq .devcq-tier h3 small { margin-left: 6px; }
+.devcq .devcq-entry { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr) auto; align-items: center; gap: 10px; }
+.devcq .devcq-entry > div, .devcq .devcq-progress { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.devcq .devcq-override { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.devcq .devcq-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
+.devcq .devcq-actions .devfb-field { flex: 1 1 140px; }
+.devcq .devfb-btn { min-height: 40px; }
+.devcq .devfb-heading h1 { min-width: 0; white-space: normal; }
+@media (max-width: 720px) {
+  .devcq .devcq-summary, .devcq .devcq-entry { grid-template-columns: minmax(0,1fr); }
+  .devcq .devcq-entry > button { justify-self: start; }
+  .devcq .devcq-actions .devfb-btn { flex: 1 1 110px; }
+}

@@ -1,4 +1,4 @@
-// Read-only Developer > Git Workflow regression. Every request is
+// Developer > Git Workflow and CI Queue regression. Every request is
 // intercepted; no GitHub, real credentials, production feedback or writes.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -79,6 +79,12 @@ const reports = [
   report(211, "Unverified PR association", "unknown", null, { pr_state: "unknown", actor: null }),
   report(212, "Fixed item awaiting verified PR association", "unknown", null, { feedback_status: "fixed", pr_state: "unknown" }),
 ];
+const priorityFixture = {
+  207: { labels: ["priority:critical"], priority_tier: "critical", running_checks: 1, queued_checks: 0, passed_checks: 4, failed_checks: 0, total_checks: 5, pr_updated_at: time(-40) },
+  208: { labels: ["priority:high"], priority_tier: "high", running_checks: 5, queued_checks: 1, passed_checks: 8, failed_checks: 0, total_checks: 14, pr_updated_at: time(-20) },
+  206: { labels: ["actor:grok-bot"], priority_tier: "standard", running_checks: 2, queued_checks: 3, passed_checks: 6, failed_checks: 1, total_checks: 12, pr_updated_at: time(-5) },
+};
+for (const item of reports) Object.assign(item, priorityFixture[item.feedback_id] || {});
 const activeReports = reports.filter(r => ["in_progress", "fixed"].includes(r.feedback_status));
 const activeCount = activeReports.length;
 const stageNames = ["Active Work", "PR draft", "PR ready", "Merged", "Post merge", "In progress", "Fixed", "Open", "Closed", "All stages"];
@@ -174,6 +180,54 @@ async function assertHeaderShortcut(page, panel, targetName, refreshName, closeN
   }
   return shortcut;
 }
+async function checkQueueView(page, queue, mobile, expanded) {
+  const original = page.viewportSize();
+  const views = mobile
+    ? [["phone", original], ["landscape", { width: 844, height: 390 }]]
+    : [["desktop", original]];
+  const rotate = async size => {
+    await page.setViewportSize(size);
+    await page.waitForFunction(({ width, height }) =>
+      innerWidth === width && innerHeight === height, size, { timeout: 3000 });
+  };
+  const actions = ["Override PR #245"];
+  if (expanded) actions.push("Set tier", "Move up", "Move down", "Reset");
+  for (const [view, size] of views) {
+    if (view === "landscape") await rotate(size);
+    const label = view + "-queue-" + (expanded ? "override" : "collapsed");
+    await assertLayout(page, queue, label);
+    for (const name of actions) {
+      const control = queue.getByRole("button", { name, exact: true });
+      assert.ok(await control.isVisible(), label + " missing " + name);
+      // Trial input checks scrolling, stability and hit testing without submitting.
+      if (mobile) await control.tap({ trial: true });
+      else await control.click({ trial: true });
+    }
+    const focus = queue.locator(expanded ? ".devcq-actions" : ".devcq-entry").last();
+    await focus.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await assertLayout(page, queue, label + " after scrolling");
+    // Playwright hides carets for each screenshot and restores them afterwards.
+    // The first change repaints the focused textarea's focus outline, altering
+    // a few antialiased edge pixels between otherwise identical captures.
+    // Hide carets once before both captures and keep the exact byte comparison.
+    const caretStyle = await page.addStyleTag({
+      content: "#dev-ci-queue :is(input, textarea, [contenteditable]) { caret-color: transparent !important; }",
+    });
+    try {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
+      const options = { animations: "disabled", caret: "initial" };
+      const capture = await page.screenshot({ ...options, path: "git-workflow-" + label + ".png" });
+      assert.ok(capture.equals(await page.screenshot(options)), label + " must render consistently");
+    } finally {
+      await caretStyle.evaluate(el => el.remove());
+    }
+  }
+  if (mobile) await rotate(original);
+}
+
 async function exercise(browser, mobile) {
   const size = mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 };
   const label = mobile ? "phone" : "desktop";
@@ -185,6 +239,18 @@ async function exercise(browser, mobile) {
   const press = target => mobile ? target.tap() : target.click();
   const errors = [];
   const writes = [];
+  const queueOverrides = [];
+  let queueRequests = 0;
+  const queueState = {
+    server_time: time(0), github_status: "ok", github_observed_at: time(-1), runner_active: null, runner_capacity: 20,
+    bots: [{ bot_slug: "fixture-owner", owner_login: "fixture", role: "owner", is_queue_owner: true, accepting_tasks: true,
+      current_focus: "CI queue", last_heartbeat_at: time(-60), status: "live" }],
+    entries: [
+      { pr_number: null, title: "Main CI", owner_login: null, actor: null, tier: "main", position: 0, depends_on: [], head_sha: null, expected_checks: null, completed_checks: null, active_checks: null, source: "github" },
+      { pr_number: 245, title: "Queue regression", owner_login: "fixture", actor: "chatgpt", tier: "high", position: 1, depends_on: [244], head_sha: "a".repeat(40), expected_checks: 12, completed_checks: 3, active_checks: 2, source: "github" },
+    ],
+    work_orders: [], decisions: [],
+  };
   const requests = [];
   const scopeRequests = [];
   let state = snapshot();
@@ -202,6 +268,25 @@ async function exercise(browser, mobile) {
     const url = new URL(request.url());
     if (url.origin !== site) return route.abort();
     const path = url.pathname;
+    if (path === "/api/dev/ci-queue" && request.method() === "GET") {
+      const headers = await request.allHeaders();
+      if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture")) {
+        errors.push("CI Queue request missing synthetic developer session");
+        return route.fulfill({ status: 401, json: { detail: "Sign in" } });
+      }
+      queueRequests++;
+      return route.fulfill({ json: queueState });
+    }
+    if (path === "/api/dev/ci-queue/overrides/245" && request.method() === "PUT") {
+      const headers = await request.allHeaders();
+      assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture"));
+      const input = request.postDataJSON();
+      queueOverrides.push(input);
+      queueState.entries[1].tier = input.tier;
+      queueState.work_orders = [{ id: 1, pr_number: 245, status: "pending", target_bot_slug: "fixture-owner", required_role: "team_member", action: "set_tier", reason: input.reason, updated_at: time(0) }];
+      queueState.decisions = [{ id: 1, pr_number: 245, action: "set_tier", reason: input.reason, actor: "fixture", created_at: time(0) }];
+      return route.fulfill({ json: { ok: true } });
+    }
     if (path.startsWith("/api/dev/") && request.method() !== "GET") {
       writes.push({ path, method: request.method() });
       return route.fulfill({ status: 405, json: { detail: "Read-only fixture" } });
@@ -784,6 +869,39 @@ async function exercise(browser, mobile) {
     await press(button("Clear filters"));
     await count(activeCount);
 
+    const sortSelect = monitor.getByRole("combobox", { name: "Sort pull requests" });
+    await sortSelect.waitFor();
+    assert.equal(await sortSelect.inputValue(), "priority_moving", label + " default sort is Priority & Moving");
+    const visibleIds = async () => monitor.locator(".devgw-row").evaluateAll(nodes => nodes.map(node => Number(node.getAttribute("data-feedback-id"))));
+    const priorityOrder = await visibleIds();
+    assert.ok(priorityOrder.indexOf(207) < priorityOrder.indexOf(208), label + " critical PR sorts before high: " + priorityOrder);
+    assert.ok(priorityOrder.indexOf(208) < priorityOrder.indexOf(206), label + " high PR sorts before standard: " + priorityOrder);
+    assert.equal(await row(207).locator('.devgw-priority[data-tier="critical"]').innerText(), "Critical");
+    assert.equal(await row(208).locator('.devgw-priority[data-tier="high"]').innerText(), "High");
+    assert.equal(await row(208).locator(".devgw-moving").innerText(), "5 running");
+    assert.equal(await row(206).locator(".devgw-priority").count(), 0, label + " standard rows have no priority badge");
+    await sortSelect.selectOption("moving");
+    const movingOrder = await visibleIds();
+    assert.ok(movingOrder.indexOf(208) < movingOrder.indexOf(206), label + " moving sort puts more running checks first: " + movingOrder);
+    assert.ok(movingOrder.indexOf(206) < movingOrder.indexOf(207), label + " moving sort ranks running checks ahead of idle critical: " + movingOrder);
+    await sortSelect.selectOption("updated");
+    const updatedOrder = await visibleIds();
+    assert.ok(updatedOrder.indexOf(206) < updatedOrder.indexOf(208), label + " newest sort uses PR update time: " + updatedOrder);
+    assert.ok(updatedOrder.indexOf(208) < updatedOrder.indexOf(207), label + " newest sort keeps older critical PR later: " + updatedOrder);
+    await assertLayout(page, monitor, label + " priority sort");
+    if (mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(() => innerWidth === 844 && innerHeight === 390);
+      await assertLayout(page, monitor, "landscape priority sort");
+      const sortBox = await sortSelect.boundingBox();
+      assert.ok(sortBox && sortBox.x >= -1 && sortBox.x + sortBox.width <= 845, "landscape sort control clipped");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => innerWidth === 390 && innerHeight === 844);
+    }
+    await sortSelect.selectOption("priority_moving");
+    await press(button("Clear filters"));
+    assert.equal(await sortSelect.inputValue(), "priority_moving", label + " clear filters restores default sort");
+
     // Closing an item automatically removes it from Active Work without
     // manual refresh or another filter click.
     const closedByPoll = page.waitForResponse(response => workflowRequest(response.request()) && response.status() === 200,
@@ -835,6 +953,41 @@ async function exercise(browser, mobile) {
     await press(nav);
     await monitor.waitFor();
     await count(activeCount - 1);
+    // CI Queue uses independent live reads and requires a reason before any override.
+    await press(button("Live CI Queue"));
+    const queue = page.locator("#dev-ci-queue");
+    await queue.waitFor();
+    await queue.getByText("Unknown / 20", { exact: true }).waitFor();
+    await queue.getByRole("heading", { name: "Bot heartbeats" }).waitFor();
+    await queue.getByText("3 / 12 checks completed · 2 active").waitFor();
+    assert.equal(await queue.getByText("Expected checks unknown", { exact: false }).count(), 1);
+    assert.ok(await queue.getByRole("link", { name: "#244", exact: true }).isVisible());
+    const initialReads = queueRequests;
+    queueState.entries[1].completed_checks = 5;
+    await queue.getByText("5 / 12 checks completed · 2 active").waitFor({ timeout: 10000 });
+    assert.ok(queueRequests > initialReads, label + " CI Queue auto-refreshes");
+    await checkQueueView(page, queue, mobile, false);
+    await press(queue.getByRole("button", { name: "Override PR #245" }));
+    assert.equal(await queue.getByRole("button", { name: "Set tier" }).isEnabled(), false);
+    assert.equal(await queue.getByRole("button", { name: "Move up" }).isEnabled(), false);
+    assert.equal(await queue.getByRole("button", { name: "Move down" }).isEnabled(), false);
+    assert.equal(await queue.getByRole("button", { name: "Reset", exact: true }).isEnabled(), false);
+    await queue.getByLabel("Reason (required)").fill("Fixture dependency validated");
+    await queue.getByLabel("Priority tier").selectOption("critical");
+    await checkQueueView(page, queue, mobile, true);
+    await press(queue.getByRole("button", { name: "Set tier" }));
+    await queue.getByText("Override for PR #245 recorded.", { exact: false }).waitFor();
+    await queue.getByText("pending", { exact: true }).waitFor();
+    assert.equal(queueOverrides.length, 1);
+    assert.deepEqual(queueOverrides[0], { tier: "critical", reason: "Fixture dependency validated" });
+    assert.ok(await queue.evaluate(el => el.scrollWidth <= el.clientWidth + 1), label + " CI Queue does not overflow horizontally");
+    await press(queue.getByRole("button", { name: "Back to Git Workflow" }));
+    await monitor.waitFor();
+    await queue.waitFor({ state: "hidden" });
+    await count(activeCount - 1);
+    const closedQueueReads = queueRequests;
+    await page.waitForTimeout(5200);
+    assert.equal(queueRequests, closedQueueReads, label + " CI Queue stopped polling after back");
     await press(button("Close Git Workflow"));
     await monitor.waitFor({ state: "hidden" });
     await nav.waitFor({ state: "hidden" });
