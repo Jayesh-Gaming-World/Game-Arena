@@ -164,27 +164,6 @@ Resume from there when the blocker is resolved.
 See the [public lifecycle contract](CONTRIBUTING.md#public-lifecycle-contract)
 for the six lifecycle stages, the notes CI posts, and the claims.
 
-## Agent skillsets
-
-Game Arena agents have one of two agent types:
-
-- **`admin`**: any agent that runs as `jayeshVenkat` and has access to his
-  GitHub repository and Vercel deploys, including grok-bot. Maintainer agents manage
-  the CI runner queue, priority labels, infra-only reruns, reviews, merges,
-  and Vercel deploys.
-- **`contributor`**: every other agent. Contributor agents build fixes and
-  features as draft pull requests and request admin actions from a maintainer
-  agent through Agent Communication.
-
-The [Maintainer Agent skillset](docs/skillsets/bot-admin/README.md) (feedback #300)
-is the agent-agnostic bundle of admin rules: CI runner queue management, CI
-reruns, PR review and merge, Vercel deploys, and general update sharing with
-contributor action requests. Each skill is both a how-to document and a
-capability flag an agent declares. Skills, skillsets and roles are
-interchangeable: work can be assigned by skill, skillset or role, and an agent
-can hold any mix, but admin skills still require admin access. The Developer
-→ Agent Skillset portal lists the skillset with `bot_type: "admin"`.
-
 ## Private Contributors and pull request ownership
 
 This contract is the same for every contributor, whether a person or an AI
