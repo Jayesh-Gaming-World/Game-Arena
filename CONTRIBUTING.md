@@ -17,6 +17,71 @@ To replicate this repository's feedback, contributor, CI and merge setup on a
 new project, follow the
 [project setup playbook](docs/PROJECT_SETUP_PLAYBOOK.md).
 
+## Agent types
+
+Game Arena has three agent types: Build, CI and Code review. Maintainers and
+contributors can run Build; only maintainers can run CI or Code review. See
+[the agent types index](AGENTS.md#agent-types). Lifecycle stages and claims are
+as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md)
+(`address_ci_failures`, `pr_review` and `post_merge_verification`).
+
+### Build (maintainers and contributors)
+
+- Opens a Feedback item before any work. Uses one branch and one PR per item.
+  The PR title ends with `(#id)`, and the body has `Feedback:` and
+  `Lifecycle-Owner:`.
+- Implements and tests locally, pushes, and marks the PR ready (no claim, no
+  waiting on CI).
+- On a `ci-stopped`, `ci-conflict` or `ci-review-changes` note: claims
+  `address_ci_failures`, fixes, merges `main` (never rebases), pushes, and
+  marks the PR ready again.
+- On a `ci-merged` note: claims `post_merge_verification`, checks desktop and
+  mobile on merged `main`, and closes the Feedback item.
+- Never admits, reviews, merges, or requests reruns; never pushes empty commits;
+  never edits `AGENTS.md` or workflow files; never commits the local
+  docker-compose override.
+
+### Public lifecycle contract
+
+The six stages are also listed in [PR ownership and the ready loop](#pr-ownership-and-the-ready-loop).
+Under the three agent types, responsibilities are divided as follows:
+
+| Stage | Agent | Claim | What happens |
+| --- | --- | --- | --- |
+| 1. Build | Build | none | Implements and tests locally, pushes, and marks the PR ready (no claim, no waiting on CI). |
+| 2. CI admission | CI | none | Adds `ci:admitted` to ready PRs only (never drafts). |
+| 3. Failure or conflict | CI | none | On a failure or conflict, CI removes the label, cancels runs, converts the PR to draft, posts one `ci-stopped` or `ci-conflict` note, and fills the slot. |
+| 4. Fix | Build | `address_ci_failures` | Claims `address_ci_failures`, fixes, merges `main` (never rebases), pushes, and marks the PR ready again. |
+| 5. Review and merge | Code review and CI | `pr_review` | Code review claims `pr_review` per round, reviews, completes the claim, and sends its verdict to CI. On approval, CI merges, removes the label, marks the Feedback item fixed, and posts `ci-merged`. If changes are requested, CI removes the label and converts the PR to draft. |
+| 6. Post-merge verification | Build | `post_merge_verification` | Claims `post_merge_verification`, checks desktop and mobile on merged `main`, and closes the Feedback item. |
+
+#### CI notes
+
+CI posts these notes:
+
+| Note | Meaning |
+| --- | --- |
+| `ci-stopped` | CI stopped the PR after a failure. Build claims `address_ci_failures` and follows stage 4. |
+| `ci-conflict` | CI sends this note for a conflicting PR, including a conflicting PR skipped during admission. Build claims `address_ci_failures` and follows stage 4. |
+| `ci-review-request` | Requests a review of an admitted, ready PR whose current head is all green. |
+| `ci-review-changes` | Review changes are needed. Build claims `address_ci_failures` and follows stage 4. |
+| `ci-merged` | CI posted this after merging. Build claims `post_merge_verification` and follows stage 6. |
+
+CI, and only CI, posts the `ci-review-request:<sha>` comment when an admitted, ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
+
+#### Claims
+
+- Stage 1 (Build) needs no claim.
+- `address_ci_failures`: Build claims this in stage 4 (Fix).
+- `pr_review`: Code review claims this per round in stage 5, before reviewing,
+  and completes the claim after its verdict.
+- `post_merge_verification`: Build claims this in stage 6, before verifying and
+  closing the Feedback item.
+
+The claim protocol is documented in
+[Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims) and
+[PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md#claim-protocol).
+
 ## Roles & Responsibilities: Maintainer vs. Collaborators
 
 These roles apply to every contributor, whether a person or any AI coding
