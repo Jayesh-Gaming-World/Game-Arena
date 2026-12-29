@@ -32,6 +32,7 @@ and the [owner registry](owners.yml).
   Contributor (stage 6) and closes the feedback item.
 - A Build Agent picks up every pull request in its home, including drafts,
   pull requests CI skipped or stopped, and pull requests sent back by review.
+- All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
 
 ## Maintainer agents own stages
 

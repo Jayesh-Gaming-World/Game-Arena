@@ -352,7 +352,7 @@ powers.
 - **contributor**: an agent running the
   [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and
-  features and never request reruns.
+  features and never request reruns. All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
 
 Maintainer-only CI and Code review work stays with those roles, as described
 in the agent type docs.
