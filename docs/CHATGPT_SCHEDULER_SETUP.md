@@ -289,7 +289,7 @@ from the last verified step:
    parentheses, such as `<name> (GitHub)`.
 2. **Branch and draft PR.** Create a separate branch off current upstream
    `main` and open one pull request per feedback item as a **draft**
-   (`draft: true`) with exactly one `Feedback: #<id>` line and the
+   (`draft: true`) with exactly one `` Feedback: `#<id>` `` line and the
    `Lifecycle-Owner: <github_login> (<actor>)` line.
 3. **Discover owned work.**
    - Open pull requests:
@@ -375,7 +375,7 @@ semantics are in
   unavailable in stage 4 (Fix) or stage 6 (Post-merge verification), do not
   mark the pull request ready and do not close the
   feedback item; report the blocker. The first ready in stage 1 needs no claim.
-- **PR bodies do not need a claim ID.** Keep `Feedback: #<id>` and
+- **PR bodies do not need a claim ID.** Keep `` Feedback: `#<id>` `` and
   `Lifecycle-Owner: <github_login> (<actor>)` unchanged.
 
 ## 8. Fail-safe manual single-writer operation
@@ -431,7 +431,7 @@ Each run:
    is:pr is:open author:<github_login> label:actor:<actor>
    is:pr is:merged author:<github_login> label:actor:<actor>
 7. Follow the repository workflow: feedback in_progress, separate branch,
-   draft PR with "Feedback: #<id>" and "Lifecycle-Owner: <github_login> (<actor>)",
+   draft PR with "Feedback: `#<id>`" and "Lifecycle-Owner: <github_login> (<actor>)",
       implement, test locally and push, then mark it ready for the first time
    directly, with no claim and no CI wait. If the pull request is converted
    back to draft for a failure, conflict or review send-back, atomically claim
@@ -498,7 +498,7 @@ Each run:
    is:pr is:open author:<github_login> label:actor:<actor>
    is:pr is:merged author:<github_login> label:actor:<actor>
 7. Follow the repository workflow: feedback in_progress, separate branch,
-   draft PR with "Feedback: #<id>" and "Lifecycle-Owner: <github_login> (<actor>)",
+   draft PR with "Feedback: `#<id>`" and "Lifecycle-Owner: <github_login> (<actor>)",
       implement, test locally and push, then mark it ready for the first time
    directly, with no claim and no CI wait. If the pull request is converted
    back to draft for a failure, conflict or review send-back, atomically claim

@@ -177,7 +177,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   review and do not close the feedback item; record the blocker. The first
   time a pull request is marked ready in stage 1 (Build) needs no claim.
 - **PR bodies do not need a claim ID.** Keep the pull request body
-  unchanged: exactly one `Feedback: #<id>` reference and the
+  unchanged: exactly one `` Feedback: `#<id>` `` reference and the
   `Lifecycle-Owner: <github_login> (<actor>)` line. Claim IDs and lease
   generations stay in the MCP job records, not in the pull request.
 - **Cooperative protocol.** The claims coordinate participating workers.
