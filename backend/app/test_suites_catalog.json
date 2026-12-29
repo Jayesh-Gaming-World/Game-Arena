@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1497,
+  "total_tests": 1498,
   "suites": [
     {
       "suite_name": "security",
@@ -4910,7 +4910,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 769,
+      "test_count": 770,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6245,8 +6245,8 @@
           "test_name": "main and manual runs use at most 8 concurrent jobs without cancelling main",
           "description": "Main and manual runs use at most 8 concurrent jobs without cancelling main.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 369,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L369"
+          "line_number": 373,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L373"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
@@ -6553,9 +6553,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L50"
         },
         {
-          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks",
-          "test_name": "the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks",
-          "description": "The browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks.",
+          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and starts alongside the four mandatory checks",
+          "test_name": "the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and starts alongside the four mandatory checks",
+          "description": "The browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and starts alongside the four mandatory checks.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
           "line_number": 58,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L58"
@@ -6573,40 +6573,48 @@
           "test_name": "no workflow cancels superseded runs on main",
           "description": "No workflow cancels superseded runs on main.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 79,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L79"
+          "line_number": 80,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L80"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::plan outputs list only the Lobby startup checks a pull request needs",
           "test_name": "plan outputs list only the Lobby startup checks a pull request needs",
           "description": "Plan outputs list only the Lobby startup checks a pull request needs.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 97,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L97"
+          "line_number": 98,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L98"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::pushes to main and manual runs plan the full browser suite",
           "test_name": "pushes to main and manual runs plan the full browser suite",
           "description": "Pushes to main and manual runs plan the full browser suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 111,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L111"
+          "line_number": 112,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L112"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the plan command writes GitHub outputs and fails open to the full suite",
           "test_name": "the plan command writes GitHub outputs and fails open to the full suite",
           "description": "The plan command writes GitHub outputs and fails open to the full suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 122,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L122"
+          "line_number": 123,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L123"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::browser jobs consume a successful same-revision artifact without rebuilding",
           "test_name": "browser jobs consume a successful same-revision artifact without rebuilding",
           "description": "Browser jobs consume a successful same-revision artifact without rebuilding.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 148,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L148"
+          "line_number": 149,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L149"
+        },
+        {
+          "test_id": "tools/ci-mandatory-first.test.mjs::each mandatory check has a fail-fast watcher that cancels only this run",
+          "test_name": "each mandatory check has a fail-fast watcher that cancels only this run",
+          "description": "Each mandatory check has a fail-fast watcher that cancels only this run.",
+          "file_path": "tools/ci-mandatory-first.test.mjs",
+          "line_number": 167,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L167"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",
