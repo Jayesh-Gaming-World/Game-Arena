@@ -146,6 +146,17 @@ If any step is blocked, report the blocker and the last verified step.
 Keep merged feedback `fixed` while visual verification is pending or fails.
 Resume from there when the blocker is resolved.
 
+## Agent types
+
+| Agent type | Who can run it | Rules |
+| --- | --- | --- |
+| Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) · [Keep your PRs mergeable](CONTRIBUTING.md#keep-your-prs-mergeable) |
+| CI | Maintainers only | [CI](docs/bots/maintainer/ci.md) |
+| Code review | Maintainers only | [Code review](docs/bots/maintainer/code-review.md) |
+
+See the [public lifecycle contract](CONTRIBUTING.md#public-lifecycle-contract)
+for the six lifecycle stages, the notes CI posts, and the claims.
+
 ## Private Contributors and pull request ownership
 
 This contract is the same for every contributor, whether a person or an AI
