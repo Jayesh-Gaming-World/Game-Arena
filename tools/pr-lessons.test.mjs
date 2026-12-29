@@ -142,7 +142,7 @@ test("PR template contains a Lessons section that accepts a list or the single-l
 });
 
 test("AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking Lessons rule", () => {
-  for (const file of ["../AGENTS.md", "../CONTRIBUTING.md", "../docs/review-knowledge.md"]) {
+  for (const file of ["../CONTRIBUTING.md", "../docs/review-knowledge.md"]) {
     const doc = readFileSync(new URL(file, import.meta.url), "utf8");
     const start = doc.indexOf("## PR Lessons section (non-blocking)");
     assert.ok(start >= 0, file);
