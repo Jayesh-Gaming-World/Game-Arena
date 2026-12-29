@@ -65,7 +65,6 @@ lessons may use other tags or a single-sentence format; they still apply.
 Before building and before marking a PR ready, Build Agents call `list_lessons`
 with your PR number or changed paths. Then apply each lesson or say in the PR
 why it doesn't apply.
-Until `list_lessons` ships, `list_feedback` with `has_learning: true` works as a fallback.
 
 `list_lessons` is read-only. Pass `{"pr_number": 123}` or
 `{"paths": ["client/src/GameFrame.tsx"]}`. The server maps changed files to

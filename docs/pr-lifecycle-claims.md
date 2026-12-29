@@ -329,6 +329,21 @@ not restart the acquisition timer. An expired action lock remains visible
 and requires reconciliation under the protocol above, not a manual retry
 from the monitor.
 
+The monitor also captures the author's **pre-ready workflow** without cluttering
+collapsed rows: each collapsed row shows at most one compact pre-ready summary
+pill (such as `Coding`, `Local check`, `Draft · CI 5/7`, `CI failed · 1`,
+`Fixing · pass 2`, or `Ready`) alongside the workflow stage, while the
+expandable row details drawer separates the five-step pre-ready stepper
+(`Feedback` → `Build & Verify` → `Draft PR` → `Draft CI` with a compact `×N`
+pass badge only when fix/sync iterations exceed 1 → `Ready`) from the
+post-ready track (`Review` → `Merge` → `Verify` → `Closed`). `Feedback`,
+`Draft PR`, `Draft CI`, fix/sync iterations (observed head SHA changes,
+review send-backs, or multi-round ready claims), and `Ready` are derived
+automatically from Feedback, GitHub PR/check-run reads (bounded and
+best-effort), and lifecycle claims; `Build & Verify` uses the optional
+`author_phase` / `author_branch` / `author_note` fields on `triage_feedback`
+and stays muted when omitted.
+
 The service replaces the writing worker's invocation ID with `[redacted]`
 before saving a checkpoint. The sanitized note survives release, completion
 and takeover. The monitor hides older notes whose original proof may already

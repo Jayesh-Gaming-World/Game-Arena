@@ -33,7 +33,6 @@ as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims
 - Before building and before marking a PR ready, Build Agents call
   `list_lessons` with your PR number or changed paths. Then apply each lesson or
   say in the PR why it doesn't apply.
-  Until `list_lessons` ships, `list_feedback` with `has_learning: true` works as a fallback.
   See the [review knowledge catalog](docs/review-knowledge.md).
 - Implements and tests locally, pushes, and marks the PR ready (no claim, no
   waiting on CI).
@@ -449,7 +448,7 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     mention such as `PR (#<id>)`, or when it does not match
     `Feedback: #<id>` in the body. The body line is still required.
 - **`actor:*` labels and scheduler discovery.** For an approved author,
-  the webhook review/gate routine turns `<actor>` into a kebab-case slug and
+  the CI Agent's webhook review/gate routine turns `<actor>` into a kebab-case slug and
   keeps exactly one
   `actor:<slug>` label on the pull request. Each person, assistant or
   scheduler uses these labels to find only its own pull requests:
@@ -475,8 +474,8 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
-  (and record the handoff in the conversation); the webhook review/gate
-  routine then swaps the `actor:*` label.
+  (and record the handoff in the conversation); the CI Agent's webhook
+  review/gate routine then swaps the `actor:*` label.
 - **Feedback actors.** Feedback MCP calls use the same kebab-case `<actor>`
   slug as `Lifecycle-Owner: <github_login> (<actor>)` (for example
   `grok-bot`, `chatgpt`, `claude`, `gemini` or `human`). `create_feedback`
