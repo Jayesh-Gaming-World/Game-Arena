@@ -17,6 +17,17 @@ def get_connection() -> psycopg.Connection:
     return psycopg.connect(database_url(), row_factory=dict_row)
 
 
+def column_exists(connection: psycopg.Connection, table: str, column: str) -> bool:
+    return connection.execute(
+        """
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass(%s) AND attname = %s
+          AND attnum > 0 AND NOT attisdropped
+        """,
+        (table, column),
+    ).fetchone() is not None
+
+
 # Readiness probes must answer quickly even when Postgres is down or hung.
 READINESS_TIMEOUT_SECONDS = 2
 READINESS_QUERY = "SELECT 1"

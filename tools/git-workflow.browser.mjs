@@ -616,6 +616,10 @@ async function exercise(browser, mobile) {
     assert.equal(await inspect(207).getAttribute("aria-expanded"), "true", label + " click expands the row");
     assert.equal(await details.count(), 1, label + " only the clicked row expands");
     assert.equal(await cursorOf(inspect(207)), "pointer", label + " expanded trigger keeps the pointer cursor");
+    assert.equal(await row(207).locator(".devgw-row-main .devgw-pre-pill").count(), 1, label + " collapsed row shows one compact pre-ready summary pill");
+    assert.equal(await details.locator('[data-track="pre-ready"] [data-step]').count(), 5, label + " expanded drawer shows 5 pre-ready steps");
+    assert.equal(await details.locator('[data-track="post-ready"] [data-step]').count(), 4, label + " expanded drawer shows 4 post-ready steps");
+    assert.equal(await details.locator('[data-step="build_verify"]').getAttribute("data-step-status"), "optional", label + " unreported Build & Verify stays quiet/optional");
     await assertLayout(page, monitor, label + " workflow expanded by click");
     await press(inspect(207));
     await details.waitFor({ state: "detached" });

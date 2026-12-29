@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from psycopg import Connection
 
+from app.db import column_exists
+
 
 def init_identity_schema(connection: Connection) -> None:
     connection.execute(
@@ -54,10 +56,12 @@ def init_identity_schema(connection: Connection) -> None:
         )
     # OAuth email kept privately on each provider identity (google, facebook, apple).
     # Never returned by public endpoints; used later for server-side dev whitelisting.
-    connection.execute("ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email TEXT")
-    connection.execute(
-        "ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE"
-    )
+    if not column_exists(connection, "user_identities", "email"):
+        connection.execute("ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email TEXT")
+    if not column_exists(connection, "user_identities", "email_verified"):
+        connection.execute(
+            "ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE"
+        )
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS sessions (
