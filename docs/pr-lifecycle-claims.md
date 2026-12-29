@@ -107,6 +107,17 @@ attestations; the MCP service does not independently query GitHub. The five
 minute threshold is not a guarantee of pickup within five minutes: the
 hourly standby may only see a job at its next invocation.
 
+## Maintainer agent actor
+
+Every maintainer agent (CI Agent, Code Review Agent and Build Agent) on the
+jayeshVenkat account always uses the actor `grok-bot` in every place an actor
+appears, including Feedback `reporter_actor` and `fixer_actor`, PR job and
+claim actors, `reviewer_actor`, `Lifecycle-Owner`, and `actor:*` labels. Its
+Lifecycle-Owner line is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and
+its label is always `actor:grok-bot`. The agent's role (`ci`, `code-review`,
+`build` or `review`) is never used as an actor. Contributors on other accounts
+still choose their own actor names freely.
+
 ## Claim protocol
 
 The tools use the existing MCP GitHub authentication and contributor
@@ -278,8 +289,8 @@ least five minutes. A locally executing worker refreshes its lease while
 working, not a global machine heartbeat. Both can work on different PRs;
 a worker returning online does not interrupt an active cloud claim. The
 same contributor and actor can use distinct worker IDs only for this
-coordinated job protocol; independent assistants doing other work retain
-distinct actor identities.
+coordinated job protocol; independent assistants on accounts other than
+jayeshVenkat doing other work retain distinct actor identities.
 
 ## Isolated validation before enabling both writers
 
@@ -360,7 +371,8 @@ two flows are unchanged.
 
 The reviewer claims the job with `claim_pr_job` and `job_type: "pr_review"`
 when a review round starts. `actor` is the reviewer actor (for example
-`grok-bot`). The authenticated login must be the repository maintainer
+`grok-bot`). Every maintainer agent on the jayeshVenkat account uses
+`grok-bot`, never its role name. The authenticated login must be the repository maintainer
 (`jayeshvenkat`) or the feedback's fixer login. The review lease lasts 15
 minutes. The review row stores the reviewer login and actor, so it is
 excluded from the lifecycle-owner checks on the other jobs of the same PR.

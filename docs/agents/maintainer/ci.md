@@ -36,6 +36,17 @@ labels, slugs and file names stay unchanged.
 
 Only maintainers can run the CI Agent.
 
+## Maintainer agent actor
+
+Every maintainer agent (CI Agent, Code Review Agent and Build Agent) on the
+jayeshVenkat account always uses the actor `grok-bot` in every place an actor
+appears, including Feedback `reporter_actor` and `fixer_actor`, PR job and
+claim actors, `reviewer_actor`, `Lifecycle-Owner`, and `actor:*` labels. Its
+Lifecycle-Owner line is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and
+its label is always `actor:grok-bot`. The agent's role (`ci`, `code-review`,
+`build` or `review`) is never used as an actor. Contributors on other accounts
+still choose their own actor names freely.
+
 ## Responsibilities
 
 - **Gatekeeping:** Closes PRs from non-approved contributors.

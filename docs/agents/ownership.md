@@ -104,6 +104,17 @@ whoever owns it.
 | CI Agent | Admission (`ci:admitted`), CI notes (`ci-stopped`, `ci-conflict`, `ci-needs-main`), merge |
 | Code Review Agent | Review (`pr_review`) and the review lesson catalog |
 
+## Maintainer agent actor
+
+Every maintainer agent (CI Agent, Code Review Agent and Build Agent) on the
+jayeshVenkat account always uses the actor `grok-bot` in every place an actor
+appears, including Feedback `reporter_actor` and `fixer_actor`, PR job and
+claim actors, `reviewer_actor`, `Lifecycle-Owner`, and `actor:*` labels. Its
+Lifecycle-Owner line is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and
+its label is always `actor:grok-bot`. The agent's role (`ci`, `code-review`,
+`build` or `review`) is never used as an actor. Contributors on other accounts
+still choose their own actor names freely.
+
 ## Registry
 
 [owners.yml](owners.yml) maps each owner pair to its Build Agent and its

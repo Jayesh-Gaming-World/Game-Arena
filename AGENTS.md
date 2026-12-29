@@ -224,6 +224,9 @@ coding assistant such as ChatGPT, Claude, Gemini, Maintainer Agent or any other.
     `grok-bot`, `chatgpt`, `claude`, `gemini` or another assistant name.
     The header may also be written `Lifecycle owner:`. `enforce-rules`
     fails when this line is missing or malformed.
+    Every maintainer agent on the jayeshVenkat account uses
+    `Lifecycle-Owner: jayeshVenkat (grok-bot)`; contributors on other
+    accounts choose their own actor names freely.
   - Every pull request title must end with `(#<id>)` matching that same
     feedback ID, for example `Fix lobby layout (#220)`. `enforce-rules`
     fails when the trailing title ID is missing, when it is a pull-request
@@ -250,14 +253,16 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
     matches `<login> (<actor>)`. Stop immediately if a human or another
     owner took over, for example
     `Lifecycle-Owner: <login> (human)`.
-  - **Multiple assistants per contributor:** when one contributor runs more
-    than one assistant or scheduler, give each a distinct kebab-case
+  - **Multiple assistants per contributor:** when one contributor on an
+    account other than jayeshVenkat runs more than one assistant or
+    scheduler, give each a distinct kebab-case
     `<actor>` slug, for example `chatgpt-qe` and `chatgpt-dev`, which
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
   To hand a pull request to another owner, edit the `Lifecycle-Owner` line
   (and record the handoff in the conversation); the CI Agent
-  then swaps the `actor:*` label.
+  then swaps the `actor:*` label. Every pull request from a maintainer
+  agent on the jayeshVenkat account has the `actor:grok-bot` label.
 - **Feedback actors.** Feedback MCP calls use the same kebab-case `<actor>`
   slug as `Lifecycle-Owner: <github_login> (<actor>)` (for example
   `grok-bot`, `chatgpt`, `claude`, `gemini` or `human`). `create_feedback`
@@ -271,6 +276,15 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   In-app player feedback records `reporter_actor` as `human` automatically.
   `list_feedback` returns both fields and can filter by `reporter_actor` or
   `fixer_actor`.
+  - **Maintainer agent actor.** Every maintainer agent (CI Agent, Code Review
+    Agent and Build Agent) on the jayeshVenkat account always uses the actor
+    `grok-bot` in every place an actor appears, including Feedback
+    `reporter_actor` and `fixer_actor`, PR job and claim actors,
+    `reviewer_actor`, `Lifecycle-Owner`, and `actor:*` labels. Its
+    Lifecycle-Owner line is always `Lifecycle-Owner: jayeshVenkat (grok-bot)`
+    and its label is always `actor:grok-bot`. The agent's role (`ci`,
+    `code-review`, `build` or `review`) is never used as an actor.
+    Contributors on other accounts still choose their own actor names freely.
 - **Local primary and cloud standby schedulers.** A contributor who runs a
   local primary scheduler and an hourly cloud standby scheduler for the same
   logical owner can follow the
@@ -327,6 +341,11 @@ human contributor, including Claude, ChatGPT, Gemini, Maintainer Agent,
 Full lease, fencing, generation and reconciliation semantics are in
 [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md).
 
+- **Maintainer agent claims.** Every maintainer agent (CI Agent, Code Review
+  Agent and Build Agent) on the jayeshVenkat account uses `grok-bot` as
+  `actor` for every PR job and claim, including `pr_review`, even when
+  reviewing or merging another contributor's pull request. The agent's role
+  (`ci`, `code-review`, `build` or `review`) is never used as an actor.
 - **Mark ready the first time without a claim; claim `address_ci_failures` in
   the Fix stage (stage 4).** Keep the pull request a draft while you are still
   working on it. The first time the work is finished, tested locally and
@@ -480,7 +499,9 @@ merge. If `get_review_knowledge` is missing or fails, skip it and continue.
   `record_review_learning`, passing `pr_number`, `review_id`, the exact
   `reviewed_sha` (the 40-character commit the review was submitted on)
   and `reviewer_actor`, with the distilled `rules` and the applied
-  `used_rule_ids` (both arrays may be empty). The maintainer records the
+  `used_rule_ids` (both arrays may be empty). A maintainer agent on the
+  jayeshVenkat account always passes `grok-bot` as `reviewer_actor`. The
+  maintainer records the
   review again after the pull request merges so verified merge evidence
   is captured.
 - **Historical metrics come only from verified records.** Review-round,
@@ -611,7 +632,7 @@ through the Actions jobs API) and every selected check. Pushes to `main` and
 manual runs are always admitted. See
 [admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
 
-**CI Agent actor labels.** CI Agent owns `actor:*` labels: it applies the label matching each PR's `Lifecycle-Owner: <login> (<actor>)` line on every PR event, backfills unlabelled open PRs, and posts one note per head when the line is missing or malformed. Contributors choose their own actor name: CI Agent applies `actor:<name>` exactly as written in the PR's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not check the name against [owners.yml](docs/agents/owners.yml). Ownership identity is the GitHub login. Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses the same actor: its Lifecycle-Owner is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the jayeshVenkat account, or one whose Lifecycle-Owner names jayeshVenkat, uses any other actor. Labelling never triggers, reruns or cancels CI.
+**CI Agent actor labels.** CI Agent owns `actor:*` labels: it applies the label matching each PR's `Lifecycle-Owner: <login> (<actor>)` line on every PR event, backfills unlabelled open PRs, and posts one note per head when the line is missing or malformed. Contributors choose their own actor name: CI Agent applies `actor:<name>` exactly as written in the PR's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not check the name against [owners.yml](docs/agents/owners.yml). Ownership identity is the GitHub login. Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses the same actor: its Lifecycle-Owner is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the jayeshVenkat account, or one whose Lifecycle-Owner names jayeshVenkat, uses any other actor. These maintainer agents use `grok-bot` in every place an actor appears, never their role name; contributors on other accounts still choose their own actor names freely. Labelling never triggers, reruns or cancels CI.
 
 **CI Agent admission while `main` is red.** While `main` is red, the CI Agent
 admits no new PRs except PRs that fix the `main` failure, so all runners go to

@@ -497,8 +497,9 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
     matches `<login> (<actor>)`. Stop immediately if a human or another
     owner took over, for example
     `Lifecycle-Owner: <login> (human)`.
-  - **Multiple assistants per contributor:** when one contributor runs more
-    than one assistant or scheduler, give each a distinct kebab-case
+  - **Multiple assistants per contributor:** when one contributor on an
+    account other than jayeshVenkat runs more than one assistant or
+    scheduler, give each a distinct kebab-case
     `<actor>` slug, for example `chatgpt-qe` and `chatgpt-dev`, which
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
@@ -518,6 +519,15 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   In-app player feedback records `reporter_actor` as `human` automatically.
   `list_feedback` returns both fields and can filter by `reporter_actor` or
   `fixer_actor`.
+  - **Maintainer agent actor.** Every maintainer agent (CI Agent, Code Review
+    Agent and Build Agent) on the jayeshVenkat account always uses the actor
+    `grok-bot` in every place an actor appears, including Feedback
+    `reporter_actor` and `fixer_actor`, PR job and claim actors,
+    `reviewer_actor`, `Lifecycle-Owner`, and `actor:*` labels. Its
+    Lifecycle-Owner line is always `Lifecycle-Owner: jayeshVenkat (grok-bot)`
+    and its label is always `actor:grok-bot`. The agent's role (`ci`,
+    `code-review`, `build` or `review`) is never used as an actor.
+    Contributors on other accounts still choose their own actor names freely.
 - **Local primary and cloud standby schedulers.** A contributor who runs a
   local primary scheduler and an hourly cloud standby scheduler for the same
   logical owner can follow the
