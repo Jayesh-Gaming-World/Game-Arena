@@ -792,7 +792,7 @@ def test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle():
         '(1) the author builds, tests locally, pushes and marks ready the first time with no claim and no CI wait',
         "(2) Grok Bot admits ready PRs first",
         "(3) on failure or conflict Grok Bot",
-        '(4) the author claims job_type "ready_for_review" before fixing',
+        '(4) the author claims job_type "address_ci_failures" before fixing',
         'begin_pr_action action "mark_ready"',
         '(5) once every selected check passes Grok Bot claims job_type "pr_review"',
         '(6) the author claims job_type "post_merge_verification"',

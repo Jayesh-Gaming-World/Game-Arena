@@ -5,13 +5,14 @@ local and cloud workers through PostgreSQL, without requiring either worker
 to know whether the other machine is online. This applies only to these
 lifecycle jobs:
 
-- `ready_for_review`: stage 4 (Fix). The author claims this job on a PR that
+- `address_ci_failures`: stage 4 (Fix). The author claims this job on a PR that
   Grok Bot converted back to draft because a check failed, the PR conflicts
   with `main`, or review sent it back. The author acquires it with
-  `claim_pr_job` (`job_type: "ready_for_review"`) before fixing, so the bot's
+  `claim_pr_job` (`job_type: "address_ci_failures"`) before fixing, so the bot's
   local and cloud workers cannot both fix the same PR. It is not used for the
   first ready: in stage 1 (Build), the author implements, tests locally,
   pushes and marks the PR ready with no claim and no CI wait.
+- `ready_for_review` is a deprecated alias for `address_ci_failures`; the server still accepts it on input and treats it as `address_ci_failures`. Existing stored jobs keep working.
 - `pr_review`: stage 5. Grok Bot claims this job with `claim_pr_job`
   (`job_type: "pr_review"`) once every selected check passes on the current
   head, then merges or sends the PR back to draft with comments.
@@ -30,14 +31,14 @@ per-job MCP claims, without a machine heartbeat or a separate state store.
 
 ## Stage ownership and the ready loop
 
-| # | Stage | Owner | Responsibility |
-| --- | --- | --- | --- |
-| 1 | Build | Author bot (`Lifecycle-Owner`) | Implement, test locally, push and mark ready. No claim, no CI wait. |
-| 2 | CI admission | Grok Bot (CI admin) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | Grok Bot | Remove `ci:admitted`, convert the PR to draft, post one note listing what failed. |
-| 4 | Fix | Author bot | Acquire `claim_pr_job` with `job_type: "ready_for_review"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "ready_for_review"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `ready_for_review` claim stops a bot's local and cloud workers from both fixing the same PR. |
-| 5 | Review and merge | Grok Bot | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
-| 6 | Post-merge verification | Author bot | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
+| # | Stage | Owner | Claim | Responsibility |
+| --- | --- | --- | --- | --- |
+| 1 | Build | Author bot (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
+| 2 | CI admission | Grok Bot (CI admin) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
+| 3 | Failure or conflict | Grok Bot | none | Remove `ci:admitted`, convert the PR to draft, post one note listing what failed. |
+| 4 | Fix | Author bot | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops a bot's local and cloud workers from both fixing the same PR. |
+| 5 | Review and merge | Grok Bot | `pr_review` (taken by Grok Bot, the CI admin, for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
+| 6 | Post-merge verification | Author bot | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
 Each PR has exactly one owner per stage. Marking ready starts no CI. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
@@ -47,16 +48,16 @@ draft because its author is quiet, the CI admin marks it ready itself.
 Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
 failed jobs and never push empty commits.
 
-In stage 4, claim `ready_for_review` on the PR's current head before starting
+In stage 4, claim `address_ci_failures` on the PR's current head before starting
 any changes, with `eligible_at` set to the verified time the PR was converted
 back to draft. After pushing a new commit, the same worker calls
-`claim_pr_job` again with `job_type: "ready_for_review"`, the same
+`claim_pr_job` again with `job_type: "address_ci_failures"`, the same
 `worker_id` and `invocation_id`, and the new head SHA; the server moves the
-`ready_for_review` claim to that head without releasing it. Use the returned
+`address_ci_failures` claim to that head without releasing it. Use the returned
 generation for `begin_pr_action` (`action: "mark_ready"`) → mark ready →
 `finish_pr_action` → `complete_pr_job`, all with
-`job_type: "ready_for_review"`. If the head did not change, mark ready under
-the `ready_for_review` claim already held. When Grok Bot marks a quiet
+`job_type: "address_ci_failures"`. If the head did not change, mark ready under
+the `address_ci_failures` claim already held. When Grok Bot marks a quiet
 author's green PR ready itself, it does so without the author's claim.
 
 ## Worker identity and eligibility
@@ -74,9 +75,9 @@ priority:
 
 Verify ownership with GitHub and the linked report through Feedback MCP
 before claiming. Both workers must use the same actor as the stored fixer
-actor. For `ready_for_review` jobs in stage 4 (Fix), use the exact PR head SHA and
+actor. For `address_ci_failures` jobs in stage 4 (Fix), use the exact PR head SHA and
 confirm that Grok Bot converted the PR back to draft. CI does not need to be
-green to claim `ready_for_review` or mark the PR ready. Before claiming
+green to claim `address_ci_failures` or mark the PR ready. Before claiming
 `pr_review`, reviewing and merging, Grok Bot validates all four mandatory
 checks (`enforce-rules`, `security`, `game-performance` and `watchdog`), every
 selected path-scoped check that runs on the pull request, and applicable
@@ -127,16 +128,17 @@ belongs in a claim or checkpoint.
 Claim with `actor`, `pr_number`, `job_type`, `feedback_id`,
 `head_sha`, `worker_id`, `invocation_id` and `eligible_at`.
 The repository is the upstream Game Arena repository. The server serializes
-claims for the same PR, including across `ready_for_review` and
+claims for the same PR, including across `address_ci_failures` and
 `post_merge_verification`, so another
 invocation must wait while the current lease is active. The response is
 `{acquired, reason, job}`; busy, completed, too-early and blocked claims
 are not acquired. Use `actor` and optional `limit` for listing and `actor`,
 `pr_number`, `job_type` for retrieving a job. List returns `{jobs: [...]}`;
 other job reads and updates return `{job: ...}`. The original eligibility
-time for a recorded revision is retained. A completed `ready_for_review` job can be
+time for a recorded revision is retained. A completed `address_ci_failures` job can be
 claimed for a new verified head, or on the same head after a completed
-`pr_review` send-back; see
+`pr_review` send-back or when GitHub shows the PR is currently a draft
+(kicked back by a CI failure or merge conflict); see
 [PR review rounds](#pr-review-rounds-pr_review). A completed
 post-merge job is not automatically reopened. The current ready-job holder
 can supersede its old head with a new eligible head when no external action
@@ -160,7 +162,7 @@ after positive read-back by the current claim holder:
 
 | Job | Action | Required external verification |
 | --- | --- | --- |
-| `ready_for_review` | `mark_ready` | Current draft head and local verification confirmed; confirm non-draft state after mutation |
+| `address_ci_failures` | `mark_ready` | Current draft head and local verification confirmed; confirm non-draft state after mutation |
 | `post_merge_verification` | `mark_fixed` | Confirm upstream merge and exact report; read back fixed status |
 | `post_merge_verification` | `sync_fork` | Verify ancestry and expected tip before a non-force update; read back new tip |
 | `post_merge_verification` | `close_feedback` | Verify merged revision, required tests and visual/docs evidence; read back closed status |
@@ -242,7 +244,7 @@ hourly cloud scheduler. Both must be running the same protocol version.
 > revision without repeating a write. Mark a finished PR ready the first time
 > directly, with no claim and no CI wait. If the PR was converted back to
 > draft for a failure, conflict or review send-back, claim
-> ready_for_review with claim_pr_job (job_type "ready_for_review") before
+> address_ci_failures with claim_pr_job (job_type "address_ci_failures") before
 > making any changes, then push and use begin_pr_action (action
 > "mark_ready"), mark ready, finish_pr_action and complete_pr_job. After
 > merge, claim post_merge_verification with claim_pr_job (job_type
@@ -333,10 +335,10 @@ be gone. Workers must still keep all secrets out of checkpoint text.
 ## PR review rounds (`pr_review`)
 
 `pr_review` records the maintainer review that happens after the PR is marked
-ready (directly in stage 1, or under `ready_for_review` in stage 4) and before
+ready (directly in stage 1, or under `address_ci_failures` in stage 4) and before
 `post_merge_verification`. It coordinates nothing
 external: it locks no action, and it never makes a PR busy for the
-contributor's `ready_for_review` or `post_merge_verification` jobs. Those
+contributor's `address_ci_failures` or `post_merge_verification` jobs. Those
 two flows are unchanged.
 
 The reviewer claims the job with `claim_pr_job` and `job_type: "pr_review"`
@@ -362,18 +364,18 @@ needs `eligible_at` later than the previous round's completion, and it
 clears the previous outcome and review URL while keeping the send-back count.
 
 When a review requests changes and the PR is converted back to draft, the
-contributor enters stage 4 (Fix): it claims `ready_for_review` with
+contributor enters stage 4 (Fix): it claims `address_ci_failures` with
 `claim_pr_job` before making changes, then marks the PR ready again without
-waiting for CI. If a previous `ready_for_review` job completed and the head
-SHA changed, `ready_for_review` can be claimed for the new head. If the head SHA
-is unchanged, `claim_pr_job(job_type="ready_for_review")` starts a new ready
+waiting for CI. If a previous `address_ci_failures` job completed and the head
+SHA changed, `address_ci_failures` can be claimed for the new head. If the head SHA
+is unchanged, `claim_pr_job(job_type="address_ci_failures")` starts a new ready
 round (generation + 1) only when the PR's latest review round completed with
 `changes_requested` after that ready completion, and `eligible_at` is later
 than both. Otherwise a completed ready job on the same head still returns
 `reason: "completed"`.
 
 The Developer Git Workflow monitor shows `PR review` between
-`Mark ready for review` and `Post-merge check`, with the reviewer, the
+`Address CI failures` and `Post-merge check`, with the reviewer, the
 status (`In progress`, `Changes requested` or `Approved & merged`), the
 round and send-back counts, the time, and a `PR comments` button. The button
 opens the stored `review_url`, or the PR discussion when none is stored.

@@ -36,7 +36,7 @@ single-writer operation (see [Fail-safe behavior](#8-fail-safe-manual-single-wri
 10. [Copy-ready prompt: cloud standby scheduler](#10-copy-ready-prompt-cloud-standby-scheduler)
 11. [First-run validation checklist](#11-first-run-validation-checklist)
 
-See also [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims), which every scheduler must use for `ready_for_review` in stage 4 (Fix) and `post_merge_verification` in stage 6.
+See also [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims), which every scheduler must use for `address_ci_failures` in stage 4 (Fix) and `post_merge_verification` in stage 6.
 
 ## 1. Roles and cadence
 
@@ -306,9 +306,9 @@ from the last verified step:
    pass on the latest head.
 5. **Fix after a kick-out or send-back.** If Grok Bot converts the pull
    request to draft for a failure, conflict or review changes, acquire
-   `ready_for_review` with `claim_pr_job` (`job_type: "ready_for_review"`)
+   `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`)
    before making changes on the same branch. Push the changes and mark it
-   ready again under that `ready_for_review` claim.
+   ready again under that `address_ci_failures` claim.
 6. **Merged.** After GitHub confirms the merge, record the PR URL, merge SHA
    and implementation, and mark the feedback `fixed`.
 7. **Verify merged `main`.** Acquire `post_merge_verification` with
@@ -327,7 +327,9 @@ it.
 
 ## Atomic PR lifecycle job claims
 
-For the `ready_for_review` and `post_merge_verification` jobs, every
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
+
+For the `address_ci_failures` and `post_merge_verification` jobs, every
 scheduler, whether the local primary, the hourly cloud standby, or a
 scheduler run by Claude, ChatGPT, Gemini, Grok Bot or a human contributor,
 MUST use the atomic PostgreSQL PR lifecycle jobs
@@ -341,14 +343,14 @@ semantics are in
   locally tested and pushed pull request ready the first time directly,
   without any claim and without waiting for CI. In stage 4 (Fix), after the pull request is converted back to draft for a
   failed check, a merge conflict or a review send-back, and before fixing it,
-  the scheduler MUST atomically claim the `ready_for_review` job with
-  `claim_pr_job` (`job_type: "ready_for_review"`). This stops local and cloud
-  workers from both fixing the same pull request. If the `ready_for_review`
+  the scheduler MUST atomically claim the `address_ci_failures` job with
+  `claim_pr_job` (`job_type: "address_ci_failures"`). This stops local and cloud
+  workers from both fixing the same pull request. If the `address_ci_failures`
   claim is not acquired, do not make changes and do not mark it ready.
   Renew with `renew_pr_claim`, make and push the changes, and if the head
-  changed, call `claim_pr_job` again with `job_type: "ready_for_review"`, the
+  changed, call `claim_pr_job` again with `job_type: "address_ci_failures"`, the
   same `worker_id` and `invocation_id`, and the new head SHA. With
-  `job_type: "ready_for_review"`, lock `mark_ready` with `begin_pr_action`
+  `job_type: "address_ci_failures"`, lock `mark_ready` with `begin_pr_action`
   (`action: "mark_ready"`), mark it ready, read back the non-draft state,
   finish with `finish_pr_action` (`verified: true`) and complete with
   `complete_pr_job`. A pull request is merged only after all four mandatory
@@ -431,10 +433,10 @@ Each run:
       implement, test locally and push, then mark it ready for the first time
    directly, with no claim and no CI wait. If the pull request is converted
    back to draft for a failure, conflict or review send-back, atomically claim
-   the ready_for_review lifecycle job with claim_pr_job (job_type
-   "ready_for_review") before fixing it, push the changes, and if the head
-   changed move the same ready_for_review claim to the new head with
-   claim_pr_job; then call begin_pr_action (job_type "ready_for_review",
+   the address_ci_failures lifecycle job with claim_pr_job (job_type
+   "address_ci_failures") before fixing it, push the changes, and if the head
+   changed move the same address_ci_failures claim to the new head with
+   claim_pr_job; then call begin_pr_action (job_type "address_ci_failures",
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
    Grok Bot claims pr_review with claim_pr_job (job_type "pr_review") and
    merges only after enforce-rules, security, game-performance, watchdog and
@@ -497,10 +499,10 @@ Each run:
       implement, test locally and push, then mark it ready for the first time
    directly, with no claim and no CI wait. If the pull request is converted
    back to draft for a failure, conflict or review send-back, atomically claim
-   the ready_for_review lifecycle job with claim_pr_job (job_type
-   "ready_for_review") before fixing it, push the changes, and if the head
-   changed move the same ready_for_review claim to the new head with
-   claim_pr_job; then call begin_pr_action (job_type "ready_for_review",
+   the address_ci_failures lifecycle job with claim_pr_job (job_type
+   "address_ci_failures") before fixing it, push the changes, and if the head
+   changed move the same address_ci_failures claim to the new head with
+   claim_pr_job; then call begin_pr_action (job_type "address_ci_failures",
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
    Grok Bot claims pr_review with claim_pr_job (job_type "pr_review") and
    merges only after enforce-rules, security, game-performance, watchdog and
@@ -561,7 +563,7 @@ item before leaving both schedulers unattended. Record the result of each.
       report the blocker, and that only one writer is enabled manually.
 - [ ] **Lifecycle compliance.** For a real assigned feedback item, confirm
       the draft-first flow, the first ready with no claim and no
-      CI wait, the `ready_for_review` claim before stage 4 (Fix), the four
+      CI wait, the `address_ci_failures` claim before stage 4 (Fix), the four
       mandatory checks before merge, `fixed` after merge, desktop and mobile verification (or
       rendered docs check) on merged `main`, and `closed` afterwards.
 

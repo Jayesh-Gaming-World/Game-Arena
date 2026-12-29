@@ -960,7 +960,7 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
     monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(pull(2301, feedback, "draft")))
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     claims = {claim["job_type"]: claim for claim in view["claims"]}
-    assert set(claims) == {"ready_for_review", "pr_review"}
+    assert set(claims) == {"address_ci_failures", "pr_review"}
     seen = claims["pr_review"]
     assert seen["actor"] == "grok-bot"
     assert seen["status"] == "completed"
