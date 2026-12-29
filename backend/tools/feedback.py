@@ -543,6 +543,49 @@ def create_report(payload: FeedbackMcpCreate, author: str) -> FeedbackOut:
     return FeedbackOut(**row)
 
 
+def _table_columns(connection, table: str) -> set[str]:
+    return {
+        row["column_name"]
+        for row in connection.execute(
+            """
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = %s
+            """,
+            (table,),
+        ).fetchall()
+    }
+
+
+def _add_missing_columns(connection, table: str, columns: list[tuple[str, str]]) -> None:
+    """Add only columns that are absent.
+
+    ALTER TABLE ... ADD COLUMN IF NOT EXISTS still takes AccessExclusiveLock when the
+    column already exists. A feedback close locks the row with SELECT ... FOR UPDATE
+    and then updates it, so a concurrent no-op ALTER can deadlock that close.
+    Catalog reads do not take that table lock.
+    """
+    existing = _table_columns(connection, table)
+    missing = [(name, decl) for name, decl in columns if name not in existing]
+    if not missing:
+        return
+    additions = ", ".join(f"ADD COLUMN IF NOT EXISTS {name} {decl}" for name, decl in missing)
+    connection.execute(f"ALTER TABLE {table} {additions}")
+
+
+def _ensure_index(connection, name: str, ddl: str) -> None:
+    """Create an index only when it is absent.
+
+    CREATE INDEX IF NOT EXISTS takes ShareLock on the table even when the index
+    already exists, which blocks UPDATE and can deadlock a close that already
+    holds the row with SELECT ... FOR UPDATE.
+    """
+    present = connection.execute(
+        "SELECT to_regclass(%s) IS NOT NULL AS present", (name,)
+    ).fetchone()["present"]
+    if not present:
+        connection.execute(ddl)
+
+
 def init_feedback() -> None:
     with get_connection() as connection:
         connection.execute(
@@ -562,80 +605,91 @@ def init_feedback() -> None:
             )
             """
         )
-        connection.execute(
-            "ALTER TABLE feedback ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open'"
-        )
-        connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS pr_details TEXT")
-        connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS implementation TEXT")
-        connection.execute(
-            "ALTER TABLE feedback ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'game'"
-        )
+        _add_missing_columns(connection, "feedback", [
+            ("status", "TEXT NOT NULL DEFAULT 'open'"),
+            ("pr_details", "TEXT"),
+            ("implementation", "TEXT"),
+            ("source", "TEXT NOT NULL DEFAULT 'game'"),
+        ])
         connection.execute("UPDATE feedback SET source = 'game' WHERE source IS NULL OR source = ''")
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_feedback_client ON feedback (client_key, created_at)"
+        _ensure_index(
+            connection,
+            "idx_feedback_client",
+            "CREATE INDEX IF NOT EXISTS idx_feedback_client ON feedback (client_key, created_at)",
         )
-        connection.execute(
-            "ALTER TABLE feedback ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'P2'"
-        )
-        connection.execute("ALTER TABLE feedback ADD COLUMN IF NOT EXISTS client_build TEXT, ADD COLUMN IF NOT EXISTS server_build TEXT")
+        _add_missing_columns(connection, "feedback", [
+            ("priority", "TEXT NOT NULL DEFAULT 'P2'"),
+            ("client_build", "TEXT"),
+            ("server_build", "TEXT"),
+        ])
         # Older deployed clients list every row in feedback. Keep restricted reports isolated.
         connection.execute(
             "CREATE TABLE IF NOT EXISTS private_feedback (LIKE feedback, PRIMARY KEY (id))"
         )
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_private_feedback_client ON private_feedback (client_key, created_at)"
+        _ensure_index(
+            connection,
+            "idx_private_feedback_client",
+            "CREATE INDEX IF NOT EXISTS idx_private_feedback_client ON private_feedback (client_key, created_at)",
         )
-        connection.execute(
-            "ALTER TABLE private_feedback ADD COLUMN IF NOT EXISTS owner_key TEXT, ADD COLUMN IF NOT EXISTS client_build TEXT, ADD COLUMN IF NOT EXISTS server_build TEXT"
-        )
-        connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_private_feedback_owner ON private_feedback (owner_key, id)"
+        _add_missing_columns(connection, "private_feedback", [
+            ("owner_key", "TEXT"),
+            ("client_build", "TEXT"),
+            ("server_build", "TEXT"),
+        ])
+        _ensure_index(
+            connection,
+            "idx_private_feedback_owner",
+            "CREATE INDEX IF NOT EXISTS idx_private_feedback_owner ON private_feedback (owner_key, id)",
         )
         # Capture the game of origin separately from reusable learning metadata. Both tables
         # need the same fields for the combined views. Nullable or defaulted, so no row changes.
         for table in ("feedback", "private_feedback"):
-            connection.execute(
-                f"ALTER TABLE {table} "
-                "ADD COLUMN IF NOT EXISTS reported_game TEXT, "
-                "ADD COLUMN IF NOT EXISTS scope TEXT, "
-                "ADD COLUMN IF NOT EXISTS game TEXT, "
-                "ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}', "
-                "ADD COLUMN IF NOT EXISTS learning TEXT"
+            _add_missing_columns(connection, table, [
+                ("reported_game", "TEXT"),
+                ("scope", "TEXT"),
+                ("game", "TEXT"),
+                ("tags", "TEXT[] NOT NULL DEFAULT '{}'"),
+                ("learning", "TEXT"),
+            ])
+            _ensure_index(
+                connection,
+                f"idx_{table}_scope",
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_scope ON {table} (scope)",
             )
-            connection.execute(
-                f"CREATE INDEX IF NOT EXISTS idx_{table}_scope ON {table} (scope)"
-            )
-            connection.execute(
-                f"CREATE INDEX IF NOT EXISTS idx_{table}_tags ON {table} USING GIN (tags)"
+            _ensure_index(
+                connection,
+                f"idx_{table}_tags",
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_tags ON {table} USING GIN (tags)",
             )
         # Fixer tracking. Nullable, so existing rows migrate untouched and simply have no fixer yet.
         for table in ("feedback", "private_feedback"):
-            connection.execute(
-                f"ALTER TABLE {table} "
-                "ADD COLUMN IF NOT EXISTS fixer TEXT, "
-                "ADD COLUMN IF NOT EXISTS in_progress_at TIMESTAMPTZ"
-            )
+            _add_missing_columns(connection, table, [
+                ("fixer", "TEXT"),
+                ("in_progress_at", "TIMESTAMPTZ"),
+            ])
         # Optional pre-ready author workflow phase reported before a draft PR exists.
         for table in ("feedback", "private_feedback"):
-            connection.execute(
-                f"ALTER TABLE {table} "
-                "ADD COLUMN IF NOT EXISTS author_phase TEXT, "
-                "ADD COLUMN IF NOT EXISTS author_branch TEXT, "
-                "ADD COLUMN IF NOT EXISTS author_note TEXT, "
-                "ADD COLUMN IF NOT EXISTS author_phase_at TIMESTAMPTZ"
-            )
+            _add_missing_columns(connection, table, [
+                ("author_phase", "TEXT"),
+                ("author_branch", "TEXT"),
+                ("author_note", "TEXT"),
+                ("author_phase_at", "TIMESTAMPTZ"),
+            ])
         # Actor slugs for who filed and who is fixing a report. Nullable, so historical rows stay valid.
         for table in ("feedback", "private_feedback"):
-            connection.execute(
-                f"ALTER TABLE {table} "
-                "ADD COLUMN IF NOT EXISTS reporter_actor TEXT, "
-                "ADD COLUMN IF NOT EXISTS fixer_actor TEXT"
+            _add_missing_columns(connection, table, [
+                ("reporter_actor", "TEXT"),
+                ("fixer_actor", "TEXT"),
+            ])
+            _ensure_index(
+                connection,
+                f"idx_{table}_reporter_actor",
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_reporter_actor ON {table} (reporter_actor)",
             )
-            connection.execute(
-                f"CREATE INDEX IF NOT EXISTS idx_{table}_reporter_actor ON {table} (reporter_actor)"
-            )
-            connection.execute(
-                f"CREATE INDEX IF NOT EXISTS idx_{table}_fixer_actor ON {table} (fixer_actor)"
+            _ensure_index(
+                connection,
+                f"idx_{table}_fixer_actor",
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_fixer_actor ON {table} (fixer_actor)",
             )
         # Feedback #96: the stored reporter name was called player_name. Rename it in place on both
         # tables so existing rows keep their value; running again is a no-op.

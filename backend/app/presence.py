@@ -3,11 +3,15 @@
 Every open browser tab sends a small heartbeat stored in Postgres (serverless-safe).
 Identity always comes from the session cookie or bearer token, never from the client body.
 """
+import asyncio
 import hashlib
 import re
 import uuid
+from collections.abc import Callable
 from typing import Any
+from weakref import WeakValueDictionary
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
@@ -25,6 +29,12 @@ WRITE_LIMIT = 120
 WRITE_WINDOW_SECONDS = 60
 MAX_LIVE_SESSIONS_PER_CLIENT = 40
 MAX_BODY_BYTES = 4096
+# Presence writes wait on database locks. They get their own few threads, so however many are
+# waiting, the shared pool that serves /health and every other sync handler stays free.
+WRITE_THREADS = 8
+_write_threads = CapacityLimiter(WRITE_THREADS)
+# One lock per client with a write in progress; entries vanish with their last user.
+_client_turns: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 ACTIVITY_STATES = ("hanging_out", "playing")
 GAME_MODES = ("none", "solo", "dual", "1v1")
@@ -187,6 +197,18 @@ async def _json_body(request: Request) -> dict[str, Any]:
     return data
 
 
+async def _write(request: Request, work: Callable[..., "PresenceOk"], *args: Any) -> "PresenceOk":
+    """Run a presence write in a worker thread, one at a time per client and in arrival order.
+
+    _limit_writes serializes a client in Postgres anyway. Taking turns here first means a stuck
+    client holds one thread, and a tab's leave cannot overtake the heartbeat sent just before it.
+    """
+    key = _client_key(request)
+    turn = _client_turns.setdefault(key, asyncio.Lock())
+    async with turn:
+        return await to_thread.run_sync(work, key, *args, limiter=_write_threads)
+
+
 def _provider_label(provider: str) -> str:
     return {"google": "Google", "facebook": "Facebook", "apple": "Apple"}.get(provider, provider.title()[:20])
 
@@ -203,7 +225,16 @@ async def presence_heartbeat(
 ) -> PresenceOk:
     data = await _json_body(request)
     session_id = clean_session_id(data.get("session_id"))
+    return await _write(request, _record_heartbeat, session_id, data, authorization, x_guest_id)
 
+
+def _record_heartbeat(
+    client_key: str,
+    session_id: str,
+    data: dict[str, Any],
+    authorization: str | None,
+    x_guest_id: str | None,
+) -> PresenceOk:
     user = user_from_authorization(authorization)
     if user is not None:
         user_id: int | None = int(user["id"])
@@ -249,7 +280,6 @@ async def presence_heartbeat(
         "network_type": clean_text(data.get("network_type"), 16),
         "gpu_renderer": clean_text(data.get("gpu_renderer"), 80),
     }
-    client_key = _client_key(request)
     values["client_key"] = client_key
     columns = list(values)
     updates = ", ".join(
@@ -314,8 +344,12 @@ async def presence_heartbeat(
 async def presence_leave(request: Request) -> PresenceOk:
     data = await _json_body(request)
     session_id = clean_session_id(data.get("session_id"))
+    return await _write(request, _record_leave, session_id)
+
+
+def _record_leave(client_key: str, session_id: str) -> PresenceOk:
     with get_connection() as connection:
-        _limit_writes(connection, _client_key(request))
+        _limit_writes(connection, client_key)
         connection.execute("DELETE FROM active_player_sessions WHERE session_id = %s", (session_id,))
         close_game_play(connection, session_id)
         connection.commit()
