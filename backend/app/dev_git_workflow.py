@@ -874,4 +874,3 @@ def list_workflow(feedback_id: int | None, limit: int, offset: int,
         },
         "reference_count": len(reference_rows),
     }
-

@@ -1,12 +1,13 @@
 """Authenticated MCP and PostgreSQL regressions for the private bot PR mailbox."""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import datetime, timezone
 from threading import Barrier
 
 import httpx
 import pytest
 
-from app import bot_collaboration, db
+from app import bot_collaboration, ci_queue, db
 from test_feedback_mcp import client, github, call, rpc, sign_in  # noqa: F401 - shared OAuth fixtures
 
 
@@ -130,11 +131,85 @@ def test_discovery_and_maintainer_privilege_are_role_and_identity_scoped(client,
     assert not MAINTAINER_TOOLS & list_names(client, impostor)
     rejected(client, impostor, "list_maintainer_inbox")
 
+    _verify_ci_queue_tools(client, mailbox, monkeypatch, impostor)
+
     # Missing or invalid configuration disables maintainer authority immediately.
     for configured_id in ("", "not-a-number", "707"):
         monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", configured_id)
         assert not MAINTAINER_TOOLS & list_names(client, maintainer)
         rejected(client, maintainer, "list_maintainer_inbox")
+
+
+def _verify_ci_queue_tools(client, mailbox, monkeypatch, impostor):
+    contributor, maintainer = mailbox["contributor"], mailbox["maintainer"]
+    shared = {"ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders"}
+    staff = {"claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision"}
+    owner = {"publish_ci_queue_observation"}
+    monkeypatch.delenv("CI_QUEUE_TEAM_LOGINS", raising=False)
+    assert shared <= list_names(client, contributor)
+    assert not (staff | owner) & list_names(client, contributor)
+    assert (shared | staff | owner) <= list_names(client, maintainer)
+    assert not owner & list_names(client, impostor)
+
+    monkeypatch.setenv("CI_QUEUE_TEAM_LOGINS", REQUESTER)
+    assert (shared | staff) <= list_names(client, contributor)
+    assert not owner & list_names(client, contributor)
+    monkeypatch.delenv("CI_QUEUE_TEAM_LOGINS")
+
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    calls = []
+
+    def capture(identity, args):
+        calls.append((identity.login, identity.user_id, args))
+        return {"last_heartbeat_at": now}
+
+    for name in ("heartbeat", "publish_queue_observation", "claim_work_order",
+                 "record_decision", "finish_work_order", "list_work_orders"):
+        monkeypatch.setattr(ci_queue, name, capture)
+    monkeypatch.setattr(ci_queue, "queue_state", lambda identity: capture(identity, {}))
+    # Scope and role enforcement is effective for direct calls, not only discovery.
+    valid = {"bot_slug": "chatgpt", "accepting_tasks": True}
+    rejected(client, contributor, "ci_queue_heartbeat", **valid, is_queue_owner=True)
+    rejected(client, contributor, "ci_queue_heartbeat", **valid, owner_login=MAINTAINER)
+    rejected(client, contributor, "ci_queue_heartbeat", bot_slug="chatgpt", accepting_tasks=1)
+    rejected(client, contributor, "ci_queue_heartbeat", bot_slug="chatgpt")
+    rejected(client, contributor, "claim_ci_queue_work_order", bot_slug="chatgpt")
+    rejected(client, contributor, "finish_ci_queue_work_order", bot_slug="chatgpt",
+             work_order_id=1, generation=1, status="applied", reason="Reviewed")
+    rejected(client, contributor, "record_ci_queue_decision", bot_slug="chatgpt",
+             action="review", reason="Reviewed")
+    rejected(client, contributor, "publish_ci_queue_observation", bot_slug="chatgpt", entries=[])
+    rejected(client, impostor, "publish_ci_queue_observation", bot_slug="chatgpt", entries=[])
+    rejected(client, maintainer, "publish_ci_queue_observation", bot_slug="chatgpt",
+             entries=[{"pr_number": PR, "head_sha": HEAD, "role": "owner"}])
+    rejected(client, maintainer, "publish_ci_queue_observation", bot_slug="chatgpt",
+             entries=[{"pr_number": True, "head_sha": HEAD}])
+    rejected(client, maintainer, "publish_ci_queue_observation", bot_slug="chatgpt",
+             entries=[], runner_active=True)
+    assert calls == []
+
+    assert ok(client, contributor, "ci_queue_heartbeat", **valid)["last_heartbeat_at"] == now.isoformat()
+    assert calls[-1] == (REQUESTER, str(REQUESTER_ID), valid)
+    ok(client, contributor, "ci_queue_state")
+    ok(client, contributor, "list_ci_queue_work_orders", status="pending")
+    monkeypatch.setenv("CI_QUEUE_TEAM_LOGINS", REQUESTER)
+    ok(client, contributor, "claim_ci_queue_work_order", bot_slug="chatgpt")
+    ok(client, contributor, "finish_ci_queue_work_order", bot_slug="chatgpt",
+       work_order_id=1, generation=1, status="applied", reason="Reviewed")
+    ok(client, contributor, "record_ci_queue_decision", bot_slug="chatgpt",
+       action="review", reason="Reviewed")
+    observation = {"bot_slug": "queue-owner", "runner_active": 2,
+                   "entries": [{"pr_number": None, "head_sha": HEAD, "expected_checks": None}]}
+    ok(client, maintainer, "publish_ci_queue_observation", **observation)
+    assert calls[-1] == (MAINTAINER, str(MAINTAINER_ID), observation)
+
+    def stale(identity, args):
+        raise ci_queue.CIQueueError("The lease expired.")
+
+    monkeypatch.setattr(ci_queue, "finish_work_order", stale)
+    result = rejected(client, maintainer, "finish_ci_queue_work_order", bot_slug="queue-owner",
+                      work_order_id=1, generation=1, status="applied", reason="Reviewed")
+    assert result["content"][0]["text"] == "The lease expired."
 
 
 def test_contributor_read_scope_cannot_submit_and_revoke_takes_effect(client, mailbox):

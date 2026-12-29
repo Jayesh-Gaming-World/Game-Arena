@@ -69,6 +69,7 @@ def test_monitor_auth_checked_before_db_or_github(client, dev, monkeypatch, moni
     assert client.get(PATH, headers=other).status_code == 403
     assert client.get("/api/dev/code-review", headers=other).status_code == 403
     assert client.get(PATH, headers=other, params={"feedback_status": "fixed"}).status_code == 403
+    _verify_ci_queue_control_plane(client, dev, other, monkeypatch)
     # This also verifies existing sessions lose access on allowlist removal.
     monkeypatch.setenv("DEV_MODE_EMAILS", "different@example.test")
     assert client.get(PATH, headers=dev).status_code == 403
@@ -1136,3 +1137,97 @@ def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):
         f"{LOGIN} (GitHub)",
     )
 
+
+def _verify_ci_queue_control_plane(client, dev, other, monkeypatch):
+    """Exercise authenticated queue operations with the same real Postgres fixture."""
+    from app import ci_queue
+    from app.mcp_oauth import Identity, READ, WRITE
+    monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", "101")
+    monkeypatch.setenv("CI_QUEUE_TEAM_LOGINS", "vsundramurthy")
+    owner = Identity("jayeshvenkat", "101", frozenset({READ, WRITE}))
+    team = Identity("vsundramurthy", "102", frozenset({READ, WRITE}))
+    contributor = Identity("y3shw8nth", "103", frozenset({READ, WRITE}))
+    path = "/api/dev/ci-queue"
+    head = "a" * 40
+    first = 9901
+    second = 9902
+    def current_sha(sha):
+        return snapshot(
+            {**pull(first, 1, "ready"), "head": {"sha": sha}, "title": "First"},
+            {**pull(second, 2, "ready"), "head": {"sha": head}, "title": "Second"},
+        )
+    def clear():
+        with get_connection() as conn:
+            conn.execute("TRUNCATE bot_heartbeats,ci_queue_overrides,ci_queue_work_orders,ci_queue_decisions,ci_queue_check_expectations")
+            conn.execute("UPDATE ci_queue_observations SET entries='[]'::jsonb, observed_at=NULL, runner_active=NULL")
+    clear()
+    try:
+        def forbidden():
+            pytest.fail("Unauthorized queue request attempted GitHub read.")
+        monkeypatch.setattr(ci_queue, "github_snapshot", forbidden)
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=other).status_code == 403
+        assert client.put(f"{path}/overrides/{first}", headers=other, json={"tier":"critical","reason":"Denied"}).status_code == 403
+        monkeypatch.setattr(ci_queue, "github_snapshot", lambda: current_sha(head))
+        state = client.get(path, headers=dev).json()
+        assert state["runner_active"] is None
+        assert [e["pr_number"] for e in state["entries"]] == [first, second]
+        assert state["entries"][0]["expected_checks"] is None
+        ci_queue.heartbeat(owner, {"bot_slug":"owner-test","accepting_tasks":True,"is_queue_owner":True})
+        ci_queue.heartbeat(owner, {"bot_slug":"owner-test","accepting_tasks":True})
+        ci_queue.heartbeat(team, {"bot_slug":"team-test","accepting_tasks":True})
+        ci_queue.heartbeat(contributor, {"bot_slug":"contributor-test","accepting_tasks":True})
+        assert ci_queue.queue_role(contributor) == "contributor"
+        assert ci_queue.queue_role(team) == "team_member"
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.heartbeat(contributor, {"bot_slug":"contributor-test","accepting_tasks":True,"is_queue_owner":True})
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.claim_work_order(contributor, {"bot_slug":"contributor-test"})
+        observation={"bot_slug":"owner-test","runner_active":7,"entries":[
+            {"pr_number":first,"head_sha":head,"tier":"high","expected_checks":10,"completed_checks":3,"active_checks":2}
+        ]}
+        ci_queue.publish_queue_observation(owner, observation)
+        assert client.get(path, headers=dev).json()["runner_active"] == 7
+        assert client.get(path, headers=dev).json()["entries"][0]["expected_checks"] == 10
+        changed = {**observation,"entries":[{**observation["entries"][0],"expected_checks":11}]}
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.publish_queue_observation(owner, changed)
+        monkeypatch.setattr(ci_queue, "github_snapshot", lambda: current_sha("b"*40))
+        assert client.get(path, headers=dev).json()["entries"][0]["expected_checks"] is None
+        monkeypatch.setattr(ci_queue, "github_snapshot", lambda: current_sha(head))
+        def override(**fields):
+            response=client.put(f"{path}/overrides/{first}", headers=dev,json={"reason":"QA verification",**fields})
+            assert response.status_code == 200, response.text
+            return response.json()["work_order"]
+        first_order = override(tier="critical", target_bot_slug="team-test")
+        coalesced = override(tier="high", target_bot_slug="team-test")
+        override(move="up", target_bot_slug="team-test")
+        override(move="down", target_bot_slug="team-test")
+        assert coalesced["id"] == first_order["id"]
+        assert [e["pr_number"] for e in client.get(path, headers=dev).json()["entries"]] == [second, first]
+        assert not ci_queue.claim_work_order(owner, {"bot_slug":"owner-test"})["claimed"]
+        claim = ci_queue.claim_work_order(team, {"bot_slug":"team-test"})["work_order"]
+        assert claim["generation"] == 1
+        successor=override(tier="paused")
+        assert successor["id"] != claim["id"]
+        assert not ci_queue.claim_work_order(owner, {"bot_slug":"owner-test"})["claimed"]
+        finish={"bot_slug":"team-test","work_order_id":claim["id"],"generation":claim["generation"],"status":"applied","reason":"Verified external state"}
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.finish_work_order(team, {**finish,"generation":2})
+        ci_queue.finish_work_order(team, finish)
+        next_claim=ci_queue.claim_work_order(owner, {"bot_slug":"owner-test"})["work_order"]
+        assert next_claim["id"] == successor["id"]
+        with get_connection() as conn:
+            conn.execute("UPDATE ci_queue_work_orders SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=%s",(successor["id"],))
+        reclaimed=ci_queue.claim_work_order(team, {"bot_slug":"team-test"})["work_order"]
+        assert reclaimed["generation"] == next_claim["generation"]+1
+        with pytest.raises(ci_queue.CIQueueError):
+            ci_queue.finish_work_order(owner, {**finish,"bot_slug":"owner-test","work_order_id":successor["id"],"generation":next_claim["generation"]})
+        ci_queue.finish_work_order(team, {**finish,"work_order_id":successor["id"],"generation":reclaimed["generation"]})
+        override(reset=True)
+        assert client.get(path, headers=dev).json()["decisions"]
+        with get_connection() as conn:
+            conn.execute("UPDATE ci_queue_observations SET observed_at=clock_timestamp()-interval '3 minutes'")
+        assert client.get(path, headers=dev).json()["runner_active"] is None
+    finally:
+        clear()
