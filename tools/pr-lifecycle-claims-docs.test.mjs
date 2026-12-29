@@ -41,7 +41,7 @@ const CONTRACT = [
   ["covers every bot, assistant, scheduler and human contributor", /Every bot, AI assistant, automated scheduler and human contributor|every scheduler, whether the local primary/],
   ["names Claude, ChatGPT, Gemini and Grok Bot", /Claude, ChatGPT, Gemini, Grok Bot/],
   ["requires claiming ready_for_review with claim_pr_job before marking ready", /before marking (it|the draft pull request) ready for review, (the worker|the scheduler) MUST atomically claim the `ready_for_review` job with `claim_pr_job`/],
-  ["requires the four mandatory checks before the ready claim", /`enforce-rules`, `security`, `game-performance` and `watchdog`/],
+  ["names the four mandatory checks", /`enforce-rules`, `security`, `game-performance` and `watchdog`/],
   ["requires claiming post_merge_verification before verification and closure", /MUST atomically claim the `post_merge_verification` job with `claim_pr_job`/],
   ["ties the post-merge claim to closing with close_feedback", /closing the linked feedback item with `close_feedback` \(`status: "closed"`\)/],
   ["names the action lock and completion tools", /`begin_pr_action`[\s\S]*`finish_pr_action`[\s\S]*`complete_pr_job`/],

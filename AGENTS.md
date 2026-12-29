@@ -280,7 +280,7 @@ Full lease, fencing, generation and reconciliation semantics are in
 - **Claim `ready_for_review` before marking a pull request ready.** Keep the
   pull request a draft while you are still working on it. Once the work is
   finished, pushed and verified locally, mark it ready as soon as the work is finished and pushed; CI does not need to be green first (Jayesh, Dec 28, 2026). Marking ready starts no CI; the CI admin admits it with `ci:admitted`, and reviews and merges once that admitted run is green, or sends it back to draft if a check fails. A green run is
-  still required before merge, never before ready. Then, before
+  still required before merge, never before ready. Marking ready no longer waits for CI, but a pull request is merged only after all four mandatory GitHub Actions checks (`enforce-rules`, `security`, `game-performance` and `watchdog`) pass on its current head. Then, before
   marking it ready for review, the worker MUST atomically claim the
   `ready_for_review` job with `claim_pr_job`, using the exact head SHA.
   Failed GitHub Actions jobs are never rerun (see
