@@ -534,8 +534,8 @@ def test_actor_login_and_feedback_status_are_validated(claim_db):
 def test_mcp_tools_enforce_auth_and_writer_scope(client, github):
     with db.get_connection() as connection:
         connection.execute("TRUNCATE pr_lifecycle_jobs")
-    feedback = report(1020)
-    claim = args(1020, feedback)
+    feedback = report(1020, actor="grok-bot")
+    claim = args(1020, feedback, actor="grok-bot")
     payload = {"name": "claim_pr_job", "arguments": claim}
     assert rpc(client, "invalid-token", "tools/call", payload).status_code == 401
 

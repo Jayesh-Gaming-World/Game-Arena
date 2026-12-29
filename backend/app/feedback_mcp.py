@@ -450,11 +450,38 @@ def _require_fixer_actor(name: str, feedback_id: int, changes: dict) -> None:
     raise ToolError(fixer_actor_required_message(status))
 
 
+FEEDBACK_WRITE_ACTORS = {
+    "create_feedback": ("reporter_actor",),
+    "triage_feedback": ("reporter_actor", "fixer_actor"),
+    "close_feedback": ("fixer_actor",),
+}
+
+
+def _enforce_account_actor(name: str, arguments: dict, identity: Identity) -> None:
+    """Only the verified OAuth identity decides whether actor restrictions apply."""
+    if name in LIFECYCLE_TOOL_NAMES:
+        fields = ("actor",)
+    else:
+        fields = FEEDBACK_WRITE_ACTORS.get(name, ())
+    if not fields or identity.login.casefold() != "jayeshvenkat":
+        return
+    for field in fields:
+        if field not in arguments and name != "create_feedback":
+            continue  # Omitted optional actors retain their stored values.
+        value = arguments.get(field)
+        if (name == "triage_feedback" and field == "fixer_actor"
+                and (value is None or (isinstance(value, str) and not value.strip()))):
+            continue  # Clearing a fixer actor records no other actor.
+        if value != "grok-bot":
+            raise ToolError(f"{field} must be grok-bot when signed in as jayeshVenkat. Use grok-bot.")
+
+
 def _call(name: str, arguments: dict, identity: Identity) -> object:
     schema = TOOLS_BY_NAME[name]["inputSchema"]
     unknown = sorted(set(arguments) - set(schema["properties"]))
     if unknown:
         raise ToolError("Unknown argument: " + ", ".join(unknown))
+    _enforce_account_actor(name, arguments, identity)
     if name in LIFECYCLE_TOOL_NAMES:
         try:
             return pr_lifecycle.dispatch(name, arguments, identity.login)

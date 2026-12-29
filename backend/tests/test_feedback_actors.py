@@ -9,7 +9,8 @@ from tools.feedback import normalize_actor_slug
 
 
 def writer(client, github):
-    return sign_in(client, github, "jayeshvenkat")[1]["access_token"]
+    # These tests cover generic actor normalization and free-form contributor actors.
+    return sign_in(client, github, "second-writer")[1]["access_token"]
 
 
 def ok(result):
@@ -167,7 +168,7 @@ def test_triage_clears_actor_with_fixer_unless_explicit_override(client, github,
 
     # Omitted owner fields are not cleared by an unrelated triage change.
     reopened = ok(call(client, token, "triage_feedback", id=report, status="open", priority="P1"))
-    assert reopened["fixer"] == "jayeshvenkat (GitHub)" and reopened["fixer_actor"] == "chatgpt"
+    assert reopened["fixer"] == "second-writer (GitHub)" and reopened["fixer_actor"] == "chatgpt"
     # The common #199 case: an open ticket becomes unassigned without stale actor metadata.
     row = ok(call(client, token, "triage_feedback", id=report, fixer=cleared))
     assert row["status"] == "open" and row["fixer"] is None and row["fixer_actor"] is None
@@ -212,7 +213,7 @@ def test_mcp_required_actor_cannot_be_cleared_during_status_transition(client, g
         result = call(client, token, "triage_feedback", id=report, status=status, **owner_change)
     else:
         # A completed claim satisfies the independent post-merge closure gate.
-        record_post_merge_job(report, 199, actor="chatgpt", state="completed")
+        record_post_merge_job(report, 199, owner="second-writer", actor="chatgpt", state="completed")
         result = call(client, token, "close_feedback", id=report, status=status,
                       pr_details="PR #199", **owner_change)
     assert "fixer_actor" in error_text(result)
@@ -229,7 +230,7 @@ def test_explicit_actor_keeps_mcp_required_actor_when_clearing_fixer(client, git
         row = ok(call(client, token, "triage_feedback", id=report, status=status,
                       fixer=None, fixer_actor="chatgpt"))
     else:
-        record_post_merge_job(report, 199, actor="chatgpt", state="completed")
+        record_post_merge_job(report, 199, owner="second-writer", actor="chatgpt", state="completed")
         row = ok(call(client, token, "close_feedback", id=report, status=status,
                       pr_details="PR #199", fixer=None, fixer_actor="chatgpt"))
     assert row["status"] == status and row["fixer"] is None and row["fixer_actor"] == "chatgpt"
@@ -246,7 +247,7 @@ def test_status_transition_rechecks_actor_after_stale_preflight(client, github, 
     if status == "in_progress":
         result = call(client, token, "triage_feedback", id=report, status=status)
     else:
-        record_post_merge_job(report, 199, actor="chatgpt", state="completed")
+        record_post_merge_job(report, 199, owner="second-writer", actor="chatgpt", state="completed")
         result = call(client, token, "close_feedback", id=report, status=status, pr_details="PR #199")
     assert "fixer_actor" in error_text(result)
     row = row_of(client, token, report)
@@ -256,7 +257,7 @@ def test_status_transition_rechecks_actor_after_stale_preflight(client, github, 
 def test_metadata_only_actor_clear_does_not_reopen_closed_feedback(client, github):
     token = writer(client, github)
     report = add_report(client)
-    record_post_merge_job(report, 199, actor="chatgpt", state="completed")
+    record_post_merge_job(report, 199, owner="second-writer", actor="chatgpt", state="completed")
     before = ok(call(client, token, "close_feedback", id=report, status="closed",
                      pr_details="PR #199", fixer_actor="chatgpt"))
     row = ok(call(client, token, "triage_feedback", id=report, fixer_actor=None))
@@ -286,7 +287,7 @@ def test_close_preserves_existing_fixer_actor_or_requires_it(client, github):
     ok(call(client, token, "triage_feedback", id=claimed, status="in_progress", fixer_actor="chatgpt"))
     fixed = ok(call(client, token, "close_feedback", id=claimed, status="fixed", pr_details="PR #1"))
     assert fixed["status"] == "fixed" and fixed["fixer_actor"] == "chatgpt"
-    record_post_merge_job(claimed, 1, actor="chatgpt", state="completed")
+    record_post_merge_job(claimed, 1, owner="second-writer", actor="chatgpt", state="completed")
     closed = ok(call(client, token, "close_feedback", id=claimed, status="closed", pr_details="PR #1"))
     assert closed["status"] == "closed" and closed["fixer_actor"] == "chatgpt"
 
@@ -294,7 +295,7 @@ def test_close_preserves_existing_fixer_actor_or_requires_it(client, github):
     missing = error_text(call(client, token, "close_feedback", id=direct, status="fixed", pr_details="PR #2"))
     assert "fixer_actor is required" in missing
     assert row_of(client, token, direct)["status"] == "open"
-    record_post_merge_job(direct, 2, actor="grok-bot", state="completed")
+    record_post_merge_job(direct, 2, owner="second-writer", actor="grok-bot", state="completed")
     fixed = ok(call(client, token, "close_feedback", id=direct, status="closed", pr_details="PR #2",
                     fixer_actor="grok bot"))
     assert fixed["fixer_actor"] == "grok-bot"

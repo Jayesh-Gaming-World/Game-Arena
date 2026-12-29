@@ -563,14 +563,14 @@ def test_writer_creates_feedback_with_explicit_fields(client, github):
     _, tokens = sign_in(client, github)
     token = tokens["access_token"]
     created = call(client, token, "create_feedback", message="Add a shot clock", kind="feature",
-                   priority="P1", player_name="Arena QA", platform="ios", source="arena", reporter_actor="chatgpt")
+                   priority="P1", player_name="Arena QA", platform="ios", source="arena", reporter_actor="grok-bot")
     assert created["isError"] is False, created
     created = created["structuredContent"]
     assert (created["kind"], created["priority"], created["reporter"]) == ("feature", "P1", "Arena QA (GitHub)")
     assert (created["platform"], created["source"], created["status"]) == ("ios", "arena", "open")
     listed = call(client, token, "list_feedback", kind="feature")["structuredContent"]["feedback"]
     assert [row["id"] for row in listed] == [created["id"]]
-    triaged = call(client, token, "triage_feedback", id=created["id"], status="in_progress", fixer_actor="claude")
+    triaged = call(client, token, "triage_feedback", id=created["id"], status="in_progress", fixer_actor="grok-bot")
     assert triaged["structuredContent"]["status"] == "in_progress"
 
 
@@ -582,15 +582,15 @@ def test_create_feedback_takes_reporter_and_legacy_player_name(client, github):
     properties = tools["create_feedback"]["inputSchema"]["properties"]
     assert "reporter" in properties and "player_name" in properties
 
-    named = call(client, token, "create_feedback", message="Reporter argument", reporter="Relay Rita", reporter_actor="human")
+    named = call(client, token, "create_feedback", message="Reporter argument", reporter="Relay Rita", reporter_actor="grok-bot")
     assert named["isError"] is False, named
     assert named["structuredContent"]["reporter"] == "Relay Rita (GitHub)"
     assert "player_name" not in named["structuredContent"]
 
-    legacy = call(client, token, "create_feedback", message="Legacy argument", player_name="Old Bot", reporter_actor="human")
+    legacy = call(client, token, "create_feedback", message="Legacy argument", player_name="Old Bot", reporter_actor="grok-bot")
     assert legacy["structuredContent"]["reporter"] == "Old Bot (GitHub)"
 
-    both = call(client, token, "create_feedback", message="Both arguments", reporter="Primary", player_name="Legacy", reporter_actor="human")
+    both = call(client, token, "create_feedback", message="Both arguments", reporter="Primary", player_name="Legacy", reporter_actor="grok-bot")
     assert both["structuredContent"]["reporter"] == "Primary (GitHub)"
 
     listed = call(client, token, "list_feedback")["structuredContent"]["feedback"]

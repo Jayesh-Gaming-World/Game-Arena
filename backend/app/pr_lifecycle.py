@@ -7,7 +7,11 @@ generation can reconcile that exact action and may consume one retry only
 after checking that the external mutation definitely did not apply.
 """
 from datetime import datetime, timedelta, timezone
+import json
+import logging
 import re
+
+from psycopg.types.json import Jsonb
 
 from app.db import get_connection
 from tools.feedback import normalize_actor_slug
@@ -55,8 +59,63 @@ class LifecycleError(Exception):
     """A sanitized validation or coordination error."""
 
 
+ACTOR_MIGRATION = "jayeshvenkat-role-actors-to-grok-bot-v1"
+LEGACY_ROLE_ACTORS = ("review", "ci", "code-review", "build")
+
+
+def _actor_counts(connection) -> dict:
+    rows = connection.execute(
+        """
+        SELECT actor, COUNT(*) AS count FROM pr_lifecycle_jobs
+        WHERE lower(owner_login) = 'jayeshvenkat' AND actor = ANY(%s)
+        GROUP BY actor
+        """,
+        (list((*LEGACY_ROLE_ACTORS, "grok-bot")),),
+    ).fetchall()
+    counts = {actor: 0 for actor in (*LEGACY_ROLE_ACTORS, "grok-bot")}
+    counts.update({row["actor"]: int(row["count"]) for row in rows})
+    return counts
+
+
+def _migrate_role_actors(connection) -> dict | None:
+    """One-time correction of role names stored as the repository owner's claim actors."""
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS pr_lifecycle_migrations (
+            name TEXT PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+            migrated INTEGER NOT NULL,
+            before_counts JSONB NOT NULL,
+            after_counts JSONB NOT NULL
+        )
+    """)
+    if connection.execute(
+        "SELECT 1 FROM pr_lifecycle_migrations WHERE name = %s", (ACTOR_MIGRATION,)
+    ).fetchone():
+        return None
+    # Caller holds the lifecycle lock, so concurrent claims cannot change counts.
+    before = _actor_counts(connection)
+    changed = connection.execute(
+        """
+        UPDATE pr_lifecycle_jobs SET actor = 'grok-bot'
+        WHERE lower(owner_login) = 'jayeshvenkat' AND actor = ANY(%s)
+        """,
+        (list(LEGACY_ROLE_ACTORS),),
+    ).rowcount
+    after = _actor_counts(connection)
+    connection.execute(
+        """
+        INSERT INTO pr_lifecycle_migrations (name, migrated, before_counts, after_counts)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (ACTOR_MIGRATION, changed, Jsonb(before), Jsonb(after)),
+    )
+    return {"migrated": changed, "before": before, "after": after}
+
+
 def init_pr_lifecycle() -> None:
     with get_connection() as connection:
+        # Same lock order as lifecycle mutations: advisory lock, then table locks.
+        connection.execute("SELECT pg_advisory_xact_lock(%s, %s)", (LOCK_NAMESPACE, LOCK_KEY))
         connection.execute("""
             CREATE TABLE IF NOT EXISTS pr_lifecycle_jobs (
                 pr_number INTEGER NOT NULL CHECK (pr_number > 0),
@@ -172,6 +231,33 @@ def init_pr_lifecycle() -> None:
                 END IF;
             END $$;
         """)
+
+
+        migration = _migrate_role_actors(connection)
+        recorded = connection.execute(
+            "SELECT migrated, before_counts, after_counts FROM pr_lifecycle_migrations WHERE name = %s",
+            (ACTOR_MIGRATION,),
+        ).fetchone()
+    # Log only after the transaction commits. Later startups repeat the saved
+    # counts so the result remains readable after another cold start.
+    before = recorded["before_counts"]
+    after = recorded["after_counts"]
+    logger = logging.getLogger("uvicorn.error")
+    if migration is not None:
+        # The one-time result is logged at warning level so runtimes that do not
+        # configure uvicorn logging still emit it.
+        logger.warning(
+            "PR lifecycle actor migration %s: status=applied migrated=%s before=%s after=%s",
+            ACTOR_MIGRATION, recorded["migrated"],
+            json.dumps(before, sort_keys=True), json.dumps(after, sort_keys=True),
+        )
+    else:
+        logger.info(
+            "PR lifecycle actor migration %s: status=already_applied migrated=0 original_migrated=%s "
+            "original_before=%s original_after=%s",
+            ACTOR_MIGRATION, recorded["migrated"],
+            json.dumps(before, sort_keys=True), json.dumps(after, sort_keys=True),
+        )
 
 
 def _field(kind: str, **kwargs) -> dict:
