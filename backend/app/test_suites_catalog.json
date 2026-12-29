@@ -6589,16 +6589,16 @@
           "test_name": "preflight verifies a software-rendered browser and releases it",
           "description": "Preflight verifies a software-rendered browser and releases it.",
           "file_path": "tools/ci-playwright-runtime.test.mjs",
-          "line_number": 51,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-playwright-runtime.test.mjs#L51"
+          "line_number": 53,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-playwright-runtime.test.mjs#L53"
         },
         {
           "test_id": "tools/ci-playwright-runtime.test.mjs::preflight fails rather than skipping on invalid image/package, broken browser, or unavailable GPU fallback",
           "test_name": "preflight fails rather than skipping on invalid image/package, broken browser, or unavailable GPU fallback",
           "description": "Preflight fails rather than skipping on invalid image/package, broken browser, or unavailable GPU fallback.",
           "file_path": "tools/ci-playwright-runtime.test.mjs",
-          "line_number": 58,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-playwright-runtime.test.mjs#L58"
+          "line_number": 60,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-playwright-runtime.test.mjs#L60"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",

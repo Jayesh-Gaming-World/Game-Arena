@@ -312,7 +312,10 @@ jobs:
           name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/arena-web
       - name: Verify and unpack the exact-revision shared build
-        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
+        # The runner mounts its checkout with a different UID in this container.
+        run: |
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+            bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
       - name: Exercise the exported app
         env:
           BROWSER_CHECK: ${{ matrix.check }}

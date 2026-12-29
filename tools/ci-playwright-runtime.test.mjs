@@ -12,6 +12,8 @@ test("only the synthetic lobby uses the version-matched, pre-provisioned runtime
   assert.match(lobby, new RegExp("mcr\\.microsoft\\.com/playwright:v" + PLAYWRIGHT_VERSION.replaceAll(".", "\\.") + "-noble"));
   assert.match(lobby, /--ipc=host/);
   assert.match(lobby, /PLAYWRIGHT_BROWSERS_PATH: \/ms-playwright/);
+  assert.ok(lobby.includes('GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"'));
+  assert.doesNotMatch(lobby, /git config --global|safe\.directory\s+["']?\*/);
   assert.match(lobby, /node-version: 22/);
   assert.match(lobby, /node tools\/ci-playwright-runtime\.mjs/);
   assert.doesNotMatch(lobby, /playwright" install --with-deps/);
