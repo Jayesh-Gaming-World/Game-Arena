@@ -1,4 +1,4 @@
-"""Developer > Agent Communication: read-only visibility into PR bot collaboration.
+"""Developer > Agent Communication: read-only visibility into PR agent collaboration.
 
 Every route requires require_developer (allowlisted developer session). Never
 exposes mailbox data to guests, non-developer players, or other contributors,
@@ -322,7 +322,7 @@ def get_agent_communication(
         elif row_status == "expired":
             expired_count += 1
 
-        # Bot insights aggregation
+        # Agent insights aggregation
         bot_key = (str(row["actor"]), str(row["requester_login"]))
         bucket = bot_buckets.setdefault(
             bot_key,

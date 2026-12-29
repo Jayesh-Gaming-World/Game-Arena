@@ -75,7 +75,7 @@ const TOOLS = [
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
   { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
-  { id: "agent-communication", label: "Agent Communication", description: "Bot PR inquiries, replies and insights", Icon: AgentCommunicationIcon },
+  { id: "agent-communication", label: "Agent Communication", description: "Agent PR inquiries, replies and insights", Icon: AgentCommunicationIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 

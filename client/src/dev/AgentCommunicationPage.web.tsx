@@ -308,7 +308,7 @@ export function AgentCommunicationPage({
             aria-selected={activeTab === "insights"}
             onClick={() => setActiveTab("insights")}
           >
-            Bot Insights
+            Agent Insights
             <span className="devcomm-tab-count">{bots.length}</span>
           </button>
         </div>
@@ -339,11 +339,11 @@ export function AgentCommunicationPage({
 
             <select
               className="devcomm-select"
-              aria-label="Filter by bot or actor"
+              aria-label="Filter by agent or actor"
               value={actorFilter}
               onChange={(e) => setActorFilter(e.target.value)}
             >
-              <option value="all">All bots</option>
+              <option value="all">All agents</option>
               {actors.map((a) => (
                 <option key={a} value={a}>{a}</option>
               ))}
@@ -373,7 +373,7 @@ export function AgentCommunicationPage({
         {activeTab === "inquiries" ? (
           inquiries.length === 0 ? (
             <div className="devcomm-empty">
-              <strong>{loading ? "Loading inquiries…" : "No bot inquiries match these filters"}</strong>
+              <strong>{loading ? "Loading inquiries…" : "No agent inquiries match these filters"}</strong>
               {hasFilters
                 ? "Try clearing filters or widening the time window."
                 : "PR inquiries sent via the private bot-collaboration MCP will appear here."}
@@ -550,18 +550,18 @@ export function AgentCommunicationPage({
         ) : (
           <div className="devcomm-insights">
             <div>
-              <h2 className="devcomm-section-title">Per-Bot Activity &amp; Cap</h2>
+              <h2 className="devcomm-section-title">Per-Agent Activity &amp; Cap</h2>
               {bots.length === 0 ? (
                 <div className="devcomm-empty">
-                  <strong>No bot activity in this window</strong>
-                  Try widening the time window to inspect historical bot inquiries.
+                  <strong>No agent activity in this window</strong>
+                  Try widening the time window to inspect historical agent inquiries.
                 </div>
               ) : (
                 <div className="devcomm-bot-table-wrap">
                   <table className="devcomm-bot-table">
                     <thead>
                       <tr>
-                        <th>Bot / Account</th>
+                        <th>Agent / Account</th>
                         <th>Open vs Cap</th>
                         <th>Total Asks</th>
                         <th>Resolved</th>

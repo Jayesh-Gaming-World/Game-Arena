@@ -364,12 +364,12 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   await dialog.locator(".devcomm-summary button").first().click();
   await page.waitForFunction(() => document.querySelectorAll(".devcomm-row").length === 3);
 
-  // Switch to Bot Insights tab
-  await dialog.getByRole("tab", { name: /Bot Insights/i }).click();
+  // Switch to Agent Insights tab
+  await dialog.getByRole("tab", { name: /Agent Insights/i }).click();
   await dialog.locator(".devcomm-bot-table").waitFor();
   const insightsText = await dialog.locator(".devcomm-insights").innerText();
-  assert.ok(insightsText.includes("chatgpt"), label + " missing chatgpt in Bot Insights");
-  assert.ok(insightsText.includes("2 / 10"), label + " missing cap usage in Bot Insights");
+  assert.ok(insightsText.includes("chatgpt"), label + " missing chatgpt in Agent Insights");
+  assert.ok(insightsText.includes("2 / 10"), label + " missing cap usage in Agent Insights");
   assert.ok(insightsText.includes("Review Blocker"), label + " missing topic breakdown");
   await assertHeaderAndLayoutClean(page, label + " insights");
 
