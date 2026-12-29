@@ -15,6 +15,7 @@ const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module)
 const ReloadAcPage = lazy(() => import("./ReloadAcPage").then((module) => ({ default: module.ReloadAcPage })));
 const GameManagementPage = lazy(() => import("./GameManagementPage").then((module) => ({ default: module.GameManagementPage })));
 const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").then((module) => ({ default: module.PrivateContributorsPage })));
+const ReviewKnowledgeTool = lazy(() => import("./ReviewKnowledgeTool").then((module) => ({ default: module.ReviewKnowledgeTool })));
 const TestSuitesPage = lazy(() => import("./TestSuitesPage").then((module) => ({ default: module.TestSuitesPage })));
 
 function FeedbackIcon() {
@@ -61,6 +62,7 @@ function TestSuitesIcon() {
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
   { id: "git-workflow", label: "Git Workflow", description: "Track active work and PRs", Icon: GitWorkflowIcon },
+  { id: "review-knowledge", label: "Review Knowledge", description: "Reusable review rules and outcomes", Icon: TestSuitesIcon },
   { id: "players", label: "Active Players", description: "Online players and activity", Icon: PlayersIcon },
   { id: "games", label: "Games Control", description: "Availability and game activity", Icon: GamesIcon },
   { id: "boosts", label: "Arena Boost", description: "Tune Solo boost prices", Icon: BoostIcon },
@@ -162,6 +164,10 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "review-knowledge") {
+    return <Suspense fallback={null}><ReviewKnowledgeTool apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose}/></Suspense>;
+  }
+
   if (tool === "startup") {
     return (
       <Suspense fallback={null}>
@@ -200,7 +206,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "startup") && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
               return (
