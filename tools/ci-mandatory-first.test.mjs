@@ -53,11 +53,11 @@ test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
   assert.doesNotMatch(p, /npm ci|setup-node/, "the plan job must stay fast and install nothing");
 });
 
-test("the browser matrix is dynamic, capped at 14, and gated on all four mandatory checks", () => {
+test("the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks", () => {
   const lobby = job("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
-  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build\]/);
-  assert.match(lobby, /^      max-parallel: 14$/m);
+  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, ci-admission\]/);
+  assert.match(lobby, /^      max-parallel: \$\{\{ github\.event_name == 'pull_request' && 2 \|\| 4 \}\}$/m);
   assert.match(lobby, /fail-fast: false/);
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
   assert.match(lobby, /needs\.plan\.outputs\.has_suites == 'true'/);
@@ -68,7 +68,7 @@ test("the browser matrix is dynamic, capped at 14, and gated on all four mandato
 
 test("the browser startup check is planned and gated the same way", () => {
   const browser = job("browser");
-  assert.match(browser, /needs: \[plan, enforce-rules, security, game-performance, watchdog\]/);
+  assert.match(browser, /needs: \[plan, enforce-rules, security, game-performance, watchdog, ci-admission\]/);
   assert.match(browser, /needs\.plan\.outputs\.browser == 'true'/);
   assert.doesNotMatch(browser, /steps\.affected/);
   assert.match(browser, /node tools\/rollback\.mjs/);

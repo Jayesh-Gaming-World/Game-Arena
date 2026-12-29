@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1496,
+  "total_tests": 1497,
   "suites": [
     {
       "suite_name": "security",
@@ -4910,7 +4910,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 768,
+      "test_count": 769,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6209,12 +6209,20 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L91"
         },
         {
-          "test_id": "tools/ci-admission.test.mjs::one pull request uses at most 20 concurrent jobs across the run and its called workflows",
-          "test_name": "one pull request uses at most 20 concurrent jobs across the run and its called workflows",
-          "description": "One pull request uses at most 20 concurrent jobs across the run and its called workflows.",
+          "test_id": "tools/ci-admission.test.mjs::one pull request uses at most 5 concurrent jobs across the run and its called workflows",
+          "test_name": "one pull request uses at most 5 concurrent jobs across the run and its called workflows",
+          "description": "One pull request uses at most 5 concurrent jobs across the run and its called workflows.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 111,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L111"
+          "line_number": 120,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L120"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::main and manual runs use at most 8 concurrent jobs without cancelling main",
+          "test_name": "main and manual runs use at most 8 concurrent jobs without cancelling main",
+          "description": "Main and manual runs use at most 8 concurrent jobs without cancelling main.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 162,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L162"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
@@ -6521,9 +6529,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L48"
         },
         {
-          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 14, and gated on all four mandatory checks",
-          "test_name": "the browser matrix is dynamic, capped at 14, and gated on all four mandatory checks",
-          "description": "The browser matrix is dynamic, capped at 14, and gated on all four mandatory checks.",
+          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks",
+          "test_name": "the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks",
+          "description": "The browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
           "line_number": 56,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L56"
