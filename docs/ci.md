@@ -190,7 +190,7 @@ admission.
 - If the API lookup fails, `ci-admission` retries up to 3 attempts in total.
   If it still cannot read the labels, it fails with an error and publishes no
   admission output, so heavy CI does not run. Treat that as a real failure.
-- Before marking a pull request ready or merging it, find a successful Lobby
+- Before merging a pull request (marking ready doesn't need it), find a successful Lobby
   startup run on the current head whose `ci-admission` reported
   `admitted=true`. GitHub treats skipped jobs as success, so a successful
   workflow run, or a green `ci-admission` job, does not by itself mean that
@@ -233,6 +233,12 @@ then `x-ratelimit-reset`, and otherwise uses exponential backoff with jitter,
 for up to about 12 minutes. Other errors fail at once. If the limit is still
 in place after the budget, the job fails with `infra: GitHub API rate limit`,
 which marks an infrastructure failure rather than an author failure.
+
+CLI calls share one cumulative waiting budget across paginated requests and all
+steps in the same GitHub Actions job (feedback #307). `enforce-rules` sets
+`GITHUB_API_RETRY_BUDGET_MINUTES` to 8 minutes and its job timeout to 12 minutes,
+leaving 4 minutes for normal work and for reporting the infrastructure failure.
+Every job using the helper must have a timeout greater than its retry budget.
 
 `enforce-rules` lists pull request files through this helper instead of
 `gh api`. The priority label check reads the labels from the event payload and
@@ -329,8 +335,7 @@ every other assistant or scheduler, and human contributors.
   rerun, neither the four mandatory checks nor the path-scoped browser
   checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
   jobs**, and do not ask anyone to.
-- **All selected checks must pass.** Before claiming `ready_for_review`,
-  marking a pull request ready for review, or merging it, all four mandatory
+- **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
   checks **and** every selected path-scoped check that runs on that pull
   request must pass on the latest head. A Lobby startup browser check that
   path scoping does not select is left out of the dynamic matrix, so it never
@@ -338,7 +343,7 @@ every other assistant or scheduler, and human contributors.
   missing check. `two-players` runs in its own workflow and still starts when
   it is not needed: it logs `Skipping two-players` and exits 0, which counts
   as a pass. A failed or pending selected check, or a selected check that
-  should have run but is missing, blocks ready for review and merge, even
+  should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
 - **Action on failure.** Do not wait for a maintainer to click
   **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
@@ -379,21 +384,28 @@ approve the run. A Vercel preview authorization notice does not block review.
    head SHA. Other PR jobs can check out GitHub's temporary merge commit.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
-3. After a new push, repeat these checks on the new head. Mark the draft
-   ready once the four required checks and every selected path-scoped check
-   that runs on the pull request pass and the change is verified. If a check
-   fails, do not rerun it: inspect the log, fix the pull request or merge
-   current `main` after an unrelated fix lands there, and push a new commit.
+3. When the work is finished, tested locally and pushed, mark the draft
+   ready for the first time directly, with no claim and no CI wait. The four
+   required checks and every selected path-scoped check that runs on the
+   pull request must pass on the latest head before merge. If a check fails,
+   Grok Bot converts the pull request to draft. Do not rerun it: acquire
+   `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
+   inspect the log, fix the pull request or merge current `main` after an
+   unrelated fix lands there, push a new commit, and mark it ready again
+   under that `address_ci_failures` claim.
    See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
-4. After the pull request is marked ready for review, the always-on
-   maintainer review checks the diff, tests and quality. Address any
-   requested changes on the same branch; the checks and the re-review run
-   again on the new head. The pull request is merged only when the reviewer
+4. Once every selected check passes on the current head, Grok Bot acquires
+   `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
+   diff, tests and quality. If it sends the pull request back to draft,
+   acquire `address_ci_failures` with `claim_pr_job` before addressing the
+   requested changes on the same branch, then mark it ready again. The pull request is merged only when the reviewer
    is satisfied. See
    [Roles & Responsibilities](../CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators).
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ## Unattended cloud PR lifecycle
 
@@ -416,8 +428,10 @@ Re-read the PR, branch tip and feedback before each applicable write. Use
 the expected tip for a non-force branch update. After an uncertain write,
 read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
-Keep a draft until the required jobs and applicable verification pass, and
-leave merging to the maintainer. After a confirmed merge, follow the
+Mark a finished, locally tested pull request ready for the first time with no
+claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
+fixing a pull request that was converted back to draft, and leave reviewing
+(`pr_review`) and merging to Grok Bot. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [bot hooks guide](bot-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
@@ -444,8 +458,9 @@ label to make the test pass.
   ownership header. If the label is missing or inconsistent, record the
   PR and observed metadata for the maintainer; do not claim a passed
   gate or adopt another actor's work.
-- Confirm the lifecycle worker discovers the same PR, checks the latest
-  head and required Actions, and marks it ready only after verification.
+- Confirm the lifecycle worker discovers the same PR and marks the finished,
+  locally tested PR ready, and that the latest head and required Actions are
+  verified before merge.
   Record the actual worker execution and check results; a scheduled task
   merely starting does not prove follow-up.
 - After maintainer merge, verify the PR is discoverable through
