@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1512,
+  "total_tests": 1517,
   "suites": [
     {
       "suite_name": "security",
@@ -4926,7 +4926,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 782,
+      "test_count": 787,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -10063,6 +10063,46 @@
           "file_path": "tools/private-contributors.test.mjs",
           "line_number": 46,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L46"
+        },
+        {
+          "test_id": "tools/production-html-ready.test.mjs::waits through stale production HTML and missing old bundles",
+          "test_name": "waits through stale production HTML and missing old bundles",
+          "description": "Waits through stale production HTML and missing old bundles.",
+          "file_path": "tools/production-html-ready.test.mjs",
+          "line_number": 42,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/production-html-ready.test.mjs#L42"
+        },
+        {
+          "test_id": "tools/production-html-ready.test.mjs::waits until the new build's scripts and stylesheets are available",
+          "test_name": "waits until the new build's scripts and stylesheets are available",
+          "description": "Waits until the new build's scripts and stylesheets are available.",
+          "file_path": "tools/production-html-ready.test.mjs",
+          "line_number": 53,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/production-html-ready.test.mjs#L53"
+        },
+        {
+          "test_id": "tools/production-html-ready.test.mjs::resets consecutive readiness after an intermittent stale, failed or unavailable document",
+          "test_name": "resets consecutive readiness after an intermittent stale, failed or unavailable document",
+          "description": "Resets consecutive readiness after an intermittent stale, failed or unavailable document.",
+          "file_path": "tools/production-html-ready.test.mjs",
+          "line_number": 65,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/production-html-ready.test.mjs#L65"
+        },
+        {
+          "test_id": "tools/production-html-ready.test.mjs::bounds waiting for",
+          "test_name": "bounds waiting for",
+          "description": "Bounds waiting for.",
+          "file_path": "tools/production-html-ready.test.mjs",
+          "line_number": 87,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/production-html-ready.test.mjs#L87"
+        },
+        {
+          "test_id": "tools/production-html-ready.test.mjs::enables the readiness wait only for the main production-alias step",
+          "test_name": "enables the readiness wait only for the main production-alias step",
+          "description": "Enables the readiness wait only for the main production-alias step.",
+          "file_path": "tools/production-html-ready.test.mjs",
+          "line_number": 97,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/production-html-ready.test.mjs#L97"
         },
         {
           "test_id": "tools/project-name.test.mjs::the package, lockfile and Expo project agree on Game Arena",
