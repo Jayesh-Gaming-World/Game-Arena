@@ -13,12 +13,19 @@ from test_feedback_mcp import call, client, github, rpc, sign_in  # noqa: F401 -
 
 LOGIN = "jayeshvenkat"
 ACTOR = "chatgpt"
-READY = "ready_for_review"
+READY = "address_ci_failures"
+LEGACY_READY = "ready_for_review"
 POST_MERGE = "post_merge_verification"
 LOCAL = "local-primary"
 CLOUD = "cloud-standby"
 HEAD = "a" * 40
 OTHER_HEAD = "b" * 40
+
+
+@pytest.fixture(autouse=True)
+def github_not_draft(monkeypatch):
+    """Never call GitHub from tests; draft kick-back tests override this."""
+    monkeypatch.setattr(pr_lifecycle, "_github_pr_is_draft", lambda pr_number, head_sha: False)
 
 
 @pytest.fixture
@@ -549,3 +556,101 @@ def test_mcp_tools_enforce_auth_and_writer_scope(client, github):
     assert response["isError"] is False and response["structuredContent"]["acquired"] is True
     denied_response = call(client, token, "claim_pr_job", **(claim | {"worker_id": CLOUD, "invocation_id": "second"}))
     assert denied_response["isError"] or denied_response["structuredContent"]["acquired"] is False
+
+
+# address_ci_failures (feedback #331) ---------------------------------------
+
+FIX = "address_ci_failures"
+
+
+def finish_fix(pr, feedback, job_type=FIX):
+    params = args(pr, feedback, job_type=job_type)
+    current = proof(params, attempt(params))
+    dispatch("begin_pr_action", current | {"action": "mark_ready"}, LOGIN)
+    dispatch("finish_pr_action", current | {"action": "mark_ready", "verified": True}, LOGIN)
+    dispatch("complete_pr_job", current, LOGIN)
+    return current
+
+
+def test_address_ci_failures_claim_uses_ready_lease_and_mark_ready(claim_db):
+    feedback = report(3311)
+    claimed = attempt(args(3311, feedback, job_type=FIX))
+    assert claimed["acquired"] is True
+    assert claimed["job"]["job_type"] == FIX
+    lease = datetime.fromisoformat(claimed["job"]["lease_expires_at"])
+    claimed_at = datetime.fromisoformat(claimed["job"]["claimed_at"])
+    assert timedelta(seconds=290) <= lease - claimed_at <= timedelta(seconds=300)
+    current = proof(args(3311, feedback, job_type=FIX), claimed)
+    dispatch("begin_pr_action", current | {"action": "mark_ready"}, LOGIN)
+    dispatch("finish_pr_action", current | {"action": "mark_ready", "verified": True}, LOGIN)
+    done = dispatch("complete_pr_job", current, LOGIN)
+    assert done["job"]["completed_at"] is not None
+    # Cloud standby still waits five minutes of eligibility.
+    other = report(3312)
+    early = attempt(args(3312, other, job_type=FIX, worker=CLOUD, eligible_at=eligible(1)))
+    assert early["acquired"] is False and early["reason"] == "too_soon"
+
+
+def test_ready_for_review_is_a_deprecated_alias(claim_db):
+    feedback = report(3313)
+    claimed = attempt(args(3313, feedback, job_type=LEGACY_READY))
+    assert claimed["acquired"] is True and claimed["job"]["job_type"] == FIX
+    # Follow-up calls may use either name for the same claim.
+    current = proof(args(3313, feedback, job_type=FIX), claimed)
+    dispatch("begin_pr_action", current | {"action": "mark_ready"}, LOGIN)
+    legacy = proof(args(3313, feedback, job_type=LEGACY_READY), claimed)
+    dispatch("finish_pr_action", legacy | {"action": "mark_ready", "verified": True}, LOGIN)
+    dispatch("complete_pr_job", legacy, LOGIN)
+    job = dispatch("get_pr_job", {"actor": ACTOR, "pr_number": 3313, "job_type": LEGACY_READY}, LOGIN)
+    assert job["job"]["job_type"] == FIX and job["job"]["completed_at"] is not None
+    schema = next(t for t in pr_lifecycle.TOOL_DEFINITIONS if t["name"] == "claim_pr_job")
+    assert "ready_for_review" in schema["properties"]["job_type"]["enum"]
+    assert "deprecated" in schema["properties"]["job_type"]["description"]
+
+
+def test_stored_legacy_ready_rows_are_migrated(claim_db):
+    feedback = report(3314)
+    finish_fix(3314, feedback, job_type=LEGACY_READY)
+    with db.get_connection() as connection:
+        connection.execute("UPDATE pr_lifecycle_jobs SET job_type = 'ready_for_review' WHERE pr_number = 3314")
+    pr_lifecycle.init_pr_lifecycle()
+    with db.get_connection() as connection:
+        kinds = [r["job_type"] for r in connection.execute(
+            "SELECT job_type FROM pr_lifecycle_jobs WHERE pr_number = 3314").fetchall()]
+    assert kinds == [FIX]
+    # A legacy row written later by an older instance is folded in on access.
+    with db.get_connection() as connection:
+        connection.execute("UPDATE pr_lifecycle_jobs SET job_type = 'ready_for_review' WHERE pr_number = 3314")
+    again = attempt(args(3314, feedback, job_type=FIX, invocation="local-run-2", eligible_at=eligible(0)))
+    assert again["acquired"] is False and again["reason"] == "completed"
+
+
+def test_completed_fix_same_head_reclaims_when_pr_is_draft(claim_db, monkeypatch):
+    feedback = report(3315)
+    finish_fix(3315, feedback)
+    blocked = attempt(args(3315, feedback, invocation="local-run-2", eligible_at=eligible(0)))
+    assert blocked["acquired"] is False and blocked["reason"] == "completed"
+    seen = []
+    monkeypatch.setattr(pr_lifecycle, "_github_pr_is_draft",
+                        lambda pr_number, head_sha: seen.append((pr_number, head_sha)) or True)
+    with pytest.raises(LifecycleError):
+        attempt(args(3315, feedback, invocation="stale", eligible_at=eligible(30)))
+    again = attempt(args(3315, feedback, job_type=LEGACY_READY, invocation="local-run-3", eligible_at=eligible(0)))
+    assert again["acquired"] is True and again["job"]["job_type"] == FIX
+    assert seen and seen[-1] == (3315, HEAD)
+    # Exactly one live claim: a second worker is denied while the lease is active.
+    busy = attempt(args(3315, feedback, worker=CLOUD, invocation="cloud-run-9", eligible_at=eligible(0)))
+    assert busy["acquired"] is False and busy["reason"] == "busy"
+
+
+def test_concurrent_fix_claims_grant_exactly_one(claim_db):
+    feedback = report(3316)
+    barrier = Barrier(2)
+
+    def run(job_type, invocation):
+        barrier.wait()
+        return attempt(args(3316, feedback, job_type=job_type, invocation=invocation))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [f.result() for f in [pool.submit(run, FIX, "local-a"), pool.submit(run, LEGACY_READY, "local-b")]]
+    assert sorted(r["acquired"] for r in results) == [False, True]

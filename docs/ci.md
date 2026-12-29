@@ -356,18 +356,17 @@ CI rerun policy (Jayesh, Dec 28, 2026):
   The queue manager verifies the logs for each request and either
   reruns the job or replies that it is a flake and needs a feedback item.
 - **No empty commits.** Empty commits to retrigger CI are banned.
-- **All selected checks must pass.** Before claiming `ready_for_review`,
-  marking a pull request ready for review, or merging it, all four mandatory
+- **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
   checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
   **and** every selected path-scoped check that runs on that pull request
-  must pass on the latest head. A Lobby startup browser check that path
-  scoping does not select is left out of the dynamic matrix, so it never
+  must pass on the latest head. A Lobby startup browser check that
+  path scoping does not select is left out of the dynamic matrix, so it never
   starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts
-  when it is not needed: it logs `Skipping two-players` and exits 0, which
-  counts as a pass. A failed or pending selected check, or a selected check
-  that should have run but is missing, blocks ready for review and merge,
-  even when the four mandatory checks passed.
+  missing check. `two-players` runs in its own workflow and still starts when
+  it is not needed: it logs `Skipping two-players` and exits 0, which counts
+  as a pass. A failed or pending selected check, or a selected check that
+  should have run but is missing, blocks review and merge, even
+  when the four mandatory checks passed.
 - **Action on failure.** Inspect the failed job log. Fix any problem in the
   pull request, or merge current `main` into the branch once an unrelated
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
@@ -406,20 +405,28 @@ approve the run. A Vercel preview authorization notice does not block review.
    head SHA. Other PR jobs can check out GitHub's temporary merge commit.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
-3. After a new push, repeat these checks on the new head. Mark the draft
-   ready once the four required checks and every selected path-scoped check
-   that runs on the pull request pass and the change is verified. If a check
-   fails, inspect the log, fix the pull request or merge current `main` into the branch after an unrelated fix lands there, and push a new commit.
+3. When the work is finished, tested locally and pushed, mark the draft
+   ready for the first time directly, with no claim and no CI wait. The four
+   required checks and every selected path-scoped check that runs on the
+   pull request must pass on the latest head before merge. If a check fails,
+   Grok Bot converts the pull request to draft. Follow the CI rerun policy: acquire
+   `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
+   inspect the log, fix the pull request or merge current `main` into the branch after an
+   unrelated fix lands there, push a new commit, and mark it ready again
+   under that `address_ci_failures` claim.
    See [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
    `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
-4. After the pull request is marked ready for review, the always-on
-   maintainer review checks the diff, tests and quality. Address any
-   requested changes on the same branch; the checks and the re-review run
-   again on the new head. The pull request is merged only when the reviewer
+4. Once every selected check passes on the current head, Grok Bot acquires
+   `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
+   diff, tests and quality. If it sends the pull request back to draft,
+   acquire `address_ci_failures` with `claim_pr_job` before addressing the
+   requested changes on the same branch, then mark it ready again. The pull request is merged only when the reviewer
    is satisfied. See
    [Roles & Responsibilities](../CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators).
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ## Unattended cloud PR lifecycle
 
@@ -442,8 +449,10 @@ Re-read the PR, branch tip and feedback before each applicable write. Use
 the expected tip for a non-force branch update. After an uncertain write,
 read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
-Keep a draft until the required jobs and applicable verification pass, and
-leave merging to the maintainer. After a confirmed merge, follow the
+Mark a finished, locally tested pull request ready for the first time with no
+claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
+fixing a pull request that was converted back to draft, and leave reviewing
+(`pr_review`) and merging to Grok Bot. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [bot hooks guide](bot-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
@@ -470,8 +479,9 @@ label to make the test pass.
   ownership header. If the label is missing or inconsistent, record the
   PR and observed metadata for the maintainer; do not claim a passed
   gate or adopt another actor's work.
-- Confirm the lifecycle worker discovers the same PR, checks the latest
-  head and required Actions, and marks it ready only after verification.
+- Confirm the lifecycle worker discovers the same PR and marks the finished,
+  locally tested PR ready, and that the latest head and required Actions are
+  verified before merge.
   Record the actual worker execution and check results; a scheduled task
   merely starting does not prove follow-up.
 - After maintainer merge, verify the PR is discoverable through
