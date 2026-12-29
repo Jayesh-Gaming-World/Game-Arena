@@ -125,7 +125,7 @@ then narrow that combined result.
 
 With `feedback_id`, the server reads the feedback item with the same visibility as `list_feedback`.
 It looks for a linked pull request in the item's `pr_details`, then in the Git Workflow monitor's
-cached open pull requests (matched by their `Feedback: #<id>` header), then in recorded lifecycle
+cached open pull requests (matched by their `` Feedback: `#<id>` `` header), then in recorded lifecycle
 claims, and finally by reading the open pull requests from GitHub. This also finds an open pull
 request before the feedback item records it. If GitHub cannot be searched for an open pull request,
 the server falls back to the feedback metadata. If a known pull request's files cannot be read, the
