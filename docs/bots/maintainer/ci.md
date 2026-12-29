@@ -1,0 +1,37 @@
+# CI agent (maintainers only)
+
+Only maintainers can run the CI agent.
+
+## Responsibilities
+
+- **Gatekeeping:** Closes PRs from non-approved contributors and sets the
+  `actor:*` label from `Lifecycle-Owner:`.
+- **Admission:** Adds `ci:admitted` to up to 3 running PRs, ready PRs only
+  (never drafts). Admits main fixes first, then the safest picks. Skips
+  conflicting PRs with a note. Cancels CI on any non-admitted PR.
+- **Failure or conflict:** Removes the label, cancels runs, converts the PR to
+  draft, posts one `ci-stopped` or `ci-conflict` note, and fills the slot.
+- **Conflicts:** CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head.
+- **Going green:** Asks Review with a `ci-review-request` comment. CI, and only CI, posts the `ci-review-request:<sha>` comment when an admitted, ready PR's current head goes all green. This comment is what wakes Code review. Build never posts it.
+- **Verdicts:**
+  - Approval: merge, remove the label, mark the Feedback item fixed, and post
+    `ci-merged`.
+  - Changes requested: remove the label and convert the PR to draft.
+- **Also handles:**
+  - Main CI failures: hands the fix to Build.
+  - `admin-request:` comments.
+  - `rerun-request:` comments: declines every one (no reruns at all).
+  - Reporting: reports each action to Jayesh in one line.
+
+## Never
+
+The CI agent never writes or reviews code, reruns jobs, cancels main runs, or
+uses priority labels. It never merges without Review's approval unless Jayesh
+says "commit override" or "fast merge".
+
+## Related
+
+- [Agent types index](../../../AGENTS.md#agent-types)
+- [Public lifecycle contract](../../../CONTRIBUTING.md#public-lifecycle-contract)
+- [Code review agent](code-review.md)
+- [PR lifecycle coordination through MCP](../../pr-lifecycle-claims.md)
