@@ -117,8 +117,8 @@ During the initial phase, `plan`, `enforce-rules`, `security`,
 `game-performance` and `watchdog` start together. `ci-admission` starts after
 `plan` finishes, even if `plan` failed, which keeps that phase at 5 jobs. Every
 heavy job waits for `ci-admission` as well, so the initial and heavy phases do
-not overlap. On `main` and manual runs `ci-admission` is skipped and does not
-block heavy jobs.
+not overlap. On `main` and manual runs `ci-admission` always reports admitted
+and does not call the GitHub API.
 
 With 3 admitted pull requests, the planned load is at most 15 jobs,
 leaving about 5 of the account's 20 slots for `main` and for the mandatory
@@ -175,11 +175,27 @@ admission.
 - Marking a pull request ready for review does not trigger Lobby startup.
   That change only asks for review through the separate review webhook; the
   checks already completed on the same commit remain valid.
-- `ci-admission` fails with `waiting for ci:admitted` while the label is
-  missing. Skipped jobs read as success to branch protection, so without this
-  failing gate a pull request whose heavy CI never ran could look green. Treat
-  `ci-admission` as required before marking a pull request ready or merging it.
-  It is not an author failure; it clears when the pull request is admitted.
+- `ci-admission` is green with admitted yes/no (feedback #315). It reads the
+  pull request's current labels from the GitHub API (`GET /repos/{owner}/{repo}/pulls/{pull_number}`),
+  not from the event payload, and sets the job output `admitted` to `'true'`
+  or `'false'`. Its job summary says `Admitted: yes — heavy CI will run` or
+  `Admitted: no — heavy CI will skip`. Not being admitted is not a failure.
+- Every heavy job (`lobby`, `browser`, `multiplayer`, `preview`) requires
+  `needs.ci-admission.result == 'success' && needs.ci-admission.outputs.admitted == 'true'`,
+  in addition to `!cancelled()`, the plan result and the mandatory checks.
+- If the API lookup fails, `ci-admission` retries up to 3 attempts in total.
+  If it still cannot read the labels, it fails with an error and publishes no
+  admission output, so heavy CI does not run. Treat that as a real failure.
+- Before marking a pull request ready or merging it, find a successful Lobby
+  startup run on the current head whose `ci-admission` reported
+  `admitted=true`. GitHub treats skipped jobs as success, so a successful
+  workflow run, or a green `ci-admission` job, does not by itself mean that
+  heavy CI ran. Job outputs and summaries are not exposed by the Actions REST
+  API; outside the workflow, read the `ci-admission` job's steps from
+  `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`. The successful step
+  named `Admitted: yes — heavy CI will run` or
+  `Admitted: no — heavy CI will skip` records the decision. The same text is
+  also a notice annotation on that job.
 - Pushes to `main` and manual runs always run the full heavy CI.
 
 **Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`,
@@ -198,8 +214,8 @@ which checks that any `priority:critical` or `priority:high` label was applied
 by `jayeshVenkat`.
 
 To reuse this on another project, run the cheap checks on every pull request,
-gate the heavy jobs on an admission label, add a gate job that fails while the
-label is missing, call secondary workflows with `workflow_call` from the main
+gate the heavy jobs on an admission label, add a gate job that reads the label
+live and skips heavy jobs through an output while the label is missing, call secondary workflows with `workflow_call` from the main
 workflow, give each pull request one concurrency group with cancel-in-progress
 for pull request events only, and size `max-parallel` so one pull request stays
 within its runner budget.
