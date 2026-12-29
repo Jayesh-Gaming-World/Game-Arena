@@ -119,7 +119,7 @@ def test_signed_in_identity_comes_from_session_not_client(client, monkeypatch):
     assert row["account_type"] == "facebook"
     assert row["provider_label"] == "Facebook"
     assert row["display_name"] != "Spoofed"
-    _verify_user_lookup_indexes_online_upgrade(row["user_id"], sid)
+    _verify_user_lookup_indexes_online_upgrade(row["user_id"], sid, monkeypatch)
 
 
 def test_leave_removes_session(client):
@@ -253,14 +253,28 @@ def test_live_sessions_per_client_are_capped(client, monkeypatch):
     assert _beat(client, str(uuid.uuid4())).status_code == 200
 
 
-def _verify_user_lookup_indexes_online_upgrade(user_id, sid):
-    """Existing and upgraded startup indexes cover user_id, without blocking writes."""
+def _verify_user_lookup_indexes_online_upgrade(user_id, sid, monkeypatch):
+    """Full startups can overlap an index build without blocking ordinary queries."""
     from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
     from time import monotonic, sleep
 
     from psycopg import sql
 
-    from app.user_lookup_indexes import USER_LOOKUP_INDEXES, ensure_user_lookup_indexes
+    from app import user_lookup_indexes
+
+    USER_LOOKUP_INDEXES = user_lookup_indexes.USER_LOOKUP_INDEXES
+    ensure_user_lookup_indexes = user_lookup_indexes.ensure_user_lookup_indexes
+    first_migration = Event()
+    second_migration = Event()
+
+    def observe_migration():
+        if first_migration.is_set():
+            second_migration.set()
+        first_migration.set()
+        ensure_user_lookup_indexes()
+
+    monkeypatch.setattr(user_lookup_indexes, "ensure_user_lookup_indexes", observe_migration)
 
     assert user_id is not None and user_id != 999
 
@@ -298,7 +312,7 @@ def _verify_user_lookup_indexes_online_upgrade(user_id, sid):
             old_writer.execute(
                 "UPDATE user_identities SET email = email WHERE user_id = %s", (user_id,)
             )
-            future = executor.submit(ensure_user_lookup_indexes)
+            future = executor.submit(init_db)
             try:
                 deadline = monotonic() + 10
                 while monotonic() < deadline:
@@ -318,9 +332,19 @@ def _verify_user_lookup_indexes_online_upgrade(user_id, sid):
 
                 # A second cold start sees the in-progress index; it must wait
                 # for our migration mutex rather than trying to reindex it.
-                second_start = executor.submit(ensure_user_lookup_indexes)
+                second_start = executor.submit(init_db)
+                assert second_migration.wait(timeout=10), "second startup blocked before the index migration"
+                assert not future.done() and not second_start.done()
                 with get_connection() as new_writer:
                     new_writer.execute("SET LOCAL statement_timeout = '2s'")
+                    for table in ("user_identities", "sessions", "active_player_sessions"):
+                        count = new_writer.execute(
+                            sql.SQL("SELECT COUNT(*) AS n FROM {} WHERE user_id = %s").format(
+                                sql.Identifier(table)
+                            ),
+                            (user_id,),
+                        ).fetchone()
+                        assert count["n"] > 0, table
                     # Distinct identity row, so a row lock cannot affect this test.
                     new_writer.execute(
                         """
@@ -329,6 +353,13 @@ def _verify_user_lookup_indexes_online_upgrade(user_id, sid):
                         """,
                         (user_id, str(uuid.uuid4())),
                     )
+                    assert new_writer.execute(
+                        "UPDATE sessions SET created_at = created_at WHERE user_id = %s", (user_id,)
+                    ).rowcount > 0
+                    assert new_writer.execute(
+                        "UPDATE active_player_sessions SET last_seen_at = last_seen_at WHERE session_id = %s",
+                        (sid,),
+                    ).rowcount == 1
                     new_writer.commit()
             finally:
                 old_writer.commit()

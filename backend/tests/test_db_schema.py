@@ -23,11 +23,13 @@ class RecordingConnection:
     def __exit__(self, error_type, error, traceback):
         self.events.append("rollback" if error_type else "exit")
 
-    def execute(self, sql):
+    def execute(self, sql, params=None):
         self.events.append(" ".join(sql.split()))
         return self
 
     def fetchone(self):
+        if "FROM pg_attribute" in self.events[-1]:
+            return {"exists": 1} if self.migrated else None
         return {"done": "idx_gamer_id_changes_user" if self.migrated else None}
 
     def commit(self):
@@ -95,6 +97,7 @@ def test_core_schema_order_and_one_time_identity_migration():
     assert events.index("SELECT to_regclass('idx_gamer_id_changes_user') AS done") < events.index(
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id TEXT"
     )
+    assert "ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email TEXT" in events
     assert "commit" not in events
 
     events.clear()
@@ -106,7 +109,7 @@ def test_core_schema_order_and_one_time_identity_migration():
     )
     assert _table_order(events) == [table for table in _CORE_TABLES if table != "gamer_id_changes"]
     assert "ALTER TABLE users ADD COLUMN IF NOT EXISTS gamer_id TEXT" not in events
-    assert "ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS email TEXT" in events
+    assert not any(statement.startswith("ALTER TABLE user_identities") for statement in events)
     assert "commit" not in events
 
 
