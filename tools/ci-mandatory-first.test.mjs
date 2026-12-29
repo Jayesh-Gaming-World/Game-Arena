@@ -33,7 +33,7 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  assert.deepEqual(files.sort(), ["enforce-rules-guard.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml"]);
+  assert.deepEqual(files.sort(), ["enforce-rules-guard.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "priority-lane.yml"]);
   for (const name of MANDATORY) assert.match(workflow, new RegExp("\\n  " + name + ":\\n"), name);
   assert.match(job("enforce-rules"), /^    name: enforce-rules$/m);
   assert.match(job("enforce-rules"), /node "\$trusted\/tools\/check_pr_rules\.mjs"/);
@@ -42,9 +42,9 @@ test("enforce-rules and security run once, inside the unified Lobby startup work
   assert.match(job("security"), /bash tools\/test-backend\.sh/);
   assert.match(job("security"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.
-  assert.match(workflow, /types: \[opened, edited, synchronize, reopened\]/);
+  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, ready_for_review\]/);
   assert.match(workflow, /^  pull-requests: read$/m);
-  assert.match(job("enforce-rules"), /if: github\.event_name == 'pull_request'/);
+  assert.match(job("enforce-rules"), /github\.event_name == 'pull_request'/);
 });
 
 test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
@@ -59,7 +59,10 @@ test("the browser matrix is dynamic, capped at 6, and gated on all four mandator
   const lobby = job("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
   assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build\]/);
-  assert.match(lobby, /max-parallel: 6/);
+  assert.match(lobby, /max-parallel: >-/);
+  assert.match(lobby, /&& 20/);
+  assert.match(lobby, /&& 10/);
+  assert.match(lobby, /\|\| 4/);
   assert.match(lobby, /fail-fast: false/);
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
   assert.match(lobby, /needs\.plan\.outputs\.has_suites == 'true'/);
@@ -80,7 +83,10 @@ test("no workflow cancels superseded runs on main", () => {
   for (const name of readdirSync(new URL(".github/workflows/", root))) {
     const text = read(".github/workflows/" + name);
     const top = text.split(/\njobs:/)[0];
-    assert.doesNotMatch(top, /concurrency:/, name + " must not cancel superseded runs at workflow level");
+    if (/concurrency:/.test(top)) {
+      assert.match(top, /cancel-in-progress: false/, name + " must not cancel superseded runs on main");
+      assert.doesNotMatch(top, /cancel-in-progress: true/, name + " must not cancel superseded runs on main");
+    }
   }
   assert.match(workflow, /\n  push:\n    branches: \[main, backend-test-isolation\]\n/);
   assert.match(workflow, /\n  workflow_dispatch:\n/);
