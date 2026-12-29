@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1479,
+  "total_tests": 1492,
   "suites": [
     {
       "suite_name": "security",
@@ -4910,7 +4910,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 752,
+      "test_count": 765,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6161,6 +6161,62 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/check-pr-rules.test.mjs#L318"
         },
         {
+          "test_id": "tools/ci-admission.test.mjs::only Lobby startup runs on pull requests; multiplayer and preview are called workflows",
+          "test_name": "only Lobby startup runs on pull requests; multiplayer and preview are called workflows",
+          "description": "Only Lobby startup runs on pull requests; multiplayer and preview are called workflows.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 31,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L31"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::labeled and unlabeled start Lobby startup so admission changes start a run",
+          "test_name": "labeled and unlabeled start Lobby startup so admission changes start a run",
+          "description": "Labeled and unlabeled start Lobby startup so admission changes start a run.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 41,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L41"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::each pull request has one concurrency group, and a new pull request event cancels its older run",
+          "test_name": "each pull request has one concurrency group, and a new pull request event cancels its older run",
+          "description": "Each pull request has one concurrency group, and a new pull request event cancels its older run.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 46,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L46"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::main pushes and manual runs never cancel each other",
+          "test_name": "main pushes and manual runs never cancel each other",
+          "description": "Main pushes and manual runs never cancel each other.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 61,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L61"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::admission gate fails with waiting for ci:admitted when the label is missing",
+          "test_name": "admission gate fails with waiting for ci:admitted when the label is missing",
+          "description": "Admission gate fails with waiting for ci:admitted when the label is missing.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 79,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L79"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::heavy CI runs only for admitted pull requests, and always on main and manual runs",
+          "test_name": "heavy CI runs only for admitted pull requests, and always on main and manual runs",
+          "description": "Heavy CI runs only for admitted pull requests, and always on main and manual runs.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 91,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L91"
+        },
+        {
+          "test_id": "tools/ci-admission.test.mjs::one pull request uses at most 20 concurrent jobs across the run and its called workflows",
+          "test_name": "one pull request uses at most 20 concurrent jobs across the run and its called workflows",
+          "description": "One pull request uses at most 20 concurrent jobs across the run and its called workflows.",
+          "file_path": "tools/ci-admission.test.mjs",
+          "line_number": 111,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L111"
+        },
+        {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
           "test_name": "the check list matches the browser checks in the workflows",
           "description": "The check list matches the browser checks in the workflows.",
@@ -6465,9 +6521,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L48"
         },
         {
-          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 6, and gated on all four mandatory checks",
-          "test_name": "the browser matrix is dynamic, capped at 6, and gated on all four mandatory checks",
-          "description": "The browser matrix is dynamic, capped at 6, and gated on all four mandatory checks.",
+          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 14, and gated on all four mandatory checks",
+          "test_name": "the browser matrix is dynamic, capped at 14, and gated on all four mandatory checks",
+          "description": "The browser matrix is dynamic, capped at 14, and gated on all four mandatory checks.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
           "line_number": 56,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L56"
@@ -6477,136 +6533,136 @@
           "test_name": "the browser startup check is planned and gated the same way",
           "description": "The browser startup check is planned and gated the same way.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 72,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L72"
+          "line_number": 69,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L69"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::no workflow cancels superseded runs on main",
           "test_name": "no workflow cancels superseded runs on main",
           "description": "No workflow cancels superseded runs on main.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 80,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L80"
+          "line_number": 77,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L77"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::plan outputs list only the Lobby startup checks a pull request needs",
           "test_name": "plan outputs list only the Lobby startup checks a pull request needs",
           "description": "Plan outputs list only the Lobby startup checks a pull request needs.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 93,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L93"
+          "line_number": 94,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L94"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::pushes to main and manual runs plan the full browser suite",
           "test_name": "pushes to main and manual runs plan the full browser suite",
           "description": "Pushes to main and manual runs plan the full browser suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 107,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L107"
+          "line_number": 108,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L108"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the plan command writes GitHub outputs and fails open to the full suite",
           "test_name": "the plan command writes GitHub outputs and fails open to the full suite",
           "description": "The plan command writes GitHub outputs and fails open to the full suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 118,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L118"
+          "line_number": 119,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L119"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::browser jobs consume a successful same-revision artifact without rebuilding",
           "test_name": "browser jobs consume a successful same-revision artifact without rebuilding",
           "description": "Browser jobs consume a successful same-revision artifact without rebuilding.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 144,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L144"
+          "line_number": 145,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L145"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",
           "test_name": "lane selection: critical, high, ready-for-review and standard drafts",
           "description": "Lane selection: critical, high, ready-for-review and standard drafts.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 26,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L26"
+          "line_number": 27,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L27"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::only priority labels are promotion events",
           "test_name": "only priority labels are promotion events",
           "description": "Only priority labels are promotion events.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 36,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L36"
+          "line_number": 37,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L37"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::maintainer check uses the last labeled event across pages",
           "test_name": "maintainer check uses the last labeled event across pages",
           "description": "Maintainer check uses the last labeled event across pages.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 44,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L44"
+          "line_number": 45,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L45"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::preemption targets only healthy lower-tier draft pull request runs",
           "test_name": "preemption targets only healthy lower-tier draft pull request runs",
           "description": "Preemption targets only healthy lower-tier draft pull request runs.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 71,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L71"
+          "line_number": 72,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L72"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::resume only considers cancelled runs with no failed job",
           "test_name": "resume only considers cancelled runs with no failed job",
           "description": "Resume only considers cancelled runs with no failed job.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 97,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L97"
+          "line_number": 98,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L98"
         },
         {
-          "test_id": "tools/ci-priority-lane.test.mjs::workflow lanes, labeled gating, and queue rules",
-          "test_name": "workflow lanes, labeled gating, and queue rules",
-          "description": "Workflow lanes, labeled gating, and queue rules.",
+          "test_id": "tools/ci-priority-lane.test.mjs::priority-lane.yml is deleted and no workflow calls the priority lane tooling except check-labels",
+          "test_name": "priority-lane.yml is deleted and no workflow calls the priority lane tooling except check-labels",
+          "description": "Priority-lane.yml is deleted and no workflow calls the priority lane tooling except check-labels.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 108,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L108"
+          "line_number": 109,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L109"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::superseded priority runs are older duplicates of the same workflow",
           "test_name": "superseded priority runs are older duplicates of the same workflow",
           "description": "Superseded priority runs are older duplicates of the same workflow.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 140,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L140"
+          "line_number": 121,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L121"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::ready_for_review promotion spares the fresh runs when draft checks already finished",
           "test_name": "ready_for_review promotion spares the fresh runs when draft checks already finished",
           "description": "Ready_for_review promotion spares the fresh runs when draft checks already finished.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 204,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L204"
+          "line_number": 185,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L185"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::ready_for_review promotion cancels only an older in-progress draft run",
           "test_name": "ready_for_review promotion cancels only an older in-progress draft run",
           "description": "Ready_for_review promotion cancels only an older in-progress draft run.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 231,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L231"
+          "line_number": 212,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L212"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::ready_for_review transition uses the earlier timestamp and spares unknown times",
           "test_name": "ready_for_review transition uses the earlier timestamp and spares unknown times",
           "description": "Ready_for_review transition uses the earlier timestamp and spares unknown times.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 254,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L254"
+          "line_number": 235,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L235"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::priority label promotion still cancels active runs of that draft before reopening it",
           "test_name": "priority label promotion still cancels active runs of that draft before reopening it",
           "description": "Priority label promotion still cancels active runs of that draft before reopening it.",
           "file_path": "tools/ci-priority-lane.test.mjs",
-          "line_number": 265,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L265"
+          "line_number": 246,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-priority-lane.test.mjs#L246"
         },
         {
           "test_id": "tools/ci-web-artifact.test.mjs::exact-revision CI artifact roundtrip and fail-closed verification",
@@ -6677,8 +6733,8 @@
           "test_name": "the Multiplayer browser workflow runs the full two-player suite on main",
           "description": "The Multiplayer browser workflow runs the full two-player suite on main.",
           "file_path": "tools/club-duel-ci.test.mjs",
-          "line_number": 26,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/club-duel-ci.test.mjs#L26"
+          "line_number": 27,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/club-duel-ci.test.mjs#L27"
         },
         {
           "test_id": "tools/club-hoops.test.mjs::Both Fast Hoops seats get all ten identical targets regardless of makes, and solo clears the room seed",
@@ -8319,6 +8375,54 @@
           "file_path": "tools/git-workflow-model.test.mjs",
           "line_number": 269,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L269"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::403 rate limit is retried and then succeeds",
+          "test_name": "403 rate limit is retried and then succeeds",
+          "description": "403 rate limit is retried and then succeeds.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 14,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L14"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::429 with Retry-After waits the requested time",
+          "test_name": "429 with Retry-After waits the requested time",
+          "description": "429 with Retry-After waits the requested time.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 24,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L24"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::a non-rate-limit 403 fails fast without retrying",
+          "test_name": "a non-rate-limit 403 fails fast without retrying",
+          "description": "A non-rate-limit 403 fails fast without retrying.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 33,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L33"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::x-ratelimit-reset is used when the primary limit is exhausted",
+          "test_name": "x-ratelimit-reset is used when the primary limit is exhausted",
+          "description": "X-ratelimit-reset is used when the primary limit is exhausted.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 42,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L42"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::after the retry budget the error says infra: GitHub API rate limit",
+          "test_name": "after the retry budget the error says infra: GitHub API rate limit",
+          "description": "After the retry budget the error says infra: GitHub API rate limit.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 49,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L49"
+        },
+        {
+          "test_id": "tools/github-api-retry.test.mjs::getPages follows Link next and returns one entry per page",
+          "test_name": "getPages follows Link next and returns one entry per page",
+          "description": "GetPages follows Link next and returns one entry per page.",
+          "file_path": "tools/github-api-retry.test.mjs",
+          "line_number": 57,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry.test.mjs#L57"
         },
         {
           "test_id": "tools/github-preview.test.mjs::preview matches the checked out revision and the HTML build",
