@@ -147,7 +147,7 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
 
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");
-    assert.match(text, /Never wait for a `ci-green` note\. Review knowledge is optional\. Never rerun failed jobs and never push empty commits\./, doc);
+    assert.match(text, /Never wait for a `ci-green` note\. The `get_review_knowledge` self-check is optional\. Never rerun failed jobs and never push empty commits\./, doc);
   }
 
   const server = read("backend/app/pr_lifecycle.py");

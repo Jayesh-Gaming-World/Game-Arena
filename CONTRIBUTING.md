@@ -30,6 +30,11 @@ as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims
 - Opens a Feedback item before any work. Uses one branch and one PR per item.
   The PR title ends with `(#id)`, and the body has `Feedback:` and
   `Lifecycle-Owner:`.
+- Before building and before marking a PR ready, Build Agents call
+  `list_lessons` with your PR number or changed paths. Then apply each lesson or
+  say in the PR why it doesn't apply.
+  Until `list_lessons` ships, `list_feedback` with `has_learning: true` works as a fallback.
+  See the [review knowledge catalog](docs/review-knowledge.md).
 - Implements and tests locally, pushes, and marks the PR ready (no claim, no
   waiting on CI).
 - On a `ci-stopped`, `ci-conflict` or `ci-review-changes` note: claims
@@ -57,6 +62,13 @@ Build role is public.
 5. It sweeps every 30 minutes as a backstop for missed events.
 
 CI's `ci-conflict` note stays as the backstop.
+
+### Code Review Agent (maintainers only)
+
+The Code Review Agent reviews green admitted PRs for the CI Agent and maintains
+the [review knowledge catalog](docs/review-knowledge.md): it records every real
+review finding as a tagged Rule/Why/Check lesson. See the
+[Code Review Agent role](docs/bots/maintainer/code-review.md).
 
 ### Public lifecycle contract
 
@@ -512,7 +524,7 @@ merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
 path-scoped check must pass on the current head. If a green PR is still a
 draft because its author is quiet, the CI admin marks it ready itself.
-Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
+Never wait for a `ci-green` note. The `get_review_knowledge` self-check is optional. Never rerun
 failed jobs and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 
 ## Atomic PR lifecycle job claims

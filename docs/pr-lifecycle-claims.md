@@ -50,7 +50,7 @@ merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
 path-scoped check must pass on the current head. If a green PR is still a
 draft because its author is quiet, the CI admin marks it ready itself.
-Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
+Never wait for a `ci-green` note. The `get_review_knowledge` self-check is optional. Never rerun
 failed jobs and never push empty commits.
 
 In stage 4, claim `address_ci_failures` on the PR's current head before starting
