@@ -180,9 +180,9 @@ test("Agent Skillset manifest changes run the Agent Skillset backend tests", () 
 });
 
 test("story game changes run the campaign browser suite", () => {
-  assert.deepEqual(run(["client/src/story/EmberCircuit.tsx"]), ["Story campaigns UI"]);
-  assert.deepEqual(run(["tools/story-campaigns.browser.mjs"]), ["Story campaigns UI"]);
-  assert.deepEqual(run(["client/assets/arena/sunken-signal.webp"]), ["Story campaigns UI"]);
+  assert.deepEqual(run(["client/src/story/EmberCircuit.tsx"]), ["Story campaigns UI (desktop)","Story campaigns UI (phone)","Story campaigns UI (landscape)"]);
+  assert.deepEqual(run(["tools/story-campaigns.browser.mjs"]), ["Story campaigns UI (desktop)","Story campaigns UI (phone)","Story campaigns UI (landscape)"]);
+  assert.deepEqual(run(["client/assets/arena/sunken-signal.webp"]), ["Story campaigns UI (desktop)","Story campaigns UI (phone)","Story campaigns UI (landscape)"]);
 });
 
 test("localized shell game features run their game and dependent cross-game checks", () => {
@@ -194,7 +194,7 @@ test("localized shell game features run their game and dependent cross-game chec
     "turbo-rush": ["Turbo Rush UI", "Turbo Tracks UI", "Arena Boosts UI", "Hardcore UI", "Arena Shop UI", "two-players"],
     "strike-zone": ["Strike Zone UI", "Arena Boosts UI", "two-players"],
     "penalty-kings": ["Arena Boosts UI", "Hardcore UI", "two-players"],
-    story: ["Story campaigns UI"],
+    story: ["Story campaigns UI (desktop)", "Story campaigns UI (phone)", "Story campaigns UI (landscape)"],
   };
   for (const [name, checks] of Object.entries(expected)) {
     const file = "client/src/gameFeatures/" + name + ".ts";
