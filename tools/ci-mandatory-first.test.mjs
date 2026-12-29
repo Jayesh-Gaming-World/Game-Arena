@@ -35,7 +35,7 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  assert.deepEqual(files.sort(), ["conflict-draft.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml"]);
+  assert.deepEqual(files.sort(), ["conflict-draft.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
   for (const name of MANDATORY) assert.match(workflow, new RegExp("\\n  " + name + ":\\n"), name);
   assert.match(job("enforce-rules"), /^    name: enforce-rules$/m);
   assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
@@ -87,6 +87,14 @@ test("no workflow cancels superseded runs on main", () => {
       assert.equal(doc.concurrency.group, "conflict-draft-backstop");
       assert.equal(doc.concurrency["cancel-in-progress"], false);
       assert.equal((doc.on ?? doc[true]).pull_request, undefined);
+      continue;
+    }
+    if (name === "pr-owner-labels.yml") {
+      // The PR owner labeler has its own group, shared with no other
+      // workflow, and never cancels a run, so it cannot cancel a main run.
+      const doc = loadYaml(text);
+      assert.equal(doc.concurrency.group, "pr-owner-labels");
+      assert.equal(doc.concurrency["cancel-in-progress"], false);
       continue;
     }
     const top = text.split(/\njobs:/)[0];
