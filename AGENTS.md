@@ -436,7 +436,7 @@ See [No reruns: every selected check must pass](#no-reruns-every-selected-check-
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. Since feedback #237, the four mandatory checks and the browser suites share the Lobby startup workflow: a fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and those browser checks start only after all four mandatory checks pass, at most 6 at a time (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If that post-merge run fails,
+Every push to `main` runs the full browser suite. Since feedback #237, the four mandatory checks and the browser suites share the Lobby startup workflow: a fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and those browser checks start only after all four mandatory checks pass, at most 14 at a time (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If that post-merge run fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
 [path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
