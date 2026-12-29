@@ -1,5 +1,5 @@
-// Feedback #305 and #312: admit at most 3 pull requests with ci:admitted, one workflow
-// per pull request, a 5-job budget per pull request (8 on main), and cancel-on-push for
+// Feedback #305, #312 and #316: admit at most 2 pull requests with ci:admitted, one workflow
+// per pull request, a 7-job budget per pull request (8 on main), and cancel-on-push for
 // pull requests only.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -108,7 +108,7 @@ test("heavy CI runs only for admitted pull requests, and always on main and manu
   }
 });
 
-const MAX_ADMITTED_PRS = 3;
+const MAX_ADMITTED_PRS = 2;
 
 function budget(event, ref = "refs/heads/main") {
   const github = { ...prEvent(321, "synchronize", ["ci:admitted"]), event_name: event, ref };
@@ -117,9 +117,9 @@ function budget(event, ref = "refs/heads/main") {
   return { lobbyParallel, multiParallel, lobbyHeavy: lobbyParallel + 1 };
 }
 
-test("one pull request uses at most 5 concurrent jobs across the run and its called workflows", async () => {
+test("one pull request uses at most 7 concurrent jobs across the run and its called workflows", async () => {
   const { lobbyParallel, multiParallel, lobbyHeavy } = budget("pull_request", "refs/pull/321/merge");
-  assert.equal(lobbyParallel, 2);
+  assert.equal(lobbyParallel, 4);
   assert.equal(multiParallel, 1);
   assert.deepEqual(multi.jobs["multiplayer-suites"].strategy.matrix.group, ["turbo-live", "layouts", "interactions", "club-duel-final"]);
   const { fullPlan } = await import("./ci-affected-checks.mjs");
@@ -151,12 +151,12 @@ test("one pull request uses at most 5 concurrent jobs across the run and its cal
   const previewPeak = Object.keys(preview.jobs).length;
   assert.equal(previewPeak, 1);
   const heavyPhase = lobbyHeavy + multiParallel + previewPeak;
-  assert.equal(heavyPhase, 5);
-  assert.ok(Math.max(initialRoots.length, heavyPhase) <= 5);
-  assert.equal(MAX_ADMITTED_PRS * heavyPhase, 15);
+  assert.equal(heavyPhase, 7);
+  assert.ok(Math.max(initialRoots.length, heavyPhase) <= 7);
+  assert.equal(MAX_ADMITTED_PRS * heavyPhase, 14);
   const docs = read("docs/ci.md");
-  assert.match(docs, /\| \*\*Total\*\* \| \| \*\*5\*\* \| \*\*8\*\* \|/);
-  assert.match(docs, /keeps at most 3 open pull requests labeled `ci:admitted`/);
+  assert.match(docs, /\| \*\*Total\*\* \| \| \*\*7\*\* \| \*\*8\*\* \|/);
+  assert.match(docs, /keeps at most 2 open pull requests labeled `ci:admitted`/);
 });
 
 test("main and manual runs use at most 8 concurrent jobs without cancelling main", () => {
