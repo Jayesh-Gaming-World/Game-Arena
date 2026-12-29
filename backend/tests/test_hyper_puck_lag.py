@@ -78,27 +78,72 @@ def test_forwarded_inputs_keep_only_the_newest_per_player(workers):
 
 
 def test_physics_keeps_ticking_while_database_sync_is_slow(workers, monkeypatch):
+    """advance() must finish while a database sync is still blocked in flight.
+
+    The sync waits on an event instead of a short sleep, so CI scheduler jitter
+    cannot fail the test, and a regression that makes advance() wait on the
+    database cannot return until the test releases that sync.
+    """
     w = workers()
-    pair(w)
-    w.start_persistence()
+    _, _, mid = pair(w)
+    entered = threading.Event()
+    release = threading.Event()
+    sync_left = threading.Event()
     original = store.tx
 
     @contextmanager
-    def slow():
-        time.sleep(0.15)
+    def blocked_sync():
+        entered.set()
+        try:
+            # Hold the sync open until the test releases it. The timeout is only
+            # a safety net so a stuck test cannot pin the persistence thread.
+            release.wait(timeout=15)
+        finally:
+            sync_left.set()
         with original() as conn:
             yield conn
 
-    monkeypatch.setattr(store, "tx", slow)
-    ticks = 0
-    start = time.perf_counter()
-    while time.perf_counter() - start < 1.0:
-        t0 = time.perf_counter()
-        w.advance(hp.TICK)
-        assert time.perf_counter() - t0 < 0.05, "advance waited on the database"
-        ticks += 1
-        time.sleep(hp.TICK)
-    assert ticks > 30
+    monkeypatch.setattr(store, "tx", blocked_sync)
+    w.start_persistence()
+    ticker = None
+    try:
+        assert entered.wait(timeout=5), "background database sync never started"
+        match = w.matches[mid]
+        before_tick = match.tick
+        before_accum = w.sim_accum
+        ticks = {"n": 0}
+        errors = []
+        finished = threading.Event()
+
+        def tick_while_sync_blocked():
+            try:
+                start = time.monotonic()
+                while time.monotonic() - start < 1.0:
+                    w.advance(hp.TICK)
+                    ticks["n"] += 1
+                    time.sleep(hp.TICK)
+            except Exception as exc:  # noqa: BLE001 - surface tick failures on the test thread
+                errors.append(exc)
+            finally:
+                finished.set()
+
+        ticker = threading.Thread(target=tick_while_sync_blocked, name="hyper-puck-lag-ticks", daemon=True)
+        ticker.start()
+        # If advance() waits on the blocked sync, this thread cannot finish until release.
+        finished_while_blocked = finished.wait(timeout=4.0)
+        sync_still_blocked = entered.is_set() and not sync_left.is_set() and not release.is_set()
+        release.set()
+        ticker.join(timeout=5)
+        assert not errors, errors
+        assert finished_while_blocked, "advance() did not finish while the database sync was still blocked"
+        assert sync_still_blocked, "database sync was released before advance() finished"
+        assert ticks["n"] > 30, ticks["n"]
+        assert match.tick > before_tick, "physics did not keep ticking while the database sync was blocked"
+        assert w.sim_accum > before_accum
+    finally:
+        release.set()
+        if ticker is not None:
+            ticker.join(timeout=5)
 
 
 def test_repeated_dead_match_requests_do_not_hit_the_database(workers, monkeypatch):
