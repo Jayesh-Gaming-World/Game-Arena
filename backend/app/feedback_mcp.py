@@ -19,6 +19,9 @@ from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from app.db import get_connection
 from tools.feedback import (
+    AUTHOR_BRANCH_MAX,
+    AUTHOR_NOTE_MAX,
+    AUTHOR_PHASES,
     ACTOR_EXAMPLES,
     ACTOR_MAX,
     FeedbackClose,
@@ -210,6 +213,8 @@ TOOLS = [
         "Null or blank fixer_actor clears it without changing fixer. "
         "Setting status to in_progress requires a nonblank fixer_actor, either supplied or retained. "
         "The filer and the fixer may be different actors. "
+        "Optionally report pre-ready progress with author_phase (implementing or local_verification), "
+        "author_branch and author_note before a draft PR opens; omit them if not needed. "
         "Use close_feedback to mark it fixed or closed.",
         _schema({
             "id": FEEDBACK_ID,
@@ -232,6 +237,13 @@ TOOLS = [
                             "Required when setting status to in_progress unless the report already has a fixer_actor. "
                             "May differ from reporter_actor. Null or blank clears it; omit to keep the stored value "
                             "unless fixer is explicitly cleared."},
+            "author_phase": {"type": ["string", "null"], "enum": [*AUTHOR_PHASES, None], "description":
+                             "Optional pre-ready author workflow phase before a draft PR opens: "
+                             "implementing or local_verification. Null or blank clears it; omit to keep."},
+            "author_branch": {"type": ["string", "null"], "maxLength": AUTHOR_BRANCH_MAX, "description":
+                              "Optional git branch name while implementing before a draft PR opens. Null or blank clears it."},
+            "author_note": {"type": ["string", "null"], "maxLength": AUTHOR_NOTE_MAX, "description":
+                            "Optional concise pre-ready status or local test summary (up to 200 chars). Null or blank clears it."},
             **LEARNING_PROPERTIES,
         }, ("id",)), WRITE, read_only=False,
     ),
