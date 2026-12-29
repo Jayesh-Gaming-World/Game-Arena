@@ -215,6 +215,6 @@ test("GitHub client paginates open PRs and comments and treats a missing label a
 });
 
 test("docs name the workflow as the automatic backstop for CI's conflict-draft duty", () => {
-  assert.match(read("docs/bots/maintainer/ci.md"), /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/);
+  assert.match(read("docs/agents/maintainer/ci.md"), /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/);
   assert.match(read("docs/ci.md"), /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/);
 });
