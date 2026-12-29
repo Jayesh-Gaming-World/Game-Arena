@@ -38,8 +38,8 @@ function slug(heading) {
 
 const CONTRACT = [
   ["names the atomic PostgreSQL pr_lifecycle_jobs claims", /atomic PostgreSQL PR lifecycle jobs \(`pr_lifecycle_jobs`\)/],
-  ["covers every bot, assistant, scheduler and human contributor", /Every bot, AI assistant, automated scheduler and human contributor|every scheduler, whether the local primary/],
-  ["names Claude, ChatGPT, Gemini and Grok Bot", /Claude, ChatGPT, Gemini, Grok Bot/],
+  ["covers every agent, assistant, scheduler and human contributor", /Every agent, AI assistant, automated scheduler and human contributor|every scheduler, whether the local primary/],
+  ["names Claude, ChatGPT, Gemini and Maintainer Agent", /Claude, ChatGPT, Gemini, Maintainer Agent/],
   ["marks ready the first time without a claim or CI wait", /The first time the work is finished, tested locally and pushed, the worker marks it ready for review directly, without any claim and without waiting for CI\.|the scheduler marks a finished, locally tested and pushed pull request ready the first time directly, without any claim and without waiting for CI\./],
   ["requires claiming address_ci_failures with claim_pr_job in stage 4 before fixing", /In stage 4 \(Fix\), after the pull request is converted back to draft for a failed check, a merge conflict or a review send-back, and before fixing it, (the worker|the scheduler) MUST atomically claim the `address_ci_failures` job with `claim_pr_job` \(`job_type: "address_ci_failures"`\)/],
   ["marks ready in stage 4 with the mark_ready action", /`begin_pr_action` \(`action: "mark_ready"`\)/],
@@ -97,7 +97,7 @@ test("scheduler copy-ready prompts require both lifecycle claims", () => {
     assert.match(p, /mark it ready for the first time directly, with no claim and no CI wait/);
     assert.match(p, /If the pull request is converted back to draft for a failure, conflict or review send-back, atomically claim the address_ci_failures lifecycle job with claim_pr_job \(job_type "address_ci_failures"\) before fixing it/);
     assert.match(p, /begin_pr_action \(job_type "address_ci_failures", action "mark_ready"\), mark it ready, finish_pr_action and complete_pr_job/);
-    assert.match(p, /Grok Bot claims pr_review with claim_pr_job \(job_type "pr_review"\) and merges only after enforce-rules, security, game-performance, watchdog and every selected path-scoped check pass/);
+    assert.match(p, /Code review claims pr_review with claim_pr_job \(job_type "pr_review"\) and CI merges only after enforce-rules, security, game-performance, watchdog and every selected path-scoped check pass/);
     assert.match(p, /atomically claim the post_merge_verification lifecycle job with claim_pr_job \(job_type "post_merge_verification"\)/);
     assert.match(p, /atomically claim the post_merge_verification lifecycle job with claim_pr_job/);
   }
@@ -137,13 +137,13 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   assert.deepEqual(tables[1], tables[0], "CONTRIBUTING.md table must match AGENTS.md");
   assert.deepEqual(tables[2], tables[0], "docs/pr-lifecycle-claims.md table must match AGENTS.md");
   const rows = tables[0];
-  assert.match(rows[0], /^\| 1 \| Build \| Author bot \(`Lifecycle-Owner`\) \| none \|/);
+  assert.match(rows[0], /^\| 1 \| Build \| Contributor Agent \(`Lifecycle-Owner`\) \| none \|/);
   assert.match(rows[0], /No claim, no CI wait/);
-  assert.match(rows[1], /^\| 2 \| CI admission \| Grok Bot \(CI admin\) \|.*`ci:admitted`/);
-  assert.match(rows[2], /^\| 3 \| Failure or conflict \| Grok Bot \| none \| On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed\. CI turns every open PR that conflicts with `main` back to draft, admitted or not \(and removes `ci:admitted` if it holds a slot\), and posts one `ci-conflict` note per head\. \|$/);
-  assert.match(rows[3], /^\| 4 \| Fix \| Author bot \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
-  assert.match(rows[4], /^\| 5 \| Review and merge \| Grok Bot \|.*`claim_pr_job` with `job_type: "pr_review"`/);
-  assert.match(rows[5], /^\| 6 \| Post-merge verification \| Author bot \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
+  assert.match(rows[1], /^\| 2 \| CI admission \| CI \|.*`ci:admitted`/);
+  assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI \| none \| On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed\. CI turns every open PR that conflicts with `main` back to draft, admitted or not \(and removes `ci:admitted` if it holds a slot\), and posts one `ci-conflict` note per head\. \|$/);
+  assert.match(rows[3], /^\| 4 \| Fix \| Contributor Agent \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
+  assert.match(rows[4], /^\| 5 \| Review and merge \| Code review and CI \|.*`claim_pr_job` with `job_type: "pr_review"`/);
+  assert.match(rows[5], /^\| 6 \| Post-merge verification \| Contributor Agent \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
 
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");

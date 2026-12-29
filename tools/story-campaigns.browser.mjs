@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { gameCatalog } from "./game-catalog-fixture.mjs";
+import { selectStoryViews } from "./story-campaign-views.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -19,12 +20,7 @@ const games = [
 ];
 
 const statuses = Object.fromEntries(games.map(({ slug }) => [slug, "active"]));
-const views = [
-  { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false },
-  { name: "phone", viewport: { width: 390, height: 844 }, touch: true },
-  { name: "landscape", viewport: { width: 844, height: 390 }, touch: true, layoutOnly:true },
-];
-const only = process.env.STORY_VIEWS?.split(",");
+const views = selectStoryViews(process.env.STORY_VIEWS);
 const browser = await chromium.launch();
 async function routeRequest(route, catalog) {
   const request = route.request(), url = new URL(request.url());
@@ -236,7 +232,7 @@ async function exercise({ name, viewport, touch, layoutOnly }) {
   }
 }
 try {
-  for (const view of views.filter(view => !only || only.includes(view.name))) await exercise(view);
+  for (const view of views) await exercise(view);
 } finally {
   await browser.close();
 }
