@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1531,
+  "total_tests": 1537,
   "suites": [
     {
       "suite_name": "security",
@@ -4974,7 +4974,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 795,
+      "test_count": 801,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5833,6 +5833,30 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/campaign-progress.test.mjs#L15"
         },
         {
+          "test_id": "tools/challenge-progress-session.test.mjs::challenge session preserves owner scope, payload and wallet application",
+          "test_name": "challenge session preserves owner scope, payload and wallet application",
+          "description": "Challenge session preserves owner scope, payload and wallet application.",
+          "file_path": "tools/challenge-progress-session.test.mjs",
+          "line_number": 28,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L28"
+        },
+        {
+          "test_id": "tools/challenge-progress-session.test.mjs::challenge session ignores an old identity response after cleanup",
+          "test_name": "challenge session ignores an old identity response after cleanup",
+          "description": "Challenge session ignores an old identity response after cleanup.",
+          "file_path": "tools/challenge-progress-session.test.mjs",
+          "line_number": 49,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L49"
+        },
+        {
+          "test_id": "tools/challenge-progress-session.test.mjs::challenge session propagates a failed delivery so retained events retry",
+          "test_name": "challenge session propagates a failed delivery so retained events retry",
+          "description": "Challenge session propagates a failed delivery so retained events retry.",
+          "file_path": "tools/challenge-progress-session.test.mjs",
+          "line_number": 62,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L62"
+        },
+        {
           "test_id": "tools/challengeQueue.test.mjs::a lost acknowledgement survives reload and replays the same ID only to its owner and API",
           "test_name": "a lost acknowledgement survives reload and replays the same ID only to its owner and API",
           "description": "A lost acknowledgement survives reload and replays the same ID only to its owner and API.",
@@ -6309,8 +6333,8 @@
           "test_name": "main and manual runs use at most 8 concurrent jobs without cancelling main",
           "description": "Main and manual runs use at most 8 concurrent jobs without cancelling main.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 373,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L373"
+          "line_number": 376,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L376"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
@@ -6621,40 +6645,40 @@
           "test_name": "every non-Hardcore legacy command remains exactly once with the same arguments",
           "description": "Every non-Hardcore legacy command remains exactly once with the same arguments.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 29,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L29"
+          "line_number": 31,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L31"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::each legacy logical check has a retained original name and every planned job is unique",
           "test_name": "each legacy logical check has a retained original name and every planned job is unique",
           "description": "Each legacy logical check has a retained original name and every planned job is unique.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 39,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L39"
+          "line_number": 41,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L41"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::a Hardcore source change schedules every shard exactly once, not just the original check",
           "test_name": "a Hardcore source change schedules every shard exactly once, not just the original check",
           "description": "A Hardcore source change schedules every shard exactly once, not just the original check.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 48,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L48"
+          "line_number": 50,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L50"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::all 19 original Hardcore cases remain, including short phone and slow playback",
           "test_name": "all 19 original Hardcore cases remain, including short phone and slow playback",
           "description": "All 19 original Hardcore cases remain, including short phone and slow playback.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 75,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L75"
+          "line_number": 77,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L77"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::multiplayer-only shard planner changes select only the aggregate multiplayer suite",
           "test_name": "multiplayer-only shard planner changes select only the aggregate multiplayer suite",
           "description": "Multiplayer-only shard planner changes select only the aggregate multiplayer suite.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 98,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L98"
+          "line_number": 100,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L100"
         },
         {
           "test_id": "tools/ci-guide.test.mjs::docs/ci.md gives the local command for every browser test in",
@@ -10671,6 +10695,30 @@
           "file_path": "tools/startup.test.mjs",
           "line_number": 115,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/startup.test.mjs#L115"
+        },
+        {
+          "test_id": "tools/story-campaign-views.test.mjs::story shards partition every original view exactly once, preserving viewport/input and layout-only coverage",
+          "test_name": "story shards partition every original view exactly once, preserving viewport/input and layout-only coverage",
+          "description": "Story shards partition every original view exactly once, preserving viewport/input and layout-only coverage.",
+          "file_path": "tools/story-campaign-views.test.mjs",
+          "line_number": 11,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/story-campaign-views.test.mjs#L11"
+        },
+        {
+          "test_id": "tools/story-campaign-views.test.mjs::selection fails on an empty, unknown or duplicate shard rather than skipping tests",
+          "test_name": "selection fails on an empty, unknown or duplicate shard rather than skipping tests",
+          "description": "Selection fails on an empty, unknown or duplicate shard rather than skipping tests.",
+          "file_path": "tools/story-campaign-views.test.mjs",
+          "line_number": 31,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/story-campaign-views.test.mjs#L31"
+        },
+        {
+          "test_id": "tools/story-campaign-views.test.mjs::full fallback matrix and named screenshot artifacts still include all story shards",
+          "test_name": "full fallback matrix and named screenshot artifacts still include all story shards",
+          "description": "Full fallback matrix and named screenshot artifacts still include all story shards.",
+          "file_path": "tools/story-campaign-views.test.mjs",
+          "line_number": 38,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/story-campaign-views.test.mjs#L38"
         },
         {
           "test_id": "tools/sunken-signal.test.mjs::Sunken Signal is a 5-chapter authored 3D real-time rescue with increasing scope",
