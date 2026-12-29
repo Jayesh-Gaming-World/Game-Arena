@@ -65,7 +65,7 @@ workflow that runs on pull requests (feedback #305). It runs `plan`,
 `ci-admission`, `enforce-rules`, `security`, `game-performance`, `watchdog`, the
 Lobby startup browser matrix and the `browser` startup check, and it calls
 `multiplayer-browser.yml` and `isolated-preview.yml` as reusable
-`workflow_call` workflows after the mandatory checks pass. Those two files have
+`workflow_call` workflows alongside the mandatory checks. Those two files have
 no triggers of their own. Every check keeps its exact name inside the called
 workflows, but GitHub prefixes called jobs with the caller job name, so they
 appear as `multiplayer / two-players`, `multiplayer / Multiplayer / layouts`
@@ -85,11 +85,14 @@ before, and not on manual runs.
    `browser` (`true` or `false`). Pushes to `main` and manual runs plan the
    full suite. A changed-file planning error plans the full suite; if the
    suite manifest itself cannot load, the plan fails and blocks review.
-3. The Lobby startup matrix waits for `plan`, all four mandatory checks,
-   and the manual-build result (skipped for PR/push). It starts only after
-   `plan` succeeds and the mandatory checks pass. A pull request that fails a mandatory check
-   never starts a browser suite. On pushes to `main`, `enforce-rules` is
-   skipped, which does not block the matrix.
+3. The Lobby startup matrix waits for `plan`, `ci-admission` and the
+   manual-build result (skipped for PR/push). It starts alongside the four
+   mandatory checks once `plan` and `ci-admission` succeed (feedback #317).
+   Each Lobby shard then waits for the shared web build that `security`
+   publishes. If any mandatory check fails, its `gate-fail-fast` watcher
+   cancels the rest of that same run, so a failing pull request does not keep
+   using browser runners. On pushes to `main`, `enforce-rules` is skipped,
+   which does not block the matrix.
 4. When no Lobby startup check is needed (for example a documentation-only
    pull request), `has_suites` is `false` and the matrix job is skipped, so
    GitHub Actions never receives an empty matrix. The `browser` startup check
@@ -139,7 +142,7 @@ Hardcore expands into four disjoint jobs (layout, desktop, phone and
 landscape), preserving all 19 scenarios and the original primary check name.
 
 **Post-merge CI on main.** Every push to `main` and every manual run still
-executes the full browser suite after the mandatory checks pass. Each of these
+executes the full browser suite alongside the mandatory checks. Each of these
 runs is capped at 8 concurrent jobs (4 Lobby shards, `browser`, 2 Multiplayer
 shards and `preview`), which finishes the full suite faster than a pull request
 without taking all 20 account slots. No workflow cancels superseded runs, so
@@ -148,7 +151,8 @@ every post-merge `main` run finishes and regressions stay visible.
 To reuse this on another project, keep the mandatory jobs and the browser
 matrix in one workflow, add a `plan` job that outputs a matrix of the checks
 the change needs plus a `has_suites` flag, gate the matrix on
-`needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
+`needs: [plan]` with `has_suites == 'true'`, cancel the run when a mandatory
+job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
