@@ -141,7 +141,9 @@ const RULES = [
   // Shared CI, dependency and build inputs: run everything.
   [/^\.gitignore$|^client\/\.gitignore$|^client\/maven-mirror\.init\.gradle$/, none("repository metadata")],
   [/^client\/assets\/(android-icon-[a-z]+|icon|splash-icon|favicon)\.png$/, none("app icon")],
-  [/^\.github\//, full("workflow or GitHub configuration")],
+  // Feedback #317: workflow changes are checked by the CI Node tests in the
+  // security job, not by every browser suite.
+  [/^\.github\//, none("workflow or GitHub configuration")],
   [/^(package\.json|package-lock\.json|Dockerfile|docker-compose\.yml|vercel\.json|\.dockerignore)$/, full("shared build configuration")],
   [/^client\/(package\.json|package-lock\.json|tsconfig\.json|app\.json|metro\.config\.js|index\.ts|App\.tsx)$/, full("shared client entry or configuration")],
   [/^client\/(android|ios)\//, none("native-only project file")],
@@ -254,6 +256,9 @@ export function classifyFile(input) {
   if (/^client\/assets\/sounds\/dart-/.test(file)) return game("bullseye");
   if (/^client\/assets\/sounds\//.test(file)) return full("shared sound asset");
   if (/^client\/src\//.test(file)) return full("shared client code");
+  // Feedback #317: a change to one tool runs that tool's Node tests in the
+  // security job. Browser harnesses and build tools are matched above.
+  if (/^tools\/[^/]+\.(mjs|cjs|js|ts|sh|py)$/.test(file)) return none("tool script");
   if (/^tools\//.test(file)) return full("shared tooling");
   return full("unrecognised path");
 }
@@ -305,6 +310,7 @@ function parseArgs(argv) {
     else if (arg === "--github-output") options.githubOutput = true;
     else if (arg === "--json") options.json = true;
     else if (arg === "--plan") options.plan = true;
+    else if (arg === "--gate-scope") options.gateScope = true;
     else throw new Error("Unknown argument " + arg);
   }
   return options;
@@ -330,6 +336,273 @@ function writeOutputs(lines) {
   if (output) appendFileSync(output, lines.map(([key, value]) => key + "=" + value + "\n").join(""));
 }
 
+// ---------------------------------------------------------------------------
+// Feedback #317: path-scope the gate work in the security job as well.
+//
+// On pull requests the security job runs only the backend pytest files and the
+// Node unit test files that cover the changed areas. Pushes to main and manual
+// runs always run everything, and anything unrecognised runs everything.
+
+import { readdirSync, existsSync } from "node:fs";
+
+const repoRoot = new URL("../", import.meta.url);
+
+function listDir(rel) {
+  try { return readdirSync(new URL(rel, repoRoot)).sort(); } catch { return []; }
+}
+function readText(rel) {
+  try { return readFileSync(new URL(rel, repoRoot), "utf8"); } catch { return ""; }
+}
+
+const escapeRe = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Backend modules whose change can affect every backend test.
+const SHARED_BACKEND = new Set([
+  "backend/app/__init__.py",
+  "backend/app/main.py",
+  "backend/app/db.py",
+  "backend/app/auth.py",
+  "backend/app/schemas.py",
+  "backend/app/api_security.py",
+  "backend/app/game_control.py",
+  "backend/tests/conftest.py",
+  "backend/tests/__init__.py",
+  "backend/requirements.txt",
+]);
+
+// Node tests that check the repository as a whole.
+const REPO_WIDE_NODE_TESTS = ["tools/test-suites-catalog.test.mjs"];
+
+// CI and workflow Node tests, run for .github changes and for CI tooling.
+const CI_NODE_TESTS = [
+  "tools/ci-admission.test.mjs",
+  "tools/ci-affected-checks.test.mjs",
+  "tools/ci-browser-suites.test.mjs",
+  "tools/ci-guide.test.mjs",
+  "tools/ci-mandatory-first.test.mjs",
+  "tools/ci-priority-lane.test.mjs",
+  "tools/ci-web-artifact.test.mjs",
+  "tools/club-duel-ci.test.mjs",
+  "tools/multiplayer-ci.test.mjs",
+  "tools/parallel-backend-tests.test.mjs",
+  "tools/ci-backend-cache-results.test.mjs",
+  "tools/approved-contributor-gate.test.mjs",
+  "tools/check-pr-rules.test.mjs",
+  "tools/protected-files-docs.test.mjs",
+  "tools/rollback.test.mjs",
+  "tools/github-api-retry.test.mjs",
+  "tools/github-preview.test.mjs",
+];
+
+function backendModules() {
+  return listDir("backend/app").filter(name => name.endsWith(".py")).map(name => name.replace(/\.py$/, ""));
+}
+
+function moduleImports(text) {
+  const found = new Set();
+  for (const m of text.matchAll(/^\s*from\s+app\.(\w+)\s+import\s+([^\n]+)/gm)) {
+    found.add(m[1]);
+    for (const part of m[2].replace(/[()]/g, "").split(",")) {
+      const name = part.trim().split(/\s+as\s+/)[0].trim();
+      if (name) found.add(name);
+    }
+  }
+  for (const m of text.matchAll(/^\s*from\s+app\s+import\s+([^\n(]+|\([^)]*\))/gm)) {
+    for (const part of m[1].replace(/[()]/g, "").split(",")) {
+      const name = part.trim().split(/\s+as\s+/)[0].trim();
+      if (name) found.add(name);
+    }
+  }
+  for (const m of text.matchAll(/^\s*import\s+app\.(\w+)/gm)) found.add(m[1]);
+  for (const m of text.matchAll(/^\s*from\s+\.(\w+)\s+import/gm)) found.add(m[1]);
+  return found;
+}
+
+/** module -> set of modules that import it (direct). */
+function backendDependents() {
+  const modules = new Set(backendModules());
+  const dependents = new Map([...modules].map(m => [m, new Set()]));
+  for (const m of modules) {
+    for (const imported of moduleImports(readText("backend/app/" + m + ".py"))) {
+      // main.py and db.py import every module to register routes and schemas, so
+      // they do not make a module shared; a broken import still fails the
+      // selected tests, which start the app through main.
+      if (m === "main" || m === "db") continue;
+      if (modules.has(imported) && imported !== m) dependents.get(imported).add(m);
+    }
+  }
+  return dependents;
+}
+
+function withDependents(start, dependents) {
+  const seen = new Set(start);
+  const queue = [...start];
+  while (queue.length) {
+    const m = queue.shift();
+    for (const d of dependents.get(m) ?? []) {
+      // Shared modules (auth, schemas, ...) use many features; a change below
+      // them does not make every test of the shared module relevant.
+      if (SHARED_BACKEND.has("backend/app/" + d + ".py")) continue;
+      if (!seen.has(d)) { seen.add(d); queue.push(d); }
+    }
+  }
+  return seen;
+}
+
+function pytestFiles() {
+  return listDir("backend/tests").filter(name => /^test_.*\.py$/.test(name)).map(name => "backend/tests/" + name);
+}
+
+function nodeTestFiles() {
+  return listDir("tools").filter(name => name.endsWith(".test.mjs")).map(name => "tools/" + name);
+}
+
+function mentionsModule(text, module) {
+  return new RegExp("(^|[^\\w])" + escapeRe(module) + "([^\\w]|$)").test(text);
+}
+
+function backendTestsForModules(modules) {
+  const selected = new Set();
+  for (const file of pytestFiles()) {
+    const text = readText(file);
+    const imports = moduleImports(text);
+    for (const m of modules) {
+      if (imports.has(m) || mentionsModule(text, m) || mentionsModule(text, m.replace(/_/g, "-"))) { selected.add(file); break; }
+    }
+  }
+  return selected;
+}
+
+function nodeTestsReferencing(predicate) {
+  const selected = new Set();
+  for (const file of nodeTestFiles()) if (predicate(readText(file), file)) selected.add(file);
+  return selected;
+}
+
+function mentionsBase(text, path) {
+  const base = path.split("/").pop();
+  return base.length >= 4 && text.includes(base);
+}
+
+/**
+ * Gate scope for the security job (feedback #317).
+ * backend: "all" or a list of pytest files (possibly empty).
+ * node: "all" or a list of Node test files (possibly empty).
+ * web: true when the web build (and the cache-header checks) must run.
+ */
+export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
+  const all = reason => ({ backend: "all", node: "all", web: true, reason });
+  if (event !== "pull_request") return all(event + " runs every backend and Node test");
+  const paths = files.map(f => String(f).trim().replace(/\\/g, "/").replace(/^\.\//, "")).filter(Boolean);
+  if (!paths.length) return all("no changed files were detected; running every backend and Node test");
+
+  const backend = new Set();
+  const node = new Set(REPO_WIDE_NODE_TESTS.filter(f => existsSync(new URL(f, repoRoot))));
+  let backendAll = false;
+  let nodeAll = false;
+  let web = false;
+  const dependents = backendDependents();
+  const modules = new Set(backendModules());
+  const labels = new Set();
+
+  const addBackendModules = names => {
+    // The changed modules plus the modules that import them directly.
+    const start = names.filter(n => modules.has(n));
+    const closure = new Set(start);
+    for (const n of start) for (const d of dependents.get(n) ?? []) {
+      if (!SHARED_BACKEND.has("backend/app/" + d + ".py")) closure.add(d);
+    }
+    for (const t of backendTestsForModules(closure)) backend.add(t);
+  };
+  const addNode = set => { for (const t of set) node.add(t); };
+
+  for (const path of paths) {
+    // Documentation: docs tests only.
+    if (/^docs\//.test(path) || /\.mdx?$/i.test(path) || /^(LICENSE|NOTICE)$/i.test(path) || /^client\/(LICENSE|AGENTS\.md)$/.test(path)) {
+      addNode(nodeTestsReferencing(text => text.includes(path) || mentionsBase(text, path)));
+      labels.add("docs");
+      continue;
+    }
+    // Workflows and GitHub configuration: CI tests only.
+    if (/^\.github\//.test(path)) {
+      addNode(CI_NODE_TESTS.filter(f => existsSync(new URL(f, repoRoot))));
+      addNode(nodeTestsReferencing(text => text.includes(".github/") || mentionsBase(text, path)));
+      labels.add("workflow or GitHub configuration");
+      continue;
+    }
+    // Backend.
+    if (/^backend\//.test(path)) {
+      if (SHARED_BACKEND.has(path) || /^backend\/(requirements[^/]*|pyproject\.toml|pytest\.ini)$/.test(path)) {
+        backendAll = true; labels.add("shared backend");
+      } else if (/^backend\/tests\/test_.*\.py$/.test(path)) {
+        backend.add(path);
+      } else if (/^backend\/app\/(\w+)\.py$/.test(path)) {
+        addBackendModules([path.match(/^backend\/app\/(\w+)\.py$/)[1]]);
+      } else if (/^backend\/app\/.*\.json$/.test(path)) {
+        backend.add("backend/tests/test_dev_test_suites.py");
+      } else if (/^backend\/tools\//.test(path)) {
+        addBackendModules(["dev_feedback", "feedback_mcp", "pr_lifecycle", "retention"]);
+        for (const t of pytestFiles()) if (/verify_restore|retention/.test(t)) backend.add(t);
+      } else {
+        backendAll = true; labels.add("unrecognised backend path");
+      }
+      addNode(nodeTestsReferencing(text => text.includes(path) || mentionsBase(text, path)));
+      labels.add("backend");
+      continue;
+    }
+    // Node tooling and tests.
+    if (/^tools\//.test(path)) {
+      if (/^tools\/(test-backend\.sh|check_db_guard\.py|verify-cache-header-results\.py)$/.test(path)) backendAll = true;
+      if (/^tools\/.*\.test\.mjs$/.test(path)) node.add(path);
+      const stem = path.replace(/^tools\//, "").replace(/\.(test\.)?(mjs|cjs|js|ts|sh|py)$/, "");
+      addNode(nodeTestsReferencing((text, file) => file !== path && (text.includes(path) || (stem.length >= 4 && text.includes(stem)))));
+      if (/^tools\/(ci-|generate-test-catalog|check_pr_rules|approved_contributor_gate|github-)/.test(path)) {
+        addNode(CI_NODE_TESTS.filter(f => existsSync(new URL(f, repoRoot))));
+      }
+      if (/^tools\/(build-web\.ts|pack-models\.mjs|check-packed-models\.mjs|check-web-chunks\.mjs|precompress\.mjs|startup-document\.mjs|startup\.mjs|startup\.html|ci-web-artifact\.sh|build-info\.mjs|art-preload\.mjs|model-worker\.mjs)$/.test(path)) web = true;
+      labels.add("tooling");
+      continue;
+    }
+    // Client code, assets and configuration: web build and cache-header checks,
+    // plus Node tests that read the changed files. Backend tests do not read
+    // client code except the cache-header and static asset tests.
+    if (/^client\//.test(path) || /^(package\.json|package-lock\.json)$/.test(path)) {
+      if (/^client\/(android|ios)\//.test(path)) { labels.add("native-only project file"); continue; }
+      web = true;
+      if (/^client\/(package\.json|package-lock\.json|tsconfig\.json)$/.test(path) || /^(package\.json|package-lock\.json)$/.test(path)) {
+        nodeAll = true;
+      } else {
+        addNode(nodeTestsReferencing(text => text.includes(path) || mentionsBase(text, path)));
+        const folder = path.match(/^client\/src\/([^/]+)\//);
+        if (folder) addNode(nodeTestsReferencing(text => text.includes("client/src/" + folder[1])));
+      }
+      labels.add("client");
+      continue;
+    }
+    if (/^\.(gitignore|dockerignore)$|^client\/\.gitignore$|^vercel\.json$/.test(path)) { labels.add("repository metadata"); continue; }
+    if (/^(Dockerfile|docker-compose\.yml)$/.test(path)) { backendAll = true; nodeAll = true; web = true; labels.add("container configuration"); continue; }
+    // Unknown path: run everything.
+    return all(path + " is an unrecognised path; running every backend and Node test");
+  }
+
+  if (web) {
+    backend.add("backend/tests/test_cache_headers.py");
+    backend.add("backend/tests/test_static_assets.py");
+  }
+  const existingPytest = new Set(pytestFiles());
+  const existingNode = new Set(nodeTestFiles());
+  const backendList = backendAll ? "all" : [...backend].filter(f => existingPytest.has(f)).sort();
+  const nodeList = nodeAll ? "all" : [...node].filter(f => existingNode.has(f)).sort();
+  const describe = list => list === "all" ? "all" : (list.length ? list.length + " file(s)" : "none");
+  return {
+    backend: backendList,
+    node: nodeList,
+    web,
+    reason: "changed areas: " + ([...labels].sort().join(", ") || "none") + "; backend tests: " + describe(backendList) + "; Node tests: " + describe(nodeList) + "; web build: " + web,
+  };
+}
+
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let result;
   let check;
@@ -339,7 +612,31 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     check = options.check;
     plan = Boolean(options.plan);
     result = decide(options);
-    if (plan) {
+    if (options.gateScope) {
+      // Security job (feedback #317): write the path-scoped backend and Node
+      // test selection. Any error runs everything.
+      let scope;
+      try {
+        let files = [];
+        if (options.event === "pull_request") {
+          if (options.filesFrom) {
+            const text = options.filesFrom === "-" ? readFileSync(0, "utf8") : readFileSync(options.filesFrom, "utf8");
+            files = text.split(/\r?\n/);
+          } else if (options.base && options.head) {
+            files = changedFiles(options.base, options.head);
+          }
+        }
+        scope = affectedGateScope({ event: options.event, files });
+      } catch (error) {
+        scope = { backend: "all", node: "all", web: true, reason: "could not scope gate tests (" + (error?.message ?? error) + "); running everything" };
+      }
+      const join = list => list === "all" ? "all" : list.join(" ");
+      console.log(scope.reason);
+      if (scope.backend !== "all") console.log("Backend tests: " + (scope.backend.join(", ") || "none"));
+      if (scope.node !== "all") console.log("Node tests: " + (scope.node.join(", ") || "none"));
+      writeOutputs([["backend", join(scope.backend)], ["node", join(scope.node)], ["web", scope.web ? "true" : "false"]]);
+      if (!process.env.GITHUB_OUTPUT) console.log(JSON.stringify(scope, null, 2));
+    } else if (plan) {
       // Plan job (feedback #237): emit the dynamic browser matrix once, so
       // browser checks a pull request does not need never queue a runner.
       const outputs = planOutputs(result);
