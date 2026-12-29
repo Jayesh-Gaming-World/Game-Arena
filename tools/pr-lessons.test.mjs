@@ -87,7 +87,8 @@ test("Lessons section does not replace the PR's own feedback line or exempt the 
 
 test("missing or empty Lessons only warns and the enforce-rules CLI exits 0", () => {
   const filledTemplate = template
-    .replace(/^Feedback: #<id>$/m, "Feedback: #93")
+    .replace("Feedback: `#<id>`", "Feedback: `#93`")
+    .replace(/^Rules: <sha>$/m, "Rules: " + "c".repeat(40))
     .replace(/^Lifecycle-Owner: <github_login> \(<actor>\)$/m, "Lifecycle-Owner: jayeshVenkat (grok-bot)");
   const bodies = [
     own,
@@ -126,7 +127,7 @@ test("PR template contains a Lessons section that accepts a list or the single-l
   assert.ok(template.includes("Lessons: none relevant (list_lessons <how called>)"));
 
   const filled = template
-    .replace(/^Feedback: #<id>$/m, "Feedback: #93")
+    .replace("Feedback: `#<id>`", "Feedback: `#93`")
     .replace(/^Lifecycle-Owner: <github_login> \(<actor>\)$/m, "Lifecycle-Owner: jayeshVenkat (grok-bot)")
     .replace("## Lessons", "## Lessons\n\n- feedback #270: applied\n- #302: n/a, unrelated");
   for (const body of [
