@@ -924,7 +924,7 @@ jobs:
             --arg url "$RUN_URL" \
             --arg pr "$PR_NUMBER" \
             '{action:"completed",source:"actions-callback",workflow_run:{name:"Lobby startup",conclusion:"success",event:"pull_request",head_branch:$branch,head_sha:$sha,id:($run_id|tonumber),html_url:$url},pull_request:{number:($pr|tonumber)}}') || exit 0
-          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/6566aa97-7c91-5803-a6d9-5d7edd90a253 \
+          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/15f06238-e5db-5a1f-87ea-af471ef30f9a \
             -H "Authorization: Bearer $SECRET" \
             -H "Content-Type: application/json" \
             -H "X-GitHub-Event: workflow_run" \

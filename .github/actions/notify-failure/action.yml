@@ -43,7 +43,7 @@ runs:
             --arg url "$url" \
             --arg pr "$PR_NUMBER" \
             '{action:"completed",source:"actions-callback",workflow_job:{name:$name,conclusion:"failure",head_branch:$branch,head_sha:$sha,run_id:($run_id|tonumber),html_url:$url},pull_request:{number:($pr|tonumber)}}') || return 1
-          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/f77b1254-65db-5070-a512-04466e518434 \
+          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/ed7760b3-d44f-5ff0-9e5c-8af3a26d99a9 \
             -H "Authorization: Bearer $SECRET" \
             -H "Content-Type: application/json" \
             -H "X-GitHub-Event: workflow_job" \

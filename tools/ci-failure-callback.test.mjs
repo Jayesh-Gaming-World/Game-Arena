@@ -164,7 +164,7 @@ test("failure callback builds an escaped workflow_job payload", () => {
   for (const flag of ["-fsS", "-X", "POST"]) assert.ok(calls.includes(flag), flag);
   assert.equal(calls[calls.indexOf("-m") + 1], "15");
   assert.equal(calls[calls.indexOf("--retry") + 1], "2");
-  assert.ok(calls.includes("https://api2.cursor.sh/automations/webhook/f77b1254-65db-5070-a512-04466e518434"));
+  assert.ok(calls.includes("https://api2.cursor.sh/automations/webhook/ed7760b3-d44f-5ff0-9e5c-8af3a26d99a9"));
   assert.ok(calls.includes("Authorization: Bearer test-only-secret"));
   assert.ok(calls.includes("Content-Type: application/json"));
   assert.ok(calls.includes("X-GitHub-Event: workflow_job"));
@@ -297,7 +297,7 @@ test("notify-green builds an escaped workflow_run payload for the ready webhook"
   for (const flag of ["-fsS", "-X", "POST"]) assert.ok(calls.includes(flag), flag);
   assert.equal(calls[calls.indexOf("-m") + 1], "15");
   assert.equal(calls[calls.indexOf("--retry") + 1], "2");
-  assert.ok(calls.includes("https://api2.cursor.sh/automations/webhook/6566aa97-7c91-5803-a6d9-5d7edd90a253"));
+  assert.ok(calls.includes("https://api2.cursor.sh/automations/webhook/15f06238-e5db-5a1f-87ea-af471ef30f9a"));
   assert.ok(calls.includes("Authorization: Bearer test-only-ready-secret"));
   assert.ok(calls.includes("Content-Type: application/json"));
   assert.ok(calls.includes("X-GitHub-Event: workflow_run"));
