@@ -18,7 +18,6 @@ const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").t
 const ReviewKnowledgeTool = lazy(() => import("./ReviewKnowledgeTool").then((module) => ({ default: module.ReviewKnowledgeTool })));
 const TestSuitesPage = lazy(() => import("./TestSuitesPage").then((module) => ({ default: module.TestSuitesPage })));
 // Feedback #299: minimal bot action catalog panel until the Agent Communication dashboard (PR #296) hosts it.
-const BotActionsPage = lazy(() => import("./BotActionsPage").then((module) => ({ default: module.BotActionsPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
@@ -60,10 +59,11 @@ function TestSuitesIcon() {
   return <Text aria-hidden style={styles.glyph}>✓</Text>;
 }
 
+const BotActionsPage = lazy(() => import("./BotActionsPage").then((module) => ({ default: module.BotActionsPage })));
+
 function BotActionsIcon() {
   return <Text aria-hidden style={styles.glyph}>⚑</Text>;
 }
-
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
@@ -221,9 +221,10 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup" || id === "bot-actions") && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
+              if (id === "bot-actions" && Platform.OS !== "web") return null;
               return (
               <Pressable
                 key={id}
