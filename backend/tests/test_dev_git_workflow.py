@@ -322,14 +322,27 @@ def test_parser_rejects_ambiguous_headers_and_wrong_repo():
     assert workflow._parse_pull(pull(2503, 42, body="Feedback:\n#42")).feedback_id is None
 
 
-def template_body(feedback_id, login=LOGIN, actor=ACTOR):
+def template_body(feedback_id, login=LOGIN, actor=ACTOR, template=None):
     """The repository's own PR template, filled in with its hidden guidance left in place."""
-    text = (Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
-    for placeholder, value in (("\nFeedback: #<id>\n", f"\nFeedback: #{feedback_id}\n"),
-                               ("\nLifecycle-Owner: <github_login> (<actor>)\n", f"\nLifecycle-Owner: {login} ({actor})\n")):
-        assert text.count(placeholder) == 1
-        text = text.replace(placeholder, value)
-    return text
+    text = template if template is not None else (
+        Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md"
+    ).read_text()
+    # Match whole header lines wherever they are, including the first line.
+    lines = text.splitlines(keepends=True)
+    counts = {"feedback": 0, "owner": 0}
+    for index, line in enumerate(lines):
+        content = line.rstrip("\r\n")
+        ending = line[len(content):]
+        if content in ("Feedback: #<id>", "Feedback: `#<id>`"):
+            lines[index] = content.replace("#<id>", f"#{feedback_id}") + ending
+            counts["feedback"] += 1
+        elif content == "Lifecycle-Owner: <github_login> (<actor>)":
+            lines[index] = f"Lifecycle-Owner: {login} ({actor}){ending}"
+            counts["owner"] += 1
+        elif content == "Rules: <sha>":
+            lines[index] = "Rules: " + "a" * 40 + ending
+    assert counts == {"feedback": 1, "owner": 1}, counts
+    return "".join(lines)
 
 
 @pytest.mark.parametrize("body", [
@@ -1438,3 +1451,26 @@ def test_ci_counts_use_active_run_jobs_without_per_pull_storm(monkeypatch):
     assert found.total_checks == 6
     assert calls.count(f"/repos/{REPO}/actions/runs") == 1
     assert sum(path.endswith("/jobs") for path in calls) == 1
+
+
+def test_template_body_fills_headers_in_any_position():
+    template = (Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
+    owner = "Lifecycle-Owner: <github_login> (<actor>)"
+    filled_owner = f"Lifecycle-Owner: {LOGIN} ({ACTOR})"
+    known = {"Feedback: #<id>", "Feedback: `#<id>`", owner, "Rules: <sha>"}
+    rest = "".join(line for line in template.splitlines(keepends=True) if line.rstrip("\r\n") not in known)
+    for placeholder, filled in (("Feedback: #<id>", "Feedback: #42"),
+                                ("Feedback: `#<id>`", "Feedback: `#42`")):
+        for with_rules in (False, True):
+            headers = [placeholder, owner] + (["Rules: <sha>"] if with_rules else [])
+            expected = [filled, filled_owner] + (["Rules: " + "a" * 40] if with_rules else [])
+            for prefix, suffix in (("", "\n\n" + rest), ("## Intro\n\n", "\n\n" + rest), ("## Intro\n\n", "")):
+                fake = prefix + "\n".join(headers) + suffix
+                want = prefix + "\n".join(expected) + suffix
+                body = template_body(42, template=fake)
+                assert body == want
+                parsed = workflow._parse_pull(pull(2504, 42, body=body))
+                assert (parsed.feedback_id, parsed.actor) == (42, ACTOR)
+    for invalid in (rest, "Feedback: #<id>\nFeedback: #<id>\n" + owner + "\n"):
+        with pytest.raises(AssertionError):
+            template_body(42, template=invalid)
