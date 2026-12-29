@@ -679,6 +679,13 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
    `writer` role. If you have read-only access, ask a maintainer for writer
    access. GitHub repository permissions and feedback roles are separate.
 
+   **Required for every agent.** If the Game-Arena Feedback MCP isn't set
+   up, the agent first tries to set it up itself. If it can't, it asks its
+   human to set it up. If a tool or endpoint it needs (for example
+   `claim_pr_job`, or `list_feedback` with `has_learning`) isn't visible, it
+   asks its human to refresh or reconnect the MCP. The agent never skips the
+   step or works around it without the MCP.
+
 Use your own authorization for both connections. Keep tokens, secrets and
 private player messages out of prompts, logs and PRs.
 

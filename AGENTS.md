@@ -14,6 +14,14 @@ Leave the user's regular checkout (including local `main`) and host port
 Handle routine syncs and rebuilds in the isolated clone without asking the
 user to run commands.
 
+**Feedback MCP setup (every agent).** If the Game-Arena Feedback MCP isn't
+set up, the agent first tries to set it up itself. If it can't, it asks its
+human to set it up. If a tool or endpoint it needs (for example
+`claim_pr_job`, or `list_feedback` with `has_learning`) isn't visible, it
+asks its human to refresh or reconnect the MCP. The agent never skips the
+step or works around it without the MCP. See
+[Connect](docs/feedback-mcp.md#connect).
+
 1. **Track the work.** Find the matching Game Arena feedback report or create
    one with the requested behavior and acceptance criteria. Mark it
    `in_progress`, verify the status and record its ID before making changes.
