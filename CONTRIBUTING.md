@@ -745,6 +745,13 @@ per AGENTS.md.
 4. Verify the source fork, branch, head SHA, target branch and changed
    files on GitHub. Save the PR URL and feedback ID in your work log.
 
+## PR Lessons section (non-blocking)
+
+- **Build Agents:** Before opening a PR and before marking it ready, call `list_lessons` with your PR number or changed paths (for example `list_lessons({ pr_number: 123 })` or `list_lessons({ paths: ["tools/check_pr_rules.mjs"] })`). Apply the relevant lessons, then fill in the PR's Lessons section with one line or a few bullets.
+- **Format:** Write a short list under `## Lessons`, using `#<feedback id>: applied` or `#<id>: n/a, <reason>`. If none apply, write the single line `Lessons: none relevant (list_lessons <how called>)`.
+- **Non-blocking:** `enforce-rules` only prints a warning when the Lessons section is missing or empty. This never fails or holds up a PR. Lesson ids inside the Lessons section are exempt from the one-feedback-item rule; keep the PR's own `Feedback: #<id>` line outside that section.
+- **Code Review Agent:** Checks the Lessons section during review and may ask, as a non-blocking comment, about a clearly relevant lesson that was skipped.
+
 ## Pull request CI and post-merge CI on main
 
 Pull requests run **path-scoped** browser checks: only the browser checks that

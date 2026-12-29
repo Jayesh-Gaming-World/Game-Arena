@@ -3,6 +3,15 @@
 <!-- What changed and why. Keep the PR focused on one feedback item. -->
 <!-- The pull request title must end with (#<id>) matching Feedback: #<id> below, for example: Fix lobby layout (#220). -->
 
+## Lessons
+
+<!-- Non-blocking. Call list_lessons with your PR number or changed paths, then list a few lessons:
+- #<feedback id>: applied
+- #<id>: n/a, <reason>
+If none apply, replace this section with one line:
+Lessons: none relevant (list_lessons <how called>)
+A missing or empty Lessons section only produces a warning. -->
+
 ## Checklist
 
 Feedback: #<id>

@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1537,
+  "total_tests": 1544,
   "suites": [
     {
       "suite_name": "security",
@@ -4974,7 +4974,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 801,
+      "test_count": 808,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -10055,6 +10055,62 @@
           "file_path": "tools/pr-details-links.test.mjs",
           "line_number": 47,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-details-links.test.mjs#L47"
+        },
+        {
+          "test_id": "tools/pr-lessons.test.mjs::lesson ids inside a Lessons section are exempt from the one-feedback rule",
+          "test_name": "lesson ids inside a Lessons section are exempt from the one-feedback rule",
+          "description": "Lesson ids inside a Lessons section are exempt from the one-feedback rule.",
+          "file_path": "tools/pr-lessons.test.mjs",
+          "line_number": 37,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L37"
+        },
+        {
+          "test_id": "tools/pr-lessons.test.mjs::other feedback references outside the Lessons section still fail",
+          "test_name": "other feedback references outside the Lessons section still fail",
+          "description": "Other feedback references outside the Lessons section still fail.",
+          "file_path": "tools/pr-lessons.test.mjs",
+          "line_number": 56,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L56"
+        },
+        {
+          "test_id": "tools/pr-lessons.test.mjs::Lessons section does not replace the PR's own feedback line or exempt the title",
+          "test_name": "Lessons section does not replace the PR's own feedback line or exempt the title",
+          "description": "Lessons section does not replace the PR's own feedback line or exempt the title.",
+          "file_path": "tools/pr-lessons.test.mjs",
+          "line_number": 78,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L78"
+        },
+        {
+          "test_id": "tools/pr-lessons.test.mjs::missing or empty Lessons only warns and the enforce-rules CLI exits 0",
+          "test_name": "missing or empty Lessons only warns and the enforce-rules CLI exits 0",
+          "description": "Missing or empty Lessons only warns and the enforce-rules CLI exits 0.",
+          "file_path": "tools/pr-lessons.test.mjs",
+          "line_number": 88,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L88"
+        },
+        {
+          "test_id": "tools/pr-lessons.test.mjs::a Lessons warning does not hide other rule failures",
+          "test_name": "a Lessons warning does not hide other rule failures",
+          "description": "A Lessons warning does not hide other rule failures.",
+          "file_path": "tools/pr-lessons.test.mjs",
+          "line_number": 115,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L115"
+        },
+        {
+          "test_id": "tools/pr-lessons.test.mjs::PR template contains a Lessons section that accepts a list or the single-line form",
+          "test_name": "PR template contains a Lessons section that accepts a list or the single-line form",
+          "description": "PR template contains a Lessons section that accepts a list or the single-line form.",
+          "file_path": "tools/pr-lessons.test.mjs",
+          "line_number": 122,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L122"
+        },
+        {
+          "test_id": "tools/pr-lessons.test.mjs::AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking Lessons rule",
+          "test_name": "AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking Lessons rule",
+          "description": "AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking Lessons rule.",
+          "file_path": "tools/pr-lessons.test.mjs",
+          "line_number": 144,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L144"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::AGENTS.md and CONTRIBUTING.md point their workflow steps at the lifecycle-claims section",
