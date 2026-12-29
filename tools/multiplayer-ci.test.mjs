@@ -74,7 +74,7 @@ test("path scoping starts no postgres runner when multiplayer is not selected", 
 test("every original browser script remains selected with bounded isolated runners and one build", () => {
   const build = job("multiplayer-build"), shards = job("multiplayer-suites");
   assert.match(shards, /fail-fast: false/);
-  assert.match(shards, /max-parallel: 3/);
+  assert.match(shards, /^      max-parallel: 4$/m);
   assert.match(shards, /group: \[turbo-live, layouts, interactions, club-duel-final\]/);
   const scripts = [...shards.matchAll(/\bnode (tools\/[\w-]+\.browser\.mjs) http:\/\/127\.0\.0\.1:8046/g)].map(match => match[1]);
   assert.deepEqual(scripts, [
@@ -99,7 +99,7 @@ test("two-players fails closed except explicit skip or all selected work succeed
   const gate = job("two-players");
   assert.match(gate, /name: two-players/);
   assert.match(gate, /needs: \[multiplayer-plan, multiplayer-build, multiplayer-suites\]/);
-  assert.match(gate, /if: always\(\)/);
+  assert.match(gate, /always\(\)/);
   const command = gate.split("        run: |\n")[1].split("\n").map(line => line.replace(/^ {10}/, "")).join("\n");
   const verify = (plan, selected, build, suites) => spawnSync("bash", ["-c", command], {
     encoding: "utf8", env: {

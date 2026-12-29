@@ -1,13 +1,15 @@
 name: Multiplayer browser
 
+# Called by Lobby startup (feedback #305) so each pull request has one workflow
+# run and one concurrency group. It has no triggers of its own.
 on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
+  pull-requests: read
+  actions: write
+  issues: write
 
 jobs:
   multiplayer-plan:
@@ -86,7 +88,8 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 3
+      # Per-PR runner budget (feedback #305): all 4 shards may run together.
+      max-parallel: 4
       matrix:
         # Longest groups first; each uses its own server, Postgres and browser.
         group: [turbo-live, layouts, interactions, club-duel-final]

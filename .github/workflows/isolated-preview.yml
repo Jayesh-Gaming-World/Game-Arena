@@ -1,13 +1,15 @@
 name: Isolated Game Arena preview
 
+# Called by Lobby startup (feedback #305) so each pull request has one workflow
+# run and one concurrency group. It has no triggers of its own.
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
+  pull-requests: read
+  actions: write
+  issues: write
 
 jobs:
   preview:

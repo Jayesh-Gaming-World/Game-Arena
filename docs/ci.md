@@ -60,21 +60,19 @@ without a worker id, so it never imports `psycopg`.
 Feedback #237 (Option B) puts the four mandatory checks ahead of the browser
 suites and stops skipped browser checks from using runners.
 
-**One workflow.** `.github/workflows/lobby-smoke.yml` (Lobby startup) now runs
-`plan`, `enforce-rules`, `security`, `game-performance`, `watchdog`, the
-Lobby startup browser matrix and the `browser` startup check. The separate
-`enforce-rules.yml` and `backend-security.yml` files were removed so those
-checks do not run twice. Every check keeps its exact name, so branch rules,
-review routines and contributor tooling keep working. `enforce-rules` runs
-only on pull requests, including `edited` events, so fixing a title or body
-re-runs it; a title or body edit re-runs only `enforce-rules`. `security`
-runs on pull requests and pushes, as before, and not on manual runs.
-`isolated-preview.yml` (`preview`) still builds the exact PR head and verifies
-both viewports independently. `multiplayer-browser.yml` stays separate;
-a lightweight planner selects multiplayer work before any database container
-starts, a build job produces one candidate artifact and four disposable-server
-shards run with at most three runners. The original `two-players` check
-aggregates the selected work and fails closed if any shard is missing or fails.
+**One workflow.** `.github/workflows/lobby-smoke.yml` (Lobby startup) is the only
+workflow that runs on pull requests (feedback #305). It runs `plan`,
+`ci-admission`, `enforce-rules`, `security`, `game-performance`, `watchdog`, the
+Lobby startup browser matrix and the `browser` startup check, and it calls
+`multiplayer-browser.yml` and `isolated-preview.yml` as reusable
+`workflow_call` workflows after the mandatory checks pass. Those two files have
+no triggers of their own. Every check keeps its exact name inside the called
+workflows, but GitHub prefixes called jobs with the caller job name, so they
+appear as `multiplayer / two-players`, `multiplayer / Multiplayer / layouts`
+and `preview / preview`. `enforce-rules` runs only on pull requests, including
+`edited` events, so fixing a title or body re-runs it; a title or body edit
+re-runs only `enforce-rules`. `security` runs on pull requests and pushes, as
+before, and not on manual runs.
 
 **Order.**
 
@@ -97,9 +95,26 @@ aggregates the selected work and fails closed if any shard is missing or fails.
    GitHub Actions never receives an empty matrix. The `browser` startup check
    is skipped the same way when `plan` reports `browser=false`.
 
-**Runner budget.** The matrix uses `strategy.max-parallel: 6` with
-`fail-fast: false`, so one full-suite run uses at most 6 runners for browser
-checks and leaves slots for the mandatory checks of other pull requests.
+**Runner budget.** Feedback #305 caps CI at 15 admitted pull requests at a time
+and at most 20 concurrent jobs for each pull request, counting the called
+Multiplayer browser and Isolated preview jobs. The Lobby matrix
+`max-parallel` is 14 and the Multiplayer matrix `max-parallel` is 4.
+`fail-fast: false` still applies.
+
+Worst-case concurrent jobs for one pull request:
+
+| Workflow | Jobs that can run together | Count |
+| --- | --- | --- |
+| Lobby startup | 14 browser shards plus the `browser` startup check. Before the matrix, `plan`, `ci-admission`, `enforce-rules`, `security`, `game-performance` and `watchdog` run together, which is only 6. | 15 |
+| Multiplayer browser (called) | 4 shards (`turbo-live`, `layouts`, `interactions`, `club-duel-final`). `multiplayer-plan`, `multiplayer-build` and `two-players` run one at a time around them. | 4 |
+| Isolated Game Arena preview (called) | `preview` | 1 |
+| **Total** | | **20** |
+
+With 15 admitted pull requests, that is at most 300 jobs, under the GitHub
+Enterprise Cloud limit of 500 concurrent jobs, leaving room for pushes to
+`main`.
+
+Browser checks that path scoping does not select are left out of the matrix,
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
 successful checks that skipped themselves; the `plan` log lists the selected
@@ -117,6 +132,66 @@ matrix in one workflow, add a `plan` job that outputs a matrix of the checks
 the change needs plus a `has_suites` flag, gate the matrix on
 `needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
 `max-parallel` below the account's concurrent runner limit.
+
+
+## Admission with `ci:admitted` (15 pull requests at a time)
+
+Feedback #305 replaces the priority lanes and the shared draft slots with label
+admission.
+
+- `plan` and the four mandatory checks (`enforce-rules`, `security`,
+  `game-performance`, `watchdog`) run on every pull request push, admitted or
+  not, so authors see cheap failures quickly.
+- The heavy CI (the Lobby browser shards, the `browser` startup check, the
+  called Multiplayer browser workflow and the called Isolated preview
+  workflow) runs on a pull request only when it has the `ci:admitted` label.
+- The queue manager keeps at most 15 open pull requests labeled `ci:admitted`,
+  chosen in priority order. Priority only decides which pull request is
+  admitted next. When an admitted pull request merges, closes or is waiting on
+  its author, the queue manager removes `ci:admitted` and admits the next one.
+- Lobby startup also runs on `labeled` and `unlabeled`, so adding
+  `ci:admitted` starts a run whose heavy CI executes, and removing it starts a
+  run whose heavy CI does not. Any other label change also starts a run.
+- `ci-admission` fails with `waiting for ci:admitted` while the label is
+  missing. Skipped jobs read as success to branch protection, so without this
+  failing gate a pull request whose heavy CI never ran could look green. Treat
+  `ci-admission` as required before marking a pull request ready or merging it.
+  It is not an author failure; it clears when the pull request is admitted.
+- Pushes to `main` and manual runs always run the full heavy CI.
+
+**Concurrency.** Every pull request run uses the group `lobby-pr-<number>`
+with `cancel-in-progress` enabled for every pull request action except
+`edited`, so a new push cancels that pull request's older run. `edited` only
+re-runs `enforce-rules` and does not cancel a full run. Pushes to `main` and
+manual runs use `lobby-run-<run_id>`, one group per run, and never cancel each
+other. `queue: max` is not used.
+
+**Priority lane removed.** `priority-lane.yml` is deleted, along with its
+close/reopen promotion, preemption and resume. `tools/ci-priority-lane.mjs`
+stays only because `enforce-rules` still calls its `check-labels` command,
+which checks that any `priority:critical` or `priority:high` label was applied
+by `jayeshVenkat`.
+
+To reuse this on another project, run the cheap checks on every pull request,
+gate the heavy jobs on an admission label, add a gate job that fails while the
+label is missing, call secondary workflows with `workflow_call` from the main
+workflow, give each pull request one concurrency group with cancel-in-progress
+for pull request events only, and size `max-parallel` so one pull request stays
+within its runner budget.
+
+## GitHub API rate limits in CI
+
+Feedback #305 keeps GitHub API rate limits from failing CI jobs as if the
+author broke something. `tools/github-api-retry.mjs` retries HTTP 429 and
+rate-limit or secondary-limit HTTP 403 responses. It honors `Retry-After`,
+then `x-ratelimit-reset`, and otherwise uses exponential backoff with jitter,
+for up to about 12 minutes. Other errors fail at once. If the limit is still
+in place after the budget, the job fails with `infra: GitHub API rate limit`,
+which marks an infrastructure failure rather than an author failure.
+
+`enforce-rules` lists pull request files through this helper instead of
+`gh api`. The priority label check reads the labels from the event payload and
+only calls the API for issue events when a priority label is present.
 
 ## Shared build artifacts and browser shards
 

@@ -242,6 +242,7 @@ test("opening queues blocks play and accepting a new match closes them across al
       "./src/wallet": { walletHeaders: noop },
       "./src/BuildInfo": { useBuildInfo: noop },
       "./src/GameGate": { GameGate: "gate" },
+      "./src/gameCatalog": load("src/gameCatalog.ts", { "./club/arenaDuel": duel }),
       "./src/gameAvailability": {
         initialGameLink: () => null,
         useGameAvailability: (_apiBase, slugs) => ({ games: Object.fromEntries(slugs.map(slug => [slug, "active"])) }),
