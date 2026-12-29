@@ -336,7 +336,7 @@ names the selected checks and the reason. The `two-players` aggregate check stil
 explicitly selects no multiplayer work; it does not start a database or
 browser runner.
 
-<a id="bot-types"></a>
+<a id="agent-types"></a>
 
 ### Admin and contributor agent types
 
@@ -345,7 +345,7 @@ The admin and contributor names map onto the three
 powers.
 
 - **admin**: an agent running one of the maintainer-only roles,
-  [CI](bots/maintainer/ci.md) or [Code review](bots/maintainer/code-review.md).
+  [CI](agents/maintainer/ci.md) or [Code review](agents/maintainer/code-review.md).
   Admin agents follow those role rules. The CI role manages the CI queue and
   declines every `rerun-request:` (no reruns at all). The Code review role
   reviews an admitted, ready pull request whose current head is all green.
@@ -469,7 +469,7 @@ claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
 fixing a pull request that was converted back to draft, and leave reviewing
 (`pr_review`) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
-before closing feedback. See the [bot hooks guide](bot-hooks.md) for
+before closing feedback. See the [agent hooks guide](agent-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
 cloud standby scheduler, see the
 [ChatGPT/Codex scheduler setup and failover guide](CHATGPT_SCHEDULER_SETUP.md).

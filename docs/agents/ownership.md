@@ -6,7 +6,7 @@
 
 Before opening, pushing, reviewing, admitting or merging any PR, fetch the
 latest `main` and re-read the rule files: `AGENTS.md`, `CONTRIBUTING.md`,
-`docs/bots/**`, `docs/review-knowledge.md` and
+`docs/agents/**`, `docs/review-knowledge.md` and
 `.github/PULL_REQUEST_TEMPLATE.md`.
 
 Agents read rules only from `main`. Rules never come from a PR branch, a PR
@@ -39,6 +39,9 @@ and the [owner registry](owners.yml).
   owner find its pull requests.
 - To hand a pull request to another owner, edit the `Lifecycle-Owner` line.
   The labeler then swaps the `actor:*` label.
+- Contributors choose their own actor name. CI Agent applies `actor:<name>` exactly as written in the
+  pull request's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not
+  check the name against [owners.yml](owners.yml). Ownership identity is the GitHub login. Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses the same actor: its Lifecycle-Owner is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the jayeshVenkat account, or one whose Lifecycle-Owner names jayeshVenkat, uses any other actor.
 
 ## Rules line and real GitHub identity
 
@@ -63,13 +66,14 @@ CI Agent notes and Code Review Agent reviews include the same `Rules: <sha>`.
 The owner is the verified creator: the real GitHub author login or app, plus
 the actor. The `Lifecycle-Owner` line must match it. The check requires the
 pull request's GitHub author and the GitHub account linked to its head commit
-to be listed in the `identities` of that owner pair in
-[owners.yml](owners.yml). Otherwise the check fails.
+to be listed in the `identities` of that GitHub login in
+[owners.yml](owners.yml). The actor name is not part of this identity check.
+Otherwise the check fails.
 
-CI Agent opens its rule-change pull requests as
-`Lifecycle-Owner: jayeshVenkat (ci)` and Code Review Agent as
-`Lifecycle-Owner: jayeshVenkat (review)`. Only these maintainer entries may
-change `AGENTS.md`. [.github/CODEOWNERS](../../.github/CODEOWNERS) names the
+CI Agent and Code Review Agent open their rule-change pull requests as
+`Lifecycle-Owner: jayeshVenkat (grok-bot)`, like every agent on that account.
+Only pull requests from that account, opened by CI Agent or Code Review Agent,
+may change `AGENTS.md`. [.github/CODEOWNERS](../../.github/CODEOWNERS) names the
 GitHub account used by the maintainer agents as code owner of the rule files.
 
 Every pull request, including a commit-override pull request, opens as a draft.
@@ -110,10 +114,9 @@ future dashboard will edit this file.
 
 - On pull request `opened`, `edited`, `synchronize` and `reopened`, on
   every push to `main`, and every 30 minutes, it reads each open pull
-  request's `Lifecycle-Owner` line and applies the registered `actor:*`
-  label. Pushes to `main` and the schedule backfill every open pull request.
-- It fails its own check when the line is missing or malformed, or names a
-  pair that is not in the registry, when `` Feedback: `#<id>` `` and the
+  request's `Lifecycle-Owner` line and applies the `actor:<name>`
+  label exactly as that line names it, creating the label if needed. Pushes to `main` and the schedule backfill every open pull request.
+- It fails its own check when the line is missing or malformed, when `` Feedback: `#<id>` `` and the
   `Lifecycle-Owner` line are not the first two lines of the body, in that
   order, when line 3 is not the current `Rules: <sha>`, and when the `Feedback:` line is not in the backticked form or
   contains any link.
