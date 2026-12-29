@@ -879,6 +879,10 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
                 f"UPDATE {table} SET {', '.join(assignments)} WHERE id = %s RETURNING {FEEDBACK_COLUMNS}",
                 (*values, feedback_id),
             ).fetchone()
+            # Keep the reusable structured learning source in the same transaction.
+            from app.review_knowledge import sync_feedback_learning
+
+            sync_feedback_learning(connection, table, row)
             connection.commit()
             return FeedbackOut(**row)
     raise HTTPException(status_code=404, detail="Feedback not found")
@@ -951,3 +955,4 @@ def check_upstream(request: Request, response: Response):
         "main": latest,
         "matches": revision == latest and not BUILD["dirty"] if revision else None,
     }
+
