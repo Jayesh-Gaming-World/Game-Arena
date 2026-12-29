@@ -222,7 +222,10 @@ jobs:
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     name: enforce-rules
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Leave room for the shared retry budget to fail with the infra message (#307).
+    timeout-minutes: 12
+    env:
+      GITHUB_API_RETRY_BUDGET_MINUTES: "8"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -358,6 +361,15 @@ jobs:
           npm run build
           test -f web/index.html
           bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/arena-web"
+      - name: Publish exact candidate web build early
+        if: steps.scope.outputs.web == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web/
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
       - run: python3 tools/check_db_guard.py
       - name: Run backend tests against disposable Postgres
         id: backend-tests
@@ -400,15 +412,6 @@ jobs:
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "Node unit tests" --type unit --junit /tmp/node-junit.xml --status "${{ steps.node-tests.outcome }}"
-      - name: Publish the validated browser build
-        if: steps.scope.outputs.web == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arena-web/
-          retention-days: 1
-          compression-level: 1
-          if-no-files-found: error
 
   # Manual runs have no security job; produce the same full web artifact once.
   manual-browser-build:
@@ -523,6 +526,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
       - name: Exercise the exported app
         env:
+          STORY_VIEWS: ${{ matrix.storyView }}
           BROWSER_CHECK: ${{ matrix.check }}
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
@@ -578,9 +582,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Story campaigns UI'
+        if: always() && matrix.storyView != ''
         with:
-          name: Story campaign screenshots
+          name: Story campaign screenshots (${{ matrix.storyView }})
           path: story-*.png
           if-no-files-found: ignore
           retention-days: 5
@@ -591,6 +595,13 @@ jobs:
           path: failure-*.png
           if-no-files-found: ignore
           retention-days: 5
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: ${{ matrix.check }}
 
   game-performance:
     if: >-
@@ -683,7 +694,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA"
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
       - name: Restore verified previous deployment after three startup failures
         if: >-
           failure() && !cancelled() && github.event_name == 'push' &&
@@ -695,6 +706,13 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: browser
 
   # Heavy CI folded into this workflow (feedback #305). Called workflows run
   # alongside the mandatory checks (feedback #317), and only when ci-admission
@@ -710,6 +728,8 @@ jobs:
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
       needs.plan.result == 'success'
     uses: ./.github/workflows/multiplayer-browser.yml
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
     permissions:
       contents: read
       pull-requests: read
@@ -727,6 +747,8 @@ jobs:
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
       needs.plan.result == 'success'
     uses: ./.github/workflows/isolated-preview.yml
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
     permissions:
       contents: read
       pull-requests: read
@@ -859,3 +881,56 @@ jobs:
           done
           echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
           exit 1
+
+  # All-green callback (feedback #313, Action 2). Runs once, after every other
+  # job in this workflow has finished, and only for an admitted pull request
+  # whose run had no failure and no cancellation. It tells grok-bot the whole
+  # Lobby startup run passed, so grok-bot can ask the Contributor Agent to mark the
+  # pull request ready for review. It starts only after the heavy jobs end, so
+  # it never adds to the per-pull-request runner budget while they run.
+  # Skipped needs are allowed: manual-browser-build is skipped on pull
+  # requests, and path-scoped runs can skip the Lobby shards or browser.
+  # success() would skip this job whenever a need was skipped, so the
+  # condition checks for failure and cancellation instead. Title or body edits
+  # only re-run enforce-rules and skip heavy CI, so edited runs send nothing.
+  notify-green:
+    name: notify-green
+    needs: [plan, ci-admission, enforce-rules, security, manual-browser-build, lobby, game-performance, watchdog, browser, multiplayer, preview, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
+    if: >-
+      !cancelled() &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      github.event_name == 'pull_request' &&
+      github.event.action != 'edited' &&
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
+      contains(github.event.pull_request.labels.*.name, 'ci:admitted')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    steps:
+      - name: Notify grok-bot that the admitted run passed
+        continue-on-error: true
+        env:
+          SECRET: ${{ secrets.GROK_READY_WEBHOOK_SECRET }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "${SECRET:-}" ]; then
+            exit 0
+          fi
+          JSON=$(jq -nc \
+            --arg branch "$HEAD_BRANCH" \
+            --arg sha "$HEAD_SHA" \
+            --arg run_id "$RUN_ID" \
+            --arg url "$RUN_URL" \
+            --arg pr "$PR_NUMBER" \
+            '{action:"completed",source:"actions-callback",workflow_run:{name:"Lobby startup",conclusion:"success",event:"pull_request",head_branch:$branch,head_sha:$sha,id:($run_id|tonumber),html_url:$url},pull_request:{number:($pr|tonumber)}}') || exit 0
+          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/15f06238-e5db-5a1f-87ea-af471ef30f9a \
+            -H "Authorization: Bearer $SECRET" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: workflow_run" \
+            -d "$JSON" || true
+          exit 0

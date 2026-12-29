@@ -119,7 +119,7 @@ def test_signed_in_identity_comes_from_session_not_client(client, monkeypatch):
     assert row["account_type"] == "facebook"
     assert row["provider_label"] == "Facebook"
     assert row["display_name"] != "Spoofed"
-    assert row["user_id"] is not None and row["user_id"] != 999
+    _verify_user_lookup_indexes_online_upgrade(row["user_id"], sid, monkeypatch)
 
 
 def test_leave_removes_session(client):
@@ -251,3 +251,134 @@ def test_live_sessions_per_client_are_capped(client, monkeypatch):
     # Once a session leaves, a new one is accepted again.
     assert client.post("/api/presence/leave", json={"session_id": ids[1]}).status_code == 200
     assert _beat(client, str(uuid.uuid4())).status_code == 200
+
+
+def _verify_user_lookup_indexes_online_upgrade(user_id, sid, monkeypatch):
+    """Full startups can overlap an index build without blocking ordinary queries."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic, sleep
+
+    from psycopg import sql
+
+    from app import user_lookup_indexes
+
+    USER_LOOKUP_INDEXES = user_lookup_indexes.USER_LOOKUP_INDEXES
+    ensure_user_lookup_indexes = user_lookup_indexes.ensure_user_lookup_indexes
+    first_migration = Event()
+    second_migration = Event()
+
+    def observe_migration():
+        if first_migration.is_set():
+            second_migration.set()
+        first_migration.set()
+        ensure_user_lookup_indexes()
+
+    monkeypatch.setattr(user_lookup_indexes, "ensure_user_lookup_indexes", observe_migration)
+
+    assert user_id is not None and user_id != 999
+
+    def assert_indexes():
+        with get_connection() as connection:
+            for name, table in USER_LOOKUP_INDEXES:
+                index = connection.execute(
+                    """
+                    SELECT i.indisvalid, i.indisready, pg_get_indexdef(i.indexrelid) AS definition,
+                           i.indrelid = to_regclass(%s) AS correct_table
+                    FROM pg_index i WHERE i.indexrelid = to_regclass(%s)
+                    """,
+                    (table, name),
+                ).fetchone()
+                assert index is not None, name
+                assert index["indisvalid"] and index["indisready"] and index["correct_table"], name
+                assert index["definition"].endswith("USING btree (user_id)"), index
+
+    # Fixture calls init_db(), so this first assertion also verifies the
+    # production startup hook on a newly initialized test database.
+    assert_indexes()
+
+    # The sign-in and heartbeat above populated all three tables. Simulate an
+    # upgrade from a database without these indexes (disposable test DB only).
+    with get_connection() as connection:
+        for name, _table in USER_LOOKUP_INDEXES:
+            connection.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier(name)))
+        connection.commit()
+
+    # Hold an old write transaction open. A normal CREATE INDEX would block
+    # a second writer; concurrent creation waits for the first while allowing
+    # other writes to proceed. Synchronize on Postgres progress, not timing.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        with get_connection() as old_writer:
+            old_writer.execute(
+                "UPDATE user_identities SET email = email WHERE user_id = %s", (user_id,)
+            )
+            future = executor.submit(init_db)
+            try:
+                deadline = monotonic() + 10
+                while monotonic() < deadline:
+                    with get_connection() as observer:
+                        running = observer.execute(
+                            """
+                            SELECT 1 FROM pg_stat_progress_create_index
+                            WHERE relid = to_regclass('user_identities')
+                            """
+                        ).fetchone()
+                    if running:
+                        break
+                    assert not future.done(), "index build should wait for earlier writer"
+                    sleep(0.05)
+                else:
+                    pytest.fail("Concurrent index build did not become visible")
+
+                # A second cold start sees the in-progress index; it must wait
+                # for our migration mutex rather than trying to reindex it.
+                second_start = executor.submit(init_db)
+                assert second_migration.wait(timeout=10), "second startup blocked before the index migration"
+                assert not future.done() and not second_start.done()
+                with get_connection() as new_writer:
+                    new_writer.execute("SET LOCAL statement_timeout = '2s'")
+                    for table in ("user_identities", "sessions", "active_player_sessions"):
+                        count = new_writer.execute(
+                            sql.SQL("SELECT COUNT(*) AS n FROM {} WHERE user_id = %s").format(
+                                sql.Identifier(table)
+                            ),
+                            (user_id,),
+                        ).fetchone()
+                        assert count["n"] > 0, table
+                    # Distinct identity row, so a row lock cannot affect this test.
+                    new_writer.execute(
+                        """
+                        INSERT INTO user_identities (user_id, provider, provider_user_id)
+                        VALUES (%s, 'google', %s)
+                        """,
+                        (user_id, str(uuid.uuid4())),
+                    )
+                    assert new_writer.execute(
+                        "UPDATE sessions SET created_at = created_at WHERE user_id = %s", (user_id,)
+                    ).rowcount > 0
+                    assert new_writer.execute(
+                        "UPDATE active_player_sessions SET last_seen_at = last_seen_at WHERE session_id = %s",
+                        (sid,),
+                    ).rowcount == 1
+                    new_writer.commit()
+            finally:
+                old_writer.commit()
+        future.result(timeout=15)
+        second_start.result(timeout=15)
+
+    assert_indexes()
+    assert _row(sid)["user_id"] == user_id
+
+    # Verify the startup hook also repairs a missing index on an upgraded DB.
+    with get_connection() as connection:
+        connection.execute("DROP INDEX idx_sessions_user")
+        connection.commit()
+    init_db()
+    assert_indexes()
+    with get_connection() as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) AS n FROM sessions WHERE user_id = %s", (user_id,)
+        ).fetchone()["n"] > 0
+        assert connection.execute(
+            "SELECT COUNT(*) AS n FROM user_identities WHERE user_id = %s", (user_id,)
+        ).fetchone()["n"] == 2
