@@ -18,7 +18,6 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException, Query
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
-from starlette.concurrency import run_in_threadpool
 
 from app.auth import require_developer
 from app.db import get_connection
@@ -1028,11 +1027,11 @@ def _fetch_github_actions_runs_and_jobs(max_runs: int = 12) -> tuple[int, list[S
 
 
 @router.post("/sync-github")
-async def sync_github_runs(
+def sync_github_runs(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     require_developer(authorization)
-    runs_checked, ingests = await run_in_threadpool(_fetch_github_actions_runs_and_jobs)
+    runs_checked, ingests = _fetch_github_actions_runs_and_jobs()
     with get_connection() as connection:
         for item in ingests:
             _upsert_suite_run(connection, item)
