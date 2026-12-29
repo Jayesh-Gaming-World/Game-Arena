@@ -9,6 +9,7 @@ Only maintainers can run the CI agent.
 - **Admission:** Adds `ci:admitted` to up to 3 running PRs, ready PRs only
   (never drafts). Admits main fixes first, then the safest picks. Skips
   conflicting PRs with a note. Cancels CI on any non-admitted PR.
+  - **While `main` is red:** To help keep `main` green, the CI Agent admits no new PRs except PRs that fix the `main` failure, so all runners go to getting `main` green again. Already-admitted PRs keep running. Normal admission resumes automatically once the latest push run on `main` is green.
 - **Failure or conflict:** Removes the label, cancels runs, converts the PR to
   draft, posts one `ci-stopped` or `ci-conflict` note, and fills the slot.
 - **Conflicts:** CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head.
