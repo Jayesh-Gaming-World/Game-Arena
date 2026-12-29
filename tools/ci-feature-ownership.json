@@ -499,6 +499,26 @@
       "nodeTests": [],
       "routeTests": [],
       "full": false
+    },
+    {
+      "id": "pr-owner-labels",
+      "paths": [
+        ".github/workflows/pr-owner-labels.yml",
+        "tools/pr-owner-labels.mjs",
+        "docs/bots/owners.yml",
+        "tools/rules-sha.mjs",
+        ".github/CODEOWNERS"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [],
+      "backendTests": [],
+      "nodeTests": [
+        "tools/pr-owner-labels.test.mjs"
+      ],
+      "routeTests": [],
+      "full": true
     }
   ],
   "browserCommandOwners": {
