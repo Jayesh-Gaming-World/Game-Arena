@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1535,
+  "total_tests": 1540,
   "suites": [
     {
       "suite_name": "security",
@@ -4974,7 +4974,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 799,
+      "test_count": 804,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -8649,6 +8649,46 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-model.test.mjs#L319"
         },
         {
+          "test_id": "tools/github-api-retry-timeouts.test.mjs::every workflow job using the GitHub API retry helper has a timeout greater than its retry budget",
+          "test_name": "every workflow job using the GitHub API retry helper has a timeout greater than its retry budget",
+          "description": "Every workflow job using the GitHub API retry helper has a timeout greater than its retry budget.",
+          "file_path": "tools/github-api-retry-timeouts.test.mjs",
+          "line_number": 96,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry-timeouts.test.mjs#L96"
+        },
+        {
+          "test_id": "tools/github-api-retry-timeouts.test.mjs::the timeout check detects direct and indirect helper use and rejects insufficient timeouts",
+          "test_name": "the timeout check detects direct and indirect helper use and rejects insufficient timeouts",
+          "description": "The timeout check detects direct and indirect helper use and rejects insufficient timeouts.",
+          "file_path": "tools/github-api-retry-timeouts.test.mjs",
+          "line_number": 108,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry-timeouts.test.mjs#L108"
+        },
+        {
+          "test_id": "tools/github-api-retry-timeouts.test.mjs::CLI retry budget is shared across pages and workflow steps",
+          "test_name": "CLI retry budget is shared across pages and workflow steps",
+          "description": "CLI retry budget is shared across pages and workflow steps.",
+          "file_path": "tools/github-api-retry-timeouts.test.mjs",
+          "line_number": 132,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry-timeouts.test.mjs#L132"
+        },
+        {
+          "test_id": "tools/github-api-retry-timeouts.test.mjs::retry budget configuration uses the default or rejects invalid values",
+          "test_name": "retry budget configuration uses the default or rejects invalid values",
+          "description": "Retry budget configuration uses the default or rejects invalid values.",
+          "file_path": "tools/github-api-retry-timeouts.test.mjs",
+          "line_number": 170,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry-timeouts.test.mjs#L170"
+        },
+        {
+          "test_id": "tools/github-api-retry-timeouts.test.mjs::both enforce-rules CLI steps report the infra error when the shared budget is exhausted",
+          "test_name": "both enforce-rules CLI steps report the infra error when the shared budget is exhausted",
+          "description": "Both enforce-rules CLI steps report the infra error when the shared budget is exhausted.",
+          "file_path": "tools/github-api-retry-timeouts.test.mjs",
+          "line_number": 179,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/github-api-retry-timeouts.test.mjs#L179"
+        },
+        {
           "test_id": "tools/github-api-retry.test.mjs::403 rate limit is retried and then succeeds",
           "test_name": "403 rate limit is retried and then succeeds",
           "description": "403 rate limit is retried and then succeeds.",
@@ -10869,8 +10909,8 @@
           "test_name": "Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape",
           "description": "Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape.",
           "file_path": "tools/test-suites-catalog.test.mjs",
-          "line_number": 198,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L198"
+          "line_number": 222,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L222"
         },
         {
           "test_id": "tools/turbo-live.test.mjs::two players see the same traffic at the same moment, however they drive",
