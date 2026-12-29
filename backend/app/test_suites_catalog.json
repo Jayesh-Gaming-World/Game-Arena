@@ -11931,32 +11931,6 @@
       ]
     },
     {
-      "suite_name": "Agent Skillset UI",
-      "suite_type": "ui",
-      "type_label": "UI",
-      "workflow_name": "Lobby startup",
-      "description": "Playwright verification for the Developer Agent Skillset portal on desktop, mobile, and landscape.",
-      "test_count": 2,
-      "tests": [
-        {
-          "test_id": "tools/agent-skillset.browser.mjs::assertHeaderAndLayoutClean",
-          "test_name": "assertHeaderAndLayoutClean",
-          "description": "Verifies assert header and layout clean. (agent skillset)",
-          "file_path": "tools/agent-skillset.browser.mjs",
-          "line_number": 135,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/agent-skillset.browser.mjs#L135"
-        },
-        {
-          "test_id": "tools/agent-skillset.browser.mjs::exerciseViewport",
-          "test_name": "exerciseViewport",
-          "description": "Verifies exercise viewport. (agent skillset)",
-          "file_path": "tools/agent-skillset.browser.mjs",
-          "line_number": 191,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/agent-skillset.browser.mjs#L191"
-        }
-      ]
-    },
-    {
       "suite_name": "browser",
       "suite_type": "ui",
       "type_label": "UI",
@@ -12585,6 +12559,32 @@
           "file_path": ".github/workflows/isolated-preview.yml",
           "line_number": 1,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/.github/workflows/isolated-preview.yml#L1"
+        }
+      ]
+    },
+    {
+      "suite_name": "Agent Skillset UI",
+      "suite_type": "ui",
+      "type_label": "UI",
+      "workflow_name": "Lobby startup",
+      "description": "Playwright verification for the Developer Agent Skillset portal on desktop, mobile, and landscape.",
+      "test_count": 2,
+      "tests": [
+        {
+          "test_id": "tools/agent-skillset.browser.mjs::assertHeaderAndLayoutClean",
+          "test_name": "assertHeaderAndLayoutClean",
+          "description": "Verifies assert header and layout clean. (agent skillset)",
+          "file_path": "tools/agent-skillset.browser.mjs",
+          "line_number": 135,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/agent-skillset.browser.mjs#L135"
+        },
+        {
+          "test_id": "tools/agent-skillset.browser.mjs::exerciseViewport",
+          "test_name": "exerciseViewport",
+          "description": "Verifies exercise viewport. (agent skillset)",
+          "file_path": "tools/agent-skillset.browser.mjs",
+          "line_number": 191,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/agent-skillset.browser.mjs#L191"
         }
       ]
     }
