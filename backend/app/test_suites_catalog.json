@@ -11245,24 +11245,24 @@
           "test_name": "resolveGithubJobId finds the numeric Actions job id that GitHub does not expose as GITHUB_JOB_ID",
           "description": "ResolveGithubJobId finds the numeric Actions job id that GitHub does not expose as GITHUB_JOB_ID.",
           "file_path": "tools/test-suites-catalog.test.mjs",
-          "line_number": 153,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L153"
+          "line_number": 161,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L161"
         },
         {
           "test_id": "tools/test-suites-catalog.test.mjs::Test Suites UI browser check is wired into the Lobby startup workflow",
           "test_name": "Test Suites UI browser check is wired into the Lobby startup workflow",
           "description": "Test Suites UI browser check is wired into the Lobby startup workflow.",
           "file_path": "tools/test-suites-catalog.test.mjs",
-          "line_number": 187,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L187"
+          "line_number": 195,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L195"
         },
         {
           "test_id": "tools/test-suites-catalog.test.mjs::Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape",
           "test_name": "Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape",
           "description": "Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape.",
           "file_path": "tools/test-suites-catalog.test.mjs",
-          "line_number": 222,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L222"
+          "line_number": 230,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/test-suites-catalog.test.mjs#L230"
         },
         {
           "test_id": "tools/turbo-live.test.mjs::two players see the same traffic at the same moment, however they drive",
