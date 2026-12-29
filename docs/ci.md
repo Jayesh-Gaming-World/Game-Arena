@@ -95,26 +95,42 @@ before, and not on manual runs.
    GitHub Actions never receives an empty matrix. The `browser` startup check
    is skipped the same way when `plan` reports `browser=false`.
 
-**Runner budget.** Feedback #305 caps CI at 15 admitted pull requests at a time
-and at most 20 concurrent jobs for each pull request, counting the called
-Multiplayer browser and Isolated preview jobs. The Lobby matrix
-`max-parallel` is 14 and the Multiplayer matrix `max-parallel` is 4.
-`fail-fast: false` still applies.
+**Runner budget.** Feedback #312 admits at most 3 pull requests at a time
+and allows at most 5 concurrent jobs for each pull request run, counting the
+called Multiplayer browser and Isolated preview jobs. GitHub Free allows 20
+concurrent hosted jobs for the account; a GitHub Enterprise Cloud trial does
+not raise that limit. On pull requests the Lobby matrix `max-parallel` is 2 and
+the Multiplayer matrix `max-parallel` is 1. On `main` and manual runs they are
+4 and 2. All 23 Lobby startup checks (including three Story views) and all 4 Multiplayer shards are retained,
+and `fail-fast: false` still applies.
 
-Worst-case concurrent jobs for one pull request:
+Worst-case concurrent jobs for one run:
 
-| Workflow | Jobs that can run together | Count |
-| --- | --- | --- |
-| Lobby startup | 14 browser shards plus the `browser` startup check. Before the matrix, `plan`, `ci-admission`, `enforce-rules`, `security`, `game-performance` and `watchdog` run together, which is only 6. | 15 |
-| Multiplayer browser (called) | 4 shards (`turbo-live`, `layouts`, `interactions`, `club-duel-final`). `multiplayer-plan`, `multiplayer-build` and `two-players` run one at a time around them. | 4 |
-| Isolated Game Arena preview (called) | `preview` | 1 |
-| **Total** | | **20** |
+| Workflow | Jobs that can run together | Pull request | `main` / manual |
+| --- | --- | --- | --- |
+| Lobby startup | 2 browser shards on pull requests (4 on `main`) plus the `browser` startup check. Before the heavy jobs, the initial phase uses at most 5. | 3 | 5 |
+| Multiplayer browser (called) | 4 shards (`turbo-live`, `layouts`, `interactions`, `club-duel-final`), 1 at a time on pull requests and 2 on `main`. `multiplayer-plan`, `multiplayer-build` and `two-players` run one at a time around them. | 1 | 2 |
+| Isolated Game Arena preview (called) | `preview` | 1 | 1 |
+| **Total** | | **5** | **8** |
 
-With 15 admitted pull requests, that is at most 300 jobs, under the GitHub
-Enterprise Cloud limit of 500 concurrent jobs, leaving room for pushes to
-`main`.
+During the initial phase, `plan`, `enforce-rules`, `security`,
+`game-performance` and `watchdog` start together. `ci-admission` starts after
+`plan` finishes, even if `plan` failed, which keeps that phase at 5 jobs. Every
+heavy job waits for `ci-admission` as well, so the initial and heavy phases do
+not overlap. On `main` and manual runs `ci-admission` is skipped and does not
+block heavy jobs.
 
-Browser checks that path scoping does not select are left out of the matrix,
+With 3 admitted pull requests, the planned load is at most 15 jobs,
+leaving about 5 of the account's 20 slots for `main` and for the mandatory
+checks that run on every pull request push. If a `main` run uses its full 8
+while all 3 admitted pull requests are busy, the excess jobs wait in GitHub's
+queue; the cap ensures that one `main` run cannot take the whole account.
+
+To resize this for another plan or project, choose the account limit, reserve
+some slots for `main`, and divide the rest between admitted pull requests.
+Set each matrix's `max-parallel`, keep the shard count unchanged, and update
+`tools/ci-admission.test.mjs`, which checks both budgets.
+
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
 successful checks that skipped themselves; the `plan` log lists the selected
@@ -123,9 +139,11 @@ Hardcore expands into four disjoint jobs (layout, desktop, phone and
 landscape), preserving all 19 scenarios and the original primary check name.
 
 **Post-merge CI on main.** Every push to `main` and every manual run still
-executes the full browser suite after the mandatory checks pass. No workflow
-cancels superseded runs, so every post-merge `main` run finishes and
-regressions stay visible.
+executes the full browser suite after the mandatory checks pass. Each of these
+runs is capped at 8 concurrent jobs (4 Lobby shards, `browser`, 2 Multiplayer
+shards and `preview`), which finishes the full suite faster than a pull request
+without taking all 20 account slots. No workflow cancels superseded runs, so
+every post-merge `main` run finishes and regressions stay visible.
 
 To reuse this on another project, keep the mandatory jobs and the browser
 matrix in one workflow, add a `plan` job that outputs a matrix of the checks
@@ -134,7 +152,7 @@ the change needs plus a `has_suites` flag, gate the matrix on
 `max-parallel` below the account's concurrent runner limit.
 
 
-## Admission with `ci:admitted` (15 pull requests at a time)
+## Admission with `ci:admitted` (3 pull requests at a time)
 
 Feedback #305 replaces the priority lanes and the shared draft slots with label
 admission.
@@ -145,10 +163,11 @@ admission.
 - The heavy CI (the Lobby browser shards, the `browser` startup check, the
   called Multiplayer browser workflow and the called Isolated preview
   workflow) runs on a pull request only when it has the `ci:admitted` label.
-- The queue manager keeps at most 15 open pull requests labeled `ci:admitted`,
-  chosen in priority order. Priority only decides which pull request is
-  admitted next. When an admitted pull request merges, closes or is waiting on
-  its author, the queue manager removes `ci:admitted` and admits the next one.
+- The queue manager keeps at most 3 open pull requests labeled `ci:admitted`,
+  chosen in priority order (feedback #312). Priority only decides which pull
+  request is admitted next. When an admitted pull request merges, closes, fails
+  or is waiting on its author, the queue manager removes `ci:admitted` and
+  admits the next eligible pull request, giving fresh work a chance to run.
 - Lobby startup also runs on `labeled` and `unlabeled`, so adding
   `ci:admitted` starts a run whose heavy CI executes, and removing it starts a
   run whose heavy CI does not. Any other label change also starts a run.
