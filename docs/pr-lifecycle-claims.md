@@ -61,8 +61,7 @@ back to draft. After pushing a new commit, the same worker calls
 generation for `begin_pr_action` (`action: "mark_ready"`) → mark ready →
 `finish_pr_action` → `complete_pr_job`, all with
 `job_type: "address_ci_failures"`. If the head did not change, mark ready under
-the `address_ci_failures` claim already held. When CI Agent (Maintainer) marks a quiet
-author's green PR ready itself, it does so without the author's claim.
+the `address_ci_failures` claim already held.
 
 ## Worker identity and eligibility
 
