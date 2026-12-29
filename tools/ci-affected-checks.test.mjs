@@ -1,8 +1,12 @@
 // Feedback #222: pull requests run only the browser checks their changed files need.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, affectedGateScope, classifyFile, developerFeatureScope } from "./ci-affected-checks.mjs";
+import { existsSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { BROWSER_SUITES } from "./ci-browser-suites.mjs";
+import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, affectedGateScope, backendTestsForPaths, classifyFile, developerFeatureScope } from "./ci-affected-checks.mjs";
 
 const run = files => BROWSER_CHECKS.filter(check => affectedChecks({ event: "pull_request", files }).checks[check]);
 const pr = files => affectedChecks({ event: "pull_request", files });
@@ -34,6 +38,13 @@ test("a dedicated browser test file runs the check that executes it", () => {
   assert.deepEqual(run(["tools/strike-camera.browser.mjs"]), ["Strike Zone UI"]);
   assert.deepEqual(run(["tools/club-duel-final.browser.mjs"]), ["two-players"]);
   assert.deepEqual(run(["tools/turbo-live.browser.mjs"]), ["two-players"]);
+  assert.deepEqual(run(["tools/hyperpuck-comfort.browser.mjs"]), ["Hyper Puck UI"]);
+  for (const suite of BROWSER_SUITES) {
+    for (const args of suite.commands) {
+      assert.ok(run([args[0]]).includes(suite.suite), args[0] + " must select " + suite.suite);
+    }
+  }
+  assert.equal(pr(["tools/future.browser.mjs"]).full, true);
 });
 
 test("docs-only changes skip every browser suite", () => {
@@ -271,9 +282,27 @@ test("a single backend module runs its own backend tests, not all of them", () =
   const result = gate(["backend/app/garage.py"]);
   assert.ok(Array.isArray(result.backend));
   assert.ok(result.backend.includes("backend/tests/test_garage.py"));
-  assert.ok(result.backend.length < 30, "garage selects " + result.backend.length);
+  // Garage consumes wallet and auth behavior through multiple shared imports.
+  // Keep it scoped, but do not enforce an arbitrary size cap that would omit
+  // legitimate integration tests as transitive dependencies are discovered.
+  const allTestFiles = readdirSync(new URL("../backend/tests/", import.meta.url)).filter(name => /^test_.*\.py$/.test(name));
+  assert.ok(result.backend.length < allTestFiles.length, "garage selects " + result.backend.length);
+  assert.ok(result.backend.includes("backend/tests/test_account.py"));
+  assert.ok(result.backend.includes("backend/tests/test_api.py"));
   const penalty = gate(["backend/tests/test_penalty.py"]);
   assert.deepEqual(penalty.backend, ["backend/tests/test_penalty.py"]);
+  assert.ok(gate(["backend/app/dev_ac_reload.py"]).backend.includes("backend/tests/test_dev_ac_reload.py"));
+  assert.ok(run(["backend/app/dev_ac_reload.py"]).includes("Arena Boosts UI"));
+  const pool = gate(["backend/app/club_pool.py"]);
+  assert.ok(pool.backend.includes("backend/tests/test_club.py"), "transitive consumer of Club pool");
+  assert.ok(pool.backend.includes("backend/tests/test_garage.py"), "transitive consumer of Club activity");
+  assert.ok(gate(["backend/app/dev_git_workflow.py"]).backend.includes("backend/tests/test_feedback_actors.py"));
+  assert.equal(gate(["backend/app/unknown_new_module.py"]).backend, "all");
+  assert.equal(gate(["backend/app/schema_club.py"]).backend, "all");
+  assert.equal(pr(["backend/app/schema_club.py"]).full, true);
+  assert.equal(gate(["backend/tests/test_deleted.py"]).backend, "all");
+  assert.equal(gate(["tools/ci-backend-dependencies.py"]).backend, "all");
+
 });
 
 test("shared backend code runs every backend test", () => {
@@ -303,4 +332,39 @@ test("the security job uses the gate scope and keeps the full commands for main"
   assert.match(workflow, /bash tools\/test-backend\.sh\n/);
   assert.match(workflow, /node --test tools\/\*\.test\.mjs/);
   assert.match(workflow, /python3 tools\/check_db_guard\.py/);
+});
+
+test("nested imports, HTTP route-only helpers and unresolved ownership fail open safely", () => {
+  const dir = mkdtempSync(join(tmpdir(), "arena-ci-deps-"));
+  const root = pathToFileURL(dir + "/");
+  function write(path, source) {
+    const filename = join(dir, path);
+    mkdirSync(dirname(filename), { recursive: true });
+    writeFileSync(filename, source);
+  }
+  try {
+    write("backend/app/__init__.py", "");
+    write("backend/app/feature/__init__.py", "");
+    write("backend/app/feature/core.py", "value = 1\n");
+    write("backend/app/feature/api.py", "from . import core\nfrom fastapi import APIRouter\nrouter = APIRouter(prefix='/api/feature')\n@router.get('/item/{key}')\ndef get_item(key): return core.value\n");
+    write("backend/app/service.py", "from app.feature.api import get_item\n");
+    write("backend/app/unmapped.py", "value = 2\n");
+    write("backend/tests/__init__.py", "");
+    write("backend/tests/feature/__init__.py", "");
+    write("backend/tests/feature/route_helper.py", "def route(): return '/api/feature/item/42'\n");
+    write("backend/tests/feature/test_http.py", "from .route_helper import route\n");
+    write("backend/tests/test_service.py", "from app.service import get_item\n");
+    write("backend/tests/test_other.py", "value = 3\n");
+    const result = backendTestsForPaths(["backend/app/feature/core.py"], root);
+    assert.deepEqual(result, ["backend/tests/feature/test_http.py", "backend/tests/test_service.py"]);
+    assert.deepEqual(backendTestsForPaths(["backend/tests/feature/test_http.py"], root), ["backend/tests/feature/test_http.py"]);
+    assert.equal(backendTestsForPaths(["backend/app/deleted.py"], root), "all");
+    assert.equal(backendTestsForPaths(["backend/app/unmapped.py"], root), "all");
+    write("backend/app/opaque.py", "import importlib\ndef load(name): return importlib.import_module(name)\n");
+    assert.equal(backendTestsForPaths(["backend/app/feature/core.py"], root), "all");
+    write("backend/app/opaque.py", "def invalid(\n");
+    assert.equal(backendTestsForPaths(["backend/app/feature/core.py"], root), "all");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
