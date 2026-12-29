@@ -17,6 +17,7 @@ const GameManagementPage = lazy(() => import("./GameManagementPage").then((modul
 const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").then((module) => ({ default: module.PrivateContributorsPage })));
 const ReviewKnowledgeTool = lazy(() => import("./ReviewKnowledgeTool").then((module) => ({ default: module.ReviewKnowledgeTool })));
 const TestSuitesPage = lazy(() => import("./TestSuitesPage").then((module) => ({ default: module.TestSuitesPage })));
+const CiRunMapPage = lazy(() => import("./CiRunMapPage").then((module) => ({ default: module.CiRunMapPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
@@ -70,6 +71,7 @@ const TOOLS = [
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
   { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
+  { id: "ci-run-map", label: "CI Pipeline", description: "Open PR queue and live run graphs", Icon: GitWorkflowIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -184,6 +186,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "ci-run-map") {
+    return (
+      <Suspense fallback={null}>
+        <CiRunMapPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
   if (tool === "test-suites") {
     return (
       <Suspense fallback={null}>
@@ -206,7 +216,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup" || id === "ci-run-map") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
               return (

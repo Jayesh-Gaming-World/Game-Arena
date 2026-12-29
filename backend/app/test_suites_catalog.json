@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1620,
+  "total_tests": 1644,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 628,
+      "test_count": 645,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1821,6 +1821,142 @@
           "file_path": "backend/tests/test_dev_ac_reload.py",
           "line_number": 170,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ac_reload.py#L170"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_fixture_workflow_parses_jobs_needs_matrix_and_uses",
+          "test_name": "test_fixture_workflow_parses_jobs_needs_matrix_and_uses",
+          "description": "Verifies fixture workflow parses jobs needs matrix and uses. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 77,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L77"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_fixture_workflow_builds_graph_columns_cards_and_edges",
+          "test_name": "test_fixture_workflow_builds_graph_columns_cards_and_edges",
+          "description": "Verifies fixture workflow builds graph columns cards and edges. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 87,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L87"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_jobs_api_maps_states_durations_and_matrix_counts",
+          "test_name": "test_jobs_api_maps_states_durations_and_matrix_counts",
+          "description": "Verifies jobs api maps states durations and matrix counts. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 111,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L111"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_skipped_reusable_caller_marks_inner_jobs_skipped_without_extra_boxes",
+          "test_name": "test_skipped_reusable_caller_marks_inner_jobs_skipped_without_extra_boxes",
+          "description": "Verifies skipped reusable caller marks inner jobs skipped without extra boxes. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 146,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L146"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_unstarted_reusable_caller_leaves_inner_jobs_pending",
+          "test_name": "test_unstarted_reusable_caller_leaves_inner_jobs_pending",
+          "description": "Verifies unstarted reusable caller leaves inner jobs pending. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 162,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L162"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_gate_fail_fast_jobs_missing_from_the_workflow_file_are_not_lobby_matrix_legs",
+          "test_name": "test_gate_fail_fast_jobs_missing_from_the_workflow_file_are_not_lobby_matrix_legs",
+          "description": "Verifies gate fail fast jobs missing from the workflow file are not lobby matrix legs. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 170,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L170"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_real_lobby_workflow_matches_github_run_graph_shape",
+          "test_name": "test_real_lobby_workflow_matches_github_run_graph_shape",
+          "description": "Verifies real lobby workflow matches github run graph shape. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 180,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L180"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_lifecycle_owner_parsed_from_body_ignoring_comments",
+          "test_name": "test_lifecycle_owner_parsed_from_body_ignoring_comments",
+          "description": "Verifies lifecycle owner parsed from body ignoring comments. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 204,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L204"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::TestQueueState::test_admitted_label_wins",
+          "test_name": "TestQueueState::test_admitted_label_wins",
+          "description": "Verifies queue state — test admitted label wins. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 213,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L213"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::TestQueueState::test_conflicting_from_mergeable_state_or_note",
+          "test_name": "TestQueueState::test_conflicting_from_mergeable_state_or_note",
+          "description": "Verifies queue state — test conflicting from mergeable state or note. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 216,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L216"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::TestQueueState::test_ci_stopped_needs_main_and_review_changes_notes",
+          "test_name": "TestQueueState::test_ci_stopped_needs_main_and_review_changes_notes",
+          "description": "Verifies queue state — test ci stopped needs main and review changes notes. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 220,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L220"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::TestQueueState::test_draft_and_ready_waiting",
+          "test_name": "TestQueueState::test_draft_and_ready_waiting",
+          "description": "Verifies queue state — test draft and ready waiting. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 225,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L225"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_notes_only_count_for_the_current_head",
+          "test_name": "test_notes_only_count_for_the_current_head",
+          "description": "Verifies notes only count for the current head. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 231,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L231"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_build_queue_groups_open_pulls_with_mocked_github",
+          "test_name": "test_build_queue_groups_open_pulls_with_mocked_github",
+          "description": "Verifies build queue groups open pulls with mocked github. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 270,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L270"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_endpoints_require_developer_and_cache",
+          "test_name": "test_endpoints_require_developer_and_cache",
+          "description": "Verifies endpoints require developer and cache. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 285,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L285"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_github_failure_returns_502_without_leaking",
+          "test_name": "test_github_failure_returns_502_without_leaking",
+          "description": "Verifies github failure returns 502 without leaking. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 308,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L308"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_workflow_files_are_read_at_the_head_sha_and_cached",
+          "test_name": "test_workflow_files_are_read_at_the_head_sha_and_cached",
+          "description": "Verifies workflow files are read at the head sha and cached. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 319,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L319"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_monitor_auth_checked_before_db_or_github",
@@ -5070,7 +5206,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 871,
+      "test_count": 878,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -7143,6 +7279,62 @@
           "file_path": "tools/ci-mandatory-first.test.mjs",
           "line_number": 175,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L175"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::durations read like GitHub's run graph",
+          "test_name": "durations read like GitHub's run graph",
+          "description": "Durations read like GitHub's run graph.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 10,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L10"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::polling stays within 15 to 30 seconds",
+          "test_name": "polling stays within 15 to 30 seconds",
+          "description": "Polling stays within 15 to 30 seconds.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 18,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L18"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::status filter treats pending as waiting and cancelled as failed",
+          "test_name": "status filter treats pending as waiting and cancelled as failed",
+          "description": "Status filter treats pending as waiting and cancelled as failed.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 23,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L23"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::matrix cards show completed over total",
+          "test_name": "matrix cards show completed over total",
+          "description": "Matrix cards show completed over total.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 32,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L32"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::links are limited to https github.com and SHAs are shortened",
+          "test_name": "links are limited to https github.com and SHAs are shortened",
+          "description": "Links are limited to https github.com and SHAs are shortened.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 37,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L37"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::layout puts columns left to right and grows an expanded matrix",
+          "test_name": "layout puts columns left to right and grows an expanded matrix",
+          "description": "Layout puts columns left to right and grows an expanded matrix.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 44,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L44"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::queue groups keep admitted first and only admitted rows open the run view",
+          "test_name": "queue groups keep admitted first and only admitted rows open the run view",
+          "description": "Queue groups keep admitted first and only admitted rows open the run view.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 59,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L59"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",
