@@ -104,7 +104,7 @@ called Multiplayer browser and Isolated preview jobs. GitHub Free allows 20
 concurrent hosted jobs for the account; a GitHub Enterprise Cloud trial does
 not raise that limit. On pull requests the Lobby matrix `max-parallel` is 4 and
 the Multiplayer matrix `max-parallel` is 1. On `main` and manual runs they are
-4 and 2. All 21 Lobby startup checks and all 4 Multiplayer shards are retained,
+4 and 2. All 23 Lobby startup checks (including three Story views) and all 4 Multiplayer shards are retained,
 and `fail-fast: false` still applies.
 
 Worst-case concurrent jobs for one run:
@@ -519,7 +519,11 @@ from `web/` and answer API requests with synthetic data.
 | Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
 | Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
 | Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
-| Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (desktop) | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (phone) | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (landscape) | `node tools/story-campaigns.browser.mjs` |
+
+Story campaigns run three independent view shards in CI: `STORY_VIEWS=desktop`, `STORY_VIEWS=phone` and `STORY_VIEWS=landscape`. Run the listed command with the matching variable to reproduce one shard, or leave it unset to reproduce all three. Desktop and phone still play all four first chapters with real keyboard/touch input, checkpoint/restart checks and screenshots. Landscape still checks all four games' gameplay-area and control layouts. Each shard has its own screenshot artifact.
 
 To reproduce all Hardcore cases in their original order, run `node tools/hardcore.browser.mjs` with no shard flag. For any named Lobby test, `node tools/ci-browser-suites.mjs --check '<check name>'` also runs the exact allowlisted command(s).
 
