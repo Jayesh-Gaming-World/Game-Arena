@@ -4,6 +4,9 @@ name: Multiplayer browser
 # run and one concurrency group. It has no triggers of its own.
 on:
   workflow_call:
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET:
+        required: false
 
 permissions:
   contents: read
@@ -43,6 +46,13 @@ jobs:
           fi
           git fetch --no-tags --quiet origin "$BASE_SHA" "$HEAD_SHA" || true
           node tools/ci-affected-checks.mjs --event pull_request --check "$CHECK_NAME" --base "$BASE_SHA" --head "$HEAD_SHA" --github-output || echo "run=true" >> "$GITHUB_OUTPUT"
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: multiplayer / Multiplayer plan
 
   multiplayer-build:
     name: Multiplayer web build
@@ -79,6 +89,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: multiplayer / Multiplayer web build
 
   multiplayer-suites:
     name: Multiplayer / ${{ matrix.group }}
@@ -175,6 +192,13 @@ jobs:
           path: failure-*.png
           if-no-files-found: ignore
           retention-days: 5
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: multiplayer / Multiplayer / ${{ matrix.group }}
 
   two-players:
     # Keep the original check name and fail closed on missing, failed or
@@ -202,3 +226,17 @@ jobs:
             echo "::error::Multiplayer plan, build or shard failed, was cancelled or was missing."
             exit 1
           fi
+      - name: Check out the failure notification action
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/notify-failure
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: multiplayer / two-players

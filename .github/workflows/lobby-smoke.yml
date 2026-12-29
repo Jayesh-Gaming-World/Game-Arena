@@ -378,6 +378,13 @@ jobs:
           path: failure-*.png
           if-no-files-found: ignore
           retention-days: 5
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: ${{ matrix.check }}
 
   game-performance:
     if: github.event_name != 'pull_request' || github.event.action != 'edited'
@@ -480,6 +487,13 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: browser
 
   # Heavy CI folded into this workflow (feedback #305). Called workflows run
   # only after the mandatory checks pass, and on pull requests only when
@@ -497,6 +511,8 @@ jobs:
       needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success'
     uses: ./.github/workflows/multiplayer-browser.yml
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
     permissions:
       contents: read
       pull-requests: read
@@ -516,6 +532,8 @@ jobs:
       needs.game-performance.result == 'success' &&
       needs.watchdog.result == 'success'
     uses: ./.github/workflows/isolated-preview.yml
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
     permissions:
       contents: read
       pull-requests: read
