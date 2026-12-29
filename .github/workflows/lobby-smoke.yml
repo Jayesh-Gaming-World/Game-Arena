@@ -684,7 +684,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA"
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
       - name: Restore verified previous deployment after three startup failures
         if: >-
           failure() && !cancelled() && github.event_name == 'push' &&
