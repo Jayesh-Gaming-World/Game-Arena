@@ -243,9 +243,24 @@ const RULES = [
   [/^client\/assets\/lobby-lounge\.mp3$/, scoped("lobby music", LOBBY)],
 ];
 
+// Do not activate narrower feature scopes until the coverage-restoring
+// dependency helper from feedback #318 is present on the candidate tree.
+export function developerFeatureScope(file, coverageReady) {
+  let result = null;
+  if (file === "backend/app/test_suites_catalog.json") {
+    result = scoped("test suites catalog", ["Test Suites UI"]);
+  } else if (/^backend\/app\/(ci_queue|review_knowledge|bot_collaboration|bot_admin_actions)\.py$/.test(file)
+      || file === "backend/tests/test_bot_collaboration.py") {
+    result = scoped("developer coordination", DEV_PAGES);
+  }
+  return result && !coverageReady ? full("waiting for dependency coverage foundation") : result;
+}
+
 export function classifyFile(input) {
   const file = String(input ?? "").trim().replace(/\\/g, "/").replace(/^\.\//, "");
   if (!file) return null;
+  const developerScope = developerFeatureScope(file, existsSync(new URL("./ci-backend-dependencies.py", import.meta.url)));
+  if (developerScope) return developerScope;
   if (/^client\/assets\/(models|arena|bullseye|cricket|galaxy)\//.test(file) || /^client\/assets\/fast-hoops-card\.png$/.test(file)) {
     return assetGame(file) ?? full("shared model or lobby asset");
   }
