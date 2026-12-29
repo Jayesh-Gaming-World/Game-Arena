@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1547,
+  "total_tests": 1548,
   "suites": [
     {
       "suite_name": "security",
@@ -4974,7 +4974,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 811,
+      "test_count": 812,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6393,228 +6393,236 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L60"
         },
         {
+          "test_id": "tools/ci-affected-checks.test.mjs::developer coordination and test catalog select only their documented consumers",
+          "test_name": "developer coordination and test catalog select only their documented consumers",
+          "description": "Developer coordination and test catalog select only their documented consumers.",
+          "file_path": "tools/ci-affected-checks.test.mjs",
+          "line_number": 64,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L64"
+        },
+        {
           "test_id": "tools/ci-affected-checks.test.mjs::shared gameplay, auth or lobby backend changes run the full browser suite",
           "test_name": "shared gameplay, auth or lobby backend changes run the full browser suite",
           "description": "Shared gameplay, auth or lobby backend changes run the full browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 64,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L64"
+          "line_number": 100,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L100"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::club changes run the two-player browser check",
           "test_name": "club changes run the two-player browser check",
           "description": "Club changes run the two-player browser check.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 70,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L70"
+          "line_number": 106,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L106"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::shared client, dependency and build changes run the full browser suite",
           "test_name": "shared client, dependency and build changes run the full browser suite",
           "description": "Shared client, dependency and build changes run the full browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 75,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L75"
+          "line_number": 111,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L111"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::an unknown path runs the full browser suite",
           "test_name": "an unknown path runs the full browser suite",
           "description": "An unknown path runs the full browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 89,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L89"
+          "line_number": 125,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L125"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::an empty change list runs the full browser suite",
           "test_name": "an empty change list runs the full browser suite",
           "description": "An empty change list runs the full browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 94,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L94"
+          "line_number": 130,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L130"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a docs change plus a game change runs that game's checks only",
           "test_name": "a docs change plus a game change runs that game's checks only",
           "description": "A docs change plus a game change runs that game's checks only.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 98,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L98"
+          "line_number": 134,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L134"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a game change plus a shared change runs the full browser suite",
           "test_name": "a game change plus a shared change runs the full browser suite",
           "description": "A game change plus a shared change runs the full browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 103,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L103"
+          "line_number": 139,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L139"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::lobby art changes run the lobby checks",
           "test_name": "lobby art changes run the lobby checks",
           "description": "Lobby art changes run the lobby checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 107,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L107"
+          "line_number": 143,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L143"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::Hyper Puck source runs Arena Boosts UI and two-players as well as its own checks",
           "test_name": "Hyper Puck source runs Arena Boosts UI and two-players as well as its own checks",
           "description": "Hyper Puck source runs Arena Boosts UI and two-players as well as its own checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 117,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L117"
+          "line_number": 153,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L153"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::Hyper Puck V2 source runs its own check; no cross-game suite opens the archived V2 game",
           "test_name": "Hyper Puck V2 source runs its own check; no cross-game suite opens the archived V2 game",
           "description": "Hyper Puck V2 source runs its own check; no cross-game suite opens the archived V2 game.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 124,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L124"
+          "line_number": 160,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L160"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::Strike Zone source runs Arena Boosts UI, which buys a boost in strike-zone",
           "test_name": "Strike Zone source runs Arena Boosts UI, which buys a boost in strike-zone",
           "description": "Strike Zone source runs Arena Boosts UI, which buys a boost in strike-zone.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 128,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L128"
+          "line_number": 164,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L164"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::Cricket source runs Arena Boosts UI and two-players, which both open cricket-smash",
           "test_name": "Cricket source runs Arena Boosts UI and two-players, which both open cricket-smash",
           "description": "Cricket source runs Arena Boosts UI and two-players, which both open cricket-smash.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 133,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L133"
+          "line_number": 169,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L169"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::Club source runs Arena Boosts UI, which plays pool-masters and the Club reward retry",
           "test_name": "Club source runs Arena Boosts UI, which plays pool-masters and the Club reward retry",
           "description": "Club source runs Arena Boosts UI, which plays pool-masters and the Club reward retry.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 137,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L137"
+          "line_number": 173,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L173"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::Club duel code shared with the other arena games runs those games' checks",
           "test_name": "Club duel code shared with the other arena games runs those games' checks",
           "description": "Club duel code shared with the other arena games runs those games' checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 142,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L142"
+          "line_number": 178,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L178"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::every game source folder runs the cross-game checks that open that game",
           "test_name": "every game source folder runs the cross-game checks that open that game",
           "description": "Every game source folder runs the cross-game checks that open that game.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 148,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L148"
+          "line_number": 184,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L184"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::Test Suites dashboard changes run the Test Suites UI browser check",
           "test_name": "Test Suites dashboard changes run the Test Suites UI browser check",
           "description": "Test Suites dashboard changes run the Test Suites UI browser check.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 168,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L168"
+          "line_number": 204,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L204"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::story game changes run the campaign browser suite",
           "test_name": "story game changes run the campaign browser suite",
           "description": "Story game changes run the campaign browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 176,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L176"
+          "line_number": 212,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L212"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::localized shell game features run their game and dependent cross-game checks",
           "test_name": "localized shell game features run their game and dependent cross-game checks",
           "description": "Localized shell game features run their game and dependent cross-game checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 182,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L182"
+          "line_number": 218,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L218"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::workflow-only and single-tool changes skip the browser suites",
           "test_name": "workflow-only and single-tool changes skip the browser suites",
           "description": "Workflow-only and single-tool changes skip the browser suites.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 211,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L211"
+          "line_number": 247,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L247"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::pushes to main and manual runs run every backend and Node test",
           "test_name": "pushes to main and manual runs run every backend and Node test",
           "description": "Pushes to main and manual runs run every backend and Node test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 221,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L221"
+          "line_number": 257,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L257"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::docs-only changes run no backend tests and no web build",
           "test_name": "docs-only changes run no backend tests and no web build",
           "description": "Docs-only changes run no backend tests and no web build.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 230,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L230"
+          "line_number": 266,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L266"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::workflow-only changes run the CI Node tests, not backend tests",
           "test_name": "workflow-only changes run the CI Node tests, not backend tests",
           "description": "Workflow-only changes run the CI Node tests, not backend tests.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 238,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L238"
+          "line_number": 274,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L274"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a single backend module runs its own backend tests, not all of them",
           "test_name": "a single backend module runs its own backend tests, not all of them",
           "description": "A single backend module runs its own backend tests, not all of them.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 245,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L245"
+          "line_number": 281,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L281"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::shared backend code runs every backend test",
           "test_name": "shared backend code runs every backend test",
           "description": "Shared backend code runs every backend test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 272,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L272"
+          "line_number": 308,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L308"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a client game change builds the web output and runs the cache-header checks",
           "test_name": "a client game change builds the web output and runs the cache-header checks",
           "description": "A client game change builds the web output and runs the cache-header checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 278,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L278"
+          "line_number": 314,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L314"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::an unknown path runs every backend and Node test",
           "test_name": "an unknown path runs every backend and Node test",
           "description": "An unknown path runs every backend and Node test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 285,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L285"
+          "line_number": 321,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L321"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the security job uses the gate scope and keeps the full commands for main",
           "test_name": "the security job uses the gate scope and keeps the full commands for main",
           "description": "The security job uses the gate scope and keeps the full commands for main.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 293,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L293"
+          "line_number": 329,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L329"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::nested imports, HTTP route-only helpers and unresolved ownership fail open safely",
           "test_name": "nested imports, HTTP route-only helpers and unresolved ownership fail open safely",
           "description": "Nested imports, HTTP route-only helpers and unresolved ownership fail open safely.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 301,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L301"
+          "line_number": 337,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L337"
         },
         {
           "test_id": "tools/ci-backend-cache-results.test.mjs::full-run JUnit cache guard accepts all expected cases and ignores unrelated tests",
