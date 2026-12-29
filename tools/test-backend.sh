@@ -16,6 +16,11 @@ fi
 # available CPU on this single runner. Each worker gets its own disposable
 # database arena_test_<worker> (see backend/tests/conftest.py), so tests never
 # share tables. Set PYTEST_XDIST_WORKERS=0 for the old single-process run.
+# Scoped paths arrive repo-relative (backend/tests/x.py) but pytest runs from
+# backend/, so strip the leading backend/ from each argument.
+args=()
+for a in "$@"; do args+=("${a#backend/}"); done
+set -- ${args[@]+"${args[@]}"}
 workers="${PYTEST_XDIST_WORKERS:-auto}"
 if [ "$workers" = "0" ]; then
   python3 -m pytest -q "$@"

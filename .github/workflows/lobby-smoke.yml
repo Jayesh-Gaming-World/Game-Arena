@@ -100,7 +100,7 @@ jobs:
           fi
 
   # Admission (feedback #305). Heavy CI runs only for pull requests labeled
-  # ci:admitted. The queue manager keeps at most 3 pull requests admitted (feedback #312).
+  # ci:admitted. The queue manager keeps at most 2 pull requests admitted (feedback #316).
   # Not being admitted is not a failure (feedback #315). The job is green and
   # reports admitted=true/false; heavy jobs read that output. Only a failed
   # live lookup makes this job fail, and then no heavy job runs.
@@ -450,7 +450,7 @@ jobs:
     # checks this run needs, so checks a pull request does not need never queue
     # and never boot a runner. The browser checks start alongside the four
     # mandatory checks instead of waiting for them; a gate-fail-fast job cancels
-    # this run as soon as a mandatory check fails. At most 2 run at once on pull
+    # this run as soon as a mandatory check fails. At most 4 run at once on pull
     # requests (4 on main) so each run leaves runner slots for other work.
     needs: [plan, manual-browser-build, ci-admission]
     if: >-
@@ -463,16 +463,17 @@ jobs:
        needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch')
     strategy:
       fail-fast: false
-      # Runner budget (feedback #312), across this run and its called workflows.
+      # Runner budget (feedback #316): 2 admitted pull requests × 7 runners each,
+      # across this run and its called workflows.
       # GitHub Free allows 20 concurrent hosted jobs for the whole account.
       #                                  pull request    main / manual
-      #   Lobby browser shards                2               4
+      #   Lobby browser shards                4               4
       #   browser startup check               1               1
       #   Multiplayer browser                 1               2
       #   Isolated Game Arena preview         1               1
-      #   Total                               5               8
+      #   Total                               7               8
       # Only concurrency is limited; every shard and check is retained.
-      max-parallel: ${{ github.event_name == 'pull_request' && 2 || 4 }}
+      max-parallel: ${{ github.event_name == 'pull_request' && 4 || 4 }}
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
     # Feedback #256: the official matching runtime includes browser binaries,
