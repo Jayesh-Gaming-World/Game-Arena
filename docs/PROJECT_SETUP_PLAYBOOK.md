@@ -213,6 +213,15 @@ live labels and outputs `admitted`, and every heavy job runs only when
 before treating a pull request as green. Opening, reopening or pushing to a pull request, or adding or removing `ci:admitted`, cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). Marking a pull request ready starts no CI, and other label changes start no jobs and cancel nothing (feedback #315). See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
+**No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the
+mandatory checks or on the path-scoped browser checks. Do not wait for a
+maintainer to click **Re-run failed jobs**. Inspect the failed job log, fix
+the pull request or merge current `main` once an unrelated fix lands there,
+and push a new commit so a clean run starts. All four mandatory checks and
+every selected path-scoped check that runs on the pull request must pass
+before it is reviewed or merged. See
+[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass).
+
 **Fail-fast cancellation on mandatory failure (feedback #260).** Each of the
 four mandatory jobs ends with a step that runs only when
 `if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'`. It logs which
@@ -230,15 +239,6 @@ Pushes to `main` are never cancelled, `enforce-rules` is unchanged, and fork pul
 token, HTTP 403) log a clear message and exit 0 with `continue-on-error: true`.
 To reuse it, copy that step into each required job and copy the helper. See
 [fail-fast cancellation](ci.md#fail-fast-cancellation-when-a-mandatory-check-fails).
-
-**No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the
-mandatory checks or on the path-scoped browser checks. Do not wait for a
-maintainer to click **Re-run failed jobs**. Inspect the failed job log, fix
-the pull request or merge current `main` once an unrelated fix lands there,
-and push a new commit so a clean run starts. All four mandatory checks and
-every selected path-scoped check that runs on the pull request must pass
-before it is reviewed or merged. See
-[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass).
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.

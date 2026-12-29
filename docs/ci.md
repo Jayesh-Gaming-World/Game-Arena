@@ -320,6 +320,50 @@ names the selected checks and the reason. The `two-players` aggregate check stil
 explicitly selects no multiplayer work; it does not start a database or
 browser runner.
 
+### No reruns: every selected check must pass
+
+These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
+every other assistant or scheduler, and human contributors.
+
+- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
+  rerun, neither the four mandatory checks nor the path-scoped browser
+  checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
+  jobs**, and do not ask anyone to.
+- **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
+  checks **and** every selected path-scoped check that runs on that pull
+  request must pass on the latest head. A Lobby startup browser check that
+  path scoping does not select is left out of the dynamic matrix, so it never
+  starts and does not appear on the pull request; that omission is not a
+  missing check. `two-players` runs in its own workflow and still starts when
+  it is not needed: it logs `Skipping two-players` and exits 0, which counts
+  as a pass. A failed or pending selected check, or a selected check that
+  should have run but is missing, blocks review and merge, even
+  when the four mandatory checks passed.
+- **Action on failure.** Do not wait for a maintainer to click
+  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+  pull request, or merge current `main` into the branch once an unrelated
+  fix has landed on `main`. Then push a new commit so GitHub Actions starts
+  a clean run on the new head.
+
+See which checks a change would run:
+
+```sh
+printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --event pull_request --files-from -
+printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --plan --event pull_request --files-from -
+node --test tools/ci-affected-checks.test.mjs
+```
+
+### When post-merge CI on main fails
+
+Because a pull request may run only some browser checks, the full suite on
+`main` is the final gate. If a post-merge run on `main` fails, confirm whether
+it is a flake or a real regression, then either open a high-priority fix pull
+request (with its own feedback item, as a draft, following the usual rules) or
+revert the merge that broke `main`. The related feedback stays `fixed` and is
+not closed until merged `main` passes the full suite and post-merge
+verification. This applies to every contributor: Claude, ChatGPT, Gemini,
+Grok Bot and human contributors.
+
 ## Fail-fast cancellation when a mandatory check fails
 
 Feedback #260 stops a pull request run as soon as one of the four mandatory
@@ -428,50 +472,6 @@ pushes to the default branch are never cancelled, and keep the helper exiting
 0 on 401/403 so fork pull requests are not affected. Adapt `LOBBY_WORKFLOW`
 and `SIBLING_WORKFLOWS` to that project's workflow files, and keep matching
 runs by pull request number.
-
-### No reruns: every selected check must pass
-
-These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
-every other assistant or scheduler, and human contributors.
-
-- **No retries or reruns.** Failed GitHub Actions jobs are never retried or
-  rerun, neither the four mandatory checks nor the path-scoped browser
-  checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
-  jobs**, and do not ask anyone to.
-- **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
-  checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A Lobby startup browser check that
-  path scoping does not select is left out of the dynamic matrix, so it never
-  starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts when
-  it is not needed: it logs `Skipping two-players` and exits 0, which counts
-  as a pass. A failed or pending selected check, or a selected check that
-  should have run but is missing, blocks review and merge, even
-  when the four mandatory checks passed.
-- **Action on failure.** Do not wait for a maintainer to click
-  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
-  pull request, or merge current `main` into the branch once an unrelated
-  fix has landed on `main`. Then push a new commit so GitHub Actions starts
-  a clean run on the new head.
-
-See which checks a change would run:
-
-```sh
-printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --event pull_request --files-from -
-printf 'client/src/Court.tsx\n' | node tools/ci-affected-checks.mjs --plan --event pull_request --files-from -
-node --test tools/ci-affected-checks.test.mjs
-```
-
-### When post-merge CI on main fails
-
-Because a pull request may run only some browser checks, the full suite on
-`main` is the final gate. If a post-merge run on `main` fails, confirm whether
-it is a flake or a real regression, then either open a high-priority fix pull
-request (with its own feedback item, as a draft, following the usual rules) or
-revert the merge that broke `main`. The related feedback stays `fixed` and is
-not closed until merged `main` passes the full suite and post-merge
-verification. This applies to every contributor: Claude, ChatGPT, Gemini,
-Grok Bot and human contributors.
 
 ## Checks for pull requests from forks
 
