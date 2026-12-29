@@ -173,6 +173,12 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.suite === "Test Suites UI"));
 });
 
+test("Agent Skillset manifest changes run the Agent Skillset backend tests", () => {
+  const result = gate(["backend/app/agent_skillsets/contributor-bot.json"]);
+  assert.ok(result.backend.includes("backend/tests/test_dev_agent_skillset.py"));
+  assert.deepEqual(gate(["backend/app/test_suites_catalog.json"]).backend, ["backend/tests/test_dev_test_suites.py"]);
+});
+
 test("story game changes run the campaign browser suite", () => {
   assert.deepEqual(run(["client/src/story/EmberCircuit.tsx"]), ["Story campaigns UI"]);
   assert.deepEqual(run(["tools/story-campaigns.browser.mjs"]), ["Story campaigns UI"]);
@@ -213,12 +219,6 @@ test("Agent Skillset portal changes run the Agent Skillset UI browser check", ()
   assert.deepEqual(run(["client/src/dev/agentSkillsetModel.ts"]), ["Agent Skillset UI"]);
   assert.ok(run(["backend/app/dev_agent_skillset.py"]).includes("Agent Skillset UI"));
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Skillset UI" && entry.suite === "Agent Skillset UI"));
-});
-
-test("Agent Skillset manifest changes run the Agent Skillset backend tests", () => {
-  const result = gate(["backend/app/agent_skillsets/contributor-bot.json"]);
-  assert.ok(result.backend.includes("backend/tests/test_dev_agent_skillset.py"));
-  assert.deepEqual(gate(["backend/app/test_suites_catalog.json"]).backend, ["backend/tests/test_dev_test_suites.py"]);
 });
 
 // Feedback #317: workflow-only and single-tool changes no longer run every browser suite.
