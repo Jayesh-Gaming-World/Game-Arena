@@ -42,6 +42,7 @@ import {
 } from "./src/auth";
 import ChallengeStorage from "@react-native-async-storage/async-storage";
 import { challengeQueue, type ClubGame } from "./src/challengeQueue";
+import { startChallengeProgressSession } from "./src/gameFeatures/challengeProgressSession";
 import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
 import { selectGame } from "./src/gamePerformance";
 
@@ -1188,34 +1189,19 @@ function Arena({ signOut }: { signOut: () => void }) {
       turbo: applyTurboWallet, bowling: applyBowlingWallet,
       "club/pool_masters": applySideWallet, "club/spin_clash": applySideWallet,
       "club/arrow_legends": applySideWallet, "club/mini_golf_paradise": applySideWallet };
-    let active = true;
-    const queue = challengeQueue(ChallengeStorage, apiBase, owner, async ({ game, data }) => {
-      const abort = new AbortController();
-      const timeout = setTimeout(() => abort.abort(), 12000);
-      try {
-        const result = await apiRequest<WalletState>(apiBase, "/api/wallet/" + game, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...walletHeaders(sessionToken, guestId) },
-          body: JSON.stringify({ ...data, expected_scope: owner }),
-          signal: abort.signal,
-        });
-        if (active) apply[game](result);
-      } finally {
-        clearTimeout(timeout);
-      }
-    }, setSyncNotice);
-    progressQueue.current = queue;
+    const session = startChallengeProgressSession({
+      owner, headers: walletHeaders(sessionToken, guestId), apply,
+      request: (path, init) => apiRequest<WalletState>(apiBase, path, init),
+      createQueue: (send, notify) => challengeQueue(ChallengeStorage, apiBase, owner, send, notify),
+      notify: setSyncNotice,
+      online: Platform.OS === "web" ? window : undefined,
+    });
+    progressQueue.current = session.queue;
     progressQueueOwner.current = { base: apiBase, owner };
-    void queue.flush();
-    const retry = setInterval(queue.flush, 15000);
-    if (Platform.OS === "web") window.addEventListener("online", queue.flush);
     return () => {
-      active = false;
-      queue.stop();
+      session.stop();
       progressQueue.current = null;
       progressQueueOwner.current = null;
-      clearInterval(retry);
-      if (Platform.OS === "web") window.removeEventListener("online", queue.flush);
     };
   }, [apiBase, authReady, owner, sessionToken, guestId]);
 

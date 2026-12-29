@@ -41,6 +41,23 @@ as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims
   never edits `AGENTS.md` or workflow files; never commits the local
   docker-compose override.
 
+#### Keep your PRs mergeable
+
+This duty applies to every Build bot, including contributor bots, because the
+Build role is public.
+
+1. Every time a PR merges to `main`, the Build bot checks all of its own open PRs.
+2. If one conflicts (GitHub `mergeable_state` `dirty`), it merges `main` into
+   it right away, never rebasing. It resolves the conflicts, re-runs the
+   affected tests locally, pushes, and leaves the PR ready.
+3. A PR that's only behind `main` with no conflict is left alone, because CI
+   tests the merge ref and an update just burns runs.
+4. It doesn't touch an admitted, running PR unless that PR conflicts, since a
+   push restarts its CI.
+5. It sweeps every 30 minutes as a backstop for missed events.
+
+CI's `ci-conflict` note stays as the backstop.
+
 ### Public lifecycle contract
 
 The six stages are also listed in [PR ownership and the ready loop](#pr-ownership-and-the-ready-loop).
@@ -50,7 +67,7 @@ Under the three agent types, responsibilities are divided as follows:
 | --- | --- | --- | --- |
 | 1. Build | Build | none | Implements and tests locally, pushes, and marks the PR ready (no claim, no waiting on CI). |
 | 2. CI admission | CI | none | Adds `ci:admitted` to ready PRs only (never drafts). |
-| 3. Failure or conflict | CI | none | On a failure or conflict, CI removes the label, cancels runs, converts the PR to draft, posts one `ci-stopped` or `ci-conflict` note, and fills the slot. |
+| 3. Failure or conflict | CI | none | On a failure, CI removes the label, cancels runs, converts the PR to draft, posts one `ci-stopped` note, and fills the slot. CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. For conflicts, CI also cancels runs and fills any freed slot. |
 | 4. Fix | Build | `address_ci_failures` | Claims `address_ci_failures`, fixes, merges `main` (never rebases), pushes, and marks the PR ready again. |
 | 5. Review and merge | Code review and CI | `pr_review` | Code review claims `pr_review` per round, reviews, completes the claim, and sends its verdict to CI. On approval, CI merges, removes the label, marks the Feedback item fixed, and posts `ci-merged`. If changes are requested, CI removes the label and converts the PR to draft. |
 | 6. Post-merge verification | Build | `post_merge_verification` | Claims `post_merge_verification`, checks desktop and mobile on merged `main`, and closes the Feedback item. |
@@ -483,7 +500,7 @@ Every bot follows these six stages.
 | --- | --- | --- | --- | --- |
 | 1 | Build | Author bot (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
 | 2 | CI admission | Grok Bot (CI admin) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | Grok Bot | none | Remove `ci:admitted`, convert the PR to draft, post one note listing what failed. |
+| 3 | Failure or conflict | Grok Bot | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
 | 4 | Fix | Author bot | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops a bot's local and cloud workers from both fixing the same PR. |
 | 5 | Review and merge | Grok Bot | `pr_review` (taken by Grok Bot, the CI admin, for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
 | 6 | Post-merge verification | Author bot | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
