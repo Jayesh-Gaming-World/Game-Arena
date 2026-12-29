@@ -128,6 +128,8 @@ function assetGame(file) {
   return null;
 }
 
+const AGENT_SKILLSET = BROWSER_CHECKS.includes("Agent Skillset UI") ? ["Agent Skillset UI"] : DEV_PAGES;
+
 // Ordered rules: the first match classifies the file.
 const RULES = [
   // Documentation never changes the running app.
@@ -180,6 +182,17 @@ const RULES = [
   [/^tools\/blender\//, none("offline asset tooling")],
 
   // Backend: developer tooling pages, game servers, then shared gameplay/auth/lobby code.
+  // Feedback #317: generated test metadata and clearly feature-scoped developer
+  // modules run only their own browser checks. Shared and unknown backend files
+  // still reach the full-suite fallback below.
+  [/^backend\/app\/test_suites_catalog\.json$/, scoped("test suites catalog", ["Test Suites UI"])],
+  [/^backend\/(app\/dev_git_workflow|tests\/test_dev_git_workflow)\.py$/, scoped("git workflow", ["Git Workflow UI"])],
+  [/^backend\/app\/ci_queue\.py$/, scoped("git workflow CI queue", ["Git Workflow UI"])],
+  [/^backend\/(app\/dev_test_suites|tests\/test_dev_test_suites)\.py$/, scoped("test suites", ["Test Suites UI"])],
+  [/^backend\/app\/review_knowledge\.py$/, scoped("review knowledge", ["Active Players UI"])],
+  // Agent Skillset UI is introduced separately. Until it is registered, use the
+  // existing developer page checks.
+  [/^backend\/(app\/agent_skillsets\/.+|app\/dev_agent_skillset\.py|tests\/test_dev_agent_skillset\.py)$/, scoped("agent skillset", AGENT_SKILLSET)],
   [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
   [/^backend\/.*club/, game("pool-masters")],
   [/^backend\/.*hyper_puck/, game("hyper-puck")],
@@ -533,6 +546,16 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
         backendAll = true; labels.add("shared backend");
       } else if (/^backend\/tests\/test_.*\.py$/.test(path)) {
         backend.add(path);
+      } else if (/^backend\/app\/agent_skillsets\/.+$/.test(path)) {
+        const tests = new Set(backendTestsForModules(["dev_agent_skillset", "agent_skillsets"]));
+        if (pytestFiles().includes("backend/tests/test_dev_agent_skillset.py")) tests.add("backend/tests/test_dev_agent_skillset.py");
+        if (!tests.size) {
+          backendAll = true; labels.add("unrecognised backend path");
+        } else {
+          addBackendModules(["dev_agent_skillset"]);
+          for (const t of tests) backend.add(t);
+        }
+        addNode(nodeTestsReferencing(text => text.includes("agent_skillsets") || text.includes("dev_agent_skillset")));
       } else if (/^backend\/app\/(\w+)\.py$/.test(path)) {
         addBackendModules([path.match(/^backend\/app\/(\w+)\.py$/)[1]]);
       } else if (/^backend\/app\/.*\.json$/.test(path)) {

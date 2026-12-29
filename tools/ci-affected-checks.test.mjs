@@ -1,8 +1,12 @@
 // Feedback #222: pull requests run only the browser checks their changed files need.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, affectedGateScope, classifyFile } from "./ci-affected-checks.mjs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { BROWSER_CHECKS, LOBBY_MATRIX, planOutputs, affectedChecks, affectedGateScope, classifyFile } from "./ci-affected-checks.mjs";
 
 const run = files => BROWSER_CHECKS.filter(check => affectedChecks({ event: "pull_request", files }).checks[check]);
 const pr = files => affectedChecks({ event: "pull_request", files });
@@ -267,4 +271,141 @@ test("the security job uses the gate scope and keeps the full commands for main"
   assert.match(workflow, /bash tools\/test-backend\.sh\n/);
   assert.match(workflow, /node --test tools\/\*\.test\.mjs/);
   assert.match(workflow, /python3 tools\/check_db_guard\.py/);
+});
+
+// Feedback #317: generated metadata and feature-scoped developer backend files.
+const pr299Files = [
+  "backend/app/dev_git_workflow.py",
+  "backend/app/test_suites_catalog.json",
+  "backend/tests/test_dev_git_workflow.py",
+  "client/src/dev/GitWorkflowPage.tsx",
+  "client/src/dev/gitWorkflow.css",
+  "client/src/dev/gitWorkflowModel.ts",
+  "tools/git-workflow-model.test.mjs",
+  "tools/git-workflow.browser.mjs",
+];
+
+test("the generated test suites catalog runs only Test Suites UI", () => {
+  const catalog = "backend/app/test_suites_catalog.json";
+  assert.equal(pr([catalog]).full, false);
+  assert.deepEqual(run([catalog]), ["Test Suites UI"]);
+  assert.deepEqual(
+    new Set(run([catalog, "client/src/Court.tsx"])),
+    new Set(["Test Suites UI", ...run(["client/src/Court.tsx"])]),
+  );
+  assert.equal(pr(pr299Files).full, false);
+  assert.deepEqual(run(pr299Files), ["Git Workflow UI", "Test Suites UI"]);
+  const plan = planOutputs(pr(pr299Files));
+  assert.deepEqual(JSON.parse(plan.matrix).include.map(entry => entry.suite).sort(), ["Git Workflow UI", "Test Suites UI"]);
+  assert.equal(plan.browser, "false");
+  assert.equal(plan.two_players, "false");
+});
+
+test("feature-scoped developer backend files run their own browser checks", () => {
+  const skillset = BROWSER_CHECKS.includes("Agent Skillset UI")
+    ? ["Agent Skillset UI"]
+    : ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
+  const mappings = [
+    [["backend/app/dev_git_workflow.py", "backend/tests/test_dev_git_workflow.py", "backend/app/ci_queue.py"], ["Git Workflow UI"]],
+    [["backend/app/dev_test_suites.py", "backend/tests/test_dev_test_suites.py"], ["Test Suites UI"]],
+    [["backend/app/review_knowledge.py"], ["Active Players UI"]],
+    [["backend/app/agent_skillsets/bot-admin.json", "backend/app/agent_skillsets/nested/other.yaml", "backend/app/dev_agent_skillset.py", "backend/tests/test_dev_agent_skillset.py"], skillset],
+  ];
+  for (const [files, expected] of mappings) {
+    for (const file of files) {
+      assert.equal(pr([file]).full, false, file);
+      assert.deepEqual(run([file]), expected, file);
+    }
+  }
+});
+
+test("shared and unknown backend files still run the full browser suite", () => {
+  const shared = [
+    "backend/app/__init__.py",
+    "backend/app/main.py",
+    "backend/app/db.py",
+    "backend/app/auth.py",
+    "backend/app/api_security.py",
+    "backend/app/lobby.py",
+    "backend/app/game_control.py",
+    "backend/app/game_challenges.py",
+    "backend/app/economy.py",
+    "backend/app/presence.py",
+    "backend/app/unknown_module.py",
+    "backend/app/unknown_config.json",
+    "backend/app/test_suites_catalog.backup.json",
+    "backend/app/agent_skillsets_shared.json",
+    "backend/unknown/path.txt",
+  ];
+  for (const file of shared) {
+    for (const mapped of ["backend/app/test_suites_catalog.json", "backend/app/agent_skillsets/bot-admin.json", "backend/app/dev_git_workflow.py"]) {
+      for (const files of [[file], [mapped, file], [file, mapped]]) {
+        const result = pr(files);
+        assert.equal(result.full, true, files.join(", "));
+        assert.deepEqual(run(files), BROWSER_CHECKS, files.join(", "));
+      }
+    }
+  }
+});
+
+test("main pushes still run every check for newly scoped backend files", () => {
+  const files = ["backend/app/test_suites_catalog.json", "backend/app/agent_skillsets/bot-admin.json", "backend/app/dev_git_workflow.py"];
+  for (const event of ["push", "workflow_dispatch"]) {
+    const result = affectedChecks({ event, files });
+    assert.equal(result.full, true, event);
+    assert.deepEqual(BROWSER_CHECKS.filter(check => result.checks[check]), BROWSER_CHECKS, event);
+    const scope = affectedGateScope({ event, files });
+    assert.equal(scope.backend, "all", event);
+    assert.equal(scope.node, "all", event);
+  }
+});
+
+test("security selects the backend tests for feature-scoped developer files", () => {
+  const mappings = [
+    ["backend/app/test_suites_catalog.json", "backend/tests/test_dev_test_suites.py"],
+    ["backend/app/dev_test_suites.py", "backend/tests/test_dev_test_suites.py"],
+    ["backend/app/dev_git_workflow.py", "backend/tests/test_dev_git_workflow.py"],
+    ["backend/tests/test_dev_git_workflow.py", "backend/tests/test_dev_git_workflow.py"],
+    ["backend/app/ci_queue.py", "backend/tests/test_bot_collaboration.py"],
+    ["backend/app/review_knowledge.py", "backend/tests/test_bot_collaboration.py"],
+  ];
+  for (const [file, expected] of mappings) {
+    const result = gate([file]);
+    assert.ok(Array.isArray(result.backend), file);
+    assert.ok(result.backend.includes(expected), file + " selects " + JSON.stringify(result.backend));
+  }
+});
+
+test("agent skillset data uses its dedicated browser and backend tests once that feature exists", t => {
+  const root = mkdtempSync(join(tmpdir(), "ci-agent-skillset-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ["tools", "backend/app/agent_skillsets", "backend/tests"]) mkdirSync(join(root, dir), { recursive: true });
+  const source = name => readFileSync(new URL("./" + name, import.meta.url), "utf8");
+  writeFileSync(join(root, "tools/ci-browser-suites.mjs"), source("ci-browser-suites.mjs"));
+  const selector = source("ci-affected-checks.mjs");
+  const runFixture = file => {
+    const script = "import { affectedChecks, affectedGateScope } from " + JSON.stringify(pathToFileURL(join(root, "tools/ci-affected-checks.mjs")).href) + ";" +
+      "const files = " + JSON.stringify([file]) + "; console.log(JSON.stringify({ browser: affectedChecks({ files }), gate: affectedGateScope({ files }) }));";
+    return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" }));
+  };
+
+  // Without backend tests for the feature, the security gate must not skip them.
+  writeFileSync(join(root, "tools/ci-affected-checks.mjs"), selector);
+  assert.equal(runFixture("backend/app/agent_skillsets/bot-admin.json").gate.backend, "all");
+
+  let registered = selector;
+  if (!BROWSER_CHECKS.includes("Agent Skillset UI")) {
+    registered = selector.replace('  "Test Suites UI",', '  "Test Suites UI",' + String.fromCharCode(10) + '  "Agent Skillset UI",');
+    assert.notEqual(registered, selector);
+  }
+  writeFileSync(join(root, "tools/ci-affected-checks.mjs"), registered);
+  writeFileSync(join(root, "backend/app/dev_agent_skillset.py"), "");
+  writeFileSync(join(root, "backend/tests/test_dev_agent_skillset.py"), "from app import dev_agent_skillset" + String.fromCharCode(10));
+  writeFileSync(join(root, "backend/tests/test_unrelated.py"), "");
+  for (const file of ["backend/app/agent_skillsets/bot-admin.json", "backend/app/dev_agent_skillset.py"]) {
+    const result = runFixture(file);
+    assert.equal(result.browser.full, false, file);
+    assert.deepEqual(Object.keys(result.browser.checks).filter(check => result.browser.checks[check]), ["Agent Skillset UI"], file);
+    assert.deepEqual(result.gate.backend, ["backend/tests/test_dev_agent_skillset.py"], file);
+  }
 });
