@@ -72,6 +72,12 @@ test("cheap checks and every other job neither notify nor receive the webhook se
       }
       const reusable = file === "lobby-smoke.yml" && ["multiplayer", "preview"].includes(id);
       if (reusable) continue;
+      // The all-green job (Action 2) calls its own webhook with its own secret.
+      if (file === "lobby-smoke.yml" && id === "notify-green") {
+        assert.ok(!JSON.stringify(job).includes("GROK_FAILFAST_WEBHOOK_SECRET"));
+        assert.ok(!JSON.stringify(job).includes("notify-failure"));
+        continue;
+      }
       const text = JSON.stringify(job);
       assert.ok(!text.includes("notify-failure"), file + ": " + id);
       assert.ok(!text.includes("GROK_FAILFAST_WEBHOOK_SECRET"), file + ": " + id);
@@ -194,6 +200,131 @@ test("missing secrets skip silently and callback errors never fail the job", () 
   assert.ok(failed.calls);
   assert.equal(failed.result.status, 0);
   const invalid = runAction({ RUN_ID: "not-a-number" });
+  assert.equal(invalid.calls, null);
+  assert.equal(invalid.result.status, 0);
+});
+
+// Action 2 (feedback #313): one all-green callback after an admitted pull
+// request's whole Lobby startup run passes.
+const green = workflows["lobby-smoke.yml"].jobs["notify-green"];
+
+test("notify-green waits for every other job and runs only for admitted pull requests", () => {
+  const lobby = workflows["lobby-smoke.yml"];
+  assert.ok(green, "notify-green job exists");
+  const others = Object.keys(lobby.jobs).filter((id) => id !== "notify-green");
+  assert.deepEqual([...green.needs].sort(), [...others].sort());
+  for (const id of ["plan", "ci-admission", "enforce-rules", "security", "game-performance", "watchdog", "manual-browser-build", "lobby", "browser", "multiplayer", "preview"]) {
+    assert.ok(green.needs.includes(id), "needs " + id);
+  }
+  // Nothing depends on notify-green, so it is always the last job.
+  for (const [id, job] of Object.entries(lobby.jobs)) {
+    if (id !== "notify-green") assert.ok(![].concat(job.needs ?? []).includes("notify-green"), id);
+  }
+  const cond = green.if;
+  assert.match(cond, /github\.event_name == 'pull_request'/);
+  assert.match(cond, /contains\(github\.event\.pull_request\.labels\.\*\.name, 'ci:admitted'\)/);
+  assert.match(cond, /!contains\(needs\.\*\.result, 'failure'\)/);
+  assert.match(cond, /!contains\(needs\.\*\.result, 'cancelled'\)/);
+  assert.match(cond, /!cancelled\(\)/);
+  assert.match(cond, /github\.event\.action != 'edited'/);
+  assert.doesNotMatch(cond, /success\(\)/, "skipped needs must not block the callback");
+  assert.equal(green["runs-on"], "ubuntu-latest");
+  assert.equal(green["timeout-minutes"], 2);
+  assert.equal(green["continue-on-error"], true);
+  assert.equal(green.steps.length, 1);
+  assert.equal(green.steps[0]["continue-on-error"], true);
+  assert.equal(green.steps[0].env.SECRET, E("secrets.GROK_READY_WEBHOOK_SECRET"));
+  assert.equal(green.steps[0].env.HEAD_SHA, E("github.event.pull_request.head.sha"));
+  assert.ok(!JSON.stringify(green).includes("GROK_FAILFAST_WEBHOOK_SECRET"));
+});
+
+test("notify-green condition accepts skipped needs and rejects failures, cancellations, main and non-admitted runs", () => {
+  const expr = green.if.replace(/needs\.\*\.result/g, "needsResults").replace(/github\.event\.pull_request\.labels\.\*\.name/g, "labels");
+  const evaluate = new Function("cancelled", "needsResults", "github", "labels", "contains", "return (" + expr + ");");
+  const contains = (list, value) => list.includes(value);
+  const pr = (action = "synchronize") => ({ event_name: "pull_request", event: { action } });
+  const admitted = ["ci:admitted"];
+  assert.equal(evaluate(() => false, ["success", "success"], pr(), admitted, contains), true);
+  assert.equal(evaluate(() => false, ["success", "skipped", "skipped"], pr(), admitted, contains), true);
+  assert.equal(evaluate(() => false, ["success", "failure"], pr(), admitted, contains), false);
+  assert.equal(evaluate(() => false, ["success", "cancelled"], pr(), admitted, contains), false);
+  assert.equal(evaluate(() => true, ["success"], pr(), admitted, contains), false);
+  assert.equal(evaluate(() => false, ["success"], pr("edited"), admitted, contains), false);
+  assert.equal(evaluate(() => false, ["success"], pr(), [], contains), false);
+  for (const event_name of ["push", "workflow_dispatch"]) {
+    assert.equal(evaluate(() => false, ["success"], { event_name, event: {} }, admitted, contains), false);
+  }
+});
+
+function runGreen(overrides = {}, curlStatus = 0) {
+  const tmp = mkdtempSync(join(tmpdir(), "notify-green-"));
+  try {
+    const curl = join(tmp, "curl");
+    writeFileSync(curl, [
+      "#!/usr/bin/env node",
+      'require("fs").writeFileSync(process.env.CAPTURE, JSON.stringify(process.argv.slice(2)));',
+      'process.exit(Number(process.env.CURL_STATUS));',
+      "",
+    ].join("\n"));
+    chmodSync(curl, 0o755);
+    const capture = join(tmp, "capture.json");
+    const env = {
+      PATH: tmp + ":" + process.env.PATH,
+      CAPTURE: capture,
+      CURL_STATUS: String(curlStatus),
+      SECRET: "test-only-ready-secret",
+      HEAD_BRANCH: "feature/test",
+      HEAD_SHA: "b".repeat(40),
+      RUN_ID: "789",
+      RUN_URL: "https://github.com/o/r/actions/runs/789",
+      PR_NUMBER: "42",
+      ...overrides,
+    };
+    const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", green.steps[0].run], { encoding: "utf8", env });
+    const calls = existsSync(capture) ? JSON.parse(readFileSync(capture, "utf8")) : null;
+    return { result, calls };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test("notify-green builds an escaped workflow_run payload for the ready webhook", () => {
+  const branch = 'feature/"quoted"\\branch';
+  const { result, calls } = runGreen({ HEAD_BRANCH: branch });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(calls);
+  for (const flag of ["-fsS", "-X", "POST"]) assert.ok(calls.includes(flag), flag);
+  assert.equal(calls[calls.indexOf("-m") + 1], "15");
+  assert.equal(calls[calls.indexOf("--retry") + 1], "2");
+  assert.ok(calls.includes("https://api2.cursor.sh/automations/webhook/6566aa97-7c91-5803-a6d9-5d7edd90a253"));
+  assert.ok(calls.includes("Authorization: Bearer test-only-ready-secret"));
+  assert.ok(calls.includes("Content-Type: application/json"));
+  assert.ok(calls.includes("X-GitHub-Event: workflow_run"));
+  assert.deepEqual(JSON.parse(calls[calls.indexOf("-d") + 1]), {
+    action: "completed",
+    source: "actions-callback",
+    workflow_run: {
+      name: "Lobby startup",
+      conclusion: "success",
+      event: "pull_request",
+      head_branch: branch,
+      head_sha: "b".repeat(40),
+      id: 789,
+      html_url: "https://github.com/o/r/actions/runs/789",
+    },
+    pull_request: { number: 42 },
+  });
+  assert.ok(!result.stdout.includes("test-only-ready-secret") && !result.stderr.includes("test-only-ready-secret"));
+});
+
+test("notify-green skips silently without its secret and never fails the run", () => {
+  const missing = runGreen({ SECRET: "" });
+  assert.equal(missing.result.status, 0);
+  assert.equal(missing.calls, null);
+  const failed = runGreen({}, 22);
+  assert.ok(failed.calls);
+  assert.equal(failed.result.status, 0);
+  const invalid = runGreen({ RUN_ID: "not-a-number" });
   assert.equal(invalid.calls, null);
   assert.equal(invalid.result.status, 0);
 });

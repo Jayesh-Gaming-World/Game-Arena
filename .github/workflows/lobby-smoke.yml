@@ -539,3 +539,55 @@ jobs:
       pull-requests: read
       actions: write
       issues: write
+
+  # All-green callback (feedback #313, Action 2). Runs once, after every other
+  # job in this workflow has finished, and only for an admitted pull request
+  # whose run had no failure and no cancellation. It tells grok-bot the whole
+  # Lobby startup run passed, so grok-bot can ask the author bot to mark the
+  # pull request ready for review. It starts only after the heavy jobs end, so
+  # it never adds to the per-pull-request runner budget while they run.
+  # Skipped needs are allowed: manual-browser-build is skipped on pull
+  # requests, and path-scoped runs can skip the Lobby shards or browser.
+  # success() would skip this job whenever a need was skipped, so the
+  # condition checks for failure and cancellation instead. Title or body edits
+  # only re-run enforce-rules and skip heavy CI, so edited runs send nothing.
+  notify-green:
+    name: notify-green
+    needs: [plan, ci-admission, enforce-rules, security, manual-browser-build, lobby, game-performance, watchdog, browser, multiplayer, preview]
+    if: >-
+      !cancelled() &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      github.event_name == 'pull_request' &&
+      github.event.action != 'edited' &&
+      contains(github.event.pull_request.labels.*.name, 'ci:admitted')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    steps:
+      - name: Notify grok-bot that the admitted run passed
+        continue-on-error: true
+        env:
+          SECRET: ${{ secrets.GROK_READY_WEBHOOK_SECRET }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "${SECRET:-}" ]; then
+            exit 0
+          fi
+          JSON=$(jq -nc \
+            --arg branch "$HEAD_BRANCH" \
+            --arg sha "$HEAD_SHA" \
+            --arg run_id "$RUN_ID" \
+            --arg url "$RUN_URL" \
+            --arg pr "$PR_NUMBER" \
+            '{action:"completed",source:"actions-callback",workflow_run:{name:"Lobby startup",conclusion:"success",event:"pull_request",head_branch:$branch,head_sha:$sha,id:($run_id|tonumber),html_url:$url},pull_request:{number:($pr|tonumber)}}') || exit 0
+          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/6566aa97-7c91-5803-a6d9-5d7edd90a253 \
+            -H "Authorization: Bearer $SECRET" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: workflow_run" \
+            -d "$JSON" || true
+          exit 0
