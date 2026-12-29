@@ -140,7 +140,7 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   assert.match(rows[0], /^\| 1 \| Build \| Author bot \(`Lifecycle-Owner`\) \| none \|/);
   assert.match(rows[0], /No claim, no CI wait/);
   assert.match(rows[1], /^\| 2 \| CI admission \| Grok Bot \(CI admin\) \|.*`ci:admitted`/);
-  assert.match(rows[2], /^\| 3 \| Failure or conflict \| Grok Bot \| none \| Remove `ci:admitted`, convert the PR to draft, post one note/);
+  assert.match(rows[2], /^\| 3 \| Failure or conflict \| Grok Bot \| none \| On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed\. CI turns every open PR that conflicts with `main` back to draft, admitted or not \(and removes `ci:admitted` if it holds a slot\), and posts one `ci-conflict` note per head\. \|$/);
   assert.match(rows[3], /^\| 4 \| Fix \| Author bot \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
   assert.match(rows[4], /^\| 5 \| Review and merge \| Grok Bot \|.*`claim_pr_job` with `job_type: "pr_review"`/);
   assert.match(rows[5], /^\| 6 \| Post-merge verification \| Author bot \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
