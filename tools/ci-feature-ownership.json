@@ -507,6 +507,24 @@
       "full": false
     },
     {
+      "id": "pr-owner-labels",
+      "paths": [
+        ".github/workflows/pr-owner-labels.yml",
+        "tools/pr-owner-labels.mjs",
+        "docs/bots/owners.yml"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [],
+      "backendTests": [],
+      "nodeTests": [
+        "tools/pr-owner-labels.test.mjs"
+      ],
+      "routeTests": [],
+      "full": true
+    },
+    {
       "id": "agent-communication",
       "paths": [
         "backend/app/dev_agent_communication.py",
@@ -547,9 +565,6 @@
     ],
     "tools/active-players.browser.mjs": [
       "Active Players UI"
-    ],
-    "tools/agent-communication.browser.mjs": [
-      "Agent Communication UI"
     ],
     "tools/arena-boost.browser.mjs": [
       "Arena Boosts UI"
@@ -628,6 +643,9 @@
     ],
     "tools/turbo-tracks.browser.mjs": [
       "Turbo Tracks UI"
+    ],
+    "tools/agent-communication.browser.mjs": [
+      "Agent Communication UI"
     ]
   }
 }
