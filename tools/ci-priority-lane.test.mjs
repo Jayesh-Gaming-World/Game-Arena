@@ -1,4 +1,5 @@
 // Feedback #272: priority:critical and priority:high CI lanes.
+import { createRequire } from "node:module";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -21,7 +22,7 @@ import {
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
-const yaml = (await import("/tmp/gb-220/client/node_modules/js-yaml/index.js").catch(() => null));
+const yaml = (await import(createRequire(new URL("../client/package.json", import.meta.url)).resolve("js-yaml")).catch(() => null));
 
 test("lane selection: critical, high, ready-for-review and standard drafts", () => {
   assert.equal(laneForPullRequest({ draft: true, labels: [{ name: CRITICAL_LABEL }] }), "critical");
@@ -105,35 +106,15 @@ test("resume only considers cancelled runs with no failed job", () => {
   assert.deepEqual([...ids], [44]);
 });
 
-test("workflow lanes, labeled gating, and queue rules", () => {
-  const lobby = read(".github/workflows/lobby-smoke.yml");
-  const multi = read(".github/workflows/multiplayer-browser.yml");
-  const preview = read(".github/workflows/isolated-preview.yml");
-  const promoter = read(".github/workflows/priority-lane.yml");
-  for (const text of [lobby, multi, preview]) {
-    assert.match(text, /queue: max/);
-    assert.match(text, /cancel-in-progress: false/);
-    assert.doesNotMatch(text.split(/\njobs:/)[0], /^\s*cancel-in-progress: true\s*$/m);
-    assert.match(text, /draft-slot-/);
-    assert.match(text, /priority:critical/);
-    assert.match(text, /priority:high/);
-    assert.doesNotMatch(text, /labeled/, "main CI workflows must not start on label events");
-    assert.doesNotMatch(text, /ignored-label-event/);
-    assert.doesNotMatch(text, /priority-promotion/);
-    assert.match(text, /ready_for_review/);
-  }
-  assert.match(lobby, /&& 20/);
-  assert.match(lobby, /&& 10/);
-  assert.match(lobby, /\|\| 4/);
-  assert.match(lobby, /node tools\/ci-priority-lane\.mjs check-labels/);
-  assert.match(lobby, /node tools\/ci-priority-lane\.mjs gate/);
-  assert.match(promoter, /types: \[labeled, ready_for_review\]/);
-  assert.match(promoter, /github\.event\.label\.name == 'priority:critical'/);
-  assert.match(promoter, /github\.event\.label\.name == 'priority:high'/);
-  assert.doesNotMatch(promoter, /^\s*pull_request_target\s*:/m);
-  assert.doesNotMatch(promoter, /rerun/);
+test("priority-lane.yml is deleted and no workflow calls the priority lane tooling except check-labels", () => {
   const files = readdirSync(new URL(".github/workflows/", root));
-  assert.ok(files.includes("priority-lane.yml"));
+  assert.ok(!files.includes("priority-lane.yml"));
+  for (const name of files) {
+    const text = read(".github/workflows/" + name);
+    assert.doesNotMatch(text, /ci-priority-lane\.mjs (gate|preempt|promote|resume|preempt-active)/, name);
+    assert.doesNotMatch(text, /draft-slot-/, name);
+  }
+  assert.match(read(".github/workflows/lobby-smoke.yml"), /node tools\/ci-priority-lane\.mjs check-labels/);
   void yaml;
 });
 
