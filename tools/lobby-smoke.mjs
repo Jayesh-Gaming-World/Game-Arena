@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 import { readLobbyCatalog } from "./lobby-catalog.mjs";
 import { observeReleaseResponses } from "./lobby-release-evidence.mjs";
+import { waitForProductionHtml } from "./production-html-ready.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const [url, revision] = process.argv.slice(2);
 assert.ok(url && /^[a-f0-9]{40}$/.test(revision), "Expected site URL and full commit SHA");
@@ -107,6 +108,12 @@ async function probe(browser) {
 
 const browser = await chromium.launch();
 try {
+  // Only the production-alias workflow step enables this wait. Rollback
+  // verification keeps its existing behavior and tighter subprocess timeout.
+  if (process.argv[4] === "--wait-for-production-html") {
+    await waitForProductionHtml(url, buildId);
+  }
+
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (await probe(browser)) {
       console.log("Verified deployed lobby", {url, revision, buildId, catalog: catalog.source, visibleTileIds: expectedTiles});
