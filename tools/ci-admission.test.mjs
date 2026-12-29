@@ -60,7 +60,7 @@ const prEvent = (number, action, labels = [], draft = true) => ({
 
 test("only Lobby startup runs on pull requests; multiplayer and preview are called workflows", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter((f) => /\.ya?ml$/.test(f)).sort();
-  assert.deepEqual(files, ["isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml"]);
+  assert.deepEqual(files, ["isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
   assert.deepEqual(Object.keys(on(multi)), ["workflow_call"]);
   assert.deepEqual(Object.keys(on(preview)), ["workflow_call"]);
   assert.equal(lobby.jobs.multiplayer.uses, "./.github/workflows/multiplayer-browser.yml");
