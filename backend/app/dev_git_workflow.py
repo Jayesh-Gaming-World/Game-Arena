@@ -265,7 +265,14 @@ def _fetch_pulls() -> PullSnapshot:
             )
             if page == 1 and response.status_code == 304 and "If-None-Match" in headers:
                 cached = memo.cached
-                pulls_304 = _attach_ci_counts(client, cached.pulls, cached.pulls)
+                # Check runs can progress without changing the PR inventory ETag.
+                # Reuse completed counts and refresh missing or pending draft counts
+                # within the same per-refresh cap as a full inventory read.
+                enriched_304 = _enrich_draft_check_runs(
+                    {pull.number: pull for pull in cached.pulls}, cached
+                )
+                refreshed_304 = tuple(enriched_304.values())
+                pulls_304 = _attach_ci_counts(client, refreshed_304, cached.pulls)
                 _conditional.set(_Conditional(memo.etag, cached, memo.etag, True))
                 return PullSnapshot("ok", datetime.now(timezone.utc), cached.complete, pulls_304)
             response.raise_for_status()

@@ -1252,6 +1252,94 @@ def test_pre_ready_draft_ci_check_runs_and_rate_limit_fallback(monkeypatch):
     assert by_num[3102].ci_total is None
 
 
+def test_304_refreshes_pending_and_missing_draft_check_runs_with_cap(client, workflow_cache, monkeypatch):
+    def item(number, state="draft"):
+        return {**pull(number, number, state=state),
+                "head": {"ref": f"feat/{number}", "sha": f"{number:040x}"}}
+
+    # Most recently updated first, as GitHub returns the inventory.
+    inventory = [item(3300), item(3301, "ready"), *[item(n) for n in range(3302, 3307)], item(3307, "closed")]
+    by_sha = {f"{n:040x}": n for n in range(3300, 3308)}
+    phase = 1
+    check_calls = []
+
+    def handler(request):
+        assert "authorization" not in request.headers
+        path = request.url.path
+        if path == f"/repos/{REPO}/pulls":
+            if request.headers.get("if-none-match") == 'W/"inventory-1"':
+                return httpx.Response(304)
+            return httpx.Response(200, json=inventory, headers={"etag": 'W/"inventory-1"'})
+        if path == f"/repos/{REPO}/actions/runs":
+            return httpx.Response(200, json={"workflow_runs": []})
+        if path.endswith("/check-runs"):
+            number = by_sha[path.split("/")[-2]]
+            check_calls.append(number)
+            if phase == 1:
+                if number == 3300:
+                    return httpx.Response(200, json={"check_runs": [
+                        {"status": "completed", "conclusion": "success"},
+                    ]})
+                if number == 3302:
+                    return httpx.Response(200, json={"check_runs": [
+                        {"status": "completed", "conclusion": "success"},
+                        {"status": "in_progress", "conclusion": None},
+                    ]})
+                return httpx.Response(403, json={"message": "API rate limit exceeded"})
+            if number == 3302:
+                return httpx.Response(200, json={"check_runs": [
+                    {"status": "completed", "conclusion": "success"},
+                    {"status": "completed", "conclusion": "failure"},
+                ]})
+            return httpx.Response(200, json={"check_runs": [
+                {"status": "completed", "conclusion": "success"},
+            ]})
+        raise AssertionError(f"Unexpected URL {request.url}")
+
+    def refresh():
+        with get_connection() as conn:
+            conn.execute("""
+                UPDATE workflow_github_cache SET event_version = observed_version + 1,
+                    last_event_at = clock_timestamp() - interval '16 seconds',
+                    next_allowed_at = clock_timestamp()
+            """)
+        check_calls.clear()
+        result = workflow.github_snapshot()
+        assert result.status == "ok"
+        return {p.number: p for p in result.pulls}
+
+    def counts(found, number):
+        p = found[number]
+        return (p.ci_total, p.ci_passed, p.ci_failed, p.ci_pending)
+
+    mock_github(monkeypatch, handler)
+    first = {p.number: p for p in workflow.github_snapshot().pulls}
+    assert check_calls == [3300, 3302, 3303]
+    assert counts(first, 3300) == (1, 1, 0, 0)
+    assert counts(first, 3302) == (2, 1, 0, 1)
+    assert all(first[n].ci_total is None for n in range(3303, 3307))
+
+    phase = 2
+    second = refresh()
+    assert check_calls == [3302, 3303, 3304, 3305]
+    assert len(check_calls) == workflow.GITHUB_DRAFT_CHECK_RUN_CAP
+    assert counts(second, 3300) == (1, 1, 0, 0)
+    assert counts(second, 3302) == (2, 1, 1, 0)
+    assert all(counts(second, n) == (1, 1, 0, 0) for n in (3303, 3304, 3305))
+    assert second[3306].ci_total is None
+    assert second[3301].ci_total is None and second[3307].ci_total is None
+    saved = {p["number"]: p for p in cache_row()["pulls"]}
+    assert saved[3302]["ci_pending"] == 0 and saved[3302]["ci_failed"] == 1
+    assert cache_row()["etag"] == 'W/"inventory-1"'
+
+    third = refresh()
+    assert check_calls == [3306]
+    assert counts(third, 3306) == (1, 1, 0, 0)
+
+    refresh()
+    assert check_calls == []
+
+
 def test_pre_ready_tracks_draft_ci_and_fix_iterations(client, dev, monitor_db, monkeypatch):
     fb_id = report("in_progress")
     sha1, sha2 = "1" * 40, "2" * 40

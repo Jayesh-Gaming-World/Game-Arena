@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1555,
+  "total_tests": 1556,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 620,
+      "test_count": 621,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -2135,28 +2135,36 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1213"
         },
         {
+          "test_id": "backend/tests/test_dev_git_workflow.py::test_304_refreshes_pending_and_missing_draft_check_runs_with_cap",
+          "test_name": "test_304_refreshes_pending_and_missing_draft_check_runs_with_cap",
+          "description": "Verifies 304 refreshes pending and missing draft check runs with cap. (dev git workflow)",
+          "file_path": "backend/tests/test_dev_git_workflow.py",
+          "line_number": 1255,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1255"
+        },
+        {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_pre_ready_tracks_draft_ci_and_fix_iterations",
           "test_name": "test_pre_ready_tracks_draft_ci_and_fix_iterations",
           "description": "Verifies pre ready tracks draft ci and fix iterations. (dev git workflow)",
           "file_path": "backend/tests/test_dev_git_workflow.py",
-          "line_number": 1255,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1255"
+          "line_number": 1343,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1343"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_open_pull_exposes_priority_labels_and_ci_counts",
           "test_name": "test_open_pull_exposes_priority_labels_and_ci_counts",
           "description": "Verifies open pull exposes priority labels and ci counts. (dev git workflow)",
           "file_path": "backend/tests/test_dev_git_workflow.py",
-          "line_number": 1284,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1284"
+          "line_number": 1372,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1372"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_ci_counts_use_active_run_jobs_without_per_pull_storm",
           "test_name": "test_ci_counts_use_active_run_jobs_without_per_pull_storm",
           "description": "Verifies ci counts use active run jobs without per pull storm. (dev git workflow)",
           "file_path": "backend/tests/test_dev_git_workflow.py",
-          "line_number": 1305,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1305"
+          "line_number": 1393,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1393"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_verified_whitelisted_google_login_is_dev",
