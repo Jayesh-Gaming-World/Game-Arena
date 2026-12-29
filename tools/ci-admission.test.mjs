@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
-const yaml = createRequire(import.meta.url)("/tmp/gb-220/client/node_modules/js-yaml");
+const yaml = createRequire(new URL("../client/package.json", import.meta.url))("js-yaml");
 const lobbyText = read(".github/workflows/lobby-smoke.yml");
 const lobby = yaml.load(lobbyText);
 const multi = yaml.load(read(".github/workflows/multiplayer-browser.yml"));

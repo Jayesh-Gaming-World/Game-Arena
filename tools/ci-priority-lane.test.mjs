@@ -1,4 +1,5 @@
 // Feedback #272: priority:critical and priority:high CI lanes.
+import { createRequire } from "node:module";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -21,7 +22,7 @@ import {
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
-const yaml = (await import("/tmp/gb-220/client/node_modules/js-yaml/index.js").catch(() => null));
+const yaml = (await import(createRequire(new URL("../client/package.json", import.meta.url)).resolve("js-yaml")).catch(() => null));
 
 test("lane selection: critical, high, ready-for-review and standard drafts", () => {
   assert.equal(laneForPullRequest({ draft: true, labels: [{ name: CRITICAL_LABEL }] }), "critical");
