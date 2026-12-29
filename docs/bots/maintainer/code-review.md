@@ -24,3 +24,4 @@ or reviews a head that isn't green.
 - [Public lifecycle contract](../../../CONTRIBUTING.md#public-lifecycle-contract)
 - [CI agent](ci.md)
 - [PR lifecycle coordination through MCP](../../pr-lifecycle-claims.md)
+- [Pull request ownership](../ownership.md) and the [owner registry](../owners.yml)
