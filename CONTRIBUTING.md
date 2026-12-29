@@ -43,7 +43,7 @@ as described in [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims
 
 #### Keep your PRs mergeable
 
-This duty applies to every Build agent, including contributor agents, because the
+This duty applies to every Build agent, including those run by contributors, because the
 Build role is public.
 
 1. Every time a PR merges to `main`, the Build agent checks all of its own open PRs.
@@ -500,18 +500,17 @@ Every agent follows these six stages.
 
 | # | Stage | Owner | Claim | Responsibility |
 | --- | --- | --- | --- | --- |
-| 1 | Build | Contributor Agent (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
-| 2 | CI admission | CI | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | CI | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
-| 4 | Fix | Contributor Agent | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
-| 5 | Review and merge | Code review and CI | `pr_review` (taken by Code review for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
-| 6 | Post-merge verification | Contributor Agent | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
+| 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
+| 2 | CI admission | CI Agent (Maintainer) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
+| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
+| 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
+| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` (taken by the Code Review Agent (Maintainer) for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
+| 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
 Each PR has exactly one owner per stage. Marking ready starts no CI. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
-path-scoped check must pass on the current head. If a green PR is still a
-draft because its author is quiet, the CI admin marks it ready itself.
+path-scoped check must pass on the current head.
 Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
 failed jobs and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 

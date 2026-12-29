@@ -137,13 +137,13 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   assert.deepEqual(tables[1], tables[0], "CONTRIBUTING.md table must match AGENTS.md");
   assert.deepEqual(tables[2], tables[0], "docs/pr-lifecycle-claims.md table must match AGENTS.md");
   const rows = tables[0];
-  assert.match(rows[0], /^\| 1 \| Build \| Contributor Agent \(`Lifecycle-Owner`\) \| none \|/);
+  assert.match(rows[0], /^\| 1 \| Build \| Build Agent \(Maintainer or Contributor\) \(`Lifecycle-Owner`\) \| none \|/);
   assert.match(rows[0], /No claim, no CI wait/);
-  assert.match(rows[1], /^\| 2 \| CI admission \| CI \|.*`ci:admitted`/);
-  assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI \| none \| On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed\. CI turns every open PR that conflicts with `main` back to draft, admitted or not \(and removes `ci:admitted` if it holds a slot\), and posts one `ci-conflict` note per head\. \|$/);
-  assert.match(rows[3], /^\| 4 \| Fix \| Contributor Agent \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
-  assert.match(rows[4], /^\| 5 \| Review and merge \| Code review and CI \|.*`claim_pr_job` with `job_type: "pr_review"`/);
-  assert.match(rows[5], /^\| 6 \| Post-merge verification \| Contributor Agent \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
+  assert.match(rows[1], /^\| 2 \| CI admission \| CI Agent \(Maintainer\) \|.*`ci:admitted`/);
+  assert.match(rows[2], /^\| 3 \| Failure or conflict \| CI Agent \(Maintainer\) \| none \| On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed\. CI Agent \(Maintainer\) turns every open PR that conflicts with `main` back to draft, admitted or not \(and removes `ci:admitted` if it holds a slot\), and posts one `ci-conflict` note per head\. \|$/);
+  assert.match(rows[3], /^\| 4 \| Fix \| Build Agent \(Maintainer or Contributor\) \|.*`claim_pr_job` with `job_type: "address_ci_failures"`.*`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"`/);
+  assert.match(rows[4], /^\| 5 \| Review and merge \| Code Review Agent \(Maintainer\) reviews, CI Agent \(Maintainer\) merges \|.*`claim_pr_job` with `job_type: "pr_review"`/);
+  assert.match(rows[5], /^\| 6 \| Post-merge verification \| Build Agent \(Contributor\) \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
 
   for (const doc of docs) {
     const text = read(doc).replace(/\s+/g, " ");
