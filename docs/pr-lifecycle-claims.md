@@ -49,8 +49,7 @@ Each PR has exactly one owner per stage. Marking ready starts no CI. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
 path-scoped check must pass on the current head.
-Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
-failed jobs and never push empty commits.
+Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits.
 
 In stage 4, claim `address_ci_failures` on the PR's current head before starting
 any changes, with `eligible_at` set to the verified time the PR was converted
@@ -84,11 +83,11 @@ green to claim `address_ci_failures` or mark the PR ready. Before claiming
 `pr_review`, reviewing and merging, Code review and CI validate all four mandatory
 checks (`enforce-rules`, `security`, `game-performance` and `watchdog`), every
 selected path-scoped check that runs on the pull request, and applicable
-verification on that SHA. Failed GitHub Actions jobs
-are never rerun; a failed check is resolved by inspecting its log, fixing the
-pull request or merging current `main` after an unrelated fix lands there,
+verification on that SHA. A failed check is resolved
+by inspecting its log, fixing the
+pull request or merging current `main` into the branch after an unrelated fix lands there,
 and pushing a new commit. See
-[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass). For post-merge
+[CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass). For post-merge
 jobs, confirm the merge into upstream `main`, use the actual merge commit SHA
 as `head_sha`, and identify the linked feedback. Supply `eligible_at` as
 the verified UTC time at which all the job prerequisites were met. Never estimate an earlier timestamp to bypass
