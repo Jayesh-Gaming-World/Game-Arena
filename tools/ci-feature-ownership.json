@@ -1,0 +1,622 @@
+{
+  "version": 1,
+  "features": [
+    {
+      "id": "core",
+      "paths": [
+        "backend/app/main.py",
+        "backend/app/db.py",
+        "backend/app/auth.py",
+        "backend/app/api_security.py",
+        "backend/app/schemas.py",
+        "backend/app/game_control.py",
+        "backend/requirements.txt",
+        "backend/tests/conftest.py",
+        "client/App.tsx",
+        "client/src/gameCatalog.ts",
+        "client/src/api.ts",
+        "client/src/GameFrame.tsx",
+        "client/src/GameGate.tsx"
+      ],
+      "dependsOn": [],
+      "browserChecks": [],
+      "backendTests": [],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": true
+    },
+    {
+      "id": "feedback",
+      "paths": [
+        "backend/app/dev_feedback.py",
+        "backend/app/feedback_access.py",
+        "backend/app/pr_lifecycle.py",
+        "backend/tools/feedback.py",
+        "client/src/dev/FeedbacksPage.tsx",
+        "client/src/dev/FeedbacksPage.web.tsx",
+        "client/src/dev/devFeedbackApi.ts",
+        "client/src/dev/feedbackModel.ts",
+        "client/src/dev/feedbacks.css"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_dev_mode.py",
+        "backend/tests/test_feedback_access.py",
+        "backend/tests/test_feedback_actors.py",
+        "backend/tests/test_feedback_fixer.py",
+        "backend/tests/test_feedback_learnings.py",
+        "backend/tests/test_feedback_reporter.py",
+        "backend/tests/test_feedback_triage_reporter.py",
+        "backend/tests/test_close_feedback_claim.py",
+        "backend/tests/test_pr_lifecycle.py",
+        "backend/tests/test_pr_review_lifecycle.py",
+        "backend/tests/test_api.py",
+        "backend/tests/test_list_lessons.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/feedback",
+          "tests": [
+            "backend/tests/test_dev_mode.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "workflow-monitor",
+      "paths": [
+        "backend/app/dev_git_workflow.py",
+        "client/src/dev/GitWorkflowPage.tsx",
+        "client/src/dev/GitWorkflowTool.tsx",
+        "client/src/dev/GitWorkflowTool.web.tsx",
+        "client/src/dev/gitWorkflow.css",
+        "client/src/dev/gitWorkflowApi.ts",
+        "client/src/dev/gitWorkflowModel.ts"
+      ],
+      "dependsOn": [
+        "core",
+        "feedback"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_dev_git_workflow.py",
+        "backend/tests/test_bot_collaboration.py",
+        "backend/tests/test_feedback_reporter.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/git-workflow",
+          "tests": [
+            "backend/tests/test_dev_git_workflow.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "bot-collaboration",
+      "paths": [
+        "backend/app/bot_collaboration.py"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_bot_collaboration.py",
+        "backend/tests/test_feedback_mcp.py",
+        "backend/tests/test_dev_mode.py",
+        "backend/tests/test_dev_git_workflow.py",
+        "backend/tests/test_feedback_actors.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
+      "id": "review-knowledge",
+      "paths": [
+        "backend/app/review_knowledge.py",
+        "client/src/dev/ReviewKnowledgeTool.tsx",
+        "client/src/dev/ReviewKnowledgeTool.web.tsx",
+        "client/src/dev/reviewKnowledge.css"
+      ],
+      "dependsOn": [
+        "core",
+        "bot-collaboration",
+        "feedback"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_bot_collaboration.py",
+        "backend/tests/test_dev_mode.py",
+        "backend/tests/test_feedback_mcp.py",
+        "backend/tests/test_feedback_actors.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/review-knowledge",
+          "tests": [
+            "backend/tests/test_dev_mode.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "ci-queue",
+      "paths": [
+        "backend/app/ci_queue.py",
+        "client/src/dev/CiQueuePage.tsx",
+        "client/src/dev/ciQueue.css",
+        "client/src/dev/ciQueueApi.ts",
+        "client/src/dev/ciQueueModel.ts"
+      ],
+      "dependsOn": [
+        "core",
+        "workflow-monitor",
+        "bot-collaboration"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_bot_collaboration.py",
+        "backend/tests/test_dev_git_workflow.py",
+        "backend/tests/test_feedback_mcp.py",
+        "backend/tests/test_feedback_actors.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/ci-queue",
+          "tests": [
+            "backend/tests/test_dev_git_workflow.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "mcp-control",
+      "paths": [
+        "backend/app/feedback_mcp.py",
+        "backend/app/mcp_oauth.py"
+      ],
+      "dependsOn": [
+        "core",
+        "feedback",
+        "ci-queue",
+        "review-knowledge",
+        "bot-collaboration",
+        "lesson-catalog"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_feedback_mcp.py",
+        "backend/tests/test_bot_collaboration.py",
+        "backend/tests/test_feedback_actors.py",
+        "backend/tests/test_feedback_reporter.py",
+        "backend/tests/test_contributors.py",
+        "backend/tests/test_list_lessons.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/mcp",
+          "tests": [
+            "backend/tests/test_feedback_mcp.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "test-catalog",
+      "paths": [
+        "backend/app/dev_test_suites.py",
+        "backend/app/test_suites_catalog.json",
+        "client/src/dev/TestSuitesPage.tsx",
+        "client/src/dev/TestSuitesPage.web.tsx",
+        "client/src/dev/testSuitesApi.ts",
+        "client/src/dev/testSuitesModel.ts",
+        "client/src/dev/testSuites.css"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_dev_test_suites.py"
+      ],
+      "nodeTests": [
+        "tools/test-suites-catalog.test.mjs"
+      ],
+      "routeTests": [
+        {
+          "path": "/api/dev/test-suites",
+          "tests": [
+            "backend/tests/test_dev_test_suites.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "ac-reload",
+      "paths": [
+        "backend/app/dev_ac_reload.py",
+        "client/src/dev/ReloadAcPage.tsx",
+        "client/src/dev/ReloadAcPage.web.tsx",
+        "client/src/dev/reloadAcApi.ts",
+        "client/src/dev/reloadAcModel.ts",
+        "client/src/dev/reloadAc.css"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Arena Boosts UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_dev_ac_reload.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/ac-reload",
+          "tests": [
+            "backend/tests/test_dev_ac_reload.py"
+          ]
+        },
+        {
+          "path": "/api/dev/ac-reload/users",
+          "tests": [
+            "backend/tests/test_dev_ac_reload.py"
+          ]
+        },
+        {
+          "path": "/api/dev/ac-reload/history",
+          "tests": [
+            "backend/tests/test_dev_ac_reload.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "strike-zone",
+      "paths": [
+        "client/src/bowling/",
+        "client/src/gameFeatures/strike-zone.ts",
+        "client/src/gameFeatures/strike-zone.progress.ts"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Strike Zone UI",
+        "Arena Boosts UI",
+        "two-players",
+        "Lobby smoke",
+        "Dialog regressions",
+        "Lobby startup performance"
+      ],
+      "backendTests": [],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
+      "id": "cricket",
+      "paths": [
+        "client/src/cricket/"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Hardcore UI",
+        "Lobby smoke",
+        "Dialog regressions",
+        "Arena Boosts UI",
+        "two-players"
+      ],
+      "backendTests": [],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
+      "id": "hyper-puck",
+      "paths": [
+        "backend/app/hyper_puck_online.py",
+        "backend/app/hyper_puck_store.py",
+        "client/src/hyperpuck/"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Hyper Puck UI",
+        "Hyper Puck V2 UI",
+        "Arena Boosts UI",
+        "two-players"
+      ],
+      "backendTests": [
+        "backend/tests/test_hyper_puck.py",
+        "backend/tests/test_hyper_puck_online.py",
+        "backend/tests/test_hyper_puck_persistence.py",
+        "backend/tests/test_hyper_puck_lag.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
+      "id": "hyper-puck-v2",
+      "paths": [
+        "client/src/hyperpuck2/"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Hyper Puck V2 UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_hyper_puck_v2.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
+      "id": "story",
+      "paths": [
+        "client/src/story/",
+        "client/src/gameFeatures/story.ts",
+        "tools/story-campaign-views.mjs"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Story campaigns UI (desktop)",
+        "Story campaigns UI (phone)",
+        "Story campaigns UI (landscape)",
+        "Lobby smoke",
+        "Dialog regressions",
+        "Lobby startup performance"
+      ],
+      "backendTests": [],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
+      "id": "club",
+      "paths": [
+        "backend/app/club.py",
+        "backend/app/club_live.py",
+        "backend/app/club_pause.py",
+        "backend/app/club_pool.py",
+        "backend/app/club_rounds.py",
+        "backend/app/club_spin.py",
+        "client/src/club/"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Lobby smoke",
+        "Dialog regressions",
+        "two-players",
+        "Arena Boosts UI",
+        "Fast Hoops UI",
+        "Fast Hoops idle UI",
+        "Hardcore UI",
+        "Hyper Puck UI",
+        "Hyper Puck V2 UI",
+        "Strike Zone UI",
+        "Turbo Rush UI",
+        "Turbo Tracks UI",
+        "Arena Shop UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_club.py",
+        "backend/tests/test_club_live.py",
+        "backend/tests/test_club_pause.py",
+        "backend/tests/test_club_pool.py",
+        "backend/tests/test_club_rounds.py",
+        "backend/tests/test_club_spin.py",
+        "backend/tests/test_club_join_notice.py",
+        "backend/tests/test_club_loading.py",
+        "backend/tests/test_club_requeue.py",
+        "backend/tests/test_club_rematch.py",
+        "backend/tests/test_ac_economy.py",
+        "backend/tests/test_garage.py",
+        "backend/tests/test_account.py",
+        "backend/tests/test_feedback_learnings.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
+      "id": "garage",
+      "paths": [
+        "backend/app/garage.py",
+        "client/src/garage/"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Turbo Rush UI",
+        "Turbo Tracks UI",
+        "Hardcore UI",
+        "Arena Shop UI",
+        "two-players",
+        "Arena Boosts UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_garage.py",
+        "backend/tests/test_account.py",
+        "backend/tests/test_ac_economy.py",
+        "backend/tests/test_game_metrics.py",
+        "backend/tests/test_api.py",
+        "backend/tests/test_presence.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
+      "id": "lesson-catalog",
+      "paths": [
+        "backend/app/lesson_catalog.py",
+        "backend/app/lesson_failure_log.py",
+        "docs/review-knowledge-areas.json"
+      ],
+      "dependsOn": [
+        "core",
+        "feedback",
+        "workflow-monitor",
+        "review-knowledge"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_list_lessons.py",
+        "backend/tests/test_feedback_mcp.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    }
+  ],
+  "browserCommandOwners": {
+    "tools/ac-economy.browser.mjs": [
+      "Arena Boosts UI"
+    ],
+    "tools/account-info.browser.mjs": [
+      "Account Info UI"
+    ],
+    "tools/active-players.browser.mjs": [
+      "Active Players UI"
+    ],
+    "tools/arena-boost.browser.mjs": [
+      "Arena Boosts UI"
+    ],
+    "tools/boosts.browser.mjs": [
+      "Arena Boosts UI"
+    ],
+    "tools/club-duel-final.browser.mjs": [
+      "two-players"
+    ],
+    "tools/club-join-notice.browser.mjs": [
+      "two-players"
+    ],
+    "tools/dialogs.browser.mjs": [
+      "Lobby smoke",
+      "Dialog regressions"
+    ],
+    "tools/fast-hoops.browser.mjs": [
+      "Fast Hoops UI"
+    ],
+    "tools/gamer-id.browser.mjs": [
+      "Arena Boosts UI"
+    ],
+    "tools/garage.browser.mjs": [
+      "Turbo Rush UI"
+    ],
+    "tools/git-workflow.browser.mjs": [
+      "Git Workflow UI"
+    ],
+    "tools/hardcore.browser.mjs": [
+      "Hardcore UI"
+    ],
+    "tools/hoops-idle.browser.mjs": [
+      "Fast Hoops idle UI"
+    ],
+    "tools/hyper-puck-v2.browser.mjs": [
+      "Hyper Puck V2 UI"
+    ],
+    "tools/hyperpuck-comfort.browser.mjs": [
+      "Hyper Puck UI"
+    ],
+    "tools/hyperpuck-idle.browser.mjs": [
+      "Hyper Puck UI"
+    ],
+    "tools/lobby-startup.browser.mjs": [
+      "Lobby startup performance"
+    ],
+    "tools/multiplayer.browser.mjs": [
+      "two-players"
+    ],
+    "tools/reload-ac.browser.mjs": [
+      "Arena Boosts UI"
+    ],
+    "tools/shop.browser.mjs": [
+      "Arena Shop UI"
+    ],
+    "tools/startup.browser.mjs": [
+      "browser"
+    ],
+    "tools/story-campaigns.browser.mjs": [
+      "Story campaigns UI (desktop)",
+      "Story campaigns UI (landscape)",
+      "Story campaigns UI (phone)"
+    ],
+    "tools/strike-camera.browser.mjs": [
+      "Strike Zone UI"
+    ],
+    "tools/test-suites.browser.mjs": [
+      "Test Suites UI"
+    ],
+    "tools/turbo-idle.browser.mjs": [
+      "Turbo Rush UI"
+    ],
+    "tools/turbo-live.browser.mjs": [
+      "two-players"
+    ],
+    "tools/turbo-tracks.browser.mjs": [
+      "Turbo Tracks UI"
+    ]
+  }
+}
