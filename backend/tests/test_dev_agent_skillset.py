@@ -72,6 +72,33 @@ def test_seed_is_idempotent_and_lists_real_skills(client, dev, skillset_db):
     assert any(b["bot_key"].startswith("vsundramurthy/") for b in data["bots"])
 
 
+def test_init_twice_preserves_existing_skill_tables(skillset_db):
+    """Restarting against existing production tables keeps seeds and user changes."""
+    skillset.init_agent_skillset()
+    tables = ("agent_skills", "agent_skill_assignments", "agent_capability_grants")
+    with get_connection() as conn:
+        skill_id = conn.execute("SELECT id FROM agent_skills ORDER BY id LIMIT 1").fetchone()["id"]
+        conn.execute("UPDATE agent_skills SET description = %s WHERE id = %s", ("Existing custom description", skill_id))
+        conn.execute(
+            "UPDATE agent_skill_assignments SET enabled = FALSE WHERE bot_key = %s AND skill_id = %s",
+            ("jayeshvenkat/grok-bot", skill_id),
+        )
+        conn.commit()
+        before = {
+            table: [dict(row) for row in conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()]
+            for table in tables
+        }
+    skillset.init_agent_skillset()
+    skillset.init_agent_skillset()
+    with get_connection() as conn:
+        after = {
+            table: [dict(row) for row in conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()]
+            for table in tables
+        }
+    assert before["agent_skills"]
+    assert after == before
+
+
 def test_readiness_ready_partial_and_blocked(client, dev, skillset_db):
     """Unattested access is partial, attested grants make it ready, and revoked access blocks it."""
     data = client.get(BASE, headers=dev).json()
