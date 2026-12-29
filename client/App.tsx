@@ -42,6 +42,7 @@ import {
 } from "./src/auth";
 import ChallengeStorage from "@react-native-async-storage/async-storage";
 import { challengeQueue, type ClubGame, type Progress } from "./src/challengeQueue";
+import { startChallengeProgressSession } from "./src/gameFeatures/challengeProgressSession";
 import { isCurrentLeaderboardRequest } from "./src/leaderboardRequest";
 import { selectGame } from "./src/gamePerformance";
 
@@ -1197,7 +1198,6 @@ function Arena({ signOut }: { signOut: () => void }) {
       hyper_puck: (next: WalletState) => applyQueuedSideWallet("hyper_puck", next),
       "club/pool_masters": applySideWallet, "club/spin_clash": applySideWallet,
       "club/arrow_legends": applySideWallet, "club/mini_golf_paradise": applySideWallet };
-    let active = true;
     function applyQueuedSideWallet(game: QueuedSideGame, next: WalletState) {
       setQueuedSideWallets(current => ({
         owner: owner!,
@@ -1209,37 +1209,22 @@ function Arena({ signOut }: { signOut: () => void }) {
       }));
       applySideWallet(next);
     }
-    const queue = challengeQueue(ChallengeStorage, apiBase, owner, async ({ game, data }) => {
-      const isCurrentOwner = () => latestProgressOwner.current.base === apiBase &&
-        latestProgressOwner.current.owner === owner && latestProgressOwner.current.sessionToken === sessionToken;
-      // During an account change, retain the old owner's unsent events until they return.
-      if (!isCurrentOwner()) throw Error("Challenge owner changed before delivery");
-      const abort = new AbortController();
-      const timeout = setTimeout(() => abort.abort(), 12000);
-      try {
-        const result = await apiRequest<WalletState>(apiBase, "/api/wallet/" + game, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...walletHeaders(sessionToken, guestId) },
-          body: JSON.stringify({ ...data, expected_scope: owner }),
-          signal: abort.signal,
-        });
-        if (active && isCurrentOwner()) apply[game](result);
-      } finally {
-        clearTimeout(timeout);
-      }
-    }, setSyncNotice);
-    progressQueue.current = queue;
+    const session = startChallengeProgressSession({
+      owner,
+      isCurrentOwner: () => latestProgressOwner.current.base === apiBase &&
+        latestProgressOwner.current.owner === owner && latestProgressOwner.current.sessionToken === sessionToken,
+      headers: walletHeaders(sessionToken, guestId), apply,
+      request: (path, init) => apiRequest<WalletState>(apiBase, path, init),
+      createQueue: (send, notify) => challengeQueue(ChallengeStorage, apiBase, owner, send, notify),
+      notify: setSyncNotice,
+      online: Platform.OS === "web" ? window : undefined,
+    });
+    progressQueue.current = session.queue;
     progressQueueOwner.current = { base: apiBase, owner };
-    void queue.flush();
-    const retry = setInterval(queue.flush, 15000);
-    if (Platform.OS === "web") window.addEventListener("online", queue.flush);
     return () => {
-      active = false;
-      queue.stop();
+      session.stop();
       progressQueue.current = null;
       progressQueueOwner.current = null;
-      clearInterval(retry);
-      if (Platform.OS === "web") window.removeEventListener("online", queue.flush);
     };
   }, [apiBase, authReady, owner, sessionToken, guestId]);
 

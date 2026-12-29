@@ -79,6 +79,12 @@ const reports = [
   report(211, "Unverified PR association", "unknown", null, { pr_state: "unknown", actor: null }),
   report(212, "Fixed item awaiting verified PR association", "unknown", null, { feedback_status: "fixed", pr_state: "unknown" }),
 ];
+const priorityFixture = {
+  207: { labels: ["priority:critical"], priority_tier: "critical", running_checks: 1, queued_checks: 0, passed_checks: 4, failed_checks: 0, total_checks: 5, pr_updated_at: time(-40) },
+  208: { labels: ["priority:high"], priority_tier: "high", running_checks: 5, queued_checks: 1, passed_checks: 8, failed_checks: 0, total_checks: 14, pr_updated_at: time(-20) },
+  206: { labels: ["actor:grok-bot"], priority_tier: "standard", running_checks: 2, queued_checks: 3, passed_checks: 6, failed_checks: 1, total_checks: 12, pr_updated_at: time(-5) },
+};
+for (const item of reports) Object.assign(item, priorityFixture[item.feedback_id] || {});
 const activeReports = reports.filter(r => ["in_progress", "fixed"].includes(r.feedback_status));
 const activeCount = activeReports.length;
 const stageNames = ["Active Work", "PR draft", "PR ready", "Merged", "Post merge", "In progress", "Fixed", "Open", "Closed", "All stages"];
@@ -200,9 +206,24 @@ async function checkQueueView(page, queue, mobile, expanded) {
     const focus = queue.locator(expanded ? ".devcq-actions" : ".devcq-entry").last();
     await focus.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
     await assertLayout(page, queue, label + " after scrolling");
-    const options = { animations: "disabled", caret: "hide" };
-    const capture = await page.screenshot({ ...options, path: "git-workflow-" + label + ".png" });
-    assert.ok(capture.equals(await page.screenshot(options)), label + " must render consistently");
+    // Playwright hides carets for each screenshot and restores them afterwards.
+    // The first change repaints the focused textarea's focus outline, altering
+    // a few antialiased edge pixels between otherwise identical captures.
+    // Hide carets once before both captures and keep the exact byte comparison.
+    const caretStyle = await page.addStyleTag({
+      content: "#dev-ci-queue :is(input, textarea, [contenteditable]) { caret-color: transparent !important; }",
+    });
+    try {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
+      const options = { animations: "disabled", caret: "initial" };
+      const capture = await page.screenshot({ ...options, path: "git-workflow-" + label + ".png" });
+      assert.ok(capture.equals(await page.screenshot(options)), label + " must render consistently");
+    } finally {
+      await caretStyle.evaluate(el => el.remove());
+    }
   }
   if (mobile) await rotate(original);
 }
@@ -490,7 +511,7 @@ async function exercise(browser, mobile) {
     assert.deepEqual(jobs.map(j => j.type), ["ready_for_review", "post_merge_verification"], label + " lifecycle order");
     assert.equal(jobs[1].line, "Post-merge check · In progress (Local primary)");
     // Completed steps show a tick (accessible name "Completed") and the time, not the word "Completed".
-    assert.match(jobs[0].line, /^✓\s*Mark ready for review · \S/);
+    assert.match(jobs[0].line, /^✓\s*Address CI failures · \S/);
     assert.doesNotMatch(jobs[0].line, /Completed/);
     assert.equal(await row(206).locator(".devgw-claim-row").first().getByRole("img", { name: "Completed" }).count(), 2,
       label + " completed step tick has accessible name");
@@ -498,7 +519,7 @@ async function exercise(browser, mobile) {
       type: n.dataset.jobType, line: n.querySelector(".devgw-job").textContent })));
     assert.deepEqual(reviewJobs.map(j => j.type), ["ready_for_review", "pr_review", "post_merge_verification"],
       label + " PR review sits between ready and post-merge");
-    assert.match(reviewJobs[0].line, /^✓\s*Mark ready for review · .*Round 2$/);
+    assert.match(reviewJobs[0].line, /^✓\s*Address CI failures · .*Round 2$/);
     assert.match(reviewJobs[1].line, /^✓\s*PR review · Approved & merged · .*Round 2 · 1 send-back$/);
     assert.match(reviewJobs[2].line, /^✓\s*Post-merge check · /);
     const comments = row(231).getByRole("link", { name: "PR comments for PR #270 (opens in a new tab)" });
@@ -695,7 +716,7 @@ async function exercise(browser, mobile) {
     assert.match(holderText, /vsundramurthy\(chatgpt\) · Local primary/, label + " claim holder is login(actor) plus worker: " + holderText);
     assert.equal((holderText.match(/vsundramurthy/g) || []).length, 1, label + " claim holder does not repeat the owner login");
     const doneDetail = await details.locator('.devgw-claim-detail[data-claim-status="completed"]').innerText();
-    assert.match(doneDetail, /^✓\s*Mark ready for review/);
+    assert.match(doneDetail, /^✓\s*Address CI failures/);
     assert.doesNotMatch(doneDetail, /Lease expires|Current action|Claim held for|Last renewal/i, label + " finished job details stay relevant");
     assert.ok(!detailText.includes("invocation_id"), label + " no proof secret shown");
     await assertLayout(page, monitor, label + " workflow detail");
@@ -847,6 +868,39 @@ async function exercise(browser, mobile) {
     assert.equal(await inspect(209).getAttribute("aria-expanded"), "true");
     await press(button("Clear filters"));
     await count(activeCount);
+
+    const sortSelect = monitor.getByRole("combobox", { name: "Sort pull requests" });
+    await sortSelect.waitFor();
+    assert.equal(await sortSelect.inputValue(), "priority_moving", label + " default sort is Priority & Moving");
+    const visibleIds = async () => monitor.locator(".devgw-row").evaluateAll(nodes => nodes.map(node => Number(node.getAttribute("data-feedback-id"))));
+    const priorityOrder = await visibleIds();
+    assert.ok(priorityOrder.indexOf(207) < priorityOrder.indexOf(208), label + " critical PR sorts before high: " + priorityOrder);
+    assert.ok(priorityOrder.indexOf(208) < priorityOrder.indexOf(206), label + " high PR sorts before standard: " + priorityOrder);
+    assert.equal(await row(207).locator('.devgw-priority[data-tier="critical"]').innerText(), "Critical");
+    assert.equal(await row(208).locator('.devgw-priority[data-tier="high"]').innerText(), "High");
+    assert.equal(await row(208).locator(".devgw-moving").innerText(), "5 running");
+    assert.equal(await row(206).locator(".devgw-priority").count(), 0, label + " standard rows have no priority badge");
+    await sortSelect.selectOption("moving");
+    const movingOrder = await visibleIds();
+    assert.ok(movingOrder.indexOf(208) < movingOrder.indexOf(206), label + " moving sort puts more running checks first: " + movingOrder);
+    assert.ok(movingOrder.indexOf(206) < movingOrder.indexOf(207), label + " moving sort ranks running checks ahead of idle critical: " + movingOrder);
+    await sortSelect.selectOption("updated");
+    const updatedOrder = await visibleIds();
+    assert.ok(updatedOrder.indexOf(206) < updatedOrder.indexOf(208), label + " newest sort uses PR update time: " + updatedOrder);
+    assert.ok(updatedOrder.indexOf(208) < updatedOrder.indexOf(207), label + " newest sort keeps older critical PR later: " + updatedOrder);
+    await assertLayout(page, monitor, label + " priority sort");
+    if (mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction(() => innerWidth === 844 && innerHeight === 390);
+      await assertLayout(page, monitor, "landscape priority sort");
+      const sortBox = await sortSelect.boundingBox();
+      assert.ok(sortBox && sortBox.x >= -1 && sortBox.x + sortBox.width <= 845, "landscape sort control clipped");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction(() => innerWidth === 390 && innerHeight === 844);
+    }
+    await sortSelect.selectOption("priority_moving");
+    await press(button("Clear filters"));
+    assert.equal(await sortSelect.inputValue(), "priority_moving", label + " clear filters restores default sort");
 
     // Closing an item automatically removes it from Active Work without
     // manual refresh or another filter click.

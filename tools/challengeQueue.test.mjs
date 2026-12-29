@@ -64,7 +64,7 @@ test("a lost acknowledgement survives reload and replays the same ID only to its
   }
   const source = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
   const app = source("client/App.tsx");
-  assert.match(app, /expected_scope: owner/);
+  assert.match(source("client/src/gameFeatures/challengeProgressSession.ts"), /expected_scope: owner/);
   for (const [game, file, directReport] of [
     ["penalty", "penalty/PenaltyKings.tsx", "recordPenaltyKick"],
     ["cricket", "cricket/CricketSmash.tsx", "recordCricketProgress"],
