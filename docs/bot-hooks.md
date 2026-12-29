@@ -13,7 +13,7 @@ doesn’t install hooks or connect an assistant.
 2. Watch PRs targeting `main` where the PR author is `<your-login>` and
    the source repository is `<your-login>/Game-Arena`. Replace both
    placeholders with your GitHub username. Filter on the **PR author**
-   so events from reviewers, bots and maintainers still reach you.
+   so events from reviewers, agents and maintainers still reach you.
 3. Choose a private destination and enable the events below. Identify the
    [lifecycle owner](../CONTRIBUTING.md#one-owner-from-assignment-to-closure)
    by the PR owner line and durable record; author filtering alone is
@@ -58,11 +58,11 @@ match is uncertain, check each PR’s **Checks** tab directly.
   to verify the change and post linked results for `enforce-rules`,
   `security`, `game-performance` and `watchdog`. Mark a finished,
   locally tested PR ready for the first time with no claim and no CI wait.
-  If Grok Bot converts it back to draft, acquire `address_ci_failures` with
+  If CI converts it back to draft, acquire `address_ci_failures` with
   `claim_pr_job` (`job_type: "address_ci_failures"`) before making changes and
   mark it ready again under that `address_ci_failures` claim. All four checks
   and every selected path-scoped check must pass on the same head before
-  Grok Bot claims `pr_review` and merges. Recheck the head immediately before
+  Code review claims `pr_review` and CI merges. Recheck the head immediately before
   marking it ready.
   If it moved, repeat verification. Leave merging to upstream.
 - **Merged into upstream main.** Follow the [post-merge steps](../CONTRIBUTING.md#verify-and-finish).

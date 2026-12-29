@@ -9,7 +9,7 @@ it comes back.
 It is reusable for any new project that follows the same workflow. It
 supplements [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md),
 the [CI guide](ci.md#unattended-cloud-pr-lifecycle), [bot hooks](bot-hooks.md)
-and the [project setup playbook](PROJECT_SETUP_PLAYBOOK.md#scheduler-and-multi-bot-discovery).
+and the [project setup playbook](PROJECT_SETUP_PLAYBOOK.md#scheduler-and-multi-agent-discovery).
 
 **Documentation only.** Reading or copying this guide does not provision a
 scheduler, create a coordination branch, store or service, change access
@@ -299,12 +299,12 @@ from the last verified step:
    Confirm the `Lifecycle-Owner` line on each result before acting.
 4. **Ready.** When the work is finished, tested locally and pushed, mark the
    pull request ready for review the first time directly, with no claim and
-   no CI wait. Grok Bot admits ready pull requests first and claims
+   no CI wait. CI admits ready pull requests first, and Code review claims
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) only after the four
    mandatory GitHub Actions checks (`enforce-rules`, `security`,
    `game-performance` and `watchdog`) and every selected path-scoped check
    pass on the latest head.
-5. **Fix after a kick-out or send-back.** If Grok Bot converts the pull
+5. **Fix after a kick-out or send-back.** If CI converts the pull
    request to draft for a failure, conflict or review changes, acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`)
    before making changes on the same branch. Push the changes and mark it
@@ -327,11 +327,13 @@ it.
 
 ## Atomic PR lifecycle job claims
 
+Claims exist to enable a multi-agent workflow, so a contributor or maintainer can put more than one agent on a job. A claim makes sure only one of those agents acts on a given stage at a time.
+
 `ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 For the `address_ci_failures` and `post_merge_verification` jobs, every
 scheduler, whether the local primary, the hourly cloud standby, or a
-scheduler run by Claude, ChatGPT, Gemini, Grok Bot or a human contributor,
+scheduler run by Claude, ChatGPT, Gemini, Maintainer Agent or a human contributor,
 MUST use the atomic PostgreSQL PR lifecycle jobs
 (`pr_lifecycle_jobs`) claims in the Feedback MCP instead of relying only on
 the heartbeat and shared lease described above. The heartbeat design remains the fallback for other
@@ -356,8 +358,8 @@ semantics are in
   `complete_pr_job`. A pull request is merged only after all four mandatory
   GitHub Actions checks (`enforce-rules`, `security`, `game-performance` and
   `watchdog`) and every selected path-scoped check pass on its current head.
-  Grok Bot then claims `pr_review` with `claim_pr_job`
-  (`job_type: "pr_review"`) to review and merge it or send it back.
+  Code review then claims `pr_review` with `claim_pr_job`
+  (`job_type: "pr_review"`) to review it; CI merges it or sends it back.
 - **Post-merge verification and closure.** After the merge into upstream
   `main` is confirmed, and before post-merge verification of merged `main`
   on desktop web and mobile web and before closing the linked feedback item
@@ -438,10 +440,11 @@ Each run:
    changed move the same address_ci_failures claim to the new head with
    claim_pr_job; then call begin_pr_action (job_type "address_ci_failures",
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
-   Grok Bot claims pr_review with claim_pr_job (job_type "pr_review") and
-   merges only after enforce-rules, security, game-performance, watchdog and
+   Code review claims pr_review with claim_pr_job (job_type "pr_review") and
+   CI merges only after enforce-rules, security, game-performance, watchdog and
    every selected path-scoped check pass. Never wait for a ci-green note,
-   never rerun failed jobs and never push empty commits. Review knowledge is
+   follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
+   and never push empty commits. Review knowledge is
    optional. After merge, mark feedback fixed,
    atomically claim the post_merge_verification lifecycle job with
    claim_pr_job (job_type "post_merge_verification"), verify merged main (desktop 1280x800 and mobile 390x844 for
@@ -504,10 +507,11 @@ Each run:
    changed move the same address_ci_failures claim to the new head with
    claim_pr_job; then call begin_pr_action (job_type "address_ci_failures",
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
-   Grok Bot claims pr_review with claim_pr_job (job_type "pr_review") and
-   merges only after enforce-rules, security, game-performance, watchdog and
+   Code review claims pr_review with claim_pr_job (job_type "pr_review") and
+   CI merges only after enforce-rules, security, game-performance, watchdog and
    every selected path-scoped check pass. Never wait for a ci-green note,
-   never rerun failed jobs and never push empty commits. Review knowledge is
+   follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
+   and never push empty commits. Review knowledge is
    optional. After merge, mark feedback fixed,
    atomically claim the post_merge_verification lifecycle job with
    claim_pr_job (job_type "post_merge_verification"), verify merged main (desktop 1280x800 and mobile 390x844 for
