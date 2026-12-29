@@ -213,14 +213,16 @@ live labels and outputs `admitted`, and every heavy job runs only when
 before treating a pull request as green. Opening, reopening or pushing to a pull request, or adding or removing `ci:admitted`, cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). Marking a pull request ready starts no CI, and other label changes start no jobs and cancel nothing (feedback #315). See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
-**No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the
-mandatory checks or on the path-scoped browser checks. Do not wait for a
-maintainer to click **Re-run failed jobs**. Inspect the failed job log, fix
-the pull request or merge current `main` once an unrelated fix lands there,
+**No reruns.** Failed GitHub Actions jobs are never retried or rerun, including
+test failures, flakes and infrastructure failures, on the mandatory checks or
+on the path-scoped browser checks. Do not ask anyone to rerun a failed job.
+See the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
+Inspect the failed job log, fix
+the pull request or merge current `main` into the branch once an unrelated fix lands there,
 and push a new commit so a clean run starts. All four mandatory checks and
 every selected path-scoped check that runs on the pull request must pass
 before it is reviewed or merged. See
-[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass).
+[CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass).
 
 **Fail-fast cancellation on mandatory failure (feedback #260).** Each of the
 four mandatory jobs ends with a step that runs only when
@@ -331,8 +333,8 @@ The same contract applies to every person and every assistant.
    conflicts with `main`, CI removes `ci:admitted` and converts it to
    draft. The author then acquires `address_ci_failures` with `claim_pr_job`
    (`job_type: "address_ci_failures"`) before fixing it, pushes and marks it
-   ready again with `begin_pr_action` (`action: "mark_ready"`). Never rerun a
-   failed job and never push empty commits.
+   ready again with `begin_pr_action` (`action: "mark_ready"`). Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
+   and never push empty commits.
 5. **Review.** Once `enforce-rules`, `security`, `game-performance`,
    `watchdog` and every selected path-scoped check pass on the latest head,
    Code review acquires `pr_review` with `claim_pr_job` (`job_type: "pr_review"`)
@@ -411,7 +413,7 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
    `watchdog`, and every selected path-scoped check that runs on the pull
    request, finish on the latest head.
    Any failure or missing mandatory or selected path-scoped check blocks the
-   merge. Never rerun a failed job.
+   merge. Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
 5. **Review rubric** (under `pr_review` acquired with `claim_pr_job`,
    `job_type: "pr_review"`):
    - The PR references exactly one feedback item and has a valid

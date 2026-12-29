@@ -14,7 +14,7 @@ the full browser suite. See
 [path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main)
 for the rules and for handling a post-merge failure on `main`.
 
-Failed GitHub Actions jobs are never rerun. All four mandatory checks and
+Follow the [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). All four mandatory checks and
 every selected path-scoped check that runs on a pull request must pass
 before it is marked ready for review or merged. See
-[No reruns: every selected check must pass](docs/ci.md#no-reruns-every-selected-check-must-pass).
+[CI rerun policy: every selected check must pass](docs/ci.md#ci-rerun-policy-every-selected-check-must-pass).
