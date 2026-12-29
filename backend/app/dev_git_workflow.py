@@ -1112,7 +1112,10 @@ def _pre_ready_view(report: dict, pull: Pull | None, stage: str, claims: list[di
            "failed": pull.ci_failed or 0, "pending": pull.ci_pending or 0}
           if pull is not None and pull.ci_total is not None else None)
     send_backs = max((int(c.get("review_send_backs") or 0) for c in claims if c["job_type"] == "pr_review"), default=0)
-    ready_claim = next((c for c in claims if c["job_type"] == "ready_for_review"), None)
+    # Stage 4 is now address_ci_failures; retain support for legacy rows.
+    ready_claim = next((c for c in claims if c["job_type"] == "address_ci_failures"), None)
+    if ready_claim is None:
+        ready_claim = next((c for c in claims if c["job_type"] == "ready_for_review"), None)
     ready_gen = int(ready_claim["generation"]) if ready_claim and ready_claim.get("generation") else 0
     sha_changes = int(observation["sha_changes"]) if observation else 0
     had_ci_failure = bool(observation["had_ci_failure"]) if observation else False

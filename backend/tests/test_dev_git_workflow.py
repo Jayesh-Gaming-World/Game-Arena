@@ -960,7 +960,7 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
     monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(pull(2301, feedback, "draft")))
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     claims = {claim["job_type"]: claim for claim in view["claims"]}
-    assert set(claims) == {"ready_for_review", "pr_review"}
+    assert set(claims) == {"address_ci_failures", "pr_review"}
     seen = claims["pr_review"]
     assert seen["actor"] == "grok-bot"
     assert seen["status"] == "completed"
@@ -975,6 +975,20 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
         conn.execute("UPDATE pr_lifecycle_jobs SET review_url = 'javascript:alert(1)' WHERE job_type = 'pr_review'")
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     assert next(c for c in view["claims"] if c["job_type"] == "pr_review")["review_url"] is None
+
+
+@pytest.mark.parametrize("job_type", ["address_ci_failures", "ready_for_review"])
+def test_pre_ready_counts_current_and_legacy_stage_four_claims(job_type):
+    claim = {"job_type": job_type, "generation": 3, "status": "active"}
+    p = workflow.Pull(number=3202, feedback_id=1, has_feedback_header=True, state="draft",
+                      login=LOGIN, actor=ACTOR, has_owner_header=True)
+    view = workflow._pre_ready_view({"status": "in_progress"}, p, "pr_draft", [claim])
+    assert view["fix_iterations"] == 2
+    assert view["pass_count"] == 3
+    assert {s["key"]: s for s in view["steps"]}["ready"]["status"] == "active"
+    claim["status"] = "completed"
+    view = workflow._pre_ready_view({"status": "in_progress"}, p, "pr_draft", [claim])
+    assert {s["key"]: s for s in view["steps"]}["ready"]["status"] == "completed"
 
 
 def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):

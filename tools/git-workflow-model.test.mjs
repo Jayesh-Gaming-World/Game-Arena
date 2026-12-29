@@ -378,3 +378,18 @@ test("priority ties break by running checks, then queued checks, then recency", 
   ];
   assert.deepEqual(sortWorkflowRows(rows, "priority_moving").map(item => item.feedback_id), [23, 21, 22, 24]);
 });
+
+test("pre-ready fallback recognizes current and legacy stage 4 claims", () => {
+  for (const job_type of ["address_ci_failures", "ready_for_review"]) {
+    for (const [status, expected] of [["active", "active"], ["completed", "completed"]]) {
+      const draft = row({
+        feedback_status: "in_progress", stage: "pr_draft", pr_state: "draft",
+        claims: [job({ job_type, generation: 3, status })],
+      });
+      const pre = derivePreReady(draft);
+      assert.equal(pre.fix_iterations, 2);
+      assert.equal(pre.pass_count, 3);
+      assert.equal(pre.steps.find(s => s.key === "ready").status, expected);
+    }
+  }
+});

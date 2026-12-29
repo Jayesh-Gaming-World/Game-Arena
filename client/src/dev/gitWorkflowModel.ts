@@ -219,10 +219,10 @@ export function workflowActionLabel(value: string | null) {
 }
 
 const JOB_LABELS: Record<string, string> = {
-  ready_for_review: "Mark ready for review", pr_review: "PR review", post_merge_verification: "Post-merge check",
+  address_ci_failures: "Address CI failures", ready_for_review: "Address CI failures", pr_review: "PR review", post_merge_verification: "Post-merge check",
 };
 
-const JOB_ORDER: Record<string, number> = { ready_for_review: 0, pr_review: 1, post_merge_verification: 2 };
+const JOB_ORDER: Record<string, number> = { address_ci_failures: 0, ready_for_review: 0, pr_review: 1, post_merge_verification: 2 };
 
 export function workflowJobLabel(jobType: string) {
   return JOB_LABELS[jobType] ?? workflowActionLabel(jobType);
@@ -425,7 +425,8 @@ export function derivePreReady(row: WorkflowRow): PreReadySummary {
   const postReady = stage === "pr_ready" || stage === "merged" || stage === "post_merge" || stage === "closed";
   const isDraft = stage === "pr_draft" || (!postReady && row.pr_state === "draft");
   const sendBacks = row.claims.reduce((max, c) => c.job_type === "pr_review" ? Math.max(max, c.review_send_backs ?? 0) : max, 0);
-  const readyClaim = row.claims.find(c => c.job_type === "ready_for_review") ?? null;
+  const readyClaim = row.claims.find(c => c.job_type === "address_ci_failures")
+    ?? row.claims.find(c => c.job_type === "ready_for_review") ?? null;
   const readyGen = readyClaim?.generation ?? 0;
   const fixIterations = Math.max(sendBacks, Math.max(0, readyGen - 1));
   const passCount = 1 + fixIterations;
