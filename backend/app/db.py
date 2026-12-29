@@ -246,6 +246,13 @@ def init_db() -> None:
             from app.dev_git_workflow import init_workflow_monitor
 
             init_workflow_monitor()
+            from app.ci_queue import init_ci_queue
+
+            init_ci_queue()
+
+            from app.review_knowledge import init_review_knowledge
+
+            init_review_knowledge()
             return
         except Exception as error:  # noqa: BLE001 - startup retry until Postgres accepts connections
             last_error = error
@@ -253,4 +260,3 @@ def init_db() -> None:
                 break
             sleep(1)
     raise RuntimeError("Postgres is not ready") from last_error
-
