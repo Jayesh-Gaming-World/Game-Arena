@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1608,
+  "total_tests": 1628,
   "suites": [
     {
       "suite_name": "security",
@@ -5222,7 +5222,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 838,
+      "test_count": 858,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -7261,40 +7261,40 @@
           "test_name": "plan outputs list only the Lobby startup checks a pull request needs",
           "description": "Plan outputs list only the Lobby startup checks a pull request needs.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 98,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L98"
+          "line_number": 106,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L106"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::pushes to main and manual runs plan the full browser suite",
           "test_name": "pushes to main and manual runs plan the full browser suite",
           "description": "Pushes to main and manual runs plan the full browser suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 112,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L112"
+          "line_number": 120,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L120"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::the plan command writes GitHub outputs and fails open to the full suite",
           "test_name": "the plan command writes GitHub outputs and fails open to the full suite",
           "description": "The plan command writes GitHub outputs and fails open to the full suite.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 123,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L123"
+          "line_number": 131,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L131"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::browser jobs consume a successful same-revision artifact without rebuilding",
           "test_name": "browser jobs consume a successful same-revision artifact without rebuilding",
           "description": "Browser jobs consume a successful same-revision artifact without rebuilding.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 149,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L149"
+          "line_number": 157,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L157"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::each mandatory check has a fail-fast watcher that cancels only this run",
           "test_name": "each mandatory check has a fail-fast watcher that cancels only this run",
           "description": "Each mandatory check has a fail-fast watcher that cancels only this run.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
-          "line_number": 167,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L167"
+          "line_number": 175,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L175"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",
@@ -10655,6 +10655,166 @@
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
           "line_number": 182,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L182"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::committed registry is valid and maps the known owner pairs",
+          "test_name": "committed registry is valid and maps the known owner pairs",
+          "description": "Committed registry is valid and maps the known owner pairs.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 24,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L24"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::registry header says Jayesh's future dashboard will edit it",
+          "test_name": "registry header says Jayesh's future dashboard will edit it",
+          "description": "Registry header says Jayesh's future dashboard will edit it.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 32,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L32"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::registry lists maintainer agents with their stages",
+          "test_name": "registry lists maintainer agents with their stages",
+          "description": "Registry lists maintainer agents with their stages.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 36,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L36"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::registry validation rejects bad labels, duplicates and missing maintainers",
+          "test_name": "registry validation rejects bad labels, duplicates and missing maintainers",
+          "description": "Registry validation rejects bad labels, duplicates and missing maintainers.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 43,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L43"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::resolves plain, bulleted and bold Lifecycle-Owner lines case-insensitively",
+          "test_name": "resolves plain, bulleted and bold Lifecycle-Owner lines case-insensitively",
+          "description": "Resolves plain, bulleted and bold Lifecycle-Owner lines case-insensitively.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 69,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L69"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::missing, malformed and unregistered owners are problems",
+          "test_name": "missing, malformed and unregistered owners are problems",
+          "description": "Missing, malformed and unregistered owners are problems.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 81,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L81"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::label plan adds the registered label and removes other registered actor labels only",
+          "test_name": "label plan adds the registered label and removes other registered actor labels only",
+          "description": "Label plan adds the registered label and removes other registered actor labels only.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 89,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L89"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::attention reasons cover draft, conflicting, needs-main and ci-stopped on this head only",
+          "test_name": "attention reasons cover draft, conflicting, needs-main and ci-stopped on this head only",
+          "description": "Attention reasons cover draft, conflicting, needs-main and ci-stopped on this head only.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 100,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L100"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::owner note carries the hidden marker and the owner",
+          "test_name": "owner note carries the hidden marker and the owner",
+          "description": "Owner note carries the hidden marker and the owner.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 110,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L110"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::backfill labels unlabeled PRs and posts one note per head, updating instead of reposting",
+          "test_name": "backfill labels unlabeled PRs and posts one note per head, updating instead of reposting",
+          "description": "Backfill labels unlabeled PRs and posts one note per head, updating instead of reposting.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 148,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L148"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::missing or unregistered owner fails the check",
+          "test_name": "missing or unregistered owner fails the check",
+          "description": "Missing or unregistered owner fails the check.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 167,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L167"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::pull request events handle only that PR, and read-only runs write nothing",
+          "test_name": "pull request events handle only that PR, and read-only runs write nothing",
+          "description": "Pull request events handle only that PR, and read-only runs write nothing.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 174,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L174"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::a PR that no longer needs attention gets no new note",
+          "test_name": "a PR that no longer needs attention gets no new note",
+          "description": "A PR that no longer needs attention gets no new note.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 183,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L183"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::workflow is cheap, safe and never dispatches or uses pull_request_target",
+          "test_name": "workflow is cheap, safe and never dispatches or uses pull_request_target",
+          "description": "Workflow is cheap, safe and never dispatches or uses pull_request_target.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 191,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L191"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::ownership contract is published and linked from CONTRIBUTING.md",
+          "test_name": "ownership contract is published and linked from CONTRIBUTING.md",
+          "description": "Ownership contract is published and linked from CONTRIBUTING.md.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 207,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L207"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::header lines must be Feedback then Lifecycle-Owner at the top",
+          "test_name": "header lines must be Feedback then Lifecycle-Owner at the top",
+          "description": "Header lines must be Feedback then Lifecycle-Owner at the top.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 219,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L219"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::Feedback line must not link to a pull request or issue",
+          "test_name": "Feedback line must not link to a pull request or issue",
+          "description": "Feedback line must not link to a pull request or issue.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 228,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L228"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::a misplaced header fails the labeler check",
+          "test_name": "a misplaced header fails the labeler check",
+          "description": "A misplaced header fails the labeler check.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 235,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L235"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::PR template starts with the Feedback and Lifecycle-Owner lines",
+          "test_name": "PR template starts with the Feedback and Lifecycle-Owner lines",
+          "description": "PR template starts with the Feedback and Lifecycle-Owner lines.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 241,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L241"
+        },
+        {
+          "test_id": "tools/pr-owner-labels.test.mjs::enforce-rules still accepts a body whose first two lines are the headers",
+          "test_name": "enforce-rules still accepts a body whose first two lines are the headers",
+          "description": "Enforce-rules still accepts a body whose first two lines are the headers.",
+          "file_path": "tools/pr-owner-labels.test.mjs",
+          "line_number": 247,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L247"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",
