@@ -1,7 +1,7 @@
 # Bot collaboration MCP — V1: PR inquiries
 
 Game Arena's existing authenticated `/mcp` endpoint provides a durable, private
-mailbox for contributor agents and the maintainer. It does **not** replace GitHub
+mailbox for the maintainer and Build Agents run by contributors. It does **not** replace GitHub
 review, the feedback workflow, or PR lifecycle claims. There is no separate
 network service, and there are no new GitHub mutations.
 
