@@ -142,6 +142,7 @@ async function run(browser, mobile) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   let mode = "ok";
+  const reviewKnowledgeWrites = [];
   const gameStatuses = new Map(gameSlugs.map(slug => [slug, slug === "pool-masters" ? "suspended" : "active"]));
   const patchRequests = [];
   let rejectSave = false;
@@ -167,6 +168,12 @@ async function run(browser, mobile) {
     if (path.startsWith("/api/")) {
       if (path === "/api/version") return route.fulfill({ json: build });
       if (path === "/api/me") return route.fulfill({ json: { display_name: "jayeshVenkat", provider: "google", games_played: 0, best_score: 0, average_score: 0, progress_scope: "x", is_dev: true } });
+      if (path === "/api/dev/review-knowledge") {
+        if(request.method()!=="GET")reviewKnowledgeWrites.push(request.method());
+        const rules=[{id:31,rule:"Never show a zero balance for unknown wallet state.",paths:["client/src/App.tsx"],scope:"arena_shell",game:null,tags:["wallet","errors"],hit_count:9,sources:[{kind:"feedback",feedback_id:291}]},{id:32,rule:"Use exact head verification before claiming a PR.",paths:["backend/app/pr_lifecycle.py"],scope:"arena_shell",game:null,tags:["ci"],hit_count:3,sources:[{kind:"review",pr_number:244,review_id:6529305453,url:"https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244#pullrequestreview-6529305453"}]}].filter(r=>(!url.searchParams.get("q")||r.rule.toLowerCase().includes(url.searchParams.get("q").toLowerCase()))&&(!url.searchParams.get("tag")||r.tags.includes(url.searchParams.get("tag"))));
+        const weekly=[{week:"2026-12-21",actor:"overall",prs:4,completed_prs:3,timed_follow_ups:2,timed_first_requests:2,average_review_rounds:1.7,first_pass_approval_rate:0.5,average_follow_up_seconds:1800,average_first_requested_changes_seconds:600,repeat_rule_hits:2},{week:"2026-12-28",actor:"chatgpt",prs:1,completed_prs:0,timed_follow_ups:0,timed_first_requests:0,average_review_rounds:null,first_pass_approval_rate:null,average_follow_up_seconds:null,average_first_requested_changes_seconds:null,repeat_rule_hits:0}];
+        return route.fulfill({json:{rules,weekly,total:rules.length,coverage:{recorded_reviews:5,recorded_prs:4,note:"Observed reviews only"}}});
+      }
       if (path === "/api/dev/active-players") {
         if (mode === "error") return route.fulfill({ status: 500, json: { detail: "boom" } });
         if (mode === "empty") return route.fulfill({ json: { summary: { total_online: 0, playing: 0, hanging_out: 0, solo: 0, dual: 0, one_v_one: 0, desktop: 0, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
@@ -235,7 +242,7 @@ async function run(browser, mobile) {
   // #188: keep every developer action visible and reachable in the responsive menu.
   async function checkDeveloperMenu(label, columns, mustFit) {
     const selector = '[id^="developer-tool-"]';
-    const ids = ["feedbacks", "git-workflow", "players", "games", "boosts", "reload", "economy", "contributors", "test-suites", "startup"];
+    const ids = ["feedbacks", "git-workflow", "review-knowledge", "players", "games", "boosts", "reload", "economy", "contributors", "test-suites", "startup"];
     const menu = page.locator(selector);
     assert.deepEqual(await menu.evaluateAll(nodes => nodes.map(node => node.id)),
       ids.map(id => "developer-tool-" + id), label + " all developer actions remain in order");
@@ -787,6 +794,29 @@ async function run(browser, mobile) {
   assert.match(await page.getByRole("alert").innerText(), /Could not load active players/);
   await noOverflow(page, tag + " error");
 
+  // Review Knowledge: search, source links, unknown metrics, actor filter and responsive layout.
+  await page.getByRole("button", {name:"Back to Developer tools"}).click();
+  await activate(page.locator("#developer-tool-review-knowledge"));
+  const knowledge=page.getByRole("dialog",{name:"Review Knowledge",exact:true});
+  await knowledge.getByText("Never show a zero balance for unknown wallet state.").waitFor();
+  assert.equal(await knowledge.locator("[data-rule-id]").first().getAttribute("data-rule-id"),"31");
+  await knowledge.getByText("Feedback #291", {exact:true}).waitFor();
+  await knowledge.getByLabel("Search rules").fill("exact head");
+  await knowledge.getByText("Use exact head verification before claiming a PR.").waitFor();
+  assert.equal(await knowledge.locator("[data-rule-id]").count(),1);
+  assert.equal(await knowledge.locator("a.devfb-prlink").getAttribute("href"),"https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244#pullrequestreview-6529305453");
+  await knowledge.getByLabel("Search rules").fill("");
+  await knowledge.getByText("Never show a zero balance for unknown wallet state.").waitFor();
+  await activate(knowledge.getByRole("button",{name:"Review trends",exact:true}));
+  await knowledge.getByText("50%",{exact:true}).waitFor();
+  await knowledge.getByLabel("Actor").selectOption("chatgpt");
+  await knowledge.getByText("Unknown",{exact:true}).first().waitFor();
+  const verifyKnowledge=async(label)=>{const m=await knowledge.evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}));assert.ok(m.scroll<=m.width+1,label+" knowledge has no horizontal overflow");await noClipOrOverlap(page,".devrk-card",label+" knowledge cards");await page.screenshot({path:"review-knowledge-"+label+".png",animations:"disabled",caret:"hide"});};
+  await verifyKnowledge(tag);
+  if(mobile){await page.setViewportSize({width:844,height:390});await page.waitForTimeout(350);await verifyKnowledge("landscape");await page.setViewportSize(viewport);}
+  await activate(knowledge.getByRole("button",{name:"Back to Developer",exact:true}));
+  await knowledge.waitFor({state:"hidden"});
+  assert.deepEqual(reviewKnowledgeWrites,[], tag+" knowledge is read-only");
   assert.deepEqual(errors, [], tag + " page errors");
   await context.close();
   console.log("ok", tag);
