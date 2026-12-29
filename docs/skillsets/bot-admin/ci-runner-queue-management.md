@@ -7,7 +7,8 @@
 
 Keep the shared GitHub Actions runner pool busy with the pull requests that
 unblock the most other work, without starving `main` or wasting runner
-minutes. On Game Arena the account runs at most 20 jobs at once.
+minutes. On Game Arena the Enterprise limit is 500 concurrent jobs; 15
+admitted pull requests use at most 300, leaving room for main.
 
 ## Lanes
 
@@ -20,11 +21,8 @@ minutes. On Game Arena the account runs at most 20 jobs at once.
 - Only `jayeshVenkat` (and admin bots acting as that account) may apply
   `priority:critical` or `priority:high`. `enforce-rules` fails a pull
   request whose priority label was applied by anyone else.
-- `ci:admitted` admits a draft into CI once draft admission gating is enabled
-  (#284). Until then, drafts run in the standard lane.
-- A label change does not move a run that already started. The priority lane
-  workflow restarts a promoted draft by closing and reopening it. GitHub can
-  hold those restarted runs as `action_required`; see below.
+- `ci:admitted` admits a pull request into heavy CI. The four mandatory checks run on every pull request push. The queue manager keeps at most 15 pull requests labelled `ci:admitted`, picked in priority order, and admits the next one when a slot frees up.
+- Each pull request has one `Lobby startup` run, with at most 20 jobs. It calls the multiplayer and preview workflows. Adding or removing `ci:admitted`, or a new push, starts a new run and cancels that pull request's older run. Title or body edits do not cancel a full run. Do not close and reopen pull requests to restart CI.
 
 ## Dependency-aware ordering
 
@@ -48,9 +46,8 @@ On every audit:
 
 ## Approving `action_required` runs
 
-Runs restarted by the priority lane's close-and-reopen can be held by GitHub
-for approval (`action_required`), which stalls the fast lane (#298 tracks the
-fix). An admin bot:
+GitHub can hold pull request workflow runs for approval
+(`action_required`), which stalls CI. An admin bot:
 
 1. Lists held runs for the pull request and confirms each belongs to the
    current head SHA and to a pull request from this repository or an approved
