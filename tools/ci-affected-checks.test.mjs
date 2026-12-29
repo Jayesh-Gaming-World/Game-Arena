@@ -1,12 +1,12 @@
 // Feedback #222: pull requests run only the browser checks their changed files need.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BROWSER_SUITES } from "./ci-browser-suites.mjs";
-import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, affectedGateScope, backendTestsForPaths, classifyFile } from "./ci-affected-checks.mjs";
+import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, affectedGateScope, backendTestsForPaths, classifyFile, developerFeatureScope } from "./ci-affected-checks.mjs";
 
 const run = files => BROWSER_CHECKS.filter(check => affectedChecks({ event: "pull_request", files }).checks[check]);
 const pr = files => affectedChecks({ event: "pull_request", files });
@@ -59,6 +59,42 @@ test("Node unit tests alone do not start browser suites", () => {
 
 test("developer backend changes run the developer page checks, not game suites", () => {
   assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Skillset UI"]);
+});
+
+test("developer coordination and test catalog select only their documented consumers", () => {
+  const catalog = "backend/app/test_suites_catalog.json";
+  const developer = [
+    "backend/app/ci_queue.py",
+    "backend/app/review_knowledge.py",
+    "backend/app/bot_collaboration.py",
+    "backend/app/bot_admin_actions.py",
+    "backend/tests/test_bot_collaboration.py",
+  ];
+  const devChecks = ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
+  const ready = existsSync(new URL("./ci-backend-dependencies.py", import.meta.url));
+  assert.deepEqual(developerFeatureScope(catalog, true).checks, ["Test Suites UI"]);
+  assert.equal(developerFeatureScope(catalog, false).kind, "full");
+  for (const path of developer) {
+    assert.deepEqual(developerFeatureScope(path, true).checks, devChecks, path);
+    assert.equal(developerFeatureScope(path, false).kind, "full", path);
+    assert.deepEqual(run([path]), ready ? devChecks : BROWSER_CHECKS, path);
+  }
+  assert.deepEqual(run([catalog]), ready ? ["Test Suites UI"] : BROWSER_CHECKS);
+  assert.deepEqual(run([catalog, ...developer]), ready ? devChecks : BROWSER_CHECKS);
+  const mixed = run([catalog, "client/src/bowling/Lane.tsx"]);
+  assert.deepEqual(mixed, ready ? ["Test Suites UI", "Arena Boosts UI", "Strike Zone UI", "two-players"] : BROWSER_CHECKS);
+  for (const path of [
+    "backend/app/main.py", "backend/app/db.py", "backend/app/auth.py",
+    "backend/tools/feedback.py", "backend/app/unknown_coordination.py",
+  ]) assert.equal(pr([catalog, ...developer, path]).full, true, path);
+  for (const event of ["push", "workflow_dispatch"]) {
+    const result = affectedChecks({ event, files: [catalog, ...developer] });
+    assert.equal(result.full, true);
+    assert.equal(BROWSER_CHECKS.every(check => result.checks[check]), true);
+  }
+  const gate = affectedGateScope({ files: [catalog] });
+  assert.ok(Array.isArray(gate.backend) && gate.backend.includes("backend/tests/test_dev_test_suites.py"));
+  assert.ok(Array.isArray(gate.node) && gate.node.includes("tools/test-suites-catalog.test.mjs"));
 });
 
 test("shared gameplay, auth or lobby backend changes run the full browser suite", () => {
