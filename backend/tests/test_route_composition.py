@@ -7,8 +7,19 @@ from app.main import app
 from app.schemas import CricketLeaderboardEntry, LeaderboardEntry, ScoreOut, StatsOut
 
 
-def _api_routes():
-    return [route for route in app.routes if isinstance(route, APIRoute)]
+def _application_routes():
+    # FastAPI may store included routers as lazy wrappers rather than copying
+    # their routes into app.routes. Check the effective registration order.
+    for route in app.routes:
+        contexts = getattr(route, "effective_route_contexts", None)
+        if contexts is None:
+            yield route
+        else:
+            yield from contexts()
+
+
+def _api_routes(routes):
+    return [route for route in routes if isinstance(getattr(route, "original_route", route), APIRoute)]
 
 
 def test_score_router_preserves_http_contract():
@@ -21,7 +32,8 @@ def test_score_router_preserves_http_contract():
         ("GET", "/api/stats", score_routes.stats, StatsOut, None),
         ("GET", "/api/scores/{score_id}", score_routes.get_score, ScoreOut, None),
     ]
-    routes = _api_routes()
+    application_routes = list(_application_routes())
+    routes = _api_routes(application_routes)
     indices = []
     for method, path, endpoint, response_model, status in expected:
         matches = [route for route in routes if route.path == path and method in route.methods]
@@ -36,9 +48,9 @@ def test_score_router_preserves_http_contract():
         indices.append(routes.index(route))
     # In particular, a static web mount can never swallow any of these APIs.
     assert indices == list(range(indices[0], indices[0] + len(expected)))
-    for route in app.routes:
+    for route in application_routes:
         if getattr(route, "name", None) == "web":
-            assert app.routes.index(route) > app.routes.index(routes[indices[-1]])
+            assert application_routes.index(route) > application_routes.index(routes[indices[-1]])
     readiness = next(route for route in routes if route.path == "/api/ready")
     assert routes.index(readiness) < indices[0]
 
@@ -56,7 +68,8 @@ def test_dev_control_router_registration_preserves_order_and_metadata():
     )
     # No duplicate registrations or changed status, auth dependencies, response
     # schema or operation visibility from the composed module.
-    routes = _api_routes()
+    application_routes = list(_application_routes())
+    routes = _api_routes(application_routes)
     indices = []
     for router in routers:
         for original in router.routes:
