@@ -437,6 +437,8 @@ def test_template_pr_keeps_its_stage_once_claimed(client, dev, monitor_db, monke
 def test_github_fixed_pagination_is_bounded_and_never_follows_remote_links(monkeypatch):
     seen = []
     def handler(request):
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request)
         page = int(request.url.params["page"])
         assert request.url.host == "api.github.com"
@@ -815,6 +817,8 @@ def mock_github(monkeypatch, handler):
 def test_unchanged_first_page_reuses_cached_pulls_on_304(client, workflow_cache, monkeypatch):
     seen = []
     def handler(request):
+        if "/actions/" in request.url.path:
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request.headers.get("if-none-match"))
         assert "authorization" not in request.headers
         if request.headers.get("if-none-match") == 'W/"inventory-1"':
@@ -874,6 +878,8 @@ def test_not_modified_does_not_consume_rolling_hour_attempt(client, workflow_cac
     seen = []
 
     def handler(request):
+        if "/actions/" in request.url.path:
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request.headers.get("if-none-match"))
         if request.headers.get("if-none-match") == 'W/"inventory-1"':
             return httpx.Response(304)
@@ -1210,6 +1216,12 @@ def test_pre_ready_draft_ci_check_runs_and_rate_limit_fallback(monkeypatch):
             ]})
         if request.url.path.endswith(f"/{sha_fail}/check-runs"):
             return httpx.Response(403, json={"message": "API rate limit exceeded"})
+        if request.url.path == f"/repos/{REPO}/actions/runs":
+            assert "authorization" not in request.headers
+            return httpx.Response(200, json={"workflow_runs": [{
+                "id": 79, "workflow_id": 1, "head_sha": sha_ok, "status": "completed",
+                "conclusion": "success", "created_at": NOW.isoformat(),
+            }]})
         raise AssertionError(f"Unexpected URL {request.url}")
 
     original_client = httpx.Client
@@ -1221,6 +1233,7 @@ def test_pre_ready_draft_ci_check_runs_and_rate_limit_fallback(monkeypatch):
     by_num = {p.number: p for p in fetched.pulls}
     assert by_num[3101].head_ref == "feat/ok"
     assert (by_num[3101].ci_total, by_num[3101].ci_passed, by_num[3101].ci_failed, by_num[3101].ci_pending) == (3, 2, 0, 1)
+    assert (by_num[3101].total_checks, by_num[3101].passed_checks) == (1, 1)
     # 403 on check-runs degrades gracefully without failing the PR snapshot.
     assert by_num[3102].ci_total is None
 
@@ -1252,3 +1265,74 @@ def test_pre_ready_tracks_draft_ci_and_fix_iterations(client, dev, monitor_db, m
     assert row2["pre_ready"]["summary_label"] == "Fixing · pass 2"
     assert row2["pre_ready"]["pass_count"] == 2
     assert {s["key"]: s for s in row2["pre_ready"]["steps"]}["draft_ci"]["badge"] == "×2"
+
+
+def test_open_pull_exposes_priority_labels_and_ci_counts(client, dev, monitor_db, monkeypatch):
+    item = report(2810, status="in_progress")
+    raw = pull(2810, item, "draft")
+    raw["labels"] = [{"name": "actor:grok-bot"}, {"name": "priority:high"}]
+    raw["updated_at"] = NOW.isoformat()
+    raw["head"] = {"sha": "b" * 40}
+    parsed = workflow._parse_pull(raw)
+    assert parsed is not None
+    assert parsed.labels == ("actor:grok-bot", "priority:high")
+    assert workflow.priority_tier(parsed.labels) == "high"
+    critical = workflow._parse_pull({**raw, "labels": [{"name": "priority:high"}, {"name": "priority:critical"}]})
+    assert workflow.priority_tier(critical.labels) == "critical"
+    enriched = workflow.replace(parsed, running_checks=5, queued_checks=2, passed_checks=7, failed_checks=1, total_checks=15)
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("ok", NOW, True, (enriched,)))
+    row = next(row for row in read(client, dev, feedback_id=item)["rows"] if row["feedback_id"] == item)
+    assert row["labels"] == ["actor:grok-bot", "priority:high"]
+    assert row["priority_tier"] == "high"
+    assert row["pr_updated_at"] == NOW.isoformat()
+    assert (row["running_checks"], row["queued_checks"], row["passed_checks"], row["failed_checks"], row["total_checks"]) == (5, 2, 7, 1, 15)
+
+
+def test_ci_counts_use_active_run_jobs_without_per_pull_storm(monkeypatch):
+    sha = "c" * 40
+    raw = pull(2901, 1, "draft")
+    raw["head"] = {"sha": sha}
+    raw["labels"] = [{"name": "priority:critical"}]
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        assert "authorization" not in request.headers
+        if request.url.path == f"/repos/{REPO}/pulls":
+            return httpx.Response(200, json=[raw])
+        if request.url.path == f"/repos/{REPO}/actions/runs":
+            return httpx.Response(200, json={"workflow_runs": [{
+                "id": 77, "workflow_id": 1, "head_sha": sha, "status": "in_progress",
+                "conclusion": None, "created_at": NOW.isoformat(),
+            }, {
+                "id": 78, "workflow_id": 2, "head_sha": sha, "status": "completed",
+                "conclusion": "success", "created_at": NOW.isoformat(),
+            }]})
+        if request.url.path == f"/repos/{REPO}/actions/runs/77/jobs":
+            return httpx.Response(200, json={"jobs": [
+                {"status": "in_progress", "conclusion": None},
+                {"status": "in_progress", "conclusion": None},
+                {"status": "queued", "conclusion": None},
+                {"status": "completed", "conclusion": "success"},
+                {"status": "completed", "conclusion": "failure"},
+            ]})
+        if request.url.path == f"/repos/{REPO}/commits/{sha}/check-runs":
+            return httpx.Response(200, json={"check_runs": [
+                {"status": "completed", "conclusion": "success"},
+                {"status": "in_progress", "conclusion": None},
+            ]})
+        raise AssertionError(request.url.path)
+
+    mock_github(monkeypatch, handler)
+    fetched = workflow._fetch_pulls()
+    found = fetched.pulls[0]
+    assert (found.ci_total, found.ci_passed, found.ci_pending) == (2, 1, 1)
+    assert found.priority_tier if hasattr(found, "priority_tier") else workflow.priority_tier(found.labels) == "critical"
+    assert workflow.priority_tier(found.labels) == "critical"
+    assert found.running_checks == 2
+    assert found.queued_checks == 1
+    assert found.passed_checks == 2  # one job success plus one completed successful workflow
+    assert found.failed_checks == 1
+    assert found.total_checks == 6
+    assert calls.count(f"/repos/{REPO}/actions/runs") == 1
+    assert sum(path.endswith("/jobs") for path in calls) == 1

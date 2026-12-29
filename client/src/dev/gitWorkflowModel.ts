@@ -103,9 +103,26 @@ export interface WorkflowRow {
   pr_url: string | null;
   owner_login: string | null;
   actor: string | null;
+  labels?: string[];
+  priority_tier?: PriorityTier | string | null;
+  pr_updated_at?: string | null;
+  running_checks?: number;
+  queued_checks?: number;
+  passed_checks?: number;
+  failed_checks?: number;
+  total_checks?: number;
   claims: WorkflowClaim[];
   pre_ready?: PreReadySummary | null;
 }
+
+export type PriorityTier = "critical" | "high" | "standard";
+export type WorkflowSort = "priority_moving" | "moving" | "updated";
+export const DEFAULT_WORKFLOW_SORT: WorkflowSort = "priority_moving";
+export const WORKFLOW_SORT_OPTIONS: { value: WorkflowSort; label: string }[] = [
+  ["priority_moving", "Priority & Moving"],
+  ["moving", "Moving now (Active CI)"],
+  ["updated", "Newest / Updated"],
+].map(([value, label]) => ({ value: value as WorkflowSort, label }));
 
 export interface WorkflowSnapshot {
   server_time: string;
@@ -496,4 +513,47 @@ export function derivePostReadySteps(row: WorkflowRow, now: number | null): Post
     { key: "verify", label: "Verify", status: verifyStatus, detail: verifyDetail },
     { key: "closed", label: "Closed", status: isClosed ? "completed" : "pending", detail: isClosed ? "Closed" : null },
   ];
+}
+
+
+const PRIORITY_RANK: Record<PriorityTier, number> = { critical: 0, high: 1, standard: 2 };
+
+function checkCount(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** GitHub priority labels, with priority:critical winning if both labels are present. */
+export function workflowPriorityTier(row: WorkflowRow): PriorityTier {
+  const stored = row.priority_tier;
+  if (stored === "critical" || stored === "high" || stored === "standard") return stored;
+  const labels = (row.labels ?? []).map(label => label.trim().toLowerCase());
+  if (labels.includes("priority:critical")) return "critical";
+  if (labels.includes("priority:high")) return "high";
+  return "standard";
+}
+
+export function workflowPriorityLabel(tier: PriorityTier): string | null {
+  if (tier === "critical") return "Critical";
+  if (tier === "high") return "High";
+  return null;
+}
+
+function workflowUpdatedMs(row: WorkflowRow): number {
+  return parsedTime(row.pr_updated_at) ?? 0;
+}
+
+/** Sort the loaded workflow rows. Default Priority & Moving ranks
+ * priority:critical, then priority:high, then standard, then running checks,
+ * then queued checks, then the most recently updated pull request. */
+export function sortWorkflowRows(rows: readonly WorkflowRow[], sort: WorkflowSort = DEFAULT_WORKFLOW_SORT): WorkflowRow[] {
+  return rows.map((row, index) => ({ row, index })).sort((a, b) => {
+    const tier = PRIORITY_RANK[workflowPriorityTier(a.row)] - PRIORITY_RANK[workflowPriorityTier(b.row)];
+    const running = checkCount(b.row.running_checks) - checkCount(a.row.running_checks);
+    const queued = checkCount(b.row.queued_checks) - checkCount(a.row.queued_checks);
+    const recent = workflowUpdatedMs(b.row) - workflowUpdatedMs(a.row) || b.row.feedback_id - a.row.feedback_id;
+    const stable = a.index - b.index;
+    if (sort === "updated") return recent || stable;
+    if (sort === "moving") return running || queued || tier || recent || stable;
+    return tier || running || queued || recent || stable;
+  }).map(item => item.row);
 }

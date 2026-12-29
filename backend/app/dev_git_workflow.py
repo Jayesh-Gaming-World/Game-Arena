@@ -7,7 +7,7 @@ a shared observation cache only; it never writes feedback, claims or PRs.
 This module accepts no GitHub API credential and exposes no invocation proof.
 """
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -52,7 +52,7 @@ GITHUB_FETCH_LEASE_SECONDS = 45
 # merged state or the PR body headers the monitor reads, so it is not a hint.
 WEBHOOK_ACTIONS = frozenset({
     "opened", "reopened", "edited", "ready_for_review",
-    "converted_to_draft", "closed",
+    "converted_to_draft", "closed", "labeled", "unlabeled",
 })
 webhook_router = APIRouter()
 # Fixed page URL only: never follow provider-supplied pagination/redirect URLs.
@@ -100,6 +100,12 @@ class Pull:
     ci_passed: int | None = None
     ci_failed: int | None = None
     ci_pending: int | None = None
+    labels: tuple[str, ...] = ()
+    running_checks: int = 0
+    queued_checks: int = 0
+    passed_checks: int = 0
+    failed_checks: int = 0
+    total_checks: int = 0
 
 
 @dataclass(frozen=True)
@@ -167,12 +173,36 @@ def _parse_pull(raw: object) -> Pull | None:
              and isinstance(label.get("name"), str)} if isinstance(labels, list) else set()
     priority = "critical" if "priority:critical" in names else "high" if "priority:high" in names else None
     created_at = raw.get("created_at") if isinstance(raw.get("created_at"), str) and len(raw["created_at"]) <= 64 else None
-    updated_at = raw.get("updated_at") if isinstance(raw.get("updated_at"), str) and len(raw["updated_at"]) <= 64 else None
+    updated_at = raw.get("updated_at") if isinstance(raw.get("updated_at"), str) and 0 < len(raw["updated_at"]) <= 64 else None
     raw_ref = head.get("ref") if head else None
     head_ref = raw_ref[:120] if isinstance(raw_ref, str) and raw_ref.strip() else None
     return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
                 title, sha, priority,
-                created_at=created_at, updated_at=updated_at, head_ref=head_ref)
+                created_at=created_at, updated_at=updated_at, head_ref=head_ref,
+                labels=_parse_labels(labels))
+
+
+def _parse_labels(raw: object) -> tuple[str, ...]:
+    if not isinstance(raw, list):
+        return ()
+    names = []
+    for item in raw[:40]:
+        name = item.get("name") if isinstance(item, dict) else item if isinstance(item, str) else None
+        if isinstance(name, str):
+            name = name.strip()
+            if 0 < len(name) <= 80:
+                names.append(name)
+    return tuple(names)
+
+
+def priority_tier(labels: tuple[str, ...] | list[str] | None) -> str:
+    names = {label.casefold() for label in labels or () if isinstance(label, str)}
+    if "priority:critical" in names:
+        return "critical"
+    if "priority:high" in names:
+        return "high"
+    return "standard"
+
 
 
 @dataclass(frozen=True)
@@ -225,8 +255,9 @@ def _fetch_pulls() -> PullSnapshot:
             )
             if page == 1 and response.status_code == 304 and "If-None-Match" in headers:
                 cached = memo.cached
+                pulls_304 = _attach_ci_counts(client, cached.pulls, cached.pulls)
                 _conditional.set(_Conditional(memo.etag, cached, memo.etag, True))
-                return PullSnapshot("ok", datetime.now(timezone.utc), cached.complete, cached.pulls)
+                return PullSnapshot("ok", datetime.now(timezone.utc), cached.complete, pulls_304)
             response.raise_for_status()
             if page == 1:
                 etag = response.headers.get("etag")
@@ -240,13 +271,15 @@ def _fetch_pulls() -> PullSnapshot:
             if "next" not in response.links:
                 complete = True
                 break
-    # Duplicates can occur if GitHub updates its pagination during the read.
-    # Keep the first observation and explicitly treat a shifted inventory as
-    # incomplete so absence is never presented as a verified lack of PR.
-    unique = {pull.number: pull for pull in reversed(pulls)}
-    complete = complete and len(unique) == len(pulls)
-    enriched = _enrich_draft_check_runs(unique, memo.cached if memo is not None else None)
-    snapshot = PullSnapshot("ok", datetime.now(timezone.utc), complete, tuple(enriched.values()))
+        # Duplicates can occur if GitHub updates its pagination during the read.
+        # Keep the first observation and explicitly treat a shifted inventory as
+        # incomplete so absence is never presented as a verified lack of PR.
+        unique = {pull.number: pull for pull in reversed(pulls)}
+        complete = complete and len(unique) == len(pulls)
+        cached = memo.cached if memo is not None else None
+        enriched = _enrich_draft_check_runs(unique, cached)
+        pulls_tuple = _attach_ci_counts(client, tuple(enriched.values()), cached.pulls if cached is not None else ())
+        snapshot = PullSnapshot("ok", datetime.now(timezone.utc), complete, pulls_tuple)
     if memo is not None:
         _conditional.set(_Conditional(memo.etag, memo.cached, etag if isinstance(etag, str) and len(etag) <= 256 else None))
     return snapshot
@@ -317,6 +350,169 @@ def _enrich_draft_check_runs(unique: dict[int, Pull], cached: PullSnapshot | Non
     except (httpx.HTTPError, ValueError, TypeError):
         pass
     return out
+
+
+GITHUB_RUNS_URL = f"https://api.github.com/repos/{REPOSITORY}/actions/runs"
+GITHUB_JOB_FETCH_LIMIT = 6
+_ACTIVE_RUN_STATUSES = frozenset({"in_progress", "queued", "pending", "waiting", "requested"})
+_QUEUED_RUN_STATUSES = frozenset({"queued", "pending", "waiting", "requested"})
+_QUEUED_JOB_STATUSES = frozenset({"queued", "pending", "waiting", "requested"})
+
+
+def _run_time(run: dict) -> str:
+    value = run.get("run_started_at") or run.get("created_at") or ""
+    return value if isinstance(value, str) else ""
+
+
+def _latest_runs_by_sha(runs: list[dict], shas: set[str]) -> dict[str, list[dict]]:
+    latest: dict[tuple[str, object], dict] = {}
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        sha = run.get("head_sha")
+        if not isinstance(sha, str):
+            continue
+        sha = sha.casefold()
+        if sha not in shas:
+            continue
+        key = (sha, run.get("workflow_id") or run.get("name"))
+        previous = latest.get(key)
+        if previous is None or _run_time(run) >= _run_time(previous):
+            latest[key] = run
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for (sha, _), run in latest.items():
+        grouped[sha].append(run)
+    return grouped
+
+
+def _count_jobs(jobs: list) -> dict[str, int]:
+    counts = {"running_checks": 0, "queued_checks": 0, "passed_checks": 0, "failed_checks": 0, "total_checks": 0}
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        counts["total_checks"] += 1
+        status = job.get("status")
+        conclusion = job.get("conclusion")
+        if status == "in_progress":
+            counts["running_checks"] += 1
+        elif status in _QUEUED_JOB_STATUSES:
+            counts["queued_checks"] += 1
+        elif status == "completed" and conclusion == "success":
+            counts["passed_checks"] += 1
+        elif status == "completed" and conclusion in ("failure", "timed_out"):
+            counts["failed_checks"] += 1
+    return counts
+
+
+def _count_run(run: dict) -> dict[str, int]:
+    counts = {"running_checks": 0, "queued_checks": 0, "passed_checks": 0, "failed_checks": 0, "total_checks": 1}
+    status = run.get("status")
+    conclusion = run.get("conclusion")
+    if status == "in_progress":
+        counts["running_checks"] = 1
+    elif status in _QUEUED_RUN_STATUSES:
+        counts["queued_checks"] = 1
+    elif status == "completed" and conclusion == "success":
+        counts["passed_checks"] = 1
+    elif status == "completed" and conclusion in ("failure", "timed_out"):
+        counts["failed_checks"] = 1
+    return counts
+
+
+def _add_counts(target: dict[str, int], extra: dict[str, int]) -> None:
+    for key, value in extra.items():
+        target[key] += value
+
+
+def _attach_ci_counts(client: httpx.Client, pulls: tuple[Pull, ...], previous: tuple[Pull, ...] = ()) -> tuple[Pull, ...]:
+    """Attach priority-independent CI movement counts from recent workflow runs.
+
+    One bounded Actions listing covers open PR heads. Job listings are fetched
+    only for active runs, and only up to GITHUB_JOB_FETCH_LIMIT, so a refresh
+    cannot fan out into one request per pull request. Failures keep the previous
+    counts and never fail the pull inventory.
+    """
+    open_pulls = [pull for pull in pulls if pull.state in ("draft", "ready") and pull.head_sha]
+    if not open_pulls:
+        return pulls
+    previous_by_sha = {pull.head_sha: pull for pull in previous if pull.head_sha}
+    headers = {"Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "Game-Arena-workflow-monitor"}
+    try:
+        response = client.get(
+            GITHUB_RUNS_URL,
+            params={"per_page": 100, "page": 1},
+            headers=headers,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        if not isinstance(runs, list):
+            raise ValueError("Invalid GitHub workflow runs.")
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        _log_refresh_failure(exc)
+        restored = []
+        for pull in pulls:
+            prior = previous_by_sha.get(pull.head_sha) if pull.head_sha else None
+            if prior is None:
+                restored.append(pull)
+            else:
+                restored.append(replace(
+                    pull,
+                    running_checks=prior.running_checks,
+                    queued_checks=prior.queued_checks,
+                    passed_checks=prior.passed_checks,
+                    failed_checks=prior.failed_checks,
+                    total_checks=prior.total_checks,
+                ))
+        return tuple(restored)
+
+    grouped = _latest_runs_by_sha(runs, {pull.head_sha for pull in open_pulls if pull.head_sha})
+    job_counts: dict[int, dict[str, int]] = {}
+    fetched_jobs = 0
+    active_runs = [
+        run for sha_runs in grouped.values() for run in sha_runs
+        if run.get("status") in _ACTIVE_RUN_STATUSES and type(run.get("id")) is int
+    ]
+    for run in active_runs:
+        if fetched_jobs >= GITHUB_JOB_FETCH_LIMIT:
+            break
+        try:
+            job_response = client.get(
+                f"{GITHUB_RUNS_URL}/{run['id']}/jobs",
+                params={"per_page": 100, "filter": "latest"},
+                headers=headers,
+            )
+            job_response.raise_for_status()
+            job_payload = job_response.json()
+            jobs = job_payload.get("jobs") if isinstance(job_payload, dict) else None
+            if not isinstance(jobs, list):
+                continue
+            job_counts[run["id"]] = _count_jobs(jobs)
+            fetched_jobs += 1
+        except (httpx.HTTPError, ValueError, TypeError):
+            continue
+
+    by_sha: dict[str, dict[str, int]] = {}
+    for sha, sha_runs in grouped.items():
+        counts = {"running_checks": 0, "queued_checks": 0, "passed_checks": 0, "failed_checks": 0, "total_checks": 0}
+        for run in sha_runs:
+            run_id = run.get("id")
+            if type(run_id) is int and run_id in job_counts:
+                _add_counts(counts, job_counts[run_id])
+            else:
+                _add_counts(counts, _count_run(run))
+        by_sha[sha] = counts
+
+    updated = []
+    for pull in pulls:
+        counts = by_sha.get(pull.head_sha) if pull.head_sha and pull.state in ("draft", "ready") else None
+        if not counts:
+            updated.append(pull)
+            continue
+        updated.append(replace(pull, **counts))
+    return tuple(updated)
 
 
 def _local_refresh_due(now: float) -> bool:
@@ -551,8 +747,16 @@ def _cached_snapshot(row: dict, *, stale: bool = False) -> PullSnapshot:
     if stale:
         status = "stale" if row["observed_at"] else "unavailable"
     valid_fields = set(Pull.__dataclass_fields__)
-    return PullSnapshot(status, row["observed_at"], row["complete"],
-                        tuple(Pull(**{k: v for k, v in pull.items() if k in valid_fields}) for pull in row["pulls"]))
+    pulls = []
+    for pull in row["pulls"]:
+        if not isinstance(pull, dict):
+            continue
+        labels = pull.get("labels") or ()
+        if isinstance(labels, list):
+            labels = tuple(item for item in labels if isinstance(item, str))
+        data = {**pull, "labels": labels}
+        pulls.append(Pull(**{k: v for k, v in data.items() if k in valid_fields}))
+    return PullSnapshot(status, row["observed_at"], row["complete"], tuple(pulls))
 
 
 def _shared_github_snapshot() -> PullSnapshot:
@@ -1053,6 +1257,14 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
         "pr_url": f"https://github.com/{REPOSITORY}/pull/{pull.number}" if pull else None,
         "owner_login": pull.login if pull else fallback["owner_login"] if fallback else fixer[1] if fixer else None,
         "actor": (pull.actor if pull else None) or (fallback["actor"] if fallback else report.get("fixer_actor")),
+        "labels": list(pull.labels) if pull else [],
+        "priority_tier": priority_tier(pull.labels) if pull else "standard",
+        "pr_updated_at": pull.updated_at if pull else None,
+        "running_checks": pull.running_checks if pull else 0,
+        "queued_checks": pull.queued_checks if pull else 0,
+        "passed_checks": pull.passed_checks if pull else 0,
+        "failed_checks": pull.failed_checks if pull else 0,
+        "total_checks": pull.total_checks if pull else 0,
         "claims": claims,
         "pre_ready": _pre_ready_view(report, pull, stage, claims,
                                      observations.get(pull.number) if (observations and pull) else None),
