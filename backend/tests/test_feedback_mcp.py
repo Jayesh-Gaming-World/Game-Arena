@@ -23,7 +23,7 @@ EXPECTED_WRITER_TOOLS = {
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
     # Bot action catalog (Feedback #299). Admin-only tools appear only for the configured maintainer.
     "register_bot", "publish_bot_action", "list_bot_actions", "list_action_categories",
-    "list_admin_actions", "request_admin_action", "request_ci_rerun", "list_admin_action_requests",
+    "list_admin_actions", "request_admin_action", "list_admin_action_requests",
 }
 ENV = {
     "GITHUB_MCP_CLIENT_ID": "gh-client",

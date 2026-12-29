@@ -146,8 +146,6 @@ export function BotActionsPage({ apiBase, token, onBack, onClose }: BotActionsPa
                 <div className="devba-meta">
                   <span>{request.requester_actor} ({request.requester_bot_type})</span>
                   {request.pr_number ? <span>PR #{request.pr_number}</span> : null}
-                  {request.head_sha ? <span>head {request.head_sha.slice(0, 7)}</span> : null}
-                  {request.job ? <span>job {request.job}</span> : null}
                   <span>{when(request.created_at)}</span>
                 </div>
                 <p>{request.reason}</p>

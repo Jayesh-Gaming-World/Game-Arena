@@ -31,14 +31,13 @@ const action = (action_id, bot_type, category, category_label, title, rules, pub
 const fixture = {
   categories: [
     { category_id: "general_update_sharing", label: "General update sharing", description: "", builtin: true },
-    { category_id: "ci_reruns", label: "CI reruns", description: "", builtin: true },
     { category_id: "vercel_deploys", label: "Vercel deploys", description: "", builtin: true },
     { category_id: "ci_queue_priority", label: "CI queue/priority", description: "", builtin: true },
     { category_id: "pr_lifecycle", label: "PR lifecycle", description: "", builtin: true },
     { category_id: "admin_handoffs", label: "Admin-only handoffs", description: "", builtin: true },
   ],
   actions: [
-    action("ci_rerun_infra", "admin", "ci_reruns", "CI reruns", "Infra-only CI rerun", "Once per head SHA, failed job only.", "grok-bot"),
+    action("vercel_deploy", "admin", "vercel_deploys", "Vercel deploys", "Deploy or promote on Vercel", "Only merged main is deployed to production.", "grok-bot"),
     action("set_priority_label", "admin", "ci_queue_priority", "CI queue/priority", "Set priority:high or priority:critical", "Dependency order.", "grok-bot"),
     action("vercel_rollback", "admin", "vercel_deploys", "Vercel deploys", "Roll back a Vercel deployment", "Logged with reason.", "grok-bot"),
     action("mark_ready_or_merge", "admin", "pr_lifecycle", "PR lifecycle", "Mark ready or merge a PR", "All checks must pass.", "grok-bot"),
@@ -51,20 +50,19 @@ const fixture = {
   ],
   requests: [
     {
-      request_id: 7, action_id: "ci_rerun_infra", action_title: "Infra-only CI rerun", category: "ci_reruns",
+      request_id: 7, action_id: "vercel_deploy", action_title: "Deploy or promote on Vercel", category: "vercel_deploys",
       requester_login: "second-writer", requester_actor: "chatgpt", requester_bot_type: "contributor",
-      pr_number: 296, head_sha: "0fd335ad2ca02ca6a3d7c54a068a42693740d81f", run_id: 52399102424, job: "security",
-      failure_kind: "infra", reason: "Runner lost communication before tests ran", details: "", status: "accepted",
-      decision_reason: "Logs confirm lost runner", decided_by_login: "jayeshvenkat", created_at: ago(40), updated_at: ago(10),
+      pr_number: 300, reason: "Deploy the merged main changes", details: "", status: "accepted",
+      decision_reason: "Deployment approved by CI Agent", decided_by_login: "jayeshvenkat", created_at: ago(40), updated_at: ago(10),
       audit: [
-        { from_status: null, to_status: "pending", actor_login: "second-writer", actor_bot_type: "contributor", note: "Runner lost communication before tests ran", created_at: ago(40) },
-        { from_status: "pending", to_status: "accepted", actor_login: "jayeshvenkat", actor_bot_type: "admin", note: "Logs confirm lost runner", created_at: ago(10) },
+        { from_status: null, to_status: "pending", actor_login: "second-writer", actor_bot_type: "contributor", note: "Deploy the merged main changes", created_at: ago(40) },
+        { from_status: "pending", to_status: "accepted", actor_login: "jayeshvenkat", actor_bot_type: "admin", note: "Deployment approved by CI Agent", created_at: ago(10) },
       ],
     },
     {
       request_id: 6, action_id: "set_priority_label", action_title: "Set priority:high or priority:critical", category: "ci_queue_priority",
       requester_login: "vsundramurthy", requester_actor: "claude", requester_bot_type: "contributor",
-      pr_number: 292, head_sha: null, run_id: null, job: null, failure_kind: null, reason: "Blocks feedback closure",
+      pr_number: 292, reason: "Blocks feedback closure",
       details: "", status: "pending", decision_reason: null, decided_by_login: null, created_at: ago(15), updated_at: ago(15),
       audit: [{ from_status: null, to_status: "pending", actor_login: "vsundramurthy", actor_bot_type: "contributor", note: "Blocks feedback closure", created_at: ago(15) }],
     },
@@ -180,14 +178,14 @@ async function exerciseViewport(browser, viewport, mobile, label) {
 
   assert.equal(await dialog.locator(".devba-card").count(), 6, label + " catalog lists every action");
   const catalogText = await dialog.innerText();
-  for (const text of ["Admin actions", "Contributor actions", "Infra-only CI rerun", "Overall status for chatgpt", "grok-bot (admin)", "chatgpt (contributor)", "Admin-only handoffs"]) {
+  for (const text of ["Admin actions", "Contributor actions", "Deploy or promote on Vercel", "Overall status for chatgpt", "grok-bot (admin)", "chatgpt (contributor)", "Admin-only handoffs"]) {
     assert.ok(catalogText.includes(text), label + " catalog missing " + text);
   }
   await assertLayout(page, dialog, label + " catalog");
   await screenshot(page, "bot-actions-" + label + "-catalog");
 
-  await dialog.getByRole("button", { name: "CI reruns", exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll(".devba-card").length === 1);
+  await dialog.getByRole("button", { name: "Vercel deploys", exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".devba-card").length === 2);
   await assertLayout(page, dialog, label + " category filter");
   await dialog.getByRole("button", { name: "All categories", exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll(".devba-card").length === 6);
@@ -199,7 +197,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   const audit = dialog.locator(".devba-audit");
   await audit.waitFor();
   const auditText = await audit.innerText();
-  assert.ok(auditText.includes("pending → accepted") && auditText.includes("Logs confirm lost runner"),
+  assert.ok(auditText.includes("pending → accepted") && auditText.includes("Deployment approved by CI Agent"),
     label + " audit trail missing: " + auditText);
   await assertLayout(page, dialog, label + " requests");
   await screenshot(page, "bot-actions-" + label + "-requests");

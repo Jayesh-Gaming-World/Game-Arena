@@ -64,8 +64,9 @@ INSTRUCTIONS = (
     "every rerun-request. All four mandatory checks (enforce-rules, security, game-performance, watchdog) "
     "and every selected path-scoped check must pass before a pull request is reviewed or merged. "
     "See AGENTS.md and docs/ci.md. "
-    "Publish and discover bot actions with the bot action catalog (docs/bot-actions.md): contributor bots "
-    "request admin actions with request_admin_action or request_ci_rerun; only admin bots fulfil them."
+    "Publish and discover bot actions with the bot action catalog (docs/bot-actions.md): Build Agents "
+    "request admin actions with request_admin_action; only admin agents, such as CI Agent "
+    "and Code Review Agent, fulfil them."
 )
 MAX_BODY = 64 * 1024
 # Browsers send Origin; server-side and desktop MCP clients normally do not.

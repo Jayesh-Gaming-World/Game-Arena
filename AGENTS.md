@@ -302,9 +302,10 @@ human contributor, including Claude, ChatGPT, Gemini, Maintainer Agent,
 Full lease, fencing, generation and reconciliation semantics are in
 [PR lifecycle coordination through MCP](docs/pr-lifecycle-claims.md).
 
-Bot action catalog: admin and contributor bots publish the actions they offer, and
-contributor bots request admin actions (including infra-only CI reruns) through the
-Feedback MCP. See [bot action catalog](docs/bot-actions.md).
+Bot action catalog: CI Agent, Code Review Agent and Build Agent publish the actions
+they offer, and Build Agents request admin actions through the Feedback MCP. The
+Build Agent never requests CI reruns; fix the failure and push instead. See
+[bot action catalog](docs/bot-actions.md).
 
 - **Mark ready the first time without a claim; claim `address_ci_failures` in
   the Fix stage (stage 4).** Keep the pull request a draft while you are still

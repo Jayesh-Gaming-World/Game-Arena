@@ -30,8 +30,9 @@ def test_catalog_lists_seeded_actions_requests_and_audit(client, dev):
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "private, no-store"
     body = response.json()
-    assert {c["category_id"] for c in body["categories"]} >= {"ci_reruns", "vercel_deploys"}
-    assert any(a["action_id"] == "ci_rerun_infra" for a in body["actions"])
+    assert {c["category_id"] for c in body["categories"]} >= {"ci_queue_priority", "vercel_deploys"}
+    assert any(a["action_id"] == "set_priority_label" for a in body["actions"])
+    assert not any(a["action_id"] == "ci_rerun_infra" for a in body["actions"])
     assert body["requests"][0]["audit"][0]["to_status"] == "pending"
     assert body["request_counts"]["pending"] == 1
     assert client.get(BASE + "?limit=0", headers=dev).status_code == 422

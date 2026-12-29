@@ -48,10 +48,6 @@ export interface AdminActionRequest {
   requester_actor: string;
   requester_bot_type: BotType;
   pr_number: number | null;
-  head_sha: string | null;
-  run_id: number | null;
-  job: string | null;
-  failure_kind: string | null;
   reason: string;
   details: string;
   status: RequestStatus;

@@ -5,8 +5,6 @@ import pytest
 from app import bot_actions, db
 from test_feedback_mcp import client, github, call, rpc, sign_in  # noqa: F401 - shared OAuth fixtures
 
-HEAD = "a" * 40
-NEXT_HEAD = "b" * 40
 PR = 321
 MAINTAINER_ID = 101
 CONTRIBUTOR_ID = 202
@@ -19,8 +17,6 @@ def catalog(client, github, monkeypatch):
     monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", str(MAINTAINER_ID))
     monkeypatch.setenv("FEEDBACK_MCP_WRITERS", "jayeshvenkat, second-writer, vsundramurthy")
     monkeypatch.delenv("BOT_ACTION_ADMIN_LOGINS", raising=False)
-    heads = {PR: HEAD}
-    monkeypatch.setattr(bot_actions, "fetch_pr", lambda number: {"number": number, "head": {"sha": heads[number]}})
     with db.get_connection() as connection:
         connection.execute("TRUNCATE bot_action_request_events, bot_action_requests RESTART IDENTITY CASCADE")
         connection.execute("DELETE FROM bot_actions WHERE NOT builtin")
@@ -35,7 +31,7 @@ def catalog(client, github, monkeypatch):
             "contributor": token("second-writer", CONTRIBUTOR_ID),
             "other": token("vsundramurthy", 303),
             "reader": token("second-writer", CONTRIBUTOR_ID, scope="feedback:read"),
-            "heads": heads, "token": token}
+            "token": token}
 
 
 def ok(client, token, name, **arguments):
@@ -54,16 +50,10 @@ def names(client, token):
     return {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
 
 
-def rerun(client, catalog, key, who="contributor", **overrides):
-    args = {"pr": PR, "run_id": 99, "job": "security", "reason": "Runner lost communication",
-            "actor": "chatgpt", "failure_kind": "infra", "idempotency_key": key, **overrides}
-    return ok(client, catalog[who], "request_ci_rerun", **args)["request"]
-
-
 def test_tools_are_discoverable_and_admin_tools_hidden_from_contributors(client, catalog):
     contributor = names(client, catalog["contributor"])
     assert {"register_bot", "publish_bot_action", "list_bot_actions", "list_action_categories",
-            "list_admin_actions", "request_admin_action", "request_ci_rerun",
+            "list_admin_actions", "request_admin_action",
             "list_admin_action_requests"} <= contributor
     assert not {"add_action_category", "update_admin_action_request"} & contributor
     assert {"add_action_category", "update_admin_action_request"} <= names(client, catalog["admin"])
@@ -73,15 +63,15 @@ def test_tools_are_discoverable_and_admin_tools_hidden_from_contributors(client,
 
 def test_seeded_admin_catalog_has_categories_rules_and_approver(client, catalog):
     categories = {c["category"] for c in ok(client, catalog["contributor"], "list_action_categories")["categories"]}
-    assert {"general_update_sharing", "ci_reruns", "vercel_deploys", "ci_queue_priority", "pr_lifecycle",
+    assert {"general_update_sharing", "vercel_deploys", "ci_queue_priority", "pr_lifecycle",
             "admin_handoffs"} <= categories
     actions = ok(client, catalog["contributor"], "list_admin_actions")["actions"]
     ids = {a["action_id"] for a in actions}
-    assert {"ci_rerun_infra", "set_priority_label", "set_ci_admitted", "mark_ready_or_merge",
+    assert {"set_priority_label", "set_ci_admitted", "mark_ready_or_merge",
             "resolve_merge_conflict", "vercel_deploy", "vercel_rollback", "restart_pr_ci",
             "approve_action_required"} <= ids
-    rerun_action = next(a for a in actions if a["action_id"] == "ci_rerun_infra")
-    assert rerun_action["category"] == "ci_reruns" and "Once per head SHA" in rerun_action["rules"]
+    assert "ci_reruns" not in categories
+    assert "ci_rerun_infra" not in ids
     assert all(a["approver"] and a["bot_type"] == "admin" for a in actions)
 
 
@@ -130,8 +120,8 @@ def test_contributor_cannot_publish_admin_actions_but_publishes_own(client, cata
     assert len(listed) == 3
     rejected(client, catalog["other"], "publish_bot_action", actor="claude", action_id="chatgpt_pr_status",
              category="general_update_sharing", title="hijack", description="hijack")
-    rejected(client, catalog["admin"], "publish_bot_action", actor="grok-bot", action_id="ci_rerun_infra",
-             category="ci_reruns", title="x", description="y")
+    rejected(client, catalog["admin"], "publish_bot_action", actor="grok-bot", action_id="set_priority_label",
+             category="ci_queue_priority", title="x", description="y")
     admin_action = ok(client, catalog["admin"], "publish_bot_action", actor="grok-bot",
                       action_id="rotate_priority", category="ci_queue_priority", title="Rotate priority",
                       description="Rotate priority:high.")["action"]
@@ -170,38 +160,24 @@ def test_request_lifecycle_and_audit_trail(client, catalog):
 def test_request_validation(client, catalog):
     rejected(client, catalog["contributor"], "request_admin_action", action_id="nope", actor="chatgpt",
              reason="x", idempotency_key="bad-1")
-    rejected(client, catalog["contributor"], "request_admin_action", action_id="ci_rerun_infra", actor="chatgpt",
-             reason="x", idempotency_key="bad-2")
     rejected(client, catalog["contributor"], "request_admin_action", action_id="vercel_deploy", actor="chatgpt",
              reason="   ", idempotency_key="bad-3")
     rejected(client, catalog["reader"], "request_admin_action", action_id="vercel_deploy", actor="chatgpt",
              reason="x", idempotency_key="bad-4")
 
 
-def test_rerun_once_per_head_sha_and_decline_rules(client, catalog):
-    first = rerun(client, catalog, "rerun-1")
-    assert first["status"] == "pending" and first["head_sha"] == HEAD and first["action_id"] == "ci_rerun_infra"
-    message = rejected(client, catalog["other"], "request_ci_rerun", pr=PR, run_id=100, job="watchdog",
-                       reason="again", actor="claude", failure_kind="infra", idempotency_key="rerun-2")
-    assert "once per head SHA" in message
-    declined = ok(client, catalog["admin"], "update_admin_action_request", request_id=first["request_id"],
-                  status="declined", reason="Log shows an assertion failure")["request"]
-    assert declined["status"] == "declined"
-    flake = rerun(client, catalog, "rerun-3", failure_kind="flake")
-    assert flake["status"] == "declined" and "flake" in flake["decision_reason"]
-    catalog["heads"][PR] = NEXT_HEAD
-    rejected(client, catalog["contributor"], "request_ci_rerun", pr=PR, run_id=101, job="security",
-             reason="stale", actor="chatgpt", head_sha=HEAD, idempotency_key="rerun-4")
-    fresh = rerun(client, catalog, "rerun-5", failure_kind="unknown")
-    assert fresh["head_sha"] == NEXT_HEAD and fresh["status"] == "pending"
-    assert "infra" in rejected(client, catalog["admin"], "update_admin_action_request",
-                               request_id=fresh["request_id"], status="accepted", reason="looks infra")
-    accepted = ok(client, catalog["admin"], "update_admin_action_request", request_id=fresh["request_id"],
-                  status="accepted", reason="Runner lost before tests", failure_kind="infra")["request"]
-    assert accepted["status"] == "accepted" and accepted["failure_kind"] == "infra"
+def test_ci_rerun_requests_are_unavailable(client, catalog):
+    for who in ("admin", "contributor"):
+        assert "request_ci_rerun" not in names(client, catalog[who])
+        response = rpc(client, catalog[who], "tools/call", {"name": "request_ci_rerun", "arguments": {}})
+        body = response.json()
+        assert "error" in body or body["result"]["isError"] is True, body
+        rejected(client, catalog[who], "request_admin_action", action_id="ci_rerun_infra", actor="chatgpt",
+                 pr=PR, reason="Runner lost communication", idempotency_key="removed-action")
+    assert ok(client, catalog["admin"], "list_admin_action_requests")["requests"] == []
 
 
-def test_rerun_logged_to_ci_queue_decisions_when_present(client, catalog):
+def test_admin_action_logged_to_ci_queue_decisions_when_present(client, catalog):
     with db.get_connection() as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS ci_queue_decisions (
@@ -211,10 +187,11 @@ def test_rerun_logged_to_ci_queue_decisions_when_present(client, catalog):
         """)
         connection.execute("TRUNCATE ci_queue_decisions")
     try:
-        rerun(client, catalog, "rerun-log")
+        ok(client, catalog["contributor"], "request_admin_action", action_id="set_priority_label",
+           actor="chatgpt", pr=PR, reason="Blocks feedback closure", idempotency_key="action-log")
         with db.get_connection() as connection:
             rows = connection.execute("SELECT pr_number, action, reason FROM ci_queue_decisions").fetchall()
-        assert rows and rows[0]["pr_number"] == PR and "ci_rerun_infra" in rows[0]["action"]
+        assert rows and rows[0]["pr_number"] == PR and "set_priority_label" in rows[0]["action"]
     finally:
         with db.get_connection() as connection:
             connection.execute("DROP TABLE ci_queue_decisions")
@@ -226,3 +203,57 @@ def test_init_is_idempotent_and_reads_do_not_create_tables(client, catalog):
     with db.get_connection() as connection:
         count = connection.execute("SELECT COUNT(*) AS n FROM bot_actions WHERE builtin").fetchone()["n"]
     assert count == len(bot_actions.SEED_ADMIN_ACTIONS)
+
+
+def test_init_removes_legacy_ci_rerun_data_and_keeps_other_requests(client, catalog):
+    kept = ok(client, catalog["contributor"], "request_admin_action", action_id="set_priority_label",
+              actor="chatgpt", pr=PR, reason="Blocks feedback closure", idempotency_key="kept")["request"]
+    with db.get_connection() as connection:
+        connection.execute("INSERT INTO bot_action_categories (category_id, label, builtin) "
+                           "VALUES ('ci_reruns', 'CI reruns', TRUE)")
+        connection.execute("""
+            INSERT INTO bot_actions (action_id, bot_type, category_id, title, description, builtin)
+            VALUES ('ci_rerun_infra', 'admin', 'ci_reruns', 'Old action', 'Old action', TRUE),
+                   ('custom_update', 'contributor', 'ci_reruns', 'Custom update', 'Custom update', FALSE)
+        """)
+        connection.execute("""
+            ALTER TABLE bot_action_requests
+                ADD COLUMN head_sha TEXT, ADD COLUMN run_id BIGINT, ADD COLUMN job TEXT,
+                ADD COLUMN failure_kind TEXT CHECK (failure_kind IS NULL OR failure_kind IN
+                    ('infra', 'test_failure', 'flake', 'unknown'))
+        """)
+        connection.execute("""
+            CREATE UNIQUE INDEX bot_action_one_rerun_per_sha ON bot_action_requests (pr_number, head_sha)
+            WHERE action_id = 'ci_rerun_infra' AND status <> 'declined' AND head_sha IS NOT NULL
+        """)
+        old = connection.execute("""
+            INSERT INTO bot_action_requests (action_id, requester_id, requester_login, requester_actor,
+                requester_bot_type, pr_number, reason, idempotency_key, failure_kind)
+            VALUES ('ci_rerun_infra', '202', 'second-writer', 'chatgpt', 'contributor', 321, 'old', 'old', 'infra')
+            RETURNING request_id
+        """).fetchone()["request_id"]
+        connection.execute("""
+            INSERT INTO bot_action_request_events (request_id, to_status, actor_login, actor_bot_type)
+            VALUES (%s, 'pending', 'second-writer', 'contributor')
+        """, (old,))
+    bot_actions.init_bot_actions()
+    bot_actions.init_bot_actions()
+    with db.get_connection() as connection:
+        assert connection.execute("SELECT 1 FROM bot_actions WHERE action_id = 'ci_rerun_infra'").fetchone() is None
+        assert connection.execute(
+            "SELECT 1 FROM bot_action_categories WHERE category_id = 'ci_reruns'").fetchone() is None
+        assert connection.execute(
+            "SELECT category_id FROM bot_actions WHERE action_id = 'custom_update'"
+        ).fetchone()["category_id"] == "general_update_sharing"
+        assert connection.execute(
+            "SELECT 1 FROM bot_action_request_events WHERE request_id = %s", (old,)).fetchone() is None
+        assert connection.execute(
+            "SELECT to_regclass('bot_action_one_rerun_per_sha') AS idx").fetchone()["idx"] is None
+        columns = connection.execute("""
+            SELECT attname FROM pg_attribute
+            WHERE attrelid = 'bot_action_requests'::regclass AND NOT attisdropped
+        """).fetchall()
+        assert not {"head_sha", "run_id", "job", "failure_kind"} & {c["attname"] for c in columns}
+    requests = ok(client, catalog["admin"], "list_admin_action_requests")["requests"]
+    assert [r["request_id"] for r in requests] == [kept["request_id"]]
+    assert len(requests[0]["audit"]) == 1

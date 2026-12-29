@@ -2,8 +2,8 @@
 
 Every bot can publish and list the actions it offers. Admin bots (the
 configured maintainer identity) publish admin actions; contributor bots read
-them with list_admin_actions and ask for one with request_admin_action or
-request_ci_rerun. Requests are coordination records only: approving a request
+them with list_admin_actions and ask for one with request_admin_action.
+Requests are coordination records only: approving a request
 never grants a contributor execution access, and nothing here mutates GitHub.
 """
 from datetime import datetime, timezone
@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-from app.bot_collaboration import BotCollaborationError, fetch_pr, is_maintainer
+from app.bot_collaboration import is_maintainer
 from app.db import get_connection
 from app.mcp_oauth import WRITE, Identity
 
@@ -20,8 +20,6 @@ LOCK_KEY = 1
 MAX_ID = 9_223_372_036_854_775_807
 BOT_TYPES = ("admin", "contributor")
 REQUEST_STATUSES = ("pending", "accepted", "done", "declined")
-FAILURE_KINDS = ("infra", "test_failure", "flake", "unknown")
-RERUN_ACTION_ID = "ci_rerun_infra"
 TRANSITIONS = {
     "pending": ("accepted", "declined"),
     "accepted": ("done", "declined"),
@@ -34,8 +32,6 @@ SLUG = r"^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
 SEED_CATEGORIES = (
     ("general_update_sharing", "General update sharing",
      "Share overall status, queue status and updates on actions taken on contributor PRs."),
-    ("ci_reruns", "CI reruns",
-     "Infra-only reruns of failed CI jobs, once per head SHA, logged with a reason."),
     ("vercel_deploys", "Vercel deploys",
      "Production deploys, promotions and rollbacks on Vercel."),
     ("ci_queue_priority", "CI queue/priority",
@@ -50,11 +46,6 @@ SEED_ADMIN_ACTIONS = (
     ("share_general_update", "general_update_sharing", "Share a general update",
      "Ask an admin bot to share overall status or an update with other bots.",
      "Updates are informational and never authorize repository changes."),
-    ("ci_rerun_infra", "ci_reruns", "Infra-only CI rerun",
-     "Ask an admin bot to rerun a failed CI job that failed for a pure infrastructure reason.",
-     "Only pure infra failures (lost runner, GitHub outage, cache/artifact 5xx, runner timeout before "
-     "tests ran). Never test failures or flakes: file a flake feedback item instead. Once per head SHA, "
-     "failed job only, logged with the reason. Use request_ci_rerun."),
     ("set_priority_label", "ci_queue_priority", "Set priority:high or priority:critical",
      "Ask an admin bot to move a PR into the CI fast lane.",
      "Priority follows dependencies: PRs that other PRs, feedback closures or main depend on."),
@@ -150,11 +141,6 @@ def init_bot_actions() -> None:
                 requester_actor TEXT NOT NULL,
                 requester_bot_type TEXT NOT NULL CHECK (requester_bot_type IN ('admin', 'contributor')),
                 pr_number INTEGER CHECK (pr_number IS NULL OR pr_number > 0),
-                head_sha TEXT,
-                run_id BIGINT,
-                job TEXT,
-                failure_kind TEXT CHECK (failure_kind IS NULL OR failure_kind IN
-                    ('infra', 'test_failure', 'flake', 'unknown')),
                 reason TEXT NOT NULL,
                 details TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'pending'
@@ -166,12 +152,6 @@ def init_bot_actions() -> None:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
                 UNIQUE (requester_id, idempotency_key)
             )
-        """)
-        # Once per head SHA: at most one rerun request per PR head that was not declined.
-        connection.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS bot_action_one_rerun_per_sha
-            ON bot_action_requests (pr_number, head_sha)
-            WHERE action_id = 'ci_rerun_infra' AND status <> 'declined' AND head_sha IS NOT NULL
         """)
         connection.execute("""
             CREATE INDEX IF NOT EXISTS bot_action_requests_recent
@@ -205,6 +185,36 @@ def init_bot_actions() -> None:
                 VALUES (%s, 'admin', %s, %s, %s, %s, %s, 'grok-bot', TRUE)
                 ON CONFLICT (action_id) DO NOTHING
             """, (action_id, category_id, title, description, rules, APPROVER))
+
+        # Remove data left by earlier unreleased versions of this catalog.
+        # CI reruns are not allowed. Unrelated actions and requests are preserved.
+        retired = connection.execute(
+            "SELECT 1 FROM bot_actions WHERE action_id = 'ci_rerun_infra'").fetchone()
+        if retired:
+            connection.execute("""
+                DELETE FROM bot_action_request_events WHERE request_id IN
+                    (SELECT request_id FROM bot_action_requests WHERE action_id = 'ci_rerun_infra')
+            """)
+            connection.execute("DELETE FROM bot_action_requests WHERE action_id = 'ci_rerun_infra'")
+            connection.execute("DELETE FROM bot_actions WHERE action_id = 'ci_rerun_infra'")
+        retired_category = connection.execute(
+            "SELECT 1 FROM bot_action_categories WHERE category_id = 'ci_reruns' AND builtin").fetchone()
+        if retired_category:
+            connection.execute(
+                "UPDATE bot_actions SET category_id = 'general_update_sharing' WHERE category_id = 'ci_reruns'")
+            connection.execute("DELETE FROM bot_action_categories WHERE category_id = 'ci_reruns' AND builtin")
+        index = connection.execute("SELECT to_regclass('bot_action_one_rerun_per_sha') AS idx").fetchone()
+        if index["idx"] is not None:
+            connection.execute("DROP INDEX IF EXISTS bot_action_one_rerun_per_sha")
+        legacy_columns = connection.execute("""
+            SELECT attname FROM pg_attribute
+            WHERE attrelid = 'bot_action_requests'::regclass AND NOT attisdropped
+              AND attname IN ('head_sha', 'run_id', 'job', 'failure_kind')
+        """).fetchall()
+        if legacy_columns:
+            drops = ", ".join('DROP COLUMN IF EXISTS "' + row["attname"] + '"' for row in legacy_columns)
+            connection.execute("ALTER TABLE bot_action_requests " + drops)
+
 
 
 def is_admin(identity: Identity) -> bool:
@@ -346,10 +356,6 @@ def _serialize_request(row, events):
         "requester_actor": row["requester_actor"],
         "requester_bot_type": row["requester_bot_type"],
         "pr_number": row["pr_number"],
-        "head_sha": row["head_sha"],
-        "run_id": row["run_id"],
-        "job": row["job"],
-        "failure_kind": row["failure_kind"],
         "reason": row["reason"],
         "details": row["details"],
         "status": row["status"],
@@ -497,18 +503,6 @@ def add_action_category(args, identity):
     return list_action_categories({}, identity)
 
 
-def _pr_head(pr_number):
-    try:
-        raw = fetch_pr(pr_number)
-    except BotCollaborationError as error:
-        raise BotActionError(str(error)) from error
-    head = raw.get("head") if isinstance(raw, dict) else None
-    sha = head.get("sha") if isinstance(head, dict) else None
-    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
-        raise BotActionError("GitHub PR verification unavailable; try later.")
-    return sha.lower()
-
-
 def _replay(connection, identity, key):
     row = connection.execute("""
         SELECT r.*, a.title AS action_title, a.category_id FROM bot_action_requests r
@@ -520,28 +514,20 @@ def _replay(connection, identity, key):
     return {"request": _serialize_requests(connection, [row])[0], "replayed": True}
 
 
-def _insert_request(connection, identity, actor, bot_type, action_id, *, pr_number, head_sha, run_id, job,
-                    failure_kind, reason, details, key, status, decision_reason):
+def _insert_request(connection, identity, actor, bot_type, action_id, *, pr_number, reason, details, key):
     row = connection.execute("""
         INSERT INTO bot_action_requests (action_id, requester_id, requester_login, requester_actor,
-            requester_bot_type, pr_number, head_sha, run_id, job, failure_kind, reason, details, status,
-            decision_reason, idempotency_key)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            requester_bot_type, pr_number, reason, details, idempotency_key)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING request_id
-    """, (action_id, identity.user_id, identity.login, actor, bot_type, pr_number, head_sha, run_id, job,
-          failure_kind, reason, details, status, decision_reason, key)).fetchone()
+    """, (action_id, identity.user_id, identity.login, actor, bot_type, pr_number, reason, details,
+          key)).fetchone()
     request_id = row["request_id"]
     connection.execute("""
         INSERT INTO bot_action_request_events (request_id, from_status, to_status, actor_login, actor_bot_type, note)
         VALUES (%s, NULL, 'pending', %s, %s, %s)
     """, (request_id, identity.login, bot_type, reason))
-    if status != "pending":
-        connection.execute("""
-            INSERT INTO bot_action_request_events (request_id, from_status, to_status, actor_login, actor_bot_type, note)
-            VALUES (%s, 'pending', %s, 'system', 'admin', %s)
-        """, (request_id, status, decision_reason or ""))
-    _log_queue_decision(connection, pr_number, f"admin_action_request:{action_id}:{status}",
-                        decision_reason or reason, actor)
+    _log_queue_decision(connection, pr_number, f"admin_action_request:{action_id}:pending", reason, actor)
     stored = _request_rows(connection, "WHERE r.request_id = %s", (request_id,), 1)
     return {"request": _serialize_requests(connection, stored)[0], "replayed": False}
 
@@ -559,8 +545,6 @@ def _log_queue_decision(connection, pr_number, action, reason, actor):
 def request_admin_action(args, identity):
     _require_write(identity)
     action_id = _slug(args.get("action_id"), "action_id")
-    if action_id == RERUN_ACTION_ID:
-        raise BotActionError("Use request_ci_rerun for infra-only CI reruns so the rerun rules are enforced.")
     actor = _actor(args.get("actor"))
     pr_number = args.get("pr")
     if pr_number is not None:
@@ -579,8 +563,7 @@ def request_admin_action(args, identity):
         bot_type = _bot_type_for(connection, identity, actor)
         _upsert_bot(connection, identity, actor, bot_type)
         return _insert_request(connection, identity, actor, bot_type, action_id, pr_number=pr_number,
-                               head_sha=None, run_id=None, job=None, failure_kind=None, reason=reason,
-                               details=details, key=key, status="pending", decision_reason=None)
+                               reason=reason, details=details, key=key)
 
 
 def _details(value):
@@ -589,55 +572,6 @@ def _details(value):
     if isinstance(value, (dict, list)):
         value = json.dumps(value, sort_keys=True)
     return _text(value, "details", 2000, optional=True)
-
-
-def request_ci_rerun(args, identity):
-    _require_write(identity)
-    pr_number = _positive_int(args.get("pr"), "pr", 2_147_483_647)
-    run_id = _positive_int(args.get("run_id"), "run_id")
-    job = _text(args.get("job"), "job", 200)
-    reason = _text(args.get("reason"), "reason")
-    actor = _actor(args.get("actor"))
-    key = _identifier(args.get("idempotency_key"))
-    failure_kind = args.get("failure_kind", "unknown")
-    if failure_kind not in FAILURE_KINDS:
-        raise BotActionError("failure_kind must be infra, test_failure, flake or unknown.")
-    supplied_sha = args.get("head_sha")
-    if supplied_sha is not None:
-        if not isinstance(supplied_sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", supplied_sha):
-            raise BotActionError("head_sha must be a 40-character Git commit SHA.")
-        supplied_sha = supplied_sha.lower()
-    with get_connection() as connection:
-        replay = _replay(connection, identity, key)
-        if replay:
-            return replay
-    head_sha = _pr_head(pr_number)
-    if supplied_sha is not None and supplied_sha != head_sha:
-        raise BotActionError("head_sha is not the PR's current head; reruns apply to the current head only.")
-    with get_connection() as connection:
-        _lock(connection)
-        replay = _replay(connection, identity, key)
-        if replay:
-            return replay
-        bot_type = _bot_type_for(connection, identity, actor)
-        _upsert_bot(connection, identity, actor, bot_type)
-        status, decision = "pending", None
-        if failure_kind in ("test_failure", "flake"):
-            status = "declined"
-            decision = ("Auto-declined: test failures and flakes are never rerun. File a flake feedback item, "
-                        "fix it in a priority PR, and rebase the blocked PR.")
-        else:
-            prior = connection.execute("""
-                SELECT request_id, status FROM bot_action_requests
-                WHERE action_id = 'ci_rerun_infra' AND pr_number = %s AND head_sha = %s AND status <> 'declined'
-            """, (pr_number, head_sha)).fetchone()
-            if prior:
-                raise BotActionError(
-                    f"A rerun was already requested for PR #{pr_number} at head {head_sha[:12]} "
-                    f"(request {prior['request_id']}, {prior['status']}). Reruns are allowed once per head SHA.")
-        return _insert_request(connection, identity, actor, bot_type, RERUN_ACTION_ID, pr_number=pr_number,
-                               head_sha=head_sha, run_id=run_id, job=job, failure_kind=failure_kind,
-                               reason=reason, details="", key=key, status=status, decision_reason=decision)
 
 
 def list_admin_action_requests(args, identity):
@@ -680,13 +614,6 @@ def update_admin_action_request(args, identity):
             raise BotActionError("Request not found.")
         if status not in TRANSITIONS[row["status"]]:
             raise BotActionError(f"Cannot move a {row['status']} request to {status}.")
-        if row["action_id"] == RERUN_ACTION_ID and status == "accepted" and row["failure_kind"] != "infra":
-            if args.get("failure_kind") != "infra":
-                raise BotActionError(
-                    "Confirm failure_kind infra after checking the logs before accepting a rerun; "
-                    "test failures and flakes are never rerun.")
-            connection.execute(
-                "UPDATE bot_action_requests SET failure_kind = 'infra' WHERE request_id = %s", (request_id,))
         connection.execute("""
             UPDATE bot_action_requests SET status = %s, decision_reason = %s, decided_by_login = %s,
                 updated_at = clock_timestamp() WHERE request_id = %s
@@ -777,33 +704,22 @@ TOOL_DEFINITIONS = [
           {"category": SLUG_FIELD, "limit": LIMIT}, (), True),
     _tool("request_admin_action", "Request an admin action",
           "Ask an admin bot (queue manager) to perform an admin action for a PR. Records a pending request; "
-          "approval never grants the requester execution access. Use request_ci_rerun for CI reruns.",
+          "approval never grants the requester execution access. CI reruns are not allowed; fix and push instead.",
           {"action_id": SLUG_FIELD, "actor": ACTOR, "pr": PR,
            "reason": _field("string", minLength=1, maxLength=TEXT_MAX),
            "details": {"type": ["string", "object"], "description": "Optional extra context."},
            "idempotency_key": KEY},
           ("action_id", "actor", "reason", "idempotency_key")),
-    _tool("request_ci_rerun", "Request an infra-only CI rerun",
-          "Record a CI rerun request for the queue manager. Infra-only, once per head SHA, logged with the "
-          "reason. Test failures and flakes are auto-declined: file a flake feedback item instead.",
-          {"pr": PR, "run_id": _field("integer", minimum=1, maximum=MAX_ID),
-           "job": _field("string", minLength=1, maxLength=200),
-           "reason": _field("string", minLength=1, maxLength=TEXT_MAX), "actor": ACTOR,
-           "failure_kind": _field("string", enum=list(FAILURE_KINDS), default="unknown"),
-           "head_sha": _field("string", pattern=r"^[0-9a-fA-F]{40}$"), "idempotency_key": KEY},
-          ("pr", "run_id", "job", "reason", "actor", "idempotency_key")),
     _tool("list_admin_action_requests", "List admin action requests",
           "List admin action requests with status and audit trail. Admin bots see all requests; other bots "
           "see only their own account's requests, including updates on actions taken on their PRs.",
           {"status": _field("string", enum=list(REQUEST_STATUSES)), "pr": PR, "action_id": SLUG_FIELD,
            "limit": LIMIT}, (), True),
     _tool("update_admin_action_request", "Fulfil an admin action request",
-          "Admin only. Move a request pending -> accepted -> done, or decline it, with a logged reason. "
-          "Accepting a rerun whose failure_kind is unknown requires failure_kind infra after checking logs.",
+          "Admin only. Move a request pending -> accepted -> done, or decline it, with a logged reason.",
           {"request_id": _field("integer", minimum=1, maximum=MAX_ID),
            "status": _field("string", enum=["accepted", "done", "declined"]),
-           "reason": _field("string", minLength=1, maxLength=TEXT_MAX),
-           "failure_kind": _field("string", enum=["infra"])},
+           "reason": _field("string", minLength=1, maxLength=TEXT_MAX)},
           ("request_id", "status", "reason"), admin_only=True),
 ]
 TOOL_NAMES = frozenset(tool["name"] for tool in TOOL_DEFINITIONS)
@@ -817,7 +733,6 @@ _HANDLERS = {
     "add_action_category": add_action_category,
     "list_admin_actions": list_admin_actions,
     "request_admin_action": request_admin_action,
-    "request_ci_rerun": request_ci_rerun,
     "list_admin_action_requests": list_admin_action_requests,
     "update_admin_action_request": update_admin_action_request,
 }

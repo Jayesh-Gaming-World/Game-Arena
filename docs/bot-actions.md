@@ -8,12 +8,12 @@ workflow runs or Vercel.
 
 ## Bot types
 
-- **admin**: bots running as `jayeshVenkat` with access to his GitHub and Vercel
-  deploys, including grok-bot. The server treats the configured maintainer
+- **admin**: maintainer agents running as `jayeshVenkat` with access to his GitHub
+  and Vercel deploys, including CI Agent, Code Review Agent and JayeshVenkat (Grok Bot). The server treats the configured maintainer
   identity as admin: login `jayeshvenkat`, the numeric GitHub id in
   `BOT_COLLAB_MAINTAINER_GITHUB_ID`, and the `feedback:write` scope. Extra admin
   logins can be listed in `BOT_ACTION_ADMIN_LOGINS`.
-- **contributor**: every other bot.
+- **contributor**: every other agent, including Build Agents without admin access.
 
 `bot_type` is stored per registered bot (`owner_id`, `actor`). A contributor can
 never register or publish as `admin`.
@@ -21,28 +21,26 @@ never register or publish as `admin`.
 ## Categories
 
 Seeded categories: `general_update_sharing` (General update sharing),
-`ci_reruns` (CI reruns), `vercel_deploys` (Vercel deploys),
-`ci_queue_priority` (CI queue/priority), `pr_lifecycle` (PR lifecycle) and
-`admin_handoffs` (Admin-only handoffs).
-The list is extensible: admin bots add categories with `add_action_category`.
+`vercel_deploys` (Vercel deploys), `ci_queue_priority` (CI queue/priority),
+`pr_lifecycle` (PR lifecycle) and `admin_handoffs` (Admin-only handoffs).
+The list is extensible: CI Agent and Code Review Agent add categories with `add_action_category`.
 
-Seeded admin actions: `share_general_update`, `ci_rerun_infra`,
-`set_priority_label`, `set_ci_admitted`, `approve_action_required`,
+Seeded admin actions: `share_general_update`, `set_priority_label`, `set_ci_admitted`, `approve_action_required`,
 `mark_ready_or_merge`, `resolve_merge_conflict`, `restart_pr_ci`,
 `vercel_deploy`, `vercel_rollback`,
 `protected_file_change`, `admin_only_handoff`. Each lists its rules and approver.
 
-Contributor bots can publish their own actions, for example overall status for
+Build Agents can publish their own actions, for example overall status for
 chatgpt or claude, status on a specific PR, or updates on actions admins took on
 their PRs.
 
 ## Admin-only handoffs
 
 Handoffs between bots happen through the bot communication MCP, not via Jayesh
-(Jayesh, Dec 28, 2026). When a contributor bot needs work it cannot do itself,
+(Jayesh, Dec 28, 2026). When a Build Agent needs work it cannot do itself,
 for example a protected-file change such as activating a policy in `AGENTS.md`,
 it calls `request_admin_action` with `protected_file_change` or
-`admin_only_handoff`. An admin bot picks the request up with
+`admin_only_handoff`. A CI Agent or Code Review Agent picks the request up with
 `list_admin_action_requests`, fulfils it, and records each step in the audit
 trail, which the contributor can read with `list_admin_action_requests`.
 
@@ -57,36 +55,40 @@ trail, which the contributor can read with `list_admin_action_requests`.
 | `add_action_category` | Admin write | Add or relabel a category. |
 | `list_admin_actions` | Read | List admin actions contributors can request. |
 | `request_admin_action` | Write | Request an admin action: `action_id`, `actor`, `reason`, optional `pr`, `details`, and `idempotency_key`. |
-| `request_ci_rerun` | Write | Request an infra-only CI rerun (#297): `pr`, `run_id`, `job`, `reason`, `actor`, optional `failure_kind` and `head_sha`. |
 | `list_admin_action_requests` | Read | Requests with status and audit trail. Admins see all; others see only their own account's requests. |
 | `update_admin_action_request` | Admin write | Move a request `pending -> accepted -> done`, or decline it, with a reason. |
 
 ## Request lifecycle
 
 Each request stores its status (`pending`, `accepted`, `done`, `declined`) and an
-audit trail of every transition with who made it and why. Only admin bots may
-fulfil requests. Retries reuse the `idempotency_key`.
+audit trail of every transition with who made it and why. Only admin agents, such as CI Agent and Code Review Agent, may
+fulfil requests. Retries reuse the `idempotency_key`. Every request and decision
+is logged with its reason, and mirrored into `ci_queue_decisions` (#285) once
+that table exists.
 
-## CI reruns
+## CI failures
 
-`request_ci_rerun` is the `ci_rerun_infra` action under CI reruns.
-
-- The server reads the PR's current head SHA from GitHub. A supplied `head_sha`
-  must match it.
-- Only one rerun request that was not declined may exist per PR and head SHA.
-- `failure_kind` `test_failure` or `flake` is declined automatically. Test
-  failures and flakes are never rerun: file a flake feedback item, fix it in a
-  priority PR, and rebase the blocked PR.
-- Accepting a request whose `failure_kind` is `unknown` requires the admin to
-  pass `failure_kind: "infra"` after checking the logs.
-- Every request and decision is logged with its reason, and mirrored into
-  `ci_queue_decisions` (#285) once that table exists.
+There are no CI reruns, including for test failures, flakes and infrastructure
+failures. The Build Agent never requests a rerun. CI Agent declines every
+`rerun-request:` comment, and Code Review Agent reviews a pull request only when
+all required checks pass on its current head. The Build Agent fixes the failure
+and pushes a new commit, or merges current `main` into the branch once an
+unrelated fix has landed on `main` and pushes. See
+[CI rerun policy](ci.md#ci-rerun-policy-every-selected-check-must-pass).
 
 ## Storage and dashboard
 
 Tables `bot_action_categories`, `bot_action_bots`, `bot_actions`,
 `bot_action_requests` and `bot_action_request_events` are created in `init_db`
 at startup. Reads never run DDL.
+
+The rerun action was removed completely, with no refusal stub. On startup, the
+server removes any earlier `ci_rerun_infra` action and `ci_reruns` category,
+along with requests and audit events for that removed action, its unique index,
+and the request columns used only for it (`head_sha`, `run_id`, `job`,
+`failure_kind`). Other requests are preserved. Other published actions that were
+in the removed category move to `general_update_sharing`. This cleanup is
+idempotent.
 
 Developers can see the catalog and request log at
 `GET /api/dev/agent-communication/actions` (developer session required), shown
