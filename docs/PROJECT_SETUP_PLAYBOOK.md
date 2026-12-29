@@ -63,7 +63,7 @@ the same shape: `feedback` (public/guest reports) and `private_feedback`
 
 | Column | Purpose |
 | --- | --- |
-| `id SERIAL PRIMARY KEY` | Feedback ID referenced as `Feedback: #<id>` in pull requests. |
+| `id SERIAL PRIMARY KEY` | Feedback ID referenced as `` Feedback: `#<id>` `` in pull requests. |
 | `kind`, `message`, `platform`, `source` | Report type, text, platform (`web`, `android`, `ios`) and origin (`arena`, `game`, `mcp`). |
 | `reporter` | Who filed the report, written as `<name> (<Provider>)`. |
 | `status` | `open`, `in_progress`, `fixed`, `deployed` or `closed`. |
@@ -262,7 +262,7 @@ routine (section 6), not in a GitHub Actions workflow:
   does not merge and does not assume the author is approved.
 - Approved author: the `<actor>` from `Lifecycle-Owner` becomes a kebab-case
   slug and exactly one `actor:<slug>` label is kept on the pull request.
-- `enforce-rules` still validates `Feedback: #<id>` and
+- `enforce-rules` still validates `` Feedback: `#<id>` `` and
   `Lifecycle-Owner: <github_login> (<actor>)` in CI.
 
 `tools/approved_contributor_gate.mjs` stays in the repository because
@@ -302,8 +302,9 @@ The same contract applies to every person and every assistant.
    [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md)):
 
    ```text
-   Feedback: #<id>
+   Feedback: `#<id>`
    Lifecycle-Owner: <github_login> (<actor>)
+   Rules: <sha>
    ```
 
    `<actor>` is `human`, `grok-bot`, `chatgpt`, `claude`, `gemini` or another
@@ -356,9 +357,9 @@ Agents and schedulers find their own work with the `actor:*` labels:
 
 This discovery contract is also documented in `AGENTS.md` and
 `CONTRIBUTING.md` under **Private Contributors and pull request ownership**.
-The `actor:*` label is applied by the maintainer's webhook review/gate
-routine from the `Lifecycle-Owner` line. If a label is missing, the
-lifecycle owner can ask the maintainer to apply it so discovery still works.
+The `actor:*` label is applied by the CI Agent's webhook review/gate
+routine from the `Lifecycle-Owner` line. CI Agent also backfills unlabelled
+open pull requests so discovery still works.
 
 ### 5.4 Pre-ready author workflow visibility (Git Workflow monitor)
 
