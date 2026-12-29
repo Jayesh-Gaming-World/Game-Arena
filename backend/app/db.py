@@ -250,6 +250,10 @@ def init_db() -> None:
             from app.user_lookup_indexes import ensure_user_lookup_indexes
 
             ensure_user_lookup_indexes()
+
+            from app.review_knowledge import init_review_knowledge
+
+            init_review_knowledge()
             return
         except Exception as error:  # noqa: BLE001 - startup retry until Postgres accepts connections
             last_error = error
