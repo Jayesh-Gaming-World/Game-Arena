@@ -6233,9 +6233,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L289"
         },
         {
-          "test_id": "tools/ci-admission.test.mjs::one pull request uses at most 5 concurrent jobs across the run and its called workflows",
-          "test_name": "one pull request uses at most 5 concurrent jobs across the run and its called workflows",
-          "description": "One pull request uses at most 5 concurrent jobs across the run and its called workflows.",
+          "test_id": "tools/ci-admission.test.mjs::one pull request uses at most 7 concurrent jobs across the run and its called workflows",
+          "test_name": "one pull request uses at most 7 concurrent jobs across the run and its called workflows",
+          "description": "One pull request uses at most 7 concurrent jobs across the run and its called workflows.",
           "file_path": "tools/ci-admission.test.mjs",
           "line_number": 322,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L322"
@@ -6625,9 +6625,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L50"
         },
         {
-          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and starts alongside the four mandatory checks",
-          "test_name": "the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and starts alongside the four mandatory checks",
-          "description": "The browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and starts alongside the four mandatory checks.",
+          "test_id": "tools/ci-mandatory-first.test.mjs::the browser matrix is dynamic, capped at 4 on pull requests and 4 on main, and starts alongside the four mandatory checks",
+          "test_name": "the browser matrix is dynamic, capped at 4 on pull requests and 4 on main, and starts alongside the four mandatory checks",
+          "description": "The browser matrix is dynamic, capped at 4 on pull requests and 4 on main, and starts alongside the four mandatory checks.",
           "file_path": "tools/ci-mandatory-first.test.mjs",
           "line_number": 58,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L58"
