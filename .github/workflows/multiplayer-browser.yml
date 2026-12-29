@@ -55,6 +55,9 @@ jobs:
           job-name: multiplayer / Multiplayer plan
 
   multiplayer-build:
+    permissions:
+      contents: read
+      actions: read
     name: Multiplayer web build
     needs: multiplayer-plan
     if: needs.multiplayer-plan.outputs.run != 'false'
@@ -75,13 +78,33 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             client/package-lock.json
-      - name: Build the exact candidate revision once
+      - name: Find matching early candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/ci-find-candidate.mjs
+      - name: Download exact candidate web build
+        if: steps.candidate.outputs.found == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.candidate.outputs.run_id }}
+          name: ${{ steps.candidate.outputs.name }}
+          path: ${{ runner.temp }}/candidate-web
+      - name: Verify and unpack candidate
+        if: steps.candidate.outputs.found == 'true'
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/candidate-web"
+      - name: Build local candidate when no matching artifact is available
+        if: steps.candidate.outputs.found != 'true'
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix client --ignore-scripts --no-audit --no-fund
           npm run build
-          bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/multiplayer-web"
+      - name: Package verified candidate for every multiplayer shard
+        run: bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/multiplayer-web"
       - uses: actions/upload-artifact@v4
         with:
           name: multiplayer-web-${{ github.sha }}-${{ github.run_attempt }}
