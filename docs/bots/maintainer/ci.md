@@ -37,3 +37,4 @@ says "commit override" or "fast merge".
 - [Public lifecycle contract](../../../CONTRIBUTING.md#public-lifecycle-contract)
 - [Code review agent](code-review.md)
 - [PR lifecycle coordination through MCP](../../pr-lifecycle-claims.md)
+- [Pull request ownership](../ownership.md) and the [owner registry](../owners.yml)
