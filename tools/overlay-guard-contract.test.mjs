@@ -548,6 +548,17 @@ function propsOf(comp) {
   return map;
 }
 
+function helperName(n) {
+  if (!n || !(ts.isFunctionDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n)) || !n.body) return null;
+  let name = n.name?.text;
+  if (!name) {
+    let p = n.parent;
+    while (p && ts.isParenthesizedExpression(p)) p = p.parent;
+    if (p && ts.isVariableDeclaration(p) && ts.isIdentifier(p.name)) name = p.name.text;
+  }
+  return name && !/^[A-Z]/.test(name) ? name : null;
+}
+
 const GAME_FILES = [
   "client/src/Bullseye.tsx", "client/src/GalaxyBlitz.tsx", "client/src/TurboRush.tsx",
   "client/src/penalty/PenaltyKings.tsx", "client/src/bowling/StrikeZone.tsx",
@@ -563,8 +574,283 @@ function discover(overrides = {}) {
   const out = [];
   const scanned = new Set();
 
+  // Lowercase functions that return JSX. Follow their calls so that the arguments
+  // passed by each caller are checked, rather than the helper's parameter names.
+  function helperIndex(m) {
+    if (m.helpers) return m.helpers;
+    m.helpers = new Map();
+    m.helperByNode = new Map();
+    walk(m.sf, n => {
+      const name = helperName(n);
+      if (!name) return;
+      let scope = n.parent;
+      while (scope && !ts.isFunctionLike(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
+      const h = { f: m.f, name, node: n, scope, helper: true };
+      if (!m.helpers.has(name)) m.helpers.set(name, []);
+      m.helpers.get(name).push(h);
+      m.helperByNode.set(n, h);
+    });
+    return m.helpers;
+  }
+
+  function moduleExport(f, name, seen = new Set()) {
+    const key = f + "#" + name;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    const m = a.mod(f);
+    const idx = helperIndex(m);
+    for (const st of m.sf.statements) {
+      if (name === "default") {
+        if (st.modifiers?.some(x => x.kind === ts.SyntaxKind.DefaultKeyword) && m.helperByNode.has(st)) return m.helperByNode.get(st);
+        if (ts.isExportAssignment(st) && ts.isIdentifier(st.expression)) {
+          const h = (idx.get(st.expression.text) ?? []).find(x => ts.isSourceFile(x.scope));
+          if (h) return h;
+        }
+      }
+      if (ts.isExportDeclaration(st)) {
+        if (st.moduleSpecifier) {
+          for (const ef of a.resolve(f, st.moduleSpecifier.text)) {
+            if (!st.exportClause) {
+              const h = moduleExport(ef, name, seen);
+              if (h) return h;
+            } else if (ts.isNamedExports(st.exportClause)) {
+              for (const e of st.exportClause.elements) if (e.name.text === name) {
+                const h = moduleExport(ef, e.propertyName?.text ?? e.name.text, seen);
+                if (h) return h;
+              }
+            }
+          }
+        } else if (st.exportClause && ts.isNamedExports(st.exportClause)) {
+          for (const e of st.exportClause.elements) if (e.name.text === name) {
+            const h = moduleExport(f, e.propertyName?.text ?? e.name.text, seen);
+            if (h) return h;
+          }
+        }
+      }
+    }
+    const local = (idx.get(name) ?? []).find(x => ts.isSourceFile(x.scope));
+    if (local) return local;
+    const imp = m.imports.get(name);
+    if (imp) for (const ef of imp.files) {
+      const h = moduleExport(ef, imp.name, seen);
+      if (h) return h;
+    }
+    return null;
+  }
+
+  const lookupCache = new WeakMap();
+  function helperFor(m, use) {
+    if (lookupCache.has(use)) return lookupCache.get(use);
+    let result = null;
+    if (ts.isIdentifier(use)) {
+      const idx = helperIndex(m);
+      const candidates = (idx.get(use.text) ?? []).filter(h => a.contains(h.scope, use));
+      candidates.sort((x, y) => (x.scope.end - x.scope.pos) - (y.scope.end - y.scope.pos));
+      result = candidates[0] ?? null;
+      if (!result && m.imports.has(use.text)) {
+        const imp = m.imports.get(use.text);
+        for (const f of imp.files) {
+          result = moduleExport(f, imp.name);
+          if (result) break;
+        }
+      }
+    } else if (ts.isPropertyAccessExpression(use) && ts.isIdentifier(use.expression)) {
+      const imp = m.imports.get(use.expression.text);
+      if (imp?.name === "*") for (const f of imp.files) {
+        result = moduleExport(f, use.name.text);
+        if (result) break;
+      }
+    }
+    // A parameter with the same name shadows a helper.
+    if (result && ts.isIdentifier(use)) {
+      for (let p = use.parent; p && p !== result.scope; p = p.parent) {
+        if (ts.isFunctionLike(p) && p !== result.node && p.parameters.some(q => bindingNames(q.name).includes(use.text))) {
+          result = null;
+          break;
+        }
+      }
+    }
+    lookupCache.set(use, result);
+    return result;
+  }
+
+  function bindingNames(n) {
+    if (!n) return [];
+    if (ts.isIdentifier(n)) return [n.text];
+    const out = [];
+    for (const e of n.elements ?? []) if (!ts.isOmittedExpression(e)) out.push(...bindingNames(e.name));
+    return out;
+  }
+
+  const renderCache = new Map();
+  function rendersJsx(h, seen = new Set()) {
+    if (!h) return false;
+    if (renderCache.has(h)) return renderCache.get(h);
+    if (seen.has(h)) return false;
+    seen.add(h);
+    const m = a.mod(h.f);
+    const fn = h.node;
+    const returns = [];
+    if (!ts.isBlock(fn.body)) returns.push(fn.body);
+    else {
+      const visit = n => {
+        if (ts.isFunctionLike(n)) return;
+        if (ts.isReturnStatement(n) && n.expression) returns.push(n.expression);
+        ts.forEachChild(n, visit);
+      };
+      ts.forEachChild(fn.body, visit);
+    }
+    const exprSeen = new Set();
+    function has(e) {
+      e = unwrap(e);
+      if (!e || exprSeen.has(e)) return false;
+      exprSeen.add(e);
+      if (ts.isJsxElement(e) || ts.isJsxSelfClosingElement(e) || ts.isJsxFragment(e)) return true;
+      if (ts.isConditionalExpression(e)) return has(e.whenTrue) || has(e.whenFalse);
+      if (ts.isBinaryExpression(e)) {
+        const k = e.operatorToken.kind;
+        if (k === ts.SyntaxKind.AmpersandAmpersandToken) return has(e.right);
+        if (k === ts.SyntaxKind.BarBarToken || k === ts.SyntaxKind.QuestionQuestionToken) return has(e.left) || has(e.right);
+        return false;
+      }
+      if (ts.isArrayLiteralExpression(e)) return e.elements.some(has);
+      if (ts.isIdentifier(e)) {
+        for (const v of m.vars.get(e.text) ?? []) if (a.contains(fn, v) && has(v.initializer)) return true;
+        return false;
+      }
+      if (ts.isCallExpression(e)) {
+        const next = helperFor(m, e.expression);
+        if (next && rendersJsx(next, seen)) return true;
+        const callee = e.expression.getText();
+        if (/(^|\.)createPortal$/.test(callee)) return has(e.arguments[0]);
+        return e.arguments.some(arg => {
+          if (!(ts.isArrowFunction(arg) || ts.isFunctionExpression(arg))) return false;
+          if (!ts.isBlock(arg.body)) return has(arg.body);
+          let found = false;
+          walk(arg.body, x => { if (ts.isReturnStatement(x) && has(x.expression)) found = true; });
+          return found;
+        });
+      }
+      return false;
+    }
+    const result = returns.some(has);
+    renderCache.set(h, result);
+    return result;
+  }
+
+  function objectProperty(obj, name) {
+    obj = unwrap(obj);
+    if (!obj || !ts.isObjectLiteralExpression(obj)) return undefined;
+    for (const p of obj.properties) {
+      if (ts.isPropertyAssignment(p) && p.name.getText().replace(/^["']|["']$/g, "") === name) return p.initializer;
+      if (ts.isShorthandPropertyAssignment(p) && p.name.text === name) return p.name;
+    }
+    return undefined;
+  }
+
+  // Map a condition in a render helper back to the argument at this call site.
+  function helperTerm(frame, e, depth) {
+    const fn = frame.comp.node;
+    let base = null, property = null;
+    if (ts.isIdentifier(e)) base = e.text;
+    else if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression)) {
+      base = e.expression.text;
+      property = e.name.text;
+    }
+    if (!base) return null;
+
+    const args = frame.helperCall?.arguments ?? [];
+    for (let i = 0; i < fn.parameters.length; i++) {
+      const param = fn.parameters[i];
+      const arg = args[i] && !ts.isSpreadElement(args[i]) ? args[i] : param.initializer;
+      if (ts.isIdentifier(param.name) && param.name.text === base) {
+        if (!frame.helperCall) return null;
+        if (!property) return mappedArgument(frame.caller, arg, depth);
+        const obj = helperObject(frame.caller, arg, depth + 1);
+        const value = obj ? objectProperty(obj.node, property) : undefined;
+        if (value) return mappedArgument(obj.frame, value, depth);
+        return null;
+      }
+      if (ts.isObjectBindingPattern(param.name)) {
+        for (const el of param.name.elements) {
+          if (!ts.isIdentifier(el.name) || el.name.text !== base || property) continue;
+          if (!frame.helperCall) return null;
+          const name = (el.propertyName ?? el.name).getText();
+          const obj = helperObject(frame.caller, arg, depth + 1);
+          const value = obj ? objectProperty(obj.node, name) : undefined;
+          if (value) return mappedArgument(obj.frame, value, depth);
+          if (el.initializer && (!arg || obj && ts.isObjectLiteralExpression(obj.node))) return mappedArgument(obj?.frame ?? frame.caller, el.initializer, depth);
+          return null;
+        }
+      }
+    }
+
+    // Derived local values inside the helper, such as const show = open.
+    if (!property) {
+      const local = (frame.m.vars.get(base) ?? []).find(v =>
+        a.contains(fn, v) && ts.isVariableDeclarationList(v.parent) && (v.parent.flags & ts.NodeFlags.Const));
+      if (local && frame.helperCall && usesHelperParameter(fn, local.initializer, frame.m)) {
+        return resolveCond(frame, { e: local.initializer, neg: false }, depth + 1);
+      }
+      if (local) return null;
+    } else if ((frame.m.vars.get(base) ?? []).some(v => a.contains(fn, v))) return null;
+
+    // State and props captured from the enclosing component or helper.
+    if (frame.lexical) return resolveExpr(frame.lexical, e, depth + 1);
+    return null;
+  }
+
+  function usesHelperParameter(fn, e, m, seen = new Set()) {
+    e = unwrap(e);
+    if (!e) return false;
+    const params = new Set(fn.parameters.flatMap(p => bindingNames(p.name)));
+    if (ts.isIdentifier(e)) {
+      if (params.has(e.text)) return true;
+      if (seen.has(e.text)) return false;
+      seen.add(e.text);
+      const v = (m.vars.get(e.text) ?? []).find(v => a.contains(fn, v));
+      return !!v && usesHelperParameter(fn, v.initializer, m, seen);
+    }
+    if (ts.isPropertyAccessExpression(e)) return usesHelperParameter(fn, e.expression, m, seen);
+    if (ts.isPrefixUnaryExpression(e)) return usesHelperParameter(fn, e.operand, m, seen);
+    if (ts.isBinaryExpression(e)) return usesHelperParameter(fn, e.left, m, seen) || usesHelperParameter(fn, e.right, m, seen);
+    if (ts.isCallExpression(e) && e.expression.getText() === "Boolean") return usesHelperParameter(fn, e.arguments[0], m, seen);
+    return false;
+  }
+
+  function helperObject(frame, e, depth) {
+    e = unwrap(e);
+    if (!e || depth > 12) return null;
+    if (ts.isObjectLiteralExpression(e)) return { node: e, frame };
+    if (ts.isIdentifier(e)) {
+      if (frame.comp.helper && frame.helperCall) {
+        const params = frame.comp.node.parameters;
+        const i = params.findIndex(p => ts.isIdentifier(p.name) && p.name.text === e.text);
+        if (i >= 0) return helperObject(frame.caller, frame.helperCall.arguments[i], depth + 1);
+      }
+      const v = (frame.m.vars.get(e.text) ?? []).find(v => a.contains(frame.comp.node, v));
+      if (v && ts.isObjectLiteralExpression(unwrap(v.initializer))) return { node: unwrap(v.initializer), frame };
+    }
+    return null;
+  }
+
+  function mappedArgument(frame, arg, depth) {
+    arg = unwrap(arg);
+    if (!arg) return [];
+    // Passing true lets the caller's surrounding condition decide visibility.
+    if (arg.kind === ts.SyntaxKind.TrueKeyword) return [];
+    return resolveCond(frame, { e: arg, neg: false }, depth + 1);
+  }
+
   function resolveExpr(frame, e, depth = 0) {
     e = unwrap(e);
+    if (frame.comp.helper) {
+      if (depth < 12) {
+        const mapped = helperTerm(frame, e, depth);
+        if (mapped) return mapped;
+      }
+      return [{ file: frame.comp.f, component: frame.comp.name, text: e.getText().replace(/\s+/g, ""), node: e, frame }];
+    }
     if (depth < 12) {
       const props = propsOf(frame.comp);
       let prop = null;
@@ -593,9 +879,23 @@ function discover(overrides = {}) {
     let name = e.getText().replace(/\s+/g, "");
     return [{ file: frame.comp.f, component: frame.comp.name, text: name, node: e, frame }];
   }
+  function substituteHelperExpression(frame, e, depth) {
+    // Preserve comparison conditions such as phase === "rewards" when phase is a parameter.
+    if (!frame.comp.helper || !frame.helperCall || depth >= 12 || !ts.isBinaryExpression(e)) return null;
+    const left = unwrap(e.left);
+    const mapped = resolveExpr(frame, left, depth + 1);
+    if (mapped.length !== 1 || mapped[0].frame === frame) return null;
+    const right = e.right;
+    const text = mapped[0].text + e.operatorToken.getText() + right.getText().replace(/\s+/g, "");
+    return [{ ...mapped[0], text }];
+  }
+
   function resolveCond(frame, cond, depth = 0) {
     const terms = [];
-    for (const t of positiveTerms(cond)) terms.push(...resolveExpr(frame, t, depth));
+    for (const t of positiveTerms(cond)) {
+      const comparison = substituteHelperExpression(frame, t, depth);
+      terms.push(...(comparison ?? resolveExpr(frame, t, depth)));
+    }
     return terms;
   }
 
@@ -655,8 +955,39 @@ function discover(overrides = {}) {
     const comp = frame.comp;
     const m = frame.m;
     scanned.add(comp.f);
+    const skippedHelpers = [];
+    const follow = (h, call) => {
+      if (h.node === comp.node || stack.includes("helper:" + helperId(h))) return;
+      const hm = a.mod(h.f);
+      let lexical = null;
+      for (let c = frame; c; c = c.comp.helper ? (c.lexical ?? c.caller) : c.caller) {
+        if (c.m === hm && a.contains(c.comp.node, h.node)) { lexical = c; break; }
+      }
+      const child = { comp: h, m: hm, element: call, caller: call ? frame : null, lexical, helperCall: call, scope: frame.scope };
+      reachedHelpers.add(frame.scope + "|" + helperId(h));
+      scan(child, [...stack, "helper:" + helperId(h)]);
+    };
     const visit = n => {
       if (n !== comp.node && componentName(n)) return;
+      if (n !== comp.node) {
+        helperIndex(m);
+        const own = m.helperByNode.get(n);
+        if (own && rendersJsx(own)) {
+          skippedHelpers.push(own);
+          return;
+        }
+      }
+      if (ts.isCallExpression(n)) {
+        const h = helperFor(m, n.expression);
+        if (h && rendersJsx(h)) follow(h, n);
+      } else if (n !== comp.node && (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n))) {
+        // A render helper passed as a callback, for example items.map(renderItem).
+        const p = n.parent;
+        if (p && ts.isCallExpression(p) && p.arguments.includes(n)) {
+          const h = helperFor(m, n);
+          if (h && rendersJsx(h)) follow(h, null);
+        }
+      }
       if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
         if (a.primitive(m, n)) {
           record(frame, n, "primitive", stack);
@@ -687,9 +1018,19 @@ function discover(overrides = {}) {
       ts.forEachChild(n, visit);
     };
     visit(comp.node);
-    // Dedicated overlay components: still scan children passed as JSX children (below) is done by forEachChild.
+    for (const h of skippedHelpers) {
+      pendingHelpers.push({ h, frame, stack });
+    }
   }
 
+  const helperIds = new WeakMap();
+  let nextHelperId = 0;
+  function helperId(h) {
+    if (!helperIds.has(h)) helperIds.set(h, ++nextHelperId);
+    return helperIds.get(h);
+  }
+  const reachedHelpers = new Set();
+  const pendingHelpers = [];
   const visited = new Set();
   function start(file, scope) {
     const m = a.mod(file);
@@ -704,6 +1045,15 @@ function discover(overrides = {}) {
   }
   start("client/App.tsx", "shell");
   for (const f of GAME_FILES) start(f, f);
+  // Retain checks for nested helpers that are used without a direct call.
+  for (let i = 0; i < pendingHelpers.length; i++) {
+    const { h, frame, stack } = pendingHelpers[i];
+    const key = frame.scope + "|" + helperId(h);
+    if (reachedHelpers.has(key)) continue;
+    reachedHelpers.add(key);
+    scan({ comp: h, m: frame.m, element: null, caller: null, lexical: frame, helperCall: null, scope: frame.scope },
+      [...stack, "helper:" + helperId(h)]);
+  }
   return { out, scanned: [...scanned].sort(), a };
 }
 
@@ -1235,4 +1585,63 @@ test("overlay guard regression: a new overlay in a game without existing in-game
   const replaced = "<>{rewards?<Modal visible transparent><Text>Rewards</Text></Modal>:null}" + root.getText() + "</>";
   let text = before + replaced + after;
   expectNewOverlayFailure({ [file]: text }, "rewards");
+});
+
+test("overlay guard regression: render helper in App.tsx", () => {
+  const helper = `function renderRewards(open: boolean) {
+  if (open) {
+    return <Modal visible transparent><View /></Modal>;
+  }
+  return null;
+}`;
+  const moduleHelper = (jsx, extra = helper) => inApp(jsx, extra);
+  expectNewOverlayFailure(moduleHelper("{renderRewards(showRewards)}"), "showRewards");
+  // The same helper with a guarded argument is accepted.
+  assert.deepEqual(checkDiscovered(moduleHelper("{renderRewards(feedbackOpen)}")).errors, []);
+  // Every call is checked, even when an earlier call passes a guarded flag.
+  expectNewOverlayFailure(moduleHelper("{renderRewards(feedbackOpen)}{renderRewards(showRewards)}"), "showRewards");
+  expectNewOverlayFailure(moduleHelper("{showRewards && renderRewards(true)}"), "showRewards");
+
+  const nested = inApp("{renderRewards(showRewards)}");
+  const arena = "function Arena({ signOut }: { signOut: () => void }) {";
+  const addNested = (o, code) => {
+    o["client/App.tsx"] = o["client/App.tsx"].replace(arena, m => m + "\n" + code + "\n");
+    return o;
+  };
+  expectNewOverlayFailure(addNested(nested, "const renderRewards = (open: boolean) => open ? <Modal visible transparent><View /></Modal> : null;"), "showRewards");
+
+  // Nested helpers that capture the enclosing component's state.
+  expectNewOverlayFailure(addNested(inApp("{renderRewards()}"),
+    "function renderRewards() { if (!showRewards) return null; return <Modal visible transparent><View /></Modal>; }"), "showRewards");
+
+  // Chained helpers and destructured object arguments.
+  const chained = `const renderRewards = ({ open }: { open: boolean }) => renderInner({ open });
+const renderInner = ({ open: visible }: { open: boolean }) => <Modal visible={visible} transparent><View /></Modal>;`;
+  expectNewOverlayFailure(inApp("{renderRewards({ open: showRewards })}", chained), "showRewards");
+  assert.deepEqual(checkDiscovered(inApp("{renderRewards({ open: feedbackOpen })}", chained)).errors, []);
+});
+
+
+
+test("overlay guard regression: render helper in a game file", () => {
+  const file = "client/src/cricket/CricketSmash.tsx";
+  const make = (arg, nested) => {
+    const o = mutate(file, "{visible&&help?<Modal", "{renderStats(" + arg + ")}\n    {visible&&help?<Modal");
+    const panel = "<View><PanelHeader label=\"Close stats\" onClose={()=>setStats(false)}><Text>Stats</Text></PanelHeader></View>";
+    let code = "";
+    if (nested) {
+      code = "\n  const renderStats=(open:boolean)=>open?" + panel + ":null;";
+    } else {
+      o[file] += "\nfunction renderStats(open: boolean) {\n  if (open) return <Modal visible transparent><Text>Stats</Text></Modal>;\n  return null;\n}\n";
+    }
+    o[file] = o[file].replace("const [help,setHelp]=useState(false);",
+      m => m + "\n  const [stats,setStats]=useState(false);" + code);
+    return o;
+  };
+  for (const nested of [false, true]) {
+    const { errors } = checkDiscovered(make("stats", nested));
+    assert.ok(errors.some(e => e.includes(file) && e.includes("stats controls an overlay")),
+      "expected the game contract to reject stats, got:\n" + errors.join("\n"));
+    assert.deepEqual(checkDiscovered(make("help", nested)).errors, []);
+  }
 });
