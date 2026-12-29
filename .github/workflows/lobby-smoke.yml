@@ -100,7 +100,10 @@ jobs:
     if: github.event_name == 'pull_request'
     name: enforce-rules
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Leave room for the shared retry budget to fail with the infra message (#307).
+    timeout-minutes: 12
+    env:
+      GITHUB_API_RETRY_BUDGET_MINUTES: "8"
     steps:
       - uses: actions/checkout@v4
         with:
