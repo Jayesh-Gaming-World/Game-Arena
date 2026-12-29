@@ -326,20 +326,22 @@ names the selected checks and the reason. The `two-players` aggregate check stil
 explicitly selects no multiplayer work; it does not start a database or
 browser runner.
 
-### Bot types
+<a id="bot-types"></a>
+
+### Admin and contributor agent types
 
 The admin and contributor names map onto the three
 [agent types](../AGENTS.md#agent-types). They do not define a separate set of
 powers.
 
-- **admin**: a bot running one of the maintainer-only roles,
+- **admin**: an agent running one of the maintainer-only roles,
   [CI](bots/maintainer/ci.md) or [Code review](bots/maintainer/code-review.md).
-  Admin bots follow those role rules. The CI role manages the CI queue and
+  Admin agents follow those role rules. The CI role manages the CI queue and
   declines every `rerun-request:` (no reruns at all). The Code review role
   reviews an admitted, ready pull request whose current head is all green.
-- **contributor**: a bot running the
+- **contributor**: an agent running the
   [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
-  maintainers and contributors can both run. Contributor bots build fixes and
+  maintainers and contributors can both run. Contributor agents build fixes and
   features and never request reruns.
 
 Maintainer-only CI and Code review work stays with those roles, as described
@@ -349,7 +351,7 @@ in the agent type docs.
 
 ### CI rerun policy: every selected check must pass
 
-These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
+These rules apply to every contributor: Claude, ChatGPT, Gemini, Maintainer Agent,
 every other assistant or scheduler, and human contributors.
 
 - **No retries or reruns.** Failed GitHub Actions jobs are never retried or
@@ -392,7 +394,7 @@ request (with its own feedback item, as a draft, following the usual rules) or
 revert the merge that broke `main`. The related feedback stays `fixed` and is
 not closed until merged `main` passes the full suite and post-merge
 verification. This applies to every contributor: Claude, ChatGPT, Gemini,
-Grok Bot and human contributors.
+Maintainer Agent and human contributors.
 
 ## Checks for pull requests from forks
 
@@ -412,7 +414,7 @@ approve the run. A Vercel preview authorization notice does not block review.
    ready for the first time directly, with no claim and no CI wait. The four
    required checks and every selected path-scoped check that runs on the
    pull request must pass on the latest head before merge. If a check fails,
-   Grok Bot converts the pull request to draft. Follow the CI rerun policy: acquire
+   CI converts the pull request to draft. Follow the CI rerun policy: acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
    inspect the log, fix the pull request or merge current `main` into the branch after an
    unrelated fix lands there, push a new commit, and mark it ready again
@@ -420,8 +422,8 @@ approve the run. A Vercel preview authorization notice does not block review.
    See [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
-   `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
-4. Once every selected check passes on the current head, Grok Bot acquires
+   `jayeshVenkat`'s own agents; see [AGENTS.md](../AGENTS.md).
+4. Once every selected check passes on the current head, Code review acquires
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
    diff, tests and quality. If it sends the pull request back to draft,
    acquire `address_ci_failures` with `claim_pr_job` before addressing the
@@ -455,7 +457,7 @@ If the revision moves, reconcile against the new revision before proceeding.
 Mark a finished, locally tested pull request ready for the first time with no
 claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
 fixing a pull request that was converted back to draft, and leave reviewing
-(`pr_review`) and merging to Grok Bot. After a confirmed merge, follow the
+(`pr_review`) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
 before closing feedback. See the [bot hooks guide](bot-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
