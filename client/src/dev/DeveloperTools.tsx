@@ -17,7 +17,6 @@ const GameManagementPage = lazy(() => import("./GameManagementPage").then((modul
 const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").then((module) => ({ default: module.PrivateContributorsPage })));
 const ReviewKnowledgeTool = lazy(() => import("./ReviewKnowledgeTool").then((module) => ({ default: module.ReviewKnowledgeTool })));
 const TestSuitesPage = lazy(() => import("./TestSuitesPage").then((module) => ({ default: module.TestSuitesPage })));
-const AgentCommunicationPage = lazy(() => import("./AgentCommunicationPage").then((module) => ({ default: module.AgentCommunicationPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
@@ -59,10 +58,11 @@ function TestSuitesIcon() {
   return <Text aria-hidden style={styles.glyph}>✓</Text>;
 }
 
+const AgentCommunicationPage = lazy(() => import("./AgentCommunicationPage").then((module) => ({ default: module.AgentCommunicationPage })));
+
 function AgentCommunicationIcon() {
   return <Text aria-hidden style={styles.glyph}>✉</Text>;
 }
-
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
@@ -220,9 +220,10 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup" || id === "agent-communication") && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
+              if (id === "agent-communication" && Platform.OS !== "web") return null;
               return (
               <Pressable
                 key={id}
