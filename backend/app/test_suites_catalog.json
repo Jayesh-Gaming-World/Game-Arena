@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1537,
+  "total_tests": 1549,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 616,
+      "test_count": 628,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -4069,6 +4069,102 @@
           "file_path": "backend/tests/test_hyper_puck_v2.py",
           "line_number": 99,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_hyper_puck_v2.py#L99"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_reports_lesson_at_three_occurrences_and_not_below",
+          "test_name": "test_reports_lesson_at_three_occurrences_and_not_below",
+          "description": "Verifies reports lesson at three occurrences and not below. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 31,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L31"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_counts_cited_prs_and_reviews_without_double_counting",
+          "test_name": "test_counts_cited_prs_and_reviews_without_double_counting",
+          "description": "Verifies counts cited prs and reviews without double counting. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 53,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L53"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_review_only_lesson_and_multiple_review_rounds",
+          "test_name": "test_review_only_lesson_and_multiple_review_rounds",
+          "description": "Verifies review only lesson and multiple review rounds. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 86,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L86"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_existing_automated_check_excludes_the_whole_group",
+          "test_name": "test_existing_automated_check_excludes_the_whole_group",
+          "description": "Verifies existing automated check excludes the whole group. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 110,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L110"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_manual_planned_or_unrelated_checks_remain_candidates",
+          "test_name": "test_manual_planned_or_unrelated_checks_remain_candidates",
+          "description": "Verifies manual planned or unrelated checks remain candidates. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 128,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L128"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_equivalent_fields_exclude_automated_lessons",
+          "test_name": "test_equivalent_fields_exclude_automated_lessons",
+          "description": "Verifies equivalent fields exclude automated lessons. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 138,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L138"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_appended_lessons_are_evaluated_independently",
+          "test_name": "test_appended_lessons_are_evaluated_independently",
+          "description": "Verifies appended lessons are evaluated independently. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 142,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L142"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_suggestions_sorting_and_private_output",
+          "test_name": "test_suggestions_sorting_and_private_output",
+          "description": "Verifies suggestions sorting and private output. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 155,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L155"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_cli_combines_pages_and_never_fails_on_candidates_or_errors",
+          "test_name": "test_cli_combines_pages_and_never_fails_on_candidates_or_errors",
+          "description": "Verifies cli combines pages and never fails on candidates or errors. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 191,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L191"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_database_report_reads_both_tables_and_review_hits_without_writing",
+          "test_name": "test_database_report_reads_both_tables_and_review_hits_without_writing",
+          "description": "Verifies database report reads both tables and review hits without writing. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 269,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L269"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_database_report_falls_back_when_review_tables_are_missing",
+          "test_name": "test_database_report_falls_back_when_review_tables_are_missing",
+          "description": "Verifies database report falls back when review tables are missing. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 301,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L301"
+        },
+        {
+          "test_id": "backend/tests/test_lesson_promotion_report.py::test_documentation_records_the_advisory_rule",
+          "test_name": "test_documentation_records_the_advisory_rule",
+          "description": "Verifies documentation records the advisory rule. (lesson promotion report)",
+          "file_path": "backend/tests/test_lesson_promotion_report.py",
+          "line_number": 318,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_lesson_promotion_report.py#L318"
         },
         {
           "test_id": "backend/tests/test_neutral_nicknames.py::test_new_oauth_account_gets_neutral_nickname",
