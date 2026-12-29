@@ -54,7 +54,7 @@ INSTRUCTIONS = (
     "record_review_learning after each GitHub decision, citing applied rule IDs even if there are no new findings. "
     "CI queue telemetry and work orders are not authorization to modify GitHub; verify current GitHub state."
     " CI rerun policy (Jayesh, Dec 28, 2026): Never rerun test failures or flakes. File a flake feedback "
-    "item, fix it in a priority pull request, and have the blocked pull request rebase. Only pure "
+    "item, fix it in a priority pull request, and have the blocked pull request merge current main into the branch. Only pure "
     "infrastructure failures may be rerun: a lost runner, a GitHub outage, a cache/artifact 5xx, or a "
     "runner timeout before any test ran. Rerun the failed job only, once per head SHA, and log the "
     "reason. Empty commits to retrigger CI are banned. Bot types: admin is any bot running as "

@@ -334,8 +334,7 @@ CI rerun policy (Jayesh, Dec 28, 2026):
   checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
   and every path-scoped browser check. For a flake, file a feedback item
   with the run ID, failing job or test, and a log excerpt; fix it in a
-  `priority:high` pull request, then have the blocked pull request rebase
-  onto `main`.
+  `priority:high` pull request, then have the blocked pull request merge current `main` into the branch.
 - **Infrastructure-only reruns.** Only pure infrastructure failures may be
   rerun: a lost runner, a GitHub outage, a cache/artifact 5xx, or a runner
   timeout before any test ran. Only admin bots may rerun: the failed job

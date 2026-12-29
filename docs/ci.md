@@ -348,8 +348,7 @@ CI rerun policy (Jayesh, Dec 28, 2026):
   checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
   and every path-scoped browser check. For a flake, file a feedback item
   with the run ID, failing job or test, and a log excerpt; fix it in a
-  `priority:high` pull request, then have the blocked pull request rebase
-  onto `main`.
+  `priority:high` pull request, then have the blocked pull request merge current `main` into the branch.
 - **Infrastructure-only reruns.** Only pure infrastructure failures may be
   rerun: a lost runner, a GitHub outage, a cache/artifact 5xx, or a runner
   timeout before any test ran. Only admin bots may rerun: the failed job
@@ -410,8 +409,7 @@ approve the run. A Vercel preview authorization notice does not block review.
 3. After a new push, repeat these checks on the new head. Mark the draft
    ready once the four required checks and every selected path-scoped check
    that runs on the pull request pass and the change is verified. If a check
-   fails, inspect the log, fix the pull request or rebase onto current
-   `main` after an unrelated fix lands there, and push a new commit.
+   fails, inspect the log, fix the pull request or merge current `main` into the branch after an unrelated fix lands there, and push a new commit.
    See [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by

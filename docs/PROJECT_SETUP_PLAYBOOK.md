@@ -217,7 +217,7 @@ before treating a pull request as green. Opening, reopening or pushing to a pull
 pure infrastructure failures, as described in the
 [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
 Inspect the failed job log, fix
-the pull request or rebase onto current `main` once an unrelated fix lands there,
+the pull request or merge current `main` into the branch once an unrelated fix lands there,
 and push a new commit so a clean run starts. All four mandatory checks and
 every selected path-scoped check that runs on the pull request must pass
 before it is marked ready for review or merged. See

@@ -211,7 +211,7 @@ On every scheduled run:
    follow the same repair loop until green. Never bypass a gate, weaken
    assertions, submit dummy tests or change maintainer-only files. Never
    rerun a test failure or flake. Inspect the failed job log, fix any pull
-   request issue (or rebase onto current `main` once an unrelated fix lands
+   request issue (or merge current `main` into the branch once an unrelated fix lands
    there), and push a new commit so a clean run starts on the new head. See
    [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass). Compare apparent baseline
    failures with comparable upstream or independent PR evidence and report

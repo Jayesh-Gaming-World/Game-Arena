@@ -37,7 +37,7 @@ four mandatory checks (`enforce-rules`, `security`, `game-performance`
 and `watchdog`), every selected path-scoped check that runs on the pull
 request, and applicable verification on that SHA. A failed check is resolved
 by inspecting its log, fixing the
-pull request or rebasing onto current `main` after an unrelated fix lands there,
+pull request or merging current `main` into the branch after an unrelated fix lands there,
 and pushing a new commit. See
 [CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass). For post-merge
 jobs, confirm the merge into upstream `main`, use the actual merge commit SHA
