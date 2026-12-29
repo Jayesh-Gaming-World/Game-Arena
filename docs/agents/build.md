@@ -41,6 +41,10 @@ the ownership contract in [ownership.md](ownership.md).
 - Every change to a rule file needs `jayeshVenkat`'s own approval before
   merge, even when a maintainer agent wrote it.
 
+## Actor
+
+Every maintainer agent on the jayeshVenkat account, Build Agent included, always uses actor `grok-bot` wherever an actor appears (Feedback reporter_actor and fixer_actor, PR job and claim actors, Lifecycle-Owner, labels); the role (build) is never used as an actor.
+
 ## Responsibilities
 
 - Opens a Feedback item before any work, with `reporter_actor` set, and
