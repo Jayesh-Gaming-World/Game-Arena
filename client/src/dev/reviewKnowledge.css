@@ -1,0 +1,23 @@
+.devrk .devrk-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;padding:8px 8px 18px}
+.devrk-tabs,.devrk-filters,.devrk-pages,.devrk-head,.devrk-tags,.devrk-sources{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.devrk-tabs button[aria-pressed="true"]{background:#e9a54e;color:#28170b;border-color:#ffda95}
+.devrk-filters .devfb-field{flex:1 1 150px;min-width:0;margin:0}
+.devrk-muted,.devrk-card small{font-size:12px;color:#cbb8a4;margin:0}
+.devrk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr));align-items:start;gap:12px}
+.devrk-card{min-width:0;overflow-wrap:anywhere;color:#f6efe6;background:#2a1b12;border:1px solid #74512d;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.devrk-card h2{font-size:16px;text-shadow:none}
+.devrk-head{justify-content:space-between;color:#ffe2a8}
+.devrk-card p{margin:0;line-height:1.55;font-size:14px}
+.devrk-hit,.devrk-chip{border:1px solid #876332;color:#ffe2a8;background:#45301c;border-radius:999px;padding:4px 8px;font-size:11px;max-width:100%}
+button.devrk-chip{cursor:pointer;font:inherit;font-size:12px;min-height:32px}
+.devrk-paths{display:grid;gap:4px;min-width:0}
+.devrk-paths code{font-size:11px;overflow-wrap:anywhere;color:#e4c7a8}
+.devrk-pages{justify-content:flex-end}
+.devrk-actor{max-width:280px}
+.devrk-chart{display:grid;gap:9px}
+.devrk-chart-row{display:grid;grid-template-columns:minmax(75px,auto) minmax(20px,1fr) minmax(56px,auto);gap:4px 8px;align-items:center;font-size:12px}
+.devrk-chart-row small{grid-column:2/4;text-align:right}
+.devrk-chart-row strong{text-align:right;color:#ffe2a8;white-space:nowrap}
+.devrk-track{background:#4b3424;border-radius:5px;overflow:hidden;height:10px}
+.devrk-bar{height:100%;background:#e9a54e;border-radius:5px}
+@media(max-width:480px){.devrk .devrk-body{padding:5px;gap:9px}.devrk .devfb-heading h1{font-size:16px}.devrk-filters .devfb-field{flex:1 1 110px}.devrk-filters .devfb-field:first-child{flex-basis:100%}}

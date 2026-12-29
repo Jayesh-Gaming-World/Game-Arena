@@ -202,10 +202,15 @@ The four **mandatory** checks are `enforce-rules`, `security`,
 Lobby startup browser matrix and the `browser` startup check share
 `.github/workflows/lobby-smoke.yml`. The fast `plan` job outputs a dynamic
 matrix with only the browser checks a pull request needs, so unneeded checks
-never boot a runner. The matrix waits for all four mandatory checks to pass
-(`needs: [plan, enforce-rules, security, game-performance, watchdog]`) and runs
-at most 14 browser checks at once (`max-parallel: 14`). Pushes to `main` still
-run the full suite. A new pull request event cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). See
+never boot a runner. The matrix starts alongside the four mandatory checks
+(`needs: [plan, manual-browser-build, ci-admission]`), and a `gate-fail-fast` watcher cancels the run if a mandatory check fails (feedback #317). It runs
+at most 4 browser checks at once on pull requests and 4 on `main`. At most 2
+pull requests are admitted, each using at most 7 concurrent jobs; each `main`
+run uses at most 8 (feedback #316). Pushes to `main` still
+run the full suite. `ci-admission` is green with admitted yes/no: it reads the
+live labels and outputs `admitted`, and every heavy job runs only when
+`needs.ci-admission.outputs.admitted == 'true'`. Check that output's summary
+before treating a pull request as green. Opening, reopening or pushing to a pull request, or adding or removing `ci:admitted`, cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). Marking a pull request ready starts no CI, and other label changes start no jobs and cancel nothing (feedback #315). See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
 **CI reruns.** Never rerun test failures or flakes. Only admin bots may rerun

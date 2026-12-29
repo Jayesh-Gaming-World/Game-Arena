@@ -19,7 +19,8 @@ EXPECTED_WRITER_TOOLS = {
     "who_am_i", "list_feedback", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
-    "ask_maintainer", "get_request_status", "list_my_requests",
+    "ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge",
+    "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
 }
 ENV = {
     "GITHUB_MCP_CLIENT_ID": "gh-client",
@@ -58,6 +59,7 @@ def client(disposable_database, monkeypatch, github):
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("FEEDBACK_MCP_PUBLIC_ORIGIN", raising=False)
     monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
+    monkeypatch.delenv("CI_QUEUE_TEAM_LOGINS", raising=False)
     db.init_db()
     with db.get_connection() as connection:
         connection.execute(
@@ -479,8 +481,16 @@ def test_tools_end_to_end(client, github):
                 {"id": first, "status": "fixed", "pr_details": "PR", "implementation": "A. B. C. D. E. F."}):
         assert call(client, token, "close_feedback", **bad)["isError"] is True, bad
     closed = call(client, token, "close_feedback", id=first, status="fixed", pr_details="PR #80", fixer_actor="grok-bot",
-                  implementation="Moved the bat hitbox.")["structuredContent"]
+                  implementation="Moved the bat hitbox.", scope="single_game", game="cricket",
+                  tags=["ci-flake","collision"], learning="Stabilize the bat collision check.")["structuredContent"]
     assert closed["status"] == "fixed" and closed["pr_details"] == "PR #80"
+    result = call(client, token, "get_review_knowledge", tags=["ci_flake"])["structuredContent"]
+    rule = next(rule for rule in result["rules"] if rule["rule"] == "Stabilize the bat collision check.")
+    assert rule["hit_count"] == 1 and rule["game"] == "cricket"
+    assert rule["sources"] == [{"kind":"feedback","feedback_id":first,"pr_number":None,"review_id":None}]
+    assert "reporter" not in str(rule) and "Moved the bat hitbox." not in str(rule)
+    assert call(client,token,"triage_feedback",id=first,learning=None)["isError"] is False
+    assert not call(client,token,"get_review_knowledge",q="Stabilize the bat collision check.")["structuredContent"]["rules"]
 
 
 def test_reader_cannot_write(client, github):
@@ -488,11 +498,13 @@ def test_reader_cannot_write(client, github):
     _, tokens = sign_in(client, github, "readerdev")
     token = tokens["access_token"]
     names = [tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]]
-    assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests"]
+    assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests", "get_review_knowledge",
+                     "ci_queue_state", "list_ci_queue_work_orders"]
     assert call(client, token, "who_am_i")["structuredContent"]["role"] == "reader"
     assert len(call(client, token, "list_feedback")["structuredContent"]["feedback"]) == 1
     for name, arguments in (("triage_feedback", {"id": report, "priority": "P0"}),
-                            ("close_feedback", {"id": report, "status": "closed", "pr_details": "x"})):
+                            ("close_feedback", {"id": report, "status": "closed", "pr_details": "x"}),
+                            ("ci_queue_heartbeat", {"bot_slug": "reader", "accepting_tasks": True})):
         result = call(client, token, name, **arguments)
         assert result["isError"] is True and "Insufficient scope" in result["content"][0]["text"]
         assert "insufficient_scope" in result["_meta"]["mcp/www_authenticate"][0]
@@ -771,4 +783,3 @@ def record_post_merge_job(feedback_id, pr_number, *, owner="jayeshvenkat", actor
              "local-primary" if held else None, "test-invocation" if held else None,
              state, state, state),
         )
-
