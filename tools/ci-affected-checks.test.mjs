@@ -273,6 +273,19 @@ test("pushes to main and manual runs run every backend and Node test", () => {
   }
 });
 
+test("every Markdown file under docs/bots selects the docs policy consistency test", () => {
+  for (const file of ["docs/bots/maintainer/ci.md", "docs/bots/maintainer/code-review.md", "docs/bots/new-policy.md", "docs/bots/contributor/agent.md", "docs/bots/contributor/nested/agent.md"]) {
+    const result = gate([file]);
+    assert.ok(Array.isArray(result.node) && result.node.includes("tools/docs-policy-consistency.test.mjs"), file);
+    assert.deepEqual(result.backend, [], file);
+    assert.equal(result.web, false, file);
+  }
+  for (const file of ["docs/bots-other/agent.md", "docs/bots/contributor/notes.txt"]) {
+    const result = gate([file]);
+    assert.ok(Array.isArray(result.node) && !result.node.includes("tools/docs-policy-consistency.test.mjs"), file);
+  }
+});
+
 test("docs-only changes run no backend tests and no web build", () => {
   const result = gate(["docs/ci.md", "README.md"]);
   assert.deepEqual(result.backend, []);

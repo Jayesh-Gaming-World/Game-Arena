@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1590,
+  "total_tests": 1592,
   "suites": [
     {
       "suite_name": "security",
@@ -5062,7 +5062,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 842,
+      "test_count": 844,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6665,116 +6665,124 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L267"
         },
         {
+          "test_id": "tools/ci-affected-checks.test.mjs::every Markdown file under docs/bots selects the docs policy consistency test",
+          "test_name": "every Markdown file under docs/bots selects the docs policy consistency test",
+          "description": "Every Markdown file under docs/bots selects the docs policy consistency test.",
+          "file_path": "tools/ci-affected-checks.test.mjs",
+          "line_number": 276,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L276"
+        },
+        {
           "test_id": "tools/ci-affected-checks.test.mjs::docs-only changes run no backend tests and no web build",
           "test_name": "docs-only changes run no backend tests and no web build",
           "description": "Docs-only changes run no backend tests and no web build.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 276,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L276"
+          "line_number": 289,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L289"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::workflow-only changes run the CI Node tests, not backend tests",
           "test_name": "workflow-only changes run the CI Node tests, not backend tests",
           "description": "Workflow-only changes run the CI Node tests, not backend tests.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 284,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L284"
+          "line_number": 297,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L297"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a single backend module runs its own backend tests, not all of them",
           "test_name": "a single backend module runs its own backend tests, not all of them",
           "description": "A single backend module runs its own backend tests, not all of them.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 291,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L291"
+          "line_number": 304,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L304"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::shared backend code runs every backend test",
           "test_name": "shared backend code runs every backend test",
           "description": "Shared backend code runs every backend test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 318,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L318"
+          "line_number": 331,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L331"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a client game change builds the web output and runs the cache-header checks",
           "test_name": "a client game change builds the web output and runs the cache-header checks",
           "description": "A client game change builds the web output and runs the cache-header checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 324,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L324"
+          "line_number": 337,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L337"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::an unknown path runs every backend and Node test",
           "test_name": "an unknown path runs every backend and Node test",
           "description": "An unknown path runs every backend and Node test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 331,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L331"
+          "line_number": 344,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L344"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the security job uses the gate scope and keeps the full commands for main",
           "test_name": "the security job uses the gate scope and keeps the full commands for main",
           "description": "The security job uses the gate scope and keeps the full commands for main.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 339,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L339"
+          "line_number": 352,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L352"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::nested imports, HTTP route-only helpers and unresolved ownership fail open safely",
           "test_name": "nested imports, HTTP route-only helpers and unresolved ownership fail open safely",
           "description": "Nested imports, HTTP route-only helpers and unresolved ownership fail open safely.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 347,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L347"
+          "line_number": 360,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L360"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the generated test suites catalog runs only Test Suites UI",
           "test_name": "the generated test suites catalog runs only Test Suites UI",
           "description": "The generated test suites catalog runs only Test Suites UI.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 394,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L394"
+          "line_number": 407,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L407"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::feature-scoped developer backend files run their own browser checks",
           "test_name": "feature-scoped developer backend files run their own browser checks",
           "description": "Feature-scoped developer backend files run their own browser checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 410,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L410"
+          "line_number": 423,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L423"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::shared and unknown backend files still run the full browser suite",
           "test_name": "shared and unknown backend files still run the full browser suite",
           "description": "Shared and unknown backend files still run the full browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 428,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L428"
+          "line_number": 441,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L441"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::main pushes still run every check for newly scoped backend files",
           "test_name": "main pushes still run every check for newly scoped backend files",
           "description": "Main pushes still run every check for newly scoped backend files.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 457,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L457"
+          "line_number": 470,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L470"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::security selects the backend tests for feature-scoped developer files",
           "test_name": "security selects the backend tests for feature-scoped developer files",
           "description": "Security selects the backend tests for feature-scoped developer files.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 469,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L469"
+          "line_number": 482,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L482"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::agent skillset data uses its dedicated browser and backend tests once that feature exists",
           "test_name": "agent skillset data uses its dedicated browser and backend tests once that feature exists",
           "description": "Agent skillset data uses its dedicated browser and backend tests once that feature exists.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 485,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L485"
+          "line_number": 498,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L498"
         },
         {
           "test_id": "tools/ci-backend-cache-results.test.mjs::full-run JUnit cache guard accepts all expected cases and ignores unrelated tests",
@@ -8181,32 +8189,40 @@
           "test_name": "the policy sources under test are all present",
           "description": "The policy sources under test are all present.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 132,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L132"
+          "line_number": 190,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L190"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::AGENTS.md states the canonical",
           "test_name": "AGENTS.md states the canonical",
           "description": "AGENTS.md states the canonical.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 170,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L170"
+          "line_number": 265,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L265"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::CONTRIBUTING.md says to merge main and never rebase",
           "test_name": "CONTRIBUTING.md says to merge main and never rebase",
           "description": "CONTRIBUTING.md says to merge main and never rebase.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 175,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L175"
+          "line_number": 270,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L270"
+        },
+        {
+          "test_id": "tools/docs-policy-consistency.test.mjs::canonical checks accept equivalent wording and fail when the rule is missing",
+          "test_name": "canonical checks accept equivalent wording and fail when the rule is missing",
+          "description": "Canonical checks accept equivalent wording and fail when the rule is missing.",
+          "file_path": "tools/docs-policy-consistency.test.mjs",
+          "line_number": 277,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L277"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::the",
           "test_name": "the",
           "description": "The.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 202,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L202"
+          "line_number": 319,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L319"
         },
         {
           "test_id": "tools/duel-bar.test.mjs::a finished match reads Final, not Waiting for rival",

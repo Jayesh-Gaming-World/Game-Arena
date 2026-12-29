@@ -603,6 +603,11 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
     // Documentation: docs tests only.
     if (/^docs\//.test(path) || /\.mdx?$/i.test(path) || /^(LICENSE|NOTICE)$/i.test(path) || /^client\/(LICENSE|AGENTS\.md)$/.test(path)) {
       addNode(nodeTestsReferencing(text => text.includes(path) || mentionsBase(text, path)));
+      // The policy contract test recursively reads every Markdown file here,
+      // including newly added agent documents that it cannot name in advance.
+      if (/^docs\/bots\/(?:.+\/)?[^/]+\.md$/.test(path) && existsSync(new URL("tools/docs-policy-consistency.test.mjs", repoRoot))) {
+        node.add("tools/docs-policy-consistency.test.mjs");
+      }
       labels.add("docs");
       continue;
     }
