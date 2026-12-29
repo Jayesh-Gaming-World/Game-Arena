@@ -97,10 +97,10 @@ aggregates the selected work and fails closed if any shard is missing or fails.
    GitHub Actions never receives an empty matrix. The `browser` startup check
    is skipped the same way when `plan` reports `browser=false`.
 
-**Runner budget.** The Lobby matrix `max-parallel` depends on the priority
-lane (feedback #272): 20 for a `priority:critical` draft, 10 for a
-`priority:high` draft, a ready-for-review pull request, `main` and manual
-runs, and 4 for a standard draft. `fail-fast: false` still applies.
+**Runner budget.** The Lobby matrix `max-parallel` is a flat 20 for every
+lane (feedback #305), including standard drafts, priority drafts,
+ready-for-review pull requests, `main` and manual runs. This is sized for
+GitHub Enterprise Cloud's 500 concurrent jobs. `fail-fast: false` still applies.
 Browser checks that path scoping does not select are left out of the matrix,
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
@@ -131,8 +131,15 @@ request can take the runners it needs.
 | Tier | Who | Concurrency group | Lobby `max-parallel` | Preempted? |
 | --- | --- | --- | --- | --- |
 | 1 | Draft pull request labeled `priority:critical` | Own group per pull request | 20 | Never |
-| 2 | Draft labeled `priority:high`, every ready-for-review pull request, pushes to `main`, manual runs | Own group per pull request, or one group per run on `main` | 10 | A `priority:high` draft yields only while a tier 1 run is active. Ready-for-review pull requests and `main` are never preempted. |
-| 3 | Standard draft with neither priority label | Two shared slots, `draft-slot-0` and `draft-slot-1`, with `queue: max` | 4 | Yields while a tier 1 run is active. |
+| 2 | Draft labeled `priority:high`, every ready-for-review pull request, pushes to `main`, manual runs | Own group per pull request, or one group per run on `main` | 20 | A `priority:high` draft yields only while a tier 1 run is active. Ready-for-review pull requests and `main` are never preempted. |
+| 3 | Standard draft with neither priority label | 15 shared slots in Lobby startup, `draft-slot-0` through `draft-slot-14`, with `queue: max` | 20 | Yields while a tier 1 run is active. |
+
+Lobby startup assigns a standard draft to a fixed slot using the last two
+digits of its pull request number, modulo 15. The same pull request always
+uses the same slot. Two different pull requests can land in the same slot;
+the later run then waits in that slot even if other slots are free, so fewer
+than 15 standard drafts may run at once. The Multiplayer browser and Isolated
+preview workflows still use their own two shared slots for standard drafts.
 
 Only `jayeshVenkat` may apply `priority:critical` or `priority:high`.
 `enforce-rules` reads the pull request's issue events, follows pagination,
@@ -197,8 +204,8 @@ the newer run is identified by workflow and run id.
 
 To reuse this on another project, add the two labels, put the lane
 expression in workflow-level `concurrency` with `queue: max` and
-`cancel-in-progress: false`, scale `strategy.max-parallel` with the same
-expression, keep `labeled` off the main CI workflows so unrelated labels never create skipped checks, enforce
+`cancel-in-progress: false`, set `strategy.max-parallel` to 20 or another
+value that fits your runner limit, keep `labeled` off the main CI workflows so unrelated labels never create skipped checks, enforce
 the maintainer on the last `labeled` event, and resume only cancelled runs
 that recorded a yield marker and had no failed job.
 

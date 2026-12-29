@@ -204,7 +204,7 @@ Lobby startup browser matrix and the `browser` startup check share
 matrix with only the browser checks a pull request needs, so unneeded checks
 never boot a runner. The matrix waits for all four mandatory checks to pass
 (`needs: [plan, enforce-rules, security, game-performance, watchdog]`) and runs
-at most 6 browser checks at once (`max-parallel: 6`). Pushes to `main` still
+at most 20 browser checks at once (`max-parallel: 20`). Pushes to `main` still
 run the full suite, and superseded runs are never canceled. See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 

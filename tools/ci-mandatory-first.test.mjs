@@ -53,14 +53,11 @@ test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
   assert.doesNotMatch(p, /npm ci|setup-node/, "the plan job must stay fast and install nothing");
 });
 
-test("the browser matrix is dynamic, capped at 6, and gated on all four mandatory checks", () => {
+test("the browser matrix is dynamic, capped at 20, and gated on all four mandatory checks", () => {
   const lobby = job("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
   assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build\]/);
-  assert.match(lobby, /max-parallel: >-/);
-  assert.match(lobby, /&& 20/);
-  assert.match(lobby, /&& 10/);
-  assert.match(lobby, /\|\| 4/);
+  assert.match(lobby, /^      max-parallel: 20$/m);
   assert.match(lobby, /fail-fast: false/);
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
   assert.match(lobby, /needs\.plan\.outputs\.has_suites == 'true'/);

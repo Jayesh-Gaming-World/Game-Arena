@@ -8,10 +8,10 @@
 //   Tier 1  priority:critical draft  -> own per-PR group, Lobby max-parallel 20,
 //           preempts healthy in-flight tier 2 drafts and tier 3 drafts.
 //   Tier 2  priority:high draft, every ready-for-review PR, main pushes and
-//           manual runs -> own per-PR group, Lobby max-parallel 10. Never preempted
+//           manual runs -> own per-PR group, Lobby max-parallel 20. Never preempted
 //           unless it is a draft carrying priority:high.
-//   Tier 3  standard draft (no priority label) -> 2 shared draft slots with
-//           queue: max, Lobby max-parallel 4. Yields while tier 1 is active.
+//   Tier 3  standard draft (no priority label) -> 15 shared draft slots with
+//           queue: max, Lobby max-parallel 20. Yields while tier 1 is active.
 //
 // Subcommands (all use the GitHub REST API with GITHUB_TOKEN):
 //   node tools/ci-priority-lane.mjs check-labels   enforce-rules: priority labels must be applied by jayeshVenkat
