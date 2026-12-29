@@ -238,12 +238,12 @@ def init_db() -> None:
             from app.bot_collaboration import init_bot_collaboration
 
             init_bot_collaboration()
-            from app.dev_agent_skillset import init_agent_skillset
-
-            init_agent_skillset()
             from app.dev_git_workflow import init_workflow_monitor
 
             init_workflow_monitor()
+            from app.dev_agent_skillset import init_agent_skillset
+
+            init_agent_skillset()
             from app.ci_queue import init_ci_queue
 
             init_ci_queue()
