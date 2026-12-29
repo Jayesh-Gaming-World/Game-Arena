@@ -270,6 +270,14 @@ async function exerciseViewport(browser, viewport, mobile, label) {
       if (path === "/api/me") return route.fulfill({ json: { display_name: "ArenaTester", provider: "google", games_played: 0, best_score: 0, average_score: 0, progress_scope: "fixture", is_dev: true } });
       if (path === "/api/games/status") return route.fulfill({ json: { games: [] } });
       if (path === "/api/dev/active-players") return route.fulfill({ json: { summary: { total_online: 1, playing: 0, hanging_out: 1, solo: 0, dual: 0, one_v_one: 0, desktop: 1, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
+      // The real web session is the HttpOnly cookie. A placeholder bearer would
+      // override it in backend auth middleware and falsely require sign-in.
+      if (path.startsWith("/api/dev/test-suites")) {
+        const headers = await request.allHeaders();
+        if (headers.authorization || !headers.cookie?.includes("mb_session=test-suites-fixture")) {
+          return route.fulfill({ status: 401, json: { detail: "Sign in to use Developer mode" } });
+        }
+      }
       if (path === "/api/dev/test-suites") {
         const type = url.searchParams.get("type") || "all";
         const suites = type === "all" ? fixtureSuites : fixtureSuites.filter((s) => s.suite_type === type);
@@ -330,6 +338,10 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     mkdirSync(screenshotDir, { recursive: true });
     await page.screenshot({ path: resolve(screenshotDir, `test-suites-${label}-overview.png`) });
   }
+
+  // Exercise the authenticated sync endpoint using the same cookie-only session.
+  await dialog.getByRole("button", { name: "Sync GitHub", exact: true }).click();
+  await dialog.getByText("Synced 24 job timings from 5 recent GitHub Actions runs.", { exact: true }).waitFor();
 
   // Test type filter pill
   await dialog.locator(".devts-pills").getByRole("button", { name: /^Backend/i }).click();
