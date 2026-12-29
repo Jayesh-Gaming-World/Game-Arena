@@ -5,8 +5,9 @@ local and cloud workers through PostgreSQL, without requiring either worker
 to know whether the other machine is online. This applies only to these
 lifecycle jobs:
 
-- `ready_for_review`: a draft PR with every required check and applicable
-  verification complete on its current head, ready to stop being a draft.
+- `ready_for_review`: a draft PR whose author has finished the work and
+  pushed it on its current head, ready to stop being a draft. CI does not
+  need to be green first; merge still requires a green admitted run.
 - `post_merge_verification`: a confirmed upstream merge whose linked
   feedback still needs post-merge verification and closure.
 
@@ -16,6 +17,26 @@ or deploy releases. Follow [AGENTS.md](../AGENTS.md) and the
 The [scheduler setup guide](CHATGPT_SCHEDULER_SETUP.md) describes the broader
 heartbeat-based fallback design; the two job types above can instead use
 per-job MCP claims, without a machine heartbeat or a separate state store.
+
+## Stage ownership and the ready loop
+
+| Stage | Owner | Claim |
+| --- | --- | --- |
+| Build: branch, draft PR, affected tests run locally, push | Author bot (`Lifecycle-Owner`) | none (development work is not claimed) |
+| Ready: mark the PR ready as soon as the work is pushed | Author bot | `ready_for_review` on the exact head SHA |
+| CI admission (`ci:admitted`, ready PRs before drafts), flaky tests, main CI | CI admin (grok-bot) | none |
+| Review and merge, once the admitted run on that head is green | CI admin | `pr_review` |
+| Post-merge verification on merged `main`, then close the feedback | Author bot | `post_merge_verification` |
+
+If a check fails or the PR conflicts with `main`, the CI admin removes
+`ci:admitted`, converts the PR to draft and posts one note listing what
+failed. The author fixes it, pushes a new head and claims `ready_for_review`
+again on that new head; the server starts a new round for a changed head,
+with `eligible_at` set to the push time. Then it marks the PR ready. A review
+send-back can be re-claimed on the same head. Never wait for a `ci-green`
+note. If a green PR is still a draft because its author is quiet, the CI
+admin marks it ready itself without the author's claim, and the author's
+next claim reconciles.
 
 ## Worker identity and eligibility
 
