@@ -20,6 +20,7 @@ EXPECTED_WRITER_TOOLS = {
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests",
+    "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
 }
 ENV = {
     "GITHUB_MCP_CLIENT_ID": "gh-client",
@@ -58,6 +59,7 @@ def client(disposable_database, monkeypatch, github):
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("FEEDBACK_MCP_PUBLIC_ORIGIN", raising=False)
     monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
+    monkeypatch.delenv("CI_QUEUE_TEAM_LOGINS", raising=False)
     db.init_db()
     with db.get_connection() as connection:
         connection.execute(
@@ -488,11 +490,13 @@ def test_reader_cannot_write(client, github):
     _, tokens = sign_in(client, github, "readerdev")
     token = tokens["access_token"]
     names = [tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]]
-    assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests"]
+    assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests",
+                     "ci_queue_state", "list_ci_queue_work_orders"]
     assert call(client, token, "who_am_i")["structuredContent"]["role"] == "reader"
     assert len(call(client, token, "list_feedback")["structuredContent"]["feedback"]) == 1
     for name, arguments in (("triage_feedback", {"id": report, "priority": "P0"}),
-                            ("close_feedback", {"id": report, "status": "closed", "pr_details": "x"})):
+                            ("close_feedback", {"id": report, "status": "closed", "pr_details": "x"}),
+                            ("ci_queue_heartbeat", {"bot_slug": "reader", "accepting_tasks": True})):
         result = call(client, token, name, **arguments)
         assert result["isError"] is True and "Insufficient scope" in result["content"][0]["text"]
         assert "insufficient_scope" in result["_meta"]["mcp/www_authenticate"][0]
