@@ -193,7 +193,7 @@ Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 `.github/workflows/isolated-preview.yml`, `two-players` in
 `.github/workflows/multiplayer-browser.yml`) add coverage. Every selected
 path-scoped check that runs on a pull request must pass before the pull
-request is marked ready for review or merged.
+request is merged.
 
 The four **mandatory** checks are `enforce-rules`, `security`,
 `game-performance` and `watchdog`.
@@ -219,7 +219,7 @@ maintainer to click **Re-run failed jobs**. Inspect the failed job log, fix
 the pull request or merge current `main` once an unrelated fix lands there,
 and push a new commit so a clean run starts. All four mandatory checks and
 every selected path-scoped check that runs on the pull request must pass
-before it is marked ready for review or merged. See
+before it is reviewed or merged. See
 [No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass).
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
@@ -307,22 +307,33 @@ The same contract applies to every person and every assistant.
    `<actor>` is `human`, `grok-bot`, `chatgpt`, `claude`, `gemini` or another
    assistant slug. `enforce-rules` fails when either is missing. The webhook
    review/gate routine applies the matching `actor:<slug>` label.
-4. **Stay in draft until checks pass.** Wait until `enforce-rules`,
-   `security`, `game-performance` and `watchdog`, and every selected
-   path-scoped check that runs on the pull request, pass on the latest head
-   then mark the PR **ready for review**. Never rerun a failed job. After every new push, wait for the checks on the new head again.
-5. **Review.** The maintainer review bot reviews the diff, tests and quality,
-   requests changes when not satisfied, and merges only when satisfied.
+4. **Mark ready after local testing.** Finish, test locally and push, then
+   mark the PR **ready for review** the first time with no claim and no CI
+   wait. Grok Bot admits ready PRs first. If a check fails or the PR
+   conflicts with `main`, Grok Bot removes `ci:admitted` and converts it to
+   draft. The author then acquires `address_ci_failures` with `claim_pr_job`
+   (`job_type: "address_ci_failures"`) before fixing it, pushes and marks it
+   ready again with `begin_pr_action` (`action: "mark_ready"`). Never rerun a
+   failed job and never push empty commits.
+5. **Review.** Once `enforce-rules`, `security`, `game-performance`,
+   `watchdog` and every selected path-scoped check pass on the latest head,
+   Grok Bot acquires `pr_review` with `claim_pr_job` (`job_type: "pr_review"`)
+   and reviews the diff, tests and quality. It merges only when satisfied;
+   otherwise it sends the PR back to draft with comments, returning it to
+   stage 4 (Fix).
 6. **After merge: `fixed`.** Record the PR URL and merge commit in
    `pr_details`, add an `implementation` summary, keep the learning metadata
    and set the feedback item to `fixed`.
-7. **Verify merged `main`, then `closed`.** Sync `main` and confirm it
+7. **Verify merged `main`, then `closed`.** Acquire `post_merge_verification`
+   with `claim_pr_job` (`job_type: "post_merge_verification"`). Sync `main` and confirm it
    contains the merge. For UI, layout or game changes, visually verify merged
    `main` on **desktop web (e.g. 1280×800)** and **mobile web (e.g. 390×844,
    plus landscape when relevant)**, from a local server on any free port or
    the live production site. For docs, backend or operations changes, inspect
    the rendered document and links or run an end-to-end check. Only then mark
    the feedback item `closed`. If verification fails, leave it `fixed`.
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ### Scheduler and multi-bot discovery
 
@@ -383,7 +394,8 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
    request, finish on the latest head.
    Any failure or missing mandatory or selected path-scoped check blocks the
    merge. Never rerun a failed job.
-5. **Review rubric:**
+5. **Review rubric** (under `pr_review` acquired with `claim_pr_job`,
+   `job_type: "pr_review"`):
    - The PR references exactly one feedback item and has a valid
      `Lifecycle-Owner` line.
    - The diff does what the feedback item asks, with no unrelated changes.
@@ -393,7 +405,8 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
    - No secrets, tokens or personal data are committed.
    - Docs and links are accurate.
 6. If not satisfied, leave review comments or `REQUEST_CHANGES` explaining
-   what to fix. New commits trigger `synchronize` and a re-review.
+   what to fix, and convert the PR to draft. The author acquires
+   `address_ci_failures` with `claim_pr_job` before making changes.
 7. If satisfied and all required checks pass, merge into `main`, resolving
    merge conflicts when needed. Then make sure the linked feedback item is
    `fixed` with `pr_details` and `implementation`.
@@ -526,8 +539,8 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
     a GitHub connector or App for opening and merging PRs.
 12. Connect each assistant to the Feedback MCP at `<production-url>/mcp`.
 13. Pilot with one real feedback item: open it, mark it `in_progress`, open a
-    draft PR, wait for the checks, mark it ready, confirm the webhook review
-    and merge, mark it `fixed`, verify merged `main` on desktop and mobile
+    draft PR, mark it ready after local testing with no claim and no CI wait,
+   wait for the checks, confirm the webhook review and merge, mark it `fixed`, verify merged `main` on desktop and mobile
     web, then mark it `closed`.
 14. Copy this playbook into the new repository and adjust project-specific
     names (checks, URLs, ports).
