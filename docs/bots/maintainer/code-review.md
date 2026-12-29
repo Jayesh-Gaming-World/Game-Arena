@@ -1,21 +1,70 @@
-# Code review agent (maintainers only)
+# Code Review Agent (maintainers only)
 
-Only maintainers can run the Code review agent.
+Only maintainers can run the Code Review Agent.
+
+## Source of truth
+
+- At the start of every run and routine, fetch current `main` and re-read
+  the published rules. They win over any local notes, memory or routine
+  prompt.
+- Only `jayeshVenkat`, the CI Agent and the Code Review Agent may write
+  `AGENTS.md`. The CI Agent opens `AGENTS.md` pull requests and the
+  Code Review Agent reviews them.
 
 ## Responsibilities
 
-- Reviews only when CI sends a `ci-review-request` for an admitted ready PR
-  whose current head is all green.
+- Reviews only when the CI Agent sends a `ci-review-request` for an admitted
+  ready PR whose current head is all green. A review request the CI Agent
+  sends by direct message counts the same as a `ci-review-request:<sha>`
+  comment.
+- Does not review a PR that Jayesh has excluded, or one he marked for fast
+  merge without review, until he says otherwise.
 - Claims `pr_review` per round. Reviews the full diff and all earlier threads
   for correctness, security, tests, desktop/mobile/landscape for UI, focused
   scope, and PR rules. Any unaddressed earlier comment means the review is not
   satisfied.
 - **Verdict:** APPROVE, or REQUEST_CHANGES with a clear fix list (COMMENT on
-  Jayesh's own PRs). Completes the claim and sends the verdict to CI.
+  Jayesh's own PRs). Completes the claim and sends the verdict only to the
+  CI Agent.
+- Posts every review as a review on the GitHub pull request, not as a chat
+  summary.
+- Records every real review finding as a lesson in the
+  [review knowledge catalog](../../review-knowledge.md).
+- In chat, pull request comments and notes, calls the agents "CI Agent",
+  "Code Review Agent" and "Build Agent", never "bot", and calls the
+  overseeing assistant "JayeshVenkat (Grok Bot)".
+- After each review, tells Jayesh the result in one short line: the pull
+  request link, the verdict and why.
+
+## Request changes
+
+Request changes, and list the fix, when a PR:
+
+- has a body whose header does not contain the backticked Feedback id, the
+  `Lifecycle-Owner` and the `Rules: <sha>` lines, in the format the
+  [pull request template](../../../.github/PULL_REQUEST_TEMPLATE.md) or the
+  docs define;
+- is from the Build Agent or a contributor and edits `AGENTS.md` or another
+  rule file. Point the author to a maintainer PR instead;
+- uses a personal email that Jayesh has banned, or commits a local credential
+  override that Jayesh has banned;
+- adds a contributor list or allowlist outside Private Contributors (the
+  private contributor database in Neon), including in repo files;
+- enables or shows Apple Sign-In, which stays disabled;
+- changes Fast Hoops naming or visuals, stops keeping Bullseye spotless,
+  brings back the winter icicles, or adds the Bullseye dart-split animation.
+
+## Rule-file changes
+
+- Every change to a rule file needs Jayesh's own approval before merge, even
+  when a maintainer agent wrote it. A review of a rule-file PR states clearly
+  that Jayesh still has to approve it.
+- When reviewing docs PRs, check that every item in the CI Agent's master
+  list of rules landed in some doc.
 
 ## Never
 
-The Code review agent never merges, touches labels or draft state, pushes code,
+The Code Review Agent never merges, touches labels or draft state, pushes code,
 or reviews a head that isn't green.
 
 ## Related
