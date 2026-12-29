@@ -12,7 +12,7 @@ from time import monotonic
 
 import httpx
 
-from app import db
+from app import db, lesson_failure_log
 from app.pr_lifecycle import REPOSITORY
 
 MAP_PATH = Path(__file__).resolve().parents[2] / "docs" / "review-knowledge-areas.json"
@@ -23,7 +23,7 @@ QUALITY = ("perf-load", "perf-runtime", "input-latency", "responsive-layout", "v
            "accessibility", "game-feel", "engagement", "netcode", "reliability",
            "security-privacy", "delivery", "maintainability")
 PRESETS = ("new_game", "ui_change", "multiplayer", "ci_change", "perf")
-FILTERS = ("pr_number", "paths", "preset", "tags", "scope", "game", "q")
+FILTERS = ("pr_number", "paths", "feedback_id", "failure_log", "preset", "tags", "scope", "game", "q")
 DEFAULT_LIMIT = 15
 MAX_LIMIT = 25
 CACHE_TTL = 60.0
@@ -149,11 +149,13 @@ def load_map():
 def clear_cache():
     with _cache_lock:
         _cache.clear()
+        _open_pr_cache.clear()
         global _cache_epoch
         _cache_epoch += 1
 
 
 _cache_epoch = 0
+_open_pr_cache = {}
 
 
 def invalidate_cache():
@@ -205,6 +207,18 @@ def _normalize(args):
         if type(pr) is not int or not 1 <= pr <= 2_147_483_647:
             raise LessonError("pr_number must be a positive integer.")
         query["pr_number"] = pr
+    if "feedback_id" in args:
+        feedback_id = args["feedback_id"]
+        if type(feedback_id) is not int or not 1 <= feedback_id <= 2_147_483_647:
+            raise LessonError("feedback_id must be a positive integer.")
+        query["feedback_id"] = feedback_id
+    if "failure_log" in args:
+        failure_log = args["failure_log"]
+        if not isinstance(failure_log, str):
+            raise LessonError("failure_log must be a string.")
+        failure_log = lesson_failure_log.truncate(failure_log)
+        if failure_log.strip():
+            query["failure_log"] = lesson_failure_log.parse(failure_log)
     for key, maximum in (("paths", 200), ("tags", 12)):
         if key in args:
             values = args[key]
@@ -238,7 +252,7 @@ def _normalize(args):
                 query[key] = _game(value) if key == "game" else " ".join(value.casefold().split())
     if not query:
         raise LessonError(
-            "list_lessons needs at least one filter: pr_number, paths, preset "
+            "list_lessons needs at least one filter: pr_number, paths, feedback_id, failure_log, preset "
             "(new_game, ui_change, multiplayer, ci_change, perf), tags, scope, game or q."
         )
     if "tags" in query:
@@ -458,6 +472,268 @@ def _derive(query, mapping):
     return path_rules, preset_rules
 
 
+def _valid_pr(number):
+    return type(number) is int and 1 <= number <= 2_147_483_647
+
+
+def _github_feedback_prs(report):
+    """Find open pull requests not yet recorded on the feedback item."""
+    if not REPOSITORY:
+        return []
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    key = (REPOSITORY, bool(token))
+    now = monotonic()
+    with _cache_lock:
+        cached = _open_pr_cache.get(key)
+    if cached and cached[0] > now:
+        pulls = cached[1]
+    else:
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "Game-Arena-lessons",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        from app.dev_git_workflow import _parse_pull
+
+        started = monotonic()
+        pulls = []
+        try:
+            with httpx.Client(timeout=httpx.Timeout(3.0, connect=2.0), follow_redirects=False,
+                              headers=headers) as client:
+                for page in range(1, 4):
+                    if monotonic() - started > GITHUB_DEADLINE:
+                        break
+                    url = f"https://api.github.com/repos/{REPOSITORY}/pulls"
+                    with client.stream("GET", url, params={"state": "open", "per_page": 100, "page": page}) as response:
+                        response.raise_for_status()
+                        chunks = bytearray()
+                        for chunk in response.iter_bytes():
+                            chunks.extend(chunk)
+                            if len(chunks) > GITHUB_MAX_BYTES or monotonic() - started > GITHUB_DEADLINE:
+                                raise ValueError("GitHub response limit exceeded")
+                        data = json.loads(chunks)
+                    if not isinstance(data, list):
+                        raise ValueError("Invalid GitHub response")
+                    for raw in data:
+                        pull = _parse_pull(raw)
+                        if pull and pull.feedback_id:
+                            pulls.append({"number": pull.number, "login": pull.login,
+                                          "actor": pull.actor, "feedback_id": pull.feedback_id})
+                    if len(data) < 100:
+                        break
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError):
+            # Lesson lookup is advisory: use the feedback metadata if GitHub is unavailable.
+            pass
+        with _cache_lock:
+            _open_pr_cache.clear()
+            _open_pr_cache[key] = (monotonic() + CACHE_TTL, pulls)
+    found = [
+        pull["number"] for pull in pulls
+        if pull["feedback_id"] == report["id"] and _feedback_pr_owner_matches(report, pull)
+    ]
+    return list(dict.fromkeys(found))[:3]
+
+
+def _feedback_pr_owner_matches(report, pull):
+    fixer = report.get("fixer") or ""
+    match = re.fullmatch(r"([a-z0-9][a-z0-9-]{0,38})\s+\(GitHub\)", fixer, re.I)
+    login = pull.get("login")
+    if match and (not isinstance(login, str) or login.casefold() != match.group(1).casefold()):
+        return False
+    actor = report.get("fixer_actor")
+    if actor and pull.get("actor") and str(actor).casefold() != str(pull["actor"]).casefold():
+        return False
+    return True
+
+
+def _load_feedback_source(feedback_id):
+    """Read one feedback item, including items that do not yet have a learning."""
+    with db.get_connection() as connection:
+        row = connection.execute("""
+            SELECT id, pr_details, scope, game, reported_game, COALESCE(tags, '{}') AS tags,
+                   fixer, fixer_actor, 0 AS source_order
+            FROM private_feedback WHERE id = %s
+            UNION ALL
+            SELECT id, pr_details, scope, game, reported_game, COALESCE(tags, '{}') AS tags,
+                   fixer, fixer_actor, 1 AS source_order
+            FROM feedback WHERE id = %s
+            ORDER BY source_order LIMIT 1
+        """, (feedback_id, feedback_id)).fetchone()
+        if row is None:
+            raise LessonError("Feedback item not found.")
+        report = dict(row)
+        prs = []
+        linked = linked_pr(report.get("pr_details"))
+        if linked and _valid_pr(linked["number"]):
+            prs.append(linked["number"])
+        tables = connection.execute("""
+            SELECT to_regclass('workflow_github_cache') IS NOT NULL AS pulls,
+                   to_regclass('pr_lifecycle_jobs') IS NOT NULL AS jobs
+        """).fetchone()
+        if not prs and tables["pulls"]:
+            cached = connection.execute("SELECT pulls FROM workflow_github_cache WHERE singleton").fetchone()
+            pulls = cached["pulls"] if cached else []
+            if isinstance(pulls, str):
+                pulls = json.loads(pulls)
+            for pull in pulls or []:
+                if (isinstance(pull, dict) and pull.get("feedback_id") == feedback_id
+                        and pull.get("state") in ("draft", "ready") and _valid_pr(pull.get("number"))
+                        and _feedback_pr_owner_matches(report, pull)):
+                    prs.append(pull["number"])
+        if not prs and tables["jobs"]:
+            jobs = connection.execute("""
+                SELECT pr_number FROM pr_lifecycle_jobs WHERE feedback_id = %s
+                ORDER BY updated_at DESC, pr_number DESC LIMIT 1
+            """, (feedback_id,)).fetchall()
+            prs.extend(job["pr_number"] for job in jobs if _valid_pr(job["pr_number"]))
+    if not prs:
+        prs = _github_feedback_prs(report)
+    report["prs"] = list(dict.fromkeys(prs))[:3]
+    return report
+
+
+_CI_SIGNALS = {
+    "enforce-rules": ("lifecycle", "delivery"),
+    "security": ("security-privacy",),
+    "game-performance": ("perf-load", "perf-runtime"),
+    "multiplayer browser": ("multiplayer", "netcode"),
+    "multiplayer": ("multiplayer", "netcode"),
+    "multiplayer-suites": ("multiplayer", "netcode"),
+    "two-players": ("multiplayer", "netcode"),
+    "multiplayer-browser.yml": ("multiplayer", "netcode"),
+    "ci-admission": ("ci-queue",),
+    "isolated game arena preview": ("delivery",),
+    "isolated-preview.yml": ("delivery",),
+}
+
+
+def _tag_group(tag, config):
+    tag = _tag(tag)
+    result = {tag}
+    for canonical, aliases in config["tag_aliases"].items():
+        group = {_tag(canonical), *(_tag(a) for a in aliases)}
+        if tag in group:
+            result.update(group)
+    return result
+
+
+def _source_path_rules(paths, mapping, reason):
+    rules = []
+    paths = list(dict.fromkeys(paths))
+    config = mapping["data"]
+    first = {}
+    for pattern, regex, entry in mapping["paths"]:
+        for path in paths:
+            if regex.fullmatch(path):
+                first[pattern] = path
+                break
+    derived = [(pattern, entry) for pattern, _, entry in mapping["paths"] if pattern in first]
+    for pattern, entry in _specific_order(derived):
+        text = reason(first[pattern])
+        for area in entry["area"]:
+            rules.append(("tag", _tag_group(area, config), text, entry["game"]))
+        for game in entry["game"]:
+            rules.append(("game", _game(game, config), text, entry["game"]))
+        for scope in entry["scope"]:
+            if scope == "multiplayer":
+                rules.append(("scope", scope, text, entry["game"]))
+            elif scope == "arena_shell":
+                rules.append(("tag", {scope}, text, entry["game"]))
+    return rules
+
+
+def _feedback_rules(report, mapping, files):
+    config = mapping["data"]
+    source = f"feedback_id: {report['id']}"
+    if report["prs"]:
+        rules = []
+        for number in report["prs"]:
+            rules.extend(_source_path_rules(
+                files[number], mapping, lambda path, number=number: f"{source} (PR #{number}: {path})"
+            ))
+        return rules
+    rules = []
+    game = report.get("game") or report.get("reported_game")
+    games = [_game(game, config)] if game else []
+    for tag in report.get("tags") or []:
+        if isinstance(tag, str) and tag.strip():
+            normalized = _tag(tag)
+            # Severity and provenance apply across unrelated areas.
+            if normalized in ("blocker", "nit", "from-review"):
+                continue
+            rules.append(("tag", _tag_group(normalized, config), f"{source} (tag:{normalized})", games))
+    if games:
+        rules.append(("game", games[0], f"{source} (game:{games[0]})", []))
+    scope = report.get("scope")
+    if scope in SCOPES:
+        rules.append(("feedback_scope", scope, f"{source} (scope:{scope})", games))
+    return rules
+
+
+def _failure_matcher(parsed, mapping):
+    config = mapping["data"]
+    path_rules = _source_path_rules(parsed["paths"], mapping, lambda path: f"failure_log: {path}")
+    games = sorted({
+        _game(game, config)
+        for _, entry in map_paths(parsed["paths"], mapping)
+        for game in entry["game"]
+    })
+
+    def compatible(row, game):
+        return not (games and game and game not in games and row.get("scope") != "all_games")
+
+    def match(row, tags, game):
+        learning = row["learning"]
+        folded = learning.casefold()
+        learning_words = {lesson_failure_log.word_key(w) for w in lesson_failure_log.words(learning)}
+
+        if compatible(row, game):
+            for path in parsed["paths"]:
+                if path.casefold() in folded:
+                    return f"failure_log: {path}"
+        for rule in path_rules:
+            if _matches(rule, row, tags, game, config):
+                return rule[2]
+        if not compatible(row, game):
+            return None
+
+        keyword_hits = [
+            keyword for keyword in parsed["keywords"]
+            if lesson_failure_log.keyword_matches(keyword, learning_words, folded)
+        ]
+        if keyword_hits:
+            return "failure_log: error keyword " + ", ".join(keyword_hits[:3])
+
+        for kind, label in (("jobs", "job"), ("workflows", "workflow")):
+            for name in parsed[kind]:
+                normalized = name.casefold()
+                reason = f"failure_log: {label} {name}"
+                signals = _CI_SIGNALS.get(normalized, ())
+                if any(tags & _tag_group(signal, config) for signal in signals):
+                    return reason
+                if normalized in folded:
+                    return reason
+                # Lobby startup is the umbrella workflow for nearly every CI run.
+                if normalized in ("lobby startup", "lobby-smoke.yml"):
+                    continue
+                generic = {"game", "arena", "start", "startup", "run", "job", "jobs", "check",
+                           "checks", "test", "tests", "workflow", "workflows", "yml", "yaml",
+                           "suite", "suites", "build", "failed", "failure"}
+                for word in lesson_failure_log.words(name):
+                    if word not in generic and lesson_failure_log.keyword_matches(
+                            word, learning_words, folded):
+                        return reason
+
+        for keyword in parsed["file_keywords"]:
+            if lesson_failure_log.keyword_matches(keyword, learning_words, folded):
+                return f"failure_log: error keyword {keyword}"
+        return None
+
+    return match
+
+
 def _matches(rule, row, tags, game, config):
     kind, value, _, mapped_games = rule
     # A lesson dedicated to another game does not apply to this game's files.
@@ -468,6 +744,8 @@ def _matches(rule, row, tags, game, config):
         return bool(tags & value)
     if kind == "scope":
         return _scope_matches(row, value, tags)
+    if kind == "feedback_scope":
+        return row.get("scope") == value
     if kind == "game":
         raw = {value, *config["game_aliases"].get(value, [])}
         if game == value:
@@ -479,8 +757,9 @@ def _matches(rule, row, tags, game, config):
 def _rank(query, mapping):
     config = mapping["data"]
     path_mode = "paths" in query or "pr_number" in query
-    automatic = path_mode or "preset" in query
-    path_rules, preset_rules = _derive(query, mapping) if automatic else ([], [])
+    existing_automatic = path_mode or "preset" in query
+    automatic = existing_automatic or "feedback_id" in query or "failure_log" in query
+    path_rules, preset_rules = _derive(query, mapping) if existing_automatic else ([], [])
     rows, hits = _load_rows()
 
     segments = []
@@ -491,6 +770,17 @@ def _rank(query, mapping):
         ))
         segments.append(parts)
         counts.update(parts)
+
+    feedback = None
+    feedback_rules = []
+    if "feedback_id" in query:
+        report = _load_feedback_source(query["feedback_id"])
+        feedback = report
+        files = {}
+        for number in report["prs"]:
+            files[number] = _github_files(number)
+        feedback_rules = _feedback_rules(report, mapping, files)
+    failure_match = _failure_matcher(query["failure_log"], mapping) if "failure_log" in query else None
 
     wanted_tags = query.get("tags", [])
     wanted_game = _game(query["game"], config) if "game" in query else None
@@ -527,10 +817,22 @@ def _rank(query, mapping):
                 continue
 
         if automatic:
-            for rule in path_rules:
-                if _matches(rule, row, tags, game, config):
-                    reasons.append(rule[2])
-                    break
+            if failure_match:
+                reason = failure_match(row, tags, game)
+                if reason:
+                    reasons.append(reason)
+            if not reasons and feedback:
+                for rule in feedback_rules:
+                    if _matches(rule, row, tags, game, config):
+                        reasons.append(rule[2])
+                        break
+                if not reasons and feedback["prs"] and row.get("scope") == "all_games":
+                    reasons.append(f"feedback_id: {feedback['id']} (PR #{feedback['prs'][0]}, all_games)")
+            if not reasons:
+                for rule in path_rules:
+                    if _matches(rule, row, tags, game, config):
+                        reasons.append(rule[2])
+                        break
             if not reasons:
                 for rule in preset_rules:
                     if _matches(rule, row, tags, game, config):
@@ -587,7 +889,7 @@ def list_lessons(args, identity=None):
         "caller": caller,
         "map": generation,
         "database": sha256(db.database_url().encode()).hexdigest(),
-        "github_token": token_present if "pr_number" in query else None,
+        "github_token": token_present if ("pr_number" in query or "feedback_id" in query) else None,
     }, sort_keys=True)
 
     now = monotonic()
@@ -627,6 +929,12 @@ INPUT_PROPERTIES = {
                   "description": "Pull request whose changed files determine the lessons."},
     "paths": {"type": "array", "maxItems": 200, "items": {"type": "string", "maxLength": 500},
               "description": "Repository-relative changed file paths."},
+    "feedback_id": {"type": "integer", "minimum": 1, "maximum": 2_147_483_647,
+                    "description": "Feedback item. Uses its linked pull request's changed files, "
+                                   "or its scope, game and tags when it has no pull request."},
+    "failure_log": {"type": "string",
+                    "description": "Pasted CI failure log. Only the first 20 KiB (UTF-8) are used. "
+                                   "Matches failing files, workflows, jobs and error keywords."},
     "preset": {"type": "string", "enum": list(PRESETS)},
     "tags": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 32}},
     "tags_mode": {"type": "string", "enum": ["any", "all"], "default": "any",

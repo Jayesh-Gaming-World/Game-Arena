@@ -74,14 +74,19 @@ Build Agents can call it with their pull request or changed files without knowin
 - `list_lessons({ pr_number: 123 })`
 - `list_lessons({ paths: ["client/src/LiteLobby.tsx"] })`
 - `list_lessons({ preset: "perf" })`
+- `list_lessons({ feedback_id: 343 })`
+- `list_lessons({ failure_log: "Error: test catalog is stale" })`
 
-At least one of `pr_number`, `paths`, `preset`, `tags`, `scope`, `game` or `q` is required.
+At least one of `pr_number`, `paths`, `feedback_id`, `failure_log`, `preset`, `tags`, `scope`,
+`game` or `q` is required.
 An unfiltered call returns an error listing these options.
 
 | Argument | Meaning |
 | --- | --- |
 | `pr_number` | The server reads the pull request's changed files, including previous names of renamed files, from the GitHub API for Jayesh-Gaming-World/Game-Arena. It uses `GITHUB_TOKEN` if set; otherwise it uses the same public read access as the Git Workflow monitor. If GitHub cannot be read, the error asks the caller to pass `paths`. |
 | `paths` | Up to 200 repository-relative paths, mapped by [review-knowledge-areas.json](review-knowledge-areas.json). |
+| `feedback_id` | Feedback item to work from, including one that has no learning yet. Uses the linked pull request's changed files. If there is no linked pull request, uses the item's scope, game and tags. |
+| `failure_log` | Pasted CI failure text. The server uses the first 20 KiB (20,480 UTF-8 bytes) and truncates the rest. Finds lessons associated with the failing files, workflow, jobs and error keywords. |
 | `preset` | `new_game`, `ui_change`, `multiplayer`, `ci_change` or `perf`. Each expands to the quality-goal and area tags defined in the same JSON file. |
 | `tags`, `tags_mode` | Match any requested tag (`any`, default) or every requested tag (`all`). Case-insensitive; underscores and hyphens are equivalent. |
 | `scope` | Exact scope: `all_games`, `multiplayer`, `arena_shell` or `single_game`. |
@@ -101,6 +106,49 @@ With `pr_number` or `paths`, lessons whose scope is `all_games` are always added
 paths and a pull request combines their files. When a preset is combined with paths or a pull
 request, lessons matching either are returned. Manual filters (`tags`, `scope`, `game`, `q`)
 then narrow that combined result.
+
+### Lessons from a feedback item or CI failure
+
+With `feedback_id`, the server reads the feedback item with the same visibility as `list_feedback`.
+It looks for a linked pull request in the item's `pr_details`, then in the Git Workflow monitor's
+cached open pull requests (matched by their `Feedback: #<id>` header), then in recorded lifecycle
+claims, and finally by reading the open pull requests from GitHub. This also finds an open pull
+request before the feedback item records it. If GitHub cannot be searched for an open pull request,
+the server falls back to the feedback metadata. If a known pull request's files cannot be read, the
+call returns the same error as `pr_number`.
+
+A linked pull request maps its changed files exactly like `pr_number`, including `all_games`
+lessons. Without one, a lesson matches any of the feedback item's tags, its game (or reported game
+when no game is set), or its scope. The severity and source tags `blocker`, `nit` and `from-review`
+are not used to select fallback lessons. An unknown feedback id returns an error; an item with no
+pull request and no matching metadata returns no lessons.
+
+With `failure_log`, the server extracts failing test and source file paths from pytest, Node,
+Playwright and GitHub Actions output, normalizes absolute runner paths, and maps them through
+[review-knowledge-areas.json](review-knowledge-areas.json). It extracts workflow and job names from
+`Workflow:` and `Job:` lines, `gh run view --log-failed` columns, workflow paths and known CI names.
+Workflow and job names match lesson text or the corresponding CI area tags. Error keywords are
+matched against the lesson's `learning` text. Unlike `paths`, a failure log alone does not add every
+`all_games` lesson. Paste the failed portion of the log when the full log is large. The whole MCP
+request is still limited to 64 KiB.
+
+Both inputs can be combined with other filters. Combined smart inputs return lessons matching any
+of them, and manual `tags`, `scope`, `game` and `q` filters narrow the result. Both use the same
+ranking and the same page size: 15 lessons by default, at most 25. An empty failure log does not
+count as a filter. The pasted log is treated only as data; the server does not log it, write it to
+the database or return it. Only extracted signals are kept in the in-memory cache for up to 60
+seconds.
+
+Examples of `matched`:
+
+- `feedback_id: 343 (PR #356: backend/app/lesson_catalog.py)`
+- `feedback_id: 343 (tag:controls)`
+- `failure_log: tools/test-suites-catalog.test.mjs`
+- `failure_log: job security`
+- `failure_log: workflow Multiplayer browser`
+- `failure_log: error keyword catalog, stale`
+
+### Response and caching
 
 The response is `{ lessons, total, next_cursor }`; `next_cursor` is null on the last page.
 Each lesson contains only `feedback_id`, `learning` (as stored, up to 500 characters), `tags`,

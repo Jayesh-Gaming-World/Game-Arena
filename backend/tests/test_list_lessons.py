@@ -460,3 +460,258 @@ def test_list_lessons_uses_same_read_access_as_list_feedback(client, github):
     from app import feedback_mcp
     denied = feedback_mcp._tool_result("list_lessons", {"preset": "perf"}, identity, ORIGIN)
     assert denied["isError"] is True
+
+
+
+@pytest.fixture()
+def feedback_api(monkeypatch):
+    """Mock both open-PR discovery and changed-file reads."""
+    state = {"open": [], "files": {}, "requests": [], "discovery_status": 200}
+    real_client = httpx.Client
+
+    def handler(request):
+        state["requests"].append(request)
+        base = "/repos/Jayesh-Gaming-World/Game-Arena/pulls"
+        if request.url.path == base:
+            return httpx.Response(state["discovery_status"], json=state["open"])
+        for number, files in state["files"].items():
+            if request.url.path == f"{base}/{number}/files":
+                page = int(request.url.params["page"])
+                return httpx.Response(200, json=[{"filename": f} for f in files] if page == 1 else [])
+        return httpx.Response(404, json={})
+
+    monkeypatch.setattr(lesson_catalog.httpx, "Client",
+                        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    with db.get_connection() as connection:
+        previous = connection.execute("SELECT pulls FROM workflow_github_cache WHERE singleton").fetchone()
+        connection.execute("UPDATE workflow_github_cache SET pulls='[]'::jsonb WHERE singleton")
+    yield state
+    with db.get_connection() as connection:
+        if previous:
+            connection.execute("UPDATE workflow_github_cache SET pulls=%s::jsonb WHERE singleton",
+                               (json.dumps(previous["pulls"]),))
+
+
+def open_pull(number, feedback_id, login="jayeshVenkat", actor="grok-bot"):
+    return {
+        "number": number, "state": "open", "draft": True,
+        "base": {"ref": "main", "repo": {"full_name": "Jayesh-Gaming-World/Game-Arena"}},
+        "user": {"login": login},
+        "body": f"Feedback: #{feedback_id}\nLifecycle-Owner: {login} ({actor})",
+    }
+
+
+def test_feedback_id_uses_linked_pr_files_and_existing_ranking(env, feedback_api):
+    source = env.add(learning=None, tags=["auth"], pr="https://github.com/Jayesh-Gaming-World/Game-Arena/pull/42")
+    old = env.add("Old shop lesson", tags=["shop"])
+    newest = env.add("New shop lesson", tags=["shop"], created="2026-12-05 00:00:00+00")
+    repeated = env.add("Repeated shop lesson", tags=["shop"])
+    repeated2 = env.add("Repeated shop lesson", tags=["shop"])
+    blocker = env.add("Blocking shop lesson", tags=["shop", "blocker"])
+    shared = env.add("Shared lesson", scope="all_games")
+    unrelated = env.add("Authentication lesson", tags=["auth"])
+    feedback_api["files"][42] = ["client/src/shop/ArenaShop.tsx"]
+
+    page = env.page(feedback_id=source, limit=25)
+    ids = [row["feedback_id"] for row in page["lessons"]]
+    assert ids[0] == blocker
+    assert set(ids[1:3]) == {repeated, repeated2}
+    assert ids.index(newest) < ids.index(old)
+    assert set(ids) == {old, newest, repeated, repeated2, blocker, shared}
+    assert source not in ids and unrelated not in ids
+    assert all(row["matched"].startswith(f"feedback_id: {source} (PR #42") for row in page["lessons"])
+    assert all(set(row) == FIELDS for row in page["lessons"])
+    assert "Private player report" not in json.dumps(page)
+    assert env.page(feedback_id=source, limit=25) == page
+    assert len(feedback_api["requests"]) == 1
+
+
+@pytest.mark.parametrize("table", ["private_feedback", "feedback"])
+def test_feedback_id_without_pr_uses_scope_game_and_tags(env, feedback_api, table):
+    source = env.add(learning=None, table=table, tags=["controls"], scope="single_game", game="fast_hoops")
+    tagged = env.add("Tagged lesson", tags=["controls"], scope="arena_shell")
+    game = env.add("Game lesson", scope=None, game="fast_hoops")
+    scoped = env.add("Scope lesson", scope="single_game")
+    other_game = env.add("Other game", tags=["controls"], scope="single_game", game="cricket")
+    unrelated = env.add("Unrelated", tags=["auth"])
+
+    rows = {r["feedback_id"]: r["matched"] for r in env.page(feedback_id=source)["lessons"]}
+    assert rows == {
+        tagged: f"feedback_id: {source} (tag:controls)",
+        game: f"feedback_id: {source} (game:fast_hoops)",
+        scoped: f"feedback_id: {source} (scope:single_game)",
+    }
+    assert other_game not in rows and unrelated not in rows
+    assert env.ids(feedback_id=source, q="tagged") == [tagged]
+
+
+def test_feedback_id_finds_open_prs_before_feedback_records_the_link(env, feedback_api):
+    source = env.add(learning=None, tags=["auth"], scope=None)
+    shop = env.add("Shop lesson", tags=["shop"])
+    env.add("Auth lesson", tags=["auth"])
+    feedback_api["files"] = {42: ["client/src/shop/ArenaShop.tsx"], 43: ["backend/app/auth.py"]}
+    with db.get_connection() as connection:
+        connection.execute("UPDATE private_feedback SET fixer=%s, fixer_actor=%s WHERE id=%s",
+                           ("jayeshVenkat (GitHub)", "grok-bot", source))
+    feedback_api["open"] = [open_pull(43, source, login="someone-else"), open_pull(42, source)]
+    assert env.ids(feedback_id=source) == [shop]
+
+    lesson_catalog.clear_cache()
+    with db.get_connection() as connection:
+        connection.execute("UPDATE workflow_github_cache SET pulls=%s::jsonb WHERE singleton",
+                           (json.dumps([{"number": 42, "feedback_id": source, "state": "draft",
+                                         "login": "jayeshvenkat", "actor": "grok-bot"}]),))
+    feedback_api["requests"].clear()
+    assert env.ids(feedback_id=source) == [shop]
+    assert [r.url.path for r in feedback_api["requests"]] == [
+        "/repos/Jayesh-Gaming-World/Game-Arena/pulls/42/files"]
+
+
+def test_feedback_id_uses_lifecycle_link(env, feedback_api):
+    source = env.add(learning=None, tags=[], scope=None)
+    lobby = env.add("Lobby lesson", tags=["lobby"])
+    feedback_api["files"][44] = ["client/src/LiteLobby.tsx"]
+    with db.get_connection() as connection:
+        connection.execute("""
+            INSERT INTO pr_lifecycle_jobs
+                (pr_number, job_type, feedback_id, owner_login, actor, head_sha, eligible_at, generation)
+            VALUES (44, 'address_ci_failures', %s, 'jayeshvenkat', 'grok-bot', %s, NOW(), 1)
+        """, (source, "a" * 40))
+    assert env.ids(feedback_id=source) == [lobby]
+
+
+def test_feedback_id_discovery_failure_falls_back_without_leaking(env, feedback_api):
+    source = env.add(learning=None, tags=["lobby"], scope=None)
+    empty = env.add(learning=None, tags=[], scope=None)
+    lobby = env.add("Lobby lesson", tags=["lobby"])
+    feedback_api["discovery_status"] = 503
+    assert env.ids(feedback_id=source) == [lobby]
+    assert env.page(feedback_id=empty)["lessons"] == []
+    assert "not found" in env.error(feedback_id=999999).lower()
+
+    linked = env.add(learning=None, tags=[], scope=None, pr="PR #99")
+    assert "Pass paths" in env.error(feedback_id=linked)
+
+
+def test_failure_log_maps_failing_files_and_names_source(env):
+    path = "tools/test-suites-catalog.test.mjs"
+    ci = env.add("Wait for available runners.", tags=["ci"])
+    passed = env.add("Keep shop prices clear.", tags=["shop"])
+    env.add("Unrelated shared lesson", scope="all_games")
+    log = (
+        "✔ tools/shop.test.mjs (1ms)\n"
+        f"test at /home/runner/work/Game-Arena/Game-Arena/{path}:12:1\n"
+        "✖ generated snapshot is current (2ms)\n"
+        "  AssertionError [ERR_ASSERTION]: different values\n"
+    )
+    rows = env.page(failure_log=log)["lessons"]
+    by_id = {r["feedback_id"]: r["matched"] for r in rows}
+    assert by_id[ci] == f"failure_log: {path}"
+    assert all(reason.startswith("failure_log: ") for reason in by_id.values())
+    assert passed not in by_id
+
+
+@pytest.mark.parametrize("log,path", [
+    ("FAILED tests/test_auth.py::test_login - AssertionError", "backend/tests/test_auth.py"),
+    ("security\tRun tests\t2026-12-29T08:00:00.123Z FAILED backend/tests/test_auth.py::test_x",
+     "backend/tests/test_auth.py"),
+    ('Traceback (most recent call last):\n  File "/home/runner/work/Game-Arena/Game-Arena/backend/app/auth.py", line 3\nValueError: bad',
+     "backend/app/auth.py"),
+    ("not ok 1 - login\n  ---\n  location: '/home/runner/work/Game-Arena/Game-Arena/tools/auth.test.mjs:2:1'\n  ...",
+     "tools/auth.test.mjs"),
+])
+def test_failure_log_extracts_ci_path_formats(log, path):
+    from app.lesson_failure_log import parse
+    assert path in parse(log)["paths"]
+
+
+def test_failure_log_matches_error_keywords_only_in_learning(env):
+    wanted = env.add("Rule: Clean up stale presence after reconnects.", tags=[])
+    env.add("Unrelated lesson", message="Reconnect timeout", tags=[])
+    rows = env.page(failure_log="\x1b[31mError: reconnect timed out; stale presence\x1b[0m")["lessons"]
+    assert [r["feedback_id"] for r in rows] == [wanted]
+    assert rows[0]["matched"].startswith("failure_log: error keyword ")
+    assert "reconnect" in rows[0]["matched"] or "presence" in rows[0]["matched"]
+
+
+def test_failure_log_matches_workflow_and_job(env):
+    from app.lesson_failure_log import parse
+    multi = env.add("Synchronize room state.", tags=["netcode"], scope="multiplayer")
+    watch = env.add("Keep the watchdog heartbeat current.", tags=[])
+    secure = env.add("Redact credentials from output.", tags=["security-privacy"])
+    log = "Workflow: Multiplayer browser\nJob: watchdog\n"
+    parsed = parse(log)
+    assert parsed["workflows"] == ["Multiplayer browser"]
+    assert parsed["jobs"] == ["watchdog"]
+    rows = {r["feedback_id"]: r["matched"] for r in env.page(failure_log=log)["lessons"]}
+    assert rows[multi] == "failure_log: workflow Multiplayer browser"
+    assert rows[watch] == "failure_log: job watchdog"
+
+    rows = {r["feedback_id"]: r["matched"] for r in
+            env.page(failure_log="Lobby startup: Job security failed")["lessons"]}
+    assert rows[secure] == "failure_log: job security"
+
+    gh = parse("enforce-rules\tRun checks\t2026-12-29T08:00:00Z Error: unexpected value")
+    assert gh["jobs"] == ["enforce-rules"]
+
+
+def test_failure_log_truncates_to_20_kib_and_does_not_store_raw_log(env):
+    from app import lesson_failure_log
+    early = env.add("Regenerate the catalog.", tags=[])
+    late = env.add("Check xylophone audio.", tags=[])
+    prefix = "Error: catalog is stale\n"
+    log = prefix + (" " * (lesson_failure_log.MAX_BYTES - len(prefix))) + "\nError: xylophone"
+    assert env.ids(failure_log=log) == [early]
+    assert "xylophone" not in json.dumps([value[1] for value in lesson_catalog._cache.values()])
+    assert env.ids(failure_log="Error: xylophone") == [late]
+
+    unicode_log = "é" * lesson_failure_log.MAX_BYTES
+    truncated = lesson_failure_log.truncate(unicode_log)
+    assert len(truncated.encode("utf-8")) <= lesson_failure_log.MAX_BYTES
+    assert "\ufffd" not in truncated
+
+    env.page(failure_log="Error: private-token-value catalog")
+    assert "private-token-value" not in json.dumps(list(lesson_catalog._cache.keys()))
+
+
+def test_new_inputs_combine_rank_and_respect_caps(env, feedback_api):
+    source = env.add(learning=None, tags=["lobby"], scope=None)
+    created = [env.add(f"Catalog lesson {i}", tags=["lobby"]) for i in range(28)]
+    blocker = env.add("Catalog blocker", tags=["lobby", "blocker"])
+    shop = env.add("Shop lesson", tags=["shop"])
+
+    for args in ({"feedback_id": source}, {"failure_log": "Error: catalog"}):
+        first = env.page(**args)
+        assert len(first["lessons"]) == 15
+        assert first["lessons"][0]["feedback_id"] == blocker
+        second = env.page(**args, cursor=first["next_cursor"])
+        assert len(second["lessons"]) == 14
+        assert len(env.page(**args, limit=25)["lessons"]) == 25
+        assert "limit" in env.error(**args, limit=26)
+
+    rows = env.page(feedback_id=source, failure_log="Error: catalog",
+                    paths=["client/src/shop/ArenaShop.tsx"], limit=25)["lessons"]
+    mapped = {r["feedback_id"]: r["matched"] for r in rows}
+    assert set(mapped) <= {*created, blocker, shop}
+    assert all(reason.startswith(("failure_log:", "feedback_id:")) for fid, reason in mapped.items()
+               if fid != shop)
+    assert env.ids(failure_log="Error: catalog", tags=["blocker"], feedback_id=source) == [blocker]
+    assert set(env.ids(failure_log="Error: catalog", feedback_id=source, q="blocker")) == {blocker}
+
+    combined = env.page(feedback_id=source, paths=["client/src/shop/ArenaShop.tsx"], q="shop")
+    assert [r["feedback_id"] for r in combined["lessons"]] == [shop]
+
+    first = env.page(feedback_id=source)
+    assert "cursor" in env.error(failure_log="Error: catalog", cursor=first["next_cursor"])
+
+
+@pytest.mark.parametrize("args", [
+    {"feedback_id": 0}, {"feedback_id": -1}, {"feedback_id": True}, {"feedback_id": "1"},
+    {"feedback_id": None}, {"feedback_id": 2_147_483_648},
+    {"failure_log": 3}, {"failure_log": None}, {"failure_log": ["Error"]},
+    {"failure_log": ""}, {"failure_log": " \n\t"},
+])
+def test_new_inputs_reject_invalid_or_empty_values(env, args):
+    message = env.error(**args)
+    if args.get("failure_log") in ("", " \n\t"):
+        assert "feedback_id" in message and "failure_log" in message
