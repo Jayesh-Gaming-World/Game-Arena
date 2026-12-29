@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 27,
-  "total_tests": 1552,
+  "total_tests": 1562,
   "suites": [
     {
       "suite_name": "security",
@@ -5070,7 +5070,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 802,
+      "test_count": 812,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6349,88 +6349,88 @@
           "test_name": "only Lobby startup runs on pull requests; multiplayer and preview are called workflows",
           "description": "Only Lobby startup runs on pull requests; multiplayer and preview are called workflows.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 59,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L59"
+          "line_number": 61,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L61"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::labeled and unlabeled start Lobby startup so admission changes start a run",
           "test_name": "labeled and unlabeled start Lobby startup so admission changes start a run",
           "description": "Labeled and unlabeled start Lobby startup so admission changes start a run.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 69,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L69"
+          "line_number": 71,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L71"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::each pull request has one concurrency group, and a new pull request event cancels its older run",
           "test_name": "each pull request has one concurrency group, and a new pull request event cancels its older run",
           "description": "Each pull request has one concurrency group, and a new pull request event cancels its older run.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 75,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L75"
+          "line_number": 77,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L77"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::ready and non-admission label events neither start jobs nor cancel running CI (#315)",
           "test_name": "ready and non-admission label events neither start jobs nor cancel running CI (#315)",
           "description": "Ready and non-admission label events neither start jobs nor cancel running CI (#315).",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 90,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L90"
+          "line_number": 92,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L92"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::main pushes and manual runs never cancel each other",
           "test_name": "main pushes and manual runs never cancel each other",
           "description": "Main pushes and manual runs never cancel each other.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 144,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L144"
+          "line_number": 146,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L146"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::admission gate is green with admitted yes/no from the live pull request labels",
           "test_name": "admission gate is green with admitted yes/no from the live pull request labels",
           "description": "Admission gate is green with admitted yes/no from the live pull request labels.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 204,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L204"
+          "line_number": 206,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L206"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::admission gate retries API errors and fails loudly without admitting when lookups keep failing",
           "test_name": "admission gate retries API errors and fails loudly without admitting when lookups keep failing",
           "description": "Admission gate retries API errors and fails loudly without admitting when lookups keep failing.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 235,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L235"
+          "line_number": 237,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L237"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::every heavy job follows the admission output, not the event payload labels",
           "test_name": "every heavy job follows the admission output, not the event payload labels",
           "description": "Every heavy job follows the admission output, not the event payload labels.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 259,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L259"
+          "line_number": 261,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L261"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::heavy CI runs only for admitted pull requests, and always on main and manual runs",
           "test_name": "heavy CI runs only for admitted pull requests, and always on main and manual runs",
           "description": "Heavy CI runs only for admitted pull requests, and always on main and manual runs.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 289,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L289"
+          "line_number": 291,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L291"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::one pull request uses at most 7 concurrent jobs across the run and its called workflows",
           "test_name": "one pull request uses at most 7 concurrent jobs across the run and its called workflows",
           "description": "One pull request uses at most 7 concurrent jobs across the run and its called workflows.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 322,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L322"
+          "line_number": 324,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L324"
         },
         {
           "test_id": "tools/ci-admission.test.mjs::main and manual runs use at most 8 concurrent jobs without cancelling main",
           "test_name": "main and manual runs use at most 8 concurrent jobs without cancelling main",
           "description": "Main and manual runs use at most 8 concurrent jobs without cancelling main.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 377,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L377"
+          "line_number": 379,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L379"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
@@ -6783,6 +6783,86 @@
           "file_path": "tools/ci-browser-suites.test.mjs",
           "line_number": 101,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L101"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::every heavy job ends with a failure-only pull request notification",
+          "test_name": "every heavy job ends with a failure-only pull request notification",
+          "description": "Every heavy job ends with a failure-only pull request notification.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 37,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L37"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::cheap checks and every other job neither notify nor receive the webhook secret",
+          "test_name": "cheap checks and every other job neither notify nor receive the webhook secret",
+          "description": "Cheap checks and every other job neither notify nor receive the webhook secret.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 60,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L60"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::notification conditions exclude success, cancellation, main pushes and manual runs",
+          "test_name": "notification conditions exclude success, cancellation, main pushes and manual runs",
+          "description": "Notification conditions exclude success, cancellation, main pushes and manual runs.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 89,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L89"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::reusable workflows receive only the optional failure webhook secret",
+          "test_name": "reusable workflows receive only the optional failure webhook secret",
+          "description": "Reusable workflows receive only the optional failure webhook secret.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 103,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L103"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::failure callback builds an escaped workflow_job payload",
+          "test_name": "failure callback builds an escaped workflow_job payload",
+          "description": "Failure callback builds an escaped workflow_job payload.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 151,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L151"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::missing secrets skip silently and callback errors never fail the job",
+          "test_name": "missing secrets skip silently and callback errors never fail the job",
+          "description": "Missing secrets skip silently and callback errors never fail the job.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 190,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L190"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::notify-green waits for every other job and runs only for admitted pull requests",
+          "test_name": "notify-green waits for every other job and runs only for admitted pull requests",
+          "description": "Notify-green waits for every other job and runs only for admitted pull requests.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 212,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L212"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::notify-green condition accepts skipped needs and rejects failures, cancellations, main and non-admitted runs",
+          "test_name": "notify-green condition accepts skipped needs and rejects failures, cancellations, main and non-admitted runs",
+          "description": "Notify-green condition accepts skipped needs and rejects failures, cancellations, main and non-admitted runs.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 242,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L242"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::notify-green builds an escaped workflow_run payload for the ready webhook",
+          "test_name": "notify-green builds an escaped workflow_run payload for the ready webhook",
+          "description": "Notify-green builds an escaped workflow_run payload for the ready webhook.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 292,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L292"
+        },
+        {
+          "test_id": "tools/ci-failure-callback.test.mjs::notify-green skips silently without its secret and never fails the run",
+          "test_name": "notify-green skips silently without its secret and never fails the run",
+          "description": "Notify-green skips silently without its secret and never fails the run.",
+          "file_path": "tools/ci-failure-callback.test.mjs",
+          "line_number": 321,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-failure-callback.test.mjs#L321"
         },
         {
           "test_id": "tools/ci-guide.test.mjs::docs/ci.md gives the local command for every browser test in",
@@ -10205,16 +10285,16 @@
           "test_name": "every link to the lifecycle-claims section resolves",
           "description": "Every link to the lifecycle-claims section resolves.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 163,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L163"
+          "line_number": 168,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L168"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::workflow documentation no longer requires CI or a claim before the first ready",
           "test_name": "workflow documentation no longer requires CI or a claim before the first ready",
           "description": "Workflow documentation no longer requires CI or a claim before the first ready.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 177,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L177"
+          "line_number": 182,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L182"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",
