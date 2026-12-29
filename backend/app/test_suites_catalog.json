@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1580,
+  "total_tests": 1588,
   "suites": [
     {
       "suite_name": "security",
@@ -5062,7 +5062,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 832,
+      "test_count": 840,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -10207,6 +10207,70 @@
           "file_path": "tools/nav-screenshot.test.mjs",
           "line_number": 32,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/nav-screenshot.test.mjs#L32"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: the source list names every game in the catalog",
+          "test_name": "overlay guard: the source list names every game in the catalog",
+          "description": "Overlay guard: the source list names every game in the catalog.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 117,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L117"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every overlay App renders is in the source list",
+          "test_name": "overlay guard: every overlay App renders is in the source list",
+          "description": "Overlay guard: every overlay App renders is in the source list.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 126,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L126"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every registered overlay is in the gameplay pause guard",
+          "test_name": "overlay guard: every registered overlay is in the gameplay pause guard",
+          "description": "Overlay guard: every registered overlay is in the gameplay pause guard.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 158,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L158"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: the loading screen blocks every game",
+          "test_name": "overlay guard: the loading screen blocks every game",
+          "description": "Overlay guard: the loading screen blocks every game.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 166,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L166"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every game receives the shell pause guard through blocked",
+          "test_name": "overlay guard: every game receives the shell pause guard through blocked",
+          "description": "Overlay guard: every game receives the shell pause guard through blocked.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 177,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L177"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: every game pauses play and ignores keyboard input while blocked",
+          "test_name": "overlay guard: every game pauses play and ignores keyboard input while blocked",
+          "description": "Overlay guard: every game pauses play and ignores keyboard input while blocked.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 194,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L194"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: overlays owned by one game hold that game's play",
+          "test_name": "overlay guard: overlays owned by one game hold that game's play",
+          "description": "Overlay guard: overlays owned by one game hold that game's play.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 217,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L217"
+        },
+        {
+          "test_id": "tools/overlay-guard-contract.test.mjs::overlay guard: closing an overlay restores the earlier pause state",
+          "test_name": "overlay guard: closing an overlay restores the earlier pause state",
+          "description": "Overlay guard: closing an overlay restores the earlier pause state.",
+          "file_path": "tools/overlay-guard-contract.test.mjs",
+          "line_number": 240,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/overlay-guard-contract.test.mjs#L240"
         },
         {
           "test_id": "tools/panel-dismiss.test.mjs::the 44px close target and the separate backdrop each invoke the supplied action once",
