@@ -192,7 +192,7 @@ test("resolveGithubJobId finds the numeric Actions job id that GitHub does not e
   assert.equal(await resolveGithubJobId({}, { ...env, GITHUB_JOB_ID: "444" }, fakeFetch), 444);
 });
 
-test("Test Suites UI browser check is wired into the Lobby startup workflow", () => {
+test("Test Suites UI browser check is wired into the Lobby startup workflow", async () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
   assert.match(workflow, /node tools\/ci-browser-suites\.mjs --check "\$BROWSER_CHECK"/);
   const suites = readFileSync(new URL("./ci-browser-suites.mjs", import.meta.url), "utf8");
@@ -201,6 +201,30 @@ test("Test Suites UI browser check is wired into the Lobby startup workflow", ()
   const suite = catalog.suites.find((s) => s.suite_name === "Test Suites UI");
   assert.ok(suite, "catalog lists the Test Suites UI suite");
   assert.equal(suite.suite_type, "ui");
+  // Regression: all three Test Suites requests must use the real cookie-aware session helper.
+  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const { stripTypeScriptTypes } = await import('node:module');
+  const source = read("client/src/dev/testSuitesApi.ts");
+  const auth = read("client/src/auth.ts").match(/export function authHeaders\(token: string\): Record<string, string> \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(auth, "shared session header helper missing");
+  assert.match(source, /import \{ authHeaders \} from "\.\.\/auth"/);
+  assert.match(source, /import \{ apiRequest, isApiError \} from "\.\.\/api"/);
+  // Use the actual auth helper with an instrumented transport, without loading native Expo modules.
+  const calls = [];
+  const mock = "const calls = []; export { calls }; async function apiRequest(base,path,init) { calls.push({base,path,init}); return {}; } function isApiError() { return false; }";
+  const code = stripTypeScriptTypes(auth + "\n" + source.replace(/^import[\s\S]*?from "[^"]+";\n/gm, ""), { mode: "transform" });
+  const mod = await import("data:text/javascript;base64," + Buffer.from(mock + "\n" + code).toString("base64"));
+  for (const token of ["cookie-session", "native-token", ""]) {
+    await mod.listTestSuites("https://fixture.invalid", token, { type: "backend", windowDays: 14 });
+    await mod.getTestSuiteDetail("https://fixture.invalid", token, "security", 14);
+    await mod.syncGithubTestRuns("https://fixture.invalid", token);
+  }
+  for (const [i, call] of mod.calls.entries()) {
+    assert.deepEqual(call.init.headers, i >= 3 && i < 6 ? { Authorization: "Bearer native-token" } : {});
+    assert.equal(call.init.method, i % 3 === 2 ? "POST" : undefined);
+  }
+  assert.equal(mod.calls.length, 9);
+  assert.match(read("client/src/api.ts"), /credentials: "include"/);
 });
 
 test("Test Suites UI asserts header controls do not overlap on desktop, portrait, and landscape", () => {
