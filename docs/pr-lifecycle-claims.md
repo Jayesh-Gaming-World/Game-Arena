@@ -390,7 +390,7 @@ than both. Otherwise a completed ready job on the same head still returns
 `reason: "completed"`.
 
 The Developer Git Workflow monitor shows `PR review` between
-`Mark ready for review` and `Post-merge check`, with the reviewer, the
+`Address CI failures` and `Post-merge check`, with the reviewer, the
 status (`In progress`, `Changes requested` or `Approved & merged`), the
 round and send-back counts, the time, and a `PR comments` button. The button
 opens the stored `review_url`, or the PR discussion when none is stored.

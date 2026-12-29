@@ -69,7 +69,7 @@ test("combined actor, worker and state filters must describe one claim", () => {
 test("each job line names the task and its result, never a cleared worker", () => {
   const at = (value) => value === stamp(-60) ? "6:25 AM" : "Unknown";
   const done = job({ job_type: "ready_for_review", worker_id: null, lease_expires_at: null, claimed_at: null, completed_at: stamp(-60), status: "completed" });
-  assert.equal(workflowJobLabel("ready_for_review"), "Mark ready for review");
+  assert.equal(workflowJobLabel("ready_for_review"), "Address CI failures");
   assert.equal(workflowJobLabel("post_merge_verification"), "Post-merge check");
   assert.equal(workflowJobLabel("future_job"), "Future job");
   // Completed steps show only the time; the UI adds an accessible tick instead of "Completed".
@@ -253,7 +253,7 @@ test("reconcile keeps observed GitHub draft while correcting the stage badge", (
   assert.equal(snapshot.stage_counts.merged, 1);
 });
 
-test("PR review step sits between Mark ready for review and Post-merge check", () => {
+test("PR review step sits between Address CI failures and Post-merge check", () => {
   const ready = job({ job_type: "ready_for_review", worker_id: null, completed_at: stamp(-600), status: "completed" });
   const review = job({ job_type: "pr_review", worker_id: null, completed_at: stamp(-300), status: "completed", review_outcome: "changes_requested", review_send_backs: 1 });
   const post = job();

@@ -277,7 +277,7 @@ export function claimResultLabel(claim: WorkflowClaim, now: number | null, forma
   return `${base}${rounds}`;
 }
 
-/** Lifecycle order: Mark ready for review, PR review, Post-merge check. Unknown job
+/** Lifecycle order: Address CI failures, PR review, Post-merge check. Unknown job
  *  types follow, unfinished first and then most recently completed. */
 export function orderedClaims(claims: readonly WorkflowClaim[], now: number | null): WorkflowClaim[] {
   const done = (claim: WorkflowClaim) => effectiveClaimState(claim, now) === "completed";
