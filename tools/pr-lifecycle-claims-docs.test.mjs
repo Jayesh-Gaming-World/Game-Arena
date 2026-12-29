@@ -51,14 +51,16 @@ const CONTRACT = [
   ["names renewal and the verified retry", /`renew_pr_claim`[\s\S]*`retry_pr_action`/],
   ["fails closed when coordination is unavailable", /do not mark (the pull request|it) ready( for review)? and do not close the feedback item/],
   ["states PR bodies do not need a claim ID", /PR bodies do not need a claim ID/],
-  ["keeps the Feedback and Lifecycle-Owner lines", /`Feedback: #<id>`[\s\S]*`Lifecycle-Owner: <github_login> \(<actor>\)`/],
+  ["keeps the Feedback and Lifecycle-Owner lines", /`` Feedback: `#<id>` ``[\s\S]*`Lifecycle-Owner: <github_login> \(<actor>\)`/],
   ["links the lifecycle claims protocol", /\[PR lifecycle coordination through MCP\]\((docs\/)?pr-lifecycle-claims\.md\)/],
 ];
 
 for (const doc of DOCS) {
   for (const [name, pattern] of CONTRACT) {
     test(doc + " lifecycle-claims contract: " + name, () => {
-      assert.match(section(doc), pattern, doc + " is missing: " + name);
+      const expected = doc === "AGENTS.md" && name === "keeps the Feedback and Lifecycle-Owner lines"
+        ? /(?:`` Feedback: `#<id>` ``|`Feedback: #<id>`)[\s\S]*`Lifecycle-Owner: <github_login> \(<actor>\)`/ : pattern;
+      assert.match(section(doc), expected, doc + " is missing: " + name);
     });
   }
 
