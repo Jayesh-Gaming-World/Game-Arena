@@ -383,10 +383,10 @@ approve the run. A Vercel preview authorization notice does not block review.
    required checks and every selected path-scoped check that runs on the
    pull request must pass on the latest head before merge. If a check fails,
    Grok Bot converts the pull request to draft. Do not rerun it: acquire
-   `ready_for_review` with `claim_pr_job` (`job_type: "ready_for_review"`),
+   `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
    inspect the log, fix the pull request or merge current `main` after an
    unrelated fix lands there, push a new commit, and mark it ready again
-   under that `ready_for_review` claim.
+   under that `address_ci_failures` claim.
    See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
@@ -394,10 +394,12 @@ approve the run. A Vercel preview authorization notice does not block review.
 4. Once every selected check passes on the current head, Grok Bot acquires
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
    diff, tests and quality. If it sends the pull request back to draft,
-   acquire `ready_for_review` with `claim_pr_job` before addressing the
+   acquire `address_ci_failures` with `claim_pr_job` before addressing the
    requested changes on the same branch, then mark it ready again. The pull request is merged only when the reviewer
    is satisfied. See
    [Roles & Responsibilities](../CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators).
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ## Unattended cloud PR lifecycle
 
@@ -421,7 +423,7 @@ the expected tip for a non-force branch update. After an uncertain write,
 read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
 Mark a finished, locally tested pull request ready for the first time with no
-claim and no CI wait. Acquire `ready_for_review` with `claim_pr_job` before
+claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
 fixing a pull request that was converted back to draft, and leave reviewing
 (`pr_review`) and merging to Grok Bot. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)

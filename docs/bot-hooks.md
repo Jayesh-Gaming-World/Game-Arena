@@ -58,9 +58,9 @@ match is uncertain, check each PR’s **Checks** tab directly.
   to verify the change and post linked results for `enforce-rules`,
   `security`, `game-performance` and `watchdog`. Mark a finished,
   locally tested PR ready for the first time with no claim and no CI wait.
-  If Grok Bot converts it back to draft, acquire `ready_for_review` with
-  `claim_pr_job` (`job_type: "ready_for_review"`) before making changes and
-  mark it ready again under that `ready_for_review` claim. All four checks
+  If Grok Bot converts it back to draft, acquire `address_ci_failures` with
+  `claim_pr_job` (`job_type: "address_ci_failures"`) before making changes and
+  mark it ready again under that `address_ci_failures` claim. All four checks
   and every selected path-scoped check must pass on the same head before
   Grok Bot claims `pr_review` and merges. Recheck the head immediately before
   marking it ready.
@@ -72,6 +72,8 @@ match is uncertain, check each PR’s **Checks** tab directly.
   the synced revision before closing feedback.
 - **Closed without merging.** Stop checking that PR until it reopens.
   Leave feedback unchanged and skip the sync.
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ## Avoid repeats and missed events
 
@@ -115,7 +117,7 @@ player feedback or scores. For the pilot the owner must:
 - On pending/failed verification leave fixed with a blocker and retry.
   A different assistant sharing the GitHub account must not write without
   explicit handoff or the applicable lifecycle claim acquired with
-  `claim_pr_job`: `ready_for_review` for stage 4 (Fix) or
+  `claim_pr_job`: `address_ci_failures` for stage 4 (Fix) or
   `post_merge_verification` after merge.
 
 A document review or simulated walkthrough is not proof of a successful
