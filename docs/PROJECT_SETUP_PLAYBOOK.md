@@ -203,9 +203,11 @@ Lobby startup browser matrix and the `browser` startup check share
 `.github/workflows/lobby-smoke.yml`. The fast `plan` job outputs a dynamic
 matrix with only the browser checks a pull request needs, so unneeded checks
 never boot a runner. The matrix waits for all four mandatory checks to pass
-(`needs: [plan, enforce-rules, security, game-performance, watchdog]`) and runs
-at most 6 browser checks at once (`max-parallel: 6`). Pushes to `main` still
-run the full suite, and superseded runs are never canceled. See
+(`needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]`) and runs
+at most 2 browser checks at once on pull requests and 4 on `main`. At most 3
+pull requests are admitted, each using at most 5 concurrent jobs; each `main`
+run uses at most 8 (feedback #312). Pushes to `main` still
+run the full suite. A new pull request event cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
 **No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the

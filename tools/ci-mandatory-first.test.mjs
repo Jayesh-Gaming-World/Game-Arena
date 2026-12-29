@@ -33,14 +33,14 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  assert.deepEqual(files.sort(), ["isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "priority-lane.yml"]);
+  assert.deepEqual(files.sort(), ["isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml"]);
   for (const name of MANDATORY) assert.match(workflow, new RegExp("\\n  " + name + ":\\n"), name);
   assert.match(job("enforce-rules"), /^    name: enforce-rules$/m);
   assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
   assert.match(job("security"), /bash tools\/test-backend\.sh/);
   assert.match(job("security"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.
-  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, ready_for_review\]/);
+  assert.match(workflow, /types: \[opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled\]/);
   assert.match(workflow, /^  pull-requests: read$/m);
   assert.match(job("enforce-rules"), /github\.event_name == 'pull_request'/);
 });
@@ -53,14 +53,11 @@ test("the plan job outputs a dynamic matrix and the empty-matrix flag", () => {
   assert.doesNotMatch(p, /npm ci|setup-node/, "the plan job must stay fast and install nothing");
 });
 
-test("the browser matrix is dynamic, capped at 6, and gated on all four mandatory checks", () => {
+test("the browser matrix is dynamic, capped at 2 on pull requests and 4 on main, and gated on all four mandatory checks", () => {
   const lobby = job("lobby");
   assert.match(lobby, /^    name: \$\{\{ matrix\.check \}\}$/m);
-  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build\]/);
-  assert.match(lobby, /max-parallel: >-/);
-  assert.match(lobby, /&& 20/);
-  assert.match(lobby, /&& 10/);
-  assert.match(lobby, /\|\| 4/);
+  assert.match(lobby, /needs: \[plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, ci-admission\]/);
+  assert.match(lobby, /^      max-parallel: \$\{\{ github\.event_name == 'pull_request' && 2 \|\| 4 \}\}$/m);
   assert.match(lobby, /fail-fast: false/);
   assert.match(lobby, /matrix: \$\{\{ fromJson\(needs\.plan\.outputs\.matrix\) \}\}/);
   assert.match(lobby, /needs\.plan\.outputs\.has_suites == 'true'/);
@@ -71,7 +68,7 @@ test("the browser matrix is dynamic, capped at 6, and gated on all four mandator
 
 test("the browser startup check is planned and gated the same way", () => {
   const browser = job("browser");
-  assert.match(browser, /needs: \[plan, enforce-rules, security, game-performance, watchdog\]/);
+  assert.match(browser, /needs: \[plan, enforce-rules, security, game-performance, watchdog, ci-admission\]/);
   assert.match(browser, /needs\.plan\.outputs\.browser == 'true'/);
   assert.doesNotMatch(browser, /steps\.affected/);
   assert.match(browser, /node tools\/rollback\.mjs/);
@@ -82,8 +79,12 @@ test("no workflow cancels superseded runs on main", () => {
     const text = read(".github/workflows/" + name);
     const top = text.split(/\njobs:/)[0];
     if (/concurrency:/.test(top)) {
-      assert.match(top, /cancel-in-progress: false/, name + " must not cancel superseded runs on main");
+      // Feedback #305: pull request runs may cancel that pull request's older
+      // run, but only when the event is a pull_request event, so main never cancels.
+      assert.match(top, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' && github\.event\.action != 'edited' \}\}/, name);
+      assert.match(top, /format\('lobby-run-\{0\}', github\.run_id\)/, name + " main and manual runs use one group per run");
       assert.doesNotMatch(top, /cancel-in-progress: true/, name + " must not cancel superseded runs on main");
+      assert.doesNotMatch(top, /^\s*queue:/m, name + " must not combine queue with cancel-in-progress");
     }
   }
   assert.match(workflow, /\n  push:\n    branches: \[main, backend-test-isolation\]\n/);
