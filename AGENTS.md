@@ -146,7 +146,17 @@ If any step is blocked, report the blocker and the last verified step.
 Keep merged feedback `fixed` while visual verification is pending or fails.
 Resume from there when the blocker is resolved.
 
-<<<<<<< HEAD
+## Agent types
+
+| Agent type | Who can run it | Rules |
+| --- | --- | --- |
+| Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) · [Keep your PRs mergeable](CONTRIBUTING.md#keep-your-prs-mergeable) |
+| CI | Maintainers only | [CI](docs/bots/maintainer/ci.md). CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
+| Code review | Maintainers only | [Code review](docs/bots/maintainer/code-review.md) |
+
+See the [public lifecycle contract](CONTRIBUTING.md#public-lifecycle-contract)
+for the six lifecycle stages, the notes CI posts, and the claims.
+
 ## Bot skillsets
 
 Game Arena bots have one of two bot types:
@@ -167,18 +177,6 @@ capability flag a bot declares. Skills, skillsets and roles are
 interchangeable: work can be assigned by skill, skillset or role, and a bot
 can hold any mix, but admin skills still require admin access. The Developer
 → Agent Skillset portal lists the skillset with `bot_type: "admin"`.
-=======
-## Agent types
-
-| Agent type | Who can run it | Rules |
-| --- | --- | --- |
-| Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) · [Keep your PRs mergeable](CONTRIBUTING.md#keep-your-prs-mergeable) |
-| CI | Maintainers only | [CI](docs/bots/maintainer/ci.md). CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
-| Code review | Maintainers only | [Code review](docs/bots/maintainer/code-review.md) |
-
-See the [public lifecycle contract](CONTRIBUTING.md#public-lifecycle-contract)
-for the six lifecycle stages, the notes CI posts, and the claims.
->>>>>>> origin/main
 
 ## Private Contributors and pull request ownership
 
