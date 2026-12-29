@@ -77,9 +77,8 @@ user to run commands.
      atomically claim the `address_ci_failures` lifecycle job with `claim_pr_job`
      (`job_type: "address_ci_failures"`). Then fix it on the same branch, push,
      and mark it ready again with `begin_pr_action` (`action: "mark_ready"`),
-     followed by `finish_pr_action` and `complete_pr_job`. Failed jobs are
-     never rerun; see
-     [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+     followed by `finish_pr_action` and `complete_pr_job`. For failed jobs, see
+     [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
      See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
    - Once every selected check passes on the latest head in an admitted run,
      Code review claims `pr_review` with `claim_pr_job`
@@ -280,8 +279,7 @@ merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
 path-scoped check must pass on the current head. If a green PR is still a
 draft because its author is quiet, the CI admin marks it ready itself.
-Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
-failed jobs and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
+Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 
 ## Atomic PR lifecycle job claims
 
@@ -326,7 +324,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   complete the job with `complete_pr_job`. Use `retry_pr_action` only after a
   definite read-back that the action was not applied. Inspect job state with
   `list_pr_jobs` and `get_pr_job`, and release idle work with
-  `release_pr_claim`. Failed GitHub Actions jobs are never rerun (see [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass)).
+  `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 - **Claim `pr_review` before reviewing and merging.** Once every selected
   check passes on the current head in an admitted run, Code review claims the
   review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
@@ -368,20 +366,46 @@ Full lease, fencing, generation and reconciliation semantics are in
   other Feedback MCP tools do not check the claim themselves, so every
   participant must follow this protocol.
 
-## No reruns: every selected check must pass
+<a id="bot-types"></a>
+
+## Admin and contributor agent types
+
+The admin and contributor names map onto the three [agent types](#agent-types).
+They do not define a separate set of powers.
+
+- **admin**: an agent running one of the maintainer-only roles,
+  [CI](docs/bots/maintainer/ci.md) or
+  [Code review](docs/bots/maintainer/code-review.md). Admin agents follow those
+  role rules. The CI role manages the CI queue and declines every
+  `rerun-request:` (no reruns at all). The Code review role reviews an
+  admitted, ready pull request whose current head is all green.
+- **contributor**: an agent running the
+  [Build](CONTRIBUTING.md#build-maintainers-and-contributors) role, which
+  maintainers and contributors can both run. Contributor agents build fixes and
+  features and never request reruns.
+
+Maintainer-only CI and Code review work stays with those roles, as described
+in the agent type docs.
+
+<a id="no-reruns-every-selected-check-must-pass"></a>
+
+## CI rerun policy: every selected check must pass
 
 These rules apply to every contributor on
 `Jayesh-Gaming-World/Game-Arena`: Claude, ChatGPT, Gemini, Maintainer Agent, every
 other assistant or scheduler, and human contributors.
 
 - **No retries or reruns.** Failed GitHub Actions jobs are never retried or
-  rerun. This covers the four mandatory checks (`enforce-rules`,
-  `security`, `game-performance` and `watchdog`) and every path-scoped
-  browser check. Do not use **Re-run jobs**, **Re-run failed jobs** or
-  **Re-run all jobs**, and do not ask anyone to.
+  rerun, including test failures, flakes and infrastructure failures. This
+  covers the four mandatory checks (`enforce-rules`, `security`,
+  `game-performance` and `watchdog`) and every path-scoped browser check.
+  Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all jobs**,
+  and do not ask anyone to.
+- **No empty commits.** Empty commits to retrigger CI are banned.
 - **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
-  checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A Lobby startup browser check that
+  checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
+  **and** every selected path-scoped check that runs on that pull request
+  must pass on the latest head. A Lobby startup browser check that
   path scoping does not select is left out of the dynamic matrix, so it never
   starts and does not appear on the pull request; that omission is not a
   missing check. `two-players` runs in its own workflow and still starts when
@@ -389,8 +413,7 @@ other assistant or scheduler, and human contributors.
   as a pass. A failed or pending selected check, or a selected check that
   should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
-- **Action on failure.** Do not wait for a maintainer to click
-  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+- **Action on failure.** Inspect the failed job log. Fix any problem in the
   pull request, or merge current `main` into the branch once an unrelated
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
   a clean run on the new head.
@@ -533,8 +556,8 @@ sends it back to draft, the author acquires `address_ci_failures` with
 A merge is blocked when `enforce-rules`, `security`, `game-performance`
 or `watchdog` fails, and also when any selected path-scoped check that runs
 on the pull request fails, including `Dialog regressions` or `two-players`
-when path selection runs them. Failed GitHub Actions jobs are never rerun.
-See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+when path selection runs them. For failed GitHub Actions jobs, see
+[CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.

@@ -10101,16 +10101,16 @@
           "test_name": "every link to the lifecycle-claims section resolves",
           "description": "Every link to the lifecycle-claims section resolves.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 163,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L163"
+          "line_number": 168,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L168"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::workflow documentation no longer requires CI or a claim before the first ready",
           "test_name": "workflow documentation no longer requires CI or a claim before the first ready",
           "description": "Workflow documentation no longer requires CI or a claim before the first ready.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 177,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L177"
+          "line_number": 182,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L182"
         },
         {
           "test_id": "tools/presence.test.mjs::durations format as compact live timers",

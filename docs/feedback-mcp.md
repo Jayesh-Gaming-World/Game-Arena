@@ -129,7 +129,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   complete the job with `complete_pr_job`. Use `retry_pr_action` only after a
   definite read-back that the action was not applied. Inspect job state with
   `list_pr_jobs` and `get_pr_job`, and release idle work with
-  `release_pr_claim`. Failed GitHub Actions jobs are never rerun.
+  `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
 - **Claim `pr_review` before reviewing and merging.** Once every selected
   check passes on the current head in an admitted run, Code review claims the
   review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
