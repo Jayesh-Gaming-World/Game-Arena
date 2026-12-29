@@ -40,8 +40,11 @@ const CONTRACT = [
   ["names the atomic PostgreSQL pr_lifecycle_jobs claims", /atomic PostgreSQL PR lifecycle jobs \(`pr_lifecycle_jobs`\)/],
   ["covers every bot, assistant, scheduler and human contributor", /Every bot, AI assistant, automated scheduler and human contributor|every scheduler, whether the local primary/],
   ["names Claude, ChatGPT, Gemini and Grok Bot", /Claude, ChatGPT, Gemini, Grok Bot/],
-  ["requires claiming ready_for_review with claim_pr_job before marking ready", /before marking (it|the draft pull request) ready for review, (the worker|the scheduler) MUST atomically claim the `ready_for_review` job with `claim_pr_job`/],
-  ["requires the four mandatory checks before the ready claim", /`enforce-rules`, `security`, `game-performance` and `watchdog`/],
+  ["marks ready the first time without a claim or CI wait", /The first time the work is finished, tested locally and pushed, the worker marks it ready for review directly, without any claim and without waiting for CI\.|the scheduler marks a finished, locally tested and pushed pull request ready the first time directly, without any claim and without waiting for CI\./],
+  ["requires claiming ready_for_review with claim_pr_job in stage 4 before fixing", /In stage 4 \(Fix\), after the pull request is converted back to draft for a failed check, a merge conflict or a review send-back, and before fixing it, (the worker|the scheduler) MUST atomically claim the `ready_for_review` job with `claim_pr_job` \(`job_type: "ready_for_review"`\)/],
+  ["marks ready in stage 4 with the mark_ready action", /`begin_pr_action` \(`action: "mark_ready"`\)/],
+  ["requires claiming pr_review before reviewing", /`claim_pr_job` \(`job_type: "pr_review"`\)/],
+  ["requires the four mandatory checks before merge", /A pull request is merged only after all four mandatory GitHub Actions checks \(`enforce-rules`, `security`, `game-performance` and `watchdog`\) and every selected path-scoped check pass on its current head\./],
   ["requires claiming post_merge_verification before verification and closure", /MUST atomically claim the `post_merge_verification` job with `claim_pr_job`/],
   ["ties the post-merge claim to closing with close_feedback", /closing the linked feedback item with `close_feedback` \(`status: "closed"`\)/],
   ["names the action lock and completion tools", /`begin_pr_action`[\s\S]*`finish_pr_action`[\s\S]*`complete_pr_job`/],
@@ -91,7 +94,11 @@ test("scheduler copy-ready prompts require both lifecycle claims", () => {
   const lifecycle = prompts.filter((p) => p.includes("scheduler for Game Arena pull request lifecycle work"));
   assert.equal(lifecycle.length, 2, "expected the local primary and cloud standby prompts");
   for (const p of lifecycle) {
-    assert.match(p, /atomically claim the ready_for_review lifecycle job with claim_pr_job before marking it ready/);
+    assert.match(p, /mark it ready for the first time directly, with no claim and no CI wait/);
+    assert.match(p, /If the pull request is converted back to draft for a failure, conflict or review send-back, atomically claim the ready_for_review lifecycle job with claim_pr_job \(job_type "ready_for_review"\) before fixing it/);
+    assert.match(p, /begin_pr_action \(job_type "ready_for_review", action "mark_ready"\), mark it ready, finish_pr_action and complete_pr_job/);
+    assert.match(p, /Grok Bot claims pr_review with claim_pr_job \(job_type "pr_review"\) and merges only after enforce-rules, security, game-performance, watchdog and every selected path-scoped check pass/);
+    assert.match(p, /atomically claim the post_merge_verification lifecycle job with claim_pr_job \(job_type "post_merge_verification"\)/);
     assert.match(p, /atomically claim the post_merge_verification lifecycle job with claim_pr_job/);
   }
 });
@@ -115,4 +122,65 @@ test("the lifecycle claims protocol guide still exists", () => {
   assert.ok(existsSync(resolve(root, "docs/pr-lifecycle-claims.md")));
   assert.match(read("docs/pr-lifecycle-claims.md"), /`ready_for_review`/);
   assert.match(read("docs/pr-lifecycle-claims.md"), /`post_merge_verification`/);
+});
+
+test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-stage lifecycle", () => {
+  const docs = ["AGENTS.md", "CONTRIBUTING.md", "docs/pr-lifecycle-claims.md"];
+  const tables = docs.map((doc) => {
+    const lines = read(doc).split("\n");
+    const start = lines.indexOf("| # | Stage | Owner | Responsibility |");
+    assert.ok(start >= 0, doc + " needs the six-stage table");
+    const rows = lines.slice(start + 2, start + 8);
+    assert.ok(!lines[start + 8]?.startsWith("|"), doc + " table should have exactly six stages");
+    return rows;
+  });
+  assert.deepEqual(tables[1], tables[0], "CONTRIBUTING.md table must match AGENTS.md");
+  assert.deepEqual(tables[2], tables[0], "docs/pr-lifecycle-claims.md table must match AGENTS.md");
+  const rows = tables[0];
+  assert.match(rows[0], /^\| 1 \| Build \| Author bot \(`Lifecycle-Owner`\) \|/);
+  assert.match(rows[0], /No claim, no CI wait/);
+  assert.match(rows[1], /^\| 2 \| CI admission \| Grok Bot \(CI admin\) \|.*`ci:admitted`/);
+  assert.match(rows[2], /^\| 3 \| Failure or conflict \| Grok Bot \| Remove `ci:admitted`, convert the PR to draft, post one note/);
+  assert.match(rows[3], /^\| 4 \| Fix \| Author bot \|.*`claim_pr_job` with `job_type: "ready_for_review"`.*`begin_pr_action` with `job_type: "ready_for_review"` and `action: "mark_ready"`/);
+  assert.match(rows[4], /^\| 5 \| Review and merge \| Grok Bot \|.*`claim_pr_job` with `job_type: "pr_review"`/);
+  assert.match(rows[5], /^\| 6 \| Post-merge verification \| Author bot \|.*`claim_pr_job` with `job_type: "post_merge_verification"`/);
+
+  for (const doc of docs) {
+    const text = read(doc).replace(/\s+/g, " ");
+    assert.match(text, /Never wait for a `ci-green` note\. Review knowledge is optional\. Never rerun failed jobs and never push empty commits\./, doc);
+  }
+
+  const server = read("backend/app/pr_lifecycle.py");
+  const jobs = server.match(/^JOB_TYPES\s*=.*$/m);
+  assert.ok(jobs, "server should define JOB_TYPES");
+  assert.match(server, /"ready_for_review": \("mark_ready",\)/);
+  assert.match(server, /"post_merge_verification": \("mark_fixed", "sync_fork", "close_feedback"\)/);
+  for (const job of ["ready_for_review", "post_merge_verification", "pr_review"]) {
+    assert.ok(server.includes('= "' + job + '"'), "server should define job type " + job);
+  }
+});
+
+test("every link to the lifecycle-claims section resolves", () => {
+  for (const doc of [...DOCS, "docs/pr-lifecycle-claims.md"]) {
+    const links = [...read(doc).matchAll(/\]\(([^)\s]*#atomic-pr-lifecycle-job-claims)\)/g)];
+    if (["AGENTS.md", "CONTRIBUTING.md"].includes(doc)) assert.ok(links.length > 0, doc + " should link to #atomic-pr-lifecycle-job-claims");
+    for (const [, link] of links) {
+      const [target, anchor] = link.split("#");
+      const file = target ? resolve(root, dirname(doc), target) : resolve(root, doc);
+      assert.ok(existsSync(file), doc + " has a broken link: " + link);
+      const headings = [...readFileSync(file, "utf8").matchAll(/^#+\s+(.*)$/gm)].map((m) => slug(m[1]));
+      assert.ok(headings.includes(anchor), doc + " has a broken anchor: " + link);
+    }
+  }
+});
+
+test("workflow documentation no longer requires CI or a claim before the first ready", () => {
+  const docs = [...DOCS, "docs/pr-lifecycle-claims.md", "docs/ci.md", "docs/bot-hooks.md", "docs/PROJECT_SETUP_PLAYBOOK.md"];
+  for (const doc of docs) {
+    const text = read(doc).replace(/\s+/g, " ");
+    assert.doesNotMatch(text, /Claim `ready_for_review` before marking a pull request ready/, doc);
+    assert.doesNotMatch(text, /Before claiming `ready_for_review`, marking a pull request ready/, doc);
+    assert.doesNotMatch(text, /blocks ready for review and merge/, doc);
+    assert.doesNotMatch(text, /Mark a pull request ready or merge it only after/, doc);
+  }
 });
