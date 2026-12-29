@@ -374,9 +374,9 @@ Agents and schedulers find their own work with the `actor:*` labels:
 
 This discovery contract is also documented in `AGENTS.md` and
 `CONTRIBUTING.md` under **Private Contributors and pull request ownership**.
-The `actor:*` label is applied by the maintainer's webhook review/gate
-routine from the `Lifecycle-Owner` line. If a label is missing, the
-lifecycle owner can ask the maintainer to apply it so discovery still works.
+The `actor:*` label is applied by the CI Agent's webhook review/gate
+routine from the `Lifecycle-Owner` line. CI Agent also backfills unlabelled
+open pull requests so discovery still works.
 
 ### 5.4 Pre-ready author workflow visibility (Git Workflow monitor)
 
