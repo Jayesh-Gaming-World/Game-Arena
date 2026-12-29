@@ -146,6 +146,17 @@ If any step is blocked, report the blocker and the last verified step.
 Keep merged feedback `fixed` while visual verification is pending or fails.
 Resume from there when the blocker is resolved.
 
+## Agent types
+
+| Agent type | Who can run it | Rules |
+| --- | --- | --- |
+| Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) · [Keep your PRs mergeable](CONTRIBUTING.md#keep-your-prs-mergeable) |
+| CI | Maintainers only | [CI](docs/bots/maintainer/ci.md). CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
+| Code review | Maintainers only | [Code review](docs/bots/maintainer/code-review.md) |
+
+See the [public lifecycle contract](CONTRIBUTING.md#public-lifecycle-contract)
+for the six lifecycle stages, the notes CI posts, and the claims.
+
 ## Private Contributors and pull request ownership
 
 This contract is the same for every contributor, whether a person or an AI
@@ -258,7 +269,7 @@ Every bot follows these six stages.
 | --- | --- | --- | --- | --- |
 | 1 | Build | Author bot (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
 | 2 | CI admission | Grok Bot (CI admin) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | Grok Bot | none | Remove `ci:admitted`, convert the PR to draft, post one note listing what failed. |
+| 3 | Failure or conflict | Grok Bot | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
 | 4 | Fix | Author bot | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops a bot's local and cloud workers from both fixing the same PR. |
 | 5 | Review and merge | Grok Bot | `pr_review` (taken by Grok Bot, the CI admin, for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
 | 6 | Post-merge verification | Author bot | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
