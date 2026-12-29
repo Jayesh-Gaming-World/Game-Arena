@@ -500,7 +500,6 @@ from `web/` and answer API requests with synthetic data.
 | Active Players UI | `node tools/active-players.browser.mjs` |
 | Git Workflow UI | `node tools/git-workflow.browser.mjs` |
 | Test Suites UI | `node tools/test-suites.browser.mjs` |
-| Agent Skillset UI | `node tools/agent-skillset.browser.mjs` |
 | Arena Shop UI | `node tools/shop.browser.mjs` |
 | Fast Hoops UI | `node tools/fast-hoops.browser.mjs` |
 | Fast Hoops idle UI | `node tools/hoops-idle.browser.mjs` |
@@ -513,6 +512,7 @@ from `web/` and answer API requests with synthetic data.
 | Hardcore UI | `node tools/hardcore.browser.mjs --shard=layout` |
 | Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
 | Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
+| Agent Skillset UI | `node tools/agent-skillset.browser.mjs` |
 | Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
 | Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
 

@@ -20,7 +20,6 @@ export const BROWSER_SUITES = [
   suite("Active Players UI", 120, [command("active-players")]),
   suite("Git Workflow UI", 165, [command("git-workflow")]),
   suite("Test Suites UI", 120, [command("test-suites")]),
-  suite("Agent Skillset UI", 120, [command("agent-skillset")]),
   suite("Arena Shop UI", 122, [command("shop")], 15),
   suite("Fast Hoops UI", 134, [command("fast-hoops")]),
   suite("Fast Hoops idle UI", 233, [command("hoops-idle")], 15),
@@ -37,6 +36,7 @@ export const BROWSER_SUITES = [
   suite("Hardcore UI - desktop", 200, [command("hardcore", "--shard=desktop")], 25, "Hardcore UI"),
   suite("Hardcore UI - phone", 180, [command("hardcore", "--shard=phone")], 25, "Hardcore UI"),
   suite("Hardcore UI - landscape", 180, [command("hardcore", "--shard=landscape")], 25, "Hardcore UI"),
+  suite("Agent Skillset UI", 120, [command("agent-skillset")]),
 ];
 
 // Conservative longest-first ordering keeps the runner cap unchanged and
