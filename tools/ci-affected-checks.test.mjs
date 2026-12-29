@@ -1,13 +1,15 @@
 // Feedback #222: pull requests run only the browser checks their changed files need.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BROWSER_SUITES } from "./ci-browser-suites.mjs";
-import { BROWSER_CHECKS, LOBBY_MATRIX, planOutputs, affectedChecks, affectedGateScope, backendTestsForPaths, classifyFile } from "./ci-affected-checks.mjs";
+import { BROWSER_CHECKS, LOBBY_MATRIX, affectedChecks, affectedGateScope, backendTestsForPaths, classifyFile } from "./ci-affected-checks.mjs";
+
+import { planOutputs } from "./ci-affected-checks.mjs";
 
 const run = files => BROWSER_CHECKS.filter(check => affectedChecks({ event: "pull_request", files }).checks[check]);
 const pr = files => affectedChecks({ event: "pull_request", files });
