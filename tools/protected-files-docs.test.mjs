@@ -28,7 +28,7 @@ const CONTRACT = [
   ["remove unauthorized changes while preserving unrelated work", /If an unauthorized modification is detected, remove it from the proposed changes while preserving unrelated work/],
   ["report the dependency and request a separate maintainer-owned change", /If the task requires a protected-file modification, report the dependency to the maintainer and request a separate maintainer-owned change/],
   ["never rely on CI to catch unauthorized changes", /Never intentionally submit unauthorized protected-file changes or rely on CI to catch them/],
-  ["applies to every human, AI assistant, bot, and automated scheduler", /applies to every human, AI assistant, bot, and automated scheduler/],
+  ["applies to every human, AI assistant, agent, and automated scheduler", /applies to every human, AI assistant, agent, and automated scheduler/],
   ["enforce-rules retained as secondary enforcement", /existing `enforce-rules` CI check is retained as a secondary enforcement mechanism/],
 ];
 

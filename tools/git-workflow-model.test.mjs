@@ -5,7 +5,7 @@ import {
   CLAIM_LABELS, claimResultLabel, claimShowsTick, orderedClaims, reviewCommentsUrl, workflowJobLabel,
   effectiveClaimState, elapsedLabel, leaseLabel, filterWorkflowRows,
   ownerActorLabel, safePrUrl, WORKFLOW_STAGES, WORKFLOW_FILTER_TILES, ACTIVE_WORK_TOOLTIP, EMPTY_WORKFLOW_FILTERS, workflowExpandedKey,
-  workflowRowKey, workflowRowChanged, updatedWorkflowRows, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
+  workflowRowKey, workflowRowChanged, updatedWorkflowRows, sortWorkflowRows, workflowPriorityTier, WORKFLOW_POLL_MS, WORKFLOW_HIGHLIGHT_MS, WORKFLOW_STALE_MS,
 } from "../client/src/dev/gitWorkflowModel.ts";
 
 const now = Date.parse("2026-12-28T03:00:00Z");
@@ -69,7 +69,7 @@ test("combined actor, worker and state filters must describe one claim", () => {
 test("each job line names the task and its result, never a cleared worker", () => {
   const at = (value) => value === stamp(-60) ? "6:25 AM" : "Unknown";
   const done = job({ job_type: "ready_for_review", worker_id: null, lease_expires_at: null, claimed_at: null, completed_at: stamp(-60), status: "completed" });
-  assert.equal(workflowJobLabel("ready_for_review"), "Mark ready for review");
+  assert.equal(workflowJobLabel("ready_for_review"), "Address CI failures");
   assert.equal(workflowJobLabel("post_merge_verification"), "Post-merge check");
   assert.equal(workflowJobLabel("future_job"), "Future job");
   // Completed steps show only the time; the UI adds an accessible tick instead of "Completed".
@@ -253,7 +253,7 @@ test("reconcile keeps observed GitHub draft while correcting the stage badge", (
   assert.equal(snapshot.stage_counts.merged, 1);
 });
 
-test("PR review step sits between Mark ready for review and Post-merge check", () => {
+test("PR review step sits between Address CI failures and Post-merge check", () => {
   const ready = job({ job_type: "ready_for_review", worker_id: null, completed_at: stamp(-600), status: "completed" });
   const review = job({ job_type: "pr_review", worker_id: null, completed_at: stamp(-300), status: "completed", review_outcome: "changes_requested", review_send_backs: 1 });
   const post = job();
@@ -298,4 +298,30 @@ test("PR comments link uses a safe stored review URL or falls back to the PR dis
     "https://evil.example/?u=https://github.com/Jayesh-Gaming-World/Game-Arena/pull/244",
   ]) assert.equal(reviewCommentsUrl({ ...review, review_url: bad }, base), fallback, bad);
   assert.equal(reviewCommentsUrl({ ...review, pr_number: undefined }, { ...base, pr_number: null }), null);
+});
+
+
+test("priority and moving sorts rank critical, high, then active CI", () => {
+  const rows = [
+    row({ feedback_id: 1, pr_number: 11, priority_tier: "standard", running_checks: 4, queued_checks: 0, pr_updated_at: stamp(-10) }),
+    row({ feedback_id: 2, pr_number: 12, labels: ["priority:high"], running_checks: 1, queued_checks: 3, pr_updated_at: stamp(-20) }),
+    row({ feedback_id: 3, pr_number: 13, labels: ["priority:critical"], running_checks: 0, queued_checks: 1, pr_updated_at: stamp(-30) }),
+    row({ feedback_id: 4, pr_number: 14, priority_tier: "high", running_checks: 2, queued_checks: 0, pr_updated_at: stamp(-5) }),
+    row({ feedback_id: 5, pr_number: 15, priority_tier: "standard", running_checks: 0, queued_checks: 8, pr_updated_at: stamp(-1) }),
+  ];
+  assert.equal(workflowPriorityTier(rows[1]), "high");
+  assert.equal(workflowPriorityTier(rows[2]), "critical");
+  assert.deepEqual(sortWorkflowRows(rows, "priority_moving").map(item => item.feedback_id), [3, 4, 2, 1, 5]);
+  assert.deepEqual(sortWorkflowRows(rows, "moving").map(item => item.feedback_id), [1, 4, 2, 5, 3]);
+  assert.deepEqual(sortWorkflowRows(rows, "updated").map(item => item.feedback_id), [5, 4, 1, 2, 3]);
+});
+
+test("priority ties break by running checks, then queued checks, then recency", () => {
+  const rows = [
+    row({ feedback_id: 21, priority_tier: "critical", running_checks: 1, queued_checks: 4, pr_updated_at: stamp(-2) }),
+    row({ feedback_id: 22, priority_tier: "critical", running_checks: 1, queued_checks: 1, pr_updated_at: stamp(-1) }),
+    row({ feedback_id: 23, priority_tier: "critical", running_checks: 3, queued_checks: 0, pr_updated_at: stamp(-9) }),
+    row({ feedback_id: 24, priority_tier: "critical", running_checks: 1, queued_checks: 1, pr_updated_at: stamp(-4) }),
+  ];
+  assert.deepEqual(sortWorkflowRows(rows, "priority_moving").map(item => item.feedback_id), [23, 21, 22, 24]);
 });

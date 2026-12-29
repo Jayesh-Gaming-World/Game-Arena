@@ -1,5 +1,5 @@
-// Feedback #305 and #312: admit at most 3 pull requests with ci:admitted, one workflow
-// per pull request, a 5-job budget per pull request (8 on main), and cancel-on-push for
+// Feedback #305, #312 and #316: admit at most 2 pull requests with ci:admitted, one workflow
+// per pull request, a 7-job budget per pull request (8 on main), and cancel-on-push for
 // pull requests only.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -26,6 +26,8 @@ function evaluate(expr, github, skippedDependencies = [], admission = {}) {
   body = body.replace(/\bgithub(?:\.[A-Za-z_]\w*)+/g, (path) =>
     path.startsWith("github.event.pull_request.labels") ? path : path.replace(/\./g, "?."));
   body = body.replace("github.event.pull_request.labels.*.name", "github.event.pull_request.labels.map((l) => l.name)");
+  // Object filters such as needs.*.result (notify-green, feedback #313).
+  body = body.replaceAll("needs.*.result", "Object.values(needs).map((n) => n.result)");
   body = body.replace(/\bneeds\.([A-Za-z0-9_-]+)/g, (_, name) => "needs[" + JSON.stringify(name) + "]");
   const format = (pattern, ...args) => pattern.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
   const contains = (values, item) => Array.isArray(values) && values.includes(item);
@@ -44,7 +46,7 @@ function evaluate(expr, github, skippedDependencies = [], admission = {}) {
       };
     }
   }
-  return new Function("github", "format", "contains", "needs", "cancelled", "return (" + body + ");")(github, format, contains, needs, () => false);
+  return new Function("github", "format", "contains", "needs", "cancelled", "failure", "return (" + body + ");")(github, format, contains, needs, () => false, () => false);
 }
 
 const prEvent = (number, action, labels = [], draft = true) => ({
@@ -257,7 +259,7 @@ test("admission gate retries API errors and fails loudly without admitting when 
 });
 
 test("every heavy job follows the admission output, not the event payload labels", () => {
-  const heavy = Object.entries(lobby.jobs).filter(([, job]) => [job.needs ?? []].flat().includes("ci-admission"));
+  const heavy = Object.entries(lobby.jobs).filter(([name, job]) => name !== "notify-green" && [job.needs ?? []].flat().includes("ci-admission"));
   assert.deepEqual(heavy.map(([name]) => name).sort(), ["browser", "lobby", "multiplayer", "preview"]);
   for (const [name, job] of heavy) {
     assert.match(job.if, /needs\.ci-admission\.outputs\.admitted == 'true'/, name);
@@ -304,13 +306,13 @@ test("heavy CI runs only for admitted pull requests, and always on main and manu
       assert.equal(Boolean(evaluate(cond, prEvent(321, action, []))), true, name + " on unadmitted " + action);
     }
   }
-  // Called workflows wait for the mandatory checks.
+  // Called workflows start alongside the mandatory checks (feedback #317).
   for (const name of ["multiplayer", "preview"]) {
-    for (const dep of ["plan", "enforce-rules", "security", "game-performance", "watchdog"]) assert.ok(lobby.jobs[name].needs.includes(dep), name + " needs " + dep);
+    assert.deepEqual([lobby.jobs[name].needs].flat(), ["plan", "ci-admission"], name + " waits only for plan and ci-admission");
   }
 });
 
-const MAX_ADMITTED_PRS = 3;
+const MAX_ADMITTED_PRS = 2;
 
 function budget(event, ref = "refs/heads/main") {
   const github = { ...prEvent(321, "synchronize", ["ci:admitted"]), event_name: event, ref };
@@ -319,13 +321,16 @@ function budget(event, ref = "refs/heads/main") {
   return { lobbyParallel, multiParallel, lobbyHeavy: lobbyParallel + 1 };
 }
 
-test("one pull request uses at most 5 concurrent jobs across the run and its called workflows", async () => {
+test("one pull request uses at most 7 concurrent jobs across the run and its called workflows", async () => {
   const { lobbyParallel, multiParallel, lobbyHeavy } = budget("pull_request", "refs/pull/321/merge");
-  assert.equal(lobbyParallel, 2);
+  assert.equal(lobbyParallel, 4);
   assert.equal(multiParallel, 1);
   assert.deepEqual(multi.jobs["multiplayer-suites"].strategy.matrix.group, ["turbo-live", "layouts", "interactions", "club-duel-final"]);
   const { fullPlan } = await import("./ci-affected-checks.mjs");
-  assert.equal(JSON.parse(fullPlan().matrix).include.length, 21);
+  const checks = JSON.parse(fullPlan().matrix).include;
+  assert.equal(checks.length, 23);
+  assert.deepEqual(checks.filter(job => job.storyView).map(job => job.storyView).sort(),
+    ["desktop", "landscape", "phone"]);
 
   // The initial phase starts plan and the four mandatory checks together.
   const initialRoots = Object.entries(lobby.jobs).filter(([, job]) => !job.needs).map(([name]) => name);
@@ -340,8 +345,11 @@ test("one pull request uses at most 5 concurrent jobs across the run and its cal
   }
   const heavyJobs = ["lobby", "browser", "multiplayer", "preview"];
   for (const name of heavyJobs) {
-    assert.ok(lobby.jobs[name].needs.includes("ci-admission"), name + " must wait until the initial phase finishes");
-    for (const dep of initialRoots) assert.ok(lobby.jobs[name].needs.includes(dep), name + " needs " + dep);
+    assert.ok(lobby.jobs[name].needs.includes("ci-admission"), name + " must wait for the admission result");
+    assert.ok(lobby.jobs[name].needs.includes("plan"), name + " needs plan");
+    for (const dep of ["enforce-rules", "security", "game-performance", "watchdog"]) {
+      assert.ok(![lobby.jobs[name].needs].flat().includes(dep), name + " must not wait for " + dep);
+    }
     assert.match(lobby.jobs[name].if, /!cancelled\(\)/, name + " must still run on main when ci-admission or enforce-rules dependencies are skipped");
   }
   const manual = lobby.jobs["manual-browser-build"];
@@ -349,7 +357,8 @@ test("one pull request uses at most 5 concurrent jobs across the run and its cal
   assert.match(manual.if, /github.event_name == 'workflow_dispatch'/);
 
   // Every top-level job belongs to one of the two accounted phases.
-  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", "manual-browser-build", ...heavyJobs].sort());
+  const watchers = ["enforce-rules", "security", "game-performance", "watchdog"].map((gate) => "gate-fail-fast-" + gate);
+  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", "manual-browser-build", ...heavyJobs, ...watchers, "notify-green"].sort());
   assert.deepEqual(Object.keys(multi.jobs), ["multiplayer-plan", "multiplayer-build", "multiplayer-suites", "two-players"]);
   assert.equal(multi.jobs["multiplayer-build"].needs, "multiplayer-plan");
   assert.deepEqual(multi.jobs["multiplayer-suites"].needs, ["multiplayer-plan", "multiplayer-build"]);
@@ -358,12 +367,12 @@ test("one pull request uses at most 5 concurrent jobs across the run and its cal
   const previewPeak = Object.keys(preview.jobs).length;
   assert.equal(previewPeak, 1);
   const heavyPhase = lobbyHeavy + multiParallel + previewPeak;
-  assert.equal(heavyPhase, 5);
-  assert.ok(Math.max(initialRoots.length, heavyPhase) <= 5);
-  assert.equal(MAX_ADMITTED_PRS * heavyPhase, 15);
+  assert.equal(heavyPhase, 7);
+  assert.ok(Math.max(initialRoots.length, heavyPhase) <= 7);
+  assert.equal(MAX_ADMITTED_PRS * heavyPhase, 14);
   const docs = read("docs/ci.md");
-  assert.match(docs, /\| \*\*Total\*\* \| \| \*\*5\*\* \| \*\*8\*\* \|/);
-  assert.match(docs, /keeps at most 3 open pull requests labeled `ci:admitted`/);
+  assert.match(docs, /\| \*\*Total\*\* \| \| \*\*7\*\* \| \*\*8\*\* \|/);
+  assert.match(docs, /keeps at most 2 open pull requests labeled `ci:admitted`/);
 });
 
 test("main and manual runs use at most 8 concurrent jobs without cancelling main", () => {

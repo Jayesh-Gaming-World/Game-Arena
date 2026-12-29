@@ -100,7 +100,7 @@ jobs:
           fi
 
   # Admission (feedback #305). Heavy CI runs only for pull requests labeled
-  # ci:admitted. The queue manager keeps at most 3 pull requests admitted (feedback #312).
+  # ci:admitted. The queue manager keeps at most 2 pull requests admitted (feedback #316).
   # Not being admitted is not a failure (feedback #315). The job is green and
   # reports admitted=true/false; heavy jobs read that output. Only a failed
   # live lookup makes this job fail, and then no heavy job runs.
@@ -222,7 +222,10 @@ jobs:
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     name: enforce-rules
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Leave room for the shared retry budget to fail with the infra message (#307).
+    timeout-minutes: 12
+    env:
+      GITHUB_API_RETRY_BUDGET_MINUTES: "8"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -300,22 +303,87 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             client/package-lock.json
+      # Path-scoped gate tests (feedback #317). Pull requests run only the
+      # backend and Node tests for the changed areas; pushes to main and any
+      # selector error run everything. The database guard always runs.
+      - name: Choose the backend and Node tests for this change
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags --quiet origin "$BASE_SHA" "$HEAD_SHA" || true
+            node tools/ci-affected-checks.mjs --gate-scope --event pull_request --base "$BASE_SHA" --head "$HEAD_SHA" || true
+          else
+            node tools/ci-affected-checks.mjs --gate-scope --event "$EVENT_NAME" || true
+          fi
+          # The shared web build is needed when this run has browser checks,
+          # or when the changed files affect the web output.
+          plan_out="$(mktemp)"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            GITHUB_OUTPUT="$plan_out" node tools/ci-affected-checks.mjs --plan --event pull_request --base "$BASE_SHA" --head "$HEAD_SHA" > /dev/null 2>&1 || true
+          else
+            GITHUB_OUTPUT="$plan_out" node tools/ci-affected-checks.mjs --plan --event "$EVENT_NAME" > /dev/null 2>&1 || true
+          fi
+          if ! grep -q '^backend=' "$GITHUB_OUTPUT" || ! grep -q '^node=' "$GITHUB_OUTPUT" || ! grep -q '^web=' "$GITHUB_OUTPUT"; then
+            echo "Scoping failed; running every backend and Node test."
+            echo "backend=all" >> "$GITHUB_OUTPUT"
+            echo "node=all" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          fi
+          if ! { grep -q '^has_suites=false$' "$plan_out" && grep -q '^browser=false$' "$plan_out"; } && ! grep -q '^web=true$' "$GITHUB_OUTPUT"; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "Browser checks run in this workflow run; building the shared web output."
+            # The cache-header checks need that build, and their verifier needs
+            # their results, so add them unless every backend test runs or the
+            # backend tests were scoped to none.
+            backend_scope="$(sed -n 's/^backend=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+            if [ "$backend_scope" != "all" ]; then
+              for cache_test in backend/tests/test_cache_headers.py backend/tests/test_static_assets.py; do
+                case " $backend_scope " in
+                  *" $cache_test "*) ;;
+                  *) backend_scope="$backend_scope $cache_test" ;;
+                esac
+              done
+              echo "backend=$backend_scope" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          grep -E '^(backend|node|web)=' "$GITHUB_OUTPUT" | cut -c1-400
       - name: Install npm dependencies (root and client)
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix client --ignore-scripts --no-audit --no-fund
       - name: Build the web output so cache-header tests run
+        if: steps.scope.outputs.web == 'true'
         run: |
           npm run build
           test -f web/index.html
           bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/arena-web"
+      - name: Publish exact candidate web build early
+        if: steps.scope.outputs.web == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web/
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
       - run: python3 tools/check_db_guard.py
       - name: Run backend tests against disposable Postgres
         id: backend-tests
+        if: steps.scope.outputs.backend != ''
         env:
           TEST_DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
           PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/backend-results.xml --durations=25
-        run: bash tools/test-backend.sh
+          BACKEND_SCOPE: ${{ steps.scope.outputs.backend }}
+        run: |
+          if [ "$BACKEND_SCOPE" = "all" ]; then
+            bash tools/test-backend.sh
+          else
+            bash tools/test-backend.sh $BACKEND_SCOPE
+          fi
       - name: Report backend pytest telemetry
         if: always() && steps.backend-tests.outcome != 'skipped'
         env:
@@ -324,10 +392,19 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "security" --type backend --junit "${{ runner.temp }}/backend-results.xml" --status "${{ steps.backend-tests.outcome }}"
       - name: Verify no cache-header tests were skipped
+        if: steps.scope.outputs.web == 'true'
         run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
       - name: Run Node test suites
         id: node-tests
-        run: node --test tools/*.test.mjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=/tmp/node-junit.xml
+        if: steps.scope.outputs.node != ''
+        env:
+          NODE_SCOPE: ${{ steps.scope.outputs.node }}
+        run: |
+          if [ "$NODE_SCOPE" = "all" ]; then
+            node --test tools/*.test.mjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=/tmp/node-junit.xml
+          else
+            node --test $NODE_SCOPE --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=/tmp/node-junit.xml
+          fi
       - name: Report Node unit test telemetry
         if: always() && steps.node-tests.outcome != 'skipped'
         env:
@@ -335,14 +412,6 @@ jobs:
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "Node unit tests" --type unit --junit /tmp/node-junit.xml --status "${{ steps.node-tests.outcome }}"
-      - name: Publish the validated browser build
-        uses: actions/upload-artifact@v4
-        with:
-          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arena-web/
-          retention-days: 1
-          compression-level: 1
-          if-no-files-found: error
 
   # Manual runs have no security job; produce the same full web artifact once.
   manual-browser-build:
@@ -380,40 +449,39 @@ jobs:
   lobby:
     # Separate checks let the smoke test finish independently of the dialog suite.
     name: ${{ matrix.check }}
-    # Mandatory-first CI (feedback #237): the plan job decides which browser
+    # Parallel CI (feedback #317): the plan job decides which browser
     # checks this run needs, so checks a pull request does not need never queue
-    # and never boot a runner. The browser checks start only after all four
-    # mandatory checks pass, and at most 2 run at once on pull requests (4 on
-    # main) so each run leaves runner slots for other work.
-    needs: [plan, enforce-rules, security, game-performance, watchdog, manual-browser-build, ci-admission]
+    # and never boot a runner. The browser checks start alongside the four
+    # mandatory checks instead of waiting for them; a gate-fail-fast job cancels
+    # this run as soon as a mandatory check fails. At most 4 run at once on pull
+    # requests (4 on main) so each run leaves runner slots for other work.
+    needs: [plan, manual-browser-build, ci-admission]
     if: >-
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
       needs.ci-admission.result == 'success' &&
       needs.ci-admission.outputs.admitted == 'true' &&
       !cancelled() && needs.plan.result == 'success' &&
       needs.plan.outputs.has_suites == 'true' &&
-      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
-      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
       (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
-       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch') &&
-      needs.game-performance.result == 'success' &&
-      needs.watchdog.result == 'success'
+       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch')
     strategy:
       fail-fast: false
-      # Runner budget (feedback #312), across this run and its called workflows.
+      # Runner budget (feedback #316): 2 admitted pull requests × 7 runners each,
+      # across this run and its called workflows.
       # GitHub Free allows 20 concurrent hosted jobs for the whole account.
       #                                  pull request    main / manual
-      #   Lobby browser shards                2               4
+      #   Lobby browser shards                4               4
       #   browser startup check               1               1
       #   Multiplayer browser                 1               2
       #   Isolated Game Arena preview         1               1
-      #   Total                               5               8
+      #   Total                               7               8
       # Only concurrency is limited; every shard and check is retained.
-      max-parallel: ${{ github.event_name == 'pull_request' && 2 || 4 }}
+      max-parallel: ${{ github.event_name == 'pull_request' && 4 || 4 }}
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
     # Some browser checks play whole runs under software rendering.
-    timeout-minutes: ${{ matrix.minutes || 10 }}
+    # Includes waiting for the shared web build that security publishes.
+    timeout-minutes: ${{ matrix.minutes || 35 }}
     env:
       EXPO_NO_TELEMETRY: 1
     steps:
@@ -424,6 +492,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Parallel CI (feedback #317): security (or manual-browser-build) publishes
+      # the shared web build while this shard runs, so wait for it here.
+      - name: Wait for the shared browser build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 1500))
+          while true; do
+            found="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+              --jq ".artifacts[] | select(.name == \"${ARTIFACT_NAME}\" and (.expired | not)) | .name" 2>/dev/null || true)"
+            if [ -n "$found" ]; then
+              echo "Shared browser build ${ARTIFACT_NAME} is available."
+              break
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error title=shared browser build missing::${ARTIFACT_NAME} was not published within 25 minutes."
+              exit 1
+            fi
+            sleep 10
+          done
       - uses: actions/download-artifact@v4
         with:
           name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
@@ -436,6 +526,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
       - name: Exercise the exported app
         env:
+          STORY_VIEWS: ${{ matrix.storyView }}
           BROWSER_CHECK: ${{ matrix.check }}
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
@@ -491,9 +582,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'Story campaigns UI'
+        if: always() && matrix.storyView != ''
         with:
-          name: Story campaign screenshots
+          name: Story campaign screenshots (${{ matrix.storyView }})
           path: story-*.png
           if-no-files-found: ignore
           retention-days: 5
@@ -504,6 +595,13 @@ jobs:
           path: failure-*.png
           if-no-files-found: ignore
           retention-days: 5
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: ${{ matrix.check }}
 
   game-performance:
     if: >-
@@ -555,23 +653,19 @@ jobs:
         run: node tools/report-ci-test-suite.mjs --suite "watchdog" --type rules_infra --junit /tmp/watchdog-junit.xml --status "${{ steps.watchdog-tests.outcome }}"
 
   browser:
-    # Mandatory-first CI (feedback #237): the plan job decides whether this
+    # Parallel CI (feedback #317): the plan job decides whether this
     # pull request needs the browser startup check, so it never boots a runner
-    # just to skip itself. It starts only after the mandatory checks pass.
+    # just to skip itself. It starts alongside the mandatory checks.
     # Pushes to main keep the production alias check and guarded rollback.
     if: >-
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
       needs.ci-admission.result == 'success' &&
       needs.ci-admission.outputs.admitted == 'true' &&
       !cancelled() && needs.plan.result == 'success' &&
-      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
-      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
-      needs.game-performance.result == 'success' &&
-      needs.watchdog.result == 'success' &&
       (github.event_name != 'pull_request' || needs.plan.outputs.browser == 'true') &&
       (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' &&
       (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena'))
-    needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]
+    needs: [plan, ci-admission]
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     concurrency:
@@ -600,7 +694,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA"
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
       - name: Restore verified previous deployment after three startup failures
         if: >-
           failure() && !cancelled() && github.event_name == 'push' &&
@@ -612,25 +706,30 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
           VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: browser
 
   # Heavy CI folded into this workflow (feedback #305). Called workflows run
-  # only after the mandatory checks pass, and only when ci-admission outputs
-  # admitted=true. Main pushes and manual runs are always admitted.
+  # alongside the mandatory checks (feedback #317), and only when ci-admission
+  # outputs admitted=true. Main pushes and manual runs are always admitted.
   multiplayer:
     name: multiplayer
-    needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]
+    needs: [plan, ci-admission]
     if: >-
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
       !cancelled() &&
       needs.ci-admission.result == 'success' &&
       needs.ci-admission.outputs.admitted == 'true' &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      needs.plan.result == 'success' &&
-      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
-      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
-      needs.game-performance.result == 'success' &&
-      needs.watchdog.result == 'success'
+      needs.plan.result == 'success'
     uses: ./.github/workflows/multiplayer-browser.yml
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
     permissions:
       contents: read
       pull-requests: read
@@ -639,21 +738,199 @@ jobs:
 
   preview:
     name: preview
-    needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]
+    needs: [plan, ci-admission]
     if: >-
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
       !cancelled() &&
       needs.ci-admission.result == 'success' &&
       needs.ci-admission.outputs.admitted == 'true' &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      needs.plan.result == 'success' &&
-      (needs.enforce-rules.result == 'success' || needs.enforce-rules.result == 'skipped') &&
-      (needs.security.result == 'success' || needs.security.result == 'skipped' && github.event_name == 'workflow_dispatch') &&
-      needs.game-performance.result == 'success' &&
-      needs.watchdog.result == 'success'
+      needs.plan.result == 'success'
     uses: ./.github/workflows/isolated-preview.yml
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
     permissions:
       contents: read
       pull-requests: read
       actions: write
       issues: write
+
+  # Fail-fast (feedback #317). The heavy jobs start alongside the four mandatory
+  # checks, so when one of those checks fails its watcher cancels the rest of
+  # this same run and heavy runners are not wasted. Each watcher needs only its
+  # own mandatory check, so it starts as soon as that check fails instead of
+  # waiting for the other mandatory checks. It cancels only github.run_id and
+  # never looks at any other run. A cancelled mandatory check is not a failure,
+  # so a run cancelled by a newer pull request event does not trigger it.
+  gate-fail-fast-enforce-rules:
+    name: gate-fail-fast (enforce-rules)
+    needs: enforce-rules
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Cancel this run after a mandatory check failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" >/dev/null 2>&1; then
+              echo "Cancelled run ${GITHUB_RUN_ID} because a mandatory check failed."
+              exit 0
+            fi
+            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .status 2>/dev/null || true)"
+            if [ "$status" = "completed" ]; then
+              echo "Run ${GITHUB_RUN_ID} already finished; nothing to cancel."
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
+          exit 1
+
+  gate-fail-fast-security:
+    name: gate-fail-fast (security)
+    needs: security
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Cancel this run after a mandatory check failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" >/dev/null 2>&1; then
+              echo "Cancelled run ${GITHUB_RUN_ID} because a mandatory check failed."
+              exit 0
+            fi
+            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .status 2>/dev/null || true)"
+            if [ "$status" = "completed" ]; then
+              echo "Run ${GITHUB_RUN_ID} already finished; nothing to cancel."
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
+          exit 1
+
+  gate-fail-fast-game-performance:
+    name: gate-fail-fast (game-performance)
+    needs: game-performance
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Cancel this run after a mandatory check failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" >/dev/null 2>&1; then
+              echo "Cancelled run ${GITHUB_RUN_ID} because a mandatory check failed."
+              exit 0
+            fi
+            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .status 2>/dev/null || true)"
+            if [ "$status" = "completed" ]; then
+              echo "Run ${GITHUB_RUN_ID} already finished; nothing to cancel."
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
+          exit 1
+
+  gate-fail-fast-watchdog:
+    name: gate-fail-fast (watchdog)
+    needs: watchdog
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Cancel this run after a mandatory check failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel" >/dev/null 2>&1; then
+              echo "Cancelled run ${GITHUB_RUN_ID} because a mandatory check failed."
+              exit 0
+            fi
+            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .status 2>/dev/null || true)"
+            if [ "$status" = "completed" ]; then
+              echo "Run ${GITHUB_RUN_ID} already finished; nothing to cancel."
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
+          exit 1
+
+  # All-green callback (feedback #313, Action 2). Runs once, after every other
+  # job in this workflow has finished, and only for an admitted pull request
+  # whose run had no failure and no cancellation. It tells grok-bot the whole
+  # Lobby startup run passed, so grok-bot can ask the Contributor Agent to mark the
+  # pull request ready for review. It starts only after the heavy jobs end, so
+  # it never adds to the per-pull-request runner budget while they run.
+  # Skipped needs are allowed: manual-browser-build is skipped on pull
+  # requests, and path-scoped runs can skip the Lobby shards or browser.
+  # success() would skip this job whenever a need was skipped, so the
+  # condition checks for failure and cancellation instead. Title or body edits
+  # only re-run enforce-rules and skip heavy CI, so edited runs send nothing.
+  notify-green:
+    name: notify-green
+    needs: [plan, ci-admission, enforce-rules, security, manual-browser-build, lobby, game-performance, watchdog, browser, multiplayer, preview, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
+    if: >-
+      !cancelled() &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
+      github.event_name == 'pull_request' &&
+      github.event.action != 'edited' &&
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
+      contains(github.event.pull_request.labels.*.name, 'ci:admitted')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    steps:
+      - name: Notify grok-bot that the admitted run passed
+        continue-on-error: true
+        env:
+          SECRET: ${{ secrets.GROK_READY_WEBHOOK_SECRET }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "${SECRET:-}" ]; then
+            exit 0
+          fi
+          JSON=$(jq -nc \
+            --arg branch "$HEAD_BRANCH" \
+            --arg sha "$HEAD_SHA" \
+            --arg run_id "$RUN_ID" \
+            --arg url "$RUN_URL" \
+            --arg pr "$PR_NUMBER" \
+            '{action:"completed",source:"actions-callback",workflow_run:{name:"Lobby startup",conclusion:"success",event:"pull_request",head_branch:$branch,head_sha:$sha,id:($run_id|tonumber),html_url:$url},pull_request:{number:($pr|tonumber)}}') || exit 0
+          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/15f06238-e5db-5a1f-87ea-af471ef30f9a \
+            -H "Authorization: Bearer $SECRET" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: workflow_run" \
+            -d "$JSON" || true
+          exit 0

@@ -1,0 +1,54 @@
+name: Notify grok-bot of a CI failure
+description: >-
+  Sends an immediate failure callback for a heavy job on a pull request
+  (feedback #313). The caller must use
+  if: failure() && github.event_name == 'pull_request' and continue-on-error: true.
+inputs:
+  secret:
+    description: Webhook bearer secret. Empty for fork pull requests, which skip silently.
+    required: false
+    default: ""
+  job-name:
+    description: Display name of the failed job, including any reusable-workflow prefix.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Send failure callback
+      shell: bash
+      env:
+        SECRET: ${{ inputs.secret }}
+        JOB_NAME: ${{ inputs.job-name }}
+        EVENT_NAME: ${{ github.event_name }}
+        HEAD_BRANCH: ${{ github.head_ref }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        RUN_ID: ${{ github.run_id }}
+        CHECK_RUN_ID: ${{ job.check_run_id }}
+        RUN_URL: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        if [ -z "${SECRET:-}" ] || [ "$EVENT_NAME" != "pull_request" ]; then
+          exit 0
+        fi
+        send_callback() {
+          local url="$RUN_URL" JSON
+          if [ -n "$CHECK_RUN_ID" ]; then
+            url="$RUN_URL/job/$CHECK_RUN_ID"
+          fi
+          JSON=$(jq -nc \
+            --arg name "$JOB_NAME" \
+            --arg branch "$HEAD_BRANCH" \
+            --arg sha "$HEAD_SHA" \
+            --arg run_id "$RUN_ID" \
+            --arg url "$url" \
+            --arg pr "$PR_NUMBER" \
+            '{action:"completed",source:"actions-callback",workflow_job:{name:$name,conclusion:"failure",head_branch:$branch,head_sha:$sha,run_id:($run_id|tonumber),html_url:$url},pull_request:{number:($pr|tonumber)}}') || return 1
+          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/ed7760b3-d44f-5ff0-9e5c-8af3a26d99a9 \
+            -H "Authorization: Bearer $SECRET" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: workflow_job" \
+            --output /dev/null \
+            -d "$JSON"
+        }
+        send_callback || true
+        exit 0
