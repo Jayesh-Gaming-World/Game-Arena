@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 export const RULE_FILES = [
   "AGENTS.md",
   "CONTRIBUTING.md",
-  "docs/bots",
+  "docs/agents",
   "docs/review-knowledge.md",
   ".github/PULL_REQUEST_TEMPLATE.md",
 ];

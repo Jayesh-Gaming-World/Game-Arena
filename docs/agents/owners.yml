@@ -1,4 +1,4 @@
-# docs/bots/owners.yml — maintainer agent registry for Game Arena.
+# docs/agents/owners.yml — maintainer agent registry for Game Arena.
 #
 # Jayesh's future dashboard will edit this file.
 #
@@ -6,6 +6,14 @@
 # Contributor identities are private: pull request owner identity comes from
 # the private contributor database (Private Contributors, the
 # approved_contributors table), never from a file in this repository.
+#
+# Every agent on the jayeshVenkat account (CI Agent, Code Review Agent and
+# Build Agent) uses the same actor, grok-bot. Their Lifecycle-Owner is always
+# "jayeshVenkat (grok-bot)" and their label is actor:grok-bot.
+#
+# Contributor actor names are free-form: contributors choose their own actor
+# name, and the labeler applies actor:<name> as written in the Lifecycle-Owner
+# line.
 #
 # Maintainer agents belong to lifecycle stages, not to pull requests. They act
 # on notes and labels and stay owner-blind.
@@ -19,17 +27,13 @@ version: 1
 
 maintainers:
   - agent: CI Agent
-    login: jayeshVenkat
-    actor: ci
-    label: actor:ci
+    role: ci
     stages:
       - admission
       - ci-notes
       - merge
   - agent: Code Review Agent
-    login: jayeshVenkat
-    actor: review
-    label: actor:review
+    role: code-review
     stages:
       - review
       - lesson-catalog

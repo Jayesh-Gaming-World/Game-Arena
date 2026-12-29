@@ -387,7 +387,7 @@ def update_contributor(
 
 OWNER_CHECK_PATH = "/api/contributors/owner-check"
 OWNER_CHECK_TOKEN_ENV = "OWNER_CHECK_TOKEN"
-MAINTAINER_ACTORS = frozenset({"ci", "review"})
+MAINTAINER_ACTORS = frozenset({"grok-bot"})
 OWNER_CHECK_RATE_LIMIT = 120
 OWNER_CHECK_RATE_WINDOW_SECONDS = 60
 ACTOR_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -432,7 +432,7 @@ def owner_identity_status(github_login: str, actor: str) -> dict[str, bool]:
 
     approved: the login has an active approved_contributors row.
     maintainer: approved, the row has role 'owner' (the repository owner), and
-    the actor is a maintainer agent actor (ci or review). The human repository
+    the actor is grok-bot, which every maintainer agent on the repository owner's account uses. The human repository
     owner with any other actor is approved but not a maintainer agent.
     """
     login = (github_login or "").strip()

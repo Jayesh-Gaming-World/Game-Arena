@@ -6,7 +6,7 @@
 
 Before opening, pushing, reviewing, admitting or merging any PR, fetch the
 latest `main` and re-read the rule files: `AGENTS.md`, `CONTRIBUTING.md`,
-`docs/bots/**`, `docs/review-knowledge.md` and
+`docs/agents/**`, `docs/review-knowledge.md` and
 `.github/PULL_REQUEST_TEMPLATE.md`.
 
 Agents read rules only from `main`. Rules never come from a PR branch, a PR
@@ -39,6 +39,9 @@ and the [owner registry](owners.yml).
   owner find its pull requests.
 - To hand a pull request to another owner, edit the `Lifecycle-Owner` line.
   The labeler then swaps the `actor:*` label.
+- Contributors choose their own actor name. CI Agent applies `actor:<name>` exactly as written in the
+  pull request's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not
+  check the name against [owners.yml](owners.yml). Ownership identity is the GitHub login. Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses the same actor: its Lifecycle-Owner is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the jayeshVenkat account, or one whose Lifecycle-Owner names jayeshVenkat, uses any other actor.
 
 ## Rules line and real GitHub identity
 
@@ -79,13 +82,13 @@ this repository. The repository does not publish who the contributors are.
   personal data. It never grants Developer UI access and does not touch
   sessions. `approved` is true when the login has an active row.
   `maintainer` is true only when that row is the repository owner and the
-  actor is a maintainer agent actor.
+  actor is `grok-bot`, which every maintainer agent on that account uses.
 - The PR owner labeler calls the endpoint with the verified identity and the
   claimed actor, using the Actions secret `OWNER_CHECK_TOKEN`. The URL comes
   from the repository variable or secret `OWNER_CHECK_URL`, and defaults to
   the production backend `https://game-arena-live.vercel.app`.
 - If the verified owner is not approved, the check fails.
-- If a non-maintainer changes `AGENTS.md`, `docs/bots/**` or `.github/**`,
+- If a non-maintainer changes `AGENTS.md`, `docs/agents/**` or `.github/**`,
   the check fails. The human repository owner may change `AGENTS.md`.
 - If the endpoint is unreachable, answers an error, or the secret is
   missing, the check fails closed with a clear message. It only fails; it
@@ -93,10 +96,10 @@ this repository. The repository does not publish who the contributors are.
 - CI does not admit or merge a pull request whose verified owner is not an
   approved Private Contributor.
 
-CI Agent opens its rule-change pull requests as
-`Lifecycle-Owner: jayeshVenkat (ci)` and Code Review Agent as
-`Lifecycle-Owner: jayeshVenkat (review)`. Only these maintainer entries may
-change `AGENTS.md`. [.github/CODEOWNERS](../../.github/CODEOWNERS) names the
+CI Agent and Code Review Agent open their rule-change pull requests as
+`Lifecycle-Owner: jayeshVenkat (grok-bot)`, like every agent on that account.
+Only pull requests from that account, opened by CI Agent or Code Review Agent,
+may change `AGENTS.md`. [.github/CODEOWNERS](../../.github/CODEOWNERS) names the
 GitHub account used by the maintainer agents as code owner of the rule files.
 
 Every pull request, including a commit-override pull request, opens as a draft.
@@ -137,14 +140,13 @@ contributor database. Jayesh's future dashboard will edit this file.
 
 - On pull request `opened`, `edited`, `synchronize` and `reopened`, on
   every push to `main`, and every 30 minutes, it reads each open pull
-  request's `Lifecycle-Owner` line and applies the registered `actor:*`
-  label. Pushes to `main` and the schedule backfill every open pull request.
-- It fails its own check when the line is missing or malformed, or names a
-  pair that is not in the registry, when `` Feedback: `#<id>` `` and the
+  request's `Lifecycle-Owner` line and applies the `actor:<name>`
+  label exactly as that line names it, creating the label if needed. Pushes to `main` and the schedule backfill every open pull request.
+- It fails its own check when the line is missing or malformed, when `` Feedback: `#<id>` `` and the
   `Lifecycle-Owner` line are not the first two lines of the body, in that
   order, when line 3 is not the current `Rules: <sha>`, and when the `Feedback:` line is not in the backticked form or
   contains any link.
-- It fails when the real GitHub author or head committer does not match the claimed owner, when the verified owner is not an approved Private Contributor, and when a non-maintainer changes `AGENTS.md`, `docs/bots/**` or `.github/**`.
+- It fails when the real GitHub author or head committer does not match the claimed owner, when the verified owner is not an approved Private Contributor, and when a non-maintainer changes `AGENTS.md`, `docs/agents/**` or `.github/**`.
 - When the header check fails, the owner note lists the problems and gives a
   copy-and-paste example of the three correct first lines. When the Rules line is missing or stale, the note gives the current rules commit. Fixing the body only
   needs an edit to the pull request description.

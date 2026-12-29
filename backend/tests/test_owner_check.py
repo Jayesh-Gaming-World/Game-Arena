@@ -79,15 +79,14 @@ def test_returns_only_two_booleans(client):
 
 def test_owner_role_with_maintainer_actor_is_maintainer(client):
     _add("Repo-Owner", "owner")
-    for actor in ["ci", "review"]:
-        assert _get(client, "repo-owner", actor).json() == {"approved": True, "maintainer": True}
-    for actor in ["human", "grok-bot"]:
+    assert _get(client, "repo-owner", "grok-bot").json() == {"approved": True, "maintainer": True}
+    for actor in ["human", "ci", "review"]:
         assert _get(client, "REPO-OWNER", actor).json() == {"approved": True, "maintainer": False}
 
 
 def test_contributor_claiming_maintainer_actor_is_not_maintainer(client):
     _add("Some-Contributor")
-    assert _get(client, "some-contributor", "ci").json() == {"approved": True, "maintainer": False}
+    assert _get(client, "some-contributor", "grok-bot").json() == {"approved": True, "maintainer": False}
 
 
 def test_revoked_unknown_and_invalid_are_not_approved(client):
@@ -95,7 +94,7 @@ def test_revoked_unknown_and_invalid_are_not_approved(client):
     _add("Repo-Owner", "owner", status="revoked")
     for login, actor in [
         ("gone-contributor", "claude"),
-        ("repo-owner", "ci"),
+        ("repo-owner", "grok-bot"),
         ("nobody-here", "human"),
         ("bad login", "human"),
         ("", "human"),
