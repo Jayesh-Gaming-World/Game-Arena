@@ -1,13 +1,13 @@
 """Authenticated MCP and PostgreSQL regressions for the private bot PR mailbox."""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 
 import httpx
 import pytest
 
-from app import bot_collaboration, ci_queue, db
+from app import bot_collaboration, ci_queue, db, review_knowledge
 from test_feedback_mcp import client, github, call, rpc, sign_in  # noqa: F401 - shared OAuth fixtures
 
 
@@ -21,8 +21,8 @@ OTHER = "vsundramurthy"
 OTHER_ID = 303
 MAINTAINER = "jayeshvenkat"
 MAINTAINER_ID = 101
-CONTRIBUTOR_TOOLS = {"ask_maintainer", "get_request_status", "list_my_requests"}
-MAINTAINER_TOOLS = {"list_maintainer_inbox", "claim_request", "reply_to_request"}
+CONTRIBUTOR_TOOLS = {"ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge"}
+MAINTAINER_TOOLS = {"list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning"}
 
 
 def github_pr(number=PR, login=REQUESTER, user_id=REQUESTER_ID, actor="chatgpt", head=HEAD):
@@ -131,6 +131,58 @@ def test_discovery_and_maintainer_privilege_are_role_and_identity_scoped(client,
     assert not MAINTAINER_TOOLS & list_names(client, impostor)
     rejected(client, impostor, "list_maintainer_inbox")
 
+    # A decision review must be independently verified and may cite earlier rules
+    # even when the final approval contains no new finding.
+    with db.get_connection() as connection:
+        connection.execute("TRUNCATE review_knowledge_rules, review_knowledge_rounds, review_knowledge_sources, review_knowledge_round_hits RESTART IDENTITY CASCADE")
+    now=datetime.now(timezone.utc)
+    def stamp(minutes):
+        return (now-timedelta(minutes=minutes)).isoformat()
+    reviews=[
+        {"id":901,"user":{"id":MAINTAINER_ID,"login":MAINTAINER},"state":"CHANGES_REQUESTED",
+         "commit_id":HEAD,"submitted_at":stamp(9)},
+        {"id":902,"user":{"id":MAINTAINER_ID,"login":MAINTAINER},"state":"APPROVED",
+         "commit_id":NEXT_HEAD,"submitted_at":stamp(4)},
+    ]
+    fixture_pr={**github_pr(head=NEXT_HEAD),"merged":True,"merged_at":stamp(2),"state":"closed"}
+    def fetch(suffix,**params):
+        if suffix==f"/pulls/{PR}":
+            return fixture_pr
+        if suffix==f"/pulls/{PR}/reviews":
+            return reviews
+        if suffix==f"/issues/{PR}/timeline":
+            return [{"event":"ready_for_review","created_at":stamp(10)},
+                    {"event":"convert_to_draft","created_at":stamp(8)},
+                    {"event":"ready_for_review","created_at":stamp(6)}]
+        raise AssertionError(suffix)
+    monkeypatch.setattr(review_knowledge,"_fetch_json",fetch)
+    args={"pr_number":PR,"review_id":901,"reviewed_sha":HEAD,"reviewer_actor":"grok-bot",
+          "rules":[{"rule":"Check exact head.","paths":["client/src/"],"tags":["ci-flake"]}]}
+    # Invalid paths, non-maintainer and same-login impostor do not get writes.
+    rejected(client,contributor,"record_review_learning",**args)
+    rejected(client,impostor,"record_review_learning",**args)
+    rejected(client,maintainer,"record_review_learning",**args)
+    args["rules"][0]["paths"]=["client/src"]
+    rejected(client,maintainer,"record_review_learning",**{**args,"reviewed_sha":NEXT_HEAD})
+    captured=ok(client,maintainer,"record_review_learning",**args)
+    rid=captured["rule_ids"][0]
+    assert captured["review_rounds_observed"]==2 and captured["history_complete"] is True
+    assert ok(client,maintainer,"record_review_learning",**args)["rule_ids"]==[rid]
+    approve={"pr_number":PR,"review_id":902,"reviewed_sha":NEXT_HEAD,"reviewer_actor":"grok-bot",
+             "used_rule_ids":[rid]}
+    assert ok(client,maintainer,"record_review_learning",**approve)["rule_ids"]==[rid]
+    result=ok(client,contributor,"get_review_knowledge",paths=["client/src/App.tsx"],tags=["ci_flake"])
+    rule=next(rule for rule in result["rules"] if rule["id"]==rid)
+    assert rule["hit_count"]==2 and rule["sources"][0]["url"].endswith("#pullrequestreview-901")
+    assert ok(client,contributor,"get_review_knowledge",paths=["backend/app/main.py"])["total"]==0
+    with db.get_connection() as connection:
+        weekly,coverage=review_knowledge._weekly(connection)
+        aggregate=next(row for row in weekly if row["actor"]=="overall")
+        assert aggregate["average_review_rounds"]==2 and aggregate["first_pass_approval_rate"]==0
+        assert aggregate["average_first_requested_changes_seconds"]==60
+        assert aggregate["average_follow_up_seconds"]==180
+        assert aggregate["repeat_rule_hits"]==1 and coverage["recorded_reviews"]==2
+        connection.execute("TRUNCATE review_knowledge_rules,review_knowledge_rounds,review_knowledge_sources,review_knowledge_round_hits RESTART IDENTITY CASCADE")
     _verify_ci_queue_tools(client, mailbox, monkeypatch, impostor)
 
     # Missing or invalid configuration disables maintainer authority immediately.
