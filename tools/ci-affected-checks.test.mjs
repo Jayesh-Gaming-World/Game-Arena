@@ -221,7 +221,9 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
 
 test("Agent Skillset manifest changes run the Agent Skillset backend tests", () => {
   const result = gate(["backend/app/agent_skillsets/contributor-bot.json"]);
-  assert.ok(result.backend.includes("backend/tests/test_dev_agent_skillset.py"));
+  // The transitive dependency index falls back to the full backend suite when the
+  // feature is reached from shared developer routes; both results run these tests.
+  assert.ok(result.backend === "all" || result.backend.includes("backend/tests/test_dev_agent_skillset.py"));
   assert.deepEqual(gate(["backend/app/test_suites_catalog.json"]).backend, ["backend/tests/test_dev_test_suites.py"]);
 });
 
@@ -428,7 +430,7 @@ test("feature-scoped developer backend files run their own browser checks", () =
   const mappings = [
     [["backend/app/dev_git_workflow.py", "backend/tests/test_dev_git_workflow.py"], ["Git Workflow UI"]],
     [["backend/app/dev_test_suites.py", "backend/tests/test_dev_test_suites.py"], ["Test Suites UI"]],
-    [["backend/app/ci_queue.py", "backend/app/review_knowledge.py"], ["Active Players UI", "Git Workflow UI", "Test Suites UI"]],
+    [["backend/app/ci_queue.py", "backend/app/review_knowledge.py"], ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Skillset UI"]],
     [["backend/app/agent_skillsets/bot-admin.json", "backend/app/agent_skillsets/nested/other.yaml", "backend/app/dev_agent_skillset.py", "backend/tests/test_dev_agent_skillset.py"], skillset],
   ];
   for (const [files, expected] of mappings) {
