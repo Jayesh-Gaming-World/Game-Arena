@@ -88,9 +88,11 @@ class Pull:
     login: str
     actor: str | None
     has_owner_header: bool = False
+    title: str | None = None
+    head_sha: str | None = None
+    priority: str | None = None
     labels: tuple[str, ...] = ()
     updated_at: str | None = None
-    head_sha: str | None = None
     running_checks: int = 0
     queued_checks: int = 0
     passed_checks: int = 0
@@ -153,18 +155,21 @@ def _parse_pull(raw: object) -> Pull | None:
     owner_headers = _OWNER_PREFIX.findall(body)
     actor = (owners[0][1] if len(owners) == len(owner_headers) and len(set(owners)) == 1
              and owners[0][0] == login else None)
-    labels = _parse_labels(raw.get("labels"))
+    title = raw.get("title")
+    title = title[:240] if isinstance(title, str) and title.strip() else None
+    head = raw.get("head")
+    sha = head.get("sha") if isinstance(head, dict) else None
+    sha = sha.lower() if isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha) else None
+    labels = raw.get("labels")
+    names = {label.get("name") for label in labels if isinstance(label, dict)
+             and isinstance(label.get("name"), str)} if isinstance(labels, list) else set()
+    priority = "critical" if "priority:critical" in names else "high" if "priority:high" in names else None
     updated = raw.get("updated_at")
     updated_at = updated if isinstance(updated, str) and updated else None
-    head = raw.get("head")
-    head_sha = head.get("sha") if isinstance(head, dict) else None
-    if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha, re.I):
-        head_sha = None
-    else:
-        head_sha = head_sha.casefold()
     return Pull(
         number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
-        labels, updated_at, head_sha,
+        title, sha, priority,
+        labels=_parse_labels(labels), updated_at=updated_at,
     )
 
 
