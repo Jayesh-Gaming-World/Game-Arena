@@ -235,7 +235,7 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   if (feedbackIds.length === 0) {
     errors.push(
       "No feedback item referenced. Every PR must reference exactly one Game Arena feedback item " +
-        'with "Feedback: #<id>" in the PR body, and the PR title must end with "(#<id>)" matching that item, ' +
+        'with "Feedback: `#<id>`" in the PR body, and the PR title must end with "(#<id>)" matching that item, ' +
         'for example "Fix lobby layout (#<id>)". See AGENTS.md.',
     );
   } else if (feedbackIds.length > 1) {
@@ -246,7 +246,7 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   }
   if (bodyIds.length === 0 && feedbackIds.length > 0) {
     errors.push(
-      'PR body must include "Feedback: #<id>" for the linked feedback item. ' +
+      'PR body must include "Feedback: `#<id>`" for the linked feedback item. ' +
         'A trailing "(#<id>)" in the title does not replace the body line. See AGENTS.md.',
     );
   }
