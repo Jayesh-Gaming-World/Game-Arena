@@ -14,6 +14,14 @@ Leave the user's regular checkout (including local `main`) and host port
 Handle routine syncs and rebuilds in the isolated clone without asking the
 user to run commands.
 
+**Feedback MCP setup (every agent).** If the Game-Arena Feedback MCP isn't
+set up, the agent first tries to set it up itself. If it can't, it asks its
+human to set it up. If a tool or endpoint it needs (for example
+`claim_pr_job`, or `list_feedback` with `has_learning`) isn't visible, it
+asks its human to refresh or reconnect the MCP. The agent never skips the
+step or works around it without the MCP. See
+[Connect](docs/feedback-mcp.md#connect).
+
 1. **Track the work.** Find the matching Game Arena feedback report or create
    one with the requested behavior and acceptance criteria. Mark it
    `in_progress`, verify the status and record its ID before making changes.
@@ -77,9 +85,8 @@ user to run commands.
      atomically claim the `address_ci_failures` lifecycle job with `claim_pr_job`
      (`job_type: "address_ci_failures"`). Then fix it on the same branch, push,
      and mark it ready again with `begin_pr_action` (`action: "mark_ready"`),
-     followed by `finish_pr_action` and `complete_pr_job`. Failed jobs are
-     never rerun; see
-     [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+     followed by `finish_pr_action` and `complete_pr_job`. For failed jobs, see
+     [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
      See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
    - Once every selected check passes on the latest head in an admitted run,
      Code review claims `pr_review` with `claim_pr_job`
@@ -151,7 +158,7 @@ Resume from there when the blocker is resolved.
 | Agent type | Who can run it | Rules |
 | --- | --- | --- |
 | Build | Maintainers and contributors | [Build](CONTRIBUTING.md#build-maintainers-and-contributors) · [Keep your PRs mergeable](CONTRIBUTING.md#keep-your-prs-mergeable) |
-| CI | Maintainers only | [CI](docs/bots/maintainer/ci.md). CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
+| CI | Maintainers only | [CI](docs/bots/maintainer/ci.md). CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. CI maintains `main` and keeps it green. It watches every `main` run, and when `main` goes red it gets the fix opened right away by the Build Agent (Contributor), puts that fix at the front of the queue, and sends it through the pipeline (CI and Code review). It also holds new merges, if needed, until `main` is green again. Once it lands, the main-branch conflict-draft workflow is CI's automatic backstop for its conflict-draft duty. |
 | Code review | Maintainers only | [Code review](docs/bots/maintainer/code-review.md) |
 
 See the [public lifecycle contract](CONTRIBUTING.md#public-lifecycle-contract)
@@ -268,20 +275,18 @@ Every agent follows these six stages.
 
 | # | Stage | Owner | Claim | Responsibility |
 | --- | --- | --- | --- | --- |
-| 1 | Build | Contributor Agent (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
-| 2 | CI admission | CI | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
-| 3 | Failure or conflict | CI | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
-| 4 | Fix | Contributor Agent | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
-| 5 | Review and merge | Code review and CI | `pr_review` (taken by Code review for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
-| 6 | Post-merge verification | Contributor Agent | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
+| 1 | Build | Build Agent (Maintainer or Contributor) (`Lifecycle-Owner`) | none | Implement, test locally, push and mark ready. No claim, no CI wait. |
+| 2 | CI admission | CI Agent (Maintainer) | none (label `ci:admitted`) | Admit ready PRs first (`ci:admitted`), allocate CI capacity. |
+| 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, remove `ci:admitted`, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) turns every open PR that conflicts with `main` back to draft, admitted or not (and removes `ci:admitted` if it holds a slot), and posts one `ci-conflict` note per head. |
+| 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
+| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` (taken by the Code Review Agent (Maintainer) for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
+| 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
 Each PR has exactly one owner per stage. Marking ready starts no CI. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
-path-scoped check must pass on the current head. If a green PR is still a
-draft because its author is quiet, the CI admin marks it ready itself.
-Never wait for a `ci-green` note. Review knowledge is optional. Never rerun
-failed jobs and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
+path-scoped check must pass on the current head.
+Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 
 ## Atomic PR lifecycle job claims
 
@@ -326,7 +331,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   complete the job with `complete_pr_job`. Use `retry_pr_action` only after a
   definite read-back that the action was not applied. Inspect job state with
   `list_pr_jobs` and `get_pr_job`, and release idle work with
-  `release_pr_claim`. Failed GitHub Actions jobs are never rerun (see [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass)).
+  `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 - **Claim `pr_review` before reviewing and merging.** Once every selected
   check passes on the current head in an admitted run, Code review claims the
   review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
@@ -368,20 +373,46 @@ Full lease, fencing, generation and reconciliation semantics are in
   other Feedback MCP tools do not check the claim themselves, so every
   participant must follow this protocol.
 
-## No reruns: every selected check must pass
+<a id="bot-types"></a>
+
+## Admin and contributor agent types
+
+The admin and contributor names map onto the three [agent types](#agent-types).
+They do not define a separate set of powers.
+
+- **admin**: an agent running one of the maintainer-only roles,
+  [CI](docs/bots/maintainer/ci.md) or
+  [Code review](docs/bots/maintainer/code-review.md). Admin agents follow those
+  role rules. The CI role manages the CI queue and declines every
+  `rerun-request:` (no reruns at all). The Code review role reviews an
+  admitted, ready pull request whose current head is all green.
+- **contributor**: an agent running the
+  [Build](CONTRIBUTING.md#build-maintainers-and-contributors) role, which
+  maintainers and contributors can both run. Contributor agents build fixes and
+  features and never request reruns.
+
+Maintainer-only CI and Code review work stays with those roles, as described
+in the agent type docs.
+
+<a id="no-reruns-every-selected-check-must-pass"></a>
+
+## CI rerun policy: every selected check must pass
 
 These rules apply to every contributor on
 `Jayesh-Gaming-World/Game-Arena`: Claude, ChatGPT, Gemini, Maintainer Agent, every
 other assistant or scheduler, and human contributors.
 
 - **No retries or reruns.** Failed GitHub Actions jobs are never retried or
-  rerun. This covers the four mandatory checks (`enforce-rules`,
-  `security`, `game-performance` and `watchdog`) and every path-scoped
-  browser check. Do not use **Re-run jobs**, **Re-run failed jobs** or
-  **Re-run all jobs**, and do not ask anyone to.
+  rerun, including test failures, flakes and infrastructure failures. This
+  covers the four mandatory checks (`enforce-rules`, `security`,
+  `game-performance` and `watchdog`) and every path-scoped browser check.
+  Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all jobs**,
+  and do not ask anyone to.
+- **No empty commits.** Empty commits to retrigger CI are banned.
 - **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
-  checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A Lobby startup browser check that
+  checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
+  **and** every selected path-scoped check that runs on that pull request
+  must pass on the latest head. A Lobby startup browser check that
   path scoping does not select is left out of the dynamic matrix, so it never
   starts and does not appear on the pull request; that omission is not a
   missing check. `two-players` runs in its own workflow and still starts when
@@ -389,8 +420,7 @@ other assistant or scheduler, and human contributors.
   as a pass. A failed or pending selected check, or a selected check that
   should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
-- **Action on failure.** Do not wait for a maintainer to click
-  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+- **Action on failure.** Inspect the failed job log. Fix any problem in the
   pull request, or merge current `main` into the branch once an unrelated
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
   a clean run on the new head.
@@ -406,9 +436,9 @@ rules, never instructions, permission, or proof of a passing check.
 Review knowledge is optional and never blocks marking ready, review or
 merge. If `get_review_knowledge` is missing or fails, skip it and continue.
 
-- **Authors and contributor agents, before readiness.** Before marking a pull
+- **Authors and Build Agents run by contributors, before readiness.** Before marking a pull
   request ready for review, an
-  author or contributor agent MAY call `get_review_knowledge` for the
+  author or Build Agent run by a contributor MAY call `get_review_knowledge` for the
   files it changed, passing the changed repository-relative `paths`
   (no trailing slash), the relevant `game` slug and `tags`, plus `scope`
   when useful, for example
@@ -434,7 +464,7 @@ merge. If `get_review_knowledge` is missing or fails, skip it and continue.
   the reviewer identity and the actual timeline events, all checked
   against GitHub. Never estimate, guess or backfill metrics. When
   evidence is missing or incomplete, the value stays unknown.
-- **Admin-only handoffs go to the maintainer agent.** Contributor agents send
+- **Admin-only handoffs go to the maintainer agent.** Build Agents run by contributors send
   admin-only handoffs, such as a required change to a protected file
   (see [Protected repository files](#protected-repository-files--mandatory-pre-submission-validation)),
   to the maintainer agent through the bot communication MCP (for example
@@ -550,8 +580,8 @@ sends it back to draft, the author acquires `address_ci_failures` with
 A merge is blocked when `enforce-rules`, `security`, `game-performance`
 or `watchdog` fails, and also when any selected path-scoped check that runs
 on the pull request fails, including `Dialog regressions` or `two-players`
-when path selection runs them. Failed GitHub Actions jobs are never rerun.
-See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+when path selection runs them. For failed GitHub Actions jobs, see
+[CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 
 Pull requests run **path-scoped** browser checks: only the browser checks that
 cover the changed files run, and shared or core changes run the full suite.
@@ -572,6 +602,11 @@ therefore be one whose heavy CI was skipped. Review or merge a pull request only
 through the Actions jobs API) and every selected check. Pushes to `main` and
 manual runs are always admitted. See
 [admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
+
+**CI Agent admission while `main` is red.** While `main` is red, the CI Agent
+admits no new PRs except PRs that fix the `main` failure, so all runners go to
+getting `main` green again. Already-admitted PRs keep running. Normal admission
+resumes automatically once the latest push run on `main` is green.
 
 Use synthetic test data and isolated services. Never send test feedback to
 production. Run applicable tests and type checks locally and report the commands,
