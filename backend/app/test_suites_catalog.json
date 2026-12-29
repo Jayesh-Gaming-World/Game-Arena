@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1554,
+  "total_tests": 1559,
   "suites": [
     {
       "suite_name": "security",
@@ -4974,7 +4974,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 818,
+      "test_count": 823,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -6735,6 +6735,46 @@
           "file_path": "tools/ci-browser-suites.test.mjs",
           "line_number": 100,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L100"
+        },
+        {
+          "test_id": "tools/ci-candidate-reuse.test.mjs::allows published exact candidate in running producer",
+          "test_name": "allows published exact candidate in running producer",
+          "description": "Allows published exact candidate in running producer.",
+          "file_path": "tools/ci-candidate-reuse.test.mjs",
+          "line_number": 9,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-candidate-reuse.test.mjs#L9"
+        },
+        {
+          "test_id": "tools/ci-candidate-reuse.test.mjs::rejects wrong revision, stale attempts, expired artifacts and different workflow runs",
+          "test_name": "rejects wrong revision, stale attempts, expired artifacts and different workflow runs",
+          "description": "Rejects wrong revision, stale attempts, expired artifacts and different workflow runs.",
+          "file_path": "tools/ci-candidate-reuse.test.mjs",
+          "line_number": 12,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-candidate-reuse.test.mjs#L12"
+        },
+        {
+          "test_id": "tools/ci-candidate-reuse.test.mjs::finds the exact candidate when security publishes after the original polling window",
+          "test_name": "finds the exact candidate when security publishes after the original polling window",
+          "description": "Finds the exact candidate when security publishes after the original polling window.",
+          "file_path": "tools/ci-candidate-reuse.test.mjs",
+          "line_number": 20,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-candidate-reuse.test.mjs#L20"
+        },
+        {
+          "test_id": "tools/ci-candidate-reuse.test.mjs::missing discovery falls back at the time limit; failed and manual discovery fall back immediately",
+          "test_name": "missing discovery falls back at the time limit; failed and manual discovery fall back immediately",
+          "description": "Missing discovery falls back at the time limit; failed and manual discovery fall back immediately.",
+          "file_path": "tools/ci-candidate-reuse.test.mjs",
+          "line_number": 33,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-candidate-reuse.test.mjs#L33"
+        },
+        {
+          "test_id": "tools/ci-candidate-reuse.test.mjs::security build publication comes before backend test; multiplayer still runs all four scripts",
+          "test_name": "security build publication comes before backend test; multiplayer still runs all four scripts",
+          "description": "Security build publication comes before backend test; multiplayer still runs all four scripts.",
+          "file_path": "tools/ci-candidate-reuse.test.mjs",
+          "line_number": 47,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-candidate-reuse.test.mjs#L47"
         },
         {
           "test_id": "tools/ci-failure-callback.test.mjs::every heavy job ends with a failure-only pull request notification",
