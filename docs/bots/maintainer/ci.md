@@ -22,7 +22,7 @@ Only maintainers can run the CI agent.
   - `admin-request:` comments.
   - `rerun-request:` comments: declines every one (no reruns at all).
   - Reporting: reports each action to Jayesh in one line.
-- **Keep `main` green:** CI maintains `main` and keeps it green. It watches every `main` run, and when `main` goes red it gets the fix opened right away by the Build Contributor Agent, puts that fix at the front of the queue, and sends it through the pipeline (CI and Code review). It also holds new merges, if needed, until `main` is green again.
+- **Keep `main` green:** CI maintains `main` and keeps it green. It watches every `main` run, and when `main` goes red it gets the fix opened right away by the Build Agent (Contributor), puts that fix at the front of the queue, and sends it through the pipeline (CI and Code review). It also holds new merges, if needed, until `main` is green again.
 - **Conflict backstop:** Once it lands, the main-branch conflict-draft workflow is CI's automatic backstop for its conflict-draft duty.
 
 ## Never
