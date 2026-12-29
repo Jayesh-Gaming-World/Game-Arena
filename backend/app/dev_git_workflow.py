@@ -172,14 +172,17 @@ def _parse_pull(raw: object) -> Pull | None:
     names = {label.get("name") for label in labels if isinstance(label, dict)
              and isinstance(label.get("name"), str)} if isinstance(labels, list) else set()
     priority = "critical" if "priority:critical" in names else "high" if "priority:high" in names else None
+    updated = raw.get("updated_at")
+    updated_at = updated if isinstance(updated, str) and updated else None
+    pull = Pull(
+            number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
+            title, sha, priority,
+            labels=_parse_labels(labels), updated_at=updated_at,
+        )
     created_at = raw.get("created_at") if isinstance(raw.get("created_at"), str) and len(raw["created_at"]) <= 64 else None
-    updated_at = raw.get("updated_at") if isinstance(raw.get("updated_at"), str) and 0 < len(raw["updated_at"]) <= 64 else None
     raw_ref = head.get("ref") if head else None
     head_ref = raw_ref[:120] if isinstance(raw_ref, str) and raw_ref.strip() else None
-    return Pull(number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
-                title, sha, priority,
-                created_at=created_at, updated_at=updated_at, head_ref=head_ref,
-                labels=_parse_labels(labels))
+    return replace(pull, created_at=created_at, head_ref=head_ref)
 
 
 def _parse_labels(raw: object) -> tuple[str, ...]:
