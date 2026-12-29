@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from time import monotonic
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,31 +19,14 @@ from app.api_security import DEV_MODE, DEV_ORIGINS, permitted_write
 
 from app.account import router as account_router
 from app.auth import router as auth_router
-from app.auth import user_from_authorization
 from app.auth import session_cookie_token
 from app.dev_ac_reload import router as dev_ac_reload_router
-from app.dev_feedback import router as dev_feedback_router
-from app.dev_test_suites import router as dev_test_suites_router
-from app.dev_git_workflow import webhook_router as workflow_webhook_router
-from app.review_knowledge import router as review_knowledge_router
-from app.ci_queue import router as ci_queue_router
-from app.game_control import require_game_available, router as game_control_router
+from app.dev_control_routes import register_dev_control_routes
+from app.game_control import router as game_control_router
 from app.game_metrics import router as game_metrics_router
-from app.feedback_mcp import router as feedback_mcp_router
-from app.mcp_oauth import router as mcp_oauth_router
 from app.presence import router as presence_router
-from app.db import check_database_ready, get_connection, init_db
-from app.schemas import (
-    CricketLeaderboardEntry,
-    CricketScoreCreate,
-    GAME_SCORE_LIMITS,
-    Game,
-    LeaderboardEntry,
-    ScoreCreate,
-    ScoreOut,
-    StatsOut,
-    normalize_game,
-)
+from app.db import check_database_ready, init_db
+from app.score_routes import router as score_router
 from app.boost_prices import router as boost_prices_router
 from app.ac_economy import router as ac_economy_router
 from app.contributors import router as contributors_router
@@ -57,13 +40,9 @@ from app.retention_cron import router as retention_cron_router
 from app.club import router as club_router
 from app.hyper_puck_online import hub as hyper_puck_hub
 from app.hyper_puck_online import router as hyper_puck_online_router
-from tools import feedback_router
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
-RATE_LIMIT = 20
-RATE_WINDOW_SECONDS = 60
 SERVICE_GATE_WAIT_SECONDS = 10
-CREATED_AT = "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 
 
 def initialize_services() -> None:
@@ -173,14 +152,7 @@ app.add_middleware(
 app.include_router(version_router)
 app.include_router(client_errors_router)
 app.include_router(retention_cron_router)
-app.include_router(feedback_router)
-app.include_router(mcp_oauth_router)
-app.include_router(feedback_mcp_router)
-app.include_router(dev_feedback_router)
-app.include_router(dev_test_suites_router)
-app.include_router(workflow_webhook_router)
-app.include_router(review_knowledge_router)
-app.include_router(ci_queue_router)
+register_dev_control_routes(app)
 app.include_router(game_control_router)
 app.include_router(game_metrics_router)
 app.include_router(presence_router)
@@ -280,36 +252,6 @@ async def no_store_html_entry(request: Request, call_next):
     return response
 
 
-def _client_key(request: Request) -> str:
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
-
-
-def _enforce_rate_limit(request: Request) -> None:
-    key = _client_key(request)
-    with get_connection() as connection:
-        connection.execute("SELECT pg_advisory_xact_lock(1, hashtext(%s))", (key,))
-        connection.execute(
-            "DELETE FROM score_posts WHERE posted_at < NOW() - (%s * INTERVAL '1 second')",
-            (RATE_WINDOW_SECONDS,),
-        )
-        recent = connection.execute(
-            """
-            SELECT COUNT(*) AS count
-            FROM score_posts
-            WHERE client_key = %s
-              AND posted_at >= NOW() - (%s * INTERVAL '1 second')
-            """,
-            (key, RATE_WINDOW_SECONDS),
-        ).fetchone()
-        if int(recent["count"]) >= RATE_LIMIT:
-            connection.commit()
-            raise HTTPException(status_code=429, detail="Too many score submissions. Try again shortly.")
-        connection.execute("INSERT INTO score_posts (client_key) VALUES (%s)", (key,))
-        connection.commit()
-
-
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -337,176 +279,7 @@ def api_readiness() -> JSONResponse:
     return _readiness_response()
 
 
-def _player_for_score(authorization: str | None, fallback_name: str) -> tuple[str, int | None]:
-    """Signed-in players are saved under their account name."""
-    user = user_from_authorization(authorization)
-    if user is None:
-        return fallback_name, None
-    return str(user["display_name"]), int(user["id"])
-
-
-def _insert_score(
-    *,
-    player_name: str,
-    score: int,
-    platform: str,
-    shots_made: int,
-    shots_taken: int,
-    user_id: int | None,
-    game: str,
-    overs: int | None = None,
-    result: str | None = None,
-) -> dict:
-    with get_connection() as connection:
-        require_game_available(connection, game)
-        row = connection.execute(
-            f"""
-            INSERT INTO scores (player_name, score, platform, shots_made, shots_taken, user_id, game, overs, result)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING id, player_name, score, platform, shots_made, shots_taken, game, overs, result,
-                      {CREATED_AT} AS created_at
-            """,
-            (player_name, score, platform, shots_made, shots_taken, user_id, game, overs, result),
-        ).fetchone()
-        connection.commit()
-    return dict(row)
-
-
-def _leaderboard_rows(game: str, limit: int) -> list[dict]:
-    # Rank each account's best attempt, independent of its display name. Legacy guest
-    # scores have no stored account/guest ID, so use their exact saved name separately.
-    # Keep all score rows for personal history and stats; limit only the ranked view.
-    # Sort narrow keys, then fetch the displayed fields only for the winning rows.
-    with get_connection() as connection:
-        rows = connection.execute(
-            f"""
-            WITH ranked AS (
-                SELECT id, score, created_at,
-                       ROW_NUMBER() OVER (
-                           PARTITION BY user_id, CASE WHEN user_id IS NULL THEN player_name END
-                           ORDER BY score DESC, created_at ASC, id ASC
-                       ) AS attempt_rank
-                FROM scores
-                WHERE game = %s
-            ), top_attempts AS (
-                SELECT id FROM ranked
-                WHERE attempt_rank = 1
-                ORDER BY score DESC, created_at ASC, id ASC
-                LIMIT %s
-            )
-            SELECT s.player_name, s.score, s.platform, s.game, s.overs, s.result, {CREATED_AT} AS created_at
-            FROM top_attempts JOIN scores s USING (id)
-            ORDER BY s.score DESC, s.created_at ASC, s.id ASC
-            """,
-            (game, limit),
-        ).fetchall()
-    return [dict(row) for row in rows]
-
-
-@app.post("/api/scores", response_model=ScoreOut, status_code=201)
-def create_score(
-    payload: ScoreCreate,
-    request: Request,
-    authorization: str | None = Header(default=None),
-    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
-) -> ScoreOut:
-    _enforce_rate_limit(request)
-    player_name, user_id = _player_for_score(authorization, payload.player_name)
-    row = _insert_score(
-        player_name=player_name,
-        score=payload.score,
-        platform=payload.platform,
-        shots_made=payload.shots_made or 0,
-        shots_taken=payload.shots_taken or 0,
-        user_id=user_id,
-        game=payload.game,
-    )
-    return ScoreOut(**row)
-
-
-@app.get("/api/leaderboard", response_model=list[LeaderboardEntry])
-def leaderboard(
-    limit: int = Query(default=10, ge=1, le=50),
-    game: str = Query(default="basketball"),
-) -> list[LeaderboardEntry]:
-    selected = _checked_game(game)
-    return [
-        LeaderboardEntry(rank=index, **{k: v for k, v in row.items() if k not in ("overs", "result")})
-        for index, row in enumerate(_leaderboard_rows(selected, limit), start=1)
-    ]
-
-
-def _checked_game(game: str) -> str:
-    selected = normalize_game(game)
-    if selected not in GAME_SCORE_LIMITS:
-        raise HTTPException(status_code=422, detail="Unknown game")
-    return str(selected)
-
-
-@app.post("/api/cricket/scores", response_model=ScoreOut, status_code=201)
-def create_cricket_score(
-    payload: CricketScoreCreate,
-    request: Request,
-    authorization: str | None = Header(default=None),
-    x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
-) -> ScoreOut:
-    _enforce_rate_limit(request)
-    player_name, user_id = _player_for_score(authorization, payload.player_name)
-    row = _insert_score(
-        player_name=player_name,
-        score=payload.score,
-        platform=payload.platform,
-        shots_made=0,
-        shots_taken=0,
-        user_id=user_id,
-        game="cricket",
-        overs=payload.overs,
-        result=payload.result,
-    )
-    return ScoreOut(**row)
-
-
-@app.get("/api/cricket/leaderboard", response_model=list[CricketLeaderboardEntry])
-def cricket_leaderboard(limit: int = Query(default=10, ge=1, le=50)) -> list[CricketLeaderboardEntry]:
-    return [CricketLeaderboardEntry(rank=index, **row) for index, row in enumerate(_leaderboard_rows("cricket", limit), start=1)]
-
-
-@app.get("/api/stats", response_model=StatsOut)
-def stats(game: str = Query(default="basketball")) -> StatsOut:
-    selected = _checked_game(game)
-    with get_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT
-                COUNT(*) AS games_played,
-                COALESCE(MAX(score), 0) AS best_score,
-                COALESCE(AVG(score), 0) AS average_score
-            FROM scores
-            WHERE game = %s
-            """,
-            (selected,),
-        ).fetchone()
-    return StatsOut(
-        games_played=row["games_played"],
-        best_score=row["best_score"],
-        average_score=round(float(row["average_score"]), 1),
-    )
-
-
-@app.get("/api/scores/{score_id}", response_model=ScoreOut)
-def get_score(score_id: int) -> ScoreOut:
-    with get_connection() as connection:
-        row = connection.execute(
-            f"""
-            SELECT id, player_name, score, platform, shots_made, shots_taken, game, {CREATED_AT} AS created_at
-            FROM scores
-            WHERE id = %s
-            """,
-            (score_id,),
-        ).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Score not found")
-    return ScoreOut(**row)
+app.include_router(score_router)
 
 
 if WEB_DIR.exists():
