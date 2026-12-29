@@ -462,10 +462,8 @@ function withDependents(start, dependents, index) {
   while (queue.length) {
     const m = queue.shift();
     for (const d of dependents.get(m) ?? []) {
-      // An unchanged shared module's registration or common helpers do not
-      // automatically make every caller a dependency. Direct changes to shared
-      // modules still run all tests. Retain their direct dependent tests below.
-      if (SHARED_BACKEND.has(index[d].path)) continue;
+      // Follow semantic imports even through shared modules. The only
+      // excluded edges are main/db bootstrap registration consumers above.
       if (!seen.has(d)) { seen.add(d); queue.push(d); }
     }
   }
