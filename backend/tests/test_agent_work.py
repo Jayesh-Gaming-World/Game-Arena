@@ -412,13 +412,13 @@ def test_failing_preflight_remains_unavailable_even_when_allowed_in_management(w
     from app import agent_management as management
     register(ALICE, LOCAL)
     bob = register(BOB, GROK, docker_access=True)
-    # Persist build, test and fix while preflight passes, then fail Docker preflight.
-    management.update_agent(bob["agent_id"], roles=["build", "test", "fix"], enabled=True, concurrency_limit=1,
+    # Persist an explicit Agent Management row (build + test) while preflight passes, then fail Docker preflight.
+    management.update_agent(bob["agent_id"], roles=["build", "test"], enabled=True, concurrency_limit=1,
                             revision=0, admin_user_id="123")
     call(BOB, "agent_heartbeat", GROK, **{**FULL, "docker_access": False})
     agents = {a["agent_id"]: a for a in call(ALICE, "list_agents")["agents"]}
     assert agents[bob["agent_id"]]["detected_capabilities"] == ["build"]
-    assert agents[bob["agent_id"]]["allowed_capabilities"] == ["build", "test", "fix"]
+    assert agents[bob["agent_id"]]["allowed_capabilities"] == ["build", "test"]
     assert agents[bob["agent_id"]]["effective_capabilities"] == ["build"]
     assert agents[bob["agent_id"]]["capabilities"] == ["build"]
     # Generic test request is not claimable by BOB; targeting BOB for test fails.
