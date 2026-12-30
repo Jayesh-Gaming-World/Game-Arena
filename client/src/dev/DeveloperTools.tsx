@@ -340,8 +340,10 @@ const styles = StyleSheet.create({
   copy: { color: "#cbb8a4", lineHeight: 20 },
   toolScroll: { flexGrow: 0, flexShrink: 1 },
   toolList: { gap: 8 },
-  toolGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
-  toolHalf: { width: "48.5%" },
+  // Keep all nine rows of developer actions visible on desktop; short
+  // viewports retain the scroll container and phone targets stay unchanged.
+  toolGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 6 },
+  toolHalf: { width: "48.5%", minHeight: 54, paddingVertical: 6 },
   tool: {
     flexDirection: "row", alignItems: "center", minHeight: 60, gap: 9, padding: 9, borderRadius: 12, borderWidth: 1.5,
     borderColor: "rgba(240, 195, 106, 0.45)", backgroundColor: "#33200f",
