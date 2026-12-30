@@ -27,7 +27,8 @@ const report = (id, title, stage, pr, overrides = {}) => ({
   feedback_id: id, message: title, feedback_status: "in_progress", stage,
   pr_number: pr, pr_state: pr ? (stage === "pr_draft" ? "draft" : stage === "pr_ready" ? "ready" : "merged") : null,
   pr_url: pr ? "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/" + pr : null,
-  owner_login: "vsundramurthy", actor: "chatgpt", claims: [], ...overrides,
+  owner_login: "vsundramurthy", actor: "chatgpt", claims: [],
+  repair_delegation_enabled: pr && ["pr_draft", "pr_ready"].includes(stage) ? false : null, ...overrides,
 });
 const reports = [
   report(206, "Responsive lobby verification", "post_merge", 244, { feedback_status: "fixed",
@@ -241,6 +242,8 @@ async function exercise(browser, mobile) {
   const writes = [];
   const queueOverrides = [];
   const roleWrites = [];
+  const repairWrites = [];
+  let repairFailure = true;
   let roleFailure = true;
   const contributorFixture = [
     { id: 1, github_login: "fixture-owner", display_name: null, role: "owner", status: "active", is_protected: true },
@@ -314,6 +317,18 @@ async function exercise(browser, mobile) {
       if (roleFailure) return route.fulfill({ status: 403, json: { detail: "Developer access required" } });
       Object.assign(contributorFixture[1], { role: "owner", is_protected: true });
       return route.fulfill({ json: { contributor: contributorFixture[1] } });
+    }
+    if (path === "/api/dev/git-workflow/245/repair-delegation" && request.method() === "PUT") {
+      const headers = await request.allHeaders();
+      assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture"));
+      const input = request.postDataJSON();
+      assert.deepEqual(Object.keys(input), ["enabled"]);
+      assert.equal(typeof input.enabled, "boolean");
+      repairWrites.push(input);
+      if (repairFailure) return route.fulfill({ status: 409, json: { detail: "Live PR could not be verified." } });
+      state = { ...state, rows: state.rows.map(r => r.pr_number === 245
+        ? { ...r, repair_delegation_enabled: input.enabled } : r) };
+      return route.fulfill({ json: { pr_number: 245, enabled: input.enabled, updated_at: time(0) } });
     }
     if (path.startsWith("/api/dev/") && request.method() !== "GET") {
       writes.push({ path, method: request.method() });
@@ -683,6 +698,58 @@ async function exercise(browser, mobile) {
     assert.equal(await details.locator('[data-track="post-ready"] [data-step]').count(), 4, label + " expanded drawer shows 4 post-ready steps");
     assert.equal(await details.locator('[data-step="build_verify"]').getAttribute("data-step-status"), "optional", label + " unreported Build & Verify stays quiet/optional");
     await assertLayout(page, monitor, label + " workflow expanded by click");
+    // Per-PR policy is OFF by default; a rejected write never paints ON.
+    const repairSwitch = details.getByRole("switch", { name: "Cross-maintainer CI repair" });
+    await repairSwitch.waitFor();
+    assert.equal(await repairSwitch.getAttribute("aria-checked"), "false");
+    const repairPaint = async () => {
+      if (!mobile) await page.mouse.move(0, 0);
+      return repairSwitch.screenshot({ animations: "disabled", caret: "hide" });
+    };
+    const initialRepairPaint = await repairPaint();
+    await press(repairSwitch);
+    await details.getByText("Live PR could not be verified.", { exact: true }).waitFor();
+    assert.equal(await repairSwitch.getAttribute("aria-checked"), "false");
+    assert.deepEqual(repairWrites, [{ enabled: true }]);
+    repairFailure = false;
+    await press(repairSwitch);
+    await page.waitForFunction(() => document.querySelector('[role="switch"][aria-checked="true"]'));
+    assert.ok(!initialRepairPaint.equals(await repairPaint()), label + " policy ON differs visibly from OFF");
+    assert.equal(state.rows.find(r => r.pr_number === 246).repair_delegation_enabled, false,
+      label + " toggling one PR leaves other PRs unchanged");
+    const originalRepairClaims = state.rows.find(r => r.pr_number === 245).claims;
+    state = { ...state, rows: state.rows.map(r => r.pr_number === 245 ? { ...r,
+      claims: r.claims.map(c => ({ ...c, job_type: "address_ci_failures", active_action: null,
+        action_started_at: null, executor_login: "fixture-delegate", executor_actor: "claude" }))
+    } : r) };
+    await refresh();
+    await details.getByText("Delegated executor", { exact: true }).waitFor();
+    const delegatedHolder = details.locator(".devgw-metrics > div").filter({ has: page.getByText("Claim holder", { exact: true }) });
+    assert.match(await delegatedHolder.innerText(), /fixture-delegate\(claude\)/);
+    assert.match(await row(207).innerText(), /Delegate: fixture-delegate\(claude\)/);
+    await assertLayout(page, monitor, label + " repair delegation on");
+    await details.locator(".devgw-repair-setting").screenshot({ path: "git-workflow-" + label + "-repair-on.png", animations: "disabled", caret: "hide" });
+    if (mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await assertLayout(page, monitor, "landscape repair delegation");
+      await details.locator(".devgw-repair-setting").screenshot({ path: "git-workflow-landscape-repair-on.png", animations: "disabled", caret: "hide" });
+      await page.setViewportSize(size);
+      await press(repairSwitch);
+    } else {
+      await repairSwitch.focus();
+      await repairSwitch.press("Space");
+      await repairSwitch.blur();
+    }
+    await page.waitForFunction(() => document.querySelector('[role="switch"][aria-checked="false"]:not(:disabled)'));
+    assert.deepEqual(repairWrites, [{ enabled: true }, { enabled: true }, { enabled: false }]);
+    assert.match(await row(207).innerText(), /Delegate: fixture-delegate\(claude\)/,
+      label + " disabling does not discard the existing delegated lease");
+    state = { ...state, rows: state.rows.map(r => r.pr_number === 245 ? { ...r, claims: originalRepairClaims } : r) };
+    await refresh();
+
+    if (!mobile) assert.ok(initialRepairPaint.equals(await repairPaint()), label + " turning OFF restores the original paint");
+    await details.locator(".devgw-repair-setting").screenshot({ path: "git-workflow-" + label + "-repair-off.png", animations: "disabled", caret: "hide" });
+
     await press(inspect(207));
     await details.waitFor({ state: "detached" });
     assert.equal(await inspect(207).getAttribute("aria-expanded"), "false", label + " second click collapses the row");
@@ -691,6 +758,7 @@ async function exercise(browser, mobile) {
     await details.getByRole("heading", { name: "Feedback #204", exact: true }).waitFor();
     await press(inspect(206));
     await details.getByRole("heading", { name: "Feedback #206", exact: true }).waitFor();
+    assert.equal(await details.getByRole("switch").count(), 0, label + " merged PR has no repair toggle");
     assert.equal(await details.count(), 1, label + " opening another row closes the previous one");
     assert.equal(await inspect(204).getAttribute("aria-expanded"), "false");
     await press(inspect(206));
@@ -1086,7 +1154,7 @@ async function exercise(browser, mobile) {
     await page.screenshot({path:"private-contributors-"+label+".png",animations:"disabled",caret:"hide"});
     await press(privatePage.getByRole("button",{name:"Back to Developer tools",exact:true}));
     await privatePage.waitFor({state:"hidden"});
-    assert.deepEqual(writes, [], label + " monitor performed no dev mutations");
+    assert.deepEqual(writes, [], label + " monitor performed no unrelated dev mutations");
     assert.deepEqual(errors, [], label + " no browser errors");
     console.log(label + " Git Workflow read-only navigation, live polling, lifecycle filters, claim timing, recovery and layout passed");
   } catch (error) {

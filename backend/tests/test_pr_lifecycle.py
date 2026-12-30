@@ -654,3 +654,176 @@ def test_concurrent_fix_claims_grant_exactly_one(claim_db):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = [f.result() for f in [pool.submit(run, FIX, "local-a"), pool.submit(run, LEGACY_READY, "local-b")]]
     assert sorted(r["acquired"] for r in results) == [False, True]
+
+
+@pytest.fixture
+def delegated_repair(claim_db, monkeypatch):
+    from app.mcp_oauth import Identity, WRITE
+    pr = 1432
+    feedback_id = report(pr)
+    with db.get_connection() as connection:
+        connection.execute(
+            "TRUNCATE pr_repair_delegations, pr_repair_provenance")
+        original_owner_id = connection.execute(
+            "SELECT mcp_github_user_id FROM approved_contributors WHERE github_login_lower = %s", (LOGIN,)
+        ).fetchone()["mcp_github_user_id"]
+        connection.execute("""
+            UPDATE approved_contributors SET mcp_github_user_id = '1234'
+            WHERE github_login_lower = %s
+        """, (LOGIN,))
+        connection.execute("""
+            INSERT INTO approved_contributors
+                (github_login, github_login_lower, role, status, added_by, mcp_github_user_id)
+            VALUES ('delegate-user', 'delegate-user', 'owner', 'active', 'test', '5678')
+            ON CONFLICT(github_login_lower) DO UPDATE
+                SET role = 'owner', status = 'active', mcp_github_user_id = '5678'
+        """)
+    raw = {
+        "number": pr, "body": f"Feedback: `#{feedback_id}`\nLifecycle-Owner: {LOGIN} ({ACTOR})",
+        "state": "open", "draft": True, "labels": [], "mergeable": False,
+        "base": {"repo": {"full_name": pr_lifecycle.REPOSITORY}, "ref": "main"},
+        "head": {"repo": {"full_name": pr_lifecycle.REPOSITORY}, "ref": "repair-branch", "sha": HEAD},
+        "user": {"type": "User", "login": LOGIN, "id": 1234},
+    }
+    monkeypatch.setattr(pr_lifecycle, "_fetch_repair_pr", lambda number: raw)
+    identity = Identity("delegate-user", "5678", frozenset({WRITE}))
+    params = args(pr, feedback_id, actor="delegate-bot", invocation="delegate-invocation")
+    def invoke(name, payload):
+        return dispatch(name, payload, identity.login, identity=identity)
+    monkeypatch.setattr(pr_lifecycle, "_fetch_repair_comments", lambda number: [])
+    try:
+        yield pr, feedback_id, raw, params, identity, invoke
+    finally:
+        with db.get_connection() as connection:
+            connection.execute("TRUNCATE pr_repair_delegations, pr_repair_provenance")
+            connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = 'delegate-user'")
+            connection.execute(
+                "UPDATE approved_contributors SET mcp_github_user_id = %s WHERE github_login_lower = %s",
+                (original_owner_id, LOGIN),
+            )
+
+
+def test_delegation_default_off_shared_claim_disable_and_owner_preserved(delegated_repair):
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    with pytest.raises(LifecycleError, match="disabled"):
+        invoke("claim_pr_job", params)
+    assert pr_lifecycle.set_repair_delegation(pr, True, "developer:7")["enabled"] is True
+    result = invoke("claim_pr_job", params)
+    assert result["acquired"] is True
+    job = result["job"]
+    assert (job["owner_login"], job["actor"]) == (LOGIN, ACTOR)
+    assert (job["executor_login"], job["executor_actor"], job["executor_github_user_id"]) == (
+        identity.login, params["actor"], identity.user_id)
+    # Matching worker/invocation strings do not grant a different actor the claim proof.
+    owner = args(pr, feedback_id, invocation=params["invocation_id"])
+    assert attempt(owner)["reason"] == "busy"
+    assert "invocation_id" not in attempt(owner)["job"]
+    with pytest.raises(LifecycleError):
+        dispatch("renew_pr_claim", proof(owner, result), LOGIN)
+    assert pr_lifecycle.set_repair_delegation(pr, False, "developer:7")["enabled"] is False
+    assert invoke("renew_pr_claim", proof(params, result))["job"]["generation"] == job["generation"]
+    assert invoke("claim_pr_job", params)["reason"] == "already_acquired"
+    invoke("release_pr_claim", proof(params, result))
+    with pytest.raises(LifecycleError, match="disabled"):
+        invoke("claim_pr_job", params)
+    assert attempt(owner)["acquired"] is True
+    with db.get_connection() as connection:
+        setting = connection.execute("SELECT * FROM pr_repair_delegations WHERE pr_number = %s", (pr,)).fetchone()
+        assert setting["changed_by"] == "developer:7"
+        assert pr_lifecycle._feedback(connection, feedback_id, LOGIN, ACTOR) == "in_progress"
+
+
+def test_delegation_provenance_exact_head_and_mark_ready(delegated_repair):
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    result = invoke("claim_pr_job", params)
+    old_proof = proof(params, result)
+    raw["head"]["sha"] = OTHER_HEAD
+    with pytest.raises(LifecycleError, match="provenance"):
+        invoke("claim_pr_job", params | {"head_sha": OTHER_HEAD})
+    raw["head"]["sha"] = HEAD
+    invoke("begin_pr_action", old_proof | {"action": "push_delegated_head", "candidate_head_sha": OTHER_HEAD})
+    assert pr_lifecycle.get_repair_provenance(pr, HEAD) is None
+    assert pr_lifecycle.get_repair_provenance(pr + 1, OTHER_HEAD) is None
+    assert pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD) == {
+        "repository": pr_lifecycle.REPOSITORY, "pr_number": pr, "head_sha": OTHER_HEAD,
+        "owner_login": LOGIN, "owner_actor": ACTOR, "delegate_login": identity.login,
+        "delegate_github_user_id": identity.user_id,
+    }
+    with pytest.raises(LifecycleError, match="expected repair revision"):
+        invoke("finish_pr_action", old_proof | {"action": "push_delegated_head", "verified": True})
+    pr_lifecycle.set_repair_delegation(pr, False, "developer:7")
+    raw["head"]["sha"] = OTHER_HEAD
+    invoke("finish_pr_action", old_proof | {"action": "push_delegated_head", "verified": True})
+    advanced = params | {"head_sha": OTHER_HEAD}
+    new_claim = invoke("claim_pr_job", advanced)
+    assert new_claim["job"]["generation"] > result["job"]["generation"]
+    with pytest.raises(LifecycleError, match="stale"):
+        invoke("renew_pr_claim", old_proof)
+    new_proof = proof(advanced, new_claim)
+    invoke("begin_pr_action", new_proof | {"action": "mark_ready"})
+    with pytest.raises(LifecycleError):
+        invoke("finish_pr_action", new_proof | {"action": "mark_ready", "verified": True})
+    raw["draft"] = False
+    invoke("finish_pr_action", new_proof | {"action": "mark_ready", "verified": True})
+    invoke("complete_pr_job", new_proof)
+    assert pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD)["delegate_github_user_id"] == identity.user_id
+
+
+def test_delegation_owner_delegate_concurrent_and_revocation(delegated_repair):
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    gate = Barrier(2)
+    def owner_claim():
+        gate.wait()
+        return attempt(args(pr, feedback_id))
+    def delegate_claim():
+        gate.wait()
+        return invoke("claim_pr_job", params)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        owner_future = pool.submit(owner_claim)
+        delegate_future = pool.submit(delegate_claim)
+        owner_result, delegate_result = owner_future.result(), delegate_future.result()
+    assert sum(result["acquired"] for result in (owner_result, delegate_result)) == 1
+    if owner_result["acquired"]:
+        dispatch("release_pr_claim", proof(args(pr, feedback_id), owner_result), LOGIN)
+        delegate_result = invoke("claim_pr_job", params)
+    with db.get_connection() as connection:
+        connection.execute(
+            "UPDATE approved_contributors SET status='revoked' WHERE github_login_lower = %s",
+            (identity.login,))
+    with pytest.raises(LifecycleError, match="active maintainer"):
+        invoke("renew_pr_claim", proof(params, delegate_result))
+    expire(pr)
+    assert attempt(args(pr, feedback_id, invocation="owner-recovery"))["acquired"] is True
+
+
+def test_delegation_rejects_fork_non_draft_and_wrong_feedback(delegated_repair):
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    raw["head"]["repo"]["full_name"] = "fork/Game-Arena"
+    with pytest.raises(LifecycleError, match="eligible"):
+        pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    raw["head"]["repo"]["full_name"] = pr_lifecycle.REPOSITORY
+    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    raw["draft"] = False
+    with pytest.raises(LifecycleError, match="eligible"):
+        invoke("claim_pr_job", params)
+    raw["draft"] = True
+    with pytest.raises(LifecycleError, match="feedback"):
+        invoke("claim_pr_job", params | {"feedback_id": feedback_id + 1})
+    raw["labels"] = [{"name": "ci:admitted"}]
+    with pytest.raises(LifecycleError, match="eligible"):
+        invoke("claim_pr_job", params)
+
+
+
+def test_delegation_rejects_initial_draft_and_untrusted_sendback(delegated_repair, monkeypatch):
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    raw["mergeable"] = True
+    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    comments = [{"body": f"<!-- ci-stopped:{HEAD} -->", "user": {"type": "User", "login": "random", "id": 99}}]
+    monkeypatch.setattr(pr_lifecycle, "_fetch_repair_comments", lambda number: comments)
+    with pytest.raises(LifecycleError, match="current-head"):
+        invoke("claim_pr_job", params)
+    comments[0]["user"] = {"type": "Bot", "login": "github-actions[bot]", "id": 41898282}
+    assert invoke("claim_pr_job", params)["acquired"]

@@ -26,7 +26,7 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from app.db import get_connection
-from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY, LifecycleError, _review_url
+from app.pr_lifecycle import ACTION_GRACE_SECONDS, CLOUD_DELAY_SECONDS, REPOSITORY, LifecycleError, _review_url, get_repair_delegations
 
 GITHUB_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls"
 GITHUB_COMMITS_URL = f"https://api.github.com/repos/{REPOSITORY}/commits"
@@ -904,7 +904,7 @@ WITH reports AS (
 """
 
 _CLAIMS_SQL = """
-SELECT feedback_id, pr_number, owner_login, actor, job_type, worker_id,
+SELECT feedback_id, pr_number, owner_login, actor, executor_login, executor_actor, job_type, worker_id,
        generation, head_sha, eligible_at, claimed_at, last_renewed_at,
        lease_expires_at, active_action, action_started_at,
        action_started_generation, action_retry_granted, completed_at,
@@ -980,7 +980,7 @@ def _database_snapshot(feedback_id: int | None, limit: int, offset: int,
 
 
 _CLAIM_FIELDS = (
-    "pr_number", "owner_login", "actor", "job_type", "worker_id", "generation", "head_sha",
+    "pr_number", "owner_login", "actor", "executor_login", "executor_actor", "job_type", "worker_id", "generation", "head_sha",
     "eligible_at", "claimed_at", "last_renewed_at", "lease_expires_at",
     "active_action", "action_started_at", "action_started_generation", "action_retry_granted",
     "completed_at", "updated_at", "checkpoint", "last_verified_action",
@@ -1337,6 +1337,18 @@ def list_workflow(feedback_id: int | None, limit: int, offset: int,
     # Each report may occur in both pages. Resolve its PR/claims only once.
     views = {report["id"]: _report_view(report, grouped[report["id"]], snapshot, now, observations)
              for report in {row["id"]: row for row in reference + reports}.values()}
+    # Only verified, unfinished PR associations expose an editable setting.
+    # Never surface a claim-derived or stale PR number as a control target.
+    eligible = {row["pr_number"] for row in views.values()
+                if snapshot.status == "ok" and row["stage"] in ("pr_draft", "pr_ready")
+                and row["feedback_status"] == "in_progress" and row["pr_number"] is not None}
+    with get_connection() as connection:
+        delegations = get_repair_delegations(connection, sorted(eligible)) if eligible else {}
+    for row in views.values():
+        row["repair_delegation_enabled"] = (
+            delegations.get(row["pr_number"], False) if row["pr_number"] in eligible and row["stage"] in ("pr_draft", "pr_ready")
+            and row["feedback_status"] == "in_progress" else None
+        )
     rows = [views[report["id"]] for report in reports]
     reference_rows = [views[report["id"]] for report in reference]
     stage_counts = dict.fromkeys(("open", "in_progress", "pr_draft", "pr_ready",

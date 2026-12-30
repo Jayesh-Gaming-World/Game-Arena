@@ -175,3 +175,15 @@
   .devgw .devgw-agent-log { margin: 0 10px 10px; }
   .devgw .devgw-agent-log-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+
+/* Per-PR repair delegation remains a single, labelled touch/keyboard target. */
+.devgw .devgw-repair-setting { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px 12px; padding: 10px; border: 1px solid var(--line); background: var(--field); border-radius: 9px; }
+.devgw .devgw-repair-setting strong { display: block; color: var(--gold); font-size: 13px; margin-bottom: 3px; }
+.devgw .devgw-repair-switch { display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; min-height: 44px; min-width: 68px; padding: 4px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.devgw .devgw-repair-switch:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.devgw .devgw-repair-switch:disabled { opacity: .6; cursor: not-allowed; }
+.devgw .devgw-repair-track { display: block; box-sizing: border-box; position: relative; width: 38px; height: 22px; flex: none; border: 1px solid var(--line-strong); border-radius: 12px; background: #403324; }
+.devgw .devgw-repair-track::before { content: ""; position: absolute; width: 14px; height: 14px; top: 3px; left: 3px; border-radius: 50%; background: #f5e5c5; }
+.devgw .devgw-repair-switch[aria-checked="true"] .devgw-repair-track { background: #38784a; border-color: #9fe2a7; }
+.devgw .devgw-repair-switch[aria-checked="true"] .devgw-repair-track::before { left: auto; right: 3px; }
+.devgw .devgw-repair-error { grid-column: 1 / -1; }
