@@ -183,6 +183,78 @@ async function assertHeaderAndLayoutClean(page, label) {
   );
 }
 
+async function assertMobileEditorLayout(page, editor, label) {
+  await editor.evaluate((el) => { el.scrollTop = 0; });
+  const report = await page.evaluate(() => {
+    const dlg = document.querySelector(".devsk");
+    const ed = dlg.querySelector(".devsk-editor");
+    const rect = (el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const visible = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+    };
+    const e = rect(ed);
+    const overlaps = [];
+    const others = dlg.querySelectorAll(
+      ".devfb-bar, .devsk-banner, .devsk-summary, .devsk-filters, .devsk-catalog > .devsk-scroll, .devsk-catalog-row",
+    );
+    for (const el of others) {
+      if (!visible(el)) continue;
+      const r = rect(el);
+      if (e.left < r.right - 1 && r.left < e.right - 1 && e.top < r.bottom - 1 && r.top < e.bottom - 1) {
+        overlaps.push(el.className);
+      }
+    }
+    const fields = Array.from(ed.children).filter(visible).map(rect);
+    const internalOverlaps = fields.slice(1).filter((r, i) => r.top < fields[i].bottom - 1).length;
+    return {
+      editor: e, viewport: { width: window.innerWidth, height: window.innerHeight },
+      overlaps, internalOverlaps, overflowY: getComputedStyle(ed).overflowY,
+      scrollHeight: ed.scrollHeight, clientHeight: ed.clientHeight,
+      horizontal: ed.scrollWidth > ed.clientWidth + 1,
+    };
+  });
+  const detail = label + ": " + JSON.stringify(report);
+  assert.ok(report.editor.height >= report.viewport.height * 0.6, "Mobile editor is too short; " + detail);
+  assert.deepEqual(report.overlaps, [], "Mobile editor overlaps other content; " + detail);
+  assert.equal(report.internalOverlaps, 0, "Mobile editor fields overlap; " + detail);
+  assert.ok(
+    report.editor.top >= 0 && report.editor.left >= 0 &&
+    report.editor.bottom <= report.viewport.height + 1 && report.editor.right <= report.viewport.width + 1,
+    "Mobile editor is outside the viewport; " + detail,
+  );
+  assert.equal(report.horizontal, false, "Mobile editor has horizontal overflow; " + detail);
+
+  const reachable = async (locator, name) => {
+    const hit = await locator.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const ed = el.closest(".devsk-editor").getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const target = document.elementFromPoint(x, y);
+      return r.top >= ed.top && r.bottom <= ed.bottom && r.left >= ed.left && r.right <= ed.right &&
+        !!target && (target === el || el.contains(target));
+    });
+    assert.ok(hit, label + ": " + name + " is not reachable");
+  };
+  await reachable(editor.getByLabel("Name"), "name field");
+  await reachable(editor.getByRole("button", { name: "Close skill editor" }), "editor close button");
+
+  const box = await editor.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 2000);
+  const submit = editor.locator('button[type="submit"]');
+  await submit.scrollIntoViewIfNeeded();
+  await reachable(submit, "save button");
+  await reachable(editor.getByRole("button", { name: "Cancel" }), "cancel button");
+  if (report.scrollHeight > report.clientHeight + 1) {
+    assert.ok(["auto", "scroll"].includes(report.overflowY), "Mobile editor must scroll; " + detail);
+  }
+  await editor.evaluate((el) => { el.scrollTop = 0; });
+}
+
 async function shot(page, name) {
   if (!screenshotDir) return;
   mkdirSync(screenshotDir, { recursive: true });
@@ -389,13 +461,50 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   await dialog.getByRole("button", { name: "+ New skill" }).click();
   const editor = dialog.getByRole("form", { name: "New skill" });
   await editor.waitFor();
+  if (label === "mobile") await assertMobileEditorLayout(page, editor, label + " new skill");
   await editor.getByLabel("Name").fill("Release notes");
-  await editor.getByLabel("Approved contributor").check();
+  if (label === "mobile") {
+    await editor.getByLabel("Approved contributor").scrollIntoViewIfNeeded();
+    await editor.getByLabel("Approved contributor").tap();
+    assert.ok(await editor.getByLabel("Approved contributor").isChecked());
+  } else {
+    await editor.getByLabel("Approved contributor").check();
+  }
   await assertHeaderAndLayoutClean(page, label + " editor");
   await shot(page, "agent-skillset-" + label + "-editor");
   await editor.getByRole("button", { name: "Create skill" }).click();
   await dialog.locator('.devsk-catalog-row[data-skill-id="release-notes"]').waitFor();
   assert.ok(writes.some((w) => w.method === "POST" && w.path.endsWith("/skills") && w.body.id === "release-notes"), label + " create skill sent");
+
+
+  // Editing an existing skill uses the same full-height mobile editor, and closing it restores the catalog.
+  if (label === "mobile") {
+    const originalEdit = dialog.getByRole("button", { name: "Edit Separate PR per feedback", exact: true });
+    await originalEdit.tap();
+    const edit = dialog.getByRole("form", { name: "Edit skill" });
+    await edit.waitFor();
+    await assertMobileEditorLayout(page, edit, label + " edit skill");
+    assert.equal(await edit.getByLabel("Name").inputValue(), "Separate PR per feedback");
+    await edit.getByRole("button", { name: "Close skill editor" }).tap();
+    await edit.waitFor({ state: "hidden" });
+    await assertHeaderAndLayoutClean(page, label + " catalog restored");
+    for (const selector of [".devsk-summary", ".devsk-filters", '[aria-label="Skills catalog"]']) {
+      assert.ok(await dialog.locator(selector).isVisible(), label + " restores " + selector);
+    }
+
+    await dialog.getByRole("button", { name: "+ New skill" }).tap();
+    await editor.waitFor();
+    await editor.getByLabel("Name").fill("Unsaved draft");
+    await editor.getByLabel("Description").tap();
+    assert.equal(await editor.getByLabel("Name").inputValue(), "Unsaved draft", "inside interaction preserves the draft");
+    await page.setViewportSize({ width: 320, height: 640 });
+    assert.equal(await editor.getByLabel("Name").inputValue(), "Unsaved draft", "resizing preserves the draft");
+    await assertMobileEditorLayout(page, editor, "small mobile new skill");
+    await editor.getByRole("button", { name: "Cancel" }).scrollIntoViewIfNeeded();
+    await editor.getByRole("button", { name: "Cancel" }).tap();
+    await editor.waitFor({ state: "hidden" });
+    await page.setViewportSize(viewport);
+  }
 
   assert.deepEqual(errors, [], label + " had uncaught page errors: " + errors.join("; "));
   await context.close();

@@ -61,7 +61,10 @@ const prEvent = (number, action, labels = [], draft = true) => ({
 
 test("only Lobby startup runs on pull requests; multiplayer and preview are called workflows", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter((f) => /\.ya?ml$/.test(f)).sort();
-  assert.deepEqual(files, ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"]);
+  const expectedFiles = ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
+  // The conflict-draft workflow is proposed separately; include it once installed.
+  if (files.includes("conflict-draft.yml")) expectedFiles.push("conflict-draft.yml");
+  assert.deepEqual(files, expectedFiles.sort());
   assert.deepEqual(Object.keys(on(multi)), ["workflow_call"]);
   assert.deepEqual(Object.keys(on(preview)), ["workflow_call"]);
   // Feedback #371: browser suites run only in browser-tests.yml.
@@ -304,7 +307,7 @@ test("a pull request run uses at most the five initial jobs, and browser tests k
   assert.deepEqual(multi.jobs["multiplayer-suites"].strategy.matrix.group, ["turbo-live", "layouts", "interactions", "club-duel-final"]);
   const { fullPlan } = await import("./ci-affected-checks.mjs");
   const checks = JSON.parse(fullPlan().matrix).include;
-  assert.equal(checks.length, 24);
+  assert.equal(checks.length, 25);
   assert.deepEqual(checks.filter(job => job.storyView).map(job => job.storyView).sort(),
     ["desktop", "landscape", "phone"]);
   assert.ok(checks.some((entry) => entry.check === "Agent Skillset UI"));

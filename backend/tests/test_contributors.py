@@ -286,3 +286,127 @@ def test_feedback_mcp_enforces_active_contributor_and_instant_403_on_revoke(clie
     assert restored.status_code == 200
     ok_again = _mcp_ping(client, active_token)
     assert ok_again.status_code == 200, ok_again.text
+
+
+@pytest.mark.parametrize("role", ["maintainer", "owner"])
+def test_maintainer_and_legacy_owner_inputs_preserve_authorization(client, monkeypatch, role):
+    from app import ci_queue, contributors
+
+    _, dev_headers = _sign_in_google(client, monkeypatch, DEV_EMAIL, "Developer")
+
+    def stored(login):
+        with db.get_connection() as connection:
+            return connection.execute(
+                "SELECT role, status FROM approved_contributors WHERE github_login_lower = %s", (login,)
+            ).fetchone()
+
+    created = client.post(
+        "/api/dev/contributors", headers=dev_headers,
+        json={"github_login": "created-maintainer", "role": role},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["contributor"]["role"] == "owner"
+    assert created.json()["contributor"]["is_protected"] is True
+    assert stored("created-maintainer") == {"role": "owner", "status": "active"}
+
+    promoted_identity = mcp_oauth.Identity("vsundramurthy", "102", frozenset({mcp_oauth.WRITE}))
+    assert contributors.is_mcp_owner(promoted_identity) is False
+    assert ci_queue.queue_role(promoted_identity) == "contributor"
+
+    promoted = client.patch(
+        "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"role": role}
+    )
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["contributor"]["role"] == "owner"
+    assert promoted.json()["contributor"]["is_protected"] is True
+    assert stored("vsundramurthy") == {"role": "owner", "status": "active"}
+
+    assert contributors.is_mcp_owner(promoted_identity) is True
+    assert ci_queue.queue_role(promoted_identity) == "owner"
+    wrong_identity = mcp_oauth.Identity("vsundramurthy", "999", frozenset({mcp_oauth.WRITE}))
+    assert contributors.is_mcp_owner(wrong_identity) is False
+    read_only = mcp_oauth.Identity("vsundramurthy", "102", frozenset({mcp_oauth.READ}))
+    assert contributors.is_mcp_owner(read_only) is False
+
+    # Repeated startup keeps the persisted role and identity binding unchanged.
+    contributors.init_contributors()
+    contributors.init_contributors()
+    assert stored("vsundramurthy") == {"role": "owner", "status": "active"}
+    assert contributors.is_mcp_owner(promoted_identity) is True
+
+    # Old and new clients may repeat either alias without changing permissions.
+    for alias in ("owner", "maintainer"):
+        repeated = client.patch(
+            "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"role": alias}
+        )
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json()["contributor"]["role"] == "owner"
+
+    revoked = client.patch(
+        "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"status": "revoked"}
+    )
+    assert revoked.status_code == 400
+    assert revoked.json()["detail"] == "A maintainer cannot be revoked."
+    demoted = client.patch(
+        "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"role": "contributor"}
+    )
+    assert demoted.status_code == 400
+    assert demoted.json()["detail"] == "The maintainer role cannot be removed."
+
+    assert client.patch(
+        "/api/dev/contributors/y3shw8nth", headers=dev_headers, json={"status": "revoked"}
+    ).status_code == 200
+    restored = client.post(
+        "/api/dev/contributors", headers=dev_headers,
+        json={"github_login": "y3shw8nth", "role": role},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["reactivated"] is True
+    assert restored.json()["contributor"]["role"] == "owner"
+    assert stored("y3shw8nth") == {"role": "owner", "status": "active"}
+
+    for endpoint in ("/api/contributors/approved", "/api/dev/contributors"):
+        items = client.get(endpoint, headers=dev_headers).json()["contributors"]
+        assert {c["github_login"].lower(): c["role"] for c in items} == {
+            "jayeshvenkat": "owner",
+            "vsundramurthy": "owner",
+            "y3shw8nth": "owner",
+            "created-maintainer": "owner",
+        }
+
+
+@pytest.mark.parametrize("bad_role", ["admin", "Maintainer", "", 1])
+def test_invalid_contributor_roles_are_rejected(client, monkeypatch, bad_role):
+    _, dev_headers = _sign_in_google(client, monkeypatch, DEV_EMAIL, "Developer")
+    assert client.post(
+        "/api/dev/contributors", headers=dev_headers,
+        json={"github_login": "invalid-role", "role": bad_role},
+    ).status_code == 422
+    assert client.patch(
+        "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"role": bad_role}
+    ).status_code == 422
+    roles = {
+        c["github_login"]: c["role"]
+        for c in client.get("/api/contributors/approved").json()["contributors"]
+    }
+    assert "invalid-role" not in roles
+    assert roles["vsundramurthy"] == "contributor"
+
+
+def test_maintainer_promotion_requires_trusted_developer(client, monkeypatch):
+    from app import contributors
+
+    body = {"github_login": "unapproved-maintainer", "role": "maintainer"}
+    assert client.post("/api/dev/contributors", json=body, headers={"Origin": ORIGIN}).status_code == 401
+    assert client.patch(
+        "/api/dev/contributors/vsundramurthy", json={"role": "maintainer"}, headers={"Origin": ORIGIN}
+    ).status_code == 401
+
+    _, player_headers = _sign_in_google(client, monkeypatch, PLAYER_EMAIL, "Player")
+    assert client.post("/api/dev/contributors", json=body, headers=player_headers).status_code == 403
+    assert client.patch(
+        "/api/dev/contributors/vsundramurthy", json={"role": "maintainer"}, headers=player_headers
+    ).status_code == 403
+    assert contributors.is_approved_contributor("unapproved-maintainer") is False
+    identity = mcp_oauth.Identity("vsundramurthy", "102", frozenset({mcp_oauth.WRITE}))
+    assert contributors.is_mcp_owner(identity) is False
