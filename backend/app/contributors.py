@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import re
 import threading
@@ -70,6 +71,20 @@ def init_contributors() -> None:
                 ON CONFLICT (github_login_lower) DO NOTHING
                 """,
                 (login, login.lower(), role, auto_merge),
+            )
+        # Keep the immutable GitHub account binding separate from the role.
+        # Backfill only the original owner's known legacy ID; never grant a role
+        # from configuration. Other owners bind on their first authenticated use.
+        connection.execute(
+            "ALTER TABLE approved_contributors ADD COLUMN IF NOT EXISTS mcp_github_user_id TEXT"
+        )
+        legacy_id = os.environ.get("BOT_COLLAB_MAINTAINER_GITHUB_ID", "").strip()
+        if re.fullmatch(r"[1-9][0-9]{0,19}", legacy_id):
+            connection.execute(
+                """UPDATE approved_contributors SET mcp_github_user_id = %s
+                   WHERE github_login_lower = %s AND role = 'owner'
+                     AND status = 'active' AND mcp_github_user_id IS NULL""",
+                (legacy_id, OWNER_LOGIN),
             )
         connection.commit()
 
@@ -148,6 +163,61 @@ def is_approved_contributor(github_login: str) -> bool:
             (lowered,),
         ).fetchone()
     return row is not None
+
+
+def _owner_role(connection, login: str, user_id: str) -> bool:
+    # The role is looked up on each privileged call. A row lock serializes
+    # the first account binding and protects the check within the transaction.
+    row = connection.execute(
+        """SELECT mcp_github_user_id FROM approved_contributors
+           WHERE github_login_lower = %s AND role = 'owner' AND status = 'active'
+           FOR UPDATE""",
+        (login,),
+    ).fetchone()
+    if row is None:
+        return False
+    bound = row["mcp_github_user_id"]
+    if bound is None:
+        pinned = connection.execute(
+            """UPDATE approved_contributors SET mcp_github_user_id = %s
+               WHERE github_login_lower = %s AND role = 'owner' AND status = 'active'
+                 AND mcp_github_user_id IS NULL RETURNING mcp_github_user_id""",
+            (user_id, login),
+        ).fetchone()
+        return pinned is not None and pinned["mcp_github_user_id"] == user_id
+    return bound == user_id
+
+
+def is_mcp_owner(identity, *, connection=None) -> bool:
+    """Authorize an authenticated OAuth writer, using the live active Owner row.
+
+    The numeric ID and login come from the server-verified OAuth identity,
+    never from tool arguments. First use pins the immutable ID to the row.
+    No fallback to a static username, actor, or environment role.
+    """
+    from app.mcp_oauth import Identity, WRITE
+
+    if (not isinstance(identity, Identity) or WRITE not in identity.scopes
+            or not isinstance(identity.login, str) or not GITHUB_LOGIN_RE.fullmatch(identity.login)
+            or not isinstance(identity.user_id, str)
+            or not re.fullmatch(r"[1-9][0-9]{0,19}", identity.user_id)):
+        return False
+    try:
+        if connection is not None:
+            return _owner_role(connection, identity.login.lower(), identity.user_id)
+        with get_connection() as conn:
+            return _owner_role(conn, identity.login.lower(), identity.user_id)
+    except Exception as error:
+        # Database errors may contain credentials; fail closed without details.
+        logging.getLogger("uvicorn.error").warning("MCP owner lookup failed: %s", type(error).__name__)
+        return False
+
+
+def has_active_mcp_owner(connection) -> bool:
+    """Whether the mailbox has an active owner to handle new requests."""
+    return connection.execute(
+        "SELECT 1 FROM approved_contributors WHERE role = 'owner' AND status = 'active' LIMIT 1"
+    ).fetchone() is not None
 
 
 class ContributorCreate(BaseModel):
