@@ -135,6 +135,18 @@ choose their own actor names freely.
 - **Keep `main` green:** CI Agent owns getting `main` green and keeping it green. It watches every `main` run, and when `main` goes red it gets the fix opened right away by the Build Agent (Contributor), puts that fix at the front of the queue, and sends it through the pipeline (CI and Code review). It also holds new merges, if needed, until `main` is green again. When `main` goes red frequently, CI Agent investigates the reasons, looking for patterns such as flaky tests, infrastructure problems or timeouts, merges that skipped checks, or tests that are out of date with templates, and proposes solutions to the maintainer.
 - **Conflict backstop:** Once it lands, the main-branch conflict-draft workflow is CI's automatic backstop for its conflict-draft duty.
 
+## Generated test catalog
+
+Only the post-merge job on `main`
+(`.github/workflows/test-catalog-post-merge.yml`) commits
+`backend/app/test_suites_catalog.json`. Pull requests never commit it, and
+`enforce-rules` fails a pull request that changes it. When a `ci-conflict`
+note involves that file, the note tells the owner to merge `main` and take
+`main`'s version (`git checkout origin/main -- backend/app/test_suites_catalog.json`). If the post-merge
+job fails, CI Agent checks whether the App secrets or the ruleset bypass are
+missing and reports that to the maintainer. See
+[Post-merge test catalog](../../ci.md#post-merge-test-catalog).
+
 ## Rules in notes
 
 Every CI Agent note includes the current `Rules: <sha>` on its own line. Get it
