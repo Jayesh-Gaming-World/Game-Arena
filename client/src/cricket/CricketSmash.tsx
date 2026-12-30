@@ -7,8 +7,9 @@ import {Image,type GestureResponderEvent,Modal,Platform,Pressable,ScrollView,Sty
 import {GameFrame,MaximizeButton,gameStageFrame} from "../GameFrame";
 import {clientPlatform} from "../api";
 import type {DailyChallenge,WalletState} from "../wallet";
+import type {Progress} from "../challengeQueue";
 import {CricketChallenges,CricketLeaderboard,CricketNotice} from "./CricketPanels";
-import {cricketScore,loadCricketChallenges,loadCricketIdentity,loadCricketLeaderboard,newShotEventId,recordCricketProgress,submitCricketScore,type CricketIdentity,type CricketLeaderboardEntry} from "./cricketApi";
+import {cricketScore,loadCricketChallenges,loadCricketIdentity,loadCricketLeaderboard,newShotEventId,submitCricketScore,type CricketIdentity,type CricketLeaderboardEntry} from "./cricketApi";
 import Svg,{Circle,Defs,G,LinearGradient,Path,Rect,Stop,Text as SvgText} from "react-native-svg";
 import {Canvas} from "./Canvas";
 import * as T from "three";
@@ -327,13 +328,13 @@ function Scoreboard({current,first,close}:{current:BattingCard;first:BattingCard
   </Modal>;
 }
 
-type Props={name:string;blocked:boolean;onExit:()=>void;onSettings:()=>void;onFeedback:()=>void};
+type Props={name:string;blocked:boolean;onExit:()=>void;onSettings:()=>void;onFeedback:()=>void;reportProgress:(report:Progress)=>boolean;progressWallet?:WalletState};
 export function CricketSmash(props:Props){
   const duel=useDuel("cricket");
   return <CricketMatch key={duel?.room??"solo"} {...props} duel={duel}/>;
 }
 
-function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {duel:ReturnType<typeof useDuel>}){
+function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel,reportProgress,progressWallet}:Props & {duel:ReturnType<typeof useDuel>}){
   const visible=useGameSessionVisible();
   const quality=useCanvasQuality("percentage");
   const [firstRole,setRole]=useState<Role>(duel?.seat===1?"Bowling":"Batting");
@@ -385,6 +386,10 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
     const timer=setTimeout(()=>setNotice(""),4000);
     return ()=>clearTimeout(timer);
   },[notice]);
+  useEffect(()=>{
+    if(!progressWallet)return;
+    setChallenges(progressWallet.challenges??[]);setChallengesError(false);
+  },[progressWallet]);
   async function refreshChallenges(){
     setChallengesLoading(true);
     try{
@@ -420,20 +425,16 @@ function CricketMatch({name,blocked,onExit,onSettings,onFeedback,duel}:Props & {
       wickets:battingFirst?updated.lost:first.lost,
     };
     const points=scorePoints(cricketScore({...totals,overs,won:updated.won,tied:updated.tie,lost:0,battedFirst:battingFirst}),hardcore);
-    const id=await who();
+    reportProgress({game:"cricket",data:{event_id:newShotEventId(),...totals,
+      won:updated.won,tied:updated.tie,overs,batted_first:battingFirst,score:points}});
     setSaveStatus("Saving score…");
     try{
+      const id=await who();
       await submitCricketScore(id,{player_name:name,score:points,platform:clientPlatform(),...totals,overs,
         result:updated.won?"won":updated.tie?"tied":"lost",batted_first:battingFirst});
       setSaveStatus("Score saved to the Cricket Smash leaderboard · "+points+" pts"+(hardcore?" (2× Hardcore)":""));
     }catch{setSaveStatus("Could not save score. You can still play again.");}
-    if(!id.token&&!id.guestId)return;
-    try{
-      applyChallenges(await recordCricketProgress(id,{event_id:newShotEventId(),...totals,
-        won:updated.won,tied:updated.tie,overs,batted_first:battingFirst,score:points}));
-    }catch{
-      // Challenge progress is best effort; the match result still stands.
-    }
+
   }
   const {width,height}=useWindowDimensions();
   const bowling=role==="Bowling", running=phase==="running"||phase==="playback", setup=phase==="setup";

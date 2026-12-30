@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1625,
+  "total_tests": 1626,
   "suites": [
     {
       "suite_name": "security",
@@ -5078,7 +5078,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 875,
+      "test_count": 876,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5949,56 +5949,64 @@
           "test_name": "challenge session preserves owner scope, payload and wallet application",
           "description": "Challenge session preserves owner scope, payload and wallet application.",
           "file_path": "tools/challenge-progress-session.test.mjs",
-          "line_number": 28,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L28"
+          "line_number": 29,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L29"
         },
         {
           "test_id": "tools/challenge-progress-session.test.mjs::challenge session ignores an old identity response after cleanup",
           "test_name": "challenge session ignores an old identity response after cleanup",
           "description": "Challenge session ignores an old identity response after cleanup.",
           "file_path": "tools/challenge-progress-session.test.mjs",
-          "line_number": 49,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L49"
+          "line_number": 50,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L50"
         },
         {
           "test_id": "tools/challenge-progress-session.test.mjs::challenge session propagates a failed delivery so retained events retry",
           "test_name": "challenge session propagates a failed delivery so retained events retry",
           "description": "Challenge session propagates a failed delivery so retained events retry.",
           "file_path": "tools/challenge-progress-session.test.mjs",
-          "line_number": 62,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L62"
+          "line_number": 63,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L63"
+        },
+        {
+          "test_id": "tools/challenge-progress-session.test.mjs::challenge session protects the old owner before React runs cleanup",
+          "test_name": "challenge session protects the old owner before React runs cleanup",
+          "description": "Challenge session protects the old owner before React runs cleanup.",
+          "file_path": "tools/challenge-progress-session.test.mjs",
+          "line_number": 71,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challenge-progress-session.test.mjs#L71"
         },
         {
           "test_id": "tools/challengeQueue.test.mjs::a lost acknowledgement survives reload and replays the same ID only to its owner and API",
           "test_name": "a lost acknowledgement survives reload and replays the same ID only to its owner and API",
           "description": "A lost acknowledgement survives reload and replays the same ID only to its owner and API.",
           "file_path": "tools/challengeQueue.test.mjs",
-          "line_number": 17,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challengeQueue.test.mjs#L17"
+          "line_number": 23,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challengeQueue.test.mjs#L23"
         },
         {
           "test_id": "tools/challengeQueue.test.mjs::a second event queued in flight drains once even with simultaneous retries",
           "test_name": "a second event queued in flight drains once even with simultaneous retries",
           "description": "A second event queued in flight drains once even with simultaneous retries.",
           "file_path": "tools/challengeQueue.test.mjs",
-          "line_number": 40,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challengeQueue.test.mjs#L40"
+          "line_number": 80,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challengeQueue.test.mjs#L80"
         },
         {
           "test_id": "tools/challengeQueue.test.mjs::a previous day's event cannot count toward today's challenges",
           "test_name": "a previous day's event cannot count toward today's challenges",
           "description": "A previous day's event cannot count toward today's challenges.",
           "file_path": "tools/challengeQueue.test.mjs",
-          "line_number": 58,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challengeQueue.test.mjs#L58"
+          "line_number": 98,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challengeQueue.test.mjs#L98"
         },
         {
           "test_id": "tools/challengeQueue.test.mjs::restored Club progress rejects unknown routes and prior-day events",
           "test_name": "restored Club progress rejects unknown routes and prior-day events",
           "description": "Restored Club progress rejects unknown routes and prior-day events.",
           "file_path": "tools/challengeQueue.test.mjs",
-          "line_number": 96,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challengeQueue.test.mjs#L96"
+          "line_number": 144,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/challengeQueue.test.mjs#L144"
         },
         {
           "test_id": "tools/check-pr-rules.test.mjs::owner PR with one feedback reference passes",
@@ -10277,8 +10285,8 @@
           "test_name": "a chosen match collapses other invitations until the next arrival",
           "description": "A chosen match collapses other invitations until the next arrival.",
           "file_path": "tools/multiplayer-layout.test.mjs",
-          "line_number": 345,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/multiplayer-layout.test.mjs#L345"
+          "line_number": 355,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/multiplayer-layout.test.mjs#L355"
         },
         {
           "test_id": "tools/nav-screenshot.test.mjs::PNG compression and small color rounding differences are harmless",
