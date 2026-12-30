@@ -378,7 +378,7 @@ def test_login_restores_returning_player(client: TestClient, monkeypatch: pytest
     )
     assert saved.status_code == 201
 
-    restored = client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
+    restored = single_connection_request(client, monkeypatch, "/api/me", {"Authorization": f"Bearer {token}"})
     assert restored.status_code == 200
     assert restored.json()["display_name"] == nickname
     assert restored.json()["best_score"] == 8
@@ -612,7 +612,7 @@ def test_signed_in_wallet_is_separate_from_guest(client: TestClient, monkeypatch
 
     login = client.post("/api/auth/login", json={"provider": "google", "id_token": "token-wallet"})
     token = login.json()["token"]
-    signed = client.get("/api/wallet", headers={"Authorization": f"Bearer {token}"})
+    signed = single_connection_request(client, monkeypatch, "/api/wallet", {"Authorization": f"Bearer {token}"})
     assert signed.status_code == 200
     assert signed.json()["balance"] == 0
     assert signed.json()["currency"] == "AC"
@@ -806,7 +806,8 @@ def test_browser_cookie_login_and_guest_feedback(client, monkeypatch):
     login = client.post("/api/auth/login", headers=origin, json={"provider": "google", "id_token": "browser"})
     assert login.json()["token"] == "cookie-session"
     assert "httponly" in login.headers["set-cookie"].lower()
-    assert client.get("/api/me").status_code == 200
+    assert single_connection_request(client, monkeypatch, "/api/me").status_code == 200
+    assert single_connection_request(client, monkeypatch, "/api/wallet").status_code == 200
     assert client.post("/api/auth/logout").status_code == 403
     assert client.post("/api/auth/logout", headers=origin).status_code == 200
     guest = {"Origin": "http://localhost:8000", "X-Feedback-Session": str(uuid4())}
@@ -946,3 +947,21 @@ def test_cricket_leaderboard_best_row_metadata_and_deterministic_ties(client: Te
     ]
     assert client.get("/api/leaderboard?game=arrow_legends").json() == []
     assert client.get("/api/stats?game=cricket").json()["games_played"] == 4
+
+
+def single_connection_request(client, monkeypatch, path, headers=None):
+    """Count actual driver connections, not the number of helper invocations."""
+    connect = db.psycopg.connect
+    opened = []
+
+    def counted_connect(*args, **kwargs):
+        connection = connect(*args, **kwargs)
+        opened.append(connection)
+        return connection
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db.psycopg, "connect", counted_connect)
+        response = client.get(path, headers=headers)
+    assert len(opened) == 1, f"{path} opened {len(opened)} database connections"
+    assert all(connection.closed for connection in opened), "A request left a DB connection open"
+    return response

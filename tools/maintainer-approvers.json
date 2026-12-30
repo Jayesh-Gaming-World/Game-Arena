@@ -1,0 +1,7 @@
+{
+  "comment": "Single source of trusted approvers for enforce-rules (feedback #365). source is one of: collaborator-permission (a reviewer whose GitHub repository permission is listed in collaboratorPermissions), team (an active member of the GitHub team below), or logins (a reviewer listed in logins). Change only this file to switch the source. GitHub maintainer access and team membership must be kept in sync with the maintainer role in the private contributor table.",
+  "source": "collaborator-permission",
+  "collaboratorPermissions": ["admin", "maintain"],
+  "team": "Jayesh-Gaming-World/maintainers",
+  "logins": []
+}

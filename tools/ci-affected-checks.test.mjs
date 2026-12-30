@@ -15,7 +15,8 @@ const run = files => BROWSER_CHECKS.filter(check => affectedChecks({ event: "pul
 const pr = files => affectedChecks({ event: "pull_request", files });
 
 test("the check list matches the browser checks in the workflows", () => {
-  const lobby = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  // Feedback #371: the Lobby browser matrix runs in the separate browser workflow.
+  const lobby = readFileSync(new URL("../.github/workflows/browser-tests.yml", import.meta.url), "utf8");
   // Feedback #237: the plan job builds the dynamic matrix from LOBBY_MATRIX.
   const matrix = new Set(LOBBY_MATRIX.map(entry => entry.suite));
   assert.deepEqual(new Set(BROWSER_CHECKS), new Set([...matrix, "browser", "two-players"]));
@@ -274,11 +275,14 @@ test("pushes to main and manual runs run every backend and Node test", () => {
 });
 
 test("docs-only changes run no backend tests and no web build", () => {
-  const result = gate(["docs/ci.md", "README.md"]);
-  assert.deepEqual(result.backend, []);
-  assert.equal(result.web, false);
+  for (const file of ["docs/ci.md", "docs/ci-commands.md"]) {
+    const result = gate([file, "README.md"]);
+    assert.deepEqual(result.backend, []);
+    assert.equal(result.web, false);
+    assert.ok(result.node.length < 30, "docs run only the docs tests");
+  }
+  const result = gate(["docs/ci-commands.md", "README.md"]);
   assert.ok(Array.isArray(result.node) && result.node.includes("tools/ci-guide.test.mjs"));
-  assert.ok(result.node.length < 30, "docs run only the docs tests");
 });
 
 test("workflow-only changes run the CI Node tests, not backend tests", () => {

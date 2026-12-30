@@ -11,7 +11,7 @@ const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const sorted = values => [...new Set(values)].sort();
 const union = (left, right) => left === "all" || right === "all" ? "all" : sorted([...left, ...right]);
 const workflowOwners = {
-  ".github/workflows/lobby-smoke.yml": "browser",
+  ".github/workflows/browser-tests.yml": "browser",
   ".github/workflows/multiplayer-browser.yml": "two-players",
 };
 const directCommandOwners = {

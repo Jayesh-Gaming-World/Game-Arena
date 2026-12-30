@@ -189,7 +189,7 @@ GAME_CHALLENGES: dict[str, list[dict[str, Any]]] = {
 }
 
 
-class CricketMatchReport(BaseModel):
+class CricketMatchReport(QueuedReport):
     """Sent once per finished Cricket Smash match."""
 
     event_id: str = EVENT_ID
@@ -409,6 +409,7 @@ def record_cricket(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
     return record_game_progress(
         "cricket",
         user_id,
@@ -458,7 +459,7 @@ def record_bowling(
     )
 
 
-class PenaltyKickReport(BaseModel):
+class PenaltyKickReport(QueuedReport):
     """Sent once per kick in Penalty Kings."""
 
     event_id: str = EVENT_ID
@@ -485,6 +486,7 @@ def record_penalty(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
     return record_game_progress(
         "penalty",
         user_id,
@@ -500,7 +502,7 @@ def record_penalty(
     )
 
 
-class HyperPuckReport(BaseModel):
+class HyperPuckReport(QueuedReport):
     """Sent after each goal you score in Hyper Puck, and once when a match ends."""
 
     event_id: str = EVENT_ID
@@ -528,6 +530,7 @@ def record_hyper_puck(
     x_guest_id: str | None = Header(default=None, alias="X-Guest-Id"),
 ) -> WalletOut:
     user_id, guest_id = require_wallet_owner(authorization, x_guest_id)
+    payload.check_scope(user_id, guest_id)
     return record_game_progress(
         "hyper_puck",
         user_id,

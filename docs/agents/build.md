@@ -64,6 +64,18 @@ choose their own actor names freely.
   request per item. The pull request title ends with `(#id)`, and the body
   starts with the three header lines described in
   [ownership.md](ownership.md#the-lifecycle-owner-line).
+- **PR authoring.** When an agent on a maintainer's account opens a rule-file
+  PR (any PR touching a protected rule file: `AGENTS.md`, `CLAUDE.md`,
+  `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
+  `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md`, `.github/**`) or
+  a PR touching another protected file in `PROTECTED_PATHS`, the GitHub App
+  `game-arena-grok-bot[bot]` opens it, so a human maintainer who is not the
+  author can approve it. Every other agent PR is opened and pushed as the
+  maintainer's own login with the maintainer's push token, never as the App.
+  The Code Review Agent still posts its verdicts as the App. Being the PR
+  author never satisfies `enforce-rules` for rule files: only a trusted human
+  maintainer's `APPROVED` review on the current head does, and an approval
+  from the PR author does not count.
 - Opens every pull request as a draft. Keeps it a draft while the work is
   unfinished. Once the work is finished, tested locally and pushed, marks it
   ready for review, with no claim and without waiting for CI.
@@ -161,10 +173,13 @@ choose their own actor names freely.
   old and new head SHAs, conflicted files and their resolution, the tests
   run and their results, the ready state, the claim outcome and anything
   unresolved.
-- `jayeshVenkat`'s Build Agent may push its branches directly to the
-  upstream repository using an ephemeral authorization that is never printed
-  or stored in git configuration, and opens pull requests through the GitHub
-  connector.
+- `jayeshVenkat`'s Build Agent may push its branches directly to the upstream
+  repository using an ephemeral authorization that is never printed or stored
+  in git configuration. A Build Agent on a maintainer's account opens and
+  pushes its PRs as the maintainer's login (for example `jayeshVenkat`) with
+  the push token, and never uses that token for reviews or approvals. The
+  exception is rule-file PRs and PRs touching other files in
+  `PROTECTED_PATHS`, which the GitHub App `game-arena-grok-bot[bot]` opens.
 
 ## Never
 
