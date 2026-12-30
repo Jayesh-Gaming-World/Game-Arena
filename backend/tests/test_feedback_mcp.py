@@ -15,7 +15,12 @@ RESOURCE = ORIGIN + "/mcp"
 REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
 VERIFIER = "v" * 64
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
-EXPECTED_WRITER_TOOLS = {
+EXPECTED_AGENT_WORK_TOOLS = {
+    "register_agent", "agent_heartbeat", "list_agents", "list_agent_requests", "get_agent_request",
+    "create_agent_request", "claim_agent_request", "renew_agent_claim", "update_agent_request",
+    "submit_agent_result", "release_agent_request", "close_agent_request",
+}
+EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
     "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
@@ -820,3 +825,110 @@ def test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle():
         "Review knowledge is OPTIONAL",
     ]:
         assert expected in INSTRUCTIONS
+
+
+def test_agent_work_tools_require_active_writer(client, github):
+    """MCP discovery and direct calls are denied to readers, including read tools."""
+    _, owner = sign_in(client, github)
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    github["id"] = 303
+    _, reader = sign_in(client, github, "readerdev")
+    for token in (owner, contributor):
+        tools = {
+            tool["name"]: tool
+            for tool in rpc(client, token["access_token"], "tools/list").json()["result"]["tools"]
+        }
+        assert set(tools) >= EXPECTED_AGENT_WORK_TOOLS
+        for name in EXPECTED_AGENT_WORK_TOOLS:
+            assert tools[name]["securitySchemes"] == [{"type": "oauth2", "scopes": ["feedback:write"]}]
+        assert tools["list_agents"]["annotations"]["readOnlyHint"] is True
+        assert tools["register_agent"]["annotations"]["readOnlyHint"] is False
+
+    reader_token = reader["access_token"]
+    tools = rpc(client, reader_token, "tools/list").json()["result"]["tools"]
+    assert not EXPECTED_AGENT_WORK_TOOLS.intersection(tool["name"] for tool in tools)
+    for name in EXPECTED_AGENT_WORK_TOOLS:
+        denied = call(client, reader_token, name)
+        assert denied["isError"] is True
+        assert "Insufficient scope" in denied["content"][0]["text"]
+        assert "structuredContent" not in denied
+
+
+@pytest.fixture
+def agent_work_mcp_db(client):
+    with db.get_connection() as connection:
+        connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
+    yield
+    with db.get_connection() as connection:
+        connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
+
+
+def test_agent_work_mcp_register_and_route_test_request(client, github, agent_work_mcp_db):
+    """Real OAuth identities exchange a capability-routed work request without PR authority."""
+    from uuid import uuid4
+
+    suffix = uuid4().hex[:8]
+    requester_actor = "build-" + suffix
+    executor_actor = "test-" + suffix
+    _, owner = sign_in(client, github)
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    requester = owner["access_token"]
+    executor = contributor["access_token"]
+    requester_args = {"actor": requester_actor, "environment": "local"}
+    executor_args = {"actor": executor_actor, "environment": "local"}
+
+    for token, agent, docker in ((requester, requester_args, False), (executor, executor_args, True)):
+        registered = call(
+            client, token, "register_agent", **agent,
+            repo_access=True, workspace_write=True, docker_access=docker,
+        )
+        assert registered["isError"] is False, registered
+
+    registry = call(client, requester, "list_agents")["structuredContent"]["agents"]
+    request_agent = next(a for a in registry if a["actor"] == requester_actor)
+    execute_agent = next(a for a in registry if a["actor"] == executor_actor)
+    assert request_agent["login"] == "jayeshvenkat"
+    assert execute_agent["login"] == "second-writer"
+    assert set(request_agent["capabilities"]) == {"build"}
+    assert set(execute_agent["capabilities"]) == {"build", "test", "fix"}
+
+    created = call(
+        client, requester, "create_agent_request", **requester_args, capability="test",
+        title="MCP integration validation " + suffix, instructions="Test the exact supplied revision.",
+        target_agent_id=execute_agent["agent_id"], idempotency_key="route-" + suffix,
+        head_sha="a" * 40,
+    )
+    assert created["isError"] is False, created
+    listed = call(client, executor, "list_agent_requests", **executor_args)
+    assert listed["isError"] is False, listed
+    work = next(row for row in listed["structuredContent"]["requests"]
+                if row["title"] == "MCP integration validation " + suffix)
+    assert work["target_agent_id"] == execute_agent["agent_id"]
+    assert work["requester_agent_id"] == request_agent["agent_id"]
+    assert work["head_sha"] == "a" * 40
+    assert work["status"] == "pending"
+    assert work["pr_number"] is None
+    request_id = work["request_id"]
+
+    claimed = call(client, executor, "claim_agent_request", **executor_args,
+                   request_id=request_id, invocation_id="claim-" + suffix)
+    assert claimed["isError"] is False, claimed
+    fetched = call(client, executor, "get_agent_request", **executor_args, request_id=request_id)
+    assert fetched["isError"] is False, fetched
+    job = fetched["structuredContent"]["request"]
+    assert job["status"] == "in_progress" and job["executor_agent_id"] == execute_agent["agent_id"]
+    proof = {"request_id": request_id, "invocation_id": "claim-" + suffix,
+             "generation": job["generation"]}
+    # The requester may not act as the executor, even with the correct fence.
+    forbidden = call(client, requester, "submit_agent_result", **requester_args, **proof,
+                     outcome="passed", result="Not validated by this agent.")
+    assert forbidden["isError"] is True
+    passed = call(client, executor, "submit_agent_result", **executor_args, **proof,
+                  outcome="passed", result="Synthetic test evidence.")
+    assert passed["isError"] is False, passed
+    closed = call(client, requester, "close_agent_request", **requester_args, request_id=request_id)
+    assert closed["isError"] is False, closed
+    stored = call(client, requester, "get_agent_request", **requester_args, request_id=request_id)
+    assert stored["structuredContent"]["request"]["status"] == "closed"

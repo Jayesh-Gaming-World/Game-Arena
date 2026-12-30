@@ -75,6 +75,9 @@ def initialize_feature_schemas() -> None:
     from app.pr_inbox import init_pr_inbox
 
     init_pr_inbox()
+    from app.agent_work import init_agent_work
+
+    init_agent_work()
     from app.bot_actions import init_bot_actions
 
     init_bot_actions()

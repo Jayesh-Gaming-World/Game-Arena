@@ -39,10 +39,21 @@ test("Bot Actions request never sends the web cookie-session marker as a bearer 
   assert.equal(mod.calls[1].path, "/api/dev/agent-communication/actions?status=pending");
 });
 
-test("Agent Communication and Bot Actions keep the server's plain-English error detail (#389)", async () => {
+test("Agent Collaboration request uses shared cookie-aware read-only API", async () => {
+  const mod = await loadApi("client/src/dev/agentCollaborationApi.ts");
+  await mod.getAgentCollaboration("https://fixture.invalid", "cookie-session");
+  await mod.getAgentCollaboration("https://fixture.invalid", "native-token");
+  await mod.getAgentCollaboration("https://fixture.invalid", "");
+  assert.deepEqual(mod.calls.map(c => c.init.headers), [{}, { Authorization: "Bearer native-token" }, {}]);
+  assert.equal(mod.calls[0].path, "/api/dev/agent-collaboration");
+  assert.ok(mod.calls.every(c => c.init.cache === "no-store" && !c.init.method));
+});
+
+test("Agent Communication, Agent Collaboration and Bot Actions keep the server's plain-English error detail (#389)", async () => {
   const { stripTypeScriptTypes } = await import("node:module");
   for (const [path, call] of [
     ["client/src/dev/agentCommunicationApi.ts", "getAgentCommunication"],
+    ["client/src/dev/agentCollaborationApi.ts", "getAgentCollaboration"],
     ["client/src/dev/botActionsApi.ts", "getBotActionCatalog"],
   ]) {
     const auth = read("client/src/auth.ts").match(/export function authHeaders\(token: string\): Record<string, string> \{[\s\S]*?\n\}/)[0];
