@@ -239,7 +239,7 @@ test("V2 ships archived, registered beside V1, and needs no 3D code", async () =
 });
 
 test("CI runs the Hyper Puck V2 browser check (#212)", () => {
-  const workflow = read(".github/workflows/lobby-smoke.yml");
+  const workflow = read(".github/workflows/browser-tests.yml");
   // Feedback #237: the plan job builds the browser matrix from LOBBY_MATRIX.
   // LOBBY_MATRIX is imported at the top of this file.
   const entry = LOBBY_MATRIX.find(entry => entry.check === "Hyper Puck V2 UI");

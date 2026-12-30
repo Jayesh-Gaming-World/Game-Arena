@@ -430,19 +430,16 @@ other assistant or scheduler, and human contributors.
 - **No retries or reruns.** Failed GitHub Actions jobs are never retried or
   rerun, including test failures, flakes and infrastructure failures. This
   covers the four mandatory checks (`enforce-rules`, `security`,
-  `game-performance` and `watchdog`) and every path-scoped browser check.
+  `game-performance` and `watchdog`) and every browser check in Browser tests.
   Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all jobs**,
   and do not ask anyone to.
 - **No empty commits.** Empty commits to retrigger CI are banned.
 - **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
   checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
   **and** every selected path-scoped check that runs on that pull request
-  must pass on the latest head. A Lobby startup browser check that
-  path scoping does not select is left out of the dynamic matrix, so it never
-  starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts when
-  it is not needed: it logs `Skipping two-players` and exits 0, which counts
-  as a pass. A failed or pending selected check, or a selected check that
+  must pass on the latest head. Browser checks do not run on pull requests
+  (feedback #371), so a missing browser check does not block review or merge.
+  A failed or pending selected check, or a selected check that
   should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
 - **Action on failure.** Inspect the failed job log. Fix any problem in the
@@ -586,17 +583,20 @@ sends it back to draft, the author acquires `address_ci_failures` with
 `claim_pr_job` before making changes, then pushes and marks it ready again.
 
 A merge is blocked when `enforce-rules`, `security`, `game-performance`
-or `watchdog` fails, and also when any selected path-scoped check that runs
-on the pull request fails, including `Dialog regressions` or `two-players`
-when path selection runs them. For failed GitHub Actions jobs, see
+or `watchdog` fails, and also when any other selected check that runs
+on the pull request fails. Browser checks do not run on pull requests
+(feedback #371). For failed GitHub Actions jobs, see
 [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 
-Pull requests run **path-scoped** browser checks: only the browser checks that
-cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. Since feedback #237, the four mandatory checks and the browser suites share the Lobby startup workflow: a fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and those browser checks start alongside the four mandatory checks (the run is cancelled if a mandatory check fails), at most 4 at a time on pull requests and 4 on `main` (at most 7 runners for each admitted pull request; up to 3 admitted pull requests run at once) (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If that post-merge run fails,
+Pull requests and pushes to `main` do not run the browser test suite (feedback #371).
+The full browser suite runs in the separate Browser tests workflow
+(`browser-tests.yml`), nightly at 10:00 UTC and on manual dispatch; it is not a
+required check and not part of admission (see
+[Browser tests run separately](docs/ci.md#browser-tests-run-separately)).
+Since feedback #237, the four mandatory checks share the Lobby startup workflow, and a fast `plan` job still builds the dynamic browser matrix, which the separate Browser tests workflow uses (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If a post-merge run on `main` fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
-[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main).
 
 `ci-admission` is green with admitted yes/no. It reads the pull request's
 current labels from the GitHub API and outputs `admitted=true` or
