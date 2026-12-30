@@ -24,6 +24,20 @@ type Storage = {
 
 const day = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles" });
 
+// apiRequest throws an ApiError with these fields. Keep the queue independent
+// of platform-specific transport imports and treat unknown exceptions as retryable.
+function refusal(error: unknown): "retry" | "suspended" | "permanent" {
+  if (typeof error !== "object" || error === null) return "retry";
+  const { name, status, detail } = error as { name?: unknown; status?: unknown; detail?: unknown };
+  if (name !== "ApiError" || typeof status !== "number" || !Number.isInteger(status)) return "retry";
+  if (status === 423) return "suspended";
+  // A cookie/account switch can return this conflict. Only the original owner
+  // may replay it; don't discard valid progress because the active wallet changed.
+  if (status === 409 && detail === "The active wallet has changed.") return "retry";
+  if (status === 401 || status === 408 || status === 425 || status === 429) return "retry";
+  return status >= 400 && status < 500 ? "permanent" : "retry";
+}
+
 // Store individual events so one tab cannot overwrite another tab's pending progress.
 // Only the running app supplies credentials, never the persisted event.
 export function challengeQueue(
@@ -54,6 +68,13 @@ export function challengeQueue(
     await restored;
     if (!active || busy) return;
     busy = true;
+    let suspended = false;
+    const reportNotice = (retrying: boolean) => {
+      if (!active) return;
+      const pendingNotice = retrying ? "Challenge progress pending · retrying" : "";
+      const suspendedNotice = suspended ? "Challenge progress pending · waiting for game availability" : "";
+      notify([lastNotice, suspendedNotice, pendingNotice].filter(Boolean).join(" · "));
+    };
     try {
       for (const [key, event] of pending) {
         if (!active) return;
@@ -63,15 +84,26 @@ export function challengeQueue(
         } else {
           try {
             await send(event);
-          } catch {
-            if (active) notify("Challenge progress pending · retrying");
-            return;
+          } catch (error) {
+            if (!active) return;
+            const result = refusal(error);
+            if (result === "suspended") {
+              // Leave the original entry intact for this owner/day. A suspended
+              // game must not prevent reports from other games from being sent.
+              suspended = true;
+              continue;
+            }
+            if (result === "retry") {
+              reportNotice(true);
+              return;
+            }
+            lastNotice = "Unconfirmed challenge progress was rejected";
           }
         }
         pending.delete(key);
         await storage.removeItem(key).catch(() => {});
       }
-      if (active) notify(lastNotice);
+      reportNotice(false);
       lastNotice = "";
     } finally {
       busy = false;
