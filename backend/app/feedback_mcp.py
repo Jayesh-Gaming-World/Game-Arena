@@ -14,7 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from app import bot_collaboration, ci_queue, mcp_oauth, pr_lifecycle, review_knowledge
+from app import bot_actions, bot_collaboration, ci_queue, mcp_oauth, pr_lifecycle, review_knowledge
 from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from app.db import get_connection
@@ -66,7 +66,10 @@ INSTRUCTIONS = (
     "the Build role. Contributor agents build fixes and features and never request reruns. CI declines "
     "every rerun-request. All four mandatory checks (enforce-rules, security, game-performance, watchdog) "
     "and every selected path-scoped check must pass before a pull request is reviewed or merged. "
-    "See AGENTS.md and docs/ci.md."
+    "See AGENTS.md and docs/ci.md. "
+    "Publish and discover bot actions with the bot action catalog (docs/bot-actions.md): Build Agents "
+    "request admin actions with request_admin_action; only admin agents, such as CI Agent "
+    "and Code Review Agent, fulfil them."
 )
 MAX_BODY = 64 * 1024
 # Browsers send Origin; server-side and desktop MCP clients normally do not.
@@ -372,6 +375,14 @@ TOOLS.extend([
                    "entries": {"type": "array", "items": _QUEUE_ENTRY, "maxItems": 400}},
                   ("bot_slug", "entries")), WRITE, read_only=False),
 ])
+BOT_ACTION_TOOL_NAMES = frozenset(item["name"] for item in bot_actions.TOOL_DEFINITIONS)
+TOOLS.extend(
+    _tool(item["name"], item["title"], item["description"],
+          _schema(item["properties"], tuple(item["required"])),
+          READ if item["name"] in bot_actions.READ_TOOLS else WRITE,
+          read_only=item["read_only"])
+    for item in bot_actions.TOOL_DEFINITIONS
+)
 TOOLS.append(_tool(
     "list_maintainer_apps", "List registered maintainer Apps",
     "Read-only list of active maintainer agent GitHub Apps registered in the private maintainer_apps table. "
@@ -503,6 +514,14 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
             value = function(identity) if name == "ci_queue_state" else function(identity, arguments)
             return jsonable_encoder(value)
         except ci_queue.CIQueueError as error:
+            raise ToolError(str(error)) from error
+    if name in BOT_ACTION_TOOL_NAMES:
+        # Discovery filtering is a convenience; dispatch re-checks admin identity.
+        if name in bot_actions.ADMIN_TOOLS and not bot_actions.is_admin(identity):
+            raise ToolError("This tool requires an admin bot (active Owner in the contributor database).")
+        try:
+            return bot_actions.dispatch(name, arguments, identity)
+        except bot_actions.BotActionError as error:
             raise ToolError(str(error)) from error
     if name == "who_am_i":
         return {
@@ -689,7 +708,9 @@ def _dispatch(message: dict, headers, identity: Identity, origin: str) -> Respon
                             if tool["securitySchemes"][0]["scopes"][0] in identity.scopes
                             and (tool["name"] not in MAINTAINER_BOT_TOOLS
                                  or maintainer)
-                            and _ci_queue_tool_allowed(tool["name"], identity)]}
+                            and _ci_queue_tool_allowed(tool["name"], identity)
+                            and (tool["name"] not in bot_actions.ADMIN_TOOLS
+                                 or bot_actions.is_admin(identity))]}
         cache = {"ttlMs": 0, "cacheScope": "private"}
     elif method == "tools/call":
         name, arguments = params.get("name"), params.get("arguments")
