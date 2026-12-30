@@ -568,6 +568,22 @@
       "full": false
     },
     {
+      "id": "ci-conflict-draft",
+      "paths": [
+        "tools/conflict-draft.mjs"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [],
+      "backendTests": [],
+      "nodeTests": [
+        "tools/conflict-draft.test.mjs"
+      ],
+      "routeTests": [],
+      "full": true
+    },
+    {
       "id": "ci-mandatory-cancellation",
       "paths": [
         "tools/cancel-pr-run-on-mandatory-failure.mjs",
