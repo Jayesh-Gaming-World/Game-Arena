@@ -767,7 +767,7 @@ async function exercise(browser, mobile) {
     await details.getByText("Latest checkpoint", { exact: true }).first().waitFor();
     const detailText = await details.innerText();
     for (const text of ["Claim held for", "Action elapsed", "Lease expires", "Last renewal", "Claim generation",
-      "Current action", "Desktop checks passed. Mobile browser verification running."]) {
+      "Agent Action", "Desktop checks passed. Mobile browser verification running."]) {
       assert.ok(detailText.toLowerCase().includes(text.toLowerCase()), label + " detail missing " + text);
     }
     assert.match(detailText, /(?:6m\s+(4[0-9]|5[0-9])s|7m\s+[0-9]s)/i, label + " claim age derived from server snapshot");
@@ -780,7 +780,7 @@ async function exercise(browser, mobile) {
     assert.equal((holderText.match(/vsundramurthy/g) || []).length, 1, label + " claim holder does not repeat the owner login");
     const doneDetail = await details.locator('.devgw-claim-detail[data-claim-status="completed"]').innerText();
     assert.match(doneDetail, /^✓\s*Address CI failures/);
-    assert.doesNotMatch(doneDetail, /Lease expires|Current action|Claim held for|Last renewal/i, label + " finished job details stay relevant");
+    assert.doesNotMatch(doneDetail, /Lease expires|Agent Action|Claim held for|Last renewal/i, label + " finished job details stay relevant");
     assert.ok(!detailText.includes("invocation_id"), label + " no proof secret shown");
     await assertLayout(page, monitor, label + " workflow detail");
     await details.getByText("Claim held for", { exact: true }).first().scrollIntoViewIfNeeded();

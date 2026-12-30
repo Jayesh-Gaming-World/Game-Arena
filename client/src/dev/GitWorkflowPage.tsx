@@ -113,14 +113,14 @@ function ClaimGroup({ claim, row, now }: { claim: WorkflowClaim; row: WorkflowRo
   const owner = claim.owner_login ?? row.owner_login;
   return <div className="devgw-claim-row" data-claim-status={state} data-job-type={claim.job_type}>
     <div>
-      <span className="devgw-mobile-label">Bot / worker</span>
+      <span className="devgw-mobile-label">Agent Log</span>
       <strong className="devgw-owner">{ownerActorLabel(owner, actor)}</strong>
       <JobLine claim={claim} now={now} />
       <ReviewCommentsLink claim={claim} row={row} />
       {claim.worker_id ? <small>Held {elapsedLabel(claim.claimed_at, now)}</small> : null}
     </div>
     <div>
-      <span className="devgw-mobile-label">{done ? "Result" : "Current action"}</span>
+      <span className="devgw-mobile-label">{done ? "Result" : "Agent Action"}</span>
       {done ? null : <strong>{claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"}</strong>}
       {claim.active_action ? <small>Elapsed {elapsedLabel(claim.action_started_at, now)}</small> : null}
       <ClaimPill status={state} tick={claimShowsTick(claim, now)} claim={claim} />
@@ -142,7 +142,7 @@ function EmptyClaim({ row }: { row: WorkflowRow }) {
       <small>No recorded claim</small>
     </div>
     <div>
-      <span className="devgw-mobile-label">Current action</span>
+      <span className="devgw-mobile-label">Agent Action</span>
       <strong>Not tracked</strong>
       <small>No recorded lifecycle action</small>
     </div>
@@ -227,7 +227,7 @@ function WorkflowDetail({ row, now }: { row: WorkflowRow; now: number | null }) 
         <dl className="devgw-metrics">
           {done ? null : <>
           <Metric label="Claim holder" value={claim.worker_id ? [ownerActorLabel(claim.owner_login ?? row.owner_login, claim.actor ?? row.actor), workerLabel(claim.worker_id)].join(" · ") : "None"} />
-          <Metric label="Current action" value={claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"} />
+          <Metric label="Agent Action" value={claim.active_action ? workflowActionLabel(claim.active_action) : "No action locked"} />
           <Metric label="Claim held for" value={claim.worker_id ? elapsedLabel(claim.claimed_at, now) : "—"} sub={claim.claimed_at ? `Since ${displayTime(claim.claimed_at)}` : undefined} />
           <Metric label="Action elapsed" value={claim.active_action ? elapsedLabel(claim.action_started_at, now) : "—"} sub={claim.action_started_at ? `Since ${displayTime(claim.action_started_at)}` : undefined} />
           <Metric label="Lease expires" value={leaseLabel(claim, now)} sub={claim.lease_expires_at ? displayTime(claim.lease_expires_at) : undefined} />
@@ -435,7 +435,7 @@ export function GitWorkflowPage({ apiBase, token, onBack, onFeedbacks, onClose, 
         {data ? <span className="devgw-muted">Feedback &amp; claims {displayTime(data.server_time)} · {error ? "refresh failed" : liveState === "paused" ? "paused" : liveState === "stale" ? "refresh delayed" : "auto-refresh 5s"} · GitHub observed {displayTime(data.github_observed_at)}{parsedTime(data.github_observed_at) !== null && now !== null ? ` (${elapsedLabel(data.github_observed_at, now)} ago)` : ""}</span> : null}
       </div>
       <div className="devgw-list" aria-busy={loading || connecting}>
-        <div className="devgw-tablehead" aria-hidden="true"><span>Feedback / PR</span><span>Workflow stage</span><span>Bot / worker</span><span>Current action</span><span>Lease remaining</span></div>
+        <div className="devgw-tablehead" aria-hidden="true"><span>Feedback / PR</span><span>Workflow stage</span><span>Agent Log</span><span>Agent Action</span><span>Lease remaining</span></div>
         {visible.map((row) => {
           const key = workflowRowKey(row);
           const expanded = selectedKey === key;
