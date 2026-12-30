@@ -28,6 +28,14 @@ Only maintainers can run the Code Review Agent.
   CI Agent.
 - Posts every review as a review on the GitHub pull request, not as a chat
   summary.
+- **Verdict identity.** The Code Review Agent posts its verdicts as the
+  GitHub App `game-arena-grok-bot[bot]`, using `APPROVE` or
+  `REQUEST_CHANGES`. On a pull request the App itself authored, GitHub
+  blocks a self-review, so there it posts a `COMMENT` review carrying
+  `<!-- review-approved:<full head sha> -->` or
+  `<!-- review-changes:<full head sha> -->`, and CI Agent treats that
+  comment as the verdict. Agents never submit `APPROVED` or
+  `CHANGES_REQUESTED` reviews through a maintainer's account or token.
 - Records every real review finding as a lesson in the
   [review knowledge catalog](../../review-knowledge.md).
 - In chat, pull request comments and notes, calls the agents "CI Agent",
@@ -56,9 +64,12 @@ Request changes, and list the fix, when a PR:
 
 ## Rule-file changes
 
-- Every change to a rule file needs Jayesh's own approval before merge, even
-  when a maintainer agent wrote it. A review of a rule-file PR states clearly
-  that Jayesh still has to approve it.
+- Every change to a rule file needs a human maintainer's own approval on the
+  pull request's current head before merge, even when a maintainer agent
+  wrote it. Only a human maintainer's approval satisfies a rule-file gate;
+  the Code Review Agent's verdict is the App's review and does not satisfy
+  it. A review of a rule-file PR states clearly that a human maintainer
+  still has to approve it.
 - When reviewing docs PRs, check that every item in the CI Agent's master
   list of rules landed in some doc.
 

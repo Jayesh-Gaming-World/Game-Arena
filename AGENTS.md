@@ -514,11 +514,23 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - **Read-only for everyone else.** All non-maintainer contributors must
   treat protected files as read-only.
 - **Approval on the current head.** A pull request that changes a protected
-  repository file passes `enforce-rules` when its author is `jayeshVenkat`,
-  or when `jayeshVenkat` has an `APPROVED` review on that pull request's
-  current head SHA. An approval on an older head does not count, and neither
-  does an approval from any other account. The check re-runs when a review
-  is submitted or dismissed.
+  repository file passes `enforce-rules` only when a human maintainer has an
+  `APPROVED` review on that pull request's current head SHA. Being the pull
+  request author does not pass the check, even for a maintainer. An approval
+  on an older head does not count, and a later plain comment does not cancel
+  an approval. Only a human maintainer's approval satisfies a rule-file
+  gate. Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews
+  through a maintainer's account or token, and reviews from bot accounts (a
+  reviewer whose GitHub type is `Bot`, or whose login ends in `[bot]`) never
+  count. The Code Review Agent's verdict is the review posted by the GitHub
+  App `game-arena-grok-bot[bot]`; it is a code review, not a maintainer
+  approval. Maintainers are the accounts with the maintainer role in the
+  private contributor table. Workflows cannot read that table, so CI decides
+  who counts as a maintainer approver from GitHub, using the single config
+  `tools/maintainer-approvers.json` (by default, a reviewer with admin or
+  maintain permission on this repository). GitHub maintainer access must be
+  kept in sync with the maintainer role in that table. The check re-runs
+  when a review is submitted or dismissed.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for

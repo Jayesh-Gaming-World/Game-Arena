@@ -12,6 +12,8 @@ test("Lobby startup re-runs enforce-rules when a review is submitted or dismisse
   assert.match(job, /github\.event_name == 'pull_request_review'/);
   assert.match(job, /pulls\/\$\{PR_NUMBER\}\/reviews/);
   assert.match(job, /PR_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(job, /node tools\/maintainer_approvers\.mjs pr-reviews-pages\.json pr-trusted-approvers\.json/);
+  assert.match(job, /trustedApprovers,/);
 });
 
 test("a review event does not start plan, security, game-performance or watchdog", () => {

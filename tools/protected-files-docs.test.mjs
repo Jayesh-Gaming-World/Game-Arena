@@ -88,7 +88,7 @@ test("enforce-rules still blocks non-maintainer protected-file changes", async (
   assert.match(workflow, /node tools\/check_pr_rules\.mjs/);
 });
 
-test("protected-file docs say a current-head approval from jayeshVenkat passes enforce-rules", () => {
+test("protected-file docs say a current-head approval from a maintainer passes enforce-rules", () => {
   for (const doc of ["AGENTS.md", "CONTRIBUTING.md", "docs/agents/maintainer/ci.md", "docs/ci.md"]) {
     const text = readFileSync(resolve(root, doc), "utf8").replace(/\s+/g, " ");
     assert.match(text, /APPROVED` review on that pull request's current head SHA/, doc);

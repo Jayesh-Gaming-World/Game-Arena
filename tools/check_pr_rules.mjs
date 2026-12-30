@@ -15,7 +15,6 @@ import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT } from "./approved_contribu
 
 export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_gate.mjs";
 
-export const OWNER = "jayeshvenkat";
 
 export const PROTECTED_PATHS = [
   "AGENTS.md",
@@ -110,10 +109,14 @@ function noTestsReason(body) {
 }
 
 
-const MAINTAINER = "jayeshvenkat";
-
 function reviewLogin(review) {
   return String(review?.user?.login ?? "").trim().toLowerCase();
+}
+
+/** Bot accounts (user.type Bot, or a login ending in [bot]) are never human maintainers. */
+export function isBotReview(review) {
+  const type = String(review?.user?.type ?? "").trim().toLowerCase();
+  return type === "bot" || /\[bot\]$/i.test(String(review?.user?.login ?? "").trim());
 }
 
 function reviewTime(review) {
@@ -129,7 +132,7 @@ function reviewTime(review) {
 export function latestReviewFor(reviews, login) {
   const want = String(login ?? "").trim().toLowerCase();
   const decisive = (Array.isArray(reviews) ? reviews : [])
-    .filter((review) => reviewLogin(review) === want)
+    .filter((review) => reviewLogin(review) === want && !isBotReview(review))
     .filter((review) => {
       const state = String(review?.state ?? "").toUpperCase();
       return state !== "COMMENTED" && state !== "PENDING";
@@ -139,36 +142,47 @@ export function latestReviewFor(reviews, login) {
 }
 
 /**
- * True when jayeshVenkat's latest review is APPROVED and was submitted on
- * the pull request's current head SHA.
+ * True when some trusted approver's latest review is APPROVED and was
+ * submitted on the pull request's current head SHA. trustedApprovers is the
+ * list of reviewer logins that the workflow resolved from the single
+ * approver config (tools/maintainer-approvers.json). An approval by the pull
+ * request author never counts. A later COMMENTED review does not cancel an
+ * approval; a later DISMISSED or CHANGES_REQUESTED review does.
  */
-export function maintainerApprovedCurrentHead(reviews, headSha) {
+export function maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers = [], author = "") {
   const head = String(headSha ?? "").trim().toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(head)) return false;
-  const latest = latestReviewFor(reviews, MAINTAINER);
-  if (!latest) return false;
-  if (String(latest.state ?? "").toUpperCase() !== "APPROVED") return false;
-  return String(latest.commit_id ?? "").trim().toLowerCase() === head;
+  const authorLogin = String(author ?? "").trim().toLowerCase();
+  const trusted = [...new Set((Array.isArray(trustedApprovers) ? trustedApprovers : [])
+    .map((l) => String(l ?? "").trim().toLowerCase())
+    .filter((l) => l && l !== authorLogin && !/\[bot\]$/i.test(l)))];
+  return trusted.some((login) => {
+    const latest = latestReviewFor(reviews, login);
+    if (!latest) return false;
+    if (String(latest.state ?? "").toUpperCase() !== "APPROVED") return false;
+    return String(latest.commit_id ?? "").trim().toLowerCase() === head;
+  });
 }
 
 /**
  * Evaluate all rules. Returns { ok, errors, warnings, feedbackIds, protectedChanges }.
  */
-export function evaluatePrRules({ author = "", title = "", body = "", files = [], reviews = [], headSha = "" } = {}) {
+export function evaluatePrRules({ author = "", title = "", body = "", files = [], reviews = [], headSha = "", trustedApprovers = [] } = {}) {
   const errors = [];
   const warnings = [];
   const paths = changedPaths(files);
   const who = String(author ?? "").trim();
 
-  // Rule 1: protected rule files pass when the author is jayeshVenkat, or
-  // when jayeshVenkat's latest review is APPROVED on the current head SHA.
+  // Rule 1: protected rule files pass only when a trusted maintainer
+  // approver's latest review is APPROVED on the current head SHA. Being the
+  // author, maintainer or not, does not pass the check.
   const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p));
-  const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha);
-  if (protectedChanges.length && who.toLowerCase() !== OWNER && !approvedOnHead) {
+  const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who);
+  if (protectedChanges.length && !approvedOnHead) {
     errors.push(
-      `Protected rule files need @jayeshVenkat as the pull request author, or an APPROVED review from @jayeshVenkat on the current head SHA. ` +
-        `An approval on an older head does not count, and neither does an approval from any other account. ` +
-        `Changed by "${who || "unknown"}": ${protectedChanges.join(", ")}.`,
+      "Protected rule files need an APPROVED review from a human maintainer on the current head SHA. " +
+        "An approval on an older head does not count, and neither does an approval from an account that is not a maintainer. " +
+        'Changed by "' + (who || "unknown") + '": ' + protectedChanges.join(", ") + ".",
     );
   }
 
@@ -287,6 +301,7 @@ export function loadInput(argv = process.argv.slice(2), env = process.env) {
       files: parseFilesEnv(env.PR_FILES),
       reviews,
       headSha: env.PR_HEAD_SHA ?? "",
+      trustedApprovers: env.PR_TRUSTED_APPROVERS ? JSON.parse(env.PR_TRUSTED_APPROVERS) : [],
     };
   }
   throw new Error("No PR input: pass a JSON file, pipe JSON on stdin, or set PR_AUTHOR/PR_TITLE/PR_BODY/PR_FILES.");

@@ -10,8 +10,8 @@ on:
     # events by label, so the jobs skip every other label change.
     types: [opened, edited, synchronize, reopened, labeled, unlabeled]
   pull_request_review:
-    # A submitted or dismissed review re-runs enforce-rules, so an approval
-    # from jayeshVenkat on the current head can pass a protected-file change.
+    # A submitted or dismissed review re-runs enforce-rules, so a maintainer
+    # approval on the current head can pass a protected-file change.
     types: [submitted, dismissed]
   workflow_dispatch:
 
@@ -256,6 +256,8 @@ jobs:
           set -euo pipefail
           node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" pr-files-pages.json
           node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" pr-reviews-pages.json
+          # Trusted approvers come from the single config tools/maintainer-approvers.json.
+          node tools/maintainer_approvers.mjs pr-reviews-pages.json pr-trusted-approvers.json
           node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";
             const pages = JSON.parse(readFileSync("pr-files-pages.json", "utf8"));
@@ -266,8 +268,9 @@ jobs:
               state: r.state,
               commit_id: r.commit_id,
               submitted_at: r.submitted_at,
-              user: { login: r.user?.login ?? "" },
+              user: { login: r.user?.login ?? "", type: r.user?.type ?? "" },
             }));
+            const trustedApprovers = JSON.parse(readFileSync("pr-trusted-approvers.json", "utf8"));
             writeFileSync("pr-rules-input.json", JSON.stringify({
               author: process.env.PR_AUTHOR ?? "",
               title: process.env.PR_TITLE ?? "",
@@ -275,6 +278,7 @@ jobs:
               files,
               reviews,
               headSha: process.env.PR_HEAD_SHA ?? "",
+              trustedApprovers,
             }));
           '
           node tools/check_pr_rules.mjs pr-rules-input.json

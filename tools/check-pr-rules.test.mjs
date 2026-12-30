@@ -42,19 +42,31 @@ for (const p of PROTECTED_PATHS) {
     const r = evaluatePrRules(base({ author: "vsundramurthy", files: [p, "README.md"] }));
     assert.equal(r.ok, false);
     assert.match(r.errors.join(" "), /current head SHA/);
-    assert.match(r.errors.join(" "), /@jayeshVenkat/);
+    assert.match(r.errors.join(" "), /from a human maintainer/);
     assert.deepEqual(r.protectedChanges, [p]);
   });
 
-  test(`owner may modify protected file ${p}`, () => {
+  test(`the former owner author does not pass protected file ${p} without an approval`, () => {
     const r = evaluatePrRules(base({ author: "jayeshVenkat", files: [p] }));
+    assert.equal(r.ok, false);
+  });
+
+  test(`a trusted maintainer approval on the current head passes protected file ${p}`, () => {
+    const head = "a".repeat(40);
+    const r = evaluatePrRules(base({
+      author: "game-arena-grok-bot[bot]",
+      files: [p],
+      headSha: head,
+      reviews: [{ id: 1, state: "APPROVED", commit_id: head, submitted_at: "2026-12-29T20:00:00Z", user: { login: "maintainer-one" } }],
+      trustedApprovers: ["maintainer-one"],
+    }));
     assert.equal(r.ok, true, r.errors.join("\n"));
   });
 }
 
-test("owner check is case-insensitive", () => {
+test("a maintainer author alone does not pass a protected-file change", () => {
   const r = evaluatePrRules(base({ author: "JayeshVenkat", files: ["AGENTS.md"] }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.equal(r.ok, false);
 });
 
 test("collaborator renaming a protected file away is rejected", () => {
@@ -330,7 +342,7 @@ const review = (over = {}) => ({
   state: "APPROVED",
   commit_id: HEAD,
   submitted_at: "2026-12-29T20:00:00Z",
-  user: { login: "jayeshVenkat" },
+  user: { login: "maintainer-one" },
   ...over,
 });
 
@@ -339,32 +351,51 @@ const protectedPr = (over = {}) => base({
   files: ["AGENTS.md"],
   headSha: HEAD,
   reviews: [],
+  trustedApprovers: ["maintainer-one", "maintainer-two"],
   ...over,
 });
 
-test("author jayeshVenkat passes a protected-file change without a review", () => {
-  const r = evaluatePrRules(protectedPr({ author: "jayeshVenkat" }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+test("a maintainer author does not pass a protected-file change without an approval", () => {
+  for (const author of ["maintainer-one", "jayeshVenkat"]) {
+    const r = evaluatePrRules(protectedPr({ author }));
+    assert.equal(r.ok, false, author);
+    assert.match(r.errors.join(" "), /APPROVED review from a human maintainer on the current head SHA/);
+  }
 });
 
-test("jayeshVenkat approval on the current head passes a protected-file change", () => {
+test("a trusted maintainer approval on the current head passes a protected-file change", () => {
   const r = evaluatePrRules(protectedPr({ reviews: [review()] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
-test("jayeshVenkat approval on an older head fails a protected-file change", () => {
+test("a second trusted maintainer's approval on the current head also passes", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "Maintainer-Two" } })] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("a trusted maintainer approval on an older head fails a protected-file change", () => {
   const r = evaluatePrRules(protectedPr({ reviews: [review({ commit_id: OLD })] }));
   assert.equal(r.ok, false);
   assert.match(r.errors.join(" "), /current head SHA/);
 });
 
-test("another account's approval on the current head fails a protected-file change", () => {
-  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "vsundramurthy" } })] }));
+test("an approval from an account that is not a trusted approver fails", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "some-contributor" } })] }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join(" "), /any other account/);
+  assert.match(r.errors.join(" "), /not a maintainer/);
 });
 
-test("a dismissed jayeshVenkat approval fails a protected-file change", () => {
+test("with no trusted approvers resolved, no approval passes", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review()], trustedApprovers: [] }));
+  assert.equal(r.ok, false);
+});
+
+test("a trusted approver cannot approve their own pull request", () => {
+  const r = evaluatePrRules(protectedPr({ author: "Maintainer-One", reviews: [review()] }));
+  assert.equal(r.ok, false);
+});
+
+test("a dismissed maintainer approval fails a protected-file change", () => {
   const r = evaluatePrRules(protectedPr({
     reviews: [
       review({ id: 1, state: "APPROVED" }),
@@ -374,7 +405,7 @@ test("a dismissed jayeshVenkat approval fails a protected-file change", () => {
   assert.equal(r.ok, false);
 });
 
-test("a jayeshVenkat approval superseded by CHANGES_REQUESTED fails a protected-file change", () => {
+test("a maintainer approval superseded by CHANGES_REQUESTED fails a protected-file change", () => {
   const r = evaluatePrRules(protectedPr({
     reviews: [
       review({ id: 1, state: "APPROVED" }),
@@ -384,12 +415,37 @@ test("a jayeshVenkat approval superseded by CHANGES_REQUESTED fails a protected-
   assert.equal(r.ok, false);
 });
 
-test("a later comment does not replace jayeshVenkat's approval on the current head", () => {
+test("a later comment does not replace a maintainer's approval on the current head", () => {
   const r = evaluatePrRules(protectedPr({
     reviews: [
       review({ id: 1, state: "APPROVED" }),
       review({ id: 2, state: "COMMENTED", submitted_at: "2026-12-29T21:00:00Z" }),
     ],
   }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("one maintainer's standing approval passes even if another reviewer requested changes", () => {
+  const r = evaluatePrRules(protectedPr({
+    reviews: [
+      review({ id: 1, state: "APPROVED" }),
+      review({ id: 2, state: "CHANGES_REQUESTED", submitted_at: "2026-12-29T21:00:00Z", user: { login: "maintainer-two" } }),
+    ],
+  }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("an approval from a bot account never passes a protected-file change", () => {
+  const byType = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "maintainer-one", type: "Bot" } })] }));
+  assert.equal(byType.ok, false);
+  const byLogin = evaluatePrRules(protectedPr({
+    reviews: [review({ user: { login: "game-arena-grok-bot[bot]", type: "Bot" } })],
+    trustedApprovers: ["game-arena-grok-bot[bot]"],
+  }));
+  assert.equal(byLogin.ok, false);
+});
+
+test("a human maintainer approval with user.type User passes", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "maintainer-one", type: "User" } })] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
