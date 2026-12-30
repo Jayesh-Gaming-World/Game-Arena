@@ -17,9 +17,9 @@
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { evaluatePrRules } from "./check_pr_rules.mjs";
+import { evaluatePrRules, maintainerApprovedCurrentHead, PROTECTED_PATHS } from "./check_pr_rules.mjs";
+import { loadApproverConfig, resolveTrustedApprovers } from "./maintainer_approvers.mjs";
 import { LOBBY_WORKFLOW, parseWorkflowYaml } from "./enforce_rules_job_guard.mjs";
-import { OWNER } from "./check_pr_rules.mjs";
 import { formatGuardRecord, guardExternalId, guardPublisherErrors } from "./enforce_rules_review_gate.mjs";
 
 export const GUARD_WORKFLOW = ".github/workflows/enforce-rules-guard.yml";
@@ -35,6 +35,9 @@ export const TRUSTED_GUARD_PATHS = [
   "tools/check_pr_rules.mjs",
   "tools/enforce_rules_job_guard.mjs",
   "tools/approved_contributor_gate.mjs",
+  ".github/workflows/enforce-rules-review.yml",
+  "tools/maintainer_approvers.mjs",
+  "tools/maintainer-approvers.json",
 ];
 
 // Display names that start the default-branch guard through workflow_run.
@@ -95,15 +98,15 @@ function jobReportsEnforceRules(text) {
  * Extra checks that only the default-branch guard can enforce reliably.
  * workflowTexts maps a path to { baseText, headText }.
  */
-export function baseGuardExtraErrors({ author = "", files = [], workflowTexts = {}, workflowGuard = null } = {}) {
+export function baseGuardExtraErrors({ author = "", files = [], workflowTexts = {}, workflowGuard = null, approved = false } = {}) {
   const who = String(author ?? "").trim();
-  if (who.toLowerCase() === OWNER) return [];
+  if (approved === true) return [];
   const paths = changedFilePaths(files);
   const errors = [];
   const touched = paths.filter((p) => TRUSTED_GUARD_PATHS.includes(p));
   if (touched.length) {
     errors.push(
-      `The default-branch enforce-rules guard is protected; only @jayeshVenkat may change it. Changed by "${who || "unknown"}": ${touched.join(", ")}.`,
+      `The default-branch enforce-rules guard is protected; changing it needs a human maintainer's APPROVED review on the current head SHA. Changed by "${who || "unknown"}": ${touched.join(", ")}.`,
     );
   }
   for (const path of GUARD_TRIGGER_WORKFLOWS) {
@@ -163,11 +166,19 @@ export function baseGuardExtraErrors({ author = "", files = [], workflowTexts = 
   return errors;
 }
 
-export function evaluateBaseGuard({ author = "", title = "", body = "", files = [], workflowGuard = null, workflowTexts = {} } = {}) {
-  const result = evaluatePrRules({ author, title, body, files, workflowGuard });
-  const extra = baseGuardExtraErrors({ author, files, workflowTexts, workflowGuard });
+export function needsApprovalLookup(files) {
+  return changedFilePaths(files).some((p) =>
+    PROTECTED_PATHS.includes(p) || TRUSTED_GUARD_PATHS.includes(p) ||
+    (p.startsWith('.github/workflows/') && ['.yml', '.yaml'].some((ext) => p.endsWith(ext))));
+}
+
+export function evaluateBaseGuard({ author = "", title = "", body = "", files = [], workflowGuard = null, workflowTexts = {}, reviews = [], headSha = "", trustedApprovers = [] } = {}) {
+  const result = evaluatePrRules({ author, title, body, files, workflowGuard, reviews, headSha, trustedApprovers });
+  const approved = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, author);
+  const extra = baseGuardExtraErrors({ author, files, workflowTexts, workflowGuard, approved });
   const errors = [...result.errors, ...extra];
-  return { ...result, errors, ok: errors.length === 0, extraErrors: extra };
+  const approvalPending = result.ok ? extra.length > 0 : result.approvalPending;
+  return { ...result, errors, ok: errors.length === 0, extraErrors: extra, approvalPending };
 }
 
 function apiHeaders(token, accept = "application/vnd.github+json") {
@@ -294,8 +305,22 @@ export async function inspectPullRequest({ pr, repo, token, fetchImpl = fetch })
     }
   }
 
-  const result = evaluateBaseGuard({ author, title, body, files, workflowGuard, workflowTexts });
-  return { number, author, headSha, result };
+  let reviews = [];
+  let trustedApprovers = [];
+  if (needsApprovalLookup(files)) {
+    for (let page = 1; ; page++) {
+      if (page > 30) throw new Error("Too many pull request reviews to inspect.");
+      const batch = await ghJson(fetchImpl, token, "/repos/" + repo + "/pulls/" + number + "/reviews?per_page=100&page=" + page);
+      if (!Array.isArray(batch)) throw new Error("Pull request reviews could not be read.");
+      reviews.push(...batch);
+      if (batch.length < 100) break;
+    }
+    trustedApprovers = await resolveTrustedApprovers(reviews, loadApproverConfig(),
+      { repo, token, api: "https://api.github.com" }, { fetchImpl });
+  }
+
+  const result = evaluateBaseGuard({ author, title, body, files, workflowGuard, workflowTexts, reviews, headSha, trustedApprovers });
+  return { number, author, headSha, result, approvalDependent: needsApprovalLookup(files) };
 }
 
 
@@ -324,7 +349,7 @@ export async function publishPullRequestCheck({ repo, token, sha, conclusion, su
 
 // This annotation belongs to the default-branch guard's own job. The review
 // and merge gate reads it from that job to authenticate the published check.
-export function guardRecordAnnotation({ check, prNumber, sha, conclusion, runId }) {
+export function guardRecordAnnotation({ check, prNumber, sha, conclusion, runId, approvalPending = false, approvalDependent = false }) {
   if (!check || !Number.isSafeInteger(check.id)) throw new Error("Published enforce-rules-guard check has no id");
   if (!/^\d+$/.test(String(runId ?? ""))) throw new Error("Guard workflow run id is unavailable");
   return formatGuardRecord({
@@ -334,6 +359,8 @@ export function guardRecordAnnotation({ check, prNumber, sha, conclusion, runId 
     head_sha: sha,
     run_id: String(runId),
     conclusion,
+    ...(approvalPending ? { approval_pending: true } : {}),
+    ...(approvalDependent ? { approval_dependent: true } : {}),
   });
 }
 async function main() {
@@ -378,9 +405,13 @@ async function main() {
     }
     let conclusion = "failure";
     let summary = "";
+    let approvalPending = false;
+    let approvalDependent = false;
     try {
       const inspected = await inspectPullRequest({ pr, repo, token });
       const { result } = inspected;
+      approvalPending = !result.ok && result.approvalPending === true;
+      approvalDependent = inspected.approvalDependent === true;
       if (result.ok) {
         conclusion = "success";
         summary = `Pull request #${pr.number} passed the default-branch enforce-rules guard.`;
@@ -401,7 +432,7 @@ async function main() {
     const runId = process.env.GITHUB_RUN_ID;
     if (!/^\d+$/.test(String(runId ?? ""))) throw new Error("Guard workflow run id is unavailable");
     const check = await publishPullRequestCheck({ repo, token, sha, conclusion, summary, runId, prNumber: pr.number });
-    console.log(guardRecordAnnotation({ check, prNumber: pr.number, sha, conclusion, runId }));
+    console.log(guardRecordAnnotation({ check, prNumber: pr.number, sha, conclusion, runId, approvalPending, approvalDependent }));
   }
 }
 

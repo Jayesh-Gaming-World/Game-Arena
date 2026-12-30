@@ -7,6 +7,13 @@ const WORKFLOW = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", im
 const GUARD_WF = readFileSync(new URL("../.github/workflows/enforce-rules-guard.yml", import.meta.url), "utf8");
 const LOBBY = ".github/workflows/lobby-smoke.yml";
 
+const HEAD = "a".repeat(40);
+const APPROVAL = {
+  headSha: HEAD,
+  reviews: [{ id: 1, state: "APPROVED", commit_id: HEAD, submitted_at: "2026-12-29T12:00:00Z", user: { login: "maintainer", type: "User" } }],
+  trustedApprovers: ["maintainer"],
+};
+
 const pr = (over = {}) => ({
   author: "vsundramurthy",
   title: "Tune browser CI (#249)",
@@ -67,16 +74,25 @@ test("collaborator editing an unrelated lobby job still passes the base guard", 
   const r = evaluateBaseGuard(pr({
     workflowGuard: { checked: true, baseText: WORKFLOW, headText: head },
   }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.guardErrors, []);
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /Protected rule files need an APPROVED review/);
+  assert.equal(r.approvalPending, true);
 });
 
-test("owner may rewrite jobs.enforce-rules", () => {
+test("only a current-head human maintainer approval allows rewriting jobs.enforce-rules", () => {
   const head = replaceOnce(
     WORKFLOW,
     'node "$trusted/tools/check_pr_rules.mjs" pr-rules-input.json',
     "exit 0",
   );
+  const owner = evaluateBaseGuard(pr({
+    author: "jayeshVenkat",
+    workflowGuard: { checked: true, baseText: WORKFLOW, headText: head },
+  }));
+  assert.equal(owner.ok, false);
   const r = evaluateBaseGuard(pr({
+    ...APPROVAL,
     author: "jayeshVenkat",
     workflowGuard: { checked: true, baseText: WORKFLOW, headText: head },
   }));

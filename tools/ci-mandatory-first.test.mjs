@@ -45,7 +45,7 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  assert.deepEqual(files.sort(), ["browser-tests.yml", "enforce-rules-guard.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
+  assert.deepEqual(files.sort(), ["browser-tests.yml", "enforce-rules-guard.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
   for (const name of ["lobby", "browser", "multiplayer", "preview", "manual-browser-build"]) {
     assert.doesNotMatch(workflow, new RegExp("\n  " + name + ":\n"), name + " moved to browser-tests.yml");
   }
@@ -103,6 +103,13 @@ test("no workflow cancels superseded runs on main", () => {
       // cancels a run, so it cannot cancel a main run.
       const doc = loadYaml(text);
       assert.equal(doc.concurrency.group, "browser-tests");
+      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      continue;
+    }
+    if (name === "enforce-rules-review.yml") {
+      // Feedback #365: review runs use their own group and never cancel a run.
+      const doc = loadYaml(text);
+      assert.equal(doc.concurrency.group, "enforce-rules-review-" + "$" + "{{ github.event.pull_request.number }}-" + "$" + "{{ github.run_id }}");
       assert.equal(doc.concurrency["cancel-in-progress"], false);
       continue;
     }
@@ -204,7 +211,12 @@ test("each mandatory check has a fail-fast watcher that cancels only this run", 
   for (const gate of MANDATORY) {
     const watcher = job("gate-fail-fast-" + gate);
     assert.match(watcher, new RegExp("^    needs: " + gate + "$", "m"), gate);
-    assert.match(watcher, /^    if: failure\(\)$/m, gate);
+    if (gate === "enforce-rules") {
+      // A missing human maintainer approval fails enforce-rules without cancelling the other checks.
+      assert.match(watcher, /^    if: failure\(\) && needs\.enforce-rules\.outputs\.approval_pending != 'true'$/m, gate);
+    } else {
+      assert.match(watcher, /^    if: failure\(\)$/m, gate);
+    }
     assert.match(watcher, /actions: write/);
     assert.match(watcher, /actions\/runs\/\$\{GITHUB_RUN_ID\}\/cancel/);
     assert.doesNotMatch(watcher, /actions\/runs\?(?!\/\$\{GITHUB_RUN_ID\})/, "must not target other runs");

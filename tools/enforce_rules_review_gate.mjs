@@ -209,11 +209,18 @@ export async function checkGuardGate({ repo, prNumber, expectedSha = "", token =
         latest.job.status !== "completed" || latest.job.conclusion !== "success") {
       return blocked(`The default-branch guard workflow run ${latest.run.id} has not completed successfully.`, details);
     }
-    if (
+    // Approvals arrive after the default-branch guard has run. Only a trusted
+    // record saying that approval alone was missing may be rechecked live.
+    const approvalPending =
+      latest.record.conclusion === "failure" &&
+      latest.record.approval_pending === true &&
+      latest.check.status === "completed" &&
+      latest.check.conclusion === "failure";
+    if (!approvalPending && (
       latest.record.conclusion !== "success" ||
       latest.check.status !== "completed" ||
       latest.check.conclusion !== "success"
-    ) {
+    )) {
       return blocked(
         `The latest trusted ${GUARD_CHECK} check on ${sha} is not successful (${latest.record.conclusion || "unknown"}).`,
         details,
@@ -224,6 +231,19 @@ export async function checkGuardGate({ repo, prNumber, expectedSha = "", token =
     // failed before publishing. Do not reuse an older success in that case.
     const newer = await newerGuardProblem({ get, pages, base, workflow, defaultBranch, sha, pr, latest });
     if (newer) return blocked(newer, details);
+
+    // Recheck protected changes so a later approval unblocks the head and a
+    // dismissed approval blocks it again.
+    if (approvalPending || latest.record.approval_dependent === true) {
+      const { inspectPullRequest } = await import("./enforce_rules_base_guard.mjs");
+      const current = await inspectPullRequest({ pr, repo, token, fetchImpl });
+      if (!current.result.ok) {
+        return blocked(
+          "The current pull request does not pass the default-branch guard: " + current.result.errors.join(" "),
+          details,
+        );
+      }
+    }
 
     const again = await get(`${base}/pulls/${Number(prNumber)}`);
     if (again?.head?.sha !== sha) {

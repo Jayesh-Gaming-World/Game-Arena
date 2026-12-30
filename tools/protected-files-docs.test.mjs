@@ -91,3 +91,11 @@ test("enforce-rules still blocks non-maintainer protected-file changes", async (
   const workflow = readFileSync(resolve(root, ".github/workflows/lobby-smoke.yml"), "utf8");
   assert.match(workflow, /tools\/check_pr_rules\.mjs/);
 });
+
+test("protected-file docs say a current-head approval from a maintainer passes enforce-rules", () => {
+  for (const doc of ["AGENTS.md", "CONTRIBUTING.md", "docs/agents/maintainer/ci.md", "docs/ci.md"]) {
+    const text = readFileSync(resolve(root, doc), "utf8").replace(/\s+/g, " ");
+    assert.match(text, /APPROVED` review on that pull request's current head SHA/, doc);
+    assert.match(text, /approval on an older head does not count/i, doc);
+  }
+});

@@ -12,6 +12,13 @@ const WORKFLOW = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", im
 const CLI = fileURLToPath(new URL("./check_pr_rules.mjs", import.meta.url));
 const LOBBY = ".github/workflows/lobby-smoke.yml";
 
+const HEAD = "a".repeat(40);
+const APPROVAL = {
+  headSha: HEAD,
+  reviews: [{ id: 1, state: "APPROVED", commit_id: HEAD, submitted_at: "2026-12-29T12:00:00Z", user: { login: "maintainer", type: "User" } }],
+  trustedApprovers: ["maintainer"],
+};
+
 const pr = (over = {}) => ({
   author: "vsundramurthy",
   title: "Tune browser CI (#249)",
@@ -47,20 +54,29 @@ test("collaborator editing an unrelated job in lobby-smoke.yml passes", () => {
   const head = replaceOnce(WORKFLOW, "timeout-minutes: 10", "timeout-minutes: 12")
     .replace("max-parallel: 6", "max-parallel: 5");
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.guardErrors, []);
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /Protected rule files need an APPROVED review/);
+  assert.equal(r.approvalPending, true);
 });
 
 test("collaborator editing plan, watchdog or game-performance passes", () => {
   const head = WORKFLOW.replace("timeout-minutes: 5\n    outputs:", "timeout-minutes: 6\n    outputs:");
   assert.notEqual(head, WORKFLOW);
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.guardErrors, []);
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /Protected rule files need an APPROVED review/);
+  assert.equal(r.approvalPending, true);
 });
 
 test("comment-only or formatting-only change inside jobs.enforce-rules passes", () => {
   const head = replaceOnce(WORKFLOW, "    name: enforce-rules\n", "    name: enforce-rules\n    # unchanged job\n");
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.guardErrors, []);
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /Protected rule files need an APPROVED review/);
+  assert.equal(r.approvalPending, true);
 });
 
 test("collaborator modifying a step inside jobs.enforce-rules fails", () => {
@@ -68,7 +84,7 @@ test("collaborator modifying a step inside jobs.enforce-rules fails", () => {
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
   assert.equal(r.ok, false);
   assert.match(r.errors.join(" "), /jobs\.enforce-rules .* was modified/);
-  assert.match(r.errors.join(" "), /only @jayeshVenkat/);
+  assert.match(r.errors.join(" "), /needs a human maintainer's APPROVED review/);
 });
 
 test("collaborator changing the enforce-rules if condition fails", () => {
@@ -137,7 +153,10 @@ test("adding ready_for_review to the trigger types is not a removal", () => {
   // Since feedback #315 main no longer lists ready_for_review, so the head adds it.
   const head = replaceOnce(WORKFLOW, "types: [opened, edited, synchronize, reopened, labeled, unlabeled]", "types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]");
   const r = evaluatePrRules(pr({ workflowGuard: guard(head, WORKFLOW) }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.guardErrors, []);
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /Protected rule files need an APPROVED review/);
+  assert.equal(r.approvalPending, true);
 });
 
 test("dropping ready_for_review fails once the base trigger includes it", () => {
@@ -167,17 +186,22 @@ test("equivalent block-style types list passes", () => {
     "types:\n      - opened\n      - edited\n      - synchronize\n      - reopened\n      - labeled\n      - unlabeled",
   );
   const r = evaluatePrRules(pr({ workflowGuard: guard(head) }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.deepEqual(r.guardErrors, []);
+  assert.equal(r.errors.length, 1, r.errors.join("\n"));
+  assert.match(r.errors[0], /Protected rule files need an APPROVED review/);
+  assert.equal(r.approvalPending, true);
 });
 
-test("repo owner may modify jobs.enforce-rules", () => {
+test("a current-head maintainer approval allows modifying jobs.enforce-rules; the owner alone cannot", () => {
   const head = replaceOnce(WORKFLOW, "    name: enforce-rules\n", "    name: enforce-rules\n    continue-on-error: false\n");
-  const r = evaluatePrRules(pr({ author: "jayeshVenkat", workflowGuard: guard(head) }));
+  assert.equal(evaluatePrRules(pr({ author: "jayeshVenkat", workflowGuard: guard(head) })).ok, false);
+  const r = evaluatePrRules(pr({ author: "jayeshVenkat", workflowGuard: guard(head), ...APPROVAL }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
-test("repo owner may delete jobs.enforce-rules", () => {
-  const r = evaluatePrRules(pr({ author: "JayeshVenkat", workflowGuard: guard(null) }));
+test("a current-head maintainer approval allows deleting jobs.enforce-rules", () => {
+  assert.equal(evaluatePrRules(pr({ author: "JayeshVenkat", workflowGuard: guard(null) })).ok, false);
+  const r = evaluatePrRules(pr({ author: "JayeshVenkat", workflowGuard: guard(null), ...APPROVAL }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
@@ -233,12 +257,30 @@ function runCli(dir, input, env = {}) {
   });
 }
 
-test("CLI passes a collaborator edit to an unrelated job", () => {
+test("CLI waits for approval of a collaborator edit to an unrelated job and reads the review event", () => {
   const { dir, run, baseSha } = gitRepo();
   writeFileSync(join(dir, LOBBY), replaceOnce(WORKFLOW, "timeout-minutes: 10", "timeout-minutes: 12"));
   run(["commit", "-qam", "edit lobby"]);
   const res = runCli(dir, pr(), { PR_BASE_SHA: baseSha });
-  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.equal(res.status, 3, res.stdout + res.stderr);
+  assert.match(res.stdout, /Protected rule files need an APPROVED review/);
+  assert.doesNotMatch(res.stdout, /The enforce-rules job is protected/);
+  const head = run(["rev-parse", "HEAD"]);
+  const approved = {
+    ...APPROVAL, headSha: head,
+    reviews: [{ ...APPROVAL.reviews[0], commit_id: head }],
+  };
+  const event = join(dir, "event.json");
+  writeFileSync(event, JSON.stringify({ pull_request: { base: { sha: baseSha }, head: { sha: head } } }));
+  run(["checkout", "-q", baseSha]);
+  const review = runCli(dir, pr(), { GITHUB_EVENT_PATH: event });
+  assert.equal(review.status, 3, review.stdout + review.stderr);
+  assert.doesNotMatch(review.stdout, /fails closed|The enforce-rules job is protected/);
+  const passed = runCli(dir, pr(approved), { GITHUB_EVENT_PATH: event });
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+  const missing = runCli(dir, pr(), { PR_BASE_SHA: baseSha, PR_HEAD_SHA: "f".repeat(40) });
+  assert.equal(missing.status, 3, missing.stdout + missing.stderr);
+  assert.match(missing.stdout, /head commit is not available/);
 });
 
 test("CLI fails a collaborator edit inside jobs.enforce-rules", () => {
@@ -246,21 +288,23 @@ test("CLI fails a collaborator edit inside jobs.enforce-rules", () => {
   writeFileSync(join(dir, LOBBY), replaceOnce(WORKFLOW, "    name: enforce-rules\n", "    name: enforce-rules\n    continue-on-error: true\n"));
   run(["commit", "-qam", "weaken"]);
   const res = runCli(dir, pr(), { PR_BASE_SHA: baseSha });
-  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.equal(res.status, 3, res.stdout + res.stderr);
   assert.match(res.stdout, /jobs\.enforce-rules .* was modified/);
 });
 
-test("CLI lets the owner edit jobs.enforce-rules", () => {
+test("CLI lets an approved collaborator, but not the unapproved owner, edit jobs.enforce-rules", () => {
   const { dir, run, baseSha } = gitRepo();
   writeFileSync(join(dir, LOBBY), replaceOnce(WORKFLOW, "    name: enforce-rules\n", "    name: enforce-rules\n    continue-on-error: true\n"));
   run(["commit", "-qam", "owner change"]);
-  const res = runCli(dir, pr({ author: "jayeshVenkat" }), { PR_BASE_SHA: baseSha });
+  const owner = runCli(dir, pr({ author: "jayeshVenkat" }), { PR_BASE_SHA: baseSha });
+  assert.equal(owner.status, 3, owner.stdout + owner.stderr);
+  const res = runCli(dir, pr({ author: "jayeshVenkat", ...APPROVAL }), { PR_BASE_SHA: baseSha });
   assert.equal(res.status, 0, res.stdout + res.stderr);
 });
 
 test("CLI fails closed when the base commit is unknown", () => {
   const { dir } = gitRepo();
   const res = runCli(dir, pr());
-  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.equal(res.status, 3, res.stdout + res.stderr);
   assert.match(res.stdout, /fails closed/);
 });

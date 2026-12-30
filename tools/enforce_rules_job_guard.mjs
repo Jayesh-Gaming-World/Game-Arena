@@ -431,10 +431,10 @@ export function compareEnforceRulesGuard({ baseText, headText }) {
 
 export function guardErrorMessage(problems, who) {
   return (
-    `The enforce-rules job is protected; only @jayeshVenkat may change it. Changed by "${who || "unknown"}": ` +
+    `The enforce-rules job is protected; changing it needs a human maintainer's APPROVED review on the current head SHA. Changed by "${who || "unknown"}": ` +
     problems.join("; ") +
     `. Restore jobs.enforce-rules and the pull_request trigger (opened, edited, synchronize, reopened) in ${LOBBY_WORKFLOW} ` +
     `from upstream main; other jobs in that file (plan, security, game-performance, watchdog, browser suites) may still be edited. ` +
-    `Propose enforce-rules changes to @jayeshVenkat instead.`
+    `Ask a human maintainer to approve the current head instead.`
   );
 }

@@ -316,8 +316,15 @@ test("only the default branch determines the initial bootstrap exception", async
   assert.equal((await gate(f)).ok, false);
 });
 
+const APPROVAL = {
+  headSha: SHA,
+  reviews: [{ id: 1, state: "APPROVED", commit_id: SHA, submitted_at: "2026-12-29T12:00:00Z", user: { login: "maintainer", type: "User" } }],
+  trustedApprovers: ["maintainer"],
+};
+
 function workflowChange(text, author = "vsundramurthy", path = ".github/workflows/fake.yml") {
   return evaluateBaseGuard({
+    ...(author === "approved" ? APPROVAL : {}),
     author,
     title: "Tune browser CI (#249)",
     body: "Feedback: #249\nLifecycle-Owner: jayeshVenkat (grok-bot)",
@@ -345,7 +352,8 @@ test("collaborators cannot add workflows that can publish enforce-rules-guard", 
     const result = workflowChange(text);
     assert.equal(result.ok, false, text);
     assert.match(result.errors.join("\n"), /enforce-rules-guard/);
-    assert.equal(workflowChange(text, "jayeshVenkat").ok, true, "owner: " + text);
+    assert.equal(workflowChange(text, "jayeshVenkat").ok, false, "unapproved owner: " + text);
+  assert.equal(workflowChange(text, "approved").ok, true, "approved: " + text);
   }
   const safe = workflow("permissions:\n  contents: read\n");
   assert.equal(workflowChange(safe).ok, true, workflowChange(safe).errors.join("\n"));
@@ -377,4 +385,87 @@ test("guard workflow and review instructions use the default-branch gate", () =>
     const text = read(path);
     assert.ok(text.includes("tools/enforce_rules_review_gate.mjs"), path + " must name the review and merge gate");
   }
+});
+
+test("the review gate rechecks approvals made or dismissed after the default-branch guard", async () => {
+  const { inspectPullRequest } = await import("./enforce_rules_base_guard.mjs");
+  const base = "c".repeat(40);
+  const review = (over = {}) => ({
+    id: 1, state: "APPROVED", commit_id: SHA, submitted_at: "2026-12-29T12:00:00Z",
+    user: { login: "maintainer", type: "User" }, ...over,
+  });
+
+  async function scenario(initialReviews) {
+    const f = fixture();
+    f.reviews = initialReviews;
+    f.permission = "admin";
+    f.reviewError = false;
+    const original = f.fetch;
+    f.fetch = async (url, options = {}) => {
+      const u = new URL(url);
+      const path = u.pathname.replace("/repos/" + REPO, "");
+      if (path === "/pulls/275") {
+        const res = await original(url, options);
+        const data = await res.json();
+        return RESPONSE({
+          ...data,
+          user: { login: "vsundramurthy" },
+          title: "Tune browser CI (#249)",
+          body: "Feedback: #249\nLifecycle-Owner: jayeshVenkat (grok-bot)",
+          base: { sha: base },
+        });
+      }
+      if (path === "/pulls/275/files") return RESPONSE([{ filename: "tools/enforce_rules_review_gate.mjs", status: "modified" }]);
+      if (path.startsWith("/compare/")) return RESPONSE({ merge_base_commit: { sha: base } });
+      if (path === "/pulls/275/reviews") return f.reviewError ? RESPONSE({}, 500) : RESPONSE(f.reviews);
+      if (path === "/collaborators/maintainer/permission") return RESPONSE({ permission: f.permission });
+      if (path.startsWith("/collaborators/")) return RESPONSE({ permission: "write" });
+      return original(url, options);
+    };
+    const pr = await (await f.fetch("https://api.github.com/repos/" + REPO + "/pulls/275")).json();
+    const inspected = await inspectPullRequest({ pr, repo: REPO, token: "test", fetchImpl: f.fetch });
+    const conclusion = inspected.result.ok ? "success" : "failure";
+    const published = await publish(f, conclusion);
+    const annotation = f.annotations.get(published.run.id + 20000)[0];
+    annotation.message = guardRecordAnnotation({
+      check: published.check, prNumber: 275, sha: SHA, conclusion,
+      runId: String(published.run.id),
+      approvalPending: inspected.result.approvalPending,
+      approvalDependent: inspected.approvalDependent,
+    }).split("::").slice(2).join("::");
+    return { f, inspected };
+  }
+
+  const pending = await scenario([]);
+  assert.equal(pending.inspected.result.ok, false);
+  assert.equal(pending.inspected.result.approvalPending, true);
+  assert.equal((await gate(pending.f)).ok, false);
+
+  for (const invalid of [
+    review({ commit_id: OLD }),
+    review({ user: { login: "vsundramurthy", type: "User" } }),
+    review({ user: { login: "maintainer", type: "Bot" } }),
+    review({ user: { login: "collaborator", type: "User" } }),
+  ]) {
+    pending.f.reviews = [invalid];
+    assert.equal((await gate(pending.f)).ok, false, JSON.stringify(invalid));
+  }
+
+  pending.f.reviews = [review()];
+  const allowed = await gate(pending.f);
+  assert.equal(allowed.ok, true, allowed.reason);
+  pending.f.permission = "write";
+  assert.equal((await gate(pending.f)).ok, false);
+  pending.f.permission = "admin";
+  pending.f.reviewError = true;
+  assert.equal((await gate(pending.f)).ok, false);
+  pending.f.reviewError = false;
+  pending.f.reviews = [review({ state: "DISMISSED" })];
+  assert.equal((await gate(pending.f)).ok, false);
+
+  const approved = await scenario([review()]);
+  assert.equal(approved.inspected.result.ok, true);
+  assert.equal((await gate(approved.f)).ok, true);
+  approved.f.reviews = [review({ state: "DISMISSED" })];
+  assert.equal((await gate(approved.f)).ok, false);
 });
