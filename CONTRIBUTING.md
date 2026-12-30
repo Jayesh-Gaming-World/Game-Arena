@@ -121,9 +121,12 @@ Build role is public.
 9. When resolving a merge conflict, it preserves the intent of both sides;
    where a stale copy conflicts with a newer infrastructure or lifecycle
    change on `main`, `main` wins. After resolving the other files, it
-   regenerates `backend/app/test_suites_catalog.json` with
-   `node tools/generate-test-catalog.mjs` instead of merging it by hand,
-   and keeps the expected workflow count in `tools/ci-admission.test.mjs`
+   never commits `backend/app/test_suites_catalog.json`: that generated
+   file is owned by the post-merge job on `main`
+   (`.github/workflows/test-catalog-post-merge.yml`), and `enforce-rules`
+   fails a pull request that changes it. If the catalog conflicts, take
+   `main`'s version (`git checkout origin/main -- backend/app/test_suites_catalog.json`). It keeps the
+   expected workflow count in `tools/ci-admission.test.mjs`
    consistent with the actual workflows.
 
 CI Agent also posts a `ci-conflict` note per head for each conflicting PR, as described in
