@@ -838,18 +838,19 @@ def _audit_merge(connection, row, event, now):
 
 def _verify_active_reviewer(connection, row, binding, owner):
     """Recheck that the verdict reviewer is still an active maintainer with enabled review role and independent."""
-    reviewer_identity = type("ReviewerIdentity", (), {
-        "login": row["reviewer_login"], "user_id": row["reviewer_github_user_id"]
-    })()
-    if not is_mcp_owner(reviewer_identity, connection=connection):
+    # Recheck the stored reviewer directly from the live registry; the CI caller
+    # is the authenticated identity for this merge request.
+    agent = agent_work._agent_by_id(connection, row["reviewer_agent_id"])
+    if (agent is None or agent["github_user_id"] != row["reviewer_github_user_id"]
+            or agent["login_lower"] != row["reviewer_login"]
+            or agent["actor"] != row["reviewer_actor"]
+            or agent["environment"] != row["reviewer_environment"]):
         raise DistributedReviewError("Verdict reviewer is no longer an active maintainer.")
-    try:
-        agent_management.require_role(
-            connection, reviewer_identity, row["reviewer_actor"], row["reviewer_environment"],
-            "review", require_active=False,
-        )
-    except agent_management.AgentManagementError as error:
-        raise DistributedReviewError("Verdict reviewer no longer holds an enabled Review role.") from error
+    config = agent_management.config_for_agent(connection, agent, lock=True)
+    if not config["maintainer"]:
+        raise DistributedReviewError("Verdict reviewer is no longer an active maintainer.")
+    if "review" not in config["effective_roles"]:
+        raise DistributedReviewError("Verdict reviewer no longer holds an enabled Review role.")
     _verify_reviewer_principal(
         connection, binding, reviewer_login=row["reviewer_login"],
         reviewer_user_id=row["reviewer_github_user_id"], owner=owner,

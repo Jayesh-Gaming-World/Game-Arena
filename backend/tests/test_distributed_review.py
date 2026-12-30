@@ -339,7 +339,7 @@ def test_enforced_merge_reservation_denies_invalid_states_and_reconciles(review_
     _grant_ci(ids[OTHER.login], revision=1, roles=("build", "ci"))
     _activate_enforced(revision=0)
 
-    p = proof(claim(REVIEWER, invocation="enf-1"))
+    p = proof(claim(REVIEWER, invocation_id="enf-1"), invocation_id="enf-1")
     res = submit(p)
     assert res["mode"] == "distributed_enforced" and res["review"]["policy_mode"] == "distributed_enforced"
 
@@ -375,7 +375,7 @@ def test_enforced_merge_reservation_denies_invalid_states_and_reconciles(review_
     with pytest.raises(review.DistributedReviewError, match="approved distributed review verdict"):
         invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-after-dismiss"))
 
-    p2 = proof(claim(REVIEWER, invocation="enf-2"))
+    p2 = proof(claim(REVIEWER, invocation_id="enf-2"), invocation_id="enf-2")
     submit(p2)
     agent_management.update_agent(ids[REVIEWER.login], roles=["build"], enabled=True,
                                   concurrency_limit=2, revision=1, admin_user_id="123")
