@@ -289,7 +289,7 @@ TOOLS.extend(
 )
 LIFECYCLE_TOOL_NAMES = frozenset(item["name"] for item in pr_lifecycle.TOOL_DEFINITIONS)
 BOT_COLLABORATION_TOOL_NAMES = frozenset(item["name"] for item in bot_collaboration.TOOL_DEFINITIONS)
-MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning"))
+MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning", "list_maintainer_apps"))
 BOT_COLLABORATION_READ_TOOLS = frozenset(("get_request_status", "list_my_requests"))
 TOOLS.extend(
     _tool(item["name"], item["title"], item["description"],
@@ -373,6 +373,13 @@ TOOLS.extend([
                    "entries": {"type": "array", "items": _QUEUE_ENTRY, "maxItems": 400}},
                   ("bot_slug", "entries")), WRITE, read_only=False),
 ])
+TOOLS.append(_tool(
+    "list_maintainer_apps", "List registered maintainer Apps",
+    "Read-only list of active maintainer agent GitHub Apps registered in the private maintainer_apps table. "
+    "Only verified maintainers can call it. A Code Review Agent verdict counts only from a Bot-type account "
+    "whose user id is one of the returned bot_user_id values.",
+    _schema({}), READ, read_only=True,
+))
 TOOLS_BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 
@@ -461,6 +468,14 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         try:
             return pr_lifecycle.dispatch(name, arguments, identity.login, identity=identity)
         except pr_lifecycle.LifecycleError as error:
+            raise ToolError(str(error)) from error
+    if name == "list_maintainer_apps":
+        if not bot_collaboration.is_maintainer(identity):
+            raise ToolError("This tool requires the authenticated maintainer.")
+        from app.maintainer_apps import LookupUnavailable, list_active_maintainer_apps
+        try:
+            return {"apps": list_active_maintainer_apps()}
+        except LookupUnavailable as error:
             raise ToolError(str(error)) from error
     if name in BOT_COLLABORATION_TOOL_NAMES:
         # Discovery filtering is a convenience, not an authorization boundary.
