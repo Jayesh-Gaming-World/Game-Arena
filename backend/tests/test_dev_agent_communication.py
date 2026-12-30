@@ -4,9 +4,10 @@ import json
 
 import pytest
 
-from app import bot_collaboration as collab
+from app import bot_collaboration as collab, pr_inbox
 from app.db import get_connection
 from test_dev_mode import client, dev, _bearer, _sign_in  # noqa: F401 - shared real login fixtures
+from test_pr_inbox import inbox_db, _id  # noqa: F401 - shared disposable inbox fixture
 
 BASE = "/api/dev/agent-communication"
 SHA_A = "a" * 40
@@ -313,3 +314,101 @@ def test_near_cap_warning_detected(client, dev, collab_db):
     assert len(health["accounts_near_cap"]) == 1
     assert health["accounts_near_cap"][0]["requester_login"] == "busybot"
     assert health["accounts_near_cap"][0]["active_count"] == 8
+
+
+def test_dev_inbox_nudge_metadata_remains_on_original_message(client, dev, inbox_db, monkeypatch):
+    """Developer GET exposes amber/answered/neutral history without extra messages or write access."""
+    maintainer = _id("vsundramurthy", "55001")
+    pr_number = 9520
+
+    def create_nudged_thread(key):
+        thread = pr_inbox.dispatch(
+            "open_pr_inbox_query",
+            {
+                "pr_number": pr_number,
+                "actor": "chatgpt",
+                "query_type": "pr_status",
+                "subject": f"Nudge visual test {key}",
+                "message": "Please review this PR.",
+                "idempotency_key": f"nudge-dev-open-{key}",
+            },
+            maintainer,
+        )["thread"]
+        message_id = thread["messages"][0]["message_id"]
+        with get_connection() as conn:
+            conn.execute(
+                "UPDATE pr_inbox_messages SET created_at = clock_timestamp() - INTERVAL '11 minutes' WHERE message_id = %s",
+                (message_id,),
+            )
+        pr_inbox.dispatch(
+            "ping_pr_inbox_thread",
+            {
+                "pr_number": pr_number,
+                "thread_id": thread["thread_id"],
+                "message_id": message_id,
+                "actor": "chatgpt",
+                "idempotency_key": f"nudge-dev-ping-{key}",
+            },
+            maintainer,
+        )
+        return thread["thread_id"], message_id
+
+    answered_thread, original_id = create_nudged_thread("answered")
+    resolved_thread, resolved_id = create_nudged_thread("resolved")
+    url = f"{BASE}?pr_number={pr_number}"
+
+    def read_threads():
+        response = client.get(url, headers=dev)
+        assert response.status_code == 200, response.text
+        return {
+            thread["thread_id"]: thread
+            for thread in response.json()["pr_inboxes"][0]["threads"]
+        }
+
+    before = read_threads()[answered_thread]["messages"]
+    assert len(before) == 1
+    pending = before[0]
+    assert pending["message_id"] == original_id
+    assert pending["nudge_count"] == 1
+    assert pending["nudge_status"] == "pending"
+    assert pending["last_nudged_at"] is not None
+    assert pending["nudge_answered_at"] is None
+
+    # A response by the opposite actor turns the original reminder green.
+    pr_inbox.dispatch(
+        "reply_pr_inbox_thread",
+        {
+            "pr_number": pr_number,
+            "thread_id": answered_thread,
+            "actor": "claude",
+            "message": "Review confirmed.",
+            "idempotency_key": "nudge-dev-answer",
+        },
+        maintainer,
+    )
+    # Resolving with no reply is not a green answer.
+    pr_inbox.dispatch(
+        "resolve_pr_inbox_thread",
+        {"pr_number": pr_number, "thread_id": resolved_thread, "actor": "chatgpt"},
+        maintainer,
+    )
+
+    after = read_threads()
+    messages = after[answered_thread]["messages"]
+    assert len(messages) == 2
+    assert messages[0]["message_id"] == original_id
+    assert messages[0]["nudge_count"] == 1
+    assert messages[0]["last_nudged_at"] == pending["last_nudged_at"]
+    assert messages[0]["nudge_status"] == "answered"
+    assert messages[0]["nudge_answered_at"] == messages[1]["created_at"]
+    assert not messages[1]["nudge_count"]
+    assert messages[1]["nudge_status"] is None
+    closed = after[resolved_thread]["messages"]
+    assert len(closed) == 1 and closed[0]["message_id"] == resolved_id
+    assert closed[0]["nudge_status"] == "resolved"
+    assert closed[0]["nudge_answered_at"] is None
+
+    # The Developer viewer remains read-only, and a normal player cannot see the nudges.
+    assert client.post(BASE, headers=dev, json={"thread_id": answered_thread}).status_code == 405
+    player = _bearer(_sign_in(client, monkeypatch, email="player@example.com"))
+    assert client.get(url, headers=player).status_code == 403

@@ -20,7 +20,7 @@ EXPECTED_WRITER_TOOLS = {
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests",
-    "list_pr_inbox_query_types", "open_pr_inbox_query", "reply_pr_inbox_thread",
+    "list_pr_inbox_query_types", "open_pr_inbox_query", "reply_pr_inbox_thread", "ping_pr_inbox_thread",
     "read_pr_inbox", "resolve_pr_inbox_thread", "list_my_pr_inboxes",
     "get_review_knowledge",
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
@@ -522,6 +522,8 @@ def test_reader_cannot_write(client, github):
     assert len(call(client, token, "list_feedback")["structuredContent"]["feedback"]) == 1
     for name, arguments in (("triage_feedback", {"id": report, "priority": "P0"}),
                             ("close_feedback", {"id": report, "status": "closed", "pr_details": "x"}),
+                            ("ping_pr_inbox_thread", {"pr_number": 1, "thread_id": 1, "message_id": 1,
+                                                     "actor": "reader", "idempotency_key": "reader-ping"}),
                             ("ci_queue_heartbeat", {"bot_slug": "reader", "accepting_tasks": True})):
         result = call(client, token, name, **arguments)
         assert result["isError"] is True and "Insufficient scope" in result["content"][0]["text"]
