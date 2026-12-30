@@ -10,19 +10,25 @@ from test_dev_mode import client, dev, _bearer, _sign_in  # noqa: F401 - shared 
 BASE = "/api/dev/agent-skillset"
 
 
+def _reset_skillset_tables():
+    with get_connection() as conn:
+        # The test client's background startup can still be seeding these tables.
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(%s, %s)",
+            (skillset.SCHEMA_LOCK_NAMESPACE, skillset.SCHEMA_LOCK_KEY),
+        )
+        conn.execute("TRUNCATE agent_skills, agent_skill_assignments, agent_capability_grants")
+        conn.commit()
+    skillset.init_agent_skillset()
+
+
 @pytest.fixture
-def skillset_db(client, monkeypatch):
-    """Fresh Agent Skillset tables with the default seed, and an active Owner role for the maintainer mailbox."""
+def skillset_db(client):
+    """Reset the Agent Skillset tables to their default seed before and after a test."""
     init_db()
-    with get_connection() as conn:
-        conn.execute("TRUNCATE agent_capability_grants, agent_skill_assignments, agent_skills")
-        conn.commit()
-    skillset.init_agent_skillset()
+    _reset_skillset_tables()
     yield
-    with get_connection() as conn:
-        conn.execute("TRUNCATE agent_capability_grants, agent_skill_assignments, agent_skills")
-        conn.commit()
-    skillset.init_agent_skillset()
+    _reset_skillset_tables()
 
 
 def _bot(data, bot_key):
