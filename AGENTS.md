@@ -609,7 +609,7 @@ therefore be one whose heavy CI was skipped. Review or merge a pull request only
 `ci-admission` summary (or its `Admitted: yes — heavy CI will run` step
 through the Actions jobs API) and every selected check. Pushes to `main` and
 manual runs are always admitted. See
-[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
+[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-5-pull-requests-at-a-time).
 
 **CI Agent actor labels.** CI Agent owns `actor:*` labels: it applies the label matching each PR's `Lifecycle-Owner: <login> (<actor>)` line on every PR event, backfills unlabelled open PRs, and posts one note per head when the line is missing or malformed. Contributors choose their own actor name: CI Agent applies `actor:<name>` exactly as written in the PR's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not check the name against [owners.yml](docs/agents/owners.yml). Ownership identity is the GitHub login. Every maintainer agent on the jayeshVenkat account (CI Agent, Code Review Agent and Build Agent) uses the same actor: its Lifecycle-Owner is always `Lifecycle-Owner: jayeshVenkat (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the jayeshVenkat account, or one whose Lifecycle-Owner names jayeshVenkat, uses any other actor. Labelling never triggers, reruns or cancels CI.
 
@@ -620,8 +620,8 @@ red, CI Agent merges nothing except the fix for `main`. Normal admission
 resumes automatically once the latest push run on `main` is green.
 
 **CI Agent role.** CI Agent's duties are in [CI](docs/agents/maintainer/ci.md).
-CI Agent admits up to 3 admitted PRs running at once; a green admitted PR that
-is waiting for review does not count toward the 3. It admits every eligible PR
+CI Agent admits up to 5 admitted PRs running at once; a green admitted PR that
+is waiting for review does not count toward the 5. It admits every eligible PR
 when a slot is free, asks the owner of each ineligible PR to get it ready,
 frees stalled slots automatically, and declines every rerun request. In chat,
 pull request comments and notes, the agents are called CI Agent, Code Review
