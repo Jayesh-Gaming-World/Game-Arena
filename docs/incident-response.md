@@ -11,7 +11,8 @@ This runbook covers how to detect, triage and recover from Game Arena production
 | `GET /api/version` | Deployed revision and environment. Compare with the approved release SHA. | `curl -s https://game-arena-live.vercel.app/api/version` |
 | `POST /api/client-error` | Browser failure reports (script load, exception, rejection, timeout). Logged as bounded, redacted entries; they never trigger deployments by themselves. | Vercel runtime logs |
 | `GET /api/leaderboard` | A database-backed read. Use it to confirm the database answers real queries. | `curl -s -o /dev/null -w '%{http_code}\n' https://game-arena-live.vercel.app/api/leaderboard` |
-| Lobby startup workflow | `.github/workflows/lobby-smoke.yml` runs startup checks on pull requests and checks the production alias after pushes to `main`. After three startup failures on `main`, it restores the verified previous deployment. | GitHub Actions runs for the commit |
+| Lobby startup workflow | On every push to `main`, the `production-alias` job in `.github/workflows/lobby-smoke.yml` waits for that commit's deployment and checks the production alias. After three startup failures on `main`, it restores the verified previous deployment. Pull requests do not run this job. | GitHub Actions runs for the commit |
+| Browser tests workflow | `.github/workflows/browser-tests.yml` runs the full browser suite nightly and on manual dispatch, and repeats the production alias check when testing `main`. It never rolls back production. A failed run on `main` opens or comments on the GitHub issue "Browser tests failed on main" and sends a failure callback to CI Agent. | GitHub Actions runs for Browser tests |
 
 **Resolved (feedback #78):** on Dec 26, 2026, production returned 503 from `/api/ready` and `/ready` while database-backed reads succeeded. The probe passed `statement_timeout` as a libpq startup `options` parameter, which Neon's pooled (PgBouncer) endpoint rejects. It now sets the timeout inside the probe's transaction. Probe failures log only the error class (`Readiness check failed: ...`) in the server logs.
 
@@ -38,7 +39,7 @@ Response targets are proposals until the owner approves them.
 
 ## Application rollback (Vercel)
 
-- Automatic: the `browser` job in `.github/workflows/lobby-smoke.yml` restores the verified previous deployment after three production startup failures on `main`. It uses `tools/rollback.mjs` with `VERCEL_ROLLBACK_TOKEN`, `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID`.
+- Automatic: only on a push to `main`, the `production-alias` job in `.github/workflows/lobby-smoke.yml` restores the verified previous deployment after three production startup failures on `main`. It uses `tools/rollback.mjs` with `VERCEL_ROLLBACK_TOKEN`, `VERCEL_PROJECT_ID` and `VERCEL_TEAM_ID`.
 - Manual: an operator with Vercel access can promote the last known good deployment in the Vercel dashboard. Confirm the previous app works with the current database schema first, because startup runs `init_db()`.
 - `tools/rollback.mjs` refuses unsafe rollbacks (for example when the previous build cannot be validated). See `tools/rollback.test.mjs`.
 

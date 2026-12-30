@@ -17,7 +17,9 @@ test("the Multiplayer browser workflow runs the Club duel end-screen check", () 
   // decides inside the job so the check still reports success when it is not needed.
   assert.match(workflow, /\n  workflow_call:\n/);
   assert.doesNotMatch(workflow, /\n    paths:\n/);
-  assert.match(readFileSync(new URL(".github/workflows/lobby-smoke.yml", root), "utf8"), /uses: \.\/.github\/workflows\/multiplayer-browser\.yml/);
+  // Feedback #371: browser-tests.yml calls the Multiplayer browser workflow.
+  assert.match(readFileSync(new URL(".github/workflows/browser-tests.yml", root), "utf8"), /uses: \.\/.github\/workflows\/multiplayer-browser\.yml/);
+  assert.doesNotMatch(readFileSync(new URL(".github/workflows/lobby-smoke.yml", root), "utf8"), /multiplayer-browser\.yml/);
   assert.match(workflow, /node tools\/ci-affected-checks\.mjs/);
   for (const changed of [file, "client/src/club/Club.tsx"]) {
     assert.equal(affectedChecks({ event: "pull_request", files: [changed] }).checks["two-players"], true, changed);
