@@ -73,3 +73,14 @@ if __name__ != "__main__":
     @pytest.fixture
     def disposable_database():
         select_test_database()
+
+    @pytest.fixture(autouse=True)
+    def default_contributor_fixture(monkeypatch):
+        """Provide test contributors independently of which tests ran before.
+        Application startup itself never inserts hardcoded contributor accounts.
+        Tests of an unseeded database remove this environment variable.
+        """
+        monkeypatch.setenv(
+            "APPROVED_CONTRIBUTORS_SEED",
+            "jayeshVenkat:owner,vsundramurthy:contributor,y3shw8nth:contributor",
+        )
