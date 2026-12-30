@@ -8,10 +8,13 @@ import { pathToFileURL } from "node:url";
 
 export const RULE_FILES = [
   "AGENTS.md",
+  "CLAUDE.md",
   "CONTRIBUTING.md",
   "docs/agents",
+  "docs/ci.md",
+  "docs/pr-lifecycle-claims.md",
   "docs/review-knowledge.md",
-  ".github/PULL_REQUEST_TEMPLATE.md",
+  ".github",
 ];
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
