@@ -533,6 +533,123 @@ requests conflict (feedback #379). Now only the post-merge job owns it.
   job's commit, the Test Suites dashboard can briefly list the catalog from
   before that merge.
 
+## Fail-fast cancellation when a mandatory check fails
+
+Feedback #260 stops a pull request run as soon as one of the four mandatory
+checks (`enforce-rules`, `security`, `game-performance`, `watchdog`) fails,
+so the remaining runners are freed and the failure can be fixed right away.
+This works alongside the existing `gate-fail-fast` watchers, which cancel the
+rest of the same Lobby startup run when a mandatory check fails.
+
+**How it works.** Each mandatory job in `.github/workflows/lobby-smoke.yml`
+ends with the same step:
+
+```yaml
+      - name: Cancel the pull request run after security fails
+        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANDATORY_CHECK: security
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
+```
+
+1. The step runs only when the job has failed and only on `pull_request`
+   events, and never on `edited` (title or body changes). Pushes to `main`
+   and manual runs never cancel anything, so every post-merge `main` run
+   still finishes and regressions stay visible. When `enforce-rules` fails
+   only because it is waiting for a human maintainer approval
+   (`approval_pending`), the step does not run and the other checks continue.
+2. The step logs which mandatory check failed and that the remaining sibling
+   jobs in the pull request run are being cancelled. It starts a detached
+   worker (`--worker`) and exits 0.
+3. The worker waits until the failed mandatory job itself has completed, so
+   cancelling the run cannot turn that job's `failure` conclusion into
+   `cancelled`. If that job completed with any conclusion other than
+   `failure`, the worker cancels nothing. Otherwise it calls
+   `POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel` for the Lobby
+   startup run, which stops the other mandatory checks, `plan`,
+   `ci-admission` and `notify-green` still running in it.
+
+   The helper verifies the current run is a Lobby startup run and cancels only
+   that Lobby startup run. It also looks for sibling runs of
+   `multiplayer-browser.yml` (`two-players`) and `isolated-preview.yml`
+   (`preview`), but since feedback #371 those workflows run only inside the
+   nightly or manually dispatched Browser tests workflow, never on pull
+   requests, so in practice only the Lobby startup run is cancelled. It
+   identifies sibling workflows by their file paths
+   and selects runs whose `event` is `pull_request`, whose head SHA matches,
+   and whose `pull_requests` list contains this pull request's number
+   (`PR_NUMBER`). It never cancels Priority lane runs (including `promote`,
+   which can close and reopen a pull request), `workflow_run` runs, pushes to
+   `main`, manual runs, scheduled Browser tests runs, or runs for a different
+   pull request sharing the same head SHA. A run with no associated pull request is left alone. GitHub does
+   not list associated pull requests for fork runs, so those runs finish on
+   their own.
+4. The workflow grants `actions: write` (alongside `contents: read` and
+   `pull-requests: read`) so `GITHUB_TOKEN` can cancel runs.
+
+**Author notification.** The worker posts one conversation comment on the
+pull request through
+`POST /repos/{owner}/{repo}/issues/{issue_number}/comments` when it cancelled
+at least one run, or when the Lobby startup run had already been cancelled
+(HTTP 409) after the same failure, for example by its `gate-fail-fast`
+watcher. Its first line is
+`<!-- ci-stopped:{head_sha} -->`. The comment names the failed mandatory check,
+links to that job's log, and says the remaining CI runs were cancelled to free
+runners. It tells the author not to rerun a test failure, but to fix the problem
+and push a new commit (no empty commits); the queue manager starts CI on the new
+head when a slot frees. The worker checks all existing comment pages and posts
+only once per head SHA. If mandatory checks fail concurrently on different
+runners, the earliest workflow comment is kept. Comment errors are logged and do
+not change the failed job's result.
+
+The four mandatory jobs each declare `issues: write` for this notification.
+The `plan` job also declares `issues: write`. The workflow default is
+`issues: read`, so other jobs cannot write comments.
+
+**Title or body edits.** `lobby-smoke.yml` also runs on `pull_request`
+`edited`, but an edit re-runs only `enforce-rules`; `plan`, `security`,
+`game-performance`, `watchdog` and the other jobs are skipped. If
+`enforce-rules` fails on an edit while an earlier `opened`,
+`synchronize` or `reopened` run for the same head is still going,
+cancelling would stop that earlier Lobby startup run, and fixing the title
+or body would not rerun it. So the step also requires `github.event.action != 'edited'`,
+and the helper independently skips cancellation when `PR_EVENT_ACTION`
+(or the `action` in `GITHUB_EVENT_PATH`) is `edited`. The failed
+`enforce-rules` check still reports its own failure.
+
+**Fork pull requests.** `GITHUB_TOKEN` is read-only for pull requests from
+forks, so the cancel call answers HTTP 403. The helper logs
+`HTTP 403: GITHUB_TOKEN cannot cancel runs (fork pull requests get a read-only token)`
+and exits 0; the step also uses `continue-on-error: true`. The failed
+mandatory check keeps its `failure` conclusion and the sibling jobs simply
+run to completion, as before.
+
+For a fork pull request, the helper also tries to post a notification saying
+which mandatory check failed and that it could not cancel the remaining runs.
+If GitHub rejects reading or posting comments (HTTP 401 or 403), the helper logs
+that the comment was skipped and exits 0. Fork cancellation rules are unchanged.
+
+**What stays the same.** `enforce-rules` and its rules are unchanged. Failed
+jobs are still never rerun: fix the pull request or merge current `main`
+after an unrelated fix lands, and push a new commit. Cancelled sibling checks
+are not passes, so the pull request cannot merge until a later push passes
+every check.
+
+To reuse this on another project, add the same `if: failure() &&
+github.event_name == 'pull_request' && github.event.action != 'edited'` step with `continue-on-error: true` as
+the last step of each required job, grant `actions: write` and `issues: write` on those jobs, and copy
+`tools/cancel-pr-run-on-mandatory-failure.mjs`. Keep the wait for the failed
+job to complete before cancelling, keep the event check inside the helper so
+pushes to the default branch are never cancelled, and keep the helper exiting
+0 on 401/403 so fork pull requests are not affected. Adapt `LOBBY_WORKFLOW`
+and `SIBLING_WORKFLOWS` to that project's workflow files, and keep matching
+runs by pull request number.
+
 ## Checks for pull requests from forks
 
 For a [PR from a personal fork](../CONTRIBUTING.md), open the upstream PR's

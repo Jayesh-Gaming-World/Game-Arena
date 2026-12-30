@@ -34,7 +34,12 @@ test("a separate workflow re-runs enforce-rules when a review is submitted or di
   assert.match(review, /trustedApprovers,/);
   assert.match(review, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(review, /if \[ "\$status" -eq 3 \]; then\n\s+echo "approval_pending=true" >> "\$GITHUB_OUTPUT"/);
-  assert.deepEqual(job.steps, yaml.load(workflow).jobs["enforce-rules"].steps);
+  // Feedback #260 adds a fail-fast cancellation step to Lobby startup's
+  // enforce-rules job only. The review workflow runs on pull_request_review
+  // events, where the helper never cancels anything, so it does not get it.
+  const lobbySteps = yaml.load(workflow).jobs["enforce-rules"].steps
+    .filter((step) => step.name !== "Cancel the pull request run after enforce-rules fails");
+  assert.deepEqual(job.steps, lobbySteps);
   assert.equal(job.outputs.approval_pending, yaml.load(workflow).jobs["enforce-rules"].outputs.approval_pending);
   for (const name of ["security", "game-performance", "watchdog", "notify-green"]) {
     assert.ok(!Object.keys(doc.jobs).includes(name), name);
