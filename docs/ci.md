@@ -190,43 +190,44 @@ manual Lobby startup runs.
    matrix waits for `browser-build`, and each Lobby shard then waits for the
    shared web build that `browser-build` publishes.
 
-**Runner budget.** CI Agent admits up to 3 admitted pull requests running at once
-(a green admitted pull request waiting for review does not count toward the 3)
-and allows at most 7 concurrent jobs for each pull request run, counting the
-called Multiplayer browser and Isolated preview jobs. GitHub Free allows 20
-concurrent hosted jobs for the account; a GitHub Enterprise Cloud trial does
-not raise that limit. On pull requests the Lobby matrix `max-parallel` is 4 and
-the Multiplayer matrix `max-parallel` is 1. On `main` and manual runs they are
-4 and 2. All 23 Lobby startup checks (including three Story views) and all 4 Multiplayer shards are retained,
-and `fail-fast: false` still applies.
+**Runner budget.** CI Agent admits up to 5 admitted pull requests running at once
+(a green admitted pull request waiting for review does not count toward the 5)
+and allows at most 5 concurrent jobs for each pull request run. Since
+feedback #371, neither pull requests nor pushes to `main` run browser jobs.
+GitHub Free allows 20 concurrent hosted jobs for the account; a GitHub
+Enterprise Cloud trial does not raise that limit.
 
 Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | 4 browser shards on pull requests (4 on `main`) plus the `browser` startup check. Before the heavy jobs, the initial phase uses at most 5. | 5 | 5 |
-| Multiplayer browser (called) | 4 shards (`turbo-live`, `layouts`, `interactions`, `club-duel-final`), 1 at a time on pull requests and 2 on `main`. `multiplayer-plan`, `multiplayer-build` and `two-players` run one at a time around them. | 1 | 2 |
-| Isolated Game Arena preview (called) | `preview` | 1 | 1 |
-| **Total** | | **7** | **8** |
+| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security`, `game-performance` and `watchdog`. `ci-admission` replaces `plan` after it finishes, and on `main` `production-alias` replaces `ci-admission` after it finishes. | 5 | 4 |
+| **Total** | | **5** | **4** |
 
 During the initial phase, `plan`, `enforce-rules`, `security`,
 `game-performance` and `watchdog` start together. `ci-admission` starts after
-`plan` finishes, even if `plan` failed, which keeps that phase at 5 jobs. Every
-heavy job waits for `ci-admission` as well, so the initial and heavy phases do
-not overlap. On `main` and manual runs `ci-admission` always reports admitted
-and does not call the GitHub API.
+`plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On
+`main` and manual runs `ci-admission` always reports admitted and does not call
+the GitHub API. A failure watcher starts only after the job it watches fails.
 
-The runner caps above were sized for 2 admitted pull requests, a planned load
-of at most 14 jobs, leaving about 6 of the account's 20 slots for `main` and for
-the mandatory checks that run on every pull request push. With up to 3 admitted
-pull requests running, the planned load can reach 21 jobs, so some jobs wait in
-GitHub's queue; the per-run caps ensure that one `main` run cannot take the
-whole account.
+With up to 5 admitted pull requests running, the planned load is 5 × 5 = 25
+jobs. At most 20 of them run at once on the account, and the remaining jobs wait
+in GitHub's queue. `main` runs, the mandatory checks that run on every pull
+request push (admitted or not) and the separate Browser tests also share these
+20 slots.
 
-To resize this for another plan or project, choose the account limit, reserve
-some slots for `main`, and divide the rest between admitted pull requests.
-Set each matrix's `max-parallel`, keep the shard count unchanged, and update
-`tools/ci-admission.test.mjs`, which checks both budgets.
+The separate Browser tests workflow keeps its own caps: the Lobby matrix
+`max-parallel` is 4 and the Multiplayer matrix `max-parallel` is 2. One Browser
+tests run uses at most 8 concurrent jobs: 4 Lobby shards plus the `browser`
+startup check (5), 2 of the 4 Multiplayer shards (`turbo-live`, `layouts`,
+`interactions`, `club-duel-final`) and 1 Isolated Game Arena preview. All 23
+Lobby startup checks (including three Story views) and all 4 Multiplayer shards
+are retained, and `fail-fast: false` still applies.
+
+To resize this for another plan or project, check the jobs in each workflow,
+count how many can run together, and multiply by the number of admitted pull
+requests. Set each browser matrix's `max-parallel`, keep the shard count
+unchanged, and update `tools/ci-admission.test.mjs`, which checks both budgets.
 
 Browser checks that path scoping does not select are left out of the matrix,
 so they never queue and never boot a runner. They no longer appear as
@@ -250,7 +251,7 @@ job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
-## Admission with `ci:admitted` (3 pull requests at a time)
+## Admission with `ci:admitted` (5 pull requests at a time)
 
 Feedback #305 replaces the priority lanes and the shared draft slots with label
 admission.
@@ -262,8 +263,8 @@ admission.
   longer starts heavy CI. `ci-admission` still records whether the pull
   request has the `ci:admitted` label, and the admitted run is the one that
   review and merge use.
-- The queue manager keeps up to 3 admitted pull requests running at once
-  (a green admitted pull request waiting for review does not count toward the 3),
+- The queue manager keeps up to 5 admitted pull requests running at once
+  (a green admitted pull request waiting for review does not count toward the 5),
   chosen in priority order (feedback #316). Priority only decides which pull
   request is admitted next. When an admitted pull request merges, closes, fails
   or is waiting on its author, the queue manager removes `ci:admitted` and
