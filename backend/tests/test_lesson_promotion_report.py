@@ -321,7 +321,10 @@ def test_documentation_records_the_advisory_rule():
         heading = "## Promoting repeated lessons to automated checks (advisory)"
         # Only maintainer agents write AGENTS.md. The PR body proposes this
         # section for the CI Agent to apply; verify it once it is present.
-        if path == "AGENTS.md" and heading not in text:
+        # Only maintainer agents write rule files. The PR body proposes this
+        # section for CONTRIBUTING.md and docs/review-knowledge.md too; verify
+        # each file once the section is present.
+        if path in ("AGENTS.md", "CONTRIBUTING.md", "docs/review-knowledge.md") and heading not in text:
             continue
         assert heading in text, path
         section = " ".join(text.split(heading, 1)[1].split("\n## ", 1)[0].split())

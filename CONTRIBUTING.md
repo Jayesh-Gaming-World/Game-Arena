@@ -630,23 +630,6 @@ merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 path-scoped check must pass on the current head.
 Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 
-## Promoting repeated lessons to automated checks (advisory)
-
-When a review lesson repeats 3 or more times and has no linked automated
-check, Code Review Agent files a separate feedback item to turn it into a
-test or lint check, unless one is already filed for that lesson. Build Agent
-builds the suggested check as normal work through the usual feedback and
-pull request lifecycle, then records the automated check on the lesson.
-
-Code Review Agent may run `python3 tools/lesson_promotion_report.py` to find
-these lessons; the [review knowledge guide](docs/review-knowledge.md#promoting-repeated-lessons-to-automated-checks-advisory) explains how to run it
-and how it detects repeated and already automated lessons.
-
-This is advisory only. The report, a repeated lesson, or a pending automation
-item never blocks building, marking a pull request ready, review, CI or merge.
-Build Agents do not need to run the report. If the report is unavailable or
-fails, continue with normal work.
-
 ## Atomic PR lifecycle job claims
 
 Claims exist to enable a multi-agent workflow, so a contributor or maintainer can put more than one agent on a job. A claim makes sure only one of those agents acts on a given stage at a time.
