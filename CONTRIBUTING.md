@@ -872,12 +872,15 @@ per AGENTS.md.
 
 ## Pull request CI and post-merge CI on main
 
-Pull requests run **path-scoped** browser checks: only the browser checks that
-cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. Since feedback #237, the four mandatory checks and the browser suites share the Lobby startup workflow: a fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and those browser checks start alongside the four mandatory checks (the run is cancelled if a mandatory check fails), at most 4 at a time on pull requests and 4 on `main` (at most 7 runners for each admitted pull request; up to 3 admitted pull requests run at once) (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If that post-merge run fails,
+Pull requests and pushes to `main` do not run the browser test suite (feedback #371).
+The full browser suite runs in the separate Browser tests workflow
+(`browser-tests.yml`), nightly at 10:00 UTC and on manual dispatch; it is not a
+required check and not part of admission (see
+[Browser tests run separately](docs/ci.md#browser-tests-run-separately)).
+Since feedback #237, the four mandatory checks share the Lobby startup workflow, and a fast `plan` job still builds the dynamic browser matrix, which the separate Browser tests workflow uses (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If a post-merge run on `main` fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
-[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main).
 
 `ci-admission` is green with admitted yes/no. It reads the pull request's
 current labels from the GitHub API and outputs `admitted=true` or
