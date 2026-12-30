@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
-import { BROWSER_SUITES, LOBBY_MATRIX } from "./ci-browser-suites.mjs";
+import { BROWSER_SUITES, LOBBY_MATRIX, NESTED_BROWSER_SCRIPTS } from "./ci-browser-suites.mjs";
 import { STORY_VIEWS } from "./story-campaign-views.mjs";
 export { LOBBY_MATRIX };
 
@@ -286,7 +286,7 @@ export function classifyFile(input) {
   if (/^client\/assets\/(models|arena|bullseye|cricket|galaxy)\//.test(file) || /^client\/assets\/fast-hoops-card\.png$/.test(file)) {
     return assetGame(file) ?? full("shared model or lobby asset");
   }
-  const owned = BROWSER_SUITES.filter(suite => suite.commands.some(args => args.includes(file))).map(suite => suite.suite);
+  const owned = BROWSER_SUITES.filter(suite => suite.commands.some(args => args.includes(file) || (NESTED_BROWSER_SCRIPTS[args[0]] ?? []).includes(file))).map(suite => suite.suite);
   for (const [pattern, result] of RULES) if (pattern.test(file)) {
     if (result.kind !== "full" && owned.length) return scoped(result.label, uniq([result.checks, owned]));
     return result;

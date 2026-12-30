@@ -17,6 +17,7 @@ const GameManagementPage = lazy(() => import("./GameManagementPage").then((modul
 const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").then((module) => ({ default: module.PrivateContributorsPage })));
 const ReviewKnowledgeTool = lazy(() => import("./ReviewKnowledgeTool").then((module) => ({ default: module.ReviewKnowledgeTool })));
 const TestSuitesPage = lazy(() => import("./TestSuitesPage").then((module) => ({ default: module.TestSuitesPage })));
+// Feedback #299: minimal bot action catalog panel until the Agent Communication dashboard (PR #296) hosts it.
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
@@ -63,6 +64,12 @@ const AgentSkillsetPage = lazy(() => import("./AgentSkillsetPage").then((module)
 function AgentSkillsetIcon() {
   return <Text aria-hidden style={styles.glyph}>◆</Text>;
 }
+
+const BotActionsPage = lazy(() => import("./BotActionsPage").then((module) => ({ default: module.BotActionsPage })));
+
+function BotActionsIcon() {
+  return <Text aria-hidden style={styles.glyph}>⚑</Text>;
+}
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
@@ -76,6 +83,7 @@ const TOOLS = [
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
   { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
   { id: "agent-skillset", label: "Agent Skillset", description: "Agent skill assignments and access readiness", Icon: AgentSkillsetIcon },
+  { id: "bot-actions", label: "Bot Actions", description: "Agent Communication: bot action catalog and admin requests", Icon: BotActionsIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -206,6 +214,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "bot-actions") {
+    return (
+      <Suspense fallback={null}>
+        <BotActionsPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -224,6 +240,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
               if (id === "agent-skillset" && Platform.OS !== "web") return null;
+              if (id === "bot-actions" && Platform.OS !== "web") return null;
               return (
               <Pressable
                 key={id}
