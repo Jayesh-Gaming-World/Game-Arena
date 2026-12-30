@@ -14,7 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from app import agent_work, bot_actions, bot_collaboration, ci_queue, lesson_catalog, mcp_oauth, pr_inbox, pr_lifecycle, review_knowledge
+from app import agent_management, agent_work, distributed_review, bot_actions, bot_collaboration, ci_queue, lesson_catalog, mcp_oauth, pr_inbox, pr_lifecycle, review_knowledge
 from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from app.db import get_connection
@@ -347,6 +347,17 @@ TOOLS.extend(
           read_only=item["name"] in agent_work.READ_ONLY_TOOLS)
     for item in agent_work.TOOL_DEFINITIONS
 )
+AGENT_MANAGEMENT_TOOL_NAMES = frozenset(item["name"] for item in agent_management.TOOL_DEFINITIONS)
+DISTRIBUTED_REVIEW_TOOL_NAMES = frozenset(item["name"] for item in distributed_review.TOOL_DEFINITIONS)
+MAINTAINER_BOT_TOOLS = MAINTAINER_BOT_TOOLS | DISTRIBUTED_REVIEW_TOOL_NAMES
+# These verdicts are shadow evidence only; the existing registered App gate remains authoritative.
+for _domain in (agent_management, distributed_review):
+    TOOLS.extend(
+        _tool(item["name"], item["title"], item["description"],
+              _schema(item["properties"], tuple(item["required"])), WRITE,
+              read_only=item["read_only"])
+        for item in _domain.TOOL_DEFINITIONS
+    )
 REVIEW_KNOWLEDGE_TOOL_NAMES = frozenset(review_knowledge.TOOL_DEFINITIONS)
 TOOLS.extend(
     _tool(item["name"], item["title"], item["description"],
@@ -554,6 +565,18 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         try:
             return jsonable_encoder(agent_work.dispatch(name, arguments, identity))
         except agent_work.AgentWorkError as error:
+            raise ToolError(str(error)) from error
+    if name in AGENT_MANAGEMENT_TOOL_NAMES:
+        try:
+            return jsonable_encoder(agent_management.dispatch(name, arguments, identity))
+        except agent_management.AgentManagementError as error:
+            raise ToolError(str(error)) from error
+    if name in DISTRIBUTED_REVIEW_TOOL_NAMES:
+        if not bot_collaboration.is_maintainer(identity):
+            raise ToolError("This tool requires an active maintainer.")
+        try:
+            return jsonable_encoder(distributed_review.dispatch(name, arguments, identity))
+        except distributed_review.DistributedReviewError as error:
             raise ToolError(str(error)) from error
     if name in REVIEW_KNOWLEDGE_TOOL_NAMES:
         try:

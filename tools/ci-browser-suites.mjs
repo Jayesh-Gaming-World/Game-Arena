@@ -22,7 +22,7 @@ export const BROWSER_SUITES = [
   suite("Git Workflow UI", 165, [command("git-workflow")]),
   // test-suites also runs the Bot Actions browser checks (Feedback #299), keeping the documented command unchanged.
   suite("Test Suites UI", 150, [command("test-suites")]),
-  suite("Agent Communication UI", 240, [command("agent-communication"), command("agent-collaboration")]),
+  suite("Agent Communication UI", 360, [command("agent-communication"), command("agent-collaboration"), command("agent-management")], 15),
   suite("Arena Shop UI", 122, [command("shop")], 15),
   suite("Fast Hoops UI", 134, [command("fast-hoops")]),
   suite("Fast Hoops idle UI", 233, [command("hoops-idle")], 15),

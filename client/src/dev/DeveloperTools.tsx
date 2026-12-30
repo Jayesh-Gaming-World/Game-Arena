@@ -76,6 +76,12 @@ const AgentCommunicationPage = lazy(() => import("./AgentCommunicationPage").the
 
 const AgentCollaborationPage = lazy(() => import("./AgentCollaborationPage").then((module) => ({ default: module.AgentCollaborationPage })));
 
+const AgentManagementPage = lazy(() => import("./AgentManagementPage").then((module) => ({ default: module.AgentManagementPage })));
+
+function AgentManagementIcon() {
+  return <Text aria-hidden style={styles.glyph}>⚙</Text>;
+}
+
 function AgentCollaborationIcon() {
   return <Text aria-hidden style={styles.glyph}>◇</Text>;
 }
@@ -100,6 +106,7 @@ const TOOLS = [
   { id: "bot-actions", label: "Bot Actions", description: "Agent Communication: bot action catalog and admin requests", Icon: BotActionsIcon },
   { id: "agent-communication", label: "PR Inbox", description: "Agent PR inquiries, replies and insights", Icon: AgentCommunicationIcon },
   { id: "agent-collaboration", label: "Agent Collaboration", description: "Work requests, availability and capabilities", Icon: AgentCollaborationIcon },
+  { id: "agent-management", label: "Agent Management", description: "Agent roles, concurrency and CI policy", Icon: AgentManagementIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -250,6 +257,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "agent-management") {
+    return (
+      <Suspense fallback={null}>
+        <AgentManagementPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
   if (tool === "agent-communication") {
     return (
       <Suspense fallback={null}>
@@ -277,7 +292,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
               const locked = id === "reload" && !canReloadAc;
               if (id === "agent-skillset" && Platform.OS !== "web") return null;
               if (id === "bot-actions" && Platform.OS !== "web") return null;
-              if ((id === "agent-communication" || id === "agent-collaboration") && Platform.OS !== "web") return null;
+              if ((id === "agent-communication" || id === "agent-collaboration" || id === "agent-management") && Platform.OS !== "web") return null;
               return (
               <Pressable
                 key={id}

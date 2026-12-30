@@ -1,0 +1,303 @@
+"""Independent shadow review evidence using isolated PostgreSQL and synthetic GitHub data."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+import copy
+
+import pytest
+
+from app import agent_management, agent_work, db, distributed_review as review, pr_lifecycle
+from app.mcp_oauth import Identity, READ, WRITE
+from tools.feedback import FeedbackMcpCreate, FeedbackUpdate, apply_triage, create_report
+
+OWNER = Identity("shadow-review-owner", "919001", frozenset((READ, WRITE)))
+REVIEWER = Identity("shadow-review-alice", "919002", frozenset((READ, WRITE)))
+OTHER = Identity("shadow-review-bob", "919003", frozenset((READ, WRITE)))
+CONTRIBUTOR = Identity("shadow-review-outsider", "919004", frozenset((READ, WRITE)))
+PEOPLE = (OWNER, REVIEWER, OTHER, CONTRIBUTOR)
+HEAD = "a" * 40
+NEXT = "b" * 40
+ACTOR = dict(actor="chatgpt", environment="local")
+PR = 9101
+
+
+def invoke(identity, name, **args):
+    return review.dispatch(name, args, identity)
+
+
+def configure(identity, agent_id, *, enabled=True, concurrency=2, revision=0):
+    return agent_management.update_agent(agent_id, roles=["build", "review"], enabled=enabled,
+                                         concurrency_limit=concurrency, revision=revision, admin_user_id="123")
+
+
+@pytest.fixture
+def review_db(disposable_database, monkeypatch):
+    db.init_db()
+    review.init_distributed_review()
+    monkeypatch.setattr(review, "MAX_LOOKUPS_HOUR", 1000)
+    monkeypatch.setattr(review, "MAX_LOOKUPS_PER_ACCOUNT_HOUR", 1000)
+    with db.get_connection() as connection:
+        connection.execute("TRUNCATE distributed_review_claims, distributed_review_events, distributed_review_github_attempts RESTART IDENTITY")
+        connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
+        connection.execute("DELETE FROM agent_management_config WHERE github_user_id = ANY(%s)", ([p.user_id for p in PEOPLE],))
+        connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = ANY(%s)", ([p.login for p in PEOPLE],))
+        connection.execute("DELETE FROM pr_lifecycle_jobs WHERE pr_number IN (9101, 9102)")
+        connection.execute("DELETE FROM pr_repair_provenance WHERE pr_number IN (9101, 9102)")
+        for user in PEOPLE:
+            connection.execute("""
+                INSERT INTO approved_contributors(github_login, github_login_lower, role, status, added_by)
+                VALUES (%s, %s, %s, 'active', 'test')
+            """, (user.login, user.login, "contributor" if user is CONTRIBUTOR else "owner"))
+    ids = {}
+    for user in PEOPLE:
+        agent = agent_work.dispatch("register_agent", {**ACTOR, "repo_access": True,
+            "workspace_write": True, "docker_access": True}, user)["agent"]
+        ids[user.login] = agent["agent_id"]
+        if user is not CONTRIBUTOR:
+            configure(user, agent["agent_id"])
+    feedback = create_report(FeedbackMcpCreate(message="Review evidence regression fixture", reporter_actor=ACTOR["actor"]), OWNER.login)
+    apply_triage(feedback.id, FeedbackUpdate(status="in_progress", fixer_actor=ACTOR["actor"]), f"{OWNER.login} (GitHub)")
+    raw = make_pr(PR, feedback.id)
+    raws = {PR: raw, PR + 1: make_pr(PR + 1, feedback.id)}
+    monkeypatch.setattr(review, "_fetch_pr", lambda number: copy.deepcopy(raws[number]))
+    monkeypatch.setattr(review, "_verified_ci", lambda binding: 10001 if binding["head_sha"] == HEAD else 10002)
+    try:
+        yield raws, ids
+    finally:
+        with db.get_connection() as connection:
+            connection.execute("TRUNCATE distributed_review_claims, distributed_review_events, distributed_review_github_attempts RESTART IDENTITY")
+            connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
+            connection.execute("DELETE FROM agent_management_config WHERE github_user_id = ANY(%s)", ([p.user_id for p in PEOPLE],))
+            connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = ANY(%s)", ([p.login for p in PEOPLE],))
+            connection.execute("DELETE FROM pr_lifecycle_jobs WHERE pr_number IN (9101, 9102)")
+            connection.execute("DELETE FROM pr_repair_provenance WHERE pr_number IN (9101, 9102)")
+
+
+def make_pr(number, feedback_id):
+    return {
+        "number": number, "state": "open", "draft": False, "mergeable": True,
+        "updated_at": "2026-12-30T10:00:00Z",
+        "labels": [{"name": "ci:admitted"}],
+        "base": {"repo": {"full_name": review.REPOSITORY}, "ref": "main"},
+        "head": {"sha": HEAD, "ref": "topic", "repo": {"full_name": f"{OWNER.login}/Game-Arena", "id": 999}},
+        "body": f"Feedback: `#{feedback_id}`\nLifecycle-Owner: {OWNER.login} ({ACTOR['actor']})\nRules: {'a' * 40}",
+        "user": {"type": "User", "login": OWNER.login, "id": int(OWNER.user_id)},
+    }
+
+
+def params(pr=PR, head=HEAD, invocation="review-a"):
+    return {**ACTOR, "pr_number": pr, "head_sha": head, "invocation_id": invocation}
+
+
+def claim(identity=REVIEWER, **changes):
+    payload = {**params(), **changes}
+    return invoke(identity, "claim_distributed_review", **payload)
+
+
+def proof(result, **changes):
+    assert result["acquired"]
+    return {**params(), **changes, "generation": result["review"]["generation"]}
+
+
+def submit(payload, identity=REVIEWER, verdict="approved", findings="No blocking findings"):
+    return invoke(identity, "submit_distributed_review_verdict", **payload, verdict=verdict, findings=findings)
+
+
+def test_claim_and_verdict_are_shadow_only_and_idempotent(review_db):
+    result = claim()
+    assert result["mode"] == "shadow_only" and result["acquired"]
+    assert claim()["reason"] == "already_acquired"
+    p = proof(result)
+    renewed = invoke(REVIEWER, "renew_distributed_review", **p)
+    assert renewed["review"]["state"] == "claimed"
+    stored = submit(p)["review"]
+    assert stored["verdict"] == "approved" and stored["head_sha"] == HEAD and stored["ci_run_id"] == 10001
+    assert submit(p)["review"] == stored
+    with pytest.raises(review.DistributedReviewError, match="immutable"):
+        submit(p, findings="Conflicting verdict")
+    assert claim(invocation_id="extra")["reason"] == "verdict_submitted"
+    snap = review.developer_review_snapshot()
+    assert snap["review_currency"] == "historical_only"
+    assert "github_user_id" not in snap["reviews"][0] and "invocation_id" not in snap["reviews"][0]
+    fetched = invoke(OTHER, "get_distributed_review", pr_number=PR)
+    assert fetched["matches_observed_open_head"]
+    assert [event["event"] for event in fetched["history"]] == ["verdict_submitted", "renewed", "claimed"]
+    assert fetched["history"][0]["findings"] == "No blocking findings"
+    # Not a canonical review job and incapable of satisfying the existing gate.
+    with db.get_connection() as connection:
+        assert connection.execute("SELECT 1 FROM pr_lifecycle_jobs WHERE pr_number=%s", (PR,)).fetchone() is None
+
+
+def test_race_and_generation_fence(review_db):
+    barrier = Barrier(2)
+
+    def run(identity, invocation):
+        barrier.wait()
+        return claim(identity, invocation_id=invocation)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(run, REVIEWER, "review-a")
+        b = pool.submit(run, OTHER, "review-b")
+        outcomes = [(REVIEWER, "review-a", a.result()), (OTHER, "review-b", b.result())]
+    assert sum(1 for _, _, value in outcomes if value["acquired"]) == 1
+    winner, invocation, value = next(entry for entry in outcomes if entry[2]["acquired"])
+    loser = OTHER if winner == REVIEWER else REVIEWER
+    old = proof(value, invocation_id=invocation)
+    with pytest.raises(review.DistributedReviewError, match="generation"):
+        submit(old, loser)
+    with db.get_connection() as connection:
+        connection.execute("UPDATE distributed_review_claims SET lease_expires_at=clock_timestamp()-INTERVAL '1 second'")
+    takeover = claim(loser, invocation_id="takeover")
+    assert takeover["review"]["generation"] == 2
+    with pytest.raises(review.DistributedReviewError, match="generation"):
+        submit(old, winner)
+    invoke(loser, "release_distributed_review", **proof(takeover, invocation_id="takeover"))
+    assert review.developer_review_snapshot()["reviews"][0]["state"] == "released"
+    with pytest.raises(review.DistributedReviewError, match="new invocation"):
+        claim(loser, invocation_id="takeover")
+
+
+def test_new_head_invalidates_old_verdict_and_fences_workers(review_db):
+    raws, _ = review_db
+    old = proof(claim())
+    submit(old)
+    raws[PR]["head"]["sha"] = NEXT
+    raws[PR]["updated_at"] = "2026-12-30T10:01:00Z"
+    fetched = invoke(REVIEWER, "get_distributed_review", pr_number=PR)
+    assert not fetched["matches_observed_open_head"]
+    with pytest.raises(review.DistributedReviewError, match="head changed"):
+        submit(old)
+    replacement = claim(OTHER, head_sha=NEXT, invocation_id="new-head")
+    assert replacement["review"]["generation"] == 2
+    assert replacement["review"]["verdict"] is None
+    assert submit(proof(replacement, head_sha=NEXT, invocation_id="new-head"), OTHER)["review"]["ci_run_id"] == 10002
+    history = invoke(OTHER, "get_distributed_review", pr_number=PR)["history"]
+    assert [event["head_sha"] for event in history if event["event"] == "verdict_submitted"] == [NEXT, HEAD]
+    assert any(event["event"] == "head_changed" for event in history)
+
+
+def test_authorization_self_review_revocation_and_role_limit(review_db):
+    raws, ids = review_db
+    with pytest.raises(review.DistributedReviewError, match="independent"):
+        claim(OWNER)
+    with pytest.raises(review.DistributedReviewError, match="maintainer"):
+        claim(CONTRIBUTOR)
+    with pytest.raises(review.DistributedReviewError, match="maintainer"):
+        claim(Identity(REVIEWER.login, "99999999", REVIEWER.scopes))
+    configure(REVIEWER, ids[REVIEWER.login], concurrency=1, revision=1)
+    p = proof(claim())
+    with pytest.raises(review.DistributedReviewError, match="concurrency"):
+        claim(pr_number=PR + 1, invocation_id="other")
+    configure(REVIEWER, ids[REVIEWER.login], enabled=False, concurrency=1, revision=2)
+    with pytest.raises(review.DistributedReviewError, match="Review role"):
+        submit(p)
+    with pytest.raises(review.DistributedReviewError, match="Review role"):
+        claim()
+    # A caller may not supply its own authorization or CI findings.
+    with pytest.raises(review.DistributedReviewError, match="Unexpected"):
+        claim(ci_passed=True)
+    raws[PR]["draft"] = True
+    with pytest.raises(review.DistributedReviewError, match="eligible"):
+        claim(OTHER)
+
+
+def test_existing_review_worker_and_delegated_author_excluded(review_db):
+    raws, _ = review_db
+    feedback_id = int(raws[PR]["body"].splitlines()[0].split("#")[1].split("`")[0])
+    with db.get_connection() as connection:
+        connection.execute("""
+            INSERT INTO pr_lifecycle_jobs(pr_number,job_type,feedback_id,owner_login,actor,head_sha,
+              eligible_at,generation,worker_id,invocation_id,lease_expires_at)
+            VALUES (%s,'pr_review',%s,%s,%s,%s,clock_timestamp(),1,'local-primary','test-holder',
+              clock_timestamp()+INTERVAL '5 minutes')
+        """, (PR, feedback_id, OTHER.login, ACTOR["actor"], HEAD))
+    with pytest.raises(review.DistributedReviewError, match="lifecycle worker"):
+        claim()
+    with db.get_connection() as connection:
+        connection.execute("DELETE FROM pr_lifecycle_jobs WHERE pr_number=%s", (PR,))
+        connection.execute("""
+            INSERT INTO pr_repair_provenance(pr_number,head_sha,prior_head_sha,generation,owner_login,owner_actor,
+              delegate_login,delegate_github_user_id,verified) VALUES (%s,%s,%s,1,%s,%s,%s,%s,TRUE)
+        """, (PR, HEAD, NEXT, OWNER.login, ACTOR["actor"], REVIEWER.login, REVIEWER.user_id))
+    with pytest.raises(review.DistributedReviewError, match="delegated work"):
+        claim()
+    assert claim(OTHER)["acquired"]
+
+
+def test_lookup_budget_is_persistent_across_failed_verification(review_db, monkeypatch):
+    monkeypatch.setattr(review, "MAX_LOOKUPS_HOUR", 1)
+    monkeypatch.setattr(review, "_verified_ci", lambda binding: (_ for _ in ()).throw(review.DistributedReviewError("CI failed")))
+    with pytest.raises(review.DistributedReviewError, match="CI failed"):
+        claim()
+    with pytest.raises(review.DistributedReviewError, match="budget"):
+        claim(OTHER)
+
+
+def ci_fixture(binding, *, conclusion="success", selected=None, selected_status="success", run_attempt=1):
+    run = {"id": 101, "head_sha": binding["head_sha"], "event": "pull_request",
+           "head_branch": binding["head_ref"], "head_repository": {"id": binding["head_repo_id"]},
+           "pull_requests": [{"number": binding["pr_number"]}], "status": "completed",
+           "conclusion": conclusion, "run_attempt": run_attempt}
+    jobs = [{"id": i, "head_sha": binding["head_sha"], "name": name, "status": "completed",
+             "conclusion": "success"} for i, name in enumerate(sorted(review.REQUIRED), start=1)]
+    if selected:
+        jobs.append({"id": 999, "head_sha": binding["head_sha"], "name": selected, "status": "completed",
+                     "conclusion": selected_status})
+    return run, jobs
+
+
+@pytest.mark.parametrize("scenario", ["success", "backend_unselected", "selected_failure", "selected_skip", "mandatory_missing", "wrong_head",
+                                      "truncated", "rerun", "wrong_repository", "review_now_failed", "pending"])
+def test_ci_evidence_requires_every_selected_job_on_exact_admitted_run(monkeypatch, scenario):
+    binding = review._pr_binding(make_pr(PR, 1), PR)
+    run, jobs = ci_fixture(binding, selected="security-backend" if scenario == "backend_unselected" else "future-path-suite",
+                          selected_status={"selected_failure": "failure", "selected_skip": "skipped",
+                                           "backend_unselected": "skipped"}.get(scenario, "success"))
+    if scenario == "mandatory_missing":
+        jobs = [job for job in jobs if job["name"] != "security"]
+    if scenario == "wrong_head":
+        jobs[0]["head_sha"] = NEXT
+    if scenario == "rerun":
+        run["run_attempt"] = 2
+    if scenario == "wrong_repository":
+        run["head_repository"]["id"] += 1
+    if scenario == "pending":
+        run["status"] = "queued"
+
+    def get(path, params):
+        if "lobby-smoke.yml" in path:
+            return {"total_count": 1, "workflow_runs": [run]}
+        if "enforce-rules-review.yml" in path:
+            review_runs = [{"id": 102, "event": "pull_request_review", "head_sha": HEAD,
+                            "status": "completed", "conclusion": "failure"}] if scenario == "review_now_failed" else []
+            return {"total_count": len(review_runs), "workflow_runs": review_runs}
+        assert path == "/actions/runs/101/jobs"
+        return {"total_count": len(jobs) + (scenario == "truncated"), "jobs": jobs}
+
+    monkeypatch.setattr(review, "_github_get", get)
+    if scenario in ("success", "backend_unselected"):
+        assert review._verified_ci(binding) == 101
+    else:
+        with pytest.raises(review.DistributedReviewError):
+            review._verified_ci(binding)
+
+
+def test_candidate_hints_are_role_checked_cached_and_exclude_self_and_busy(review_db, monkeypatch):
+    from datetime import datetime, timezone
+    from dataclasses import replace
+    from app import dev_git_workflow as monitor
+
+    pull = monitor.Pull(PR, 1, True, "ready", OWNER.login, ACTOR["actor"], has_owner_header=True,
+                        head_sha=HEAD, labels=("ci:admitted",), passed_checks=2, total_checks=2)
+    snapshot = monitor.PullSnapshot("ok", datetime.now(timezone.utc), True,
+        (pull, replace(pull, number=PR + 1, login=REVIEWER.login),
+         replace(pull, number=PR + 2, passed_checks=0, queued_checks=2)))
+    monkeypatch.setattr(monitor, "github_snapshot", lambda: snapshot)
+    result = invoke(REVIEWER, "list_distributed_review_candidates", **ACTOR)
+    assert result["review_currency"] == "cached_hints_only"
+    assert [item["pr_number"] for item in result["candidates"]] == [PR]
+    assert claim()["acquired"]
+    assert not invoke(REVIEWER, "list_distributed_review_candidates", **ACTOR)["candidates"]
+    with pytest.raises(review.DistributedReviewError, match="maintainer"):
+        invoke(CONTRIBUTOR, "list_distributed_review_candidates", **ACTOR)
+    monkeypatch.setattr(monitor, "github_snapshot", lambda: replace(snapshot, status="stale"))
+    assert not invoke(OTHER, "list_distributed_review_candidates", **ACTOR)["candidates"]

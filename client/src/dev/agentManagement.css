@@ -1,0 +1,68 @@
+/* A separate full-screen Developer panel, with the established Arena wood/gold controls. */
+.devam { overflow: auto; overscroll-behavior: contain; z-index: 2000; }
+.devam-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; flex: none; gap: 10px; }
+.devam-header h1 { font-size: 22px; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.devam-header .devfb-btn, .devam-actions .devfb-btn { min-height: 44px; min-width: 44px; padding: 8px 13px; font-size: 13px; }
+.devam-header-actions, .devam-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.devam-policy { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex: none; flex-wrap: wrap; }
+.devam-policy p { margin: 0; flex: 1 1 450px; color: var(--text); font-size: 13px; }
+.devam-muted { color: var(--muted); font-size: 12px; }
+.devam-warning { color: #ffd0a0; font-size: 13px; margin: 0; }
+.devam-section { display: flex; flex-direction: column; flex: none; gap: 10px; }
+.devam-section h2, .devam-card h2 { font-size: 18px; }
+.devam-section-head, .devam-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.devam-card { display: flex; flex: none; flex-direction: column; min-width: 0; gap: 12px; border: 1px solid var(--line); border-radius: 13px; padding: 14px; background: rgba(255,226,170,0.04); }
+.devam-card h3 { margin: 0; font-size: 15px; font-weight: 800; overflow-wrap: anywhere; color: var(--text); }
+.devam-card p { margin: 0; }
+.devam-ci-controls { display: grid; grid-template-columns: minmax(205px, 1fr) minmax(140px, 190px) auto; gap: 12px; align-items: end; }
+.devam-agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px),1fr)); align-items: start; gap: 10px; }
+.devam-ident { min-width: 0; }
+.devam-badge, .devam-chip { display: inline-flex; align-items: center; flex: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--gold); font-size: 11.5px; font-weight: 800; }
+.devam-chip { border-radius: 6px; background: rgba(255,226,170,0.05); }
+.devam-badge[data-tone="active"], .devam-badge[data-tone="available"] { color: #bdf4cd; background: rgba(42,112,62,0.31); border-color: rgba(139,232,168,0.55); }
+.devam-badge[data-tone="paused"], .devam-badge[data-tone="busy"] { color: #ffe0a3; background: rgba(180,108,22,0.28); border-color: rgba(255,194,92,0.65); }
+.devam-badge[data-tone="inactive"] { color: var(--muted); background: rgba(203,184,164,0.08); }
+.devam-agent-meta { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.devam-agent-meta div { display: grid; grid-template-columns: minmax(100px, 125px) minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.devam-agent-meta dt { color: var(--muted); font-size: 12px; }
+.devam-agent-meta dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; margin: 0; font-size: 12px; }
+.devam-agent-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 1fr); gap: 12px; align-items: end; }
+.devam-switch { display: flex; gap: 9px; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
+.devam :is(.devam-switch,.devam-role) input[type="checkbox"] { width: 20px; height: 20px; min-height: 20px; margin: 0; flex: none; cursor: pointer; accent-color: #e88c42; box-shadow: none; }
+.devam :is(.devam-switch,.devam-role) input:disabled { cursor: default; opacity: .75; }
+.devam-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: var(--muted); font-weight: 700; }
+.devam-field input { min-height: 44px; }
+.devam-role-group { margin: 0; padding: 0; min-width: 0; border: 0; }
+.devam-role-group legend { padding: 0; margin: 0 0 6px; color: var(--gold); font-size: 13px; font-weight: 700; }
+.devam-role-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+.devam-role { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 3px 8px; border: 1px solid var(--line); border-radius: 9px; min-height: 44px; padding: 6px 9px; font-weight: 700; cursor: pointer; }
+.devam-role[data-assigned="true"] { border-color: var(--line-strong); background: rgba(255,226,170,0.07); }
+.devam-role small { grid-column: 2; color: var(--muted); font-size: 10.5px; font-weight: 500; overflow-wrap: anywhere; }
+.devam-empty { color: var(--muted); text-align: center; padding: 18px; margin: 0; }
+.devam-audit { border: 1px solid var(--line); border-radius: 13px; list-style: none; margin: 0; padding: 0; }
+.devam-audit li { padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.devam-audit li + li { border-top: 1px solid var(--line); }
+.devam-audit li > div { display: flex; flex-wrap: wrap; gap: 5px 12px; justify-content: space-between; }
+.devam-audit summary { cursor: pointer; min-height: 44px; padding-block: 12px; color: var(--gold); font-weight: 700; }
+.devam-audit summary:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.devam-audit-detail { margin: 4px 0; display: flex; flex-direction: column; gap: 4px; }
+.devam-audit-detail div { display: grid; grid-template-columns: minmax(95px, 150px) minmax(0,1fr); gap: 5px; font-size: 12px; }
+.devam-audit-detail dt { color: var(--muted); }
+.devam-audit-detail dd { margin: 0; }
+@media(max-width: 760px) { .devam-ci-controls { grid-template-columns: minmax(0,1fr) minmax(110px,1fr); } .devam-ci-controls .devam-actions { grid-column: 1/-1; } }
+@media(max-width: 480px) {
+  .devam { padding-inline: max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right)); }
+  .devam-header { grid-template-columns: minmax(0,1fr) auto; }
+  .devam-header h1 { order: -1; grid-column: 1/-1; font-size: 20px; }
+  .devam-header > .devfb-btn { justify-self: start; }
+  .devam-card { padding: 11px; }
+  .devam-ci-controls { grid-template-columns: 1fr; }
+}
+
+.devam-review-note { margin: 0; }
+.devam-review-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,350px),1fr)); gap: 10px; }
+.devam-review a { display: inline-flex; align-items: center; color: var(--gold); min-height: 44px; font-weight: 800; }
+.devam-review a:focus-visible, .devam-review summary:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.devam-review summary { color: var(--gold); min-height: 44px; padding-block: 12px; font-weight: 700; cursor: pointer; }
+.devam-findings { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.devam-review dd { overflow-wrap: anywhere; min-width: 0; }
