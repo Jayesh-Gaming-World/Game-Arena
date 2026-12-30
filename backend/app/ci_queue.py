@@ -13,8 +13,7 @@ from pydantic import BaseModel, ConfigDict
 from psycopg.types.json import Jsonb
 
 from app.auth import require_developer
-from app.bot_collaboration import is_maintainer
-from app.contributors import is_approved_contributor
+from app.contributors import is_approved_contributor, is_mcp_owner
 from app.db import get_connection
 from app.dev_git_workflow import github_snapshot
 from app.mcp_oauth import READ, WRITE, Identity
@@ -118,8 +117,8 @@ def _require_scope(identity: Identity, scope: str) -> None:
         raise CIQueueError("Contributor approval is required.")
 
 
-def queue_role(identity: Identity) -> str:
-    if is_maintainer(identity):
+def queue_role(identity: Identity, *, connection=None) -> str:
+    if is_mcp_owner(identity, connection=connection):
         return "owner"
     configured = {s.strip().lower() for s in os.environ.get("CI_QUEUE_TEAM_LOGINS", "").split(",") if s.strip()}
     if WRITE in identity.scopes and identity.login.lower() in configured and is_approved_contributor(identity.login):
@@ -183,7 +182,7 @@ def _registered_bot(conn, identity, slug, *, queue_owner=False):
         raise CIQueueError("Register this bot heartbeat before taking queue actions.")
     if _heartbeat_status(row,row["now"]) != "live":
         raise CIQueueError("Refresh the bot heartbeat before taking queue actions.")
-    if queue_owner and (not row["is_queue_owner"] or not is_maintainer(identity)):
+    if queue_owner and (not row["is_queue_owner"] or not is_mcp_owner(identity, connection=conn)):
         raise CIQueueError("Only the designated queue owner can publish observations.")
     return row
 
@@ -206,6 +205,20 @@ def heartbeat(identity, args):
                                     (identity.login.lower(),identity.user_id,slug)).fetchone()
             requested_owner = bool(previous and previous["is_queue_owner"] and role=="owner")
         if requested_owner:
+            if not is_mcp_owner(identity, connection=conn):
+                raise CIQueueError("Active Owner authorization is required.")
+            current = conn.execute("""
+                SELECT b.*, clock_timestamp() AS now, a.role AS current_role,
+                       a.status AS contributor_status, a.mcp_github_user_id AS bound_id
+                FROM bot_heartbeats b
+                LEFT JOIN approved_contributors a ON a.github_login_lower=b.owner_login
+                WHERE b.is_queue_owner
+            """).fetchone()
+            if (current and (current["owner_id"], current["bot_slug"]) != (identity.user_id, slug)
+                    and _heartbeat_status(current, current["now"]) == "live"
+                    and current["contributor_status"] == "active" and current["current_role"] == "owner"
+                    and current["bound_id"] in (None, current["owner_id"])):
+                raise CIQueueError("Another active Owner holds the CI queue; release or wait for its heartbeat to expire.")
             conn.execute("UPDATE bot_heartbeats SET is_queue_owner=FALSE WHERE is_queue_owner")
         row = conn.execute("""
             INSERT INTO bot_heartbeats(owner_login,owner_id,bot_slug,role,is_queue_owner,
@@ -273,6 +286,9 @@ def claim_work_order(identity,args):
         _integer(wanted,"work_order_id",maximum=9_223_372_036_854_775_807)
     with get_connection() as conn:
         _lock(conn)
+        role = queue_role(identity, connection=conn)
+        if role == "contributor":
+            raise CIQueueError("Only trusted queue operators may claim work orders.")
         bot = _registered_bot(conn,identity,slug)
         if not bot["accepting_tasks"]:
             raise CIQueueError("This bot is not accepting tasks.")
@@ -316,6 +332,9 @@ def finish_work_order(identity,args):
         raise CIQueueError("Only trusted queue operators may finish work orders.")
     with get_connection() as conn:
         _lock(conn)
+        role = queue_role(identity, connection=conn)
+        if role == "contributor":
+            raise CIQueueError("Only trusted queue operators may finish work orders.")
         _registered_bot(conn,identity,slug)
         row = conn.execute("""
             UPDATE ci_queue_work_orders SET status=%s,result_reason=%s,updated_at=clock_timestamp()
@@ -342,6 +361,8 @@ def record_decision(identity,args):
     action=_text(args.get("action"),"action",80)
     reason=_text(args.get("reason"),"reason",1000)
     with get_connection() as conn:
+        if queue_role(identity, connection=conn) not in ("owner","team_member"):
+            raise CIQueueError("Only a trusted queue operator may record decisions.")
         _registered_bot(conn,identity,slug)
         return {"decision":_decision(conn,pr_number,action,reason,f"{identity.login.lower()}:{slug}")}
 
