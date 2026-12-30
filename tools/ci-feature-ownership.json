@@ -212,7 +212,8 @@
         "feedback",
         "ci-queue",
         "review-knowledge",
-        "bot-collaboration"
+        "bot-collaboration",
+        "agent-actions"
       ],
       "browserChecks": [
         "Active Players UI",
@@ -224,7 +225,8 @@
         "backend/tests/test_bot_collaboration.py",
         "backend/tests/test_feedback_actors.py",
         "backend/tests/test_feedback_reporter.py",
-        "backend/tests/test_contributors.py"
+        "backend/tests/test_contributors.py",
+        "backend/tests/test_bot_actions.py"
       ],
       "nodeTests": [],
       "routeTests": [
@@ -521,6 +523,39 @@
       "full": true
     },
     {
+      "id": "agent-actions",
+      "paths": [
+        "backend/app/bot_actions.py",
+        "backend/app/dev_bot_actions.py",
+        "client/src/dev/BotActionsPage.tsx",
+        "client/src/dev/BotActionsPage.web.tsx",
+        "client/src/dev/botActions.css",
+        "client/src/dev/botActionsApi.ts"
+      ],
+      "dependsOn": [
+        "core",
+        "bot-collaboration"
+      ],
+      "browserChecks": [
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_bot_actions.py",
+        "backend/tests/test_dev_bot_actions.py",
+        "backend/tests/test_feedback_mcp.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/agent-communication/actions",
+          "tests": [
+            "backend/tests/test_dev_bot_actions.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
       "id": "ci-mandatory-cancellation",
       "paths": [
         "tools/cancel-pr-run-on-mandatory-failure.mjs",
@@ -647,6 +682,9 @@
     ],
     "tools/turbo-tracks.browser.mjs": [
       "Turbo Tracks UI"
+    ],
+    "tools/bot-actions.browser.mjs": [
+      "Test Suites UI"
     ]
   }
 }

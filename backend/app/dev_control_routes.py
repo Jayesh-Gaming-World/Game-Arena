@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from app.dev_feedback import router as dev_feedback_router
 from app.dev_test_suites import router as dev_test_suites_router
+from app.dev_bot_actions import router as dev_bot_actions_router
 from app.dev_git_workflow import webhook_router as workflow_webhook_router
 from app.review_knowledge import router as review_knowledge_router
 from app.ci_queue import router as ci_queue_router
@@ -22,6 +23,7 @@ def register_dev_control_routes(app: FastAPI) -> None:
     app.include_router(feedback_mcp_router)
     app.include_router(dev_feedback_router)
     app.include_router(dev_test_suites_router)
+    app.include_router(dev_bot_actions_router)
     app.include_router(workflow_webhook_router)
     app.include_router(review_knowledge_router)
     app.include_router(ci_queue_router)
