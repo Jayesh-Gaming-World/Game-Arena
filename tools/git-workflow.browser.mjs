@@ -246,6 +246,9 @@ async function exercise(browser, mobile) {
     { id: 1, github_login: "fixture-owner", display_name: null, role: "owner", status: "active", is_protected: true },
     { id: 2, github_login: "fixture-contributor", display_name: null, role: "contributor", status: "active", is_protected: false },
     { id: 3, github_login: "fixture-revoked", display_name: null, role: "contributor", status: "revoked", is_protected: false },
+    { id: 4, github_login: "jayeshVenkat", display_name: null, role: "owner", status: "active", is_protected: true },
+    { id: 5, github_login: "vsundramurthy", display_name: null, role: "contributor", status: "active", is_protected: false },
+    { id: 6, github_login: "unused", display_name: null, role: "contributor", status: "active", is_protected: false },
   ].map(c => ({ ...c, auto_merge_enabled: false, note: null, added_by: "fixture", created_at: null, updated_at: null, revoked_at: null }));
   let queueRequests = 0;
   const queueState = {
@@ -317,7 +320,12 @@ async function exercise(browser, mobile) {
       return route.fulfill({ json: { ok: true } });
     }
     if (path === "/api/dev/contributors" && request.method() === "GET") {
-      return route.fulfill({ json: { contributors: contributorFixture, summary: { total: 3, active: 2, revoked: 1 } } });
+      const headers = await request.allHeaders();
+      if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture") || headers.authorization) {
+        return route.fulfill({ status: 401, json: { detail: "Sign in" } });
+      }
+      return route.fulfill({ json: { contributors: contributorFixture,
+        summary: { total: contributorFixture.length, active: contributorFixture.length - 1, revoked: 1 } } });
     }
     if (path === "/api/dev/contributors/fixture-contributor" && request.method() === "PATCH") {
       const headers = await request.allHeaders();
@@ -499,6 +507,7 @@ async function exercise(browser, mobile) {
         label + " Production Feedbacks rows use the pointer cursor");
     }
     await page.screenshot({ path: "git-workflow-" + label + "-feedback-shortcut.png", animations: "disabled", caret: "hide" });
+    const initialMonitorScope = scopeRequests.length;
     if (mobile) {
       await press(openWorkflow);
     } else {
@@ -530,7 +539,8 @@ async function exercise(browser, mobile) {
     await row(206).waitFor();
     await count(activeCount);
     assert.ok(requests.length, label + " requested monitor API");
-    assert.ok(scopeRequests[0].activeOnly && !scopeRequests[0].wanted, label + " defaults to server-side Active Work");
+    const initialScope = scopeRequests[initialMonitorScope];
+    assert.ok(initialScope?.activeOnly && !initialScope.wanted, label + " defaults to server-side Active Work");
     await monitor.getByRole("heading", { name: "Git Workflow", exact: true }).waitFor();
     assert.deepEqual(await monitor.locator(".devgw-stages button").evaluateAll(nodes => nodes.map(n => n.getAttribute("aria-label"))),
       stageNames, label + " stage tiles follow the requested order");
@@ -1147,6 +1157,27 @@ async function exercise(browser, mobile) {
     await reviewPanel.waitFor({state:"hidden"});
     await reviewNav.waitFor();
     assert.ok(reviewRequests>=3,"review loaded and recovered");
+    // Private Contributors shares the same authenticated workflow data, including closed items.
+    await press(page.locator("#developer-tool-contributors"));
+    const privatePage = page.locator("#dev-private-contributors");
+    await privatePage.waitFor();
+    const venkat = privatePage.getByRole("region", { name:"Contribution activity for vsundramurthy" });
+    await venkat.waitFor();
+    const expected = state.rows.filter(r => r.owner_login?.toLowerCase() === "vsundramurthy");
+    assert.equal(await venkat.locator(".devpc-activity-metrics strong").first().innerText(), String(expected.length));
+    const jayesh = privatePage.getByRole("region", { name:"Contribution activity for jayeshVenkat" });
+    await jayesh.getByRole("button",{name:/grok-bot/}).waitFor();
+    await jayesh.getByRole("button",{name:/claude/}).waitFor();
+    await press(venkat.getByRole("button",{name:/chatgpt/}));
+    await venkat.locator(".devpc-activity-rows li").first().waitFor();
+    assert.equal(await venkat.locator(".devpc-activity-rows li").count(), expected.filter(r=>r.actor==="chatgpt").length);
+    await privatePage.getByRole("region", { name: "Contribution activity for unused" })
+      .getByText("No tracked contributions for this account.").waitFor();
+    const horizontal = await privatePage.evaluate(el => el.scrollWidth <= el.clientWidth+1);
+    assert.equal(horizontal,true,label + " contributor activity must not overflow horizontally");
+    await page.screenshot({path:"private-contributors-"+label+".png",animations:"disabled",caret:"hide"});
+    await press(privatePage.getByRole("button",{name:"Back to Developer tools",exact:true}));
+    await privatePage.waitFor({state:"hidden"});
     assert.deepEqual(writes, [], label + " monitor performed no dev mutations");
     assert.deepEqual(errors, [], label + " no browser errors");
     console.log(label + " Git Workflow read-only navigation, live polling, lifecycle filters, claim timing, recovery and layout passed");
