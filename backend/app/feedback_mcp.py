@@ -133,7 +133,7 @@ def _tool(name: str, title: str, description: str, schema: dict, scope: str, *,
 
 TOOLS = [
     _tool(
-        "who_am_i", "Who am I", "Show the signed-in GitHub user, role and granted scopes.",
+        "who_am_i", "Who am I", "Show the signed-in GitHub user, OAuth role, granted scopes and current maintainer authorization.",
         _schema({}), READ, read_only=True, meta={"openai/profile": True},
         output=_schema({
             "id": {"type": "string", "minLength": 1},
@@ -141,6 +141,7 @@ TOOLS = [
             "nickname": {"type": "string"},
             "github_user": {"type": "string"},
             "role": {"type": "string", "enum": ["writer", "reader"]},
+            "maintainer_authorized": {"type": "boolean"},
             "scopes": {"type": "array", "items": {"type": "string"}},
         }, ("id",)),
     ),
@@ -484,7 +485,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
     _enforce_account_actor(name, arguments, identity)
     if name in LIFECYCLE_TOOL_NAMES:
         try:
-            return pr_lifecycle.dispatch(name, arguments, identity.login)
+            return pr_lifecycle.dispatch(name, arguments, identity.login, identity=identity)
         except pr_lifecycle.LifecycleError as error:
             raise ToolError(str(error)) from error
     if name in BOT_COLLABORATION_TOOL_NAMES:
@@ -523,6 +524,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
             "github_user": identity.login,
             "role": identity.role,
             "scopes": sorted(identity.scopes),
+            "maintainer_authorized": bot_collaboration.is_maintainer(identity),
         }
     if name == "list_feedback":
         limit = arguments.get("limit", 50)
@@ -694,10 +696,11 @@ def _dispatch(message: dict, headers, identity: Identity, origin: str) -> Respon
     elif method == "ping" and not modern:
         result = {}
     elif method == "tools/list":
+        maintainer = bot_collaboration.is_maintainer(identity)
         result = {"tools": [tool for tool in TOOLS
                             if tool["securitySchemes"][0]["scopes"][0] in identity.scopes
                             and (tool["name"] not in MAINTAINER_BOT_TOOLS
-                                 or bot_collaboration.is_maintainer(identity))
+                                 or maintainer)
                             and _ci_queue_tool_allowed(tool["name"], identity)]}
         cache = {"ttlMs": 0, "cacheScope": "private"}
     elif method == "tools/call":

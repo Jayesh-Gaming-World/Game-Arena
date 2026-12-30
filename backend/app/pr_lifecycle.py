@@ -12,7 +12,7 @@ import logging
 import re
 
 from psycopg.types.json import Jsonb
-
+from app.contributors import is_mcp_owner
 from app.db import get_connection
 from tools.feedback import normalize_actor_slug
 
@@ -33,8 +33,6 @@ INPUT_JOB_TYPES = (*JOB_TYPES, LEGACY_READY)
 # by complete_pr_job. Each completed changes_requested round leaves the job
 # re-claimable, and the next claim starts the next round (generation + 1).
 REVIEW_OUTCOMES = ("changes_requested", "approved_merged")
-# The repository owner account runs the maintainer review of every contributor PR.
-MAINTAINER_LOGINS = ("jayeshvenkat",)
 REVIEW_URL_MAX = 500
 _REVIEW_URL = re.compile(
     r"https://github\.com/Jayesh-Gaming-World/Game-Arena/pull/([1-9][0-9]{0,9})"
@@ -445,22 +443,14 @@ def _feedback(connection, feedback_id, login, actor):
     return row["status"]
 
 
-def _review_feedback(connection, feedback_id, login):
-    """Authorize a pr_review writer and return (status, fixer login, fixer actor).
-
-    The reviewer is usually not the PR's lifecycle owner, so a review round may
-    be recorded by the repository maintainer login or by the feedback's own
-    fixer login. The stored actor is the reviewer actor supplied by the caller.
-    """
+def _review_feedback(connection, feedback_id, identity):
+    """Only a currently authorized Owner writer may claim or mutate a review."""
+    if not is_mcp_owner(identity, connection=connection):
+        raise LifecycleError("PR review jobs require an authenticated active Owner.")
     row = _feedback_row(connection, feedback_id)
     if row is None:
         raise LifecycleError("Feedback item not found.")
-    fixer = (row["fixer"] or "").strip().casefold()
-    if login not in MAINTAINER_LOGINS and fixer != f"{login} (github)":
-        raise LifecycleError("PR review jobs may be recorded by the maintainer or the feedback fixer.")
-    fixer_login = fixer[:-len(" (github)")] if fixer.endswith(" (github)") else None
-    return row["status"], fixer_login, (row["fixer_actor"] or "").strip().casefold() or None
-
+    return row["status"]
 
 def _review_url(value, pr_number):
     if value is None:
@@ -571,7 +561,9 @@ def _claim_review(connection, login, actor, pr_number, row, status, head_sha,
     if row is not None and row["active_action"]:
         raise LifecycleError("Reconcile the active action on its exact claimed revision first.")
     if row is not None and _active(row, now):
-        if (row["worker_id"], row["invocation_id"]) == (worker, invocation) and row["head_sha"] == head_sha:
+        if ((row["worker_id"], row["invocation_id"]) == (worker, invocation)
+                and row["head_sha"] == head_sha
+                and row["owner_login"] == login and row["actor"] == actor):
             return {"acquired": True, "reason": "already_acquired", "job": _serialize(row, own_proof=True)}
         return _denied("busy", row)
     if row is not None and row["completed_at"] is not None and row["review_outcome"] == "approved_merged":
@@ -616,7 +608,7 @@ def _claim_review(connection, login, actor, pr_number, row, status, head_sha,
     return {"acquired": True, "reason": "acquired", "job": _serialize(row, own_proof=True)}
 
 
-def _claim(connection, login, actor, pr_number, job_type, args):
+def _claim(connection, login, actor, pr_number, job_type, args, identity=None):
     feedback_id = _positive_int(args["feedback_id"], "feedback_id")
     head_sha = _sha(args["head_sha"])
     worker = _choice(args["worker_id"], "worker_id", WORKER_IDS)
@@ -658,7 +650,7 @@ def _claim(connection, login, actor, pr_number, job_type, args):
         _owned(row, login, actor)
 
     if job_type == REVIEW:
-        status, _, _ = _review_feedback(connection, feedback_id, login)
+        status = _review_feedback(connection, feedback_id, identity)
         return _claim_review(connection, login, actor, pr_number, row, status, head_sha,
                              worker, invocation, eligible, now, feedback_id)
 
@@ -767,7 +759,7 @@ def _claim(connection, login, actor, pr_number, job_type, args):
               pr_number, job_type)).fetchone()
     return {"acquired": True, "reason": "acquired", "job": _serialize(row, own_proof=True)}
 
-def _mutate(connection, name, login, actor, pr_number, job_type, args):
+def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=None):
     worker = _choice(args["worker_id"], "worker_id", WORKER_IDS)
     invocation = _invocation(args["invocation_id"])
     generation = _positive_int(args["generation"], "generation", 9_223_372_036_854_775_807)
@@ -780,9 +772,8 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args):
     now = _lock(connection)
     row = _get(connection, pr_number, job_type)
     if job_type == REVIEW:
-        if row is None or row["owner_login"] != login:
-            raise LifecycleError("No matching PR job for this GitHub login and actor.")
-        status, _, _ = _review_feedback(connection, row["feedback_id"], login)
+        _owned(row, login, actor)
+        status = _review_feedback(connection, row["feedback_id"], identity)
     else:
         _owned(row, login, actor)
     if job_type != REVIEW and ("outcome" in args or "review_url" in args):
@@ -1026,7 +1017,7 @@ def _review_visible_to_owner(connection, review, login, actor):
         return False
 
 
-def dispatch(name: str, args: dict, login: str) -> dict:
+def dispatch(name: str, args: dict, login: str, *, identity=None) -> dict:
     """Route an MCP call under the already authenticated, approved GitHub login."""
     definition = _DEFINITIONS.get(name)
     if definition is None or not isinstance(args, dict):
@@ -1040,6 +1031,8 @@ def dispatch(name: str, args: dict, login: str) -> dict:
     if not isinstance(login, str) or not login.strip():
         raise LifecycleError("Authenticated GitHub login required.")
     login = login.strip().casefold()
+    if identity is not None and identity.login.casefold() != login:
+        raise LifecycleError("Authenticated GitHub identity does not match login.")
     actor = _actor(args["actor"])
     with get_connection() as connection:
         if name == "list_pr_jobs":
@@ -1061,5 +1054,5 @@ def dispatch(name: str, args: dict, login: str) -> dict:
                 row = None
             return {"job": _serialize(row)}
         if name == "claim_pr_job":
-            return _claim(connection, login, actor, pr_number, job_type, args)
-        return _mutate(connection, name, login, actor, pr_number, job_type, args)
+            return _claim(connection, login, actor, pr_number, job_type, args, identity)
+        return _mutate(connection, name, login, actor, pr_number, job_type, args, identity)

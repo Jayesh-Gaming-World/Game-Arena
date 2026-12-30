@@ -22,6 +22,11 @@ EXPECTED_WRITER_TOOLS = {
     "ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge",
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
 }
+EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
+    "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
+    "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
+    "publish_ci_queue_observation",
+}
 ENV = {
     "GITHUB_MCP_CLIENT_ID": "gh-client",
     "GITHUB_MCP_CLIENT_SECRET": "gh-secret",
@@ -432,7 +437,7 @@ def test_stateless_2026_protocol(client, github):
     assert "2026-07-28" in discovered["supportedVersions"]
     assert discovered["resultType"] == "complete" and discovered["cacheScope"] == "private"
     tools = modern("tools/list").json()["result"]["tools"]
-    assert sorted(tool["name"] for tool in tools) == sorted(EXPECTED_WRITER_TOOLS)
+    assert sorted(tool["name"] for tool in tools) == sorted(EXPECTED_OWNER_TOOLS)
     called = modern("tools/call", {"name": "who_am_i"}, "who_am_i").json()["result"]
     assert called["structuredContent"]["github_user"] == "jayeshvenkat"
     mismatch = modern("tools/call", {"name": "who_am_i"}, "list_feedback")
@@ -449,12 +454,13 @@ def test_tools_end_to_end(client, github):
     token = tokens["access_token"]
 
     tools = {tool["name"]: tool for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
-    assert set(tools) == EXPECTED_WRITER_TOOLS
+    assert set(tools) == EXPECTED_OWNER_TOOLS
     assert tools["who_am_i"]["_meta"]["openai/profile"] is True
 
     me = call(client, token, "who_am_i")["structuredContent"]
     assert me["id"] == "github:101" and me["github_user"] == "jayeshvenkat"
     assert me["role"] == "writer" and me["scopes"] == ["feedback:read", "feedback:write"]
+    assert me["maintainer_authorized"] is True
 
     def listed(**filters):
         return [row["id"] for row in

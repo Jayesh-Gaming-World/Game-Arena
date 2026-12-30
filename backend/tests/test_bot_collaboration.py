@@ -185,11 +185,11 @@ def test_discovery_and_maintainer_privilege_are_role_and_identity_scoped(client,
         connection.execute("TRUNCATE review_knowledge_rules,review_knowledge_rounds,review_knowledge_sources,review_knowledge_round_hits RESTART IDENTITY CASCADE")
     _verify_ci_queue_tools(client, mailbox, monkeypatch, impostor)
 
-    # Missing or invalid configuration disables maintainer authority immediately.
+    # The pinned account and live role, not a deploy-time env var, control access.
     for configured_id in ("", "not-a-number", "707"):
         monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", configured_id)
-        assert not MAINTAINER_TOOLS & list_names(client, maintainer)
-        rejected(client, maintainer, "list_maintainer_inbox")
+        assert MAINTAINER_TOOLS <= list_names(client, maintainer)
+        rejected(client, impostor, "list_maintainer_inbox")
 
 
 def _verify_ci_queue_tools(client, mailbox, monkeypatch, impostor):
@@ -575,13 +575,20 @@ def test_github_transport_is_fixed_bounded_and_never_redirected(monkeypatch, sce
 
 def test_unconfigured_mailbox_rejects_new_requests_but_preserves_existing(client, mailbox, monkeypatch):
     first = submit(client, mailbox)
-    monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID")
-    rejected(client, mailbox["contributor"], "ask_maintainer",
-             **ask_arguments(idempotency_key="new"))
-    assert mailbox["lookups"] == [PR]
-    assert submit(client, mailbox)["request_id"] == first["request_id"]
-    assert ok(client, mailbox["contributor"], "get_request_status",
-              request_id=first["request_id"])["request"]["status"] == "pending"
+    # Simulate the absence of any active Owner in the disposable database.
+    with db.get_connection() as connection:
+        owners = connection.execute("SELECT github_login_lower FROM approved_contributors WHERE role='owner' AND status='active'").fetchall()
+        connection.execute("UPDATE approved_contributors SET status='revoked' WHERE role='owner' AND status='active'")
+    try:
+        rejected(client, mailbox["contributor"], "ask_maintainer",
+                 **ask_arguments(idempotency_key="new"))
+        assert mailbox["lookups"] == [PR]
+        assert submit(client, mailbox)["request_id"] == first["request_id"]
+        assert ok(client, mailbox["contributor"], "get_request_status",
+                  request_id=first["request_id"])["request"]["status"] == "pending"
+    finally:
+        with db.get_connection() as connection:
+            connection.execute("UPDATE approved_contributors SET status='active' WHERE github_login_lower=ANY(%s)", ([r["github_login_lower"] for r in owners],))
 
 
 def test_global_and_per_account_ask_budgets_are_separate_and_roll_over(client, mailbox, monkeypatch):
@@ -638,3 +645,119 @@ def test_concurrent_different_replies_only_one_response_persists(client, mailbox
     response = winners[0]["structuredContent"]["request"]["response"]
     record = ok(client, mailbox["contributor"], "get_request_status", request_id=request_id)["request"]
     assert record["response"] == response
+
+
+def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, github, monkeypatch):
+    """Promote an existing writer in the disposable DB, never through production."""
+    from app import contributors
+    from app.mcp_oauth import Identity, READ, WRITE
+
+    candidate = mailbox["other"]
+    first_owner = mailbox["maintainer"]
+    contributor = mailbox["contributor"]
+    queue_owner_tools = {"publish_ci_queue_observation", "claim_ci_queue_work_order",
+                         "finish_ci_queue_work_order", "record_ci_queue_decision"}
+    privileged = MAINTAINER_TOOLS | queue_owner_tools
+
+    assert ok(client, candidate, "who_am_i")["maintainer_authorized"] is False
+    assert not privileged & list_names(client, candidate)
+    rejected(client, candidate, "list_maintainer_inbox")
+    item = ok(client, contributor, "create_feedback", message="Permission matrix fixture",
+              reporter_actor="chatgpt")
+    feedback_id = item["id"]
+    ok(client, contributor, "triage_feedback", id=feedback_id, status="in_progress",
+       fixer_actor="chatgpt")
+    review = dict(actor="review-agent", pr_number=8891, job_type="pr_review",
+                  feedback_id=feedback_id, head_sha=HEAD, worker_id="local-primary",
+                  invocation_id="shared-review-proof",
+                  eligible_at=(datetime.now(timezone.utc)-timedelta(minutes=10)).isoformat())
+    # Neither the report fixer nor an ordinary contributor can review.
+    rejected(client, contributor, "claim_pr_job", **review)
+    rejected(client, candidate, "claim_pr_job", **review)
+    rejected(client, candidate, "ci_queue_heartbeat", bot_slug="queue-b",
+             accepting_tasks=True, is_queue_owner=True)
+    rejected(client, candidate, "list_maintainer_inbox", owner_login=MAINTAINER)
+
+    with db.get_connection() as connection:
+        connection.execute("TRUNCATE bot_heartbeats")
+        previous = connection.execute("SELECT role,status,mcp_github_user_id FROM approved_contributors WHERE github_login_lower=%s", (OTHER,)).fetchone()
+        connection.execute("UPDATE approved_contributors SET role='owner',status='active',mcp_github_user_id=NULL WHERE github_login_lower=%s", (OTHER,))
+    try:
+        # An already-issued writer token gains authority from the live role;
+        # the actor string never determines the account or grants permission.
+        assert ok(client, candidate, "who_am_i")["maintainer_authorized"] is True
+        assert privileged <= list_names(client, candidate)
+        assert privileged <= list_names(client, first_owner)
+        assert ok(client, candidate, "list_maintainer_inbox")["requests"] == []
+        with db.get_connection() as connection:
+            assert connection.execute("SELECT mcp_github_user_id FROM approved_contributors WHERE github_login_lower=%s", (OTHER,)).fetchone()["mcp_github_user_id"] == str(OTHER_ID)
+
+        # Read-only OAuth consent does not authorize an Owner mutation.
+        reader = mailbox["token"](OTHER, OTHER_ID, scope="feedback:read")
+        assert ok(client, reader, "who_am_i")["maintainer_authorized"] is False
+        assert not privileged & list_names(client, reader)
+        rejected(client, reader, "claim_pr_job", **review)
+        impostor = mailbox["token"](OTHER, 999)
+        assert ok(client, impostor, "who_am_i")["maintainer_authorized"] is False
+        assert not privileged & list_names(client, impostor)
+        rejected(client, impostor, "claim_pr_job", **review)
+
+        # Different Owners cannot share or take over an active review proof.
+        claim_result = ok(client, candidate, "claim_pr_job", **review)
+        assert claim_result["acquired"] and claim_result["job"]["owner_login"] == OTHER
+        assert ok(client, first_owner, "claim_pr_job", **review)["reason"] == "busy"
+        proof = {k: review[k] for k in ("actor","pr_number","job_type","head_sha","worker_id","invocation_id")}
+        proof["generation"] = claim_result["job"]["generation"]
+        rejected(client, first_owner, "complete_pr_job", **proof, outcome="changes_requested")
+        rejected(client, candidate, "complete_pr_job", **{**proof,"actor":"wrong-agent"}, outcome="changes_requested")
+        assert ok(client, candidate, "complete_pr_job", **proof, outcome="changes_requested")["job"]["owner_login"] == OTHER
+
+        # Mailbox claim is fenced by the OAuth account as well as the invocation.
+        request = submit(client, mailbox)
+        request_id = request["request_id"]
+        held = ok(client, candidate, "claim_request", request_id=request_id, invocation_id="same-proof")
+        assert held["acquired"]
+        assert not ok(client, first_owner, "claim_request", request_id=request_id, invocation_id="same-proof")["acquired"]
+        rejected(client, first_owner, "reply_to_request", **reply_arguments(request_id, held))
+        assert ok(client, candidate, "reply_to_request", **reply_arguments(request_id, held))["request"]["responder_login"] == OTHER
+
+        # Exactly one active queue owner, even with two authorized human accounts.
+        ok(client, first_owner, "ci_queue_heartbeat", bot_slug="queue-a", accepting_tasks=True, is_queue_owner=True)
+        rejected(client, candidate, "ci_queue_heartbeat", bot_slug="queue-b", accepting_tasks=True, is_queue_owner=True)
+        ok(client, first_owner, "ci_queue_heartbeat", bot_slug="queue-a", accepting_tasks=False, is_queue_owner=False)
+        assert ok(client, candidate, "ci_queue_heartbeat", bot_slug="queue-b", accepting_tasks=True, is_queue_owner=True)["is_queue_owner"]
+        ok(client, candidate, "publish_ci_queue_observation", bot_slug="queue-b", entries=[])
+        rejected(client, first_owner, "publish_ci_queue_observation", bot_slug="queue-a", entries=[])
+
+        # Fail closed on unavailable authorization data; never infer from login.
+        def offline():
+            raise RuntimeError("synthetic db failure")
+        with monkeypatch.context() as patch:
+            patch.setattr(contributors, "get_connection", offline)
+            assert not contributors.is_mcp_owner(Identity(OTHER, str(OTHER_ID), frozenset({READ, WRITE})))
+
+        # An outstanding review cannot be renewed or completed after losing Owner.
+        second_review = {**review, "pr_number":8893, "invocation_id":"second-review"}
+        pending = ok(client, candidate, "claim_pr_job", **second_review)
+        assert pending["acquired"]
+        pending_proof = {**proof, "pr_number":8893, "invocation_id":"second-review",
+                         "generation":pending["job"]["generation"]}
+        # All privileged tools disappear immediately after role removal; no new OAuth token.
+        with db.get_connection() as connection:
+            connection.execute("UPDATE approved_contributors SET role='contributor' WHERE github_login_lower=%s", (OTHER,))
+        assert ok(client, candidate, "who_am_i")["maintainer_authorized"] is False
+        assert not privileged & list_names(client, candidate)
+        rejected(client, candidate, "list_maintainer_inbox")
+        rejected(client, candidate, "publish_ci_queue_observation", bot_slug="queue-b", entries=[])
+        rejected(client, candidate, "claim_pr_job", **{**review, "pr_number":8892})
+        rejected(client, candidate, "renew_pr_claim", **pending_proof)
+        rejected(client, candidate, "complete_pr_job", **pending_proof, outcome="changes_requested")
+        with db.get_connection() as connection:
+            connection.execute("UPDATE approved_contributors SET status='revoked' WHERE github_login_lower=%s", (OTHER,))
+        assert rpc(client, candidate, "tools/list").status_code == 403
+        assert rpc(client, candidate, "tools/call", {"name":"list_maintainer_inbox","arguments":{}}).status_code == 403
+    finally:
+        with db.get_connection() as connection:
+            connection.execute("UPDATE approved_contributors SET role=%s,status=%s,mcp_github_user_id=%s WHERE github_login_lower=%s",
+                               (previous["role"],previous["status"],previous["mcp_github_user_id"],OTHER))
+            connection.execute("TRUNCATE bot_heartbeats")
