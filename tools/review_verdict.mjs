@@ -2,8 +2,8 @@
 // (feedback #365, decision of Dec 29, 2026).
 //
 // The Code Review Agent posts verdicts only as a registered maintainer agent
-// GitHub App (tools/maintainer-apps.json, matched by numeric bot user ID or
-// App ID, never by login or name):
+// GitHub App (tools/maintainer-apps.json): the review's user must have type Bot
+// and a registered numeric bot user ID; logins and names are never trusted):
 //   - APPROVED or CHANGES_REQUESTED reviews from the App, or
 //   - on a pull request the App itself authored (GitHub blocks self-review),
 //     a COMMENTED review from the App (only when the PR author is the App) whose body carries
@@ -28,13 +28,28 @@ export function isReviewApp(review, apps = loadMaintainerApps()) {
   return registeredAppFor(review, apps) !== null;
 }
 
+function validId(id) {
+  if (typeof id === "number") return Number.isSafeInteger(id) && id > 0;
+  return typeof id === "string" && /^[1-9][0-9]{0,19}$/.test(id);
+}
+
+/** Throw unless prAuthor is the pull request's user object with a valid id. */
+function requirePrAuthor(prAuthor) {
+  if (!prAuthor || typeof prAuthor !== "object" || Array.isArray(prAuthor) || "user" in prAuthor || !validId(prAuthor.id)) {
+    throw new TypeError(
+      "review_verdict: prAuthor must be the pull request's user object (pr.user) with a valid numeric id and type; " +
+      "a login string, an object without an id, or a missing author is not accepted",
+    );
+  }
+}
+
 /**
  * True when the pull request author is a registered maintainer agent App.
- * prAuthor is the pull request's user object ({ id, login }); a bare login
+ * prAuthor is the pull request's user object ({ id, login, type }); a bare login
  * string is never trusted, because names are display only.
  */
 export function isAppAuthored(prAuthor, apps = loadMaintainerApps()) {
-  if (!prAuthor || typeof prAuthor !== "object") return false;
+  requirePrAuthor(prAuthor);
   return registeredAppFor(prAuthor, apps) !== null;
 }
 
@@ -43,6 +58,7 @@ export function isAppAuthored(prAuthor, apps = loadMaintainerApps()) {
  * headSha is the pull request's current head.
  */
 export function verdictOfReview(review, headSha, prAuthor = null, apps = loadMaintainerApps()) {
+  requirePrAuthor(prAuthor);
   if (!isReviewApp(review, apps)) return null;
   const head = sha(headSha);
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
@@ -69,6 +85,7 @@ export function verdictOfReview(review, headSha, prAuthor = null, apps = loadMai
  * A DISMISSED review from the App clears its earlier verdicts.
  */
 export function codeReviewVerdict(reviews, headSha, prAuthor = null, apps = loadMaintainerApps()) {
+  requirePrAuthor(prAuthor);
   const list = (Array.isArray(reviews) ? reviews : [])
     .filter((review) => isReviewApp(review, apps))
     .sort((a, b) => time(a) - time(b) || Number(a?.id ?? 0) - Number(b?.id ?? 0));

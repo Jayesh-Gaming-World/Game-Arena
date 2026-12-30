@@ -1,7 +1,8 @@
 // Registered maintainer agent GitHub Apps (feedback #377).
 //
-// A GitHub App is trusted as a maintainer's agent App only when its numeric
-// App ID or bot user ID is registered in tools/maintainer-apps.json. Names,
+// A GitHub App is trusted as a maintainer's agent App only when the account
+// itself has user.type Bot and its numeric bot user ID is registered in
+// tools/maintainer-apps.json. The App ID is recorded for setup and display. Names,
 // slugs and logins are display only: App names are global, so anyone can
 // register an App whose name looks like "<maintainer login>-<AI tool>".
 // A missing, unreadable or malformed registry trusts no App (fail closed).
@@ -34,17 +35,19 @@ export function loadMaintainerApps(path = REGISTRY_PATH) {
 
 /**
  * The registry entry for a GitHub account or review, or null.
- * Accepts a user object ({ id }), a review or comment ({ user, performed_via_github_app }),
+ * Accepts a user object ({ id, type }), a review or comment ({ user }),
  * or a pull request ({ user }). Never looks at a login or name.
+ * performed_via_github_app is ignored: a human account acting through a
+ * registered App is not the App itself.
  */
 export function registeredAppFor(subject, apps = loadMaintainerApps()) {
   if (!subject || typeof subject !== "object") return null;
   const list = Array.isArray(apps) ? apps : [];
-  // A review or comment carries its author in `user`; a bare user object carries `id`.
-  const userId = "user" in subject ? subject.user?.id : subject.id;
-  const viaAppId = subject.performed_via_github_app?.id;
+  // A review or comment carries its author in that field; a bare user object carries id.
+  const user = "user" in subject ? subject.user : subject;
+  if (!user || typeof user !== "object" || user.type !== "Bot") return null;
   for (const app of list) {
-    if (sameId(userId, app.bot_user_id) || sameId(viaAppId, app.app_id)) return app;
+    if (sameId(user.id, app.bot_user_id)) return app;
   }
   return null;
 }

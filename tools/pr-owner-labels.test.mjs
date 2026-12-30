@@ -576,9 +576,9 @@ test("the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)
 
 test("a maintainer's agent App is recognized by its registered bot user ID, not its login", () => {
   const owner = resolveOwnerPair(hdr("jayeshVenkat (grok-bot)"), registry.owners);
-  const linkedId = (id, login) => ({ sha: SHA, author: { id, login }, committer: { id, login } });
+  const linkedId = (id, login) => ({ sha: SHA, author: { id, login, type: "Bot" }, committer: { id, login, type: "Bot" } });
   // Renamed App: new login, same registered bot user ID.
-  const renamed = pr(30, "jayeshVenkat (grok-bot)", { user: { id: 374928987, login: "jayeshvenkat-grok[bot]" } });
+  const renamed = pr(30, "jayeshVenkat (grok-bot)", { user: { id: 374928987, login: "jayeshvenkat-grok[bot]", type: "Bot" } });
   assert.deepEqual(checkIdentity({ pr: renamed, owner, commit: linkedId(374928987, "jayeshvenkat-grok[bot]") }), []);
   assert.deepEqual(checkMaintainerActor({ pr: renamed, owner }), []);
   const wrongActor = { ...renamed, body: hdr("jayeshVenkat (review)") };

@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1695,
+  "total_tests": 1699,
   "suites": [
     {
       "suite_name": "security",
@@ -5078,7 +5078,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 945,
+      "test_count": 949,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -11485,104 +11485,136 @@
           "test_name": "the checked-in registry registers the current App by its IDs",
           "description": "The checked-in registry registers the current App by its IDs.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 21,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L21"
+          "line_number": 22,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L22"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::App APPROVED and CHANGES_REQUESTED on the current head are verdicts",
           "test_name": "App APPROVED and CHANGES_REQUESTED on the current head are verdicts",
           "description": "App APPROVED and CHANGES_REQUESTED on the current head are verdicts.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 26,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L26"
+          "line_number": 27,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L27"
         },
         {
-          "test_id": "tools/review-verdict.test.mjs::the registered App stays trusted after its rename, and by App ID alone",
-          "test_name": "the registered App stays trusted after its rename, and by App ID alone",
-          "description": "The registered App stays trusted after its rename, and by App ID alone.",
+          "test_id": "tools/review-verdict.test.mjs::the registered App stays trusted after its rename",
+          "test_name": "the registered App stays trusted after its rename",
+          "description": "The registered App stays trusted after its rename.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 31,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L31"
+          "line_number": 32,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L32"
+        },
+        {
+          "test_id": "tools/review-verdict.test.mjs::a human review made through the registered App is not a Code Review Agent verdict",
+          "test_name": "a human review made through the registered App is not a Code Review Agent verdict",
+          "description": "A human review made through the registered App is not a Code Review Agent verdict.",
+          "file_path": "tools/review-verdict.test.mjs",
+          "line_number": 37,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L37"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::an unregistered App with a maintainer-looking name is not trusted",
           "test_name": "an unregistered App with a maintainer-looking name is not trusted",
           "description": "An unregistered App with a maintainer-looking name is not trusted.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 38,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L38"
+          "line_number": 63,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L63"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::a failed registry lookup means untrusted",
           "test_name": "a failed registry lookup means untrusted",
           "description": "A failed registry lookup means untrusted.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 50,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L50"
+          "line_number": 75,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L75"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::a bot approval never satisfies the human maintainer check",
           "test_name": "a bot approval never satisfies the human maintainer check",
           "description": "A bot approval never satisfies the human maintainer check.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 65,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L65"
+          "line_number": 90,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L90"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::App verdicts on an older head do not count",
           "test_name": "App verdicts on an older head do not count",
           "description": "App verdicts on an older head do not count.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 76,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L76"
+          "line_number": 101,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L101"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::App COMMENT with a marker for the current head is a verdict",
           "test_name": "App COMMENT with a marker for the current head is a verdict",
           "description": "App COMMENT with a marker for the current head is a verdict.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 80,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L80"
+          "line_number": 105,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L105"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::App COMMENT marker for an older head, or both markers, is not a verdict",
           "test_name": "App COMMENT marker for an older head, or both markers, is not a verdict",
           "description": "App COMMENT marker for an older head, or both markers, is not a verdict.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 85,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L85"
+          "line_number": 110,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L110"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::verdicts from any account other than a registered App are ignored",
           "test_name": "verdicts from any account other than a registered App are ignored",
           "description": "Verdicts from any account other than a registered App are ignored.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 91,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L91"
+          "line_number": 116,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L116"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::latest App verdict on the head wins, and a dismissal clears it",
           "test_name": "latest App verdict on the head wins, and a dismissal clears it",
           "description": "Latest App verdict on the head wins, and a dismissal clears it.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 98,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L98"
+          "line_number": 123,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L123"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::an App COMMENT marker counts only when a registered App authored the pull request",
           "test_name": "an App COMMENT marker counts only when a registered App authored the pull request",
           "description": "An App COMMENT marker counts only when a registered App authored the pull request.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 110,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L110"
+          "line_number": 135,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L135"
+        },
+        {
+          "test_id": "tools/review-verdict.test.mjs::verdict readers throw when the pull request author is a bare login string",
+          "test_name": "verdict readers throw when the pull request author is a bare login string",
+          "description": "Verdict readers throw when the pull request author is a bare login string.",
+          "file_path": "tools/review-verdict.test.mjs",
+          "line_number": 162,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L162"
+        },
+        {
+          "test_id": "tools/review-verdict.test.mjs::verdict readers throw when the pull request author object has no valid id",
+          "test_name": "verdict readers throw when the pull request author object has no valid id",
+          "description": "Verdict readers throw when the pull request author object has no valid id.",
+          "file_path": "tools/review-verdict.test.mjs",
+          "line_number": 167,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L167"
+        },
+        {
+          "test_id": "tools/review-verdict.test.mjs::verdict readers throw when the pull request author is null or omitted",
+          "test_name": "verdict readers throw when the pull request author is null or omitted",
+          "description": "Verdict readers throw when the pull request author is null or omitted.",
+          "file_path": "tools/review-verdict.test.mjs",
+          "line_number": 173,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L173"
         },
         {
           "test_id": "tools/review-verdict.test.mjs::marker head sha comparison is case-insensitive",
           "test_name": "marker head sha comparison is case-insensitive",
           "description": "Marker head sha comparison is case-insensitive.",
           "file_path": "tools/review-verdict.test.mjs",
-          "line_number": 124,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L124"
+          "line_number": 179,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/review-verdict.test.mjs#L179"
         },
         {
           "test_id": "tools/rollback.test.mjs::the lobby browser job includes both production repositories on main",
