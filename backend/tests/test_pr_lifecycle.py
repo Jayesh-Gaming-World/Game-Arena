@@ -867,11 +867,11 @@ def test_shared_ownership_cancels_stale_mark_ready_on_moved_head_and_allows_post
     # an active maintainer can take over reconciliation and cancel the verified-unapplied mark_ready lock.
     raw["head"]["sha"] = OTHER_HEAD
     recovery = invoke("claim_pr_job", params | {"head_sha": OTHER_HEAD, "invocation_id": "maint-reconcile"})
-    assert recovery["acquired"] is True and recovery["reconciliation"] is True
+    assert recovery["acquired"] is True and recovery["reason"] == "reconcile_action"
     cleared = invoke("cancel_pr_action", proof(params | {"head_sha": OTHER_HEAD, "invocation_id": "maint-reconcile"}, recovery) | {
         "action": "mark_ready", "verified_not_applied": True,
     })
-    assert cleared["cancelled"] is True and cleared["job"]["action_in_flight"] is None
+    assert cleared["job"]["active_action"] is None
     invoke("release_pr_claim", proof(params | {"head_sha": OTHER_HEAD, "invocation_id": "maint-reconcile"}, recovery))
     # Any active maintainer can also claim post_merge_verification and close the PR-backed feedback.
     with db.get_connection() as connection:
@@ -879,12 +879,12 @@ def test_shared_ownership_cancels_stale_mark_ready_on_moved_head_and_allows_post
     raw["state"] = "closed"
     raw["merged"] = True
     pm_params = {"pr_number": pr, "job_type": pr_lifecycle.POST_MERGE, "feedback_id": feedback_id,
-                 "actor": params["actor"], "head_sha": OTHER_HEAD, "worker_id": "local-maint", "invocation_id": "pm-1"}
+                 "actor": params["actor"], "head_sha": OTHER_HEAD, "worker_id": "local-primary",
+                 "invocation_id": "pm-1", "eligible_at": params["eligible_at"]}
     pm = invoke("claim_pr_job", pm_params)
     assert pm["acquired"] is True
     assert pm["job"]["executor_login"] == identity.login
-    with db.get_connection() as connection:
-        pr_lifecycle.require_post_merge_claim_to_close(connection, feedback_id, identity.login)
+    pr_lifecycle.require_post_merge_claim_to_close(feedback_id, identity.login, f"PR #{pr}", claim_id=pm["job"]["generation"])
 
 
 def _expire_delegated_action(pr):
@@ -1073,3 +1073,55 @@ def test_enforced_policy_disables_new_legacy_review_claims(claim_db):
             assert pr_lifecycle._distributed_claim_blocker(connection, 99105, READY, now) is None
         finally:
             connection.execute("UPDATE agent_management_ci SET review_policy='shadow_only', review_policy_activated_at=NULL WHERE singleton")
+
+
+@pytest.mark.parametrize("same_account", [True, False])
+def test_shared_post_merge_full_lifecycle_same_and_different_account(delegated_repair, same_account):
+    from app.mcp_oauth import Identity, WRITE
+    pr, feedback_id, raw, params, other_identity, _ = delegated_repair
+    if same_account:
+        # Same maintainer GitHub account (LOGIN), different actor (grok-bot taking chatgpt's item).
+        exec_id = Identity(LOGIN, "1234", frozenset({WRITE}))
+        exec_actor = "grok-bot"
+    else:
+        # Different active maintainer account.
+        exec_id = other_identity
+        exec_actor = params["actor"]
+    with db.get_connection() as connection:
+        for tbl in ("private_feedback", "feedback"):
+            connection.execute(
+                f"UPDATE {tbl} SET fixer = %s, fixer_actor = 'chatgpt', status = 'in_progress' WHERE id = %s",
+                (f"{LOGIN} (GitHub)", feedback_id),
+            )
+    raw["state"] = "closed"
+    raw["merged"] = True
+    def call(name, payload):
+        return dispatch(name, payload, exec_id.login, identity=exec_id)
+    pm_args = {
+        "pr_number": pr, "job_type": pr_lifecycle.POST_MERGE, "feedback_id": feedback_id,
+        "actor": exec_actor, "head_sha": HEAD, "worker_id": "local-primary",
+        "invocation_id": f"pm-{same_account}", "eligible_at": params["eligible_at"],
+    }
+    claimed = call("claim_pr_job", pm_args)
+    assert claimed["acquired"] is True
+    assert claimed["job"]["executor_login"] == exec_id.login
+    assert claimed["job"]["executor_actor"] == exec_actor
+    p = proof(pm_args, claimed)
+    call("begin_pr_action", p | {"action": "mark_fixed"})
+    with db.get_connection() as connection:
+        for tbl in ("private_feedback", "feedback"):
+            connection.execute(
+                f"UPDATE {tbl} SET status = 'fixed', fixer = %s, fixer_actor = %s WHERE id = %s",
+                (f"{exec_id.login} (GitHub)", exec_actor, feedback_id),
+            )
+    call("finish_pr_action", p | {"action": "mark_fixed", "verified": True})
+    call("begin_pr_action", p | {"action": "sync_fork"})
+    call("finish_pr_action", p | {"action": "sync_fork", "verified": True})
+    call("begin_pr_action", p | {"action": "close_feedback"})
+    pr_lifecycle.require_post_merge_claim_to_close(feedback_id, exec_id.login, f"PR #{pr}", claim_id=p["generation"])
+    with db.get_connection() as connection:
+        for tbl in ("private_feedback", "feedback"):
+            connection.execute(f"UPDATE {tbl} SET status = 'closed' WHERE id = %s", (feedback_id,))
+    call("finish_pr_action", p | {"action": "close_feedback", "verified": True})
+    done = call("complete_pr_job", p)
+    assert done["job"]["completed_at"] is not None

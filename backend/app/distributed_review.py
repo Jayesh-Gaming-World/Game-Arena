@@ -47,8 +47,8 @@ LOCK_NAMESPACE = 398
 LOCK_KEY = 2
 MAX_LIST = 100
 MAX_BYTES = 2_000_000
-MAX_LOOKUPS_HOUR = 12
-MAX_LOOKUPS_PER_ACCOUNT_HOUR = 8
+MAX_LOOKUPS_HOUR = 120
+MAX_LOOKUPS_PER_ACCOUNT_HOUR = 60
 FINDINGS_MAX = 8000
 VERDICTS = ("approved", "changes_requested")
 MANDATORY = frozenset(("enforce-rules", "security", "game-performance", "watchdog"))
@@ -102,9 +102,10 @@ TOOL_DEFINITIONS = [
           (*PR, *HEAD, "reason")),
     _tool("reserve_distributed_merge", "Reserve exclusive CI merge under distributed review policy",
           "Maintainer CI role only: verify active distributed_enforced policy, immutable exact-head enforced "
-          "approved verdict from a still-active independent reviewer, green main, exact-head CI, ownership, "
-          "no conflicts, and human maintainer approval for rule files, then reserve an exclusive fenced merge lease.",
-          CLAIM, tuple(CLAIM)),
+          "approved verdict from a still-active maintainer reviewer, green main (unless fixes_main is true), "
+          "exact-head CI, ownership, no conflicts, and rule-file authorization, then reserve an exclusive fenced merge lease.",
+          {**CLAIM, "fixes_main": agent_work._field("boolean", description="Set true only when this PR fixes a red main branch.")},
+          tuple(CLAIM)),
     _tool("reconcile_distributed_merge", "Reconcile an uncertain distributed merge reservation",
           "Maintainer CI role only: recheck live GitHub PR state for an active merge reservation and "
           "record merged, aborted, or reconciled outcome.",
@@ -1164,7 +1165,13 @@ def dispatch(name: str, arguments: dict, identity) -> dict:
                 raise DistributedReviewError("CI coordinator policy is paused; merge reservation blocked.")
         _reserve_lookup(identity)
         binding = _observe(args["pr_number"], args["head_sha"], full=True)
-        main_run_id = _verified_main_green()
+        if bool(args.get("fixes_main")):
+            try:
+                main_run_id = _verified_main_green()
+            except DistributedReviewError:
+                main_run_id = 0
+        else:
+            main_run_id = _verified_main_green()
         files = _fetch_pr_files(args["pr_number"])
         reviews = _fetch_pr_reviews(args["pr_number"]) if any(
             isinstance(f, dict) and (_is_rule_file(str(f.get("filename") or ""))

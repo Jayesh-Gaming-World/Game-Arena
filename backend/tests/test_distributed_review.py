@@ -186,7 +186,7 @@ def test_authorization_self_review_revocation_and_role_limit(review_db):
     # Under shared maintainer ownership (#411), an active maintainer may review their own PR.
     self_claim = claim(OWNER, invocation_id="owner-self")
     assert self_claim["acquired"] is True
-    invoke(OWNER, "release_distributed_review_claim", **proof(self_claim, invocation_id="owner-self"))
+    invoke(OWNER, "release_distributed_review", **proof(self_claim, invocation_id="owner-self"))
     with pytest.raises(review.DistributedReviewError, match="maintainer"):
         claim(CONTRIBUTOR)
     # The login alone is insufficient: the active role is bound to the verified user ID.
@@ -230,7 +230,7 @@ def test_existing_review_worker_and_delegated_author_excluded(review_db):
     # Under shared maintainer ownership (#411), a maintainer who repaired the PR may still review it.
     res = claim()
     assert res["acquired"] is True
-    invoke(REVIEWER, "release_distributed_review_claim", **proof(res))
+    invoke(REVIEWER, "release_distributed_review", **proof(res))
     assert claim(OTHER)["acquired"]
 
 
@@ -569,3 +569,30 @@ def test_merge_reconciliation_never_attributes_uncertain_head(review_db, scenari
             assert "differs from reserved head" in result["note"]
         else:
             assert result["state"] == "merged" and result["merge_commit_sha"] == "c" * 40
+
+
+def test_shadow_only_maintainer_self_review_and_enforced_main_fix_while_red(review_db, monkeypatch):
+    _, ids = review_db
+    _grant_ci(ids[OWNER.login], revision=1, roles=("build", "ci", "review"))
+    # Under shadow_only, a maintainer can claim and submit an exact-head MCP verdict on their own PR.
+    self_claim = claim(OWNER, invocation_id="shadow-self")
+    assert self_claim["acquired"] is True
+    verdict = submit(proof(self_claim, invocation_id="shadow-self"), identity=OWNER)
+    assert verdict["mode"] == "shadow_only"
+    assert verdict["review"]["verdict"] == "approved"
+    assert verdict["review"]["reviewer_login"] == OWNER.login
+    assert verdict["review"]["head_sha"] == HEAD
+
+    # Under distributed_enforced, a maintainer can self-review and self-merge a main fix while main is red.
+    _activate_enforced(revision=0)
+    enf_claim = claim(OWNER, invocation_id="enf-self")
+    assert enf_claim["acquired"] is True
+    enf_verdict = submit(proof(enf_claim, invocation_id="enf-self"), identity=OWNER)
+    assert enf_verdict["review"]["policy_mode"] == "distributed_enforced"
+    monkeypatch.setattr(review, "_verified_main_green",
+                        lambda: (_ for _ in ()).throw(review.DistributedReviewError("Main branch CI is not green")))
+    with pytest.raises(review.DistributedReviewError, match="Main branch CI is not green"):
+        invoke(OWNER, "reserve_distributed_merge", **params(invocation="merge-red-normal"))
+    fixed_main = invoke(OWNER, "reserve_distributed_merge", **params(invocation="merge-red-fix"), fixes_main=True)
+    assert fixed_main["acquired"] is True
+    assert fixed_main["reservation"]["main_run_id"] == 0

@@ -296,7 +296,8 @@ PROOF = {
                        description="Exact claimed head or immutable merge SHA."),
 }
 CHECKPOINT = _field("string", maxLength=CHECKPOINT_MAX, description="Non-secret recovery note.")
-ACTION = _field("string", enum=["mark_ready", "mark_fixed", "sync_fork", "close_feedback", PUSH_REPAIR])
+ALL_ACTIONS = ["mark_ready", "mark_fixed", "sync_fork", "close_feedback", PUSH_REPAIR]
+ACTION = _field("string", enum=ALL_ACTIONS)
 
 
 def _tool(name, title, description, properties, required, read_only=False):
@@ -1038,7 +1039,7 @@ def _claim(connection, login, actor, pr_number, job_type, args, identity=None, r
     # Actions remain exactly pinned through an interrupted claim. A new
     # generation inherits the reservation, not permission to mutate again.
     if row is not None and row["active_action"]:
-        if changed_revision:
+        if changed_revision and not (row["active_action"] == "mark_ready" and not _active(row, now)):
             raise LifecycleError("Reconcile the active action on its exact claimed revision first.")
         if not _action_reconcilable(row["active_action"], status):
             raise LifecycleError("Feedback status is not eligible for this action recovery.")
@@ -1055,14 +1056,14 @@ def _claim(connection, login, actor, pr_number, job_type, args, identity=None, r
         if worker == "cloud-standby" and now - eligible < timedelta(seconds=CLOUD_DELAY_SECONDS):
             return _denied("too_soon", row)
         row = connection.execute("""
-            UPDATE pr_lifecycle_jobs SET generation = generation + 1,
+            UPDATE pr_lifecycle_jobs SET head_sha = %s, generation = generation + 1,
                 worker_id = %s, invocation_id = %s, lease_expires_at = %s,
                 claimed_at = %s, last_renewed_at = NULL,
                 executor_login = %s, executor_actor = %s, executor_github_user_id = %s,
                 action_started_generation = COALESCE(action_started_generation, generation),
                 updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
-        """, (worker, invocation, now + timedelta(seconds=LEASE_SECONDS[job_type]),
+        """, (head_sha, worker, invocation, now + timedelta(seconds=LEASE_SECONDS[job_type]),
               now, *executor, now, pr_number, job_type)).fetchone()
         _audit_repair_claim(connection, row, "reconciled", now, identity)
         return {"acquired": True, "reason": "reconcile_action", "job": _serialize(row, own_proof=True)}
@@ -1173,15 +1174,21 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
         worker, invocation, generation, head_sha
     ):
         raise LifecycleError("Claim proof is stale or incorrect.")
+    delegated = job_type in (READY, "post_merge_verification") and row["executor_login"] is not None
     if job_type != REVIEW:
-        status = _feedback(connection, row["feedback_id"], row["owner_login"], row["actor"])
+        if delegated:
+            fb_row = _feedback_row(connection, row["feedback_id"])
+            if fb_row is None:
+                raise LifecycleError("Feedback item not found.")
+            status = fb_row["status"]
+        else:
+            status = _feedback(connection, row["feedback_id"], row["owner_login"], row["actor"])
     # Finish is the sole expired-lease exception. Once takeover increments
     # the generation, the previous invocation is fenced even from finish.
     if name != "finish_pr_action" and not _active(row, now):
         raise LifecycleError("Lease has expired; stop writing and reconcile.")
     # Delegated external actions and stale mark_ready cancellations require an independent GitHub read.
     action_arg = args.get("action")
-    delegated = job_type in (READY, "post_merge_verification") and row["executor_login"] is not None
     need_github_check = (
         (action_arg in (PUSH_REPAIR, "mark_ready") and (delegated or action_arg == PUSH_REPAIR))
         or (name == "cancel_pr_action" and action_arg == "mark_ready")
@@ -1299,7 +1306,6 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
                 action_retry_generation = NULL, checkpoint = COALESCE(%s, checkpoint), checkpoint_redacted = checkpoint_redacted OR %s,
                 updated_at = %s WHERE pr_number = %s AND job_type = %s RETURNING *
         """, (checkpoint, checkpoint is not None, now, pr_number, job_type)).fetchone()
-        _audit_repair_claim(connection, row, "reconciled", now, identity)
     elif name == "finish_pr_action":
         action = _choice(args["action"], "action", ACTIONS[job_type])
         if args["verified"] is not True:
