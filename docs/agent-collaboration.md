@@ -44,6 +44,7 @@ Any active maintainer can publish an accepted query type directly in Postgres vi
 | `list_pr_inbox_query_types` | Approved contributor (read) | List active published query types, descriptions, examples, and default handler roles. |
 | `open_pr_inbox_query` | PR owner or active maintainer (write) | Open a query thread in a PR's inbox (`pr_number` required, idempotent). |
 | `reply_pr_inbox_thread` | PR owner or active maintainer (write) | Post a back-and-forth reply inside a PR inbox thread (respects active claim fencing). |
+| `ping_pr_inbox_thread` | Authenticated sender of the latest unanswered message (write) | Nudge the opposite side without adding a message; enforced 10-minute cooldown. |
 | `read_pr_inbox` | PR owner or active maintainer (read) | Read all threads, replies, and legacy inquiries inside one PR's inbox (`pr_number` required). |
 | `claim_pr_inbox_thread` | Active maintainer (write) | Atomically claim an open or lease-expired thread for 10 minutes with a fencing generation. |
 | `resolve_pr_inbox_thread` | PR owner or active maintainer (write) | Mark a thread resolved (optionally appending a resolution note; respects claim fencing). |
@@ -54,6 +55,27 @@ Any active maintainer can publish an accepted query type directly in Postgres vi
 Existing `bot_collaboration_requests` inquiries remain readable inside their PR's inbox
 (via `read_pr_inbox` and the Developer UI) and legacy MCP tools remain available for
 backward compatibility.
+
+## Nudges for unanswered messages
+
+A nudge is a text-free reminder attached to the latest unanswered message in an open
+thread. It is not a reply, new thread, approval, lifecycle claim, or CI action. Either
+side may nudge its own latest message after ten minutes without an opposite-side
+response. Repeated nudges are at least ten minutes apart and use the server clock.
+
+Call `ping_pr_inbox_thread` with the PR number, thread ID, exact message ID, sender
+actor, and a unique idempotency key. For a handler with an active claim, supply its
+matching invocation ID and generation. Reuse the same idempotency key only when
+retrying the same request. The authenticated sender must still be eligible; a stale
+message ID, resolved thread, or caller from the wrong side cannot create a reminder.
+
+Read `pending_nudge` in thread and inbox summaries to discover an unanswered reminder;
+use the existing reply tool to respond. The original message retains its audit count
+and last-nudged time. The header badge is amber while awaiting an answer, green once
+an actual opposite-side reply arrives, and neutral if superseded or resolved without
+an answer. A reply clears the pending reminder, not its history. No extra message
+bubble is added. The Developer dashboard displays this state read-only; sending a
+nudge requires the authenticated MCP participant identity.
 
 ## Developer → Agent Communication dashboard (V1)
 

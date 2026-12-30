@@ -63,7 +63,7 @@ const fixtureInboxes = [
         resolved_by_label: null,
         request_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
         last_observed_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
-        created_at: isoAgo(18),
+        created_at: isoAgo(20),
         updated_at: isoAgo(5),
         last_message_at: isoAgo(5),
         last_message_by_side: "handler",
@@ -79,7 +79,11 @@ const fixtureInboxes = [
             sender_role: null,
             body: "Should Agent Communication use apiRequest + authHeaders from #402?",
             observed_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
-            created_at: isoAgo(18),
+            created_at: isoAgo(20),
+            nudge_count: 1,
+            last_nudged_at: isoAgo(8),
+            nudge_answered_at: isoAgo(5),
+            nudge_status: "answered",
           },
           {
             message_id: 2,
@@ -118,9 +122,9 @@ const fixtureInboxes = [
         resolved_by_label: null,
         request_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
         last_observed_head_sha: null,
-        created_at: isoAgo(12),
-        updated_at: isoAgo(12),
-        last_message_at: isoAgo(12),
+        created_at: isoAgo(25),
+        updated_at: isoAgo(2),
+        last_message_at: isoAgo(25),
         last_message_by_side: "requester",
         messages: [
           {
@@ -134,7 +138,11 @@ const fixtureInboxes = [
             sender_role: null,
             body: "Is PR #403 ready for ci:admitted once browser verification completes?",
             observed_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
-            created_at: isoAgo(12),
+            created_at: isoAgo(25),
+            nudge_count: 2,
+            last_nudged_at: isoAgo(2),
+            nudge_answered_at: null,
+            nudge_status: "pending",
           },
         ],
       },
@@ -199,7 +207,7 @@ const fixtureInboxes = [
         last_observed_head_sha: "8a0d15cb11111111111111111111111111111111",
         created_at: isoAgo(110),
         updated_at: isoAgo(90),
-        last_message_at: isoAgo(90),
+        last_message_at: isoAgo(105),
         last_message_by_side: "handler",
         messages: [
           {
@@ -226,7 +234,11 @@ const fixtureInboxes = [
             sender_role: "ci_agent",
             body: "Updated and merged cleanly.",
             observed_head_sha: "8a0d15cb11111111111111111111111111111111",
-            created_at: isoAgo(90),
+            created_at: isoAgo(105),
+            nudge_count: 1,
+            last_nudged_at: isoAgo(93),
+            nudge_answered_at: null,
+            nudge_status: "resolved",
           },
         ],
       },
@@ -235,11 +247,34 @@ const fixtureInboxes = [
   },
 ];
 
-function buildFixtureResponse(url) {
+function buildFixtureResponse(url, replyArrived) {
   const scope = url.searchParams.get("scope") || "active";
   const prNum = url.searchParams.get("pr_number") ? Number(url.searchParams.get("pr_number")) : null;
 
-  const filtered = fixtureInboxes.filter((item) => {
+  const inboxes = structuredClone(fixtureInboxes);
+  if (replyArrived) {
+    const thread = inboxes[0].threads.find((item) => item.thread_id === 102);
+    const original = thread.messages[0];
+    original.nudge_status = "answered";
+    original.nudge_answered_at = isoAgo(0);
+    thread.messages.push({
+      message_id: 4,
+      thread_id: 102,
+      pr_number: 403,
+      sender_login: "vsundramurthy",
+      sender_actor: "chatgpt",
+      sender_label: "vsundramurthy(chatgpt)",
+      sender_side: "handler",
+      sender_role: "ci_agent",
+      body: "Ready once the browser verification completes.",
+      observed_head_sha: "3feecac2693275688995af4cc3f70bef359a229b",
+      created_at: isoAgo(0),
+    });
+    thread.last_message_at = isoAgo(0);
+    thread.last_message_by_side = "handler";
+    thread.updated_at = isoAgo(0);
+  }
+  const filtered = inboxes.filter((item) => {
     if (prNum) return item.pr_number === prNum;
     if (scope === "active") return !item.is_closed;
     if (scope === "closed") return item.is_closed;
@@ -315,6 +350,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
+  let replyArrived = false;
   page.on("pageerror", (err) => errors.push(err.message));
 
   await page.addInitScript(() => {
@@ -337,7 +373,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
         // Verify cookie-session placeholder is NEVER sent as a Bearer header (#402).
         const auth = request.headers()["authorization"] || "";
         assert.notEqual(auth, "Bearer cookie-session", label + ": must not send cookie-session as Bearer");
-        return route.fulfill({ json: buildFixtureResponse(url) });
+        return route.fulfill({ json: buildFixtureResponse(url, replyArrived) });
       }
       return route.fulfill({ json: {} });
     }
@@ -376,15 +412,59 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   assert.ok(drawerText.includes("vsundramurthy(chatgpt)"), label + ": should show requester login(tool)");
   assert.ok(drawerText.includes("vsundramurthy(claude)"), label + ": should show handler login(tool)");
 
+  // All reminders live inside the original message headers (not new bubbles or controls).
+  const drawer = dialog.locator('[data-pr-drawer="403"]');
+  assert.equal(await drawer.locator('.devcomm-msg').count(), 3, label + ": a nudge must not add a message bubble");
+  const nudge = (id) => drawer.locator(`[data-message-id="${id}"] .devcomm-msg-meta .devcomm-nudge`);
+  const answered = nudge(1);
+  const pending = nudge(3);
+  assert.equal(await answered.getAttribute("data-nudge-status"), "answered");
+  assert.match(await answered.innerText(), /Nudged · 1.*Last nudged.*Answered/s);
+  assert.equal(await pending.getAttribute("data-nudge-status"), "pending");
+  assert.match(await pending.innerText(), /Nudged · 2.*Last nudged.*Awaiting response/s);
+  assert.equal(await nudge(2).count(), 0, label + ": an untouched message has no nudge badge");
+  assert.equal(await drawer.locator('.devcomm-nudge button').count(), 0, label + ": Developer is a read-only viewer");
+  const colorOf = (locator) => locator.locator('.devcomm-nudge-badge').evaluate((el) => getComputedStyle(el).color);
+  assert.equal(await colorOf(pending), "rgb(255, 224, 163)", label + ": unanswered nudge is amber");
+  assert.equal(await colorOf(answered), "rgb(189, 244, 205)", label + ": answered nudge is green");
+  const headersKeepNudgesInside = await drawer.locator('.devcomm-nudge').evaluateAll((elements) =>
+    elements.every((el) => {
+      const header = el.closest('.devcomm-msg-meta');
+      if (!header) return false;
+      const r = el.getBoundingClientRect();
+      const h = header.getBoundingClientRect();
+      return r.left >= h.left - 1 && r.right <= h.right + 1 && r.top >= h.top - 1 && r.bottom <= h.bottom + 1;
+    }));
+  assert.equal(headersKeepNudgesInside, true, label + ": nudge clips or overflows message header");
+  await assertLayoutAndSingleRowCards(page, label + " expanded with nudges");
+
   if (screenshotDir) {
     mkdirSync(screenshotDir, { recursive: true });
     await page.screenshot({ path: resolve(screenshotDir, "agent-communication-" + label + ".png") });
   }
 
+  // A later opposing reply updates the existing badge, preserves its count/time,
+  // and adds exactly one legitimate reply bubble, never a separate nudge bubble.
+  const pendingText = await pending.innerText();
+  replyArrived = true;
+  await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
+  await drawer.locator('[data-message-id="4"]').waitFor({ state: "attached" });
+  assert.equal(await pending.getAttribute("data-nudge-status"), "answered");
+  assert.equal(await colorOf(pending), "rgb(189, 244, 205)");
+  assert.equal((await pending.innerText()).trim(), pendingText.replace("Awaiting response", "Answered").trim());
+  assert.equal(await drawer.locator('.devcomm-msg').count(), 4);
+  assert.equal(await nudge(4).count(), 0);
+
   // Switch to Closed PRs tab
   await dialog.getByRole("tab", { name: /Closed PRs/ }).click();
   await dialog.locator('[data-pr-row="390"]').waitFor();
   assert.equal(await dialog.locator('[data-pr-row="403"]').count(), 0, label + ": active PR hidden in closed view");
+  await dialog.locator('[data-pr-row="390"]').click();
+  const neutral = dialog.locator('[data-message-id="902"] .devcomm-msg-meta .devcomm-nudge');
+  await neutral.waitFor({ state: "attached" });
+  assert.equal(await neutral.getAttribute("data-nudge-status"), "resolved");
+  assert.match(await neutral.innerText(), /Resolved without reply/);
+  assert.notEqual(await colorOf(neutral), "rgb(189, 244, 205)", label + ": a resolved thread without a reply is not green");
 
   assert.deepEqual(errors, [], label + ": unexpected page errors: " + errors.join("; "));
   await context.close();

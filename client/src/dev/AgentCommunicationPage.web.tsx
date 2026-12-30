@@ -7,11 +7,35 @@ import {
   THREAD_STATUS_LABELS,
   type AgentCommResponse,
   type PrInboxEntry,
+  type PrInboxMessage,
   type PrInboxScope,
   type PrInboxThreadStatus,
 } from "./agentCommunicationModel";
 import "./feedbacks.css";
 import "./agentCommunication.css";
+
+const NUDGE_STATUS_LABELS = {
+  pending: "Awaiting response",
+  answered: "Answered",
+  superseded: "Superseded",
+  resolved: "Resolved without reply",
+} as const;
+
+function MessageNudge({ message }: { message: PrInboxMessage }) {
+  const status = message.nudge_status;
+  const count = message.nudge_count ?? 0;
+  if (!status || !Number.isSafeInteger(count) || count < 1 || !message.last_nudged_at) return null;
+  return (
+    <span className="devcomm-nudge" data-nudge-status={status}>
+      <span className="devcomm-nudge-badge">
+        <span aria-hidden="true">🔔</span> Nudged · {count}
+      </span>
+      <span className="devcomm-nudge-detail">
+        Last nudged {formatTimestamp(message.last_nudged_at)} · {NUDGE_STATUS_LABELS[status]}
+      </span>
+    </span>
+  );
+}
 
 export interface AgentCommunicationPageProps {
   apiBase: string;
@@ -176,7 +200,7 @@ export function AgentCommunicationPage({
             <div className="devcomm-thread-subject">{thread.subject}</div>
             <div className="devcomm-msg-list">
               {thread.messages.map((msg) => (
-                <div key={msg.message_id} className="devcomm-msg" data-side={msg.sender_side}>
+                <div key={msg.message_id} className="devcomm-msg" data-side={msg.sender_side} data-message-id={msg.message_id}>
                   <div className="devcomm-msg-meta">
                     <strong>{msg.sender_label}</strong>
                     <span>{msg.sender_side === "handler" ? "Handler" : "Requester"}</span>
@@ -184,6 +208,7 @@ export function AgentCommunicationPage({
                     {msg.observed_head_sha ? (
                       <span>Head {shortSha(msg.observed_head_sha)}</span>
                     ) : null}
+                    <MessageNudge message={msg} />
                   </div>
                   <div className="devcomm-msg-body">{msg.body}</div>
                 </div>

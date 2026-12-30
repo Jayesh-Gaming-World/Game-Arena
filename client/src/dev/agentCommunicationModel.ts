@@ -27,6 +27,8 @@ export interface PrInboxQueryType {
   active: boolean;
 }
 
+export type PrInboxNudgeStatus = "pending" | "answered" | "superseded" | "resolved";
+
 export interface PrInboxMessage {
   message_id: number;
   thread_id: number;
@@ -39,6 +41,10 @@ export interface PrInboxMessage {
   body: string;
   observed_head_sha: string | null;
   created_at: string | null;
+  nudge_count?: number;
+  last_nudged_at?: string | null;
+  nudge_answered_at?: string | null;
+  nudge_status?: PrInboxNudgeStatus | null;
 }
 
 export interface PrInboxThread {
