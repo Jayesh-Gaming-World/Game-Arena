@@ -358,6 +358,41 @@
 .devcomm-msg-meta strong {
   color: var(--gold);
 }
+/* Read-only reminder history, kept inside the original message header. */
+.devcomm-nudge {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.devcomm-nudge-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 2px 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.devcomm-nudge[data-nudge-status="pending"] .devcomm-nudge-badge {
+  border-color: rgba(255, 194, 92, 0.7);
+  background: rgba(180, 108, 22, 0.32);
+  color: #ffe0a3;
+}
+.devcomm-nudge[data-nudge-status="answered"] .devcomm-nudge-badge {
+  border-color: rgba(139, 232, 168, 0.6);
+  background: rgba(42, 112, 62, 0.32);
+  color: #bdf4cd;
+}
+.devcomm-nudge-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .devcomm-msg-body {
   font-size: 13px;
   line-height: 1.45;

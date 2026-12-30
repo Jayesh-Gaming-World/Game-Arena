@@ -222,9 +222,18 @@ def _build_pr_inboxes(
                 (thread_ids,),
             ).fetchall()
             for m in msg_rows:
-                messages_by_thread[int(m["thread_id"])].append(pr_inbox._serialize_message(m))
+                messages_by_thread[int(m["thread_id"])].append(m)
         for r in thread_rows:
-            serialized = pr_inbox._serialize_thread(r, db_now, messages_by_thread[int(r["thread_id"])])
+            message_rows = messages_by_thread[int(r["thread_id"])]
+            latest_message_id = int(message_rows[-1]["message_id"]) if message_rows else None
+            messages = [
+                {
+                    **pr_inbox._serialize_message(m),
+                    **pr_inbox.serialize_inbox_message_nudge(m, r, latest_message_id),
+                }
+                for m in message_rows
+            ]
+            serialized = pr_inbox._serialize_thread(r, db_now, messages)
             st = serialized["status"]
             if st == "open":
                 total_open += 1
