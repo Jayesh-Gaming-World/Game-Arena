@@ -73,7 +73,7 @@ test("missing or malformed lifecycle owner lines are invalid", () => {
 
 // ---------- enforce-rules requires the line ----------
 
-const pr = (body) => ({ author: "jayeshVenkat", title: "Gate (#184)", body, files: ["docs/ci.md"] });
+const pr = (body) => ({ author: "jayeshVenkat", title: "Gate (#184)", body, files: ["docs/ci-commands.md"] });
 
 test("enforce-rules passes with Feedback and Lifecycle-Owner lines", () => {
   const r = evaluatePrRules(pr("Feedback: #184\nLifecycle-Owner: jayeshVenkat (grok-bot)"));
