@@ -71,6 +71,15 @@ for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
     echo "Committed the regenerated $CATALOG to $BRANCH as $(git rev-parse --short HEAD)."
     exit 0
   fi
+  # Only a race is retried: if the remote branch did not move, the push was
+  # rejected for another reason (for example the App cannot bypass the
+  # ruleset), so fail right away with the reason.
+  pushed_from="$(git rev-parse "$REMOTE/$BRANCH")"
+  git fetch --no-tags --quiet "$REMOTE" "$BRANCH"
+  if [ "$(git rev-parse "$REMOTE/$BRANCH")" = "$pushed_from" ]; then
+    echo "::error title=Test catalog::Push to $BRANCH was rejected and $BRANCH did not move. Check that the GitHub App can bypass the default-branch ruleset."
+    exit 1
+  fi
   echo "$BRANCH moved during the push; regenerating from the new $BRANCH."
   git reset --quiet --hard "$REMOTE/$BRANCH" || true
 done
