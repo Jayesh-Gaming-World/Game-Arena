@@ -188,6 +188,11 @@ jobs:
     # Some browser checks play whole runs under software rendering.
     # Includes waiting for the shared web build that browser-build publishes.
     timeout-minutes: ${{ matrix.minutes || 35 }}
+    # Container jobs default to sh; native Ubuntu jobs use bash. Keep bash so
+    # the existing scripts (set -o pipefail and Bash-specific syntax) still work.
+    defaults:
+      run:
+        shell: bash
     env:
       EXPO_NO_TELEMETRY: 1
       GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
