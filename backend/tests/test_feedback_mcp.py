@@ -23,7 +23,7 @@ EXPECTED_WRITER_TOOLS = {
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
 }
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
-    "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
+    "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
     "publish_ci_queue_observation",
 }
