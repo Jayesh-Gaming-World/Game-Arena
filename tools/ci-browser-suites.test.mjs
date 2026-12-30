@@ -14,6 +14,7 @@ const oldCommands = {
   "Active Players UI": ["active-players"],
   "Git Workflow UI": ["git-workflow"],
   "Test Suites UI": ["test-suites"],
+  "Agent Communication UI": ["agent-communication"],
   "Arena Shop UI": ["shop"],
   "Fast Hoops UI": ["fast-hoops"],
   "Fast Hoops idle UI": ["hoops-idle"],
@@ -26,6 +27,7 @@ const oldCommands = {
   "Story campaigns UI (phone)": ["story-campaigns"],
   "Story campaigns UI (landscape)": ["story-campaigns"],
   "Turbo Tracks UI": ["turbo-tracks"],
+  "Agent Skillset UI": ["agent-skillset"],
 };
 
 const oldName = ([path, ...args]) => [path.replace(/^tools\//, "").replace(/\.browser\.mjs$/, ""), ...args].join(" ");

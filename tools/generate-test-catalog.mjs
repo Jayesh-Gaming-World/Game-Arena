@@ -174,6 +174,14 @@ export const SUITE_DEFINITIONS = [
     files: ["tools/test-suites.browser.mjs", "tools/bot-actions.browser.mjs"],
   },
   {
+    suite_name: "Agent Communication UI",
+    suite_type: "ui",
+    workflow_name: "Lobby startup",
+    description: "Playwright verification for the Developer Agent Communication dashboard on desktop, mobile, and landscape.",
+    kind: "browser",
+    files: ["tools/agent-communication.browser.mjs"],
+  },
+  {
     suite_name: "browser",
     suite_type: "ui",
     workflow_name: "Browser tests",
@@ -247,6 +255,14 @@ export const SUITE_DEFINITIONS = [
     description: "Builds and validates the isolated pull request preview deployment.",
     kind: "script",
     files: [".github/workflows/isolated-preview.yml"],
+  },
+  {
+    suite_name: "Agent Skillset UI",
+    suite_type: "ui",
+    workflow_name: "Browser tests",
+    description: "Playwright verification for the Developer Agent Skillset portal on desktop, mobile, and landscape.",
+    kind: "browser",
+    files: ["tools/agent-skillset.browser.mjs"],
   },
 ];
 

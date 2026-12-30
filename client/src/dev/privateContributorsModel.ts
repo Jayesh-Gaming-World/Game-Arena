@@ -1,4 +1,13 @@
-export type ContributorRole = "owner" | "contributor";
+// Neon stores the existing role value; the UI presents it as "Maintainer".
+export type ContributorRole = "maintainer" | "owner" | "contributor";
+
+export function isMaintainerRole(role: ContributorRole): boolean {
+  return role === "owner" || role === "maintainer";
+}
+
+export function contributorRoleLabel(role: ContributorRole): string {
+  return isMaintainerRole(role) ? "Maintainer" : "Contributor";
+}
 export type ContributorStatus = "active" | "revoked";
 
 export type ContributorRecord = {
@@ -65,7 +74,9 @@ export function summarizeContributors(items: ContributorRecord[]): ContributorsS
 export function sortContributors(items: ContributorRecord[]): ContributorRecord[] {
   return [...items].sort((a, b) => {
     if (a.status !== b.status) return a.status === "active" ? -1 : 1;
-    if (a.role !== b.role) return a.role === "owner" ? -1 : 1;
+    const aMaintainer = isMaintainerRole(a.role);
+    const bMaintainer = isMaintainerRole(b.role);
+    if (aMaintainer !== bMaintainer) return aMaintainer ? -1 : 1;
     return a.github_login.toLowerCase().localeCompare(b.github_login.toLowerCase());
   });
 }
