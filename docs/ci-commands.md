@@ -68,6 +68,7 @@ from `web/` and answer API requests with synthetic data.
 | Hardcore UI | `node tools/hardcore.browser.mjs --shard=layout` |
 | Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
 | Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
+| Agent Skillset UI | `node tools/agent-skillset.browser.mjs` |
 | Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
 | Story campaigns UI (desktop) | `node tools/story-campaigns.browser.mjs` |
 | Story campaigns UI (phone) | `node tools/story-campaigns.browser.mjs` |

@@ -27,6 +27,7 @@ const oldCommands = {
   "Story campaigns UI (phone)": ["story-campaigns"],
   "Story campaigns UI (landscape)": ["story-campaigns"],
   "Turbo Tracks UI": ["turbo-tracks"],
+  "Agent Skillset UI": ["agent-skillset"],
 };
 
 const oldName = ([path, ...args]) => [path.replace(/^tools\//, "").replace(/\.browser\.mjs$/, ""), ...args].join(" ");

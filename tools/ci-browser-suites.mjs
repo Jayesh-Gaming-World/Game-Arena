@@ -42,6 +42,7 @@ export const BROWSER_SUITES = [
   suite("Hardcore UI - desktop", 200, [command("hardcore", "--shard=desktop")], 25, "Hardcore UI"),
   suite("Hardcore UI - phone", 180, [command("hardcore", "--shard=phone")], 25, "Hardcore UI"),
   suite("Hardcore UI - landscape", 180, [command("hardcore", "--shard=landscape")], 25, "Hardcore UI"),
+  suite("Agent Skillset UI", 120, [command("agent-skillset")]),
 ];
 
 // Conservative longest-first ordering keeps the runner cap unchanged and

@@ -45,6 +45,7 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
+        "Agent Skillset UI",
         "Agent Communication UI"
       ],
       "backendTests": [
@@ -90,6 +91,7 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
+        "Agent Skillset UI",
         "Agent Communication UI"
       ],
       "backendTests": [
@@ -120,6 +122,7 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
+        "Agent Skillset UI",
         "Agent Communication UI"
       ],
       "backendTests": [
@@ -150,6 +153,7 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
+        "Agent Skillset UI",
         "Agent Communication UI"
       ],
       "backendTests": [
@@ -187,6 +191,7 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
+        "Agent Skillset UI",
         "Agent Communication UI"
       ],
       "backendTests": [
@@ -224,6 +229,7 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
+        "Agent Skillset UI",
         "Agent Communication UI"
       ],
       "backendTests": [
@@ -579,6 +585,36 @@
       "full": true
     },
     {
+      "id": "agent-skillset",
+      "paths": [
+        "backend/app/dev_agent_skillset.py",
+        "client/src/dev/AgentSkillsetPage.tsx",
+        "client/src/dev/AgentSkillsetPage.web.tsx",
+        "client/src/dev/agentSkillset.css",
+        "client/src/dev/agentSkillsetApi.ts",
+        "client/src/dev/agentSkillsetModel.ts"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Agent Skillset UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_dev_agent_skillset.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/agent-skillset",
+          "tests": [
+            "backend/tests/test_dev_agent_skillset.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
       "id": "agent-communication",
       "paths": [
         "backend/app/dev_agent_communication.py",
@@ -697,6 +733,9 @@
     ],
     "tools/turbo-tracks.browser.mjs": [
       "Turbo Tracks UI"
+    ],
+    "tools/agent-skillset.browser.mjs": [
+      "Agent Skillset UI"
     ],
     "tools/bot-actions.browser.mjs": [
       "Test Suites UI"
