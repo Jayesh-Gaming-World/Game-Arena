@@ -38,7 +38,7 @@ set it up. If a tool or endpoint it needs (for example `claim_pr_job`, or
 refresh or reconnect the MCP. The agent never skips the step or works around
 it without the MCP.
 
-Tools: `who_am_i`, `list_feedback`, `list_lessons`, `create_feedback`, `triage_feedback`, `close_feedback`.
+Tools: `who_am_i`, `list_feedback`, `create_feedback`, `triage_feedback`, `close_feedback`.
 `create_feedback` needs writer access. It files a new open report; only `message` is required, and
 `reporter` (who filed the report) defaults to the signed-in GitHub username. Reports return the
 name as `reporter`; the legacy argument `player_name` is still accepted as an alias for `reporter`.
@@ -78,109 +78,6 @@ The reviewer REST endpoints (`POST /api/feedback/{id}/triage`, `POST /api/feedba
 report these while working before a draft PR exists; omitting them never blocks human contributors
 or agents, and the Developer Git Workflow monitor renders the optional Build & Verify step quietly
 when omitted.
-
-## Reading lessons with list_lessons
-
-`list_lessons` is a read-only tool with the same sign-in, read scope and visibility as
-`list_feedback`. It returns only feedback items whose `learning` is non-empty, across all statuses.
-Build Agents can call it with their pull request or changed files without knowing any tags:
-
-- `list_lessons({ pr_number: 123 })`
-- `list_lessons({ paths: ["client/src/LiteLobby.tsx"] })`
-- `list_lessons({ preset: "perf" })`
-- `list_lessons({ feedback_id: 343 })`
-- `list_lessons({ failure_log: "Error: test catalog is stale" })`
-
-At least one of `pr_number`, `paths`, `feedback_id`, `failure_log`, `preset`, `tags`, `scope`,
-`game` or `q` is required.
-An unfiltered call returns an error listing these options.
-
-| Argument | Meaning |
-| --- | --- |
-| `pr_number` | The server reads the pull request's changed files, including previous names of renamed files, from the GitHub API for Jayesh-Gaming-World/Game-Arena. It uses `GITHUB_TOKEN` if set; otherwise it uses the same public read access as the Git Workflow monitor. If GitHub cannot be read, the error asks the caller to pass `paths`. |
-| `paths` | Up to 200 repository-relative paths, mapped by [review-knowledge-areas.json](review-knowledge-areas.json). |
-| `feedback_id` | Feedback item to work from, including one that has no learning yet. Uses the linked pull request's changed files. If there is no linked pull request, uses the item's scope, game and tags. |
-| `failure_log` | Pasted CI failure text. The server uses the first 20 KiB (20,480 UTF-8 bytes) and truncates the rest. Finds lessons associated with the failing files, workflow, jobs and error keywords. |
-| `preset` | `new_game`, `ui_change`, `multiplayer`, `ci_change` or `perf`. Each expands to the quality-goal and area tags defined in the same JSON file. |
-| `tags`, `tags_mode` | Match any requested tag (`any`, default) or every requested tag (`all`). Case-insensitive; underscores and hyphens are equivalent. |
-| `scope` | Exact scope: `all_games`, `multiplayer`, `arena_shell` or `single_game`. |
-| `game` | Game slug, such as `fast_hoops`. Matches the lesson's game, the game the report came from, or, when neither is stored, a game tag. |
-| `q` | Case-insensitive literal text searched in the lesson and in the original report message (feedback reports have no separate title). The message itself is not returned. |
-| `limit` | 1 to 25, default 15. |
-| `cursor`, `offset` | Pass the returned `next_cursor` with the same filters to get the next page, or pass an `offset`. |
-
-The mapping file contains case-insensitive globs from repository paths to `area`, `game` and
-`scope`. `*` and `?` match within one path segment; `**` matches across segments. Areas are
-lobby, multiplayer, hud, controls, auth, presence, shop, ci-queue, lifecycle and docs. Every
-matching glob applies. Lessons match by area tag, by game, or by the multiplayer scope of shared
-multiplayer files. The file also lists legacy tag aliases, such as `ci` for `ci-queue`, used by
-smart mode and presets. Manual tag filters match the tags exactly.
-
-With `pr_number` or `paths`, lessons whose scope is `all_games` are always added. Providing both
-paths and a pull request combines their files. When a preset is combined with paths or a pull
-request, lessons matching either are returned. Manual filters (`tags`, `scope`, `game`, `q`)
-then narrow that combined result.
-
-### Lessons from a feedback item or CI failure
-
-With `feedback_id`, the server reads the feedback item with the same visibility as `list_feedback`.
-It looks for a linked pull request in the item's `pr_details`, then in the Git Workflow monitor's
-cached open pull requests (matched by their `` Feedback: `#<id>` `` header), then in recorded lifecycle
-claims, and finally by reading the open pull requests from GitHub. This also finds an open pull
-request before the feedback item records it. If GitHub cannot be searched for an open pull request,
-the server falls back to the feedback metadata. If a known pull request's files cannot be read, the
-call returns the same error as `pr_number`.
-
-A linked pull request maps its changed files exactly like `pr_number`, including `all_games`
-lessons. Without one, a lesson matches any of the feedback item's tags, its game (or reported game
-when no game is set), or its scope. The severity and source tags `blocker`, `nit` and `from-review`
-are not used to select fallback lessons. An unknown feedback id returns an error; an item with no
-pull request and no matching metadata returns no lessons.
-
-With `failure_log`, the server extracts failing test and source file paths from pytest, Node,
-Playwright and GitHub Actions output, normalizes absolute runner paths, and maps them through
-[review-knowledge-areas.json](review-knowledge-areas.json). It extracts workflow and job names from
-`Workflow:` and `Job:` lines, `gh run view --log-failed` columns, workflow paths and known CI names.
-Workflow and job names match lesson text or the corresponding CI area tags. Error keywords are
-matched against the lesson's `learning` text. Unlike `paths`, a failure log alone does not add every
-`all_games` lesson. Paste the failed portion of the log when the full log is large. The whole MCP
-request is still limited to 64 KiB.
-
-Both inputs can be combined with other filters. Combined smart inputs return lessons matching any
-of them, and manual `tags`, `scope`, `game` and `q` filters narrow the result. Both use the same
-ranking and the same page size: 15 lessons by default, at most 25. An empty failure log does not
-count as a filter. The pasted log is treated only as data; the server does not log it, write it to
-the database or return it. Only extracted signals are kept in the in-memory cache for up to 60
-seconds.
-
-Examples of `matched`:
-
-- `feedback_id: 343 (PR #356: backend/app/lesson_catalog.py)`
-- `feedback_id: 343 (tag:controls)`
-- `failure_log: tools/test-suites-catalog.test.mjs`
-- `failure_log: job security`
-- `failure_log: workflow Multiplayer browser`
-- `failure_log: error keyword catalog, stale`
-
-### Response and caching
-
-The response is `{ lessons, total, next_cursor }`; `next_cursor` is null on the last page.
-Each lesson contains only `feedback_id`, `learning` (as stored, up to 500 characters), `tags`,
-`scope`, `game`, `pr` (`{ number, url }` or null), `updated_at` (UTC) and `matched`.
-Only the linked pull request number and URL are extracted from stored pull request details.
-`updated_at` is recorded when feedback is edited; items edited only before this was added use
-their creation time. `matched` is a short reason, for example
-`area:lobby via client/src/*Lobby*.*`, `preset:perf`, `all_games` or `tag:netcode`.
-
-Results are ordered with lessons tagged `blocker` first, then by repetition, then by newest
-`updated_at`, then by descending feedback id. Repetition is the number of recorded review
-applications of the lesson plus the number of other visible feedback items containing the same
-lesson (compared after normalizing whitespace and case, including lessons appended with
-` | `).
-
-The server caches the parsed mapping and reloads it when the file changes. Ranked results,
-including the pull request file lookup, are cached in each process for 60 seconds, keyed by the
-normalized query and separated by caller. Editing feedback clears that process's cache.
 
 ## Access control
 
