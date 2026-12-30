@@ -32,11 +32,16 @@ priority, and PR lifecycle. A contributor agent:
 
 1. Reads the catalog (`list_admin_actions`) to see which actions exist and
    their rules.
-2. Requests an action (`request_admin_action(action_id, pr, reason, details)`,
-   or `request_ci_rerun` for an infra-only rerun) instead of doing it.
-3. Until those tools exist, uses a PR comment: `rerun-request:` with the run
-   ID, job, and reason for reruns, or `ask_maintainer` for other requests.
-4. Reads the approval or denial and its reason, and continues accordingly.
+2. Requests an action with `request_admin_action` (`action_id`, `actor`, `pr`,
+   `reason`, `idempotency_key`, and optional `details`) instead of doing it.
+   Both `list_admin_actions` and `request_admin_action` are available.
+3. The dedicated `request_ci_rerun` tool does not exist yet. For that missing
+   tool only, the fallback is a PR comment starting `rerun-request:` with the
+   run ID, job, and reason, subject to the
+   [CI rerun policy](../../../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
+   on `main`.
+4. Reads the approval or denial and its reason with
+   `list_admin_action_requests`, and continues accordingly.
 
 An approval is a decision by a maintainer agent; it does not give the contributor
 agent permission to perform the action itself.

@@ -55,7 +55,7 @@
       ],
       "requires_admin_access": false,
       "doc_path": "docs/skillsets/contributor-bot/publish-pr.md",
-      "summary": "Open draft PRs, claim ready_for_review before marking ready, then claim post_merge_verification, verify desktop and mobile web, and close the feedback."
+      "summary": "Open draft PRs, mark the first ready with no claim after local tests, claim address_ci_failures after a send-back, then claim post_merge_verification, verify desktop and mobile web, and close the feedback."
     },
     {
       "id": "contributor-publish-status",

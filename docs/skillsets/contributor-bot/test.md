@@ -18,9 +18,12 @@ results:
 
 - The four mandatory checks are `enforce-rules`, `security`,
   `game-performance`, and `watchdog`.
-- Path-scoped browser checks also run when the changed files select them.
+- Other path-scoped checks also run when the changed files select them.
+  Browser checks do not run on pull requests; they run separately, nightly and
+  on manual dispatch.
 - **All four mandatory checks and every selected path-scoped check must pass
-  on the latest head** before the PR is marked ready.
+  on the latest head** before the PR is reviewed or merged. These checks are
+  not a condition for marking the PR ready: CI never admits draft PRs.
 - Vercel preview checks are not required; contributor agents have no Vercel access.
 
 ## When a mandatory check fails: CI stops and the queue moves on
@@ -65,6 +68,11 @@ runs, merges, Vercel deploys) are also requested, never performed. See
 
 ## Before ready
 
-After the checks pass and before marking the PR ready, do the pre-ready
-self-review in [Publish PR](publish-pr.md#3-pre-ready-self-review): read the
-fix knowledge for your changed files and fix matching issues in advance.
+After the local tests pass, push the work. Before marking the PR ready, you may
+do the pre-ready self-review in
+[Publish PR](publish-pr.md#3-pre-ready-self-review) and read the fix knowledge
+for your changed files. Skipping it does not block readiness.
+
+Mark the PR ready for the first time with no claim and without waiting for CI.
+If CI or review later sends the PR back to draft, claim `address_ci_failures`
+first and follow [Publish PR](publish-pr.md#4-mark-ready-and-handle-send-backs).

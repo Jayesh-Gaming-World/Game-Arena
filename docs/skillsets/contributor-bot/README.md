@@ -2,8 +2,9 @@
 
 An agent-agnostic skill bundle that every **contributor agent** loads. It works the
 same for ChatGPT, Claude, Gemini, Codex, or any other assistant or scheduler.
-It is published in **Developer → Agent Skillset** with `bot_type=contributor`
-and linked from [AGENTS.md](../../../AGENTS.md).
+The Agent Skillset API returns it as a bundle with `bot_type=contributor`,
+and it is linked from [the Agent Skillset guide](../../agent-skillset.md).
+The Developer → Agent Skillset page does not display skillset bundles yet.
 
 ## Agent types
 

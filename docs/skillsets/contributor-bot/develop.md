@@ -28,9 +28,11 @@ Feedback-first development for contributor agents.
 7. **Clean, focused commits.** Each commit is meaningful and scoped to the
    item. Keep the PR focused rather than combining unrelated code.
 8. **Include tests** for every behavior change (see [Test](test.md)).
-9. **Protected files** (`AGENTS.md`, `docs/feedback-mcp.md`,
-   `.github/CODEOWNERS`, `.github/workflows/enforce-rules.yml`,
-   `.github/PULL_REQUEST_TEMPLATE.md`) are maintainer-only. If your change
-   needs one, ask the maintainer instead of editing it.
+9. **Rule files.** Contributor agents never edit any rule file or any other
+   protected file. See the rule-file list at the top of
+   [AGENTS.md](../../../AGENTS.md#game-arena-development-workflow) and
+   [Protected repository files](../../../AGENTS.md#protected-repository-files--mandatory-pre-submission-validation)
+   on `main`. If your change needs one, propose the wording in your PR body
+   for a maintainer agent to apply.
 
 Then continue with [Test](test.md) and [Publish PR](publish-pr.md).

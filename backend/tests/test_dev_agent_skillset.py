@@ -291,7 +291,7 @@ def test_contributor_skillset_docs_state_the_rules_without_secrets():
         "post_merge_verification", "1280×800", "390×844",
         "all_games", "multiplayer", "list_admin_actions", "request_admin_action",
         "bot_type=contributor",
-        "Pre-ready self-review", "get_review_knowledge", "#303",
+        "Optional pre-ready self-review", "get_review_knowledge", "address_ci_failures",
     ]:
         assert needle in everything, needle
     assert not re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", everything)
@@ -300,7 +300,7 @@ def test_contributor_skillset_docs_state_the_rules_without_secrets():
     assert not re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", manifest)
 
 
-def test_agents_md_links_the_contributor_skillset():
+def test_agent_skillset_guide_links_the_contributor_skillset():
     assert "(skillsets/contributor-bot/README.md)" in (REPO_ROOT / "docs/agent-skillset.md").read_text(encoding="utf-8")
 
 
