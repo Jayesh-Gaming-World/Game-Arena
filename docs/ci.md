@@ -98,7 +98,8 @@ before, and not on manual runs.
    GitHub Actions never receives an empty matrix. The `browser` startup check
    is skipped the same way when `plan` reports `browser=false`.
 
-**Runner budget.** Feedback #316 admits at most 2 pull requests at a time
+**Runner budget.** CI Agent admits up to 3 admitted pull requests running at once
+(a green admitted pull request waiting for review does not count toward the 3)
 and allows at most 7 concurrent jobs for each pull request run, counting the
 called Multiplayer browser and Isolated preview jobs. GitHub Free allows 20
 concurrent hosted jobs for the account; a GitHub Enterprise Cloud trial does
@@ -123,11 +124,12 @@ heavy job waits for `ci-admission` as well, so the initial and heavy phases do
 not overlap. On `main` and manual runs `ci-admission` always reports admitted
 and does not call the GitHub API.
 
-With 2 admitted pull requests, the planned load is at most 14 jobs,
-leaving about 6 of the account's 20 slots for `main` and for the mandatory
-checks that run on every pull request push. If a `main` run uses its full 8
-while both admitted pull requests are busy, the excess jobs wait in GitHub's
-queue; the cap ensures that one `main` run cannot take the whole account.
+The runner caps above were sized for 2 admitted pull requests, a planned load
+of at most 14 jobs, leaving about 6 of the account's 20 slots for `main` and for
+the mandatory checks that run on every pull request push. With up to 3 admitted
+pull requests running, the planned load can reach 21 jobs, so some jobs wait in
+GitHub's queue; the per-run caps ensure that one `main` run cannot take the
+whole account.
 
 To resize this for another plan or project, choose the account limit, reserve
 some slots for `main`, and divide the rest between admitted pull requests.
@@ -156,7 +158,7 @@ job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
-## Admission with `ci:admitted` (2 pull requests at a time)
+## Admission with `ci:admitted` (3 pull requests at a time)
 
 Feedback #305 replaces the priority lanes and the shared draft slots with label
 admission.
@@ -167,7 +169,8 @@ admission.
 - The heavy CI (the Lobby browser shards, the `browser` startup check, the
   called Multiplayer browser workflow and the called Isolated preview
   workflow) runs on a pull request only when it has the `ci:admitted` label.
-- The queue manager keeps at most 2 open pull requests labeled `ci:admitted`,
+- The queue manager keeps up to 3 admitted pull requests running at once
+  (a green admitted pull request waiting for review does not count toward the 3),
   chosen in priority order (feedback #316). Priority only decides which pull
   request is admitted next. When an admitted pull request merges, closes, fails
   or is waiting on its author, the queue manager removes `ci:admitted` and
@@ -541,7 +544,7 @@ from `web/` and answer API requests with synthetic data.
 | Account Info UI | `node tools/account-info.browser.mjs` |
 | Active Players UI | `node tools/active-players.browser.mjs` |
 | Git Workflow UI | `node tools/git-workflow.browser.mjs` |
-| Test Suites UI | `node tools/test-suites.browser.mjs`<br>`node tools/bot-actions.browser.mjs` |
+| Test Suites UI | `node tools/test-suites.browser.mjs` |
 | Arena Shop UI | `node tools/shop.browser.mjs` |
 | Fast Hoops UI | `node tools/fast-hoops.browser.mjs` |
 | Fast Hoops idle UI | `node tools/hoops-idle.browser.mjs` |

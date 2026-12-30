@@ -89,8 +89,9 @@ def test_admin_only_handoffs_category_for_bot_to_bot_handoffs(client, catalog):
     assert {a["action_id"] for a in actions} == {"protected_file_change", "admin_only_handoff"}
     protected = next(a for a in actions if a["action_id"] == "protected_file_change")
     assert "AGENTS.md" in protected["title"]
-    assert "Only jayeshVenkat may edit AGENTS.md or other protected files" in protected["rules"]
-    assert "an agent acting on his explicit request" in protected["rules"]
+    assert "jayeshVenkat may edit AGENTS.md and other protected files" in protected["rules"]
+    assert "CI Agent and Code Review Agent may also open pull requests that write AGENTS.md" in protected["rules"]
+    assert "Every rule-file change needs jayeshVenkat's approval before merge" in protected["rules"]
     assert "not permission" in protected["rules"]
     assert "CI Agent does not write code" in protected["rules"]
     request = ok(client, catalog["contributor"], "request_admin_action", action_id="protected_file_change",
@@ -416,3 +417,115 @@ def test_startup_preserves_admin_customized_category_description(client, catalog
         with db.get_connection() as connection:
             connection.execute("UPDATE bot_action_categories SET description = %s WHERE category_id = 'pr_lifecycle'",
                                (default,))
+
+
+@pytest.fixture
+def pr_state(monkeypatch):
+    from datetime import datetime, timezone
+    from app import dev_git_workflow
+
+    current = {"state": "ready", "status": "ok"}
+
+    def snapshot():
+        pulls = () if current["state"] is None else (
+            dev_git_workflow.Pull(number=PR, feedback_id=299, has_feedback_header=True,
+                                  state=current["state"], login="second-writer", actor="chatgpt"),
+        )
+        return dev_git_workflow.PullSnapshot(current["status"], datetime.now(timezone.utc), True, pulls)
+
+    monkeypatch.setattr(dev_git_workflow, "github_snapshot", snapshot)
+    return current
+
+
+def admission(key, **extra):
+    args = dict(action_id="set_ci_admitted", actor="chatgpt", pr=PR, reason="Admit to CI",
+                idempotency_key=key)
+    args.update(extra)
+    return args
+
+
+def test_ci_admission_catalog_requires_ready_pull_requests(client, catalog):
+    with db.get_connection() as connection:
+        connection.execute("""
+            UPDATE bot_actions SET title = 'Admit a draft PR to CI (ci:admitted)',
+                description = 'Ask an admin bot to admit a draft PR to the runner queue.',
+                rules = 'Admission is decided by the queue manager from runner capacity and priority.'
+            WHERE action_id = 'set_ci_admitted'
+        """)
+    bot_actions.init_bot_actions()
+    actions = ok(client, catalog["contributor"], "list_admin_actions")["actions"]
+    action = next(a for a in actions if a["action_id"] == "set_ci_admitted")
+    assert action["title"] == "Admit a ready PR to CI (ci:admitted)"
+    assert action["description"] == "Ask CI Agent to admit a ready pull request to the runner queue."
+    assert "Build Agent marks the pull request ready first" in action["rules"]
+    assert "CI Agent never admits draft pull requests" in action["rules"]
+    assert "while main is red, except fixes for main" in action["rules"]
+
+
+def test_ci_admission_refuses_draft_pull_requests(client, catalog, pr_state):
+    pr_state["state"] = "draft"
+    for who in ("contributor", "admin"):
+        error = rejected(client, catalog[who], "request_admin_action", **admission("draft-" + who))
+        assert "never admits draft pull requests" in error
+    with db.get_connection() as connection:
+        assert connection.execute("SELECT count(*) AS n FROM bot_action_requests").fetchone()["n"] == 0
+        assert connection.execute("SELECT count(*) AS n FROM bot_action_request_events").fetchone()["n"] == 0
+
+    pr_state["state"] = "ready"
+    request = ok(client, catalog["contributor"], "request_admin_action",
+                 **admission("draft-contributor"))["request"]
+    assert request["status"] == "pending"
+    rid = request["request_id"]
+
+    # A pull request returned to draft cannot be accepted; the admin may still decline it.
+    pr_state["state"] = "draft"
+    error = rejected(client, catalog["admin"], "update_admin_action_request", request_id=rid,
+                     status="accepted", reason="Admit")
+    assert "never admits draft pull requests" in error
+    declined = ok(client, catalog["admin"], "update_admin_action_request", request_id=rid,
+                  status="declined", reason="Pull request is a draft")["request"]
+    assert [e["to_status"] for e in declined["audit"]] == ["pending", "declined"]
+
+    pr_state["state"] = "ready"
+    second = ok(client, catalog["contributor"], "request_admin_action", **admission("ready-2"))["request"]
+    ok(client, catalog["admin"], "update_admin_action_request", request_id=second["request_id"],
+       status="accepted", reason="Ready")
+    pr_state["state"] = "draft"
+    assert "draft" in rejected(client, catalog["admin"], "update_admin_action_request",
+                               request_id=second["request_id"], status="done", reason="Admitted")
+    pr_state["state"] = "ready"
+    done = ok(client, catalog["admin"], "update_admin_action_request", request_id=second["request_id"],
+              status="done", reason="Admitted")["request"]
+    assert done["status"] == "done"
+
+
+@pytest.mark.parametrize("state,status,pr", [
+    (None, "ok", PR), ("closed", "ok", PR), ("merged", "ok", PR),
+    ("ready", "stale", PR), ("ready", "unavailable", PR), ("ready", "ok", None),
+])
+def test_ci_admission_requires_a_verified_ready_pull_request(client, catalog, pr_state, state, status, pr):
+    pr_state.update(state=state, status=status)
+    rejected(client, catalog["contributor"], "request_admin_action", **admission("unverified", pr=pr))
+    assert ok(client, catalog["admin"], "list_admin_action_requests")["requests"] == []
+
+
+def test_admin_rights_come_only_from_live_database_owners(client, catalog, monkeypatch):
+    monkeypatch.setenv("BOT_ACTION_ADMIN_LOGINS", "second-writer")
+    assert "update_admin_action_request" not in names(client, catalog["contributor"])
+    rejected(client, catalog["contributor"], "register_bot", actor="chatgpt", bot_type="admin")
+    assert ok(client, catalog["contributor"], "list_admin_action_requests")["viewer_bot_type"] == "contributor"
+
+    try:
+        with db.get_connection() as connection:
+            connection.execute("""
+                UPDATE approved_contributors SET role = 'owner', mcp_github_user_id = NULL
+                WHERE github_login_lower = 'second-writer'
+            """)
+        assert ok(client, catalog["contributor"], "list_admin_action_requests")["viewer_bot_type"] == "admin"
+    finally:
+        with db.get_connection() as connection:
+            connection.execute("""
+                UPDATE approved_contributors SET role = 'contributor', mcp_github_user_id = NULL
+                WHERE github_login_lower = 'second-writer'
+            """)
+    assert ok(client, catalog["contributor"], "list_admin_action_requests")["viewer_bot_type"] == "contributor"

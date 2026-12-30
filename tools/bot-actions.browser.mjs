@@ -52,7 +52,8 @@ const fixture = {
     {
       request_id: 7, action_id: "vercel_deploy", action_title: "Deploy or promote on Vercel", category: "vercel_deploys",
       requester_login: "second-writer", requester_actor: "chatgpt", requester_bot_type: "contributor",
-      pr_number: 300, reason: "Deploy the merged main changes", details: "", status: "accepted",
+      pr_number: 300, reason: "Deploy the merged main changes",
+      details: JSON.stringify({ file: "AGENTS.md", change: "Add the proposed policy. " + "x".repeat(180) }), status: "accepted",
       decision_reason: "Deployment approved by CI Agent", decided_by_login: "jayeshvenkat", created_at: ago(40), updated_at: ago(10),
       audit: [
         { from_status: null, to_status: "pending", actor_login: "second-writer", actor_bot_type: "contributor", note: "Deploy the merged main changes", created_at: ago(40) },
@@ -206,6 +207,10 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   await dialog.locator(".devba-request-toggle").first().click();
   const audit = dialog.locator(".devba-audit");
   await audit.waitFor();
+  const requestDetails = dialog.locator(".devba-details");
+  assert.equal(await requestDetails.count(), 1, label + " shows request details");
+  assert.equal(await requestDetails.getAttribute("aria-label"), "Details for request 7");
+  assert.ok((await requestDetails.innerText()).includes("Add the proposed policy."), label + " request details missing");
   const auditText = await audit.innerText();
   assert.ok(auditText.includes("pending → accepted") && auditText.includes("Deployment approved by CI Agent"),
     label + " audit trail missing: " + auditText);

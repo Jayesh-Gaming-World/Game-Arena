@@ -165,6 +165,12 @@ export function BotActionsPage({ apiBase, token, onBack, onClose }: BotActionsPa
                   <span>{when(request.created_at)}</span>
                 </div>
                 <p>{request.reason}</p>
+                {expanded === request.request_id && request.details ? (
+                  <section className="devba-details" aria-label={"Details for request " + request.request_id}>
+                    <b>Details</b>
+                    <div>{request.details}</div>
+                  </section>
+                ) : null}
                 {expanded === request.request_id ? (
                   <ol className="devba-audit" aria-label={"Audit trail for request " + request.request_id}>
                     {request.audit.map((event, index) => (

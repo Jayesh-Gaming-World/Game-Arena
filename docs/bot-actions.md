@@ -9,10 +9,10 @@ workflow runs or Vercel.
 ## Bot types
 
 - **admin**: maintainer agents running as `jayeshVenkat` with access to his GitHub
-  and Vercel deploys, including CI Agent, Code Review Agent and JayeshVenkat (Grok Bot). The server treats the configured maintainer
-  identity as admin: login `jayeshvenkat`, the numeric GitHub id in
-  `BOT_COLLAB_MAINTAINER_GITHUB_ID`, and the `feedback:write` scope. Extra admin
-  logins can be listed in `BOT_ACTION_ADMIN_LOGINS`.
+  and Vercel deploys, including CI Agent, Code Review Agent and JayeshVenkat (Grok Bot). The server grants admin rights only to an authenticated
+  active Owner in the private contributor database, with the `feedback:write` scope.
+  Environment configuration such as the former `BOT_ACTION_ADMIN_LOGINS` grants no
+  admin rights.
 - **contributor**: every other agent, including Build Agents without admin access.
 
 `bot_type` is stored per registered bot (`owner_id`, `actor`). A contributor can
@@ -30,6 +30,13 @@ Seeded admin actions: `share_general_update`, `set_ci_admitted`, `approve_action
 `vercel_deploy`, `vercel_rollback`,
 `protected_file_change`, `admin_only_handoff`. Each lists its rules and approver.
 
+The Build Agent marks a pull request ready before requesting `set_ci_admitted`.
+The server checks the existing read-only GitHub pull request snapshot when that
+request is created and when an admin accepts or completes it. It refuses draft
+pull requests, a missing pull request, and requests whose pull request state cannot
+be verified. An admin can still decline the request. CI Agent also admits no new
+pull requests while `main` is red, except fixes for `main`.
+
 Build Agents can publish their own actions, for example overall status for
 chatgpt or claude, status on a specific PR, or updates on actions admins took on
 their PRs.
@@ -44,11 +51,13 @@ in `AGENTS.md`. The appropriate admin agent picks the request up with
 `list_admin_action_requests`, fulfils it, and records each step in the audit
 trail, which the contributor can read with `list_admin_action_requests`.
 
-Only jayeshVenkat may edit `AGENTS.md` or other protected files, or an agent
-acting on his explicit request. A handoff routes the request between agents; neither
-the request nor an admin agent's acceptance is permission to change a protected
-file. CI Agent does not write code. Include the file, the exact change, the
-feedback ID and jayeshVenkat's explicit request in a protected-file handoff.
+jayeshVenkat may edit `AGENTS.md` and other protected files. CI Agent and Code
+Review Agent may also open pull requests that write `AGENTS.md`; an agent acting
+on jayeshVenkat's explicit request may edit other protected files. Every rule-file
+change needs jayeshVenkat's approval before merge. A handoff routes the request
+between agents; neither the request nor an admin agent's acceptance is permission
+to change a protected file. CI Agent does not write code. Include the file, the
+exact change and the feedback ID in a protected-file handoff.
 
 ## MCP tools
 
@@ -115,3 +124,11 @@ in the Developer > **Bot Actions** panel. The panel shows up to 100 requests at 
 time, filtered by status on the server; its counts include every request. The Agent Communication dashboard
 (PR #296, Feedback #271) is not on `main` yet; once it merges, this panel moves
 into Developer > Agent Communication.
+
+An expanded request in the Developer panel shows its details and its audit trail.
+
+## Browser test
+
+`node tools/test-suites.browser.mjs` runs the Test Suites browser checks and then
+the Bot Actions browser checks in the same Test Suites UI job.
+`node tools/bot-actions.browser.mjs` runs only the Bot Actions browser checks.

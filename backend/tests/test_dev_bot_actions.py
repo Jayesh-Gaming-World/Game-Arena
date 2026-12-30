@@ -18,8 +18,8 @@ def test_catalog_lists_seeded_actions_requests_and_audit(client, dev):
         connection.execute("TRUNCATE bot_action_request_events, bot_action_requests RESTART IDENTITY CASCADE")
         request_id = connection.execute("""
             INSERT INTO bot_action_requests (action_id, requester_id, requester_login, requester_actor,
-                requester_bot_type, pr_number, reason, idempotency_key)
-            VALUES ('vercel_deploy', '202', 'second-writer', 'chatgpt', 'contributor', 12, 'Blocks queue', 'k1')
+                requester_bot_type, pr_number, reason, idempotency_key, details)
+            VALUES ('vercel_deploy', '202', 'second-writer', 'chatgpt', 'contributor', 12, 'Blocks queue', 'k1', 'Exact change')
             RETURNING request_id
         """).fetchone()["request_id"]
         connection.execute("""
@@ -34,6 +34,7 @@ def test_catalog_lists_seeded_actions_requests_and_audit(client, dev):
     assert any(a["action_id"] == "vercel_deploy" for a in body["actions"])
     assert not any(a["action_id"] == "ci_rerun_infra" for a in body["actions"])
     assert body["requests"][0]["audit"][0]["to_status"] == "pending"
+    assert body["requests"][0]["details"] == "Exact change"
     assert body["request_counts"]["pending"] == 1
     assert client.get(BASE + "?limit=0", headers=dev).status_code == 422
 

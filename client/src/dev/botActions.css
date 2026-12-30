@@ -40,3 +40,5 @@
     box-sizing: border-box; min-height: 44px;
   }
 }
+
+.devba-details { margin: 6px 0 0; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

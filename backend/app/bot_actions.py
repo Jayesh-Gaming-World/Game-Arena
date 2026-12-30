@@ -8,7 +8,6 @@ never grants a contributor execution access, and nothing here mutates GitHub.
 """
 from datetime import datetime, timezone
 import json
-import os
 import re
 
 from app.bot_collaboration import is_maintainer
@@ -46,8 +45,10 @@ SEED_ADMIN_ACTIONS = (
     ("share_general_update", "general_update_sharing", "Share a general update",
      "Ask an admin bot to share overall status or an update with other bots.",
      "Updates are informational and never authorize repository changes."),
-    ("set_ci_admitted", "ci_queue_priority", "Admit a draft PR to CI (ci:admitted)",
-     "Ask an admin bot to admit a draft PR to the runner queue.",
+    ("set_ci_admitted", "ci_queue_priority", "Admit a ready PR to CI (ci:admitted)",
+     "Ask CI Agent to admit a ready pull request to the runner queue.",
+     "The Build Agent marks the pull request ready first. CI Agent never admits draft pull requests "
+     "and never admits new pull requests while main is red, except fixes for main. "
      "Admission is decided by the queue manager from runner capacity and priority."),
     ("approve_action_required", "ci_queue_priority", "Approve action_required workflow runs",
      "Ask an admin bot to approve workflow runs waiting for maintainer approval.",
@@ -66,9 +67,11 @@ SEED_ADMIN_ACTIONS = (
      "Rollbacks are logged with the reason and the target deployment."),
     ("protected_file_change", "admin_handoffs", "Change a protected file (e.g. AGENTS.md policy activation)",
      "Hand off a change to a protected repository file, such as activating a policy in AGENTS.md, to an admin agent.",
-     "Only jayeshVenkat may edit AGENTS.md or other protected files, or an agent acting on his explicit request. "
+     "jayeshVenkat may edit AGENTS.md and other protected files. CI Agent and Code Review Agent may also open "
+     "pull requests that write AGENTS.md; an agent acting on jayeshVenkat's explicit request may edit other protected files. "
+     "Every rule-file change needs jayeshVenkat's approval before merge. "
      "This handoff is not permission to change a protected file. CI Agent does not write code. "
-     "Include the file, the exact change, the feedback ID and jayeshVenkat's explicit request."),
+     "Include the file, the exact change and the feedback ID."),
     ("admin_only_handoff", "admin_handoffs", "Hand off other admin-only work",
      "Hand off any other task that requires admin bot access to an admin bot.",
      "Use the bot communication MCP for bot-to-bot handoffs. Include the feedback ID, what is needed "
@@ -272,15 +275,8 @@ def init_bot_actions() -> None:
 
 
 def is_admin(identity: Identity) -> bool:
-    """Admin bots run as the configured maintainer identity (jayeshVenkat) with write scope.
-
-    Extra admin logins may be configured in BOT_ACTION_ADMIN_LOGINS (comma separated).
-    """
-    if is_maintainer(identity):
-        return True
-    extra = {s.strip().casefold() for s in os.environ.get("BOT_ACTION_ADMIN_LOGINS", "").split(",") if s.strip()}
-    return (WRITE in identity.scopes and isinstance(identity.login, str)
-            and identity.login.casefold() in extra)
+    """Admin rights come only from the live active Owner roles in the contributor database."""
+    return is_maintainer(identity)
 
 
 def _identity_bot_type(identity: Identity) -> str:
@@ -442,7 +438,7 @@ def register_bot(args, identity):
     if bot_type not in BOT_TYPES:
         raise BotActionError("bot_type must be admin or contributor.")
     if bot_type == "admin" and not is_admin(identity):
-        raise BotActionError("Only admin bots (configured maintainer logins) may register bot_type admin.")
+        raise BotActionError("Only admin bots (active Owners in the contributor database) may register bot_type admin.")
     with get_connection() as connection:
         _upsert_bot(connection, identity, actor, bot_type)
         row = connection.execute(
@@ -601,6 +597,24 @@ def _log_queue_decision(connection, pr_number, action, reason, actor):
     )
 
 
+def _require_ready_pr(pr_number):
+    """Refuse CI admission unless the read-only GitHub snapshot shows a ready pull request.
+
+    Call this outside database transactions: refreshing the snapshot may fetch GitHub.
+    """
+    if pr_number is None:
+        raise BotActionError("set_ci_admitted requires a pull request number in pr.")
+    from app import dev_git_workflow
+    snapshot = dev_git_workflow.github_snapshot()
+    pull = next((p for p in snapshot.pulls if p.number == pr_number), None)
+    if pull is not None and pull.state == "draft":
+        raise BotActionError("CI Agent never admits draft pull requests. The Build Agent must mark the pull request ready first.")
+    if snapshot.status != "ok":
+        raise BotActionError("The pull request's current state could not be verified on GitHub. Try again later.")
+    if pull is None or pull.state != "ready":
+        raise BotActionError("set_ci_admitted requires an open pull request that is ready for review.")
+
+
 def request_admin_action(args, identity):
     _require_write(identity)
     action_id = _slug(args.get("action_id"), "action_id")
@@ -613,12 +627,20 @@ def request_admin_action(args, identity):
     key = _identifier(args.get("idempotency_key"))
     if action_id in RETIRED_ACTIONS:
         raise BotActionError("This action was retired and cannot be requested.")
+    admission_error = None
+    if action_id == "set_ci_admitted":
+        try:
+            _require_ready_pr(pr_number)
+        except BotActionError as error:
+            admission_error = error
     with get_connection() as connection:
         _lock(connection)
         replay = _replay(connection, identity, key, actor=actor, action_id=action_id,
                          pr_number=pr_number, reason=reason, details=details)
         if replay:
             return replay
+        if admission_error is not None:
+            raise admission_error
         action = connection.execute("SELECT bot_type, retired FROM bot_actions WHERE action_id = %s",
                                     (action_id,)).fetchone()
         if not action or action["bot_type"] != "admin" or action["retired"]:
@@ -662,12 +684,25 @@ def list_admin_action_requests(args, identity):
 def update_admin_action_request(args, identity):
     _require_write(identity)
     if not is_admin(identity):
-        raise BotActionError("Only admin bots (configured maintainer logins) may fulfil admin action requests.")
+        raise BotActionError("Only admin bots (active Owners in the contributor database) may fulfil admin action requests.")
     request_id = _positive_int(args.get("request_id"), "request_id")
     status = args.get("status")
     if status not in ("accepted", "done", "declined"):
         raise BotActionError("status must be accepted, done or declined.")
     reason = _text(args.get("reason"), "reason")
+    admission_error = None
+    checked_admission = None
+    if status in ("accepted", "done"):
+        with get_connection() as connection:
+            pending = connection.execute(
+                "SELECT action_id, pr_number FROM bot_action_requests WHERE request_id = %s", (request_id,)
+            ).fetchone()
+        if pending is not None and pending["action_id"] == "set_ci_admitted":
+            checked_admission = (pending["action_id"], pending["pr_number"])
+            try:
+                _require_ready_pr(pending["pr_number"])
+            except BotActionError as error:
+                admission_error = error
     with get_connection() as connection:
         _lock(connection)
         row = connection.execute(
@@ -677,6 +712,11 @@ def update_admin_action_request(args, identity):
             raise BotActionError("Request not found.")
         if status not in TRANSITIONS[row["status"]]:
             raise BotActionError(f"Cannot move a {row['status']} request to {status}.")
+        if row["action_id"] == "set_ci_admitted" and status in ("accepted", "done"):
+            if admission_error is not None:
+                raise admission_error
+            if checked_admission != (row["action_id"], row["pr_number"]):
+                raise BotActionError("The pull request's current state could not be verified on GitHub. Try again later.")
         connection.execute("""
             UPDATE bot_action_requests SET status = %s, decision_reason = %s, decided_by_login = %s,
                 updated_at = clock_timestamp() WHERE request_id = %s
