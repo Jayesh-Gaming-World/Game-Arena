@@ -138,25 +138,6 @@ export async function selectPulls({ eventName, event = {}, repo }, client) {
     if (!Number.isInteger(n) || n <= 0) throw new Error("The event has no pull request number");
     return { numbers: [n], canWrite: !isReadOnlyPull(event.pull_request, repo) };
   }
-  if (eventName === "workflow_run") {
-    const run = event.workflow_run;
-    if (!run || !["pull_request", "pull_request_review"].includes(run.event)) return { numbers: [], canWrite: true };
-    // Fork workflow runs have an empty pull_requests array. Match against
-    // the base repository's open pull requests by head repository and branch.
-    const pulls = await client.listOpen();
-    const numbers = pulls.filter((p) => {
-      if (!isReadOnlyPull(p, repo)) return false;
-      if (run.head_repository?.id != null && p.head?.repo?.id != null) {
-        return p.head.repo.id === run.head_repository.id && p.head.ref === run.head_branch;
-      }
-      return Boolean(run.head_sha) && p.head?.sha === run.head_sha;
-    }).map((p) => p.number);
-    // A deleted fork has no head repository: reconcile all read-only pulls.
-    if (numbers.length === 0 && !run.head_repository) {
-      return { numbers: pulls.filter((p) => isReadOnlyPull(p, repo)).map((p) => p.number), canWrite: true };
-    }
-    return { numbers, canWrite: true };
-  }
   if (["push", "schedule", "workflow_dispatch"].includes(eventName)) {
     const pulls = await client.listOpen();
     return { numbers: pulls.map((p) => p.number), canWrite: true };

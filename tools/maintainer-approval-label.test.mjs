@@ -190,12 +190,9 @@ test("fork runs report the decision without writing", async () => {
   assert.equal(result.action, "add");
   assert.deepEqual(f.writes(), []);
 
-  const run = { event: "pull_request", head_repository: { id: 2 }, head_branch: "feature", head_sha: OLD };
-  assert.deepEqual(await selectPulls({ eventName: "workflow_run", event: { workflow_run: run }, repo: REPO }, f.client),
-    { numbers: [7], canWrite: true });
-  assert.deepEqual(await selectPulls({ eventName: "workflow_run", event: { workflow_run: { ...run, event: "workflow_run" } }, repo: REPO }, f.client),
-    { numbers: [], canWrite: true });
-  assert.deepEqual(await selectPulls({ eventName: "schedule", repo: REPO }, f.client), { numbers: [7], canWrite: true });
+  for (const eventName of ["push", "schedule", "workflow_dispatch"]) {
+    assert.deepEqual(await selectPulls({ eventName, repo: REPO }, f.client), { numbers: [7], canWrite: true });
+  }
 });
 
 test("same-repository pull requests can write; deleted forks and missing events are handled", async () => {
