@@ -201,8 +201,12 @@ export function CiRunMapPage({ apiBase, token, onBack, onClose }: CiRunMapPagePr
       } else if (selection.kind === "main") {
         const next = await getCiPipelineMain(apiBase, token, controller.signal);
         if (controller.signal.aborted) return;
-        setDetail({ title: "main", subtitle: "Latest Lobby startup run on main", runs: next.run ? [{ run: next.run, heading: next.run.workflow || "Lobby startup" }] : [] });
-        setError(next.stale && next.error ? next.error : "");
+        const runs = [
+          ...(next.run ? [{ run: next.run, heading: next.run.workflow || "Lobby startup" }] : []),
+          ...(next.other_runs ?? []).map((run: RunView) => ({ run, heading: run.workflow || "Browser tests" })),
+        ];
+        setDetail({ title: "main", subtitle: "Latest Lobby startup and Browser tests runs on main", runs });
+        setError((next.stale && next.error) || next.other_runs_error || "");
       } else {
         const next = await getCiPipelinePull(apiBase, token, selection.number, controller.signal);
         if (controller.signal.aborted) return;

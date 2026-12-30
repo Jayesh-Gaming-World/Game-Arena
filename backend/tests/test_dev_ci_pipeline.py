@@ -183,13 +183,25 @@ def test_real_lobby_workflow_matches_github_run_graph_shape():
     graph = run_map.build_run_graph(root, called, [], NOW)
     column = {n: c["column"] for c in graph["cards"] for n in c["nodes"]}
     assert {n for n, col in column.items() if col == 0} == {"plan", "enforce-rules", "security", "game-performance", "watchdog"}
+    assert column["plan"] < column["ci-admission"] < column["production-alias"] < column["notify-green"]
+    assert column["notify-green"] == max(column.values())
+    assert not {"browser", "lobby", "multiplayer.multiplayer-plan"} & set(column)
+
+
+def test_real_browser_workflow_matches_github_run_graph_shape():
+    root = run_map.parse_workflow_jobs((ROOT / ".github/workflows/browser-tests.yml").read_text())
+    called = {c: run_map.parse_workflow_jobs((ROOT / root[c]["uses"][2:]).read_text()) for c in root if root[c].get("uses")}
+    graph = run_map.build_run_graph(root, called, [], NOW)
+    column = {n: c["column"] for c in graph["cards"] for n in c["nodes"]}
+    assert {n for n, col in column.items() if col == 0} == {"resolve-ref"}
     shared = [c for c in graph["cards"] if set(c["nodes"]) == {"browser", "preview.preview"}]
     assert len(shared) == 1
     labels = {n["id"]: n["label"] for n in graph["nodes"]}
     assert labels["lobby"] == "Matrix: lobby"
     assert labels["multiplayer.multiplayer-suites"] == "Matrix: multiplayer / multiplayer-suites"
     assert column["multiplayer.multiplayer-plan"] < column["multiplayer.multiplayer-build"] < column["multiplayer.multiplayer-suites"] < column["multiplayer.two-players"]
-    assert column["notify-green"] == max(column.values())
+    assert column["resolve-ref"] < column["plan"]
+    assert column["notify-browser-failure"] == max(column.values())
 
 
 def pull(number, draft=False, labels=(), body="", sha=SHA):
@@ -330,3 +342,80 @@ def test_workflow_files_are_read_at_the_head_sha_and_cached(monkeypatch):
         assert run_map._workflow_text(gh, ".github/workflows/lobby-smoke.yml", "short") is None
     assert len(seen) == 1
     assert f"ref={SHA}" in seen[0] and "/contents/.github/workflows/lobby-smoke.yml" in seen[0]
+
+def test_main_includes_latest_separate_browser_run_from_its_own_revision():
+    browser_sha = "b" * 40
+    lobby_run = {"id": 99, "name": "Lobby startup", "path": run_map.WORKFLOW_PATH, "head_sha": SHA,
+                 "status": "completed", "conclusion": "success"}
+    browser_run = {"id": 100, "name": "Browser tests", "path": ".github/workflows/browser-tests.yml",
+                   "head_sha": browser_sha, "status": "in_progress", "conclusion": None, "event": "schedule"}
+    reads = []
+
+    def workflow(request):
+        ref = request.url.params.get("ref")
+        path = request.url.path.split("/contents/", 1)[1]
+        reads.append((path, ref))
+        # The lobby run predates the split; each run must use its own revision.
+        if ref == SHA and path == run_map.WORKFLOW_PATH:
+            return httpx.Response(200, text="name: Old lobby\non: push\njobs:\n  plan:\n    runs-on: ubuntu-latest\n")
+        assert ref == browser_sha
+        return httpx.Response(200, text=(ROOT / path).read_text())
+
+    routes = {
+        "/actions/workflows/lobby-smoke.yml/runs": lambda request: httpx.Response(200, json={"workflow_runs": [lobby_run]}),
+        "/actions/workflows/browser-tests.yml/runs": lambda request: httpx.Response(200, json={"workflow_runs": [browser_run]})
+            if request.url.params.get("branch") == "main" else httpx.Response(500),
+        "/actions/runs/99/jobs": {"jobs": [job("plan", jid=1)]},
+        "/actions/runs/100/jobs": {"jobs": [job("resolve-ref", "in_progress", None, end=None, jid=2)]},
+    }
+
+    def handler(request):
+        for suffix, value in routes.items():
+            if request.url.path.endswith(suffix):
+                return value(request) if callable(value) else httpx.Response(200, json=value)
+        if "/contents/" in request.url.path:
+            return workflow(request)
+        return httpx.Response(404)
+
+    run_map.reset_cache()
+    with httpx.Client(transport=httpx.MockTransport(handler)) as c:
+        data = pipeline.build_main_runs(c, NOW)
+    assert [n["id"] for n in data["run"]["graph"]["nodes"]] == ["plan"]
+    assert len(data["other_runs"]) == 1
+    browser = data["other_runs"][0]
+    assert browser["run_id"] == 100 and browser["head_sha"] == browser_sha
+    assert browser["workflow_path"] == ".github/workflows/browser-tests.yml"
+    assert browser["graph_source"] == "workflow"
+    nodes = {n["id"]: n for n in browser["graph"]["nodes"]}
+    assert {"resolve-ref", "plan", "browser-build", "lobby", "browser", "multiplayer.multiplayer-plan",
+            "preview.preview", "notify-browser-failure"} <= set(nodes)
+    assert nodes["resolve-ref"]["state"] == "running"
+    assert (".github/workflows/browser-tests.yml", browser_sha) in reads
+
+
+@pytest.mark.parametrize("browser_response", [404, 200, 502])
+def test_main_handles_missing_or_unavailable_browser_tests(browser_response):
+    lobby_run = {"id": 99, "name": "Lobby startup", "path": run_map.WORKFLOW_PATH, "head_sha": SHA,
+                 "status": "completed", "conclusion": "success"}
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/actions/workflows/browser-tests.yml/runs"):
+            return httpx.Response(browser_response, json={"workflow_runs": []})
+        if path.endswith("/actions/workflows/lobby-smoke.yml/runs"):
+            return httpx.Response(200, json={"workflow_runs": [lobby_run]})
+        if path.endswith("/actions/runs/99/jobs"):
+            return httpx.Response(200, json={"jobs": [job("plan", jid=1)]})
+        if "/contents/" in path:
+            return httpx.Response(200, text=(ROOT / path.split("/contents/", 1)[1]).read_text())
+        return httpx.Response(404)
+
+    run_map.reset_cache()
+    with httpx.Client(transport=httpx.MockTransport(handler)) as c:
+        data = pipeline.build_main_runs(c, NOW)
+    assert data["run"]["run_id"] == 99
+    assert data["other_runs"] == []
+    if browser_response == 502:
+        assert data["other_runs_error"]
+    else:
+        assert not data.get("other_runs_error")

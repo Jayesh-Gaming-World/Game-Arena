@@ -274,7 +274,27 @@ def build_main_runs(client: httpx.Client, now: datetime | None = None) -> dict[s
             if run is not None:
                 view = run_map._run_view(gh, run, jobs, {"kind": "main", "label": "main", "pr_number": None, "pr_title": "", "pr_url": ""}, now)
         snapshot = view
-    return {"repository": REPOSITORY, "generated_at": run_map._iso(now), "poll_seconds": POLL_SECONDS, "run": snapshot}
+    # Nightly and manual browser tests usually run on a different commit from
+    # the latest Lobby startup run, so find that workflow's own latest run.
+    others: list[dict[str, Any]] = []
+    other_error = None
+    try:
+        data = gh.get(f"/actions/workflows/{run_map.BROWSER_WORKFLOW_FILE}/runs", params={"branch": "main", "per_page": 1})
+        browser_runs = [r for r in (data.get("workflow_runs", []) if isinstance(data, dict) else []) if isinstance(r, dict)]
+        if browser_runs:
+            browser = browser_runs[0]
+            jobs = run_map._all_jobs(gh, int(browser["id"]))
+            view = run_map._run_view(gh, browser, jobs, {"kind": "main", "label": "main Browser tests", "pr_number": None, "pr_title": "", "pr_url": ""}, now)
+            view["workflow_path"] = run_map.BROWSER_WORKFLOW_PATH
+            others.append(view)
+    except run_map.GitHubError as exc:
+        # A repository without the separate workflow still shows Lobby startup.
+        if str(exc) != "GitHub returned HTTP 404.":
+            other_error = f"Browser tests could not be loaded. {exc}"
+    result: dict[str, Any] = {"repository": REPOSITORY, "generated_at": run_map._iso(now), "poll_seconds": POLL_SECONDS, "run": snapshot, "other_runs": others}
+    if other_error:
+        result["other_runs_error"] = other_error
+    return result
 
 
 class _Cache:

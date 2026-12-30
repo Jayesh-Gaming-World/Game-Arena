@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1651,
+  "total_tests": 1655,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 646,
+      "test_count": 649,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1887,84 +1887,108 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L180"
         },
         {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_real_browser_workflow_matches_github_run_graph_shape",
+          "test_name": "test_real_browser_workflow_matches_github_run_graph_shape",
+          "description": "Verifies real browser workflow matches github run graph shape. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 191,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L191"
+        },
+        {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::test_lifecycle_owner_parsed_from_body_ignoring_comments",
           "test_name": "test_lifecycle_owner_parsed_from_body_ignoring_comments",
           "description": "Verifies lifecycle owner parsed from body ignoring comments. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 204,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L204"
+          "line_number": 216,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L216"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::TestQueueState::test_admitted_label_wins",
           "test_name": "TestQueueState::test_admitted_label_wins",
           "description": "Verifies queue state — test admitted label wins. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 213,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L213"
+          "line_number": 225,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L225"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::TestQueueState::test_conflicting_from_mergeable_state_or_note",
           "test_name": "TestQueueState::test_conflicting_from_mergeable_state_or_note",
           "description": "Verifies queue state — test conflicting from mergeable state or note. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 216,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L216"
+          "line_number": 228,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L228"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::TestQueueState::test_ci_stopped_needs_main_and_review_changes_notes",
           "test_name": "TestQueueState::test_ci_stopped_needs_main_and_review_changes_notes",
           "description": "Verifies queue state — test ci stopped needs main and review changes notes. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 220,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L220"
+          "line_number": 232,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L232"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::TestQueueState::test_draft_and_ready_waiting",
           "test_name": "TestQueueState::test_draft_and_ready_waiting",
           "description": "Verifies queue state — test draft and ready waiting. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 225,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L225"
+          "line_number": 237,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L237"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::test_notes_only_count_for_the_current_head",
           "test_name": "test_notes_only_count_for_the_current_head",
           "description": "Verifies notes only count for the current head. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 231,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L231"
+          "line_number": 243,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L243"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::test_build_queue_groups_open_pulls_with_mocked_github",
           "test_name": "test_build_queue_groups_open_pulls_with_mocked_github",
           "description": "Verifies build queue groups open pulls with mocked github. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 270,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L270"
+          "line_number": 282,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L282"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::test_endpoints_require_developer_and_cache",
           "test_name": "test_endpoints_require_developer_and_cache",
           "description": "Verifies endpoints require developer and cache. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 285,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L285"
+          "line_number": 297,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L297"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::test_github_failure_returns_502_without_leaking",
           "test_name": "test_github_failure_returns_502_without_leaking",
           "description": "Verifies github failure returns 502 without leaking. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 308,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L308"
+          "line_number": 320,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L320"
         },
         {
           "test_id": "backend/tests/test_dev_ci_pipeline.py::test_workflow_files_are_read_at_the_head_sha_and_cached",
           "test_name": "test_workflow_files_are_read_at_the_head_sha_and_cached",
           "description": "Verifies workflow files are read at the head sha and cached. (dev ci pipeline)",
           "file_path": "backend/tests/test_dev_ci_pipeline.py",
-          "line_number": 319,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L319"
+          "line_number": 331,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L331"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_main_includes_latest_separate_browser_run_from_its_own_revision",
+          "test_name": "test_main_includes_latest_separate_browser_run_from_its_own_revision",
+          "description": "Verifies main includes latest separate browser run from its own revision. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 346,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L346"
+        },
+        {
+          "test_id": "backend/tests/test_dev_ci_pipeline.py::test_main_handles_missing_or_unavailable_browser_tests",
+          "test_name": "test_main_handles_missing_or_unavailable_browser_tests",
+          "description": "Verifies main handles missing or unavailable browser tests. (dev ci pipeline)",
+          "file_path": "backend/tests/test_dev_ci_pipeline.py",
+          "line_number": 397,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ci_pipeline.py#L397"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_monitor_auth_checked_before_db_or_github",
@@ -5214,7 +5238,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 884,
+      "test_count": 885,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -7359,6 +7383,14 @@
           "file_path": "tools/ci-pipeline-model.test.mjs",
           "line_number": 83,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L83"
+        },
+        {
+          "test_id": "tools/ci-pipeline-model.test.mjs::main view includes separate browser workflow runs and lookup errors",
+          "test_name": "main view includes separate browser workflow runs and lookup errors",
+          "description": "Main view includes separate browser workflow runs and lookup errors.",
+          "file_path": "tools/ci-pipeline-model.test.mjs",
+          "line_number": 88,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-pipeline-model.test.mjs#L88"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",

@@ -49,7 +49,7 @@ export type PullRunsResponse = {
   error?: string;
 };
 
-export type MainRunResponse = { generated_at: string; poll_seconds: number; run: RunView | null; stale?: boolean; error?: string };
+export type MainRunResponse = { generated_at: string; poll_seconds: number; run: RunView | null; other_runs?: (RunView & { workflow_path?: string })[]; other_runs_error?: string; stale?: boolean; error?: string };
 
 export const QUEUE_GROUP_ORDER: QueueState[] = ["admitted", "ready_waiting", "draft", "needs_main", "conflicting", "ci_stopped", "review_changes"];
 

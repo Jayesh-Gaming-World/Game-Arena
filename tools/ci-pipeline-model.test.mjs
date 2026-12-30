@@ -84,3 +84,13 @@ test("phone and short landscape give the Refresh button room for its label", () 
   const css = readFileSync(new URL("../client/src/dev/ciRunMap.css", import.meta.url), "utf8");
   assert.match(css, /@media \(max-width: 720px\), \(max-height: 500px\) \{\s*\.devcrm \.devfb-heading \.devcrm-controls \.devfb-btn:not\(\[aria-label\]\) \{ width: auto;/);
 });
+
+test("main view includes separate browser workflow runs and lookup errors", () => {
+  const source = readFileSync(new URL("../client/src/dev/CiRunMapPage.web.tsx", import.meta.url), "utf8");
+  const main = source.split('} else if (selection.kind === "main") {')[1]?.split("} else {")[0];
+  assert.ok(main);
+  assert.match(main, /next\.run \? \[\{ run: next\.run/);
+  assert.match(main, /\.\.\.\(next\.other_runs \?\? \[\]\)\.map/);
+  assert.match(main, /heading: run\.workflow \|\| "Browser tests"/);
+  assert.match(main, /next\.other_runs_error/);
+});
