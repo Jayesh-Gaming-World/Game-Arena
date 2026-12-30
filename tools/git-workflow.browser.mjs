@@ -264,6 +264,28 @@ async function exercise(browser, mobile) {
   const requests = [];
   const scopeRequests = [];
   let state = snapshot();
+  let reviewRequests = 0;
+  let reviewError = false;
+  const reviewSha = "c".repeat(40);
+  const reviewOldSha = "b".repeat(40);
+  const reviewBase = "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/";
+  const requested = {review_id: 12, reviewer: "jayeshVenkat", reviewer_type: "User", review_state: "changes_requested",
+    review_url: reviewBase + "296#pullrequestreview-12", summary: "Validate failed-job handling before restart.",
+    reviewed_head_sha: reviewOldSha, submitted_at: time(-300)};
+  const approved = {review_id: 13, reviewer: "review-bot", reviewer_type: "Bot", review_state: "approved",
+    review_url: "https://wrong.example/review", summary: "Looks good.", reviewed_head_sha: reviewSha, submitted_at: time(-200)};
+  const baseReview = {pr_number: 296, title: "Review existing code", pr_url: reviewBase + "296", feedback_id: 302,
+    author: "vsundramurthy", actor: "chatgpt", priority: "priority:high", current_head_sha: reviewSha, pr_state: "draft",
+    review_state: "changes_requested", review_observed_at: time(-10), review_stale: false, review_complete: true,
+    latest_review: requested, converted_to_draft: true,
+    checks: {expected: 12, completed: 7, active: 2, observed_at: time(-15)}, rounds: [requested],
+    rules_applied: [{rule_id: 101,rule:"Never retry assertion failures.",source_url: reviewBase + "296#pullrequestreview-12"}],
+    ready_events: [{event: "ready_for_review", occurred_at: time(-400)},{event:"converted_to_draft",occurred_at:time(-299)}], merged_at:null};
+  const reviewSnapshot = () => ({ server_time: time(0), github_status:"ok", github_observed_at:time(-12), github_complete:true,
+    rows: [baseReview, {...baseReview,pr_number:297,title:"Merged PR",pr_url:reviewBase+"297",author:"jayeshVenkat",actor:"grok-bot",
+      feedback_id:null,priority:null,review_state:"merged",pr_state:"merged",latest_review:approved,converted_to_draft:null,
+      checks:{expected:null,completed:3,active:null,observed_at:null},rounds:[approved],rules_applied:[],ready_events:[],merged_at:time(-100)}]});
+
   let denied = false;
   let workflowError = false;
   let workflowDelay = 0;
@@ -325,6 +347,16 @@ async function exercise(browser, mobile) {
         games_played: 0, best_score: 0, average_score: 0, progress_scope: "fixture", is_dev: true } });
       if (path === "/api/dev/feedback") return route.fulfill({ json: { total: feedback.length, feedback } });
       if (path === "/api/games/status") return route.fulfill({ json: { games: gameSlugs.map(slug => ({ slug, status: "active" })) } });
+      if (path === "/api/dev/code-review") {
+        const headers = await request.allHeaders();
+        if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture")) {
+          errors.push("Code Review request missing synthetic developer session");
+          return route.fulfill({status:401,json:{detail:"Sign in"}});
+        }
+        reviewRequests++;
+        if (reviewError) return route.fulfill({status:503,json:{detail:"Temporary outage"}});
+        return route.fulfill({json:reviewSnapshot()});
+      }
       if (path === "/api/dev/git-workflow") {
         const headers = await request.allHeaders();
         if (!headers.cookie?.includes("mb_session=git-workflow-browser-fixture")) {
@@ -1032,7 +1064,22 @@ async function exercise(browser, mobile) {
     queueState.entries[1].completed_checks = 5;
     await queue.getByText("5 / 12 checks completed · 2 active").waitFor({ timeout: 10000 });
     assert.ok(queueRequests > initialReads, label + " CI Queue auto-refreshes");
-    await checkQueueView(page, queue, mobile, false);
+    // A poll can toggle the Refresh button between two exact pixel captures.
+    // Use the app's visibility guard and let any outstanding read finish.
+    const captureQueue = async expanded => {
+      const idle = queue.locator('button[aria-label="Refresh CI queue"]:enabled');
+      await visibility(true);
+      try {
+        await idle.waitFor();
+        const reads = queueRequests;
+        await checkQueueView(page, queue, mobile, expanded);
+        assert.equal(queueRequests, reads, label + " no polling during screenshots");
+      } finally {
+        await visibility(false);
+      }
+      await idle.waitFor();
+    };
+    await captureQueue(false);
     await press(queue.getByRole("button", { name: "Override PR #245" }));
     assert.equal(await queue.getByRole("button", { name: "Set tier" }).isEnabled(), false);
     assert.equal(await queue.getByRole("button", { name: "Move up" }).isEnabled(), false);
@@ -1040,7 +1087,7 @@ async function exercise(browser, mobile) {
     assert.equal(await queue.getByRole("button", { name: "Reset", exact: true }).isEnabled(), false);
     await queue.getByLabel("Reason (required)").fill("Fixture dependency validated");
     await queue.getByLabel("Priority tier").selectOption("critical");
-    await checkQueueView(page, queue, mobile, true);
+    await captureQueue(true);
     await press(queue.getByRole("button", { name: "Set tier" }));
     await queue.getByText("Override for PR #245 recorded.", { exact: false }).waitFor();
     await queue.getByText("pending", { exact: true }).waitFor();
@@ -1064,8 +1111,71 @@ async function exercise(browser, mobile) {
     await press(feedbacks.getByRole("button", { name: "Close production feedbacks", exact: true }));
     await feedbacks.waitFor({ state: "hidden" });
     await feedbackNav.waitFor({ state: "hidden" });
-    // Private Contributors shares the same authenticated workflow data, including closed items.
+    // #302: separate read-only Code Review dashboard with exact reviewed SHA,
+    // PR lifecycle state, safe source links and expected check denominator.
     await press(page.locator("#arena-developer"));
+    const reviewNav = page.locator("#developer-tool-code-review");
+    await reviewNav.waitFor();
+    await reviewNav.scrollIntoViewIfNeeded();
+    await press(reviewNav);
+    const reviewPanel = page.getByRole("dialog", {name:"Code Review",exact:true});
+    const reviewCard = id => reviewPanel.locator('.devcr-card[data-pr-number="' + id + '"]');
+    await reviewCard(296).waitFor();
+    assert.equal(await reviewPanel.locator(".devcr-card").count(),2);
+    await reviewCard(296).getByText("Review is for a previous head",{exact:true}).waitFor();
+    await reviewCard(296).getByText("Returned to draft: Yes",{exact:true}).waitFor();
+    await reviewCard(296).getByText("7 / 12 completed",{exact:true}).waitFor();
+    assert.equal(await reviewCard(296).locator("progress").getAttribute("max"),"12");
+    await reviewCard(297).getByText("Expected count unavailable",{exact:true}).waitFor();
+    assert.equal(await reviewCard(297).locator("progress").count(),0);
+    assert.equal(await reviewCard(297).getByRole("link",{name:/Open review/}).count(),0,"untrusted reviewed URL not rendered");
+    assert.equal(await reviewCard(296).getByRole("link",{name:"Open review 12 on GitHub",exact:true}).getAttribute("href"),reviewBase+"296#pullrequestreview-12");
+    await reviewPanel.getByRole("combobox",{name:"Author",exact:true}).selectOption("jayeshVenkat");
+    assert.equal(await reviewPanel.locator(".devcr-card").count(),1);
+    await reviewPanel.getByRole("combobox",{name:"Author",exact:true}).selectOption("");
+    await reviewPanel.getByRole("combobox",{name:"Actor",exact:true}).selectOption("chatgpt");
+    await reviewCard(296).waitFor();
+    assert.equal(await reviewPanel.locator(".devcr-card").count(),1);
+    await reviewPanel.getByRole("combobox",{name:"Review state",exact:true}).selectOption("merged");
+    await reviewPanel.getByText("No matching pull requests.",{exact:true}).waitFor();
+    await reviewPanel.getByRole("combobox",{name:"Review state",exact:true}).selectOption("changes_requested");
+    await press(reviewCard(296).getByRole("button",{name:"Review timeline for PR #296",exact:true}));
+    await reviewCard(296).getByText("Never retry assertion failures.",{exact:true}).waitFor();
+    await reviewCard(296).getByText("Converted to draft",{exact:true}).waitFor();
+    await assertLayout(page,reviewPanel,label+" Code Review timeline");
+    await page.screenshot({path:"code-review-"+label+".png",animations:"disabled",caret:"hide"});
+    if(mobile){
+      await page.setViewportSize({width:844,height:390});
+      await assertLayout(page,reviewPanel,"landscape Code Review timeline");
+      await page.screenshot({path:"code-review-landscape.png",animations:"disabled",caret:"hide"});
+      await page.setViewportSize(size);
+    }
+    // Existing five-second interval across the Developer views is tested
+    // deterministically with a visibilitychange event, not real background tabs.
+    if(!mobile){
+      await visibility(true);
+      const before=reviewRequests;
+      await page.waitForTimeout(5200);
+      assert.equal(reviewRequests,before,"hidden Code Review does not poll");
+      const visibleAgain=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/dev/code-review");
+      await visibility(false);
+      await visibleAgain;
+      assert.equal(await reviewPanel.getByRole("combobox",{name:"Actor",exact:true}).inputValue(),"chatgpt");
+    }
+    reviewError=true;
+    const failedReview=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/dev/code-review"&&r.status()===503);
+    await press(reviewPanel.getByRole("button",{name:"Refresh code reviews",exact:true}));
+    await failedReview;
+    await reviewPanel.getByText(/Showing last successful results/).waitFor();
+    await reviewCard(296).waitFor();
+    reviewError=false;
+    await press(reviewPanel.getByRole("button",{name:"Retry",exact:true}));
+    await reviewPanel.getByText(/Live · Refreshes every 5s/).waitFor();
+    await press(reviewPanel.getByRole("button",{name:"Back to Developer",exact:true}));
+    await reviewPanel.waitFor({state:"hidden"});
+    await reviewNav.waitFor();
+    assert.ok(reviewRequests>=3,"review loaded and recovered");
+    // Private Contributors shares the same authenticated workflow data, including closed items.
     await press(page.locator("#developer-tool-contributors"));
     const privatePage = page.locator("#dev-private-contributors");
     await privatePage.waitFor();
