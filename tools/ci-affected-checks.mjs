@@ -408,7 +408,7 @@ const SHARED_BACKEND = new Set([
 ]);
 
 // Node tests that check the repository as a whole.
-const REPO_WIDE_NODE_TESTS = ["tools/test-suites-catalog.test.mjs"];
+const REPO_WIDE_NODE_TESTS = ["tools/test-suites-catalog.test.mjs", "tools/environment-variables.test.mjs"];
 
 // CI and workflow Node tests, run for .github changes and for CI tooling.
 const CI_NODE_TESTS = [

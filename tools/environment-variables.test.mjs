@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { affectedGateScope } from "./ci-affected-checks.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const self = "tools/environment-variables.test.mjs";
@@ -267,4 +268,11 @@ test("environment scanner recognizes backend, client, tool and workflow reads", 
     ["BACKEND_CONSTANT (backend/app/example.py)"]);
   assert.deepEqual(missingVariables(usage, expected), []);
   assert.deepEqual(missingVariables(new Map([["CI", new Set(["tools/example.mjs"])]]), []), []);
+});
+
+test("pull request CI checks environment documentation for backend, client and workflow changes", () => {
+  for (const file of ["backend/app/db.py", "client/src/BuildInfo.tsx", ".github/workflows/browser-tests.yml", "tools/rules-sha.mjs", doc]) {
+    const scope = affectedGateScope({ files: [file] });
+    assert.ok(scope.node === "all" || scope.node.includes(self), file);
+  }
 });
