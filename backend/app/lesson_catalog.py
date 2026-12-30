@@ -790,8 +790,12 @@ def _rank(query, mapping):
         game = _row_game(row, config)
         reasons = []
 
-        tag_hits = [t for t in wanted_tags if t in tags or t in (row.get("tags") or [])]
-        # Accept stored tags normalized only by case and surrounding whitespace as well.
+        tag_hits = []
+        for t in wanted_tags:
+            group = _tag_group(t, config)
+            if tags & group or any(_tag(stored) in group for stored in (row.get("tags") or []) if isinstance(stored, str)):
+                tag_hits.append(t)
+        # Manual tag filters include legacy aliases, e.g. performance for perf-runtime.
         if wanted_tags:
             if query["tags_mode"] == "all":
                 if len(tag_hits) != len(wanted_tags):
@@ -805,8 +809,10 @@ def _rank(query, mapping):
             reported = _game(row["reported_game"], config) if row.get("reported_game") else None
             effective = game or reported
             aliases = {wanted_game, *config["game_aliases"].get(wanted_game, [])}
-            if effective != wanted_game and not (tags & {_tag(a) for a in aliases} and not effective):
+            if (effective != wanted_game and row.get("scope") != "all_games"
+                    and not (tags & {_tag(a) for a in aliases} and not effective)):
                 # Tags identifying a game also count when the lesson has no structured game.
+                # Shared all_games lessons stay included when a game filter is set.
                 continue
         if "q" in query:
             needle = query["q"]
@@ -868,7 +874,14 @@ def _rank(query, mapping):
             "matched": reasons[0][:180],
         }
         blocker = "blocker" in tags
-        ranked.append(((blocker, repeats, updated, row["id"]), lesson))
+        reason = reasons[0] if reasons else ""
+        if reason == "all_games" or reason.endswith(", all_games") or reason.endswith(" all_games"):
+            relevance = 0
+        elif " via " in reason:
+            relevance = 2
+        else:
+            relevance = 1
+        ranked.append(((relevance, blocker, repeats, updated, row["id"]), lesson))
     ranked.sort(key=lambda item: item[0], reverse=True)
     return [lesson for _, lesson in ranked]
 

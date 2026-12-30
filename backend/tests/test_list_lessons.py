@@ -174,7 +174,7 @@ def test_scope_game_and_text_filters(env):
     c = env.add("Shared accessibility rule", scope="all_games", tags=["fast-hoops"])
     env.add(learning=None, scope="multiplayer", game="hyper_puck", message="reconnects")
     assert env.ids(scope="multiplayer") == [a]
-    assert env.ids(game="Hyper Puck") == [a]
+    assert set(env.ids(game="Hyper Puck")) == {a, c}
     assert set(env.ids(game="fast_hoops")) == {b, c}
     assert env.ids(q="reconnects") == [a]
     assert env.ids(q="camera ISSUE") == [b]
@@ -715,3 +715,31 @@ def test_new_inputs_reject_invalid_or_empty_values(env, args):
     message = env.error(**args)
     if args.get("failure_log") in ("", " \n\t"):
         assert "feedback_id" in message and "failure_log" in message
+
+
+def test_manual_tag_filters_include_legacy_aliases(env):
+    canonical = env.add("Runtime performance lesson", tags=["perf-runtime"])
+    legacy = env.add("Legacy performance lesson", tags=["performance"])
+    env.add("Unrelated shop lesson", tags=["shop"])
+    assert set(env.ids(tags=["perf-runtime"])) == {canonical, legacy}
+    assert set(env.ids(tags=["performance"])) == {canonical, legacy}
+
+
+def test_game_filter_keeps_shared_all_games_lessons(env):
+    game = env.add("Hoops lesson", scope="single_game", game="fast_hoops")
+    shared = env.add("Shared lesson for every game", scope="all_games")
+    env.add("Other game lesson", scope="single_game", game="cricket")
+    assert set(env.ids(game="fast_hoops")) == {game, shared}
+
+
+def test_path_results_rank_file_specific_lessons_before_shared(env):
+    shared = [
+        env.add(f"Shared lesson {i}", scope="all_games", tags=["blocker"],
+                updated="2026-12-20 00:00:00+00")
+        for i in range(3)
+    ]
+    specific = env.add("Game frame lesson", tags=["hud"], scope="arena_shell",
+                       updated="2026-12-01 00:00:00+00")
+    ids = env.ids(paths=["client/src/GameFrame.tsx"], limit=25)
+    assert specific in ids
+    assert ids.index(specific) < min(ids.index(item) for item in shared)
