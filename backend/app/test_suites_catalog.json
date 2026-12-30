@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1767,
+  "total_tests": 1763,
   "suites": [
     {
       "suite_name": "security",
@@ -5342,7 +5342,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 982,
+      "test_count": 978,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -7783,38 +7783,6 @@
           "file_path": "tools/ci-mandatory-first.test.mjs",
           "line_number": 217,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-mandatory-first.test.mjs#L217"
-        },
-        {
-          "test_id": "tools/ci-playwright-runtime.test.mjs::the synthetic lobby uses the version-matched, pre-provisioned runtime",
-          "test_name": "the synthetic lobby uses the version-matched, pre-provisioned runtime",
-          "description": "The synthetic lobby uses the version-matched, pre-provisioned runtime.",
-          "file_path": "tools/ci-playwright-runtime.test.mjs",
-          "line_number": 10,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-playwright-runtime.test.mjs#L10"
-        },
-        {
-          "test_id": "tools/ci-playwright-runtime.test.mjs::startup, rollback and database-backed browser jobs stay on native runners",
-          "test_name": "startup, rollback and database-backed browser jobs stay on native runners",
-          "description": "Startup, rollback and database-backed browser jobs stay on native runners.",
-          "file_path": "tools/ci-playwright-runtime.test.mjs",
-          "line_number": 27,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-playwright-runtime.test.mjs#L27"
-        },
-        {
-          "test_id": "tools/ci-playwright-runtime.test.mjs::preflight verifies a software-rendered browser and releases it",
-          "test_name": "preflight verifies a software-rendered browser and releases it",
-          "description": "Preflight verifies a software-rendered browser and releases it.",
-          "file_path": "tools/ci-playwright-runtime.test.mjs",
-          "line_number": 60,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-playwright-runtime.test.mjs#L60"
-        },
-        {
-          "test_id": "tools/ci-playwright-runtime.test.mjs::preflight fails rather than skipping on invalid image/package, broken browser, or unavailable GPU fallback",
-          "test_name": "preflight fails rather than skipping on invalid image/package, broken browser, or unavailable GPU fallback",
-          "description": "Preflight fails rather than skipping on invalid image/package, broken browser, or unavailable GPU fallback.",
-          "file_path": "tools/ci-playwright-runtime.test.mjs",
-          "line_number": 67,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-playwright-runtime.test.mjs#L67"
         },
         {
           "test_id": "tools/ci-priority-lane.test.mjs::lane selection: critical, high, ready-for-review and standard drafts",
