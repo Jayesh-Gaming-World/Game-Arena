@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  canPromoteContributor,
   normalizeGithubLogin,
   sortContributors,
   summarizeContributors,
@@ -35,6 +36,10 @@ test("sortContributors and upsertContributor keep active before revoked and owne
     { id: 2, github_login: "vsundramurthy", display_name: null, role: "contributor", auto_merge_enabled: true, status: "active", note: null, added_by: "system", created_at: null, updated_at: null, revoked_at: null, is_protected: false },
     { id: 1, github_login: "jayeshVenkat", display_name: null, role: "owner", auto_merge_enabled: true, status: "active", note: null, added_by: "system", created_at: null, updated_at: null, revoked_at: null, is_protected: true },
   ];
+  assert.equal(canPromoteContributor(base[0]), false, "revoked contributors cannot be promoted");
+  assert.equal(canPromoteContributor(base[1]), true, "active contributor can be promoted");
+  assert.equal(canPromoteContributor(base[2]), false, "existing owner is protected");
+  assert.equal(canPromoteContributor({ ...base[1], is_protected: true }), false);
   const sorted = sortContributors(base);
   assert.deepEqual(sorted.map((c) => c.github_login), ["jayeshVenkat", "vsundramurthy", "y3shw8nth"]);
   assert.deepEqual(summarizeContributors(sorted), { total: 3, active: 2, revoked: 1 });
