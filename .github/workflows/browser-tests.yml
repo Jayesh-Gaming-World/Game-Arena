@@ -179,12 +179,28 @@ jobs:
       max-parallel: ${{ github.event_name == 'pull_request' && 4 || 4 }}
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
+    # Feedback  PR #283)/ PR #283): the synthetic Lobby matrix runs in
+    # the version-pinned Playwright image, which already contains the matching
+    # browsers, system libraries and fonts, so no Chromium or apt install runs.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
     # Some browser checks play whole runs under software rendering.
     # Includes waiting for the shared web build that browser-build publishes.
     timeout-minutes: ${{ matrix.minutes || 35 }}
+    # Container jobs default to sh; native Ubuntu jobs use bash. Keep bash so
+    # the existing scripts (set -o pipefail and Bash-specific syntax) still work.
+    defaults:
+      run:
+        shell: bash
     env:
       EXPO_NO_TELEMETRY: 1
       GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      # Trust only this workspace in every Lobby step, including build verification.
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -204,8 +220,10 @@ jobs:
           set -euo pipefail
           deadline=$((SECONDS + 1500))
           while true; do
-            found="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
-              --jq ".artifacts[] | select(.name == \"${ARTIFACT_NAME}\" and (.expired | not)) | .name" 2>/dev/null || true)"
+            # The Playwright container has curl and Node 22 but no GitHub CLI.
+            found="$(curl -fsS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" 2>/dev/null \
+              | ARTIFACT_NAME="${ARTIFACT_NAME}" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{for(const a of JSON.parse(s).artifacts||[])if(a.name===process.env.ARTIFACT_NAME&&!a.expired)console.log(a.name)}catch{}})' || true)"
             if [ -n "$found" ]; then
               echo "Shared browser build ${ARTIFACT_NAME} is available."
               break
@@ -222,18 +240,20 @@ jobs:
           path: ${{ runner.temp }}/arena-web
       - name: Verify and unpack the exact-revision shared build
         run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
+      - name: Install pinned browser tools
+        run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
+      # Fail closed before the suites if the image, package or SwiftShader WebGL2 is wrong.
+      - name: Verify the pre-provisioned Playwright runtime
+        run: |
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-playwright-runtime.mjs
       - name: Exercise the exported app
         env:
           STORY_VIEWS: ${{ matrix.storyView }}
           BROWSER_CHECK: ${{ matrix.check }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+            NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"
       - uses: actions/upload-artifact@v4
         if: always() && matrix.suite == 'Lobby startup performance'
         with:
