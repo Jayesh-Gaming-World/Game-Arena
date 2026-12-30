@@ -26,7 +26,7 @@ EXPECTED_WRITER_TOOLS = {
     "list_admin_actions", "request_admin_action", "list_admin_action_requests",
 }
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
-    "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
+    "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
     "publish_ci_queue_observation",
     # Bot action catalog admin tools are visible to the live database Owner.

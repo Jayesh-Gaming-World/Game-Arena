@@ -22,7 +22,7 @@ OTHER_ID = 303
 MAINTAINER = "jayeshvenkat"
 MAINTAINER_ID = 101
 CONTRIBUTOR_TOOLS = {"ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge"}
-MAINTAINER_TOOLS = {"list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning"}
+MAINTAINER_TOOLS = {"list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning"}
 
 
 def github_pr(number=PR, login=REQUESTER, user_id=REQUESTER_ID, actor="chatgpt", head=HEAD):
