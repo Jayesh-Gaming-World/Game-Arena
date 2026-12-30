@@ -94,3 +94,73 @@ def test_data_driven_role_actor_migration_and_dev_endpoint(dev_client, monkeypat
     assert body["applied"] is True
     assert body["migration"]["name"] == pr_lifecycle.ACTOR_MIGRATION
     assert body["migration"]["migrated"] == 3
+
+
+def test_role_actor_migration_waits_for_configured_actors_and_migrates_per_maintainer(dev_client, monkeypatch):
+    """Blocker #2: startup without configured actors does not mark migration complete; later maintainers still migrate."""
+    with db.get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by, maintainer_actor)
+            VALUES
+              ('alice-later', 'alice-later', 'owner', 'active', 'test', NULL),
+              ('bob-later', 'bob-later', 'owner', 'active', 'test', NULL)
+            """
+        )
+        for pr_num, owner, actor in [
+            (201, "alice-later", "build"),
+            (202, "bob-later", "review"),
+        ]:
+            conn.execute(
+                """
+                INSERT INTO pr_lifecycle_jobs (
+                    pr_number, job_type, feedback_id, owner_login, actor, head_sha, eligible_at, generation
+                )
+                VALUES (%s, 'address_ci_failures', %s, %s, %s, %s, NOW(), 1)
+                """,
+                (pr_num, pr_num, owner, actor, "b" * 40),
+            )
+        conn.commit()
+
+    # Startup with no configured actors must NOT mark ACTOR_MIGRATION applied
+    pr_lifecycle.init_pr_lifecycle()
+    headers = _dev_headers(dev_client, monkeypatch)
+    before = dev_client.get("/api/dev/pr-lifecycle/actor-migration", headers=headers).json()
+    assert before["applied"] is False
+
+    # Configure alice-later via PATCH -> migrates alice-later only
+    with db.get_connection() as conn:
+        ids = {
+            r["github_login_lower"]: r["id"]
+            for r in conn.execute("SELECT id, github_login_lower FROM approved_contributors").fetchall()
+        }
+    r1 = dev_client.patch(
+        "/api/dev/contributors/alice-later",
+        headers=headers,
+        json={"maintainer_actor": "grok-bot"},
+    )
+    assert r1.status_code == 200, r1.text
+    with db.get_connection() as conn:
+        rows = {
+            r["pr_number"]: r["actor"]
+            for r in conn.execute("SELECT pr_number, actor FROM pr_lifecycle_jobs ORDER BY pr_number").fetchall()
+        }
+    assert rows == {201: "grok-bot", 202: "review"}
+
+    # Later configure bob-later via PATCH -> migrates bob-later too
+    r2 = dev_client.patch(
+        "/api/dev/contributors/bob-later",
+        headers=headers,
+        json={"maintainer_actor": "claude"},
+    )
+    assert r2.status_code == 200, r2.text
+    with db.get_connection() as conn:
+        rows = {
+            r["pr_number"]: r["actor"]
+            for r in conn.execute("SELECT pr_number, actor FROM pr_lifecycle_jobs ORDER BY pr_number").fetchall()
+        }
+    assert rows == {201: "grok-bot", 202: "claude"}
+
+    after = dev_client.get("/api/dev/pr-lifecycle/actor-migration", headers=headers).json()
+    assert after["applied"] is True
+    assert after["migration"]["migrated"] == 2

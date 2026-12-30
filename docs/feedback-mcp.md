@@ -145,7 +145,7 @@ Full lease, fencing, generation and reconciliation semantics are in
   `list_pr_jobs` and `get_pr_job`, and release idle work with
   `release_pr_claim`. For failed GitHub Actions jobs, see [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
 - **Claim `pr_review` before reviewing and merging.** Once every selected
-  check passes on the current head in an admitted run, Code review claims the
+  check passes on the current head on a ready pull request, Code review claims the
   review with `claim_pr_job` (`job_type: "pr_review"`) and reviews. On approval,
   CI merges the pull request; if changes are requested, CI converts it back to
   draft with comments. Code review completes the

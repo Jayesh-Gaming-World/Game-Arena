@@ -116,7 +116,7 @@ test("cancellation is restricted to pull requests and never applies to pushes to
   assert.match(workflow, /^  actions: write$/m);
   // enforce-rules itself is unchanged.
   assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
-  assert.match(job("enforce-rules"), /^    if: >-\n      github\.event_name == 'pull_request' &&\n      \(github\.event_name != 'pull_request' \|\| \(github\.event\.action != 'labeled' && github\.event\.action != 'unlabeled'\) \|\| github\.event\.label\.name == 'ci:admitted'\)\n    name: enforce-rules$/m);
+  assert.match(job("enforce-rules"), /^    if: >-\n      github\.event_name == 'pull_request' &&\n      \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.draft == false\)\n    name: enforce-rules$/m);
 });
 
 test("the scheduling step never starts a worker outside pull requests", () => {
@@ -664,4 +664,41 @@ test("comment write permission is limited to the mandatory jobs, the planner and
   }
   assert.equal((workflow.match(/issues: write/g) || []).length, 5);
   assert.doesNotMatch(workflow, /pull-requests: write/);
+});
+
+test("the worker cancels nothing when the completed mandatory job did not conclude failure", async () => {
+  for (const conclusion of ["cancelled", "success", "skipped", null]) {
+    const mock = commentMock();
+    const fetchImpl = async (url, options = {}) => {
+      const u = new URL(url);
+      if ((options.method || "GET") === "GET" && u.pathname.endsWith("/jobs")) {
+        return new Response(JSON.stringify({ jobs: [{ id: 555, name: "security", status: "completed", conclusion }] }), { status: 200 });
+      }
+      return mock.fetchImpl(url, options);
+    };
+    await captureLogs(async () => {
+      await runWorker(scopedEnv, { fetchImpl, sleep: async () => {} });
+    });
+    assert.equal(mock.calls.filter(c => c.includes("/cancel")).length, 0, String(conclusion));
+    assert.equal(mock.commentPosts().length, 0, String(conclusion));
+  }
+});
+
+test("the CI stopped comment is still posted when a gate-fail-fast watcher already cancelled the run", async () => {
+  const mock = commentMock({ cancelStatus: 409 });
+  const fetchImpl = async (url, options = {}) => {
+    const u = new URL(url);
+    if ((options.method || "GET") === "GET" && u.pathname === "/repos/o/r/actions/runs/77") {
+      mock.calls.push("GET " + u.pathname);
+      const reads = mock.calls.filter(c => c === "GET /repos/o/r/actions/runs/77").length;
+      const run = scopedRun(77, "lobby-smoke", reads > 1 ? { status: "completed", conclusion: "cancelled" } : {});
+      return new Response(JSON.stringify(run), { status: 200 });
+    }
+    return mock.fetchImpl(url, options);
+  };
+  await captureLogs(async () => {
+    await runWorker(scopedEnv, { fetchImpl, sleep: async () => {} });
+  });
+  assert.equal(mock.commentPosts().length, 1);
+  assert.ok(mock.comments[0].body.startsWith("<!-- ci-stopped:abc -->"));
 });

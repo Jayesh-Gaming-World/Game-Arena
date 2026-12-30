@@ -141,3 +141,49 @@
 .devgw .devgw-priority[data-tier="high"] { color: #ffe3ad; border: 1px solid rgba(255, 196, 92, 0.68); background: rgba(120, 78, 18, 0.36); }
 .devgw .devgw-moving { color: #c8f3cc; border: 1px solid rgba(159, 226, 167, 0.55); background: rgba(46, 110, 62, 0.3); }
 .devgw .devgw-moving::before { content: ""; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #9fe2a7; }
+
+/* Feedback #336: Agent Log column and one Agent Action state per PR. */
+.devgw .devgw-agent-strip { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; align-items: start; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px dashed var(--line); }
+.devgw .devgw-agent-log-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; max-width: 100%; padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: #35210f; color: var(--gold); font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.devgw .devgw-agent-log-btn:hover, .devgw .devgw-agent-log-btn[aria-expanded="true"] { background: #4e2a10; }
+.devgw .devgw-agent-log-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.devgw .devgw-agent-log-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 0 5px; border-radius: 999px; background: rgba(255,226,170,.14); font-size: 11px; font-variant-numeric: tabular-nums; }
+.devgw .devgw-agent-action { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 12px; font-weight: 800; line-height: 1.4; white-space: normal; }
+.devgw .devgw-agent-action[data-agent-action="agent_working"] { color: #bfe3ff; border-color: rgba(120, 186, 240, .6); background: rgba(32, 84, 130, .32); }
+.devgw .devgw-agent-action[data-agent-action="waiting_for_agent"] { color: #ffe3ad; border-color: rgba(255, 196, 92, .6); background: rgba(120, 78, 18, .32); }
+.devgw .devgw-agent-action[data-agent-action="waiting_for_ci"] { color: #e2d4ff; border-color: rgba(180, 150, 240, .6); background: rgba(78, 52, 130, .32); }
+.devgw .devgw-agent-action[data-agent-action="waiting_for_maintainer"] { color: #ffd9b8; border-color: rgba(255, 170, 110, .65); background: rgba(130, 70, 24, .34); }
+.devgw .devgw-agent-action[data-agent-action="blocked"] { color: #ffd4cc; border-color: rgba(255, 110, 90, .85); background: rgba(150, 32, 24, .5); }
+.devgw .devgw-agent-action[data-agent-action="done"] { padding: 2px; border-color: rgba(159, 226, 167, .75); background: rgba(46, 110, 62, .35); }
+.devgw .devgw-agent-icon { font-size: 13px; line-height: 1; flex: none; }
+.devgw .devgw-agent-check { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; color: #b9f0bf; font-weight: 900; }
+.devgw .devgw-agent-spinner { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(191, 227, 255, .35); border-top-color: #bfe3ff; animation: devgw-agent-spin .9s linear infinite; }
+@keyframes devgw-agent-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .devgw .devgw-agent-spinner { animation: none; border-top-color: rgba(191, 227, 255, .35); background: #bfe3ff; } }
+.devgw .devgw-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.devgw .devgw-agent-log { margin: 0 12px 12px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(255,226,170,.05); }
+.devgw .devgw-agent-log h2 { margin: 0; font-size: 14px; }
+.devgw .devgw-agent-log-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.devgw .devgw-agent-log-list li { display: grid; grid-template-columns: minmax(120px, 170px) minmax(110px, 200px) minmax(0, 1fr); gap: 4px 12px; font-size: 12.5px; padding: 4px 0; border-top: 1px solid var(--line); }
+.devgw .devgw-agent-log-list li:first-child { border-top: 0; }
+.devgw .devgw-agent-log-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.devgw .devgw-agent-log-agent { font-weight: 800; overflow-wrap: anywhere; }
+.devgw .devgw-agent-log-step { overflow-wrap: anywhere; }
+.devgw .devgw-agent-log-step small { display: block; color: var(--muted); font-size: 11px; }
+@media (max-width: 720px) {
+  .devgw .devgw-agent-strip { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+  .devgw .devgw-agent-log { margin: 0 10px 10px; }
+  .devgw .devgw-agent-log-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+/* Per-PR repair delegation remains a single, labelled touch/keyboard target. */
+.devgw .devgw-repair-setting { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px 12px; padding: 10px; border: 1px solid var(--line); background: var(--field); border-radius: 9px; }
+.devgw .devgw-repair-setting strong { display: block; color: var(--gold); font-size: 13px; margin-bottom: 3px; }
+.devgw .devgw-repair-switch { display: inline-flex; align-items: center; justify-content: flex-end; gap: 7px; min-height: 44px; min-width: 68px; padding: 4px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.devgw .devgw-repair-switch:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.devgw .devgw-repair-switch:disabled { opacity: .6; cursor: not-allowed; }
+.devgw .devgw-repair-track { display: block; box-sizing: border-box; position: relative; width: 38px; height: 22px; flex: none; border: 1px solid var(--line-strong); border-radius: 12px; background: #403324; }
+.devgw .devgw-repair-track::before { content: ""; position: absolute; width: 14px; height: 14px; top: 3px; left: 3px; border-radius: 50%; background: #f5e5c5; }
+.devgw .devgw-repair-switch[aria-checked="true"] .devgw-repair-track { background: #38784a; border-color: #9fe2a7; }
+.devgw .devgw-repair-switch[aria-checked="true"] .devgw-repair-track::before { left: auto; right: 3px; }
+.devgw .devgw-repair-error { grid-column: 1 / -1; }

@@ -25,9 +25,31 @@ Neither local check deploys the app or initiates a rollback.
 Feedback #250 speeds up the mandatory `security` check without adding runners
 or renaming it. `tools/test-backend.sh` runs the backend suite with
 `pytest-xdist` (`python3 -m pytest -q -n auto --dist load`), so one worker
-process runs per CPU available to the single `security` runner (4 on
+process runs per CPU available to each backend runner (4 on
 `ubuntu-latest`). `pytest-xdist` is pinned in `backend/requirements.txt`,
 which the script already installs.
+
+Feedback #399 retains the required check name `security` as a fail-closed
+aggregate. `security-prepare` selects tests, runs the database guard, and
+publishes the exact-run web artifact once. `security-backend` uses at most two
+independent runners, each with its own disposable PostgreSQL service and its
+own xdist workers. The planner partitions selected test files without overlap,
+using measured per-file testcase duration estimates. An unknown selection
+widens to the full backend inventory; new files receive a conservative estimate.
+`security-node` runs the selected Node tests and catalog validation concurrently
+with the shards. The final `security` job requires every selected shard and the
+Node job to pass, combines the exact-run JUnit artifacts for one backend
+telemetry report, and verifies cache-header coverage. Missing or unexpected
+reports fail the gate. Empty backend scope is allowed only when no web tests
+are required. Main and manual runs retain the entire suite.
+
+The measured baseline was 8m48s on main (run 52719860137; 404s pytest,
+38s Node, ~37s web build). The initial timing snapshot comes from the isolated
+1,518-test run on commit d18740e8. Re-measure main and a scoped PR after the
+change, including queue wait, slowest shard, aggregation, and total runner
+minutes. A faster critical path is the goal; the estimate is not a benchmark.
+If the extra runners hurt overall throughput, revert the sharding change
+without reducing coverage.
 
 **Per-worker database isolation.** Tests truncate tables, so parallel workers
 must never share a database. `backend/tests/conftest.py` still accepts only
@@ -84,8 +106,8 @@ pull request or push CI. Every other test still runs there.
   `multiplayer-browser.yml` (Multiplayer suites and `two-players`) and
   `isolated-preview.yml` (`preview`) workflows.
 - It runs on a nightly schedule at 10:00 UTC and on manual dispatch. It is
-  not a required check, is not part of `ci:admitted` admission, and posts
-  neither `ci:admitted` nor the `notify-green` callback. It uses its own
+  not a required check, is not part of pull request CI, and posts
+  no `notify-green` callback. It uses its own
   concurrency group, `browser-tests`, and never cancels a run.
 - A pull request is reviewed and merged on the checks that run on it: the
   four mandatory checks (`enforce-rules`, `security`, `game-performance` and
@@ -103,7 +125,7 @@ pull request or push CI. Every other test still runs there.
   on that issue if it is still open. It also sends one callback to the existing
   CI failure webhook (`GROK_FAILFAST_WEBHOOK_SECRET`). Successful and cancelled
   runs, and runs that test another revision, send nothing. This notification
-  does not change pull request admission.
+  does not change pull request CI.
 
 For manual dispatch commands, see [Run the browser tests manually](ci-commands.md#run-the-browser-tests-manually).
 
@@ -179,8 +201,7 @@ manual Lobby startup runs.
    matrix waits for `browser-build`, and each Lobby shard then waits for the
    shared web build that `browser-build` publishes.
 
-**Runner budget.** CI Agent admits up to 5 admitted pull requests running at once
-(a green admitted pull request waiting for review does not count toward the 5)
+**Runner budget.** The budget plans for up to 5 pull request runs at once
 and allows at most 5 concurrent jobs for each pull request run. Since
 feedback #371, neither pull requests nor pushes to `main` run browser jobs.
 GitHub Free allows 20 concurrent hosted jobs for the account; a GitHub
@@ -190,19 +211,21 @@ Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security`, `game-performance` and `watchdog`. `ci-admission` replaces `plan` after it finishes, and on `main` `production-alias` replaces `ci-admission` after it finishes. | 5 | 4 |
+| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. `ci-admission` replaces `plan`; after prepare, admission, game-performance and watchdog finish, at most two backend shards and one Node job run, then `security` aggregates. On `main`, `production-alias` replaces `ci-admission`. | 5 | 4 |
 | **Total** | | **5** | **4** |
 
-During the initial phase, `plan`, `enforce-rules`, `security`,
-`game-performance` and `watchdog` start together. `ci-admission` starts after
+During the initial phase, `plan`, `enforce-rules`, `security-prepare`,
+`game-performance` and `watchdog` start together. The shard phase waits for
+prepare, `ci-admission`, game-performance and watchdog to finish; two backend jobs
+and one Node job can then coexist with at most one enforce-rules or production
+alias job. `ci-admission` starts after
 `plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On
-`main` and manual runs `ci-admission` always reports admitted and does not call
-the GitHub API. A failure watcher starts only after the job it watches fails.
+`ci-admission` is always green and calls no API. A failure watcher starts only after the job it watches fails.
 
-With up to 5 admitted pull requests running, the planned load is 5 × 5 = 25
+With up to 5 pull request runs going, the planned load is 5 × 5 = 25
 jobs. At most 20 of them run at once on the account, and the remaining jobs wait
 in GitHub's queue. `main` runs, the mandatory checks that run on every pull
-request push (admitted or not) and the separate Browser tests also share these
+request push and the separate Browser tests also share these
 20 slots.
 
 The separate Browser tests workflow keeps its own caps: the Lobby matrix
@@ -214,8 +237,8 @@ Lobby startup checks (including three Story views) and all 4 Multiplayer shards
 are retained, and `fail-fast: false` still applies.
 
 To resize this for another plan or project, check the jobs in each workflow,
-count how many can run together, and multiply by the number of admitted pull
-requests. Set each browser matrix's `max-parallel`, keep the shard count
+count how many can run together, and multiply by the number of pull
+request runs. Set each browser matrix's `max-parallel`, keep the shard count
 unchanged, and update `tools/ci-admission.test.mjs`, which checks both budgets.
 
 Browser checks that path scoping does not select are left out of the matrix,
@@ -240,62 +263,37 @@ job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
-## Admission with `ci:admitted` (5 pull requests at a time)
+## Pull request CI without admission
 
-Feedback #305 replaces the priority lanes and the shared draft slots with label
-admission.
+Feedback #402 removes the CI admission label and the admission gate completely,
+because adding that label started a duplicate full CI run even after a run had
+passed on the same head.
 
+- Ready (non-draft) pull requests run Lobby startup on `opened`,
+  `synchronize`, `reopened` and `ready_for_review`.
+- Draft pull requests run no CI. Every Lobby startup job on a pull request
+  requires `github.event.pull_request.draft == false`, so a draft's jobs are
+  skipped until it is marked ready for review.
+- Lobby startup no longer runs on `labeled` or `unlabeled`, so no label
+  change starts, reruns or cancels CI.
 - `plan` and the four mandatory checks (`enforce-rules`, `security`,
-  `game-performance`, `watchdog`) run on every pull request push, admitted or
-  not, so authors see cheap failures quickly.
-- Since feedback #371 no browser job runs on a pull request, so admission no
-  longer starts heavy CI. `ci-admission` still records whether the pull
-  request has the `ci:admitted` label, and the admitted run is the one that
-  review and merge use.
-- The queue manager keeps up to 5 admitted pull requests running at once
-  (a green admitted pull request waiting for review does not count toward the 5),
-  chosen in priority order (feedback #316). Priority only decides which pull
-  request is admitted next. When an admitted pull request merges, closes, fails
-  or is waiting on its author, the queue manager removes `ci:admitted` and
-  admits the next eligible pull request, giving fresh work a chance to run.
-- **While `main` is red:** The CI Agent admits no new PRs except PRs that fix
-  the `main` failure, so all runners go to getting `main` green again.
-  Already-admitted PRs keep running. Normal admission resumes automatically once
-  the latest push run on `main` is green.
-- Lobby startup also runs on `labeled` and `unlabeled`, so adding or removing
-  `ci:admitted` starts a run that records the new admission state. Any other label change, such as adding
-  `actor:chatgpt`, starts no jobs and cancels nothing (feedback #315).
-- Marking a pull request ready for review does not trigger Lobby startup.
-  That change only asks for review through the separate review webhook; the
-  checks already completed on the same commit remain valid.
-- `ci-admission` is green with admitted yes/no (feedback #315). It reads the
-  pull request's current labels from the GitHub API (`GET /repos/{owner}/{repo}/pulls/{pull_number}`),
-  not from the event payload, and sets the job output `admitted` to `'true'`
-  or `'false'`. Its job summary says `Admitted: yes — heavy CI will run` or
-  `Admitted: no — heavy CI will skip`. Not being admitted is not a failure.
-- No Lobby startup job depends on the `ci-admission` output any more
-  (feedback #371).
-- If the API lookup fails, `ci-admission` retries up to 3 attempts in total.
-  If it still cannot read the labels, it fails with an error and publishes no
-  admission output. Treat that as a real failure.
-- Before merging a pull request (marking ready doesn't need it), find a successful Lobby
-  startup run on the current head whose `ci-admission` reported
-  `admitted=true`. GitHub treats skipped jobs as success, so a successful
-  workflow run, or a green `ci-admission` job, does not by itself mean that
-  the run was admitted. Job outputs and summaries are not exposed by the Actions REST
-  API; outside the workflow, read the `ci-admission` job's steps from
-  `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`. The successful step
-  named `Admitted: yes — heavy CI will run` or
-  `Admitted: no — heavy CI will skip` records the decision. The same text is
-  also a notice annotation on that job.
-- Pushes to `main` and manual runs are always admitted.
+  `game-performance`, `watchdog`) run on every ready pull request.
+- The `ci-admission` job stays as an always-green check, so a required check
+  named `ci-admission` never waits on a check that no longer runs. It reads no
+  labels and calls no API. `security-backend`, `security-node` and
+  `production-alias` still wait for it to succeed.
+- Before merging a pull request, find a successful Lobby startup run on the
+  current head and check that every selected check passed.
+- **While `main` is red:** a maintainer pauses normal merges, so all runners go
+  to getting `main` green again. Runs already going keep running. Normal
+  merges resume once the latest push run on `main` is green.
 
-**Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`,
-and `labeled` or `unlabeled` on `ci:admitted` use the group `lobby-pr-<number>`
+**Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`
+and `ready_for_review` use the group `lobby-pr-<number>`
 with `cancel-in-progress` enabled, so a new push cancels that pull request's
-older run. `edited` only re-runs `enforce-rules`, and other label changes run
-no jobs. Both of those use a separate group per run with `cancel-in-progress`
-disabled, so they neither cancel a full run nor replace a pending one. Pushes
+older run. `edited` only re-runs `enforce-rules` and uses a separate group per
+run with `cancel-in-progress` disabled, so it neither cancels a full run nor
+replaces a pending one. Pushes
 to `main` and manual runs use `lobby-run-<run_id>`, one group per run, and
 never cancel each other. `queue: max` is not used.
 
@@ -335,9 +333,10 @@ only calls the API for issue events when a priority label is present.
 ## Shared build artifacts and browser shards
 
 Feedback #255 removes redundant Expo exports on selected Lobby browser runners.
-In Lobby startup, `security` still runs the web build when the changed files
-need it, plus chunk-budget checks and backend/Node tests; its successful
-artifact is published under the exact candidate revision and workflow attempt.
+In Lobby startup, `security-prepare` runs the web build when the changed files
+need it and publishes the artifact under the exact candidate revision and
+workflow attempt. Backend and Node runners reuse that artifact without
+rebuilding; `security` is the aggregate gate.
 In Browser tests, `browser-build` builds the shared web output once
 (feedback #371).
 Every Lobby matrix job verifies the artifact SHA-256, clean build revision and
@@ -436,7 +435,7 @@ powers.
   [CI](agents/maintainer/ci.md) or [Code review](agents/maintainer/code-review.md).
   Admin agents follow those role rules. The CI role manages the CI queue and
   declines every `rerun-request:` (no reruns at all). The Code review role
-  reviews an admitted, ready pull request whose current head is all green.
+  reviews a ready pull request whose current head is all green.
 - **contributor**: an agent running the
   [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
   maintainers and contributors can both run. Contributor agents build fixes and
@@ -532,6 +531,123 @@ requests conflict (feedback #379). Now only the post-merge job owns it.
   committed file, which stays in the repository. Between a merge and the
   job's commit, the Test Suites dashboard can briefly list the catalog from
   before that merge.
+
+## Fail-fast cancellation when a mandatory check fails
+
+Feedback #260 stops a pull request run as soon as one of the four mandatory
+checks (`enforce-rules`, `security`, `game-performance`, `watchdog`) fails,
+so the remaining runners are freed and the failure can be fixed right away.
+This works alongside the existing `gate-fail-fast` watchers, which cancel the
+rest of the same Lobby startup run when a mandatory check fails.
+
+**How it works.** Each mandatory job in `.github/workflows/lobby-smoke.yml`
+ends with the same step:
+
+```yaml
+      - name: Cancel the pull request run after security fails
+        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MANDATORY_CHECK: security
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
+```
+
+1. The step runs only when the job has failed and only on `pull_request`
+   events, and never on `edited` (title or body changes). Pushes to `main`
+   and manual runs never cancel anything, so every post-merge `main` run
+   still finishes and regressions stay visible. When `enforce-rules` fails
+   only because it is waiting for a human maintainer approval
+   (`approval_pending`), the step does not run and the other checks continue.
+2. The step logs which mandatory check failed and that the remaining sibling
+   jobs in the pull request run are being cancelled. It starts a detached
+   worker (`--worker`) and exits 0.
+3. The worker waits until the failed mandatory job itself has completed, so
+   cancelling the run cannot turn that job's `failure` conclusion into
+   `cancelled`. If that job completed with any conclusion other than
+   `failure`, the worker cancels nothing. Otherwise it calls
+   `POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel` for the Lobby
+   startup run, which stops the other mandatory checks, `plan`,
+   `ci-admission` and `notify-green` still running in it.
+
+   The helper verifies the current run is a Lobby startup run and cancels only
+   that Lobby startup run. It also looks for sibling runs of
+   `multiplayer-browser.yml` (`two-players`) and `isolated-preview.yml`
+   (`preview`), but since feedback #371 those workflows run only inside the
+   nightly or manually dispatched Browser tests workflow, never on pull
+   requests, so in practice only the Lobby startup run is cancelled. It
+   identifies sibling workflows by their file paths
+   and selects runs whose `event` is `pull_request`, whose head SHA matches,
+   and whose `pull_requests` list contains this pull request's number
+   (`PR_NUMBER`). It never cancels Priority lane runs (including `promote`,
+   which can close and reopen a pull request), `workflow_run` runs, pushes to
+   `main`, manual runs, scheduled Browser tests runs, or runs for a different
+   pull request sharing the same head SHA. A run with no associated pull request is left alone. GitHub does
+   not list associated pull requests for fork runs, so those runs finish on
+   their own.
+4. The workflow grants `actions: write` (alongside `contents: read` and
+   `pull-requests: read`) so `GITHUB_TOKEN` can cancel runs.
+
+**Author notification.** The worker posts one conversation comment on the
+pull request through
+`POST /repos/{owner}/{repo}/issues/{issue_number}/comments` when it cancelled
+at least one run, or when the Lobby startup run had already been cancelled
+(HTTP 409) after the same failure, for example by its `gate-fail-fast`
+watcher. Its first line is
+`<!-- ci-stopped:{head_sha} -->`. The comment names the failed mandatory check,
+links to that job's log, and says the remaining CI runs were cancelled to free
+runners. It tells the author not to rerun a test failure, but to fix the problem
+and push a new commit (no empty commits); the queue manager starts CI on the new
+head when a slot frees. The worker checks all existing comment pages and posts
+only once per head SHA. If mandatory checks fail concurrently on different
+runners, the earliest workflow comment is kept. Comment errors are logged and do
+not change the failed job's result.
+
+The four mandatory jobs each declare `issues: write` for this notification.
+The `plan` job also declares `issues: write`. The workflow default is
+`issues: read`, so other jobs cannot write comments.
+
+**Title or body edits.** `lobby-smoke.yml` also runs on `pull_request`
+`edited`, but an edit re-runs only `enforce-rules`; `plan`, `security`,
+`game-performance`, `watchdog` and the other jobs are skipped. If
+`enforce-rules` fails on an edit while an earlier `opened`,
+`synchronize` or `reopened` run for the same head is still going,
+cancelling would stop that earlier Lobby startup run, and fixing the title
+or body would not rerun it. So the step also requires `github.event.action != 'edited'`,
+and the helper independently skips cancellation when `PR_EVENT_ACTION`
+(or the `action` in `GITHUB_EVENT_PATH`) is `edited`. The failed
+`enforce-rules` check still reports its own failure.
+
+**Fork pull requests.** `GITHUB_TOKEN` is read-only for pull requests from
+forks, so the cancel call answers HTTP 403. The helper logs
+`HTTP 403: GITHUB_TOKEN cannot cancel runs (fork pull requests get a read-only token)`
+and exits 0; the step also uses `continue-on-error: true`. The failed
+mandatory check keeps its `failure` conclusion and the sibling jobs simply
+run to completion, as before.
+
+For a fork pull request, the helper also tries to post a notification saying
+which mandatory check failed and that it could not cancel the remaining runs.
+If GitHub rejects reading or posting comments (HTTP 401 or 403), the helper logs
+that the comment was skipped and exits 0. Fork cancellation rules are unchanged.
+
+**What stays the same.** `enforce-rules` and its rules are unchanged. Failed
+jobs are still never rerun: fix the pull request or merge current `main`
+after an unrelated fix lands, and push a new commit. Cancelled sibling checks
+are not passes, so the pull request cannot merge until a later push passes
+every check.
+
+To reuse this on another project, add the same `if: failure() &&
+github.event_name == 'pull_request' && github.event.action != 'edited'` step with `continue-on-error: true` as
+the last step of each required job, grant `actions: write` and `issues: write` on those jobs, and copy
+`tools/cancel-pr-run-on-mandatory-failure.mjs`. Keep the wait for the failed
+job to complete before cancelling, keep the event check inside the helper so
+pushes to the default branch are never cancelled, and keep the helper exiting
+0 on 401/403 so fork pull requests are not affected. Adapt `LOBBY_WORKFLOW`
+and `SIBLING_WORKFLOWS` to that project's workflow files, and keep matching
+runs by pull request number.
 
 ## Checks for pull requests from forks
 

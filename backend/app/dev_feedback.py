@@ -189,6 +189,29 @@ def list_dev_git_workflow(
     return list_workflow(feedback_id, limit, offset, active_only, feedback_status)
 
 
+class RepairDelegationPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(strict=True)
+
+
+@router.put("/git-workflow/{pr_number}/repair-delegation")
+def change_repair_delegation(
+    pr_number: Annotated[int, Path(ge=1, le=2_147_483_647)],
+    payload: RepairDelegationPatch,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    # The trusted Developer administrator controls policy, not a caller-supplied
+    # GitHub identity. Execution remains subject to the separate MCP maintainer
+    # authorization and lifecycle claim checks.
+    developer = require_developer(authorization)
+    from app.pr_lifecycle import LifecycleError, set_repair_delegation
+
+    try:
+        return set_repair_delegation(pr_number, payload.enabled, f"developer:{developer['id']}")
+    except LifecycleError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
 @router.patch("/feedback/{feedback_id}", response_model=DevFeedbackItem)
 def edit_dev_feedback(
     feedback_id: Annotated[int, Path(ge=1, le=2_147_483_647)],

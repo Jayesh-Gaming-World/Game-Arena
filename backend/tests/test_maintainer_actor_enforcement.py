@@ -99,3 +99,65 @@ def test_multiple_maintainers_authorize_maintainer_only_mcp_tools(client, github
     _ok(client, alice, "list_maintainer_inbox")
     _ok(client, bob, "list_maintainer_inbox")
     assert "authenticated maintainer" in _err(client, dave, "list_maintainer_inbox")
+
+
+def test_record_review_learning_and_ask_maintainer_enforce_configured_actor(client, github, monkeypatch):
+    """Blocker #6: record_review_learning (reviewer_actor) and ask_maintainer (actor) enforce maintainer_actor."""
+    monkeypatch.setenv("FEEDBACK_MCP_WRITERS", "alice-maint, dave-contrib")
+    _seed_row("alice-maint", "owner", "grok-bot")
+    _seed_row("dave-contrib", "contributor", None)
+
+    github["id"] = 3001
+    alice = sign_in(client, github, "alice-maint")[1]["access_token"]
+    github["id"] = 3002
+    dave = sign_in(client, github, "dave-contrib")[1]["access_token"]
+
+    # Maintainer must use configured actor for record_review_learning (rejected before GitHub lookup)
+    assert "must be grok-bot" in _err(
+        client, alice, "record_review_learning",
+        pr_number=387,
+        review_id=999,
+        reviewed_sha="a" * 40,
+        reviewer_actor="claude",
+        rules=[],
+    )
+    # Matching actor passes actor enforcement (any later error is from unmocked GitHub, not actor check)
+    res_rl = call(
+        client, alice, "record_review_learning",
+        pr_number=387,
+        review_id=999,
+        reviewed_sha="a" * 40,
+        reviewer_actor="grok-bot",
+        rules=[],
+    )
+    assert "must be grok-bot" not in str(res_rl)
+
+    # Maintainer must use configured actor for ask_maintainer
+    assert "must be grok-bot" in _err(
+        client, alice, "ask_maintainer",
+        pr_number=387,
+        actor="claude",
+        topic="review_question",
+        question="Should this endpoint fail closed?",
+        idempotency_key="req-actor-test-1",
+    )
+    res_ask = call(
+        client, alice, "ask_maintainer",
+        pr_number=387,
+        actor="grok-bot",
+        topic="review_question",
+        question="Should this endpoint fail closed?",
+        idempotency_key="req-actor-test-2",
+    )
+    assert "must be grok-bot" not in str(res_ask)
+
+    # Contributor is not bound to a maintainer actor on ask_maintainer
+    res_contrib = call(
+        client, dave, "ask_maintainer",
+        pr_number=387,
+        actor="gemini",
+        topic="review_question",
+        question="Is this layout intentional?",
+        idempotency_key="req-actor-test-3",
+    )
+    assert "must be" not in str(res_contrib)

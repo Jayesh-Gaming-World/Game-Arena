@@ -9,6 +9,8 @@ import { addContributor, contributorsErrorMessage, listContributors, updateContr
 import type { PrivateContributorsPageProps } from "./PrivateContributorsPage";
 import {
   canPromoteContributor,
+  contributorRoleLabel,
+  isMaintainerRole,
   MAX_DISPLAY_NAME,
   MAX_NOTE,
   summarizeContributors,
@@ -152,10 +154,10 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
     setBusyLogin(item.github_login);
     setBanner(null);
     try {
-      const result = await updateContributor(apiBase, token, item.github_login, { role: "owner" });
+      const result = await updateContributor(apiBase, token, item.github_login, { role: "maintainer" });
       setContributors((current) => upsertContributor(current ?? [], result.contributor));
       setRoleEditLogin(null);
-      setBanner({ tone: "ok", text: "@" + result.contributor.github_login + " is now a protected Owner." });
+      setBanner({ tone: "ok", text: "@" + result.contributor.github_login + " is now a protected Maintainer." });
     } catch (error) {
       setBanner({ tone: "error", text: contributorsErrorMessage(error, "update") });
     } finally {
@@ -355,8 +357,8 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
                           {item.display_name ? <span className="devpc-display">{item.display_name}</span> : null}
                         </div>
                         <div className="devpc-pills">
-                          <span className={"devpc-pill " + (item.role === "owner" ? "devpc-pill-owner" : "devpc-pill-contributor")}>
-                            {item.role === "owner" ? "Owner" : "Contributor"}
+                          <span className={"devpc-pill " + (isMaintainerRole(item.role) ? "devpc-pill-owner" : "devpc-pill-contributor")}>
+                            {contributorRoleLabel(item.role)}
                           </span>
                           <span className={"devpc-pill " + (item.status === "active" ? "devpc-pill-active" : "devpc-pill-revoked")}>
                             {item.status === "active" ? "Active" : "Revoked"}
@@ -401,7 +403,7 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
                             type="button"
                             className="devfb-btn devpc-action-btn"
                             disabled
-                            title="Owner cannot be revoked"
+                            title="Maintainer cannot be revoked"
                           >
                             Protected
                           </button>
@@ -426,14 +428,14 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
                         )}
                       </div>
                       {canPromoteContributor(item) && roleEditLogin === item.github_login ? (
-                        <section className="devpc-role-confirm" aria-label={"Confirm Owner promotion for @" + item.github_login}>
-                          <p><strong>Promote @{item.github_login} to Owner?</strong></p>
-                          <p>Owners cannot be revoked or demoted in Private Contributors. Only confirm an authorized promotion.</p>
+                        <section className="devpc-role-confirm" aria-label={"Confirm maintainer promotion for @" + item.github_login}>
+                          <p><strong>Promote @{item.github_login} to Maintainer?</strong></p>
+                          <p>Maintainers cannot be revoked or demoted in Private Contributors. Only confirm an authorized promotion.</p>
                           <div className="devpc-actions">
                             <button type="button" className="devfb-btn" disabled={Boolean(busyLogin)}
                               onClick={() => setRoleEditLogin(null)}>Cancel</button>
                             <button type="button" className="devfb-btn devfb-danger" disabled={Boolean(busyLogin)}
-                              onClick={() => void handlePromote(item)}>{isBusy ? "Saving…" : "Confirm Owner promotion"}</button>
+                              onClick={() => void handlePromote(item)}>{isBusy ? "Saving…" : "Confirm maintainer promotion"}</button>
                           </div>
                         </section>
                       ) : null}

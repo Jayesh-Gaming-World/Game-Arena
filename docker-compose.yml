@@ -8,7 +8,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mini -d minibasketball"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mini", "-d", "minibasketball"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -29,6 +29,19 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          from urllib.request import urlopen
+          with urlopen("http://127.0.0.1:8000/api/ready", timeout=3) as response:
+              raise SystemExit(response.status != 200)
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
 volumes:
   postgres-data:

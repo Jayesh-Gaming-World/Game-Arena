@@ -62,7 +62,7 @@ test("Node unit tests alone do not start browser suites", () => {
 });
 
 test("developer backend changes run the developer page checks, not game suites", () => {
-  assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI"]);
+  assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI", "Agent Skillset UI"]);
 });
 
 test("shared developer control routes run all backend and browser checks", () => {
@@ -81,7 +81,7 @@ test("developer coordination and test catalog select only their documented consu
     "backend/app/bot_admin_actions.py",
     "backend/tests/test_bot_collaboration.py",
   ];
-  const devChecks = ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
+  const devChecks = ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI", "Agent Skillset UI"];
   const ready = existsSync(new URL("./ci-backend-dependencies.py", import.meta.url));
   assert.deepEqual(developerFeatureScope(catalog, true).checks, ["Test Suites UI"]);
   assert.equal(developerFeatureScope(catalog, false).kind, "full");
@@ -220,6 +220,17 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.suite === "Test Suites UI"));
 });
 
+test("Agent Communication dashboard changes run the Agent Communication UI browser check", () => {
+  assert.deepEqual(run(["tools/agent-communication.browser.mjs"]), ["Agent Communication UI"]);
+  assert.deepEqual(run(["client/src/dev/AgentCommunicationPage.web.tsx"]), ["Agent Communication UI"]);
+  assert.deepEqual(run(["client/src/dev/agentCommunicationModel.ts"]), ["Agent Communication UI"]);
+  assert.ok(run(["backend/app/dev_agent_communication.py"]).includes("Agent Communication UI"));
+  for (const path of ["tools/agent-collaboration.browser.mjs", "client/src/dev/AgentCollaborationPage.web.tsx", "client/src/dev/agentCollaborationModel.ts", "backend/app/agent_work.py", "backend/app/dev_agent_work.py", "backend/tests/test_agent_work.py", "backend/tests/test_dev_agent_work.py", "tools/agent-management.browser.mjs", "client/src/dev/AgentManagementPage.web.tsx", "client/src/dev/agentManagementModel.ts", "backend/app/agent_management.py", "backend/app/dev_agent_management.py", "backend/app/distributed_review.py", "backend/tests/test_agent_management.py", "backend/tests/test_dev_agent_management.py", "backend/tests/test_distributed_review.py"]) {
+    assert.deepEqual(run([path]), ["Agent Communication UI"], path + " selects the collaboration browser checks");
+  }
+  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Communication UI" && entry.suite === "Agent Communication UI"));
+});
+
 test("story game changes run the campaign browser suite", () => {
   assert.deepEqual(run(["client/src/story/EmberCircuit.tsx"]), ["Story campaigns UI (desktop)","Story campaigns UI (phone)","Story campaigns UI (landscape)"]);
   assert.deepEqual(run(["tools/story-campaigns.browser.mjs"]), ["Story campaigns UI (desktop)","Story campaigns UI (phone)","Story campaigns UI (landscape)"]);
@@ -254,6 +265,14 @@ test("localized shell game features run their game and dependent cross-game chec
   assert.equal(pr([...mixed, "client/App.tsx"]).full, true);
 });
 
+test("Agent Skillset portal changes run the Agent Skillset UI browser check", () => {
+  assert.deepEqual(run(["tools/agent-skillset.browser.mjs"]), ["Agent Skillset UI"]);
+  assert.deepEqual(run(["client/src/dev/AgentSkillsetPage.web.tsx"]), ["Agent Skillset UI"]);
+  assert.deepEqual(run(["client/src/dev/agentSkillsetModel.ts"]), ["Agent Skillset UI"]);
+  assert.ok(run(["backend/app/dev_agent_skillset.py"]).includes("Agent Skillset UI"));
+  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Skillset UI" && entry.suite === "Agent Skillset UI"));
+});
+
 // Feedback #317: workflow-only and single-tool changes no longer run every browser suite.
 test("workflow-only and single-tool changes skip the browser suites", () => {
   for (const file of [".github/workflows/lobby-smoke.yml", ".github/workflows/multiplayer-browser.yml", "tools/rollback.mjs", "tools/check_pr_rules.mjs"]) {
@@ -271,6 +290,19 @@ test("pushes to main and manual runs run every backend and Node test", () => {
     assert.equal(result.backend, "all", event);
     assert.equal(result.node, "all", event);
     assert.equal(result.web, true, event);
+  }
+});
+
+test("every Markdown file under docs/agents selects the docs policy consistency test", () => {
+  for (const file of ["docs/agents/maintainer/ci.md", "docs/agents/maintainer/code-review.md", "docs/agents/new-policy.md", "docs/agents/contributor/agent.md", "docs/agents/contributor/nested/agent.md"]) {
+    const result = gate([file]);
+    assert.ok(Array.isArray(result.node) && result.node.includes("tools/docs-policy-consistency.test.mjs"), file);
+    assert.deepEqual(result.backend, [], file);
+    assert.equal(result.web, false, file);
+  }
+  for (const file of ["docs/agents-other/agent.md", "docs/agents/contributor/notes.txt"]) {
+    const result = gate([file]);
+    assert.ok(Array.isArray(result.node) && !result.node.includes("tools/docs-policy-consistency.test.mjs"), file);
   }
 });
 
@@ -370,7 +402,8 @@ test("an unknown path runs every backend and Node test", () => {
 test("the security job uses the gate scope and keeps the full commands for main", () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
   assert.match(workflow, /--gate-scope/);
-  assert.match(workflow, /bash tools\/test-backend\.sh\n/);
+  assert.match(workflow, /bash tools\/test-backend\.sh \$BACKEND_SCOPE/);
+  assert.match(workflow, /python3 tools\/ci-security-shards\.py plan/);
   assert.match(workflow, /node --test tools\/\*\.test\.mjs/);
   assert.match(workflow, /python3 tools\/check_db_guard\.py/);
 });
@@ -441,11 +474,11 @@ test("the generated test suites catalog runs only Test Suites UI", () => {
 test("feature-scoped developer backend files run their own browser checks", () => {
   const skillset = BROWSER_CHECKS.includes("Agent Skillset UI")
     ? ["Agent Skillset UI"]
-    : ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
+    : ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI"];
   const mappings = [
     [["backend/app/dev_git_workflow.py", "backend/tests/test_dev_git_workflow.py"], ["Git Workflow UI"]],
     [["backend/app/dev_test_suites.py", "backend/tests/test_dev_test_suites.py"], ["Test Suites UI"]],
-    [["backend/app/ci_queue.py", "backend/app/review_knowledge.py"], ["Active Players UI", "Git Workflow UI", "Test Suites UI"]],
+    [["backend/app/ci_queue.py", "backend/app/review_knowledge.py"], ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI", "Agent Skillset UI"]],
     [["backend/app/agent_skillsets/bot-admin.json", "backend/app/agent_skillsets/nested/other.yaml", "backend/app/dev_agent_skillset.py", "backend/tests/test_dev_agent_skillset.py"], skillset],
   ];
   for (const [files, expected] of mappings) {

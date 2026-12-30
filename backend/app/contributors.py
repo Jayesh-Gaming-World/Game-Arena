@@ -22,7 +22,8 @@ router = APIRouter()
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
 ACTOR_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-MAX_ACTOR_LEN = 40
+MAX_ACTOR_LEN = 32
+DEFAULT_MAINTAINER_ACTOR = "grok-bot"
 MAX_DISPLAY_NAME = 80
 MAX_NOTE = 240
 
@@ -84,6 +85,18 @@ def init_contributors() -> None:
         )
         # Keep the immutable GitHub account binding and configured maintainer actor
         # separate from the role. Never grant a role from configuration.
+        had_actor_column = (
+            connection.execute(
+                """
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'approved_contributors'
+                  AND column_name = 'maintainer_actor'
+                LIMIT 1
+                """
+            ).fetchone()
+            is not None
+        )
         connection.execute(
             "ALTER TABLE approved_contributors ADD COLUMN IF NOT EXISTS mcp_github_user_id TEXT"
         )
@@ -102,31 +115,53 @@ def init_contributors() -> None:
                 """,
                 (login, login.lower(), role, auto_merge, actor),
             )
-        # Optional legacy ID backfill: bind only when explicitly targeted by login
+            if role == "owner" and actor is not None:
+                connection.execute(
+                    """UPDATE approved_contributors SET maintainer_actor = %s
+                       WHERE github_login_lower = %s AND role = 'owner' AND maintainer_actor IS NULL""",
+                    (actor, login.lower()),
+                )
+        # On first-deployment upgrade from an existing database where
+        # maintainer_actor did not exist yet, backfill existing maintainer rows
+        # to the published default maintainer actor so the agreed actor rule is
+        # preserved immediately without overwriting explicit NULLs later.
+        if not had_actor_column:
+            connection.execute(
+                """UPDATE approved_contributors SET maintainer_actor = %s
+                   WHERE role = 'owner' AND maintainer_actor IS NULL""",
+                (DEFAULT_MAINTAINER_ACTOR,),
+            )
+        # Optional legacy ID backfill: never bind an ID that is already bound to
+        # any contributor row, and bind only when explicitly targeted by login
         # or when there is unambiguously a single unbound active maintainer row.
         legacy_id = os.environ.get("BOT_COLLAB_MAINTAINER_GITHUB_ID", "").strip()
         if re.fullmatch(r"[1-9][0-9]{0,19}", legacy_id):
-            legacy_login = os.environ.get("BOT_COLLAB_MAINTAINER_GITHUB_LOGIN", "").strip().lstrip("@").lower()
-            if legacy_login:
-                connection.execute(
-                    """UPDATE approved_contributors SET mcp_github_user_id = %s
-                       WHERE github_login_lower = %s AND role = 'owner'
-                         AND status = 'active' AND mcp_github_user_id IS NULL""",
-                    (legacy_id, legacy_login),
-                )
-            else:
-                unbound = connection.execute(
-                    """SELECT github_login_lower FROM approved_contributors
-                       WHERE role = 'owner' AND status = 'active' AND mcp_github_user_id IS NULL
-                       LIMIT 2"""
-                ).fetchall()
-                if len(unbound) == 1:
+            already_bound = connection.execute(
+                "SELECT 1 FROM approved_contributors WHERE mcp_github_user_id = %s LIMIT 1",
+                (legacy_id,),
+            ).fetchone()
+            if already_bound is None:
+                legacy_login = os.environ.get("BOT_COLLAB_MAINTAINER_GITHUB_LOGIN", "").strip().lstrip("@").lower()
+                if legacy_login:
                     connection.execute(
                         """UPDATE approved_contributors SET mcp_github_user_id = %s
                            WHERE github_login_lower = %s AND role = 'owner'
                              AND status = 'active' AND mcp_github_user_id IS NULL""",
-                        (legacy_id, unbound[0]["github_login_lower"]),
+                        (legacy_id, legacy_login),
                     )
+                else:
+                    unbound = connection.execute(
+                        """SELECT github_login_lower FROM approved_contributors
+                           WHERE role = 'owner' AND status = 'active' AND mcp_github_user_id IS NULL
+                           LIMIT 2"""
+                    ).fetchall()
+                    if len(unbound) == 1:
+                        connection.execute(
+                            """UPDATE approved_contributors SET mcp_github_user_id = %s
+                               WHERE github_login_lower = %s AND role = 'owner'
+                                 AND status = 'active' AND mcp_github_user_id IS NULL""",
+                            (legacy_id, unbound[0]["github_login_lower"]),
+                        )
         connection.commit()
 
 
@@ -177,7 +212,7 @@ def _clean_maintainer_actor(value: str | None, role: str) -> str | None:
     if len(cleaned) > MAX_ACTOR_LEN or not ACTOR_SLUG_RE.fullmatch(cleaned):
         raise HTTPException(
             status_code=422,
-            detail="Enter a valid kebab-case actor slug (1-40 lowercase letters, numbers, or single hyphens).",
+            detail="Enter a valid kebab-case actor slug (1-32 lowercase letters, numbers, or single hyphens).",
         )
     return cleaned
 
@@ -365,7 +400,9 @@ def has_active_mcp_owner(connection) -> bool:
 class ContributorCreate(BaseModel):
     github_login: str = Field(..., min_length=1, max_length=64)
     display_name: str | None = None
-    role: Literal["owner", "maintainer", "contributor"] = "contributor"
+    # "maintainer" and the legacy alias "owner" map to the same stored role,
+    # which preserves live authorization for every existing consumer.
+    role: Literal["maintainer", "owner", "contributor"] = "contributor"
     auto_merge_enabled: bool = True
     maintainer_actor: str | None = None
     note: str | None = None
@@ -376,7 +413,7 @@ class ContributorUpdate(BaseModel):
     auto_merge_enabled: bool | None = None
     display_name: str | None = None
     note: str | None = None
-    role: Literal["owner", "maintainer", "contributor"] | None = None
+    role: Literal["maintainer", "owner", "contributor"] | None = None
     maintainer_actor: str | None = None
 
 
@@ -462,6 +499,8 @@ def create_or_reactivate_contributor(
                 if "maintainer_actor" in payload.model_fields_set
                 else existing["maintainer_actor"]
             )
+            if next_role == "owner" and next_actor is None and "maintainer_actor" not in payload.model_fields_set:
+                next_actor = DEFAULT_MAINTAINER_ACTOR
             if next_role != "owner":
                 next_actor = None
             row = connection.execute(
@@ -484,6 +523,9 @@ def create_or_reactivate_contributor(
                 """,
                 (login, display_name, next_role, payload.auto_merge_enabled, next_actor, note, added_by, existing["id"]),
             ).fetchone()
+            if next_role == "owner" and next_actor:
+                from app.pr_lifecycle import migrate_role_actors_for_maintainer
+                migrate_role_actors_for_maintainer(connection, login, next_actor)
             connection.commit()
             return JSONResponse(
                 {"contributor": _admin_item(row), "reactivated": True},
@@ -492,7 +534,11 @@ def create_or_reactivate_contributor(
             )
 
         role = _normalize_role(payload.role)
-        maintainer_actor = _clean_maintainer_actor(payload.maintainer_actor, role)
+        maintainer_actor = (
+            _clean_maintainer_actor(payload.maintainer_actor, role)
+            if "maintainer_actor" in payload.model_fields_set
+            else (DEFAULT_MAINTAINER_ACTOR if role == "owner" else None)
+        )
         row = connection.execute(
             """
             INSERT INTO approved_contributors (
@@ -506,6 +552,9 @@ def create_or_reactivate_contributor(
             """,
             (login, lowered, display_name, role, payload.auto_merge_enabled, maintainer_actor, note, added_by),
         ).fetchone()
+        if role == "owner" and maintainer_actor:
+            from app.pr_lifecycle import migrate_role_actors_for_maintainer
+            migrate_role_actors_for_maintainer(connection, login, maintainer_actor)
         connection.commit()
     return JSONResponse(
         {"contributor": _admin_item(row), "reactivated": False},
@@ -550,9 +599,9 @@ def update_contributor(
         next_status = payload.status if "status" in fields_set and payload.status is not None else existing["status"]
         next_role = _normalize_role(payload.role) if "role" in fields_set and payload.role is not None else existing["role"]
         if protected and next_status == "revoked":
-            raise HTTPException(status_code=400, detail="The owner cannot be revoked.")
+            raise HTTPException(status_code=400, detail="A maintainer cannot be revoked.")
         if protected and next_role != "owner":
-            raise HTTPException(status_code=400, detail="The owner role cannot be removed.")
+            raise HTTPException(status_code=400, detail="The maintainer role cannot be removed.")
 
         next_auto_merge = (
             payload.auto_merge_enabled
@@ -571,8 +620,10 @@ def update_contributor(
         )
         if "maintainer_actor" in fields_set:
             next_actor = _clean_maintainer_actor(payload.maintainer_actor, next_role)
+        elif next_role == "owner":
+            next_actor = existing["maintainer_actor"] or DEFAULT_MAINTAINER_ACTOR
         else:
-            next_actor = existing["maintainer_actor"] if next_role == "owner" else None
+            next_actor = None
 
         if next_status == "revoked" and existing["status"] != "revoked":
             revoked_clause = "NOW()"
@@ -599,6 +650,9 @@ def update_contributor(
             """,
             (next_status, next_role, next_auto_merge, next_actor, next_display_name, next_note, existing["id"]),
         ).fetchone()
+        if next_status == "active" and next_role == "owner" and next_actor:
+            from app.pr_lifecycle import migrate_role_actors_for_maintainer
+            migrate_role_actors_for_maintainer(connection, existing["github_login"], next_actor)
         connection.commit()
 
     return {"contributor": _admin_item(row)}

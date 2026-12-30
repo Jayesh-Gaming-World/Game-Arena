@@ -124,10 +124,7 @@ export async function isRepoMaintainer(client, username, cache = new Map()) {
   }
 }
 
-async function resolveMaintainersForActors(client, actors, env = process.env) {
-  if (env.MAINTAINERS) {
-    return normalizeMaintainers(env.MAINTAINERS.split(",").map((s) => s.trim()).filter(Boolean));
-  }
+async function resolveMaintainersForActors(client, actors) {
   const cache = new Map();
   const allowed = new Set();
   for (const actor of new Set(actors.filter(Boolean))) {
@@ -305,7 +302,7 @@ function summary(line) {
 // Commands
 // ---------------------------------------------------------------------------
 
-export async function checkLabels(client, prNumber, eventLabels) {
+export async function checkLabels(client, prNumber, eventLabels, _env = process.env) {
   let labels;
   if (Array.isArray(eventLabels)) {
     // The pull_request payload already lists the labels; no API call needed.
@@ -320,7 +317,7 @@ export async function checkLabels(client, prNumber, eventLabels) {
   }
   const events = await client.paginate(`/issues/${prNumber}/events`);
   const appliers = Object.values(lastLabelAppliers(events)).filter(Boolean);
-  const maintainers = await resolveMaintainersForActors(client, appliers, env);
+  const maintainers = await resolveMaintainersForActors(client, appliers);
   return evaluatePriorityLabels({ labels, events, maintainers });
 }
 

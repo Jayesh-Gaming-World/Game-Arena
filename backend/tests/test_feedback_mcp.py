@@ -15,20 +15,33 @@ RESOURCE = ORIGIN + "/mcp"
 REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
 VERIFIER = "v" * 64
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
-EXPECTED_WRITER_TOOLS = {
-    "who_am_i", "list_feedback", "create_feedback", "triage_feedback", "close_feedback",
+EXPECTED_AGENT_WORK_TOOLS = {
+    "register_agent", "agent_heartbeat", "list_agents", "list_agent_requests", "get_agent_request",
+    "create_agent_request", "claim_agent_request", "renew_agent_claim", "update_agent_request",
+    "submit_agent_result", "release_agent_request", "close_agent_request",
+}
+EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
+    "get_agent_management_policy",
+    "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
-    "ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge",
+    "ask_maintainer", "get_request_status", "list_my_requests",
+    "list_pr_inbox_query_types", "open_pr_inbox_query", "reply_pr_inbox_thread", "ping_pr_inbox_thread",
+    "read_pr_inbox", "resolve_pr_inbox_thread", "list_my_pr_inboxes",
+    "get_review_knowledge",
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
     # Bot action catalog (Feedback #299). Admin-only tools appear only for active Owners.
     "register_bot", "publish_bot_action", "list_bot_actions", "list_action_categories",
     "list_admin_actions", "request_admin_action", "list_admin_action_requests",
 }
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
+    "claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
+    "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
+    "dismiss_distributed_review_verdict", "reserve_distributed_merge", "reconcile_distributed_merge",
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
+    "claim_pr_inbox_thread", "list_handler_pr_inbox_threads", "publish_pr_inbox_query_type",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
-    "publish_ci_queue_observation",
+    "publish_ci_queue_observation", "list_repair_delegations", "cancel_pr_action",
     # Bot action catalog admin tools are visible to the live database Owner.
     "add_action_category", "update_admin_action_request",
 }
@@ -508,12 +521,33 @@ def test_tools_end_to_end(client, github):
     assert not call(client,token,"get_review_knowledge",q="Stabilize the bat collision check.")["structuredContent"]["rules"]
 
 
+def test_repair_delegations_require_active_owner(client, github):
+    _, owner = sign_in(client, github, "jayeshvenkat")
+    visible = call(client, owner["access_token"], "list_repair_delegations", actor="chatgpt")
+    assert visible["isError"] is False
+    assert isinstance(visible["structuredContent"]["delegations"], list)
+
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    token = contributor["access_token"]
+    me = call(client, token, "who_am_i")["structuredContent"]
+    assert me["role"] == "writer"
+    assert me["maintainer_authorized"] is False
+    names = {tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    assert not {"list_repair_delegations", "cancel_pr_action"} & names
+    denied = call(client, token, "list_repair_delegations", actor="chatgpt")
+    assert denied["isError"] is True
+    assert "active Owner" in denied["content"][0]["text"]
+    assert "structuredContent" not in denied
+
+
 def test_reader_cannot_write(client, github):
     report = add_report(client)
     _, tokens = sign_in(client, github, "readerdev")
     token = tokens["access_token"]
     names = [tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]]
-    assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests", "get_review_knowledge",
+    assert names == ["who_am_i", "list_feedback", "list_lessons", "get_request_status", "list_my_requests",
+                     "list_pr_inbox_query_types", "read_pr_inbox", "list_my_pr_inboxes", "get_review_knowledge",
                      "ci_queue_state", "list_ci_queue_work_orders",
                      "list_bot_actions", "list_action_categories", "list_admin_actions",
                      "list_admin_action_requests"]
@@ -521,6 +555,8 @@ def test_reader_cannot_write(client, github):
     assert len(call(client, token, "list_feedback")["structuredContent"]["feedback"]) == 1
     for name, arguments in (("triage_feedback", {"id": report, "priority": "P0"}),
                             ("close_feedback", {"id": report, "status": "closed", "pr_details": "x"}),
+                            ("ping_pr_inbox_thread", {"pr_number": 1, "thread_id": 1, "message_id": 1,
+                                                     "actor": "reader", "idempotency_key": "reader-ping"}),
                             ("ci_queue_heartbeat", {"bot_slug": "reader", "accepting_tasks": True})):
         result = call(client, token, name, **arguments)
         assert result["isError"] is True and "Insufficient scope" in result["content"][0]["text"]
@@ -817,3 +853,136 @@ def test_feedback_mcp_instructions_describe_six_stage_pr_lifecycle():
         "Review knowledge is OPTIONAL",
     ]:
         assert expected in INSTRUCTIONS
+
+
+def test_agent_work_tools_require_active_writer(client, github):
+    """MCP discovery and direct calls are denied to readers, including read tools."""
+    _, owner = sign_in(client, github)
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    github["id"] = 303
+    _, reader = sign_in(client, github, "readerdev")
+    for token in (owner, contributor):
+        tools = {
+            tool["name"]: tool
+            for tool in rpc(client, token["access_token"], "tools/list").json()["result"]["tools"]
+        }
+        assert set(tools) >= EXPECTED_AGENT_WORK_TOOLS
+        for name in EXPECTED_AGENT_WORK_TOOLS:
+            assert tools[name]["securitySchemes"] == [{"type": "oauth2", "scopes": ["feedback:write"]}]
+        assert tools["list_agents"]["annotations"]["readOnlyHint"] is True
+        assert tools["register_agent"]["annotations"]["readOnlyHint"] is False
+
+    reader_token = reader["access_token"]
+    tools = rpc(client, reader_token, "tools/list").json()["result"]["tools"]
+    assert not EXPECTED_AGENT_WORK_TOOLS.intersection(tool["name"] for tool in tools)
+    for name in EXPECTED_AGENT_WORK_TOOLS:
+        denied = call(client, reader_token, name)
+        assert denied["isError"] is True
+        assert "Insufficient scope" in denied["content"][0]["text"]
+        assert "structuredContent" not in denied
+
+
+@pytest.fixture
+def agent_work_mcp_db(client):
+    with db.get_connection() as connection:
+        connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
+    yield
+    with db.get_connection() as connection:
+        connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
+
+
+def test_agent_work_mcp_register_and_route_test_request(client, github, agent_work_mcp_db):
+    """Real OAuth identities exchange a capability-routed work request without PR authority."""
+    from uuid import uuid4
+
+    suffix = uuid4().hex[:8]
+    requester_actor = "build-" + suffix
+    executor_actor = "test-" + suffix
+    _, owner = sign_in(client, github)
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    requester = owner["access_token"]
+    executor = contributor["access_token"]
+    requester_args = {"actor": requester_actor, "environment": "local"}
+    executor_args = {"actor": executor_actor, "environment": "local"}
+
+    for token, agent, docker in ((requester, requester_args, False), (executor, executor_args, True)):
+        registered = call(
+            client, token, "register_agent", **agent,
+            repo_access=True, workspace_write=True, docker_access=docker,
+        )
+        assert registered["isError"] is False, registered
+
+    registry = call(client, requester, "list_agents")["structuredContent"]["agents"]
+    request_agent = next(a for a in registry if a["actor"] == requester_actor)
+    execute_agent = next(a for a in registry if a["actor"] == executor_actor)
+    assert request_agent["login"] == "jayeshvenkat"
+    assert execute_agent["login"] == "second-writer"
+    assert set(request_agent["capabilities"]) == {"build"}
+    assert set(execute_agent["capabilities"]) == {"build", "test", "fix"}
+
+    created = call(
+        client, requester, "create_agent_request", **requester_args, capability="test",
+        title="MCP integration validation " + suffix, instructions="Test the exact supplied revision.",
+        target_agent_id=execute_agent["agent_id"], idempotency_key="route-" + suffix,
+        head_sha="a" * 40,
+    )
+    assert created["isError"] is False, created
+    listed = call(client, executor, "list_agent_requests", **executor_args)
+    assert listed["isError"] is False, listed
+    work = next(row for row in listed["structuredContent"]["requests"]
+                if row["title"] == "MCP integration validation " + suffix)
+    assert work["target_agent_id"] == execute_agent["agent_id"]
+    assert work["requester_agent_id"] == request_agent["agent_id"]
+    assert work["head_sha"] == "a" * 40
+    assert work["status"] == "pending"
+    assert work["pr_number"] is None
+    request_id = work["request_id"]
+
+    claimed = call(client, executor, "claim_agent_request", **executor_args,
+                   request_id=request_id, invocation_id="claim-" + suffix)
+    assert claimed["isError"] is False, claimed
+    fetched = call(client, executor, "get_agent_request", **executor_args, request_id=request_id)
+    assert fetched["isError"] is False, fetched
+    job = fetched["structuredContent"]["request"]
+    assert job["status"] == "in_progress" and job["executor_agent_id"] == execute_agent["agent_id"]
+    proof = {"request_id": request_id, "invocation_id": "claim-" + suffix,
+             "generation": job["generation"]}
+    # The requester may not act as the executor, even with the correct fence.
+    forbidden = call(client, requester, "submit_agent_result", **requester_args, **proof,
+                     outcome="passed", result="Not validated by this agent.")
+    assert forbidden["isError"] is True
+    passed = call(client, executor, "submit_agent_result", **executor_args, **proof,
+                  outcome="passed", result="Synthetic test evidence.")
+    assert passed["isError"] is False, passed
+    closed = call(client, requester, "close_agent_request", **requester_args, request_id=request_id)
+    assert closed["isError"] is False, closed
+    stored = call(client, requester, "get_agent_request", **requester_args, request_id=request_id)
+    assert stored["structuredContent"]["request"]["status"] == "closed"
+
+
+def test_distributed_review_tools_are_maintainer_only_and_policy_is_writer_only(client, github):
+    """Discovery and direct invocation must enforce actual scopes, not actor labels."""
+    _, owner = sign_in(client, github)
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    github["id"] = 303
+    _, reader = sign_in(client, github, "readerdev")
+    names = {"claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
+             "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
+             "dismiss_distributed_review_verdict", "reserve_distributed_merge", "reconcile_distributed_merge"}
+    for identity, owner_access, writer_access in ((owner, True, True), (contributor, False, True), (reader, False, False)):
+        token = identity["access_token"]
+        tools = {t["name"]: t for t in rpc(client, token, "tools/list").json()["result"]["tools"]}
+        assert names.intersection(tools) == (names if owner_access else set())
+        assert ("get_agent_management_policy" in tools) == writer_access
+        if not owner_access:
+            denied = call(client, token, "list_distributed_reviews")
+            assert denied["isError"] is True
+            assert "structuredContent" not in denied
+        else:
+            result = call(client, token, "list_distributed_reviews")
+            assert result["structuredContent"]["mode"] == "shadow_only"
+        if not writer_access:
+            assert call(client, token, "get_agent_management_policy", actor="chatgpt", environment="local")["isError"] is True

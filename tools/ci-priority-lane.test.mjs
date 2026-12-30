@@ -19,6 +19,7 @@ import {
   runBelongsToPullRequest,
   supersededDuplicateRuns,
   yieldedRunIds,
+  checkLabels,
 } from "./ci-priority-lane.mjs";
 
 const root = new URL("../", import.meta.url);
@@ -286,4 +287,25 @@ test("isRepoMaintainer treats GitHub admin and maintain permissions as maintaine
   // Cached lookup does not issue a duplicate request
   assert.equal(await isRepoMaintainer(client, "ALICE", cache), true);
   assert.equal(calls.length, 6);
+});
+
+
+test("checkLabels runs without ReferenceError and validates priority label applier via GitHub permissions", async () => {
+  const client = {
+    paginate: async (path) => {
+      if (path === "/issues/42/events") {
+        return [{ event: "labeled", label: { name: "priority:high" }, actor: { login: "alice-maint" } }];
+      }
+      return [];
+    },
+    request: async (_method, path) => {
+      if (path.includes("/collaborators/alice-maint/permission")) {
+        return { ok: true, status: 200, data: { permission: "maintain" } };
+      }
+      return { ok: false, status: 404, data: null };
+    },
+  };
+  const result = await checkLabels(client, 42, [{ name: "priority:high" }]);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.errors, []);
 });

@@ -244,3 +244,15 @@ test("Test Suites UI asserts header controls do not overlap on desktop, portrait
   assert.match(css, /@media \(max-height: 500px\) and \(min-width: 721px\)/);
   assert.match(css, /\.devts \.devfb-heading \.devfb-btn \{[\s\S]*?width: auto;/);
 });
+
+test("Agent Skillset UI browser check belongs to Browser tests", () => {
+  const catalog = buildCatalog(REPO_ROOT);
+  const suite = catalog.suites.find((s) => s.suite_name === "Agent Skillset UI");
+  assert.ok(suite, "catalog lists the Agent Skillset UI suite");
+  assert.equal(suite.workflow_name, "Browser tests");
+  const workflow = readFileSync(new URL("../.github/workflows/browser-tests.yml", import.meta.url), "utf8");
+  assert.match(workflow, /^name: Browser tests$/m);
+  assert.ok(workflow.includes('node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"'));
+  const suites = readFileSync(new URL("./ci-browser-suites.mjs", import.meta.url), "utf8");
+  assert.ok(suites.split("\n").some((line) => line.includes('suite("Agent Skillset UI"') && line.includes('command("agent-skillset")')));
+});

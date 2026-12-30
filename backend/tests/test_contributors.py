@@ -1,3 +1,4 @@
+from app import contributors
 """Approved contributors allowlist, trusted-dev admin API, and instant Feedback MCP revocation."""
 import base64
 import hashlib
@@ -8,7 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, db, mcp_oauth
+from app import auth, contributors, db, mcp_oauth
 from app.main import app
 
 ORIGIN = "https://testserver"
@@ -357,3 +358,196 @@ def test_maintainer_role_alias_and_maintainer_actor_and_owner_identity_status(cl
     assert contributors.owner_identity_status("vsundramurthy", "gemini") == {"approved": True, "maintainer": True}
     assert contributors.owner_identity_status("y3shw8nth", "grok-bot") == {"approved": True, "maintainer": False}
     assert contributors.owner_identity_status("unknown-user", "grok-bot") == {"approved": False, "maintainer": False}
+
+
+@pytest.mark.parametrize("role", ["maintainer", "owner"])
+def test_maintainer_and_legacy_owner_inputs_preserve_authorization(client, monkeypatch, role):
+    from app import ci_queue, contributors
+
+    _, dev_headers = _sign_in_google(client, monkeypatch, DEV_EMAIL, "Developer")
+
+    def stored(login):
+        with db.get_connection() as connection:
+            return connection.execute(
+                "SELECT role, status FROM approved_contributors WHERE github_login_lower = %s", (login,)
+            ).fetchone()
+
+    created = client.post(
+        "/api/dev/contributors", headers=dev_headers,
+        json={"github_login": "created-maintainer", "role": role},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["contributor"]["role"] == "owner"
+    assert created.json()["contributor"]["is_protected"] is True
+    assert stored("created-maintainer") == {"role": "owner", "status": "active"}
+
+    promoted_identity = mcp_oauth.Identity("vsundramurthy", "102", frozenset({mcp_oauth.WRITE}))
+    assert contributors.is_mcp_owner(promoted_identity) is False
+    assert ci_queue.queue_role(promoted_identity) == "contributor"
+
+    promoted = client.patch(
+        "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"role": role}
+    )
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["contributor"]["role"] == "owner"
+    assert promoted.json()["contributor"]["is_protected"] is True
+    assert stored("vsundramurthy") == {"role": "owner", "status": "active"}
+
+    assert contributors.is_mcp_owner(promoted_identity) is True
+    assert ci_queue.queue_role(promoted_identity) == "owner"
+    wrong_identity = mcp_oauth.Identity("vsundramurthy", "999", frozenset({mcp_oauth.WRITE}))
+    assert contributors.is_mcp_owner(wrong_identity) is False
+    read_only = mcp_oauth.Identity("vsundramurthy", "102", frozenset({mcp_oauth.READ}))
+    assert contributors.is_mcp_owner(read_only) is False
+
+    # Repeated startup keeps the persisted role and identity binding unchanged.
+    contributors.init_contributors()
+    contributors.init_contributors()
+    assert stored("vsundramurthy") == {"role": "owner", "status": "active"}
+    assert contributors.is_mcp_owner(promoted_identity) is True
+
+    # Old and new clients may repeat either alias without changing permissions.
+    for alias in ("owner", "maintainer"):
+        repeated = client.patch(
+            "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"role": alias}
+        )
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json()["contributor"]["role"] == "owner"
+
+    revoked = client.patch(
+        "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"status": "revoked"}
+    )
+    assert revoked.status_code == 400
+    assert revoked.json()["detail"] == "A maintainer cannot be revoked."
+    demoted = client.patch(
+        "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"role": "contributor"}
+    )
+    assert demoted.status_code == 400
+    assert demoted.json()["detail"] == "The maintainer role cannot be removed."
+
+    assert client.patch(
+        "/api/dev/contributors/y3shw8nth", headers=dev_headers, json={"status": "revoked"}
+    ).status_code == 200
+    restored = client.post(
+        "/api/dev/contributors", headers=dev_headers,
+        json={"github_login": "y3shw8nth", "role": role},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["reactivated"] is True
+    assert restored.json()["contributor"]["role"] == "owner"
+    assert stored("y3shw8nth") == {"role": "owner", "status": "active"}
+
+    for endpoint in ("/api/contributors/approved", "/api/dev/contributors"):
+        items = client.get(endpoint, headers=dev_headers).json()["contributors"]
+        assert {c["github_login"].lower(): c["role"] for c in items} == {
+            "jayeshvenkat": "owner",
+            "vsundramurthy": "owner",
+            "y3shw8nth": "owner",
+            "created-maintainer": "owner",
+        }
+
+
+@pytest.mark.parametrize("bad_role", ["admin", "Maintainer", "", 1])
+def test_invalid_contributor_roles_are_rejected(client, monkeypatch, bad_role):
+    _, dev_headers = _sign_in_google(client, monkeypatch, DEV_EMAIL, "Developer")
+    assert client.post(
+        "/api/dev/contributors", headers=dev_headers,
+        json={"github_login": "invalid-role", "role": bad_role},
+    ).status_code == 422
+    assert client.patch(
+        "/api/dev/contributors/vsundramurthy", headers=dev_headers, json={"role": bad_role}
+    ).status_code == 422
+    roles = {
+        c["github_login"]: c["role"]
+        for c in client.get("/api/contributors/approved").json()["contributors"]
+    }
+    assert "invalid-role" not in roles
+    assert roles["vsundramurthy"] == "contributor"
+
+
+def test_maintainer_promotion_requires_trusted_developer(client, monkeypatch):
+    from app import contributors
+
+    body = {"github_login": "unapproved-maintainer", "role": "maintainer"}
+    assert client.post("/api/dev/contributors", json=body, headers={"Origin": ORIGIN}).status_code == 401
+    assert client.patch(
+        "/api/dev/contributors/vsundramurthy", json={"role": "maintainer"}, headers={"Origin": ORIGIN}
+    ).status_code == 401
+
+    _, player_headers = _sign_in_google(client, monkeypatch, PLAYER_EMAIL, "Player")
+    assert client.post("/api/dev/contributors", json=body, headers=player_headers).status_code == 403
+    assert client.patch(
+        "/api/dev/contributors/vsundramurthy", json={"role": "maintainer"}, headers=player_headers
+    ).status_code == 403
+    assert contributors.is_approved_contributor("unapproved-maintainer") is False
+    identity = mcp_oauth.Identity("vsundramurthy", "102", frozenset({mcp_oauth.WRITE}))
+    assert contributors.is_mcp_owner(identity) is False
+
+
+def test_upgrade_from_pre_actor_schema_backfills_default_maintainer_actor(client):
+    """Blocker #1: upgrading an existing DB without maintainer_actor preserves the agreed actor rule."""
+    with db.get_connection() as conn:
+        conn.execute("ALTER TABLE approved_contributors DROP COLUMN IF EXISTS maintainer_actor")
+        conn.execute(
+            """
+            INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by)
+            VALUES ('alice-legacy', 'alice-legacy', 'owner', 'active', 'test'),
+                   ('bob-contrib', 'bob-contrib', 'contributor', 'active', 'test')
+            """
+        )
+        conn.commit()
+
+    contributors.init_contributors()
+
+    with db.get_connection() as conn:
+        rows = {
+            r["github_login_lower"]: r["maintainer_actor"]
+            for r in conn.execute("SELECT github_login_lower, maintainer_actor FROM approved_contributors").fetchall()
+        }
+    assert rows["alice-legacy"] == contributors.DEFAULT_MAINTAINER_ACTOR
+    assert rows["bob-contrib"] is None
+
+
+def test_legacy_github_id_backfill_never_binds_to_second_maintainer(client, monkeypatch):
+    """Blocker #3: an already-bound BOT_COLLAB_MAINTAINER_GITHUB_ID must not be bound to another maintainer."""
+    with db.get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO approved_contributors (
+                github_login, github_login_lower, role, status, added_by, maintainer_actor, mcp_github_user_id
+            )
+            VALUES
+              ('alice-bound', 'alice-bound', 'owner', 'active', 'test', 'grok-bot', '12345'),
+              ('bob-unbound', 'bob-unbound', 'owner', 'active', 'test', 'claude', NULL)
+            """
+        )
+        conn.commit()
+
+    monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", "12345")
+    monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_LOGIN", raising=False)
+    contributors.init_contributors()
+
+    with db.get_connection() as conn:
+        rows = {
+            r["github_login_lower"]: r["mcp_github_user_id"]
+            for r in conn.execute("SELECT github_login_lower, mcp_github_user_id FROM approved_contributors").fetchall()
+        }
+    assert rows["alice-bound"] == "12345"
+    assert rows["bob-unbound"] is None
+
+
+def test_maintainer_actor_max_length_is_32(client, monkeypatch):
+    _, headers = _sign_in_google(client, monkeypatch, DEV_EMAIL, 'Dev')
+    too_long = "a" * 33
+    res = client.post(
+        "/api/dev/contributors",
+        headers=headers,
+        json={"github_login": "len-maint", "role": "maintainer", "maintainer_actor": too_long},
+    )
+    assert res.status_code == 422, res.text
+    ok = client.post(
+        "/api/dev/contributors",
+        headers=headers,
+        json={"github_login": "len-maint", "role": "maintainer", "maintainer_actor": "a" * 32},
+    )
+    assert ok.status_code == 201, ok.text

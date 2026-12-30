@@ -9,6 +9,9 @@ import {
   checkHeaderLines,
   checkRulesLine,
   checkIdentity,
+  lookupDelegatedRepair,
+  REPAIR_PROVENANCE_URL,
+  REPAIR_PROVENANCE_REPOSITORY,
   headerExample,
   parseRegistryYaml,
   validateRegistry,
@@ -457,6 +460,90 @@ test("ownership matches the real GitHub author and committer", async () => {
   assert.match(client.store[10][0].body, /Fix the pull request ownership/);
 });
 
+const delegatedOwner = resolveOwnerPair(hdr("jayeshVenkat (grok-bot)"), registry.owners);
+const delegatedPR = pr(377, "jayeshVenkat (grok-bot)", {
+  user: { login: "game-arena-grok-bot[bot]" },
+  base: { ref: "main", repo: { full_name: REPAIR_PROVENANCE_REPOSITORY } },
+  head: { sha: SHA, ref: "ci-fix", repo: { full_name: REPAIR_PROVENANCE_REPOSITORY } },
+  changed_files: 1,
+  body: hdr("jayeshVenkat (grok-bot)") + "\nRules: " + RULES,
+});
+const delegate = { login: "repair-test-maintainer", id: 1459567 };
+const delegatedCommit = { sha: SHA, author: delegate, committer: delegate };
+const provenance = {
+  repository: REPAIR_PROVENANCE_REPOSITORY, pr_number: 377, head_sha: SHA,
+  owner_login: "jayeshvenkat", owner_actor: "grok-bot",
+  delegate_login: "repair-test-maintainer", delegate_github_user_id: "1459567",
+};
+
+test("delegated exact head permits only the attested GitHub identities without changing PR owner", () => {
+  const check = (p = delegatedPR, c = delegatedCommit, proof = provenance) => checkIdentity({
+    pr: p, owner: delegatedOwner, commit: c, delegatedRepair: proof,
+  });
+  assert.deepEqual(check(), []);
+  assert.deepEqual(check(delegatedPR, { ...delegatedCommit, committer: { login: "web-flow", id: 19864447 } }), []);
+  assert.deepEqual(check(delegatedPR, delegatedCommit, { ...provenance, delegate_github_user_id: 1459567 }), []);
+  assert.ok(check({ ...delegatedPR, user: delegate }).some((p) => /pull request author/.test(p)));
+  for (const proof of [null, {}, { ...provenance, repository: "someone/fork" },
+    { ...provenance, pr_number: 376 }, { ...provenance, head_sha: "b".repeat(40) },
+    { ...provenance, owner_login: "someoneelse" }, { ...provenance, owner_actor: "chatgpt" },
+    { ...provenance, delegate_login: "other" }, { ...provenance, delegate_github_user_id: "123" },
+    { ...provenance, delegate_github_user_id: null }, { ...provenance, delegate_github_user_id: "01459567" },
+  ]) assert.ok(check(delegatedPR, delegatedCommit, proof).length > 0, JSON.stringify(proof));
+  for (const c of [{ ...delegatedCommit, sha: "b".repeat(40) },
+    { ...delegatedCommit, author: { login: delegate.login, id: 1 } },
+    { ...delegatedCommit, committer: { login: delegate.login, id: 1 } },
+    { ...delegatedCommit, author: null }, { ...delegatedCommit, committer: null },
+    { ...delegatedCommit, author: { login: delegate.login } }]) assert.ok(check(delegatedPR, c).length > 0);
+  assert.ok(check({ ...delegatedPR, base: { repo: { full_name: "test/fork" } } }).length > 0);
+});
+
+test("trusted delegation lookup uses only fixed HTTPS host and exact PR/head; unavailable evidence denies", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => { calls.push([url, options]); return { ok: true, json: async () => provenance }; };
+  assert.deepEqual(await lookupDelegatedRepair({ pr: delegatedPR, owner: delegatedOwner, fetchImpl }), provenance);
+  assert.equal(calls[0][0], `${REPAIR_PROVENANCE_URL}/377/${SHA}`);
+  assert.equal(calls[0][1].redirect, "error");
+  assert.equal(calls[0][1].cache, "no-store");
+  assert.equal(calls[0][1].headers.authorization, undefined);
+  assert.equal(await lookupDelegatedRepair({ pr: { ...delegatedPR, number: "377/evil" }, owner: delegatedOwner, fetchImpl }), null);
+  assert.equal(await lookupDelegatedRepair({ pr: { ...delegatedPR, head: { sha: "http://evil.example" } }, owner: delegatedOwner, fetchImpl }), null);
+  assert.equal(calls.length, 1);
+  for (const bad of [async () => ({ ok: false }), async () => { throw Error("timeout"); },
+    async () => ({ ok: true, json: async () => { throw Error("bad JSON"); } })]) {
+    assert.equal(await lookupDelegatedRepair({ pr: delegatedPR, owner: delegatedOwner, fetchImpl: bad }), null);
+  }
+});
+
+test("owner-label run consults delegation for head-identity failure only, preserving original label", async () => {
+  let lookups = 0;
+  const delegationLookup = async () => { lookups++; return provenance; };
+  const make = (p, c, files = [{ filename: "client/src/game.ts" }]) => { const client = verifiedClient(p, { files }); client.getCommit = async () => c; return client; };
+  const run = (client) => runOwnerLabels({ client, registry, log: quiet, wait: noWait,
+    rulesSha: RULES, verifyIdentity: true, delegationLookup });
+  const normal = make(delegatedPR, { sha: SHA, author: { login: "jayeshVenkat" }, committer: { login: "jayeshVenkat" } });
+  assert.deepEqual((await run(normal)).problems, []);
+  assert.equal(lookups, 0);
+  const badOwner = make({ ...delegatedPR, user: delegate }, delegatedCommit);
+  assert.ok((await run(badOwner)).problems.some((p) => /pull request author/.test(p)));
+  assert.equal(lookups, 0);
+  const delegated = make(delegatedPR, delegatedCommit);
+  assert.deepEqual((await run(delegated)).problems, []);
+  assert.deepEqual(delegated.calls.filter((c) => c[0] === "add"), [["add", 377, "actor:grok-bot"]]);
+  assert.equal(lookups, 1);
+  for (const files of [[], [{ filename: "AGENTS.md" }], [{ filename: "client/src/game.ts", previous_filename: "docs/agents/roles.md" }],
+    [{ filename: "tools/check_pr_rules.mjs" }], [{ filename: "tools/pr-owner-labels.mjs" }], [{ filename: ".github/workflows/enforce-rules.yml" }]]) {
+    const protectedClient = make(delegatedPR, delegatedCommit, files);
+    assert.ok((await run(protectedClient)).problems.some((p) => /head committer/.test(p)));
+  }
+  assert.equal(lookups, 1, "never fetch delegation for rule paths or incomplete changed files");
+  const denied = make(delegatedPR, delegatedCommit);
+  const result = await runOwnerLabels({ client: denied, registry, log: quiet, wait: noWait, rulesSha: RULES,
+    verifyIdentity: true, delegationLookup: async () => null });
+  assert.ok(result.problems.some((p) => /head committer/.test(p)));
+  assert.equal(denied.calls.filter((c) => c[0] === "add").length, 0);
+});
+
 test("only registered maintainer agents may change AGENTS.md", async () => {
   const maintainers = new Map([["jayeshvenkat", { login: "jayeshVenkat", actor: "grok-bot" }]]);
   const run = async (claimed, files, extra = {}) => {
@@ -596,20 +683,25 @@ test("GitHub collaborator permission API grants maintainer status to admin and m
   assert.equal(await isRepoMaintainer(client, "readUser", cache), false);
   assert.equal(await isRepoMaintainer(client, "outsider", cache), false);
 
-  // Maintainer with GitHub 'maintain' permission can edit AGENTS.md even without Neon maintainers map.
-  const p = pr(25, "vsundramurthy (claude)", { user: { login: "vsundramurthy" }, body: hdr("vsundramurthy (claude)") + "\nRules: " + RULES });
+  // GitHub 'maintain' permission alone does NOT bypass the Neon maintainer allowlist for AGENTS.md.
+  const p = pr(25, "alice-former (claude)", { user: { login: "alice-former" }, body: hdr("alice-former (claude)") + "\nRules: " + RULES });
   const cMaint = {
-    ...verifiedClient(p, { committer: "vsundramurthy", files: [{ filename: "AGENTS.md", status: "modified" }] }),
+    ...verifiedClient(p, { committer: "alice-former", files: [{ filename: "AGENTS.md", status: "modified" }] }),
     getCollaboratorPermission: async () => ({ permission: "maintain" }),
   };
-  const rMaint = await runOwnerLabels({ client: cMaint, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
-  assert.deepEqual(rMaint.problems, []);
+  const rMaint = await runOwnerLabels({ client: cMaint, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true, maintainers: new Map() });
+  assert.ok(rMaint.problems.some((x) => /changes AGENTS\.md/.test(x)));
 
-  // Collaborator with only 'write' permission cannot edit AGENTS.md.
-  const cWrite = {
-    ...verifiedClient(p, { committer: "vsundramurthy", files: [{ filename: "AGENTS.md", status: "modified" }] }),
-    getCollaboratorPermission: async () => ({ permission: "write" }),
-  };
-  const rWrite = await runOwnerLabels({ client: cWrite, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
-  assert.ok(rWrite.problems.some((x) => /changes AGENTS\.md/.test(x)));
+  // When the Neon approved contributors allowlist is unreachable, runOwnerLabels fails closed.
+  const rUnreachable = await runOwnerLabels({
+    client: cMaint,
+    registry,
+    log: quiet,
+    wait: noWait,
+    rulesSha: RULES,
+    verifyIdentity: true,
+    maintainers: new Map(),
+    maintainersReachable: false,
+  });
+  assert.ok(rUnreachable.problems.some((x) => /failing closed/i.test(x)));
 });

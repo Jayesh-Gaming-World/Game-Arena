@@ -691,6 +691,9 @@ def init_feedback() -> None:
                 f"idx_{table}_fixer_actor",
                 f"CREATE INDEX IF NOT EXISTS idx_{table}_fixer_actor ON {table} (fixer_actor)",
             )
+        # Keep lesson ordering based on actual edits. Older rows fall back to created_at.
+        for table in ("feedback", "private_feedback"):
+            _add_missing_columns(connection, table, [("updated_at", "TIMESTAMPTZ")])
         # Feedback #96: the stored reporter name was called player_name. Rename it in place on both
         # tables so existing rows keep their value; running again is a no-op.
         for table in ("feedback", "private_feedback"):
@@ -969,7 +972,8 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
                 else:
                     assignments.append("author_phase_at = NOW()")
             row = connection.execute(
-                f"UPDATE {table} SET {', '.join(assignments)} WHERE id = %s RETURNING {FEEDBACK_COLUMNS}",
+                f"UPDATE {table} SET {', '.join(assignments)}, updated_at = clock_timestamp() "
+                f"WHERE id = %s RETURNING {FEEDBACK_COLUMNS}",
                 (*values, feedback_id),
             ).fetchone()
             # Keep the reusable structured learning source in the same transaction.
@@ -977,6 +981,8 @@ def _update(feedback_id: int, changes: dict, actor: str | None = None, *,
 
             sync_feedback_learning(connection, table, row)
             connection.commit()
+            from app.lesson_catalog import invalidate_cache
+            invalidate_cache()
             return FeedbackOut(**row)
     raise HTTPException(status_code=404, detail="Feedback not found")
 
