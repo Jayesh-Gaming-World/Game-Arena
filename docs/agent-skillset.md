@@ -17,7 +17,7 @@ It is web-only and lazy-loaded from the Developer menu, so players never downloa
 
 ## Data model (Neon Postgres)
 
-Created and seeded idempotently at startup by `init_agent_skillset()` from `app.db.init_db`. Read paths never run DDL.
+Created and seeded idempotently at startup by `init_agent_skillset()` from `backend/app/schema_registry.py` as part of database initialization. Read paths never run DDL.
 
 | Table | Key | Columns |
 | --- | --- | --- |
@@ -84,9 +84,9 @@ Every write returns the refreshed overview.
 
 ## Files
 
-- Backend: `backend/app/dev_agent_skillset.py`, wired in `backend/app/main.py` and `backend/app/db.py`.
+- Backend: `backend/app/dev_agent_skillset.py`, wired in `backend/app/dev_control_routes.py` (API routes) and `backend/app/schema_registry.py` (database tables and seed).
 - Frontend: `client/src/dev/AgentSkillsetPage.web.tsx`, `AgentSkillsetPage.tsx` (native stub), `agentSkillset.css`, `agentSkillsetModel.ts`, `agentSkillsetApi.ts`, and the **Agent Skillset** entry in `DeveloperTools.tsx`.
-- Tests: `backend/tests/test_dev_agent_skillset.py` and `tools/agent-skillset.browser.mjs` (desktop 1280×800, mobile 390×844, landscape 844×390).
+- Tests: `backend/tests/test_dev_agent_skillset.py` and `tools/agent-skillset.browser.mjs` (desktop 1280×800, mobile 390×844, landscape 844×390), run by the Browser tests workflow.
 
 ## Reusing this on another project
 

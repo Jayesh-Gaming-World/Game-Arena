@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
+import { gameCatalog } from "./game-catalog-fixture.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const web = resolve(import.meta.dirname, "../web");
@@ -214,7 +215,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
     if (path.startsWith("/api/")) {
       if (path === "/api/version") return route.fulfill({ json: build });
       if (path === "/api/me") return route.fulfill({ json: { display_name: "ArenaTester", provider: "google", games_played: 0, best_score: 0, average_score: 0, progress_scope: "fixture", is_dev: true } });
-      if (path === "/api/games/status") return route.fulfill({ json: { games: [] } });
+      if (path === "/api/games/status") return route.fulfill({ json: gameCatalog() });
       if (path === "/api/dev/active-players") return route.fulfill({ json: { summary: { total_online: 1, playing: 0, hanging_out: 1, solo: 0, dual: 0, one_v_one: 0, desktop: 1, mobile: 0, tablet: 0 }, players: [], active_window_seconds: 90 } });
       if (path === "/api/dev/agent-skillset" && request.method() === "GET") return route.fulfill({ json: overview(state) });
       if (path.startsWith("/api/dev/agent-skillset/")) {
@@ -254,7 +255,7 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   const dialog = page.getByRole("dialog", { name: "Developer Agent Skillset" });
   await dialog.waitFor();
   await dialog.locator(".devsk-bot").first().waitFor();
-  await assertHeaderAndLayoutClean(page, label + " bots");
+  await assertHeaderAndLayoutClean(page, label + " agents");
   assert.equal(await dialog.locator(".devsk-bot").count(), 3, label + " should list 3 bots");
   assert.equal(await dialog.getByRole("tab", { name: "Agent Assignments" }).getAttribute("aria-selected"), "true", label + " Agent Assignments is default");
 
@@ -310,6 +311,71 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   assert.ok(writes.some((w) => w.path.endsWith("/assignments") && w.body.enabled === false), label + " unassign sent");
   assert.ok(writes.some((w) => w.path.endsWith("/assignments") && w.body.enabled === true), label + " assign sent");
   await assertHeaderAndLayoutClean(page, label + " after edits");
+
+  // Stale refreshes must not replace the result of a later write, whether they succeed or fail.
+  function deferred() {
+    let resolvePromise;
+    const promise = new Promise((done) => { resolvePromise = done; });
+    return { promise, resolve: resolvePromise };
+  }
+  const refreshControl = dialog.locator(".devsk-controls > button", { hasText: /^(Refresh|Loading…)$/ });
+  const prAccess = access.locator(".devsk-cap", { hasText: "GitHub PR write" });
+  for (const staleOutcome of ["success", "failure"]) {
+    const stale = overview(state);
+    const readStarted = deferred(), releaseRead = deferred(), readDone = deferred();
+    const writeStarted = deferred(), releaseWrite = deferred();
+    const readUrl = site + "/api/dev/agent-skillset";
+    const writeUrl = readUrl + "/capabilities";
+
+    await page.route(readUrl, async (route) => {
+      readStarted.resolve();
+      await releaseRead.promise;
+      try {
+        if (staleOutcome === "success") await route.fulfill({ json: stale });
+        else await route.fulfill({ status: 500, json: { detail: "Stale refresh failed." } });
+      } finally {
+        readDone.resolve();
+      }
+    });
+    await page.route(writeUrl, async (route) => {
+      writeStarted.resolve();
+      await releaseWrite.promise;
+      await route.fallback();
+    });
+
+    await refreshControl.click();
+    await readStarted.promise;
+    await prAccess.locator(".devsk-toggle").click();
+    await writeStarted.promise;
+    assert.equal(await refreshControl.count(), 1, label + " refresh control exists");
+    assert.equal(await refreshControl.isDisabled(), true, label + " Refresh is disabled during a write");
+    const writeResponse = page.waitForResponse((response) => response.url() === writeUrl);
+    releaseWrite.resolve();
+    await (await writeResponse).finished();
+    await dialog.getByRole("button", { name: "Refresh", exact: true }).waitFor();
+    const expectedStatus = state.bots[0].grants.github_pr_write;
+    await page.waitForFunction((status) => {
+      const rows = Array.from(document.querySelectorAll('[data-bot-key="jayeshvenkat/grok-bot"] .devsk-cap'));
+      return rows.some((row) => row.textContent.includes("GitHub PR write") && row.getAttribute("data-status") === status);
+    }, expectedStatus);
+
+    const readResponse = page.waitForResponse((response) => response.url() === readUrl && response.request().method() === "GET");
+    releaseRead.resolve();
+    await (await readResponse).finished();
+    await readDone.promise;
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.equal(await prAccess.getAttribute("data-status"), expectedStatus, label + " stale " + staleOutcome + " refresh keeps the later write");
+    assert.equal(await dialog.getByText("Stale refresh failed.").count(), 0, label + " stale refresh error is ignored");
+    assert.equal(await refreshControl.isEnabled(), true, label + " Refresh is enabled after the write");
+    await page.unroute(readUrl);
+    await page.unroute(writeUrl);
+  }
+
+  // A fresh refresh after writing still loads the current server state.
+  const freshResponse = page.waitForResponse((response) => response.url() === site + "/api/dev/agent-skillset" && response.request().method() === "GET");
+  await refreshControl.click();
+  await (await freshResponse).finished();
+  await dialog.getByRole("button", { name: "Refresh", exact: true }).waitFor();
 
   // Skills Catalog tab.
   await dialog.getByRole("tab", { name: "Skills Catalog" }).click();

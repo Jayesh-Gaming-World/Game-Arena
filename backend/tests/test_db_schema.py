@@ -8,8 +8,8 @@ from app import (
     pr_lifecycle, presence, review_knowledge, user_lookup_indexes, wallet,
 )
 import tools
-from app import bot_actions
 from app import dev_agent_skillset
+from app import bot_actions
 from app.schema_registry import initialize_core_schema
 
 
