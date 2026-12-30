@@ -663,7 +663,7 @@ def delegated_repair(claim_db, monkeypatch):
     feedback_id = report(pr)
     with db.get_connection() as connection:
         connection.execute(
-            "TRUNCATE pr_repair_delegations, pr_repair_provenance")
+            "TRUNCATE pr_repair_delegations, pr_repair_provenance, pr_repair_delegation_audit RESTART IDENTITY")
         original_owner_id = connection.execute(
             "SELECT mcp_github_user_id FROM approved_contributors WHERE github_login_lower = %s", (LOGIN,)
         ).fetchone()["mcp_github_user_id"]
@@ -695,7 +695,7 @@ def delegated_repair(claim_db, monkeypatch):
         yield pr, feedback_id, raw, params, identity, invoke
     finally:
         with db.get_connection() as connection:
-            connection.execute("TRUNCATE pr_repair_delegations, pr_repair_provenance")
+            connection.execute("TRUNCATE pr_repair_delegations, pr_repair_provenance, pr_repair_delegation_audit RESTART IDENTITY")
             connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = 'delegate-user'")
             connection.execute(
                 "UPDATE approved_contributors SET mcp_github_user_id = %s WHERE github_login_lower = %s",
@@ -723,7 +723,9 @@ def test_delegation_default_off_shared_claim_disable_and_owner_preserved(delegat
     assert pr_lifecycle.set_repair_delegation(pr, False, "developer:7")["enabled"] is False
     assert invoke("renew_pr_claim", proof(params, result))["job"]["generation"] == job["generation"]
     assert invoke("claim_pr_job", params)["reason"] == "already_acquired"
-    invoke("release_pr_claim", proof(params, result))
+    released = invoke("release_pr_claim", proof(params, result))["job"]
+    assert all(released[key] is None for key in ("executor_login", "executor_actor", "executor_github_user_id"))
+    assert invoke("get_pr_job", {"pr_number": pr, "job_type": READY, "actor": params["actor"]})["job"] is None
     with pytest.raises(LifecycleError, match="disabled"):
         invoke("claim_pr_job", params)
     assert attempt(owner)["acquired"] is True
@@ -827,3 +829,147 @@ def test_delegation_rejects_initial_draft_and_untrusted_sendback(delegated_repai
         invoke("claim_pr_job", params)
     comments[0]["user"] = {"type": "Bot", "login": "github-actions[bot]", "id": 41898282}
     assert invoke("claim_pr_job", params)["acquired"]
+
+
+def _expire_delegated_action(pr):
+    with db.get_connection() as connection:
+        connection.execute("""
+            UPDATE pr_lifecycle_jobs SET lease_expires_at = clock_timestamp() - interval '10 minutes',
+                action_started_at = clock_timestamp() - interval '10 minutes' WHERE pr_number = %s
+        """, (pr,))
+
+
+def test_recovery_cancels_unapplied_revoked_delegate_candidate_only_after_exact_readback(delegated_repair, monkeypatch):
+    from app.mcp_oauth import Identity, WRITE
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    initial = proof(params, invoke("claim_pr_job", params))
+    invoke("begin_pr_action", initial | {"action": pr_lifecycle.PUSH_REPAIR, "candidate_head_sha": OTHER_HEAD})
+    cancel = {"action": pr_lifecycle.PUSH_REPAIR, "verified_not_applied": True}
+    with pytest.raises(LifecycleError, match="reconciliation generation"):
+        invoke("cancel_pr_action", initial | cancel)
+    with db.get_connection() as connection:
+        connection.execute("UPDATE approved_contributors SET status='revoked' WHERE github_login_lower = %s", (identity.login,))
+    assert pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD) is None
+    pr_lifecycle.set_repair_delegation(pr, False, "developer:7")
+    owner_id = Identity(LOGIN, "1234", frozenset({WRITE}))
+    owner_params = args(pr, feedback_id, invocation="owner-recovery")
+    def owner(name, payload):
+        return dispatch(name, payload, LOGIN, identity=owner_id)
+    assert owner("claim_pr_job", owner_params)["reason"] == "action_in_flight"
+    _expire_delegated_action(pr)
+    takeover = owner("claim_pr_job", owner_params)
+    assert takeover["reason"] == "reconcile_action"
+    recovery = proof(owner_params, takeover)
+    with pytest.raises(LifecycleError, match="original candidate committer"):
+        owner("retry_pr_action", recovery | cancel)
+    with pytest.raises(LifecycleError, match="unresolved action"):
+        owner("release_pr_claim", recovery)
+    with pytest.raises(LifecycleError, match="verified_not_applied"):
+        owner("cancel_pr_action", recovery | cancel | {"verified_not_applied": False})
+    with pytest.raises(LifecycleError, match="authenticated active maintainer"):
+        dispatch("cancel_pr_action", recovery | cancel, LOGIN)
+    for head in (OTHER_HEAD, "c" * 40):
+        raw["head"]["sha"] = head
+        with pytest.raises(LifecycleError, match="expected repair revision"):
+            owner("cancel_pr_action", recovery | cancel)
+    raw["head"]["sha"] = OTHER_HEAD
+    with pytest.raises(LifecycleError, match="revoked delegated push provenance"):
+        owner("finish_pr_action", recovery | {"action": pr_lifecycle.PUSH_REPAIR, "verified": True})
+    raw["head"]["sha"] = HEAD
+    with monkeypatch.context() as unavailable:
+        def fail(_):
+            raise LifecycleError("GitHub unavailable")
+        unavailable.setattr(pr_lifecycle, "_fetch_repair_pr", fail)
+        with pytest.raises(LifecycleError, match="GitHub unavailable"):
+            owner("cancel_pr_action", recovery | cancel)
+    cancelled = owner("cancel_pr_action", recovery | cancel)["job"]
+    assert cancelled["active_action"] is None
+    assert cancelled["candidate_head_sha"] is None
+    assert pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD) is None
+    with db.get_connection() as connection:
+        provenance = connection.execute("SELECT * FROM pr_repair_provenance WHERE pr_number = %s", (pr,)).fetchone()
+        assert provenance["cancelled_at"] is not None and not provenance["verified"]
+    with pytest.raises(LifecycleError):
+        invoke("finish_pr_action", initial | {"action": pr_lifecycle.PUSH_REPAIR, "verified": True})
+    owner("release_pr_claim", recovery)
+    assert owner("claim_pr_job", args(pr, feedback_id, invocation="new-repair"))["acquired"]
+
+
+def test_recovery_retry_cannot_cancel_until_a_later_generation(delegated_repair):
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    initial = proof(params, invoke("claim_pr_job", params))
+    push = {"action": pr_lifecycle.PUSH_REPAIR, "candidate_head_sha": OTHER_HEAD}
+    invoke("begin_pr_action", initial | push)
+    _expire_delegated_action(pr)
+    retry_params = params | {"invocation_id": "retry-original"}
+    retry = proof(retry_params, invoke("claim_pr_job", retry_params))
+    assert pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD) is None
+    cancel = {"action": pr_lifecycle.PUSH_REPAIR, "verified_not_applied": True}
+    invoke("retry_pr_action", retry | cancel)
+    assert pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD) is not None
+    with pytest.raises(LifecycleError, match="retry is in flight"):
+        invoke("cancel_pr_action", retry | cancel)
+    _expire_delegated_action(pr)
+    later_params = params | {"invocation_id": "another-recovery"}
+    later = proof(later_params, invoke("claim_pr_job", later_params))
+    assert invoke("cancel_pr_action", later | cancel)["job"]["active_action"] is None
+    with pytest.raises(LifecycleError, match="Candidate provenance already exists"):
+        invoke("begin_pr_action", later | push)
+    invoke("begin_pr_action", later | push | {"candidate_head_sha": "c" * 40})
+
+
+def test_verified_provenance_survives_revocation_and_toggle_audit_is_append_only(delegated_repair):
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    first = pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    assert pr_lifecycle.set_repair_delegation(pr, True, "developer:8") == first
+    initial = proof(params, invoke("claim_pr_job", params))
+    invoke("begin_pr_action", initial | {"action": pr_lifecycle.PUSH_REPAIR, "candidate_head_sha": OTHER_HEAD})
+    raw["head"]["sha"] = OTHER_HEAD
+    invoke("finish_pr_action", initial | {"action": pr_lifecycle.PUSH_REPAIR, "verified": True})
+    invoke("release_pr_claim", initial)
+    verified = pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD)
+    off = pr_lifecycle.set_repair_delegation(pr, False, "developer:8")
+    assert pr_lifecycle.set_repair_delegation(pr, False, "developer:7") == off
+    pr_lifecycle.set_repair_delegation(pr, True, "developer:9")
+    with db.get_connection() as connection:
+        connection.execute("UPDATE approved_contributors SET status='revoked' WHERE github_login_lower = %s", (identity.login,))
+        rows = connection.execute("SELECT * FROM pr_repair_delegation_audit WHERE pr_number = %s ORDER BY id", (pr,)).fetchall()
+        assert [(row["previous_enabled"], row["enabled"], row["changed_by"]) for row in rows] == [
+            (False, True, "developer:7"), (True, False, "developer:8"), (False, True, "developer:9")]
+        assert all((row["owner_login"], row["owner_actor"], row["feedback_id"]) == (LOGIN, ACTOR, feedback_id) for row in rows)
+    assert verified is not None and pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD) == verified
+
+
+def test_enabled_second_delegate_can_cancel_original_revoked_delegate_reservation(delegated_repair):
+    from app.mcp_oauth import Identity, WRITE
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    first = proof(params, invoke("claim_pr_job", params))
+    invoke("begin_pr_action", first | {"action": pr_lifecycle.PUSH_REPAIR, "candidate_head_sha": OTHER_HEAD})
+    second_identity = Identity("second-delegate", "6789", frozenset({WRITE}))
+    with db.get_connection() as connection:
+        connection.execute("UPDATE approved_contributors SET status='revoked' WHERE github_login_lower = %s", (identity.login,))
+        connection.execute("""
+            INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by, mcp_github_user_id)
+            VALUES ('second-delegate', 'second-delegate', 'owner', 'active', 'test', '6789')
+        """)
+    try:
+        second_params = params | {"actor": "second-bot", "invocation_id": "second-repair"}
+        def second(name, payload):
+            return dispatch(name, payload, second_identity.login, identity=second_identity)
+        assert second("claim_pr_job", second_params)["reason"] == "action_in_flight"
+        _expire_delegated_action(pr)
+        raw["mergeable"] = True  # recovery is not gated on an old conflict comment
+        takeover = second("claim_pr_job", second_params)
+        assert takeover["acquired"] and takeover["reason"] == "reconcile_action"
+        assert pr_lifecycle.get_repair_provenance(pr, OTHER_HEAD) is None
+        recovery = proof(second_params, takeover)
+        job = second("cancel_pr_action", recovery | {"action": pr_lifecycle.PUSH_REPAIR, "verified_not_applied": True})["job"]
+        assert job["owner_login"] == LOGIN and job["actor"] == ACTOR
+        assert job["executor_login"] == second_identity.login and job["active_action"] is None
+        second("release_pr_claim", recovery)
+    finally:
+        with db.get_connection() as connection:
+            connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = 'second-delegate'")

@@ -18,7 +18,7 @@ CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest())
 EXPECTED_WRITER_TOOLS = {
     "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
-    "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
+    "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action", "cancel_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge",
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
     # Bot action catalog (Feedback #299). Admin-only tools appear only for active Owners.
@@ -28,7 +28,7 @@ EXPECTED_WRITER_TOOLS = {
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
-    "publish_ci_queue_observation",
+    "publish_ci_queue_observation", "list_repair_delegations",
     # Bot action catalog admin tools are visible to the live database Owner.
     "add_action_category", "update_admin_action_request",
 }
@@ -502,6 +502,24 @@ def test_tools_end_to_end(client, github):
     assert "reporter" not in str(rule) and "Moved the bat hitbox." not in str(rule)
     assert call(client,token,"triage_feedback",id=first,learning=None)["isError"] is False
     assert not call(client,token,"get_review_knowledge",q="Stabilize the bat collision check.")["structuredContent"]["rules"]
+
+
+def test_repair_delegations_require_active_owner(client, github):
+    _, owner = sign_in(client, github, "jayeshvenkat")
+    visible = call(client, owner["access_token"], "list_repair_delegations", actor="chatgpt")
+    assert visible["isError"] is False
+    assert isinstance(visible["structuredContent"]["delegations"], list)
+
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    token = contributor["access_token"]
+    me = call(client, token, "who_am_i")["structuredContent"]
+    assert me["role"] == "writer"
+    assert me["maintainer_authorized"] is False
+    denied = call(client, token, "list_repair_delegations", actor="chatgpt")
+    assert denied["isError"] is True
+    assert "active Owner" in denied["content"][0]["text"]
+    assert "structuredContent" not in denied
 
 
 def test_reader_cannot_write(client, github):

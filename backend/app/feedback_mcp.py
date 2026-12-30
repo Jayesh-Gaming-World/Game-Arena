@@ -58,6 +58,10 @@ INSTRUCTIONS = (
     "list_repair_delegations, verify draft exact-head eligibility, and claim using your own actor. "
     "Reserve push_delegated_head with candidate_head_sha before a delegated push, then independently verify "
     "the GitHub head, finish that action and claim the new head with the same invocation before mark_ready. "
+    "After lease and action-grace expiry, only the acquired reconciliation generation may cancel an inherited "
+    "delegated push with cancel_pr_action when trusted GitHub still shows the exact prior head; never cancel "
+    "an uncertain or applied push, never reuse a cancelled candidate, and never retry another committer's push. "
+    "Verified provenance records historical attribution; unverified evidence requires the original committer's live authorization. "
     "Do not use delegation for reviews, initial builds, post-merge jobs, or to bypass approval. "
     "Never wait for a ci-green note, never rerun failed jobs and never push empty commits. "
     "Review knowledge is OPTIONAL and never blocks marking ready, review or merge: if get_review_knowledge is listed you may "
@@ -310,7 +314,7 @@ TOOLS.extend(
 )
 LIFECYCLE_TOOL_NAMES = frozenset(item["name"] for item in pr_lifecycle.TOOL_DEFINITIONS)
 BOT_COLLABORATION_TOOL_NAMES = frozenset(item["name"] for item in bot_collaboration.TOOL_DEFINITIONS)
-MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning", "list_maintainer_apps"))
+MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning", "list_maintainer_apps", "list_repair_delegations", "cancel_pr_action"))
 BOT_COLLABORATION_READ_TOOLS = frozenset(("get_request_status", "list_my_requests"))
 TOOLS.extend(
     _tool(item["name"], item["title"], item["description"],

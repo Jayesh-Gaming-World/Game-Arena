@@ -91,6 +91,11 @@ def init_pr_lifecycle() -> None:
         # Additive, idempotent migration for an existing coordination table.
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS action_started_generation BIGINT")
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS action_retry_granted BOOLEAN NOT NULL DEFAULT FALSE")
+        connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS action_retry_generation BIGINT")
+        connection.execute("""
+            UPDATE pr_lifecycle_jobs SET action_retry_generation = generation
+            WHERE active_action IS NOT NULL AND action_retry_granted AND action_retry_generation IS NULL
+        """)
         # Older checkpoints may contain a proof that has already been discarded.
         # Keep them for owner reconciliation but withhold them from the monitor.
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS checkpoint_redacted BOOLEAN NOT NULL DEFAULT FALSE")
@@ -148,6 +153,10 @@ def init_pr_lifecycle() -> None:
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS executor_github_user_id TEXT")
         connection.execute("ALTER TABLE pr_lifecycle_jobs ADD COLUMN IF NOT EXISTS candidate_head_sha TEXT")
         connection.execute("""
+            UPDATE pr_lifecycle_jobs SET executor_login = NULL, executor_actor = NULL, executor_github_user_id = NULL
+            WHERE worker_id IS NULL AND executor_login IS NOT NULL
+        """)
+        connection.execute("""
             DO $$
             DECLARE existing RECORD;
             BEGIN
@@ -182,6 +191,21 @@ def init_pr_lifecycle() -> None:
                 updated_at TIMESTAMPTZ NOT NULL
             )
         """)
+        # Append each actual toggle transition in the same transaction as state.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS pr_repair_delegation_audit (
+                id BIGSERIAL PRIMARY KEY,
+                pr_number INTEGER NOT NULL CHECK (pr_number > 0),
+                feedback_id INTEGER NOT NULL CHECK (feedback_id > 0),
+                owner_login TEXT NOT NULL,
+                owner_actor TEXT NOT NULL,
+                previous_enabled BOOLEAN NOT NULL,
+                enabled BOOLEAN NOT NULL,
+                changed_by TEXT NOT NULL,
+                changed_at TIMESTAMPTZ NOT NULL,
+                CHECK (previous_enabled <> enabled)
+            )
+        """)
         connection.execute("""
             CREATE TABLE IF NOT EXISTS pr_repair_provenance (
                 pr_number INTEGER NOT NULL,
@@ -196,6 +220,9 @@ def init_pr_lifecycle() -> None:
                 PRIMARY KEY (pr_number, head_sha)
             )
         """)
+        # Preserve a cancelled candidate as a tombstone; it must never grant
+        # provenance or be reused after its reservation is fenced.
+        connection.execute("ALTER TABLE pr_repair_provenance ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ")
         # Rename stored stage-4 rows to address_ci_failures. The deprecated
         # ready_for_review value stays allowed by the check so an older server
         # instance writing during a rolling deploy cannot fail; such rows are
@@ -320,6 +347,14 @@ TOOL_DEFINITIONS = [
           "verifying that the inherited action was not applied. The existing action remains locked; "
           "do not call begin_pr_action again. If the outcome is uncertain, stop.",
           {**PROOF, "action": ACTION, "checkpoint": CHECKPOINT,
+           "verified_not_applied": _field("boolean", const=True,
+                                          description="True only after conclusive external read-back.")},
+          (*PROOF, "action", "verified_not_applied")),
+    _tool("cancel_pr_action", "Cancel a verified-unapplied delegated push",
+          "Only the current authenticated active maintainer reconciliation generation may cancel an inherited "
+          "push_delegated_head reservation after trusted GitHub read-back confirms the exact unchanged prior "
+          "head. The abandoned candidate cannot be reused; uncertain, applied, or changed heads remain locked.",
+          {**PROOF, "action": _field("string", const=PUSH_REPAIR), "checkpoint": CHECKPOINT,
            "verified_not_applied": _field("boolean", const=True,
                                           description="True only after conclusive external read-back.")},
           (*PROOF, "action", "verified_not_applied")),
@@ -648,8 +683,13 @@ def set_repair_delegation(pr_number, enabled, actor):
     raw = _fetch_repair_pr(pr_number) if enabled else None
     with get_connection() as connection:
         now = _lock(connection)
+        previous = _delegation(connection, pr_number)
         if enabled:
             feedback_id, owner, owner_actor, _ = _repair_pr(connection, raw, pr_number)
+            if previous is not None and previous["enabled"]:
+                if (previous["feedback_id"], previous["owner_login"], previous["owner_actor"]) != (feedback_id, owner, owner_actor):
+                    raise LifecycleError("Disable the previous delegation before rebinding changed PR ownership.")
+                return {"pr_number": pr_number, "enabled": True, "updated_at": previous["updated_at"].isoformat()}
             row = connection.execute("""
                 INSERT INTO pr_repair_delegations
                     (pr_number, feedback_id, owner_login, owner_actor, enabled, changed_by, updated_at)
@@ -657,19 +697,30 @@ def set_repair_delegation(pr_number, enabled, actor):
                 ON CONFLICT(pr_number) DO UPDATE SET feedback_id = EXCLUDED.feedback_id,
                     owner_login = EXCLUDED.owner_login, owner_actor = EXCLUDED.owner_actor,
                     enabled = TRUE, changed_by = EXCLUDED.changed_by, updated_at = EXCLUDED.updated_at
-                RETURNING pr_number, enabled, updated_at
+                RETURNING *
             """, (pr_number, feedback_id, owner, owner_actor, actor, now)).fetchone()
         else:
             # Disable immediately even if the PR is no longer accessible. No lease is revoked.
+            if previous is not None and not previous["enabled"]:
+                return {"pr_number": pr_number, "enabled": False, "updated_at": previous["updated_at"].isoformat()}
             row = connection.execute("""
                 UPDATE pr_repair_delegations SET enabled = FALSE, changed_by = %s, updated_at = %s
-                WHERE pr_number = %s RETURNING pr_number, enabled, updated_at
+                WHERE pr_number = %s RETURNING *
             """, (actor, now, pr_number)).fetchone()
-        return {**row, "updated_at": row["updated_at"].isoformat()} if row else {
+        before = previous["enabled"] if previous is not None else False
+        if row is not None and before != enabled:
+            connection.execute("""
+                INSERT INTO pr_repair_delegation_audit (pr_number, feedback_id, owner_login, owner_actor,
+                    previous_enabled, enabled, changed_by, changed_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """, (pr_number, row["feedback_id"], row["owner_login"], row["owner_actor"], before, enabled, actor, now))
+        return {"pr_number": row["pr_number"], "enabled": row["enabled"],
+                "updated_at": row["updated_at"].isoformat()} if row else {
             "pr_number": pr_number, "enabled": False, "updated_at": None}
 
 
 def get_repair_provenance(pr_number, head_sha):
+    """Verified attribution is historical; unverified proof requires live authorization."""
     pr_number = _positive_int(pr_number, "pr_number")
     head_sha = _sha(head_sha)
     with get_connection() as connection:
@@ -677,13 +728,16 @@ def get_repair_provenance(pr_number, head_sha):
             SELECT p.pr_number, p.head_sha, p.owner_login, p.owner_actor,
                    p.delegate_github_user_id, p.delegate_login
             FROM pr_repair_provenance p
-            WHERE p.pr_number = %s AND p.head_sha = %s
+            WHERE p.pr_number = %s AND p.head_sha = %s AND p.cancelled_at IS NULL
               AND (p.verified OR EXISTS (
                   SELECT 1 FROM pr_lifecycle_jobs j
                   WHERE j.pr_number = p.pr_number AND j.job_type = 'address_ci_failures'
                     AND j.active_action = 'push_delegated_head' AND j.candidate_head_sha = p.head_sha
                     AND j.head_sha = p.prior_head_sha AND j.owner_login = p.owner_login
                     AND j.actor = p.owner_actor AND j.action_started_generation = p.generation
+                    AND j.executor_login = p.delegate_login
+                    AND j.executor_github_user_id = p.delegate_github_user_id
+                    AND (j.generation = p.generation OR j.action_retry_generation = j.generation)
                     AND EXISTS (SELECT 1 FROM approved_contributors c
                         WHERE c.github_login_lower = p.delegate_login AND c.status = 'active'
                           AND c.role = 'owner' AND c.mcp_github_user_id = p.delegate_github_user_id)
@@ -1035,6 +1089,8 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
     action_arg = args.get("action")
     delegated = job_type == READY and row["executor_login"] is not None
     if action_arg in (PUSH_REPAIR, "mark_ready") and (delegated or action_arg == PUSH_REPAIR):
+        if action_arg == PUSH_REPAIR and not is_mcp_owner(identity, connection=connection):
+            raise LifecycleError("Delegated push actions require an authenticated active maintainer.")
         draft = False if action_arg == "mark_ready" and name == "finish_pr_action" else True
         actual = _repair_pr(connection, raw, pr_number, draft=draft)
         if actual[:3] != (row["feedback_id"], row["owner_login"], row["actor"]):
@@ -1076,7 +1132,7 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
                 raise LifecycleError("Fork sync is already locked for this contributor.")
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET active_action = %s, action_started_at = %s,
-                action_started_generation = generation, action_retry_granted = FALSE,
+                action_started_generation = generation, action_retry_granted = FALSE, action_retry_generation = NULL,
                 checkpoint = COALESCE(%s, checkpoint),
                 checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
@@ -1097,15 +1153,45 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
             candidate = connection.execute("""
                 SELECT delegate_github_user_id FROM pr_repair_provenance WHERE pr_number = %s AND head_sha = %s
             """, (pr_number, row["candidate_head_sha"])).fetchone()
-            if candidate is None or candidate["delegate_github_user_id"] != getattr(identity, "user_id", None):
+            if (candidate is None or candidate["delegate_github_user_id"] != getattr(identity, "user_id", None)
+                    or not is_mcp_owner(identity, connection=connection)):
                 raise LifecycleError("Only the original candidate committer may retry an unapplied delegated push.")
         row = connection.execute("""
-            UPDATE pr_lifecycle_jobs SET action_retry_granted = TRUE, action_started_at = %s,
+            UPDATE pr_lifecycle_jobs SET action_retry_granted = TRUE, action_retry_generation = generation, action_started_at = %s,
                 lease_expires_at = %s, last_renewed_at = %s, checkpoint = COALESCE(%s, checkpoint),
                 checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
         """, (now, now + timedelta(seconds=LEASE_SECONDS[job_type]), now, checkpoint, checkpoint is not None, now,
               pr_number, job_type)).fetchone()
+    elif name == "cancel_pr_action":
+        # No cancellation from the initial invocation (even if it claims not
+        # to have pushed). Takeover must fence the old claim after lease/grace.
+        if action_arg != PUSH_REPAIR or row["active_action"] != PUSH_REPAIR:
+            raise LifecycleError("Only an inherited delegated push can be cancelled.")
+        if args["verified_not_applied"] is not True:
+            raise LifecycleError("verified_not_applied must be true after conclusive read-back.")
+        if row["action_started_generation"] is None or generation <= row["action_started_generation"]:
+            raise LifecycleError("Only a reconciliation generation can cancel an inherited delegated push.")
+        if row["action_retry_generation"] is not None and generation <= row["action_retry_generation"]:
+            raise LifecycleError("A retry is in flight; recover after its lease and action grace expire.")
+        # The independent GitHub read above already required an open eligible
+        # draft at precisely the reserved prior SHA. Never infer from a caller
+        # assertion, a missing candidate, or a different current head.
+        cancelled = connection.execute("""
+            UPDATE pr_repair_provenance SET cancelled_at = %s
+            WHERE pr_number = %s AND head_sha = %s AND prior_head_sha = %s
+              AND generation = %s AND owner_login = %s AND owner_actor = %s
+              AND verified = FALSE AND cancelled_at IS NULL RETURNING head_sha
+        """, (now, pr_number, row["candidate_head_sha"], head_sha, row["action_started_generation"],
+              row["owner_login"], row["actor"])).fetchone()
+        if cancelled is None:
+            raise LifecycleError("Missing pending delegated push provenance; reservation remains locked.")
+        row = connection.execute("""
+            UPDATE pr_lifecycle_jobs SET active_action = NULL, action_started_at = NULL,
+                candidate_head_sha = NULL, action_started_generation = NULL, action_retry_granted = FALSE,
+                action_retry_generation = NULL, checkpoint = COALESCE(%s, checkpoint), checkpoint_redacted = checkpoint_redacted OR %s,
+                updated_at = %s WHERE pr_number = %s AND job_type = %s RETURNING *
+        """, (checkpoint, checkpoint is not None, now, pr_number, job_type)).fetchone()
     elif name == "finish_pr_action":
         action = _choice(args["action"], "action", ACTIONS[job_type])
         if args["verified"] is not True:
@@ -1117,14 +1203,19 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
             raise LifecycleError("Feedback outcome has not been verified; action remains locked.")
         if action == PUSH_REPAIR:
             updated = connection.execute("""
-                UPDATE pr_repair_provenance SET verified = TRUE WHERE pr_number = %s AND head_sha = %s
-                    AND prior_head_sha = %s AND generation = %s RETURNING head_sha
+                UPDATE pr_repair_provenance p SET verified = TRUE WHERE pr_number = %s AND head_sha = %s
+                    AND prior_head_sha = %s AND generation = %s AND cancelled_at IS NULL
+                    AND EXISTS (SELECT 1 FROM approved_contributors c
+                        WHERE c.github_login_lower = p.delegate_login AND c.status = 'active'
+                          AND c.role = 'owner' AND c.mcp_github_user_id = p.delegate_github_user_id FOR SHARE)
+                    RETURNING head_sha
             """, (pr_number, row["candidate_head_sha"], head_sha, row["action_started_generation"])).fetchone()
             if updated is None:
-                raise LifecycleError("Missing delegated push provenance; reconcile without releasing.")
+                raise LifecycleError("Missing or revoked delegated push provenance; reconcile without releasing.")
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET active_action = NULL, action_started_at = NULL,
-                candidate_head_sha = NULL, action_started_generation = NULL, last_verified_action = %s, checkpoint = COALESCE(%s, checkpoint),
+                candidate_head_sha = NULL, action_started_generation = NULL, action_retry_generation = NULL,
+                last_verified_action = %s, checkpoint = COALESCE(%s, checkpoint),
                 checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *
         """, (action, checkpoint, checkpoint is not None, now, pr_number, job_type)).fetchone()
@@ -1167,6 +1258,7 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET worker_id = NULL, invocation_id = NULL,
                 lease_expires_at = NULL, claimed_at = NULL, last_renewed_at = NULL, completed_at = %s,
+                executor_login = NULL, executor_actor = NULL, executor_github_user_id = NULL,
                 checkpoint = COALESCE(%s, checkpoint),
                 checkpoint_redacted = checkpoint_redacted OR %s, updated_at = %s
             WHERE pr_number = %s AND job_type = %s RETURNING *

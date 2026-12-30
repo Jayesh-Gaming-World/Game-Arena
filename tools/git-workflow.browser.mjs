@@ -704,6 +704,10 @@ async function exercise(browser, mobile) {
     assert.equal(await repairSwitch.getAttribute("aria-checked"), "false");
     const repairPaint = async () => {
       if (!mobile) await page.mouse.move(0, 0);
+      // The transparent switch inherits the transient row-transition highlight.
+      // Wait for that independent three-second accent to expire before comparing
+      // exact paint, so ON/OFF is not confused with row telemetry changes.
+      await row(207).locator("xpath=self::*[@data-changed='false']").waitFor({ timeout: 5000 });
       return repairSwitch.screenshot({ animations: "disabled", caret: "hide" });
     };
     const initialRepairPaint = await repairPaint();
@@ -746,6 +750,7 @@ async function exercise(browser, mobile) {
       label + " disabling does not discard the existing delegated lease");
     state = { ...state, rows: state.rows.map(r => r.pr_number === 245 ? { ...r, claims: originalRepairClaims } : r) };
     await refresh();
+    await details.getByText("Delegated executor", { exact: true }).waitFor({ state: "detached" });
 
     if (!mobile) assert.ok(initialRepairPaint.equals(await repairPaint()), label + " turning OFF restores the original paint");
     await details.locator(".devgw-repair-setting").screenshot({ path: "git-workflow-" + label + "-repair-off.png", animations: "disabled", caret: "hide" });
