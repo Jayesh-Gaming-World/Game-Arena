@@ -667,7 +667,8 @@ def test_dynamic_owner_permission_matrix_and_exclusive_claims(client, mailbox, g
     feedback_id = item["id"]
     ok(client, contributor, "triage_feedback", id=feedback_id, status="in_progress",
        fixer_actor="chatgpt")
-    review = dict(actor="review-agent", pr_number=8891, job_type="pr_review",
+    # jayeshVenkat's account must use the grok-bot actor (Feedback #363).
+    review = dict(actor="grok-bot", pr_number=8891, job_type="pr_review",
                   feedback_id=feedback_id, head_sha=HEAD, worker_id="local-primary",
                   invocation_id="shared-review-proof",
                   eligible_at=(datetime.now(timezone.utc)-timedelta(minutes=10)).isoformat())
