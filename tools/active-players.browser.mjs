@@ -242,7 +242,7 @@ async function run(browser, mobile) {
   // #188: keep every developer action visible and reachable in the responsive menu.
   async function checkDeveloperMenu(label, columns, mustFit) {
     const selector = '[id^="developer-tool-"]';
-    const ids = ["feedbacks", "git-workflow", "code-review", "review-knowledge", "players", "games", "boosts", "reload", "economy", "contributors", "test-suites", "agent-skillset", "bot-actions", "startup"];
+    const ids = ["feedbacks", "git-workflow", "code-review", "review-knowledge", "players", "games", "boosts", "reload", "economy", "contributors", "test-suites", "agent-skillset", "bot-actions", "agent-communication", "startup"];
     const menu = page.locator(selector);
     assert.deepEqual(await menu.evaluateAll(nodes => nodes.map(node => node.id)),
       ids.map(id => "developer-tool-" + id), label + " all developer actions remain in order");

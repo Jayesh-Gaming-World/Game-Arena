@@ -71,6 +71,12 @@ const BotActionsPage = lazy(() => import("./BotActionsPage").then((module) => ({
 function BotActionsIcon() {
   return <Text aria-hidden style={styles.glyph}>⚑</Text>;
 }
+
+const AgentCommunicationPage = lazy(() => import("./AgentCommunicationPage").then((module) => ({ default: module.AgentCommunicationPage })));
+
+function AgentCommunicationIcon() {
+  return <Text aria-hidden style={styles.glyph}>✉</Text>;
+}
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
@@ -86,6 +92,7 @@ const TOOLS = [
   { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
   { id: "agent-skillset", label: "Agent Skillset", description: "Agent skill assignments and access readiness", Icon: AgentSkillsetIcon },
   { id: "bot-actions", label: "Bot Actions", description: "Agent Communication: bot action catalog and admin requests", Icon: BotActionsIcon },
+  { id: "agent-communication", label: "Agent Communication", description: "Agent PR inquiries, replies and insights", Icon: AgentCommunicationIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -228,6 +235,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "agent-communication") {
+    return (
+      <Suspense fallback={null}>
+        <AgentCommunicationPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onGitWorkflow={() => setTool("git-workflow")} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -247,6 +262,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
               const locked = id === "reload" && !canReloadAc;
               if (id === "agent-skillset" && Platform.OS !== "web") return null;
               if (id === "bot-actions" && Platform.OS !== "web") return null;
+              if (id === "agent-communication" && Platform.OS !== "web") return null;
               return (
               <Pressable
                 key={id}
