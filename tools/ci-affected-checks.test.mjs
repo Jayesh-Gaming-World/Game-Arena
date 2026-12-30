@@ -62,7 +62,7 @@ test("Node unit tests alone do not start browser suites", () => {
 });
 
 test("developer backend changes run the developer page checks, not game suites", () => {
-  assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Skillset UI"]);
+  assert.deepEqual(run(["backend/app/dev_feedback.py", "backend/app/dev_git_workflow.py"]), ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI", "Agent Skillset UI"]);
 });
 
 test("shared developer control routes run all backend and browser checks", () => {
@@ -81,7 +81,7 @@ test("developer coordination and test catalog select only their documented consu
     "backend/app/bot_admin_actions.py",
     "backend/tests/test_bot_collaboration.py",
   ];
-  const devChecks = ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Skillset UI"];
+  const devChecks = ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI", "Agent Skillset UI"];
   const ready = existsSync(new URL("./ci-backend-dependencies.py", import.meta.url));
   assert.deepEqual(developerFeatureScope(catalog, true).checks, ["Test Suites UI"]);
   assert.equal(developerFeatureScope(catalog, false).kind, "full");
@@ -218,6 +218,14 @@ test("Test Suites dashboard changes run the Test Suites UI browser check", () =>
   assert.deepEqual(run(["client/src/dev/testSuitesModel.ts"]), ["Test Suites UI"]);
   assert.ok(run(["backend/app/dev_test_suites.py"]).includes("Test Suites UI"));
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Test Suites UI" && entry.suite === "Test Suites UI"));
+});
+
+test("Agent Communication dashboard changes run the Agent Communication UI browser check", () => {
+  assert.deepEqual(run(["tools/agent-communication.browser.mjs"]), ["Agent Communication UI"]);
+  assert.deepEqual(run(["client/src/dev/AgentCommunicationPage.web.tsx"]), ["Agent Communication UI"]);
+  assert.deepEqual(run(["client/src/dev/agentCommunicationModel.ts"]), ["Agent Communication UI"]);
+  assert.ok(run(["backend/app/dev_agent_communication.py"]).includes("Agent Communication UI"));
+  assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Communication UI" && entry.suite === "Agent Communication UI"));
 });
 
 test("story game changes run the campaign browser suite", () => {
@@ -422,11 +430,11 @@ test("the generated test suites catalog runs only Test Suites UI", () => {
 test("feature-scoped developer backend files run their own browser checks", () => {
   const skillset = BROWSER_CHECKS.includes("Agent Skillset UI")
     ? ["Agent Skillset UI"]
-    : ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
+    : ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI"];
   const mappings = [
     [["backend/app/dev_git_workflow.py", "backend/tests/test_dev_git_workflow.py"], ["Git Workflow UI"]],
     [["backend/app/dev_test_suites.py", "backend/tests/test_dev_test_suites.py"], ["Test Suites UI"]],
-    [["backend/app/ci_queue.py", "backend/app/review_knowledge.py"], ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Skillset UI"]],
+    [["backend/app/ci_queue.py", "backend/app/review_knowledge.py"], ["Active Players UI", "Git Workflow UI", "Test Suites UI", "Agent Communication UI", "Agent Skillset UI"]],
     [["backend/app/agent_skillsets/bot-admin.json", "backend/app/agent_skillsets/nested/other.yaml", "backend/app/dev_agent_skillset.py", "backend/tests/test_dev_agent_skillset.py"], skillset],
   ];
   for (const [files, expected] of mappings) {

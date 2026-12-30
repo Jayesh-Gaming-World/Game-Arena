@@ -45,7 +45,8 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
-        "Agent Skillset UI"
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_dev_mode.py",
@@ -90,7 +91,8 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
-        "Agent Skillset UI"
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_dev_git_workflow.py",
@@ -120,7 +122,8 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
-        "Agent Skillset UI"
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_bot_collaboration.py",
@@ -150,7 +153,8 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
-        "Agent Skillset UI"
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_bot_collaboration.py",
@@ -187,7 +191,8 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
-        "Agent Skillset UI"
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_bot_collaboration.py",
@@ -224,7 +229,8 @@
         "Active Players UI",
         "Git Workflow UI",
         "Test Suites UI",
-        "Agent Skillset UI"
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_feedback_mcp.py",
@@ -607,6 +613,37 @@
         }
       ],
       "full": false
+    },
+    {
+      "id": "agent-communication",
+      "paths": [
+        "backend/app/dev_agent_communication.py",
+        "client/src/dev/AgentCommunicationPage.tsx",
+        "client/src/dev/AgentCommunicationPage.web.tsx",
+        "client/src/dev/agentCommunication.css",
+        "client/src/dev/agentCommunicationApi.ts",
+        "client/src/dev/agentCommunicationModel.ts"
+      ],
+      "dependsOn": [
+        "core",
+        "bot-collaboration"
+      ],
+      "browserChecks": [
+        "Agent Communication UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_dev_agent_communication.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/agent-communication",
+          "tests": [
+            "backend/tests/test_dev_agent_communication.py"
+          ]
+        }
+      ],
+      "full": false
     }
   ],
   "browserCommandOwners": {
@@ -702,6 +739,9 @@
     ],
     "tools/bot-actions.browser.mjs": [
       "Test Suites UI"
+    ],
+    "tools/agent-communication.browser.mjs": [
+      "Agent Communication UI"
     ]
   }
 }
