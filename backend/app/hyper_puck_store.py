@@ -99,7 +99,7 @@ def wall() -> float:
 
 
 class Store:
-    """One lazily opened connection per worker, guarded by the hub lock."""
+    """One lazily opened connection per worker, guarded by mutex (taken before any hub lock)."""
 
     def __init__(self) -> None:
         self._conn: psycopg.Connection | None = None
@@ -125,15 +125,18 @@ class Store:
         """Transaction holding the global Hyper Puck advisory lock."""
         with self.mutex:
             for attempt in (1, 2):
+                entered = False
                 try:
                     conn = self._connection()
                     with conn.transaction():
                         conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY,))
+                        entered = True
                         yield conn
                     return
                 except psycopg.OperationalError:
                     self.close()
-                    if attempt == 2:
+                    # Only opening the transaction is retried: the caller's block cannot be re-run.
+                    if entered or attempt == 2:
                         raise
 
     # ---- workers -------------------------------------------------------
@@ -197,6 +200,21 @@ class Store:
             p,
         ).fetchone()
         return int(row["rev"])
+
+    def save_heartbeats(self, conn: psycopg.Connection, seen: list[tuple[str, float]]) -> dict[str, int]:
+        """Store newer heartbeats in one statement; returns the new rev of each row it changed."""
+        if not seen:
+            return {}
+        rows = conn.execute(
+            """
+            UPDATE hyper_puck_queue AS q SET last_heartbeat_at = v.seen_at, rev = q.rev + 1
+            FROM unnest(%s::text[], %s::float8[]) AS v(player_id, seen_at)
+            WHERE q.player_id = v.player_id AND q.last_heartbeat_at < v.seen_at
+            RETURNING q.player_id, q.rev
+            """,
+            ([pid for pid, _ in seen], [at for _, at in seen]),
+        ).fetchall()
+        return {row["player_id"]: int(row["rev"]) for row in rows}
 
     def delete_players(self, conn: psycopg.Connection, ids: list[str]) -> None:
         if ids:
@@ -263,12 +281,56 @@ class Store:
         assert row is not None
         return int(row["pause_version"])
 
-    def write_input(self, conn: psycopg.Connection, match_id: str, seat: int, control: dict[str, Any]) -> None:
+    def write_input(self, conn: psycopg.Connection, match_id: str, seat: int, control: dict[str, Any]) -> list[int] | None:
+        """Forward an input to the owning worker; returns both seats' stored input sequences."""
         col = "host" if seat == 1 else "guest"
-        conn.execute(
-            f"UPDATE hyper_puck_matches SET {col}_input = %s, {col}_input_seq = {col}_input_seq + 1, updated_at = NOW() WHERE match_id = %s",
+        row = conn.execute(
+            f"UPDATE hyper_puck_matches SET {col}_input = %s, {col}_input_seq = {col}_input_seq + 1, updated_at = NOW() "
+            "WHERE match_id = %s RETURNING host_input_seq, guest_input_seq",
             (Jsonb(control), match_id),
+        ).fetchone()
+        return [int(row["host_input_seq"]), int(row["guest_input_seq"])] if row else None
+
+    def save_owned(self, conn: psycopg.Connection, worker_id: str, owned: list[dict[str, Any]]) -> dict[str, list[int]]:
+        """Renew this worker's leases and store the controls it simulates with.
+
+        Returns the input sequences already reflected in the owner's memory. An input another
+        worker stored that the owner has not applied yet is kept, and its sequence not returned.
+        """
+        if not owned:
+            return {}
+        ids = [m["match_id"] for m in owned]
+        stored = {
+            row["match_id"]: (int(row["host_input_seq"]), int(row["guest_input_seq"]))
+            for row in conn.execute(
+                "SELECT match_id, host_input_seq, guest_input_seq FROM hyper_puck_matches WHERE match_id = ANY(%s)", (ids,)
+            ).fetchall()
+        }
+        applied: dict[str, list[int]] = {}
+        controls: tuple[list[Jsonb | None], list[Jsonb | None]] = ([], [])
+        for m in owned:
+            seqs = list(m["input_seq"])
+            for i in range(2):
+                current = stored.get(m["match_id"], seqs)[i]
+                waiting = current > seqs[i]
+                controls[i].append(None if waiting else Jsonb(m["controls"][i]))
+                if not waiting:
+                    seqs[i] = max(seqs[i], current + 1)
+            applied[m["match_id"]] = seqs
+        conn.execute(
+            """
+            UPDATE hyper_puck_matches AS m SET owner_worker = %s, owner_lease_until = v.lease, sim_at = v.sim_at,
+                host_input = COALESCE(v.host_input, m.host_input),
+                guest_input = COALESCE(v.guest_input, m.guest_input),
+                host_input_seq = m.host_input_seq + (v.host_input IS NOT NULL)::int,
+                guest_input_seq = m.guest_input_seq + (v.guest_input IS NOT NULL)::int
+            FROM unnest(%s::text[], %s::float8[], %s::float8[], %s::jsonb[], %s::jsonb[])
+                AS v(match_id, lease, sim_at, host_input, guest_input)
+            WHERE m.match_id = v.match_id
+            """,
+            (worker_id, ids, [m["owner_lease_until"] for m in owned], [m["sim_at"] for m in owned], *controls),
         )
+        return applied
 
     def touch_seen(self, conn: psycopg.Connection, match_id: str, seat: int, now: float) -> None:
         col = "host" if seat == 1 else "guest"
