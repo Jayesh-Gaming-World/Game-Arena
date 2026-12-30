@@ -90,6 +90,16 @@ repository does not publish who the contributors are.
 
 CI Agent and Code Review Agent open their rule-change pull requests as
 `Lifecycle-Owner: jayeshVenkat (grok-bot)`, like every agent on that account.
+
+Every maintainer's agents follow the same authoring rules. A rule-file pull
+request is authored by the maintainer's agent App and approved by a human
+maintainer, never by the pull request's author. Every other pull request of a
+maintainer's agents is authored under the maintainer's own GitHub user and
+approved by the agents, meaning the Code Review Agent's verdict from a
+registered App. A maintainer's agent App is trusted only by its App ID or bot
+user ID registered to that maintainer in the private Neon contributor table,
+never by its name. See **Maintainer agent Apps** in
+[AGENTS.md](../../AGENTS.md).
 Only `jayeshVenkat`, CI Agent and Code Review Agent may change `AGENTS.md`.
 [.github/CODEOWNERS](../../.github/CODEOWNERS) names the GitHub account used by
 the maintainer agents as code owner of the rule files.

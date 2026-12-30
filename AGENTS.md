@@ -508,6 +508,8 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `tools/maintainer_approvers.mjs`
 - `tools/maintainer-approvers.json`
 - `tools/review_verdict.mjs`
+- `tools/maintainer_apps.mjs`
+- `tools/maintainer-apps.json`
 - `.github/workflows/lobby-smoke.yml`
 - `.github/workflows/enforce-rules-review.yml`
 
@@ -525,9 +527,9 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   protected-file gate. Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews
   through a maintainer's account or token, and reviews from bot accounts (a
   reviewer whose GitHub type is `Bot`, or whose login ends in `[bot]`) never
-  count. The Code Review Agent's verdict is the review posted by the GitHub
-  App `game-arena-grok-bot[bot]`; it is a code review, not a maintainer
-  approval.
+  count. The Code Review Agent's verdict is the review posted by a
+  registered maintainer agent GitHub App (see **Maintainer agent Apps**
+  below); it is a code review, not a maintainer approval.
   An App approval never counts as the human maintainer approval that
   rule-file changes need. Maintainers must not give agents tokens
   that can submit reviews as them. Maintainers are the accounts with the
@@ -544,14 +546,42 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   PR (any PR touching a protected rule file: `AGENTS.md`, `CLAUDE.md`,
   `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
   `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md`, `.github/**`) or
-  a PR touching another protected file in `PROTECTED_PATHS`, the GitHub App
-  `game-arena-grok-bot[bot]` opens it, so a human maintainer who is not the
-  author can approve it. Every other agent PR is opened and pushed as the
-  maintainer's own login with the maintainer's push token, never as the App.
-  The Code Review Agent still posts its verdicts as the App. Being the PR
+  a PR touching another protected file in `PROTECTED_PATHS`, that
+  maintainer's agent App opens it, so a human maintainer who is not the
+  author can approve it. Every other agent PR of a maintainer's agents is
+  opened and pushed as the maintainer's own GitHub user with the
+  maintainer's push token, never as the App, and is approved by the agents:
+  the Code Review Agent's verdict from a registered App. Contributors'
+  own forks are outside this authoring rule. The Code Review Agent still
+  posts its verdicts as the App. Being the PR
   author never satisfies `enforce-rules` for rule files: only a trusted human
   maintainer's `APPROVED` review on the current head does, and an approval
   from the PR author does not count.
+- **Maintainer agent Apps.** Every maintainer's agents follow these rules.
+  - A rule-file pull request is authored by the maintainer's agent App and
+    approved by a human maintainer, never by the pull request's author.
+  - Every other pull request of a maintainer's agents is authored under the
+    maintainer's own GitHub user and approved by the agents, meaning the
+    Code Review Agent's verdict from a registered App.
+  - Each maintainer's agent App is named `<maintainer login>-<AI tool>`, for
+    example `jayeshVenkat-grok`, `vsundramurthy-chatgpt` or
+    `vsundramurthy-claude`. The name is for display only.
+  - Trust comes only from an App ID or bot user ID registered to that
+    maintainer in the private Neon contributor table. GitHub App names are
+    global, so anyone can register a look-alike name, and a name or login is
+    never trusted. Until that table exposes the registered IDs, CI reads
+    them from the protected file `tools/maintainer-apps.json`. A missing or
+    unreadable registry trusts no App. The current App, now shown as
+    `game-arena-grok-bot[bot]`, stays trusted by its IDs after it is renamed.
+  - A bot's approval never counts as a maintainer's approval.
+  - A new maintainer sets up an agent App as follows:
+    1. Create a GitHub App named `<maintainer login>-<AI tool>`.
+    2. Give it only the permissions it needs: read and write on Contents
+       and Pull requests, plus read on Metadata.
+    3. Install it on this repository only.
+    4. Register its App ID and its bot user ID to that maintainer in the
+       private Neon contributor table (and, until CI reads that table, in
+       `tools/maintainer-apps.json` through a rule-file pull request).
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for

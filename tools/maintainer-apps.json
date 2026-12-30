@@ -1,0 +1,12 @@
+{
+  "comment": "Registered maintainer agent GitHub Apps (feedback #377). Trust comes only from the numeric app_id (performed_via_github_app.id) or bot_user_id (the review, comment or pull request user.id). The slug, login and name are display only and are never trusted, because GitHub App names are global and anyone can register one. Each entry is registered to a maintainer: an account with the maintainer role in the private Neon contributor table. CI cannot read that table, and the public approved-contributor endpoint does not publish App IDs, so this protected file is the registry CI reads until the table exposes one. A missing, unreadable or malformed registry trusts no App. An App ID stays the same when the App is renamed.",
+  "apps": [
+    {
+      "app_id": 6441075,
+      "bot_user_id": 374928987,
+      "slug": "game-arena-grok-bot",
+      "maintainer": "jayeshVenkat",
+      "tool": "grok"
+    }
+  ]
+}

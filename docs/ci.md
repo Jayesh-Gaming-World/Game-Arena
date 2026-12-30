@@ -158,8 +158,10 @@ Only a human maintainer's approval satisfies the protected-file gate.
 Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
 maintainer's account or token, and reviews from bot accounts (a reviewer
 whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
-The Code Review Agent's verdict is the review posted by the GitHub App
-`game-arena-grok-bot[bot]`; it is a code review, not a maintainer approval.
+The Code Review Agent's verdict is the review posted by a registered
+maintainer agent GitHub App, trusted only by its registered App ID or bot
+user ID (see **Maintainer agent Apps** in `AGENTS.md`); it is a code review,
+not a maintainer approval.
 An App approval never counts as the human maintainer approval that
 rule-file changes need. Maintainers must not give agents tokens that can
 submit reviews as them.

@@ -9,6 +9,7 @@ import {
   checkHeaderLines,
   checkRulesLine,
   checkIdentity,
+  checkMaintainerActor,
   headerExample,
   parseRegistryYaml,
   validateRegistry,
@@ -571,4 +572,21 @@ test("the jayeshVenkat account must use Lifecycle-Owner: jayeshVenkat (grok-bot)
   const rc = await runOwnerLabels({ client: cc, registry, log: quiet, wait: noWait, rulesSha: RULES, verifyIdentity: true });
   assert.deepEqual(rc.problems, []);
   assert.deepEqual(cc.calls.filter((x) => x[0] === "add"), [["add", 23, "actor:gemini"]]);
+});
+
+test("a maintainer's agent App is recognized by its registered bot user ID, not its login", () => {
+  const owner = resolveOwnerPair(hdr("jayeshVenkat (grok-bot)"), registry.owners);
+  const linkedId = (id, login) => ({ sha: SHA, author: { id, login }, committer: { id, login } });
+  // Renamed App: new login, same registered bot user ID.
+  const renamed = pr(30, "jayeshVenkat (grok-bot)", { user: { id: 374928987, login: "jayeshvenkat-grok[bot]" } });
+  assert.deepEqual(checkIdentity({ pr: renamed, owner, commit: linkedId(374928987, "jayeshvenkat-grok[bot]") }), []);
+  assert.deepEqual(checkMaintainerActor({ pr: renamed, owner }), []);
+  const wrongActor = { ...renamed, body: hdr("jayeshVenkat (review)") };
+  assert.ok(checkMaintainerActor({ pr: wrongActor, owner: resolveOwnerPair(wrongActor.body, registry.owners) }).length > 0);
+  // Look-alike App with a maintainer-looking login but an unregistered ID.
+  const impostor = pr(31, "jayeshVenkat (grok-bot)", { user: { id: 999000111, login: "jayeshvenkat-grok[bot]" } });
+  assert.ok(checkIdentity({ pr: impostor, owner, commit: linkedId(999000111, "jayeshvenkat-grok[bot]") }).length > 0);
+  const impostorActor = { ...impostor, body: hdr("jayeshVenkat (review)") };
+  // The Lifecycle-Owner line names jayeshVenkat, so the actor rule still applies to it.
+  assert.ok(checkMaintainerActor({ pr: impostorActor, owner: resolveOwnerPair(impostorActor.body, registry.owners) }).length > 0);
 });

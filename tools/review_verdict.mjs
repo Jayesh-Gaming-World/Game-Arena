@@ -1,8 +1,9 @@
 // Reads the Code Review Agent's verdict from pull request reviews
 // (feedback #365, decision of Dec 29, 2026).
 //
-// The Code Review Agent posts verdicts only as the GitHub App
-// game-arena-grok-bot[bot]:
+// The Code Review Agent posts verdicts only as a registered maintainer agent
+// GitHub App (tools/maintainer-apps.json, matched by numeric bot user ID or
+// App ID, never by login or name):
 //   - APPROVED or CHANGES_REQUESTED reviews from the App, or
 //   - on a pull request the App itself authored (GitHub blocks self-review),
 //     a COMMENTED review from the App (only when the PR author is the App) whose body carries
@@ -12,24 +13,37 @@
 // read as the Code Review Agent's verdict. A verdict counts only for the
 // pull request's current head SHA.
 
+import { loadMaintainerApps, registeredAppFor } from "./maintainer_apps.mjs";
+
+// Kept for callers that display the current App login. Never used for trust.
 export const REVIEW_APP_LOGIN = "game-arena-grok-bot[bot]";
 
 const MARKER = /<!--\s*review-(approved|changes):([0-9a-fA-F]{40})\s*-->/g;
 
-const loginOf = (review) => String(review?.user?.login ?? "").trim().toLowerCase();
 const sha = (v) => String(v ?? "").trim().toLowerCase();
 const time = (review) => Date.parse(review?.submitted_at ?? "") || 0;
 
-export function isReviewApp(review) {
-  return loginOf(review) === REVIEW_APP_LOGIN;
+/** True when the review or comment was posted by a registered maintainer agent App. */
+export function isReviewApp(review, apps = loadMaintainerApps()) {
+  return registeredAppFor(review, apps) !== null;
+}
+
+/**
+ * True when the pull request author is a registered maintainer agent App.
+ * prAuthor is the pull request's user object ({ id, login }); a bare login
+ * string is never trusted, because names are display only.
+ */
+export function isAppAuthored(prAuthor, apps = loadMaintainerApps()) {
+  if (!prAuthor || typeof prAuthor !== "object") return false;
+  return registeredAppFor(prAuthor, apps) !== null;
 }
 
 /**
  * Verdict carried by one review: "approved", "changes", or null.
  * headSha is the pull request's current head.
  */
-export function verdictOfReview(review, headSha, prAuthor = "") {
-  if (!isReviewApp(review)) return null;
+export function verdictOfReview(review, headSha, prAuthor = null, apps = loadMaintainerApps()) {
+  if (!isReviewApp(review, apps)) return null;
   const head = sha(headSha);
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
   const state = String(review?.state ?? "").toUpperCase();
@@ -41,7 +55,7 @@ export function verdictOfReview(review, headSha, prAuthor = "") {
     const found = [...String(review?.body ?? "").matchAll(MARKER)];
     // A marker COMMENT is the verdict only on a pull request the App authored,
     // where GitHub blocks the App's own APPROVE / REQUEST_CHANGES review.
-    if (String(prAuthor ?? "").trim().toLowerCase() !== REVIEW_APP_LOGIN) return null;
+    if (!isAppAuthored(prAuthor, apps)) return null;
     const onHead = found.filter((m) => m[2].toLowerCase() === head);
     const kinds = new Set(onHead.map((m) => m[1]));
     if (kinds.size !== 1) return null;
@@ -54,16 +68,16 @@ export function verdictOfReview(review, headSha, prAuthor = "") {
  * Latest Code Review Agent verdict on the current head, or null.
  * A DISMISSED review from the App clears its earlier verdicts.
  */
-export function codeReviewVerdict(reviews, headSha, prAuthor = "") {
+export function codeReviewVerdict(reviews, headSha, prAuthor = null, apps = loadMaintainerApps()) {
   const list = (Array.isArray(reviews) ? reviews : [])
-    .filter(isReviewApp)
+    .filter((review) => isReviewApp(review, apps))
     .sort((a, b) => time(a) - time(b) || Number(a?.id ?? 0) - Number(b?.id ?? 0));
   let verdict = null;
   for (const review of list) {
     const state = String(review?.state ?? "").toUpperCase();
     if (state === "DISMISSED") { verdict = null; continue; }
     if (state === "PENDING") continue;
-    const v = verdictOfReview(review, headSha, prAuthor);
+    const v = verdictOfReview(review, headSha, prAuthor, apps);
     if (v) verdict = v;
     else if ((state === "APPROVED" || state === "CHANGES_REQUESTED") && sha(review?.commit_id) !== sha(headSha)) verdict = null;
   }

@@ -31,7 +31,9 @@ Only maintainers can run the Code Review Agent.
 - Posts every review as a review on the GitHub pull request, not as a chat
   summary.
 - **Verdict identity.** The Code Review Agent posts reviews as the GitHub
-  App game-arena-grok-bot, never through a maintainer's account. On a pull
+  App registered to a maintainer, never through a maintainer's account.
+  CI Agent trusts that App only by its registered App ID or bot user ID,
+  never by its name (see **Maintainer agent Apps** in `AGENTS.md`). On a pull
   request the App itself authored, its `COMMENT` review carries
   `<!-- review-approved:<full head sha> -->` or
   `<!-- review-changes:<full head sha> -->`, and CI Agent treats that

@@ -11,6 +11,7 @@
 //
 // Only Node built-ins are used.
 
+import { registeredAppFor } from "./maintainer_apps.mjs";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
@@ -229,7 +230,15 @@ const lower = (v) => String(v ?? "").toLowerCase();
 // Build Agent) uses Lifecycle-Owner: jayeshVenkat (grok-bot).
 export const MAINTAINER_LOGIN = "jayeshvenkat";
 export const MAINTAINER_ACTOR = "grok-bot";
-const MAINTAINER_AUTHORS = new Set(["jayeshvenkat", "game-arena-grok-bot[bot]"]);
+const MAINTAINER_AUTHORS = new Set(["jayeshvenkat"]);
+
+// A maintainer's agent App is recognized by its registered numeric bot user
+// ID (tools/maintainer-apps.json), never by its login, which changes when the
+// App is renamed and which anyone could imitate with a look-alike App name.
+function isMaintainerAgentApp(user) {
+  const app = registeredAppFor(user ?? null);
+  return Boolean(app && lower(app.maintainer) === MAINTAINER_LOGIN);
+}
 
 /**
  * A pull request from the jayeshVenkat account, or one whose Lifecycle-Owner
@@ -238,7 +247,7 @@ const MAINTAINER_AUTHORS = new Set(["jayeshvenkat", "game-arena-grok-bot[bot]"])
 export function checkMaintainerActor({ pr, owner }) {
   if (!owner?.ok) return [];
   const author = lower(pr?.user?.login);
-  const fromAccount = MAINTAINER_AUTHORS.has(author);
+  const fromAccount = MAINTAINER_AUTHORS.has(author) || isMaintainerAgentApp(pr?.user);
   const claimsAccount = lower(owner.login) === MAINTAINER_LOGIN;
   if (!fromAccount && !claimsAccount) return [];
   if (claimsAccount && lower(owner.actor) === MAINTAINER_ACTOR) return [];
@@ -255,7 +264,11 @@ export function checkIdentity({ pr, owner, commit }) {
   const problems = [];
   const who = owner.login + " (" + owner.actor + ")";
   const author = pr?.user?.login ?? "";
-  if (!author || !allowed.has(lower(author))) {
+  const appMatches = (user) => {
+    const app = registeredAppFor(user ?? null);
+    return Boolean(app && lower(app.maintainer) === lower(owner.login));
+  };
+  if (!appMatches(pr?.user) && (!author || !allowed.has(lower(author)))) {
     problems.push("pull request author " + (author || "(unknown)") + " is not a registered identity for " + who);
   }
   if (!commit) {
@@ -267,10 +280,11 @@ export function checkIdentity({ pr, owner, commit }) {
   const commitAuthor = commit.author?.login ?? "";
   // GitHub (web-flow) commits edits made in the web interface or through the API.
   const pusher = lower(committer) === "web-flow" ? commitAuthor : committer;
-  if (!pusher || !allowed.has(lower(pusher))) {
+  const pusherUser = lower(committer) === "web-flow" ? commit.author : commit.committer;
+  if (!appMatches(pusherUser) && (!pusher || !allowed.has(lower(pusher)))) {
     problems.push("head committer " + (pusher || "(unknown)") + " is not a registered identity for " + who);
   }
-  if (commitAuthor && commitAuthor !== pusher && !allowed.has(lower(commitAuthor))) {
+  if (commitAuthor && commitAuthor !== pusher && !appMatches(commit.author) && !allowed.has(lower(commitAuthor))) {
     problems.push("head commit author " + commitAuthor + " is not a registered identity for " + who);
   }
   return problems;

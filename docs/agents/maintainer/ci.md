@@ -37,8 +37,10 @@ Only a human maintainer's approval satisfies the protected-file gate.
 Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
 maintainer's account or token, and reviews from bot accounts (a reviewer
 whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
-The Code Review Agent's verdict is the review posted by the GitHub App
-`game-arena-grok-bot[bot]`; it is a code review, not a maintainer approval.
+The Code Review Agent's verdict is the review posted by a registered
+maintainer agent GitHub App, trusted only by its registered App ID or bot
+user ID (see **Maintainer agent Apps** in `AGENTS.md`); it is a code review,
+not a maintainer approval.
 An App approval never counts as the human maintainer approval that
 rule-file changes need. Maintainers must not give agents tokens that can
 submit reviews as them.
@@ -60,11 +62,15 @@ re-runs when a review is submitted or dismissed, in the separate workflow
 (any PR touching a protected rule file: `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
 `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md`, `.github/**`) or a
-PR touching another protected file in `PROTECTED_PATHS`, the GitHub App
-`game-arena-grok-bot[bot]` opens it, so a human maintainer who is not the
-author can approve it. Every other agent PR is opened and pushed as the
-maintainer's own login with the maintainer's push token, never as the App. The
-Code Review Agent still posts its verdicts as the App. Being the PR author
+PR touching another protected file in `PROTECTED_PATHS`, that maintainer's
+agent App opens it, so a human maintainer who is not the author can approve
+it; the pull request's author never approves it. Every other agent PR of a
+maintainer's agents is opened and pushed as the maintainer's own GitHub user
+with the maintainer's push token, never as the App, and is approved by the
+agents: the Code Review Agent's verdict from a registered App. Contributors'
+own forks are outside this authoring rule. The Code Review Agent still posts
+its verdicts as the App. Every maintainer's agents follow these rules; see
+**Maintainer agent Apps** in `AGENTS.md`. Being the PR author
 never satisfies `enforce-rules` for rule files: only a trusted human
 maintainer's `APPROVED` review on the current head does, and an approval from
 the PR author does not count.

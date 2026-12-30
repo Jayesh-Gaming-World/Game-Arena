@@ -38,6 +38,8 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json",
     "tools/review_verdict.mjs",
+    "tools/maintainer_apps.mjs",
+    "tools/maintainer-apps.json",
     ".github/workflows/lobby-smoke.yml",
     ".github/workflows/enforce-rules-review.yml",
   ]);

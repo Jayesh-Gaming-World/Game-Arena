@@ -52,8 +52,8 @@ the ownership contract in [ownership.md](ownership.md).
   PR (any PR touching a protected rule file: `AGENTS.md`, `CLAUDE.md`,
   `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
   `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md`, `.github/**`) or
-  a PR touching another protected file in `PROTECTED_PATHS`, the GitHub App
-  `game-arena-grok-bot[bot]` opens it, so a human maintainer who is not the
+  a PR touching another protected file in `PROTECTED_PATHS`, that
+  maintainer's agent App opens it, so a human maintainer who is not the
   author can approve it. Every other agent PR is opened and pushed as the
   maintainer's own login with the maintainer's push token, never as the App.
   The Code Review Agent still posts its verdicts as the App. Being the PR
@@ -163,7 +163,7 @@ the ownership contract in [ownership.md](ownership.md).
   pushes its PRs as the maintainer's login (for example `jayeshVenkat`) with
   the push token, and never uses that token for reviews or approvals. The
   exception is rule-file PRs and PRs touching other files in
-  `PROTECTED_PATHS`, which the GitHub App `game-arena-grok-bot[bot]` opens.
+  `PROTECTED_PATHS`, which the maintainer's agent App opens.
 
 ## Never
 
