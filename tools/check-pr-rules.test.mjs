@@ -40,6 +40,7 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/review_verdict.mjs",
     ".github/workflows/lobby-smoke.yml",
     ".github/workflows/enforce-rules-review.yml",
+    "docs/ci.md",
   ]);
 });
 
@@ -85,7 +86,7 @@ test("collaborator renaming a protected file away is rejected", () => {
 });
 
 test("collaborator changing unprotected workflow files is allowed", () => {
-  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/multiplayer-browser.yml", "docs/ci.md"] }));
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/multiplayer-browser.yml", "docs/ci-commands.md"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
@@ -282,7 +283,7 @@ test("changed test file under client/src alone is not a code change", () => {
 });
 
 test("docs-only change does not require tests", () => {
-  const r = evaluatePrRules(base({ files: ["README.md", "docs/ci.md"] }));
+  const r = evaluatePrRules(base({ files: ["README.md", "docs/ci-commands.md"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
