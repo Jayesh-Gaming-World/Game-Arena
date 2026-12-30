@@ -1,5 +1,6 @@
 """Hyper Puck online 1v1: matchmaking queue, authoritative physics, and disconnects."""
 
+import json
 import math
 import time
 
@@ -58,6 +59,38 @@ def test_duplicate_join_does_not_pair_a_player_with_itself(client):
     # Re-joining while matched returns the same match instead of queueing again.
     again = join(client, "player-aaaa", "Ada")
     assert again["status"] == "matched" and again["match_id"] == b["match_id"]
+
+
+PLAYER_NAMES = [
+    ("Ada\x00", "Ada"),
+    ("A\x07da\x7f", "A da"),
+    ("\x00", "Guest"),
+    ("Zo\u00eb \u674e\u96f7", "Zo\u00eb \u674e\u96f7"),
+    ("Jose\u0301", "Jose\u0301"),
+    ("Ace \U0001f3d2", "Ace \U0001f3d2"),
+    ("\U0001f469\u200d\U0001f680 \u2764\ufe0f", "\U0001f469\u200d\U0001f680 \u2764\ufe0f"),
+]
+
+
+@pytest.mark.parametrize("raw, shown", PLAYER_NAMES)
+def test_player_names_are_cleaned_before_queueing(client, raw, shown):
+    assert join(client, "player-aaaa", raw)["status"] == "queued"
+    assert join(client, "player-bbbb", "Bob")["state"]["opponent"] == shown
+
+
+@pytest.mark.parametrize("raw, shown", [*PLAYER_NAMES, ("Ada\ud83d", "Ada")])
+def test_socket_player_names_are_cleaned_before_queueing(client, raw, shown):
+    with client.websocket_connect("/ws/hyper-puck") as socket:
+        # Escaped JSON, as a browser sends it.
+        socket.send_text(json.dumps({"type": "queue", "player_id": "player-aaaa", "name": raw}))
+        assert socket.receive_json()["status"] == "queued"
+        assert join(client, "player-bbbb", "Bob")["state"]["opponent"] == shown
+
+
+def test_a_changed_player_name_is_cleaned_while_waiting(client):
+    join(client, "player-aaaa", "Ada")
+    join(client, "player-aaaa", "Zo\u00eb\x00")
+    assert join(client, "player-bbbb", "Bob")["state"]["opponent"] == "Zo\u00eb"
 
 
 def test_cancel_leaves_the_queue(client):

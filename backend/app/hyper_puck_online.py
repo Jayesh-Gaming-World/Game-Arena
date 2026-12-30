@@ -12,6 +12,7 @@ import math
 import secrets
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from contextlib import contextmanager, suppress
 from typing import Any, Iterator, Literal
@@ -452,7 +453,10 @@ class Player:
 
 
 def clean_name(name: Any) -> str:
-    text = " ".join(str(name or "").split())[:24]
+    # Control characters and unpaired surrogates are not text. Everything else stays,
+    # including the invisible joiners inside emoji.
+    text = "".join(" " if unicodedata.category(c) in ("Cc", "Cs") else c for c in str(name or ""))
+    text = " ".join(text.split())[:24]
     return text or "Guest"
 
 
