@@ -282,6 +282,8 @@ Feedback #402 removes the CI admission label and the admission gate completely,
 because adding that label started a duplicate full CI run even after a run had
 passed on the same head.
 
+**Stale Rules line on any open PR.** An authorized CI Agent may replace an existing, well-formed but outdated `Rules: <sha>` line in the description of any open pull request, including a pull request owned by another owner, whether it is a draft or ready for review, with the current rules commit on `main` (`node tools/rules-sha.mjs`). It changes nothing else in the description, pushes no commit, and does not change the `Lifecycle-Owner` or ownership. A missing or malformed Rules line is left to the Lifecycle-Owner. This description-only edit does not make the CI Agent a repair delegate and does not disqualify it from reviewing or merging that pull request; every other review and merge gate is unchanged.
+
 - Ready (non-draft) pull requests run Lobby startup on `opened`,
   `synchronize`, `reopened` and `ready_for_review`.
 - Draft pull requests run no CI. Every Lobby startup job on a pull request

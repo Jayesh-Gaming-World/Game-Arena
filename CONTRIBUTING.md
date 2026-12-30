@@ -132,6 +132,8 @@ Build role is public.
 CI Agent also posts a `ci-conflict` note per head for each conflicting PR, as described in
 [CI](docs/agents/maintainer/ci.md).
 
+**Stale Rules line on any open PR.** An authorized CI Agent may replace an existing, well-formed but outdated `Rules: <sha>` line in the description of any open pull request, including a pull request owned by another owner, whether it is a draft or ready for review, with the current rules commit on `main` (`node tools/rules-sha.mjs`). It changes nothing else in the description, pushes no commit, and does not change the `Lifecycle-Owner` or ownership. A missing or malformed Rules line is left to the Lifecycle-Owner. This description-only edit does not make the CI Agent a repair delegate and does not disqualify it from reviewing or merging that pull request; every other review and merge gate is unchanged.
+
 ### Public lifecycle contract
 
 The six stages are also listed in [PR ownership and the ready loop](#pr-ownership-and-the-ready-loop).
