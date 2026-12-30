@@ -59,6 +59,11 @@ function CiForm({ ci, draft, disabled, onChange, onReset, onSave }: {
         onChange={event => onChange({ ...draft, paused: event.target.checked })} /><span>Request pause of normal CI admissions</span></label>
       <label className="devam-field"><span>Max running PRs</span><input type="number" inputMode="numeric" min="1" max={CI_MAX} step="1"
         value={draft.maxRunning} required aria-invalid={invalid} disabled={disabled} onChange={event => onChange({ ...draft, maxRunning: event.target.value })} /></label>
+      <label className="devam-field"><span>Review verdict policy</span><select value={draft.reviewPolicy} disabled={disabled}
+        onChange={event => onChange({ ...draft, reviewPolicy: event.target.value as CiDraft["reviewPolicy"] })}>
+        <option value="shadow_only">App-only / shadow (default)</option>
+        <option value="distributed_enforced">Distributed review enforcement</option>
+      </select></label>
       <div className="devam-actions">
         <button className="devfb-btn" type="button" disabled={disabled || (!changed && !stale)} onClick={onReset}>Reset</button>
         <button className="devfb-btn devfb-primary" type="submit" disabled={disabled || stale || invalid || !changed}>Save CI settings</button>
@@ -66,7 +71,7 @@ function CiForm({ ci, draft, disabled, onChange, onReset, onSave }: {
     </div>
     {stale && <p className="devam-warning" role="status">The server configuration changed. Reset this draft before editing.</p>}
     {invalid && <p className="devam-warning" role="status">Enter a whole number from 1 to {CI_MAX}.</p>}
-    <p className="devam-muted">Staged coordinator policy; the existing CI admission gate is unchanged. Main-branch holds and repository merge rules still apply.</p>
+    <p className="devam-muted">Default is App-only / shadow. Enabling distributed review enforcement requires fresh exact-head enforced verdicts and CI merge reservation; historical shadow verdicts never authorize merges, and switching back to shadow rolls back immediately. Main-branch holds and repository merge rules still apply.</p>
   </form>;
 }
 
@@ -109,13 +114,13 @@ function AgentCard({ agent, draft, serverTime, disabled, onChange, onReset, onSa
 
 function ReviewHistoryPanel({ history }: { history: ReviewHistory }) {
   return <section className="devam-section" aria-labelledby="devam-reviews-heading">
-    <div className="devam-section-head"><h2 id="devam-reviews-heading">Distributed review history</h2><span className="devam-badge" data-tone="paused">Shadow only</span></div>
+    <div className="devam-section-head"><h2 id="devam-reviews-heading">Distributed review history</h2><span className="devam-badge" data-tone={history.mode === "distributed_enforced" ? "active" : "paused"}>{history.mode === "distributed_enforced" ? "Distributed enforced" : "Shadow only"}</span></div>
     <p className="devam-muted devam-review-note">Recorded MCP reviews are historical observations for their exact commit, not current merge approvals.</p>
     {history.reviews.length ? <div className="devam-review-list">{history.reviews.map(review => (
       <article className="devam-card devam-review" key={`${review.pr_number}:${review.head_sha}:${review.generation}`} data-review-pr={review.pr_number}>
         <div className="devam-card-head"><a href={`https://github.com/Jayesh-Gaming-World/Game-Arena/pull/${review.pr_number}`} target="_blank" rel="noopener noreferrer">PR #{review.pr_number}</a>
           <span className="devam-badge" data-tone={review.verdict === "approved" ? "available" : review.verdict === "changes_requested" || review.state === "claimed" ? "busy" : "inactive"}>
-            {review.verdict === "approved" ? "Approved (shadow)" : review.verdict === "changes_requested" ? "Changes requested (shadow)" : { claimed: "Claimed", verdict_submitted: "Verdict submitted", released: "Released", lease_expired: "Lease expired" }[review.state]}
+            {review.state === "dismissed" ? "Dismissed" : review.verdict === "approved" ? (review.policy_mode === "distributed_enforced" ? "Approved (enforced)" : "Approved (shadow)") : review.verdict === "changes_requested" ? (review.policy_mode === "distributed_enforced" ? "Changes requested (enforced)" : "Changes requested (shadow)") : { claimed: "Claimed", verdict_submitted: "Verdict submitted", released: "Released", lease_expired: "Lease expired" }[review.state]}
           </span></div>
         <dl className="devam-agent-meta">
           <div><dt>Reviewed head</dt><dd><code title={review.head_sha}>{review.head_sha.slice(0, 12)}</code></dd></div>
