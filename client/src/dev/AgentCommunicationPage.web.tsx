@@ -1,147 +1,231 @@
-import { useCallback, useEffect, useState } from "react";
-import { Modal } from "react-native";
-import "./feedbacks.css";
-import "./agentCommunication.css";
-import type { AgentCommunicationPageProps } from "./AgentCommunicationPage";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getAgentCommunication } from "./agentCommunicationApi";
 import {
-  formatRate,
-  formatSeconds,
   formatTimestamp,
   shortSha,
-  STALE_HEAD_META,
-  STATUS_LABELS,
-  STATUS_OPTIONS,
-  TOPIC_OPTIONS,
-  WINDOWS,
+  THREAD_STATUS_LABELS,
   type AgentCommResponse,
-  type AgentCommStatusFilter,
-  type AgentCommTopicFilter,
-  type AgentCommWindow,
+  type PrInboxEntry,
+  type PrInboxScope,
+  type PrInboxThreadStatus,
 } from "./agentCommunicationModel";
+import "./feedbacks.css";
+import "./agentCommunication.css";
 
-type ActiveTab = "inquiries" | "insights";
+export interface AgentCommunicationPageProps {
+  apiBase: string;
+  token: string;
+  onBack: () => void;
+  onClose: () => void;
+  onOpenWorkflow?: (feedbackId: number) => void;
+}
 
 export function AgentCommunicationPage({
   apiBase,
   token,
   onBack,
-  onGitWorkflow,
   onClose,
+  onOpenWorkflow,
 }: AgentCommunicationPageProps) {
-  const [windowKey, setWindowKey] = useState<AgentCommWindow>("7d");
-  const [statusFilter, setStatusFilter] = useState<AgentCommStatusFilter>("all");
-  const [topicFilter, setTopicFilter] = useState<AgentCommTopicFilter>("all");
-  const [actorFilter, setActorFilter] = useState<string>("all");
-  const [prSearch, setPrSearch] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<ActiveTab>("inquiries");
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-
+  const [scope, setScope] = useState<PrInboxScope>("active");
+  const [statusFilter, setStatusFilter] = useState<"all" | PrInboxThreadStatus>("all");
+  const [prSearch, setPrSearch] = useState("");
+  const [submittedPr, setSubmittedPr] = useState<number | null>(null);
   const [data, setData] = useState<AgentCommResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expandedPrs, setExpandedPrs] = useState<Record<number, boolean>>({});
+  const abortRef = useRef<AbortController | null>(null);
 
-  const parsedPr = /^\d+$/.test(prSearch.trim()) ? Number(prSearch.trim()) : null;
-
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setError(null);
     try {
-      const response = await getAgentCommunication(
+      const result = await getAgentCommunication(
         apiBase,
         token,
         {
-          window: windowKey,
-          status: statusFilter,
-          topic: topicFilter,
-          actor: actorFilter,
-          prNumber: parsedPr,
+          scope,
+          prNumber: submittedPr,
         },
-        signal,
+        controller.signal,
       );
-      setData(response);
+      if (controller.signal.aborted) return;
+      setData(result);
+      if (submittedPr !== null) {
+        setExpandedPrs((prev) => ({ ...prev, [submittedPr]: true }));
+      }
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      setError(err instanceof Error ? err.message : "Failed to load agent communication.");
+      if (controller.signal.aborted) return;
+      setError(err instanceof Error ? err.message : "Could not load Agent Communication.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [apiBase, token, windowKey, statusFilter, topicFilter, actorFilter, parsedPr]);
+  }, [apiBase, token, scope, submittedPr]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    void load();
+    return () => abortRef.current?.abort();
   }, [load]);
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const summary = data?.summary;
-  const health = summary?.mailbox_health;
-  const inquiries = data?.inquiries ?? [];
-  const bots = data?.insights.bots ?? [];
-  const topics = data?.insights.topics ?? [];
-  const actors = data?.available_actors ?? [];
-
-  const hasFilters =
-    statusFilter !== "all" ||
-    topicFilter !== "all" ||
-    actorFilter !== "all" ||
-    prSearch.trim() !== "";
-
-  const clearFilters = () => {
-    setStatusFilter("all");
-    setTopicFilter("all");
-    setActorFilter("all");
-    setPrSearch("");
+  const togglePr = (prNumber: number) => {
+    setExpandedPrs((prev) => ({ ...prev, [prNumber]: !prev[prNumber] }));
   };
 
-  const toggleStatusCard = (target: AgentCommStatusFilter) => {
-    setActiveTab("inquiries");
-    setStatusFilter((prev) => (prev === target ? "all" : target));
-  };
-
-  const handleHealthCardClick = () => {
-    if (health && health.expired_count > 0) {
-      toggleStatusCard("expired");
-    } else {
-      setActiveTab("insights");
+  const handlePrLookupSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const cleaned = prSearch.replace(/[^0-9]/g, "");
+    if (!cleaned) {
+      setSubmittedPr(null);
+      return;
+    }
+    const parsed = Number.parseInt(cleaned, 10);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      setSubmittedPr(parsed);
     }
   };
 
-  const healthTone =
-    !health
-      ? "muted"
-      : health.status === "healthy"
-        ? "good"
-        : health.status === "unconfigured"
-          ? "bad"
-          : "warn";
+  const clearLookup = () => {
+    setPrSearch("");
+    setSubmittedPr(null);
+  };
 
-  const healthLabel =
-    !health
-      ? "—"
-      : !health.maintainer_configured
-        ? "Unconfigured"
-        : health.status === "healthy"
-          ? "Healthy"
-          : "Attention";
+  const totals = data?.inbox_totals;
+  const visibleInboxes = useMemo(() => {
+    const list = data?.pr_inboxes ?? [];
+    if (statusFilter === "all") return list;
+    return list.filter((entry) => {
+      if (statusFilter === "open") return entry.open_count > 0;
+      if (statusFilter === "claimed") return entry.claimed_count > 0;
+      return entry.resolved_count > 0;
+    });
+  }, [data, statusFilter]);
 
-  const healthSub = !health
-    ? "Checking mailbox…"
-    : !health.maintainer_configured
-      ? "No active Owner"
-      : health.accounts_near_cap.length > 0
-        ? health.accounts_near_cap[0].requester_login + " at " + health.accounts_near_cap[0].active_count + "/" + health.max_outstanding_cap + " cap"
-        : health.expired_count > 0
-          ? health.expired_count + " expired in window"
-          : "Maintainer ready · 0 expired";
+  const toggleStatusCard = (target: PrInboxThreadStatus) => {
+    setStatusFilter((prev) => (prev === target ? "all" : target));
+  };
+
+  const renderPrDrawer = (entry: PrInboxEntry) => {
+    const hasConversations = entry.threads.length > 0 || entry.legacy_inquiries.length > 0;
+    return (
+      <div className="devcomm-pr-drawer" data-pr-drawer={entry.pr_number}>
+        <div className="devcomm-pr-drawer-meta">
+          <a
+            href={entry.pr_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="devcomm-link-btn"
+          >
+            Open PR #{entry.pr_number} on GitHub ↗
+          </a>
+          {entry.feedback_id && onOpenWorkflow ? (
+            <button
+              type="button"
+              className="devcomm-link-btn"
+              onClick={() => onOpenWorkflow(entry.feedback_id!)}
+            >
+              Feedback #{entry.feedback_id} in Git Workflow
+            </button>
+          ) : null}
+          {entry.cached_head_sha ? (
+            <span className="devcomm-meta-chip">Head {shortSha(entry.cached_head_sha)}</span>
+          ) : null}
+          {entry.owner_label ? (
+            <span className="devcomm-meta-chip">Owner: {entry.owner_label}</span>
+          ) : null}
+        </div>
+
+        {!hasConversations ? (
+          <div className="devcomm-empty-inbox">
+            No conversations yet in PR #{entry.pr_number}&apos;s inbox.
+          </div>
+        ) : null}
+
+        {entry.threads.map((thread) => (
+          <div key={thread.thread_id} className="devcomm-thread-card">
+            <div className="devcomm-thread-head">
+              <span className="devcomm-status-pill" data-status={thread.status}>
+                {THREAD_STATUS_LABELS[thread.status]}
+              </span>
+              <span className="devcomm-type-pill">{thread.query_type_title}</span>
+              <span className="devcomm-role-chip">→ {thread.handler_role_label}</span>
+              <span className="devcomm-agent-chip">{thread.agent_label}</span>
+              {thread.status === "claimed" && thread.claimed_by_label ? (
+                <span className="devcomm-meta-chip">
+                  Locked by {thread.claimed_by_label}
+                </span>
+              ) : null}
+              {thread.status === "resolved" && thread.resolved_by_label ? (
+                <span className="devcomm-meta-chip">
+                  Resolved by {thread.resolved_by_label}
+                </span>
+              ) : null}
+            </div>
+            <div className="devcomm-thread-subject">{thread.subject}</div>
+            <div className="devcomm-msg-list">
+              {thread.messages.map((msg) => (
+                <div key={msg.message_id} className="devcomm-msg" data-side={msg.sender_side}>
+                  <div className="devcomm-msg-meta">
+                    <strong>{msg.sender_label}</strong>
+                    <span>{msg.sender_side === "handler" ? "Handler" : "Requester"}</span>
+                    <span>{formatTimestamp(msg.created_at)}</span>
+                    {msg.observed_head_sha ? (
+                      <span>Head {shortSha(msg.observed_head_sha)}</span>
+                    ) : null}
+                  </div>
+                  <div className="devcomm-msg-body">{msg.body}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+
+        {entry.legacy_inquiries.map((leg) => (
+          <div key={"legacy-" + leg.request_id} className="devcomm-thread-card devcomm-legacy-card">
+            <div className="devcomm-thread-head">
+              <span className="devcomm-status-pill" data-status={leg.status}>
+                {THREAD_STATUS_LABELS[leg.status]}
+              </span>
+              <span className="devcomm-type-pill">Legacy · {leg.topic}</span>
+              <span className="devcomm-agent-chip">{leg.agent_label}</span>
+            </div>
+            <div className="devcomm-msg-list">
+              <div className="devcomm-msg" data-side="requester">
+                <div className="devcomm-msg-meta">
+                  <strong>{leg.agent_label}</strong>
+                  <span>Requester</span>
+                  <span>{formatTimestamp(leg.created_at)}</span>
+                </div>
+                <div className="devcomm-msg-body">{leg.question}</div>
+              </div>
+              {leg.response ? (
+                <div className="devcomm-msg" data-side="handler">
+                  <div className="devcomm-msg-meta">
+                    <strong>{leg.responder_login || "Maintainer"}</strong>
+                    <span>Handler</span>
+                    <span>{formatTimestamp(leg.replied_at)}</span>
+                  </div>
+                  <div className="devcomm-msg-body">{leg.response}</div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   const content = (
     <div
@@ -158,22 +242,10 @@ export function AgentCommunicationPage({
           </button>
           <h1>Agent Communication</h1>
           <span className="devfb-count">
-            {summary ? summary.total_in_window + " total" : "Loading…"}
+            {totals ? totals.active_pr_count + " active PRs" : "Loading…"}
           </span>
 
           <div className="devcomm-controls">
-            <div className="devcomm-window" role="group" aria-label="Time window">
-              {WINDOWS.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  aria-pressed={windowKey === w.id}
-                  onClick={() => setWindowKey(w.id)}
-                >
-                  {w.label}
-                </button>
-              ))}
-            </div>
             <button
               type="button"
               className="devfb-btn"
@@ -200,442 +272,174 @@ export function AgentCommunicationPage({
         </div>
       ) : null}
 
-      {health && !health.maintainer_configured ? (
+      {data && !data.maintainer_configured ? (
         <div className="devcomm-banner" data-tone="warn" role="status">
-          Maintainer mailbox is unconfigured: assign an active Owner in Private Contributors so maintainer claims and replies can run.
+          No active maintainer is configured in Private Contributors. Add an active maintainer to answer PR inbox queries.
         </div>
       ) : null}
 
-      {/* Top summary strip: 4 clickable filter cards */}
-      <div className="devcomm-summary" aria-label="Mailbox summary">
+      {/* Open, Claimed, Resolved totals side by side in one row on desktop and mobile */}
+      <div className="devcomm-summary" role="group" aria-label="Query status totals">
         <button
           type="button"
           className="devcomm-card"
-          aria-pressed={activeTab === "inquiries" && statusFilter === "open"}
+          data-summary-card="open"
+          aria-pressed={statusFilter === "open"}
           onClick={() => toggleStatusCard("open")}
         >
-          <div className="devcomm-card-head">
-            <span className="devcomm-card-label">Open</span>
-            {summary && summary.open_over_30m_count > 0 ? (
-              <span className="devcomm-warn-badge">{summary.open_over_30m_count} &gt;30m</span>
-            ) : null}
-          </div>
-          <span className="devcomm-card-val" data-tone={summary && summary.open_over_30m_count > 0 ? "warn" : undefined}>
-            {summary ? summary.open_count : "—"}
-          </span>
-          <span className="devcomm-card-sub">
-            {summary && summary.open_over_30m_count > 0
-              ? summary.open_over_30m_count + " waiting over 30m"
-              : "Unanswered inquiries"}
+          <span className="devcomm-card-label">Open</span>
+          <span className="devcomm-card-val" data-tone={(totals?.open_count ?? 0) > 0 ? "warn" : undefined}>
+            {totals ? totals.open_count : "—"}
           </span>
         </button>
 
         <button
           type="button"
           className="devcomm-card"
-          aria-pressed={activeTab === "inquiries" && statusFilter === "claimed"}
+          data-summary-card="claimed"
+          aria-pressed={statusFilter === "claimed"}
           onClick={() => toggleStatusCard("claimed")}
         >
-          <div className="devcomm-card-head">
-            <span className="devcomm-card-label">Claimed</span>
-            {summary && summary.expired_lease_count > 0 ? (
-              <span className="devcomm-warn-badge">{summary.expired_lease_count} reclaimable</span>
-            ) : null}
-          </div>
-          <span className="devcomm-card-val">{summary ? summary.claimed_count : "—"}</span>
-          <span className="devcomm-card-sub">
-            {summary && summary.expired_lease_count > 0
-              ? summary.expired_lease_count + " expired lease waiting reclaim"
-              : "Active 10m maintainer leases"}
+          <span className="devcomm-card-label">Claimed</span>
+          <span className="devcomm-card-val">
+            {totals ? totals.claimed_count : "—"}
           </span>
         </button>
 
         <button
           type="button"
           className="devcomm-card"
-          aria-pressed={activeTab === "inquiries" && statusFilter === "resolved"}
+          data-summary-card="resolved"
+          aria-pressed={statusFilter === "resolved"}
           onClick={() => toggleStatusCard("resolved")}
         >
-          <div className="devcomm-card-head">
-            <span className="devcomm-card-label">Resolved</span>
-          </div>
+          <span className="devcomm-card-label">Resolved</span>
           <span className="devcomm-card-val" data-tone="good">
-            {summary ? summary.resolved_count : "—"}
+            {totals ? totals.resolved_count : "—"}
           </span>
-          <span className="devcomm-card-sub">
-            Median: {formatSeconds(summary?.median_response_seconds)}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="devcomm-card"
-          aria-pressed={activeTab === "inquiries" && statusFilter === "expired"}
-          onClick={handleHealthCardClick}
-        >
-          <div className="devcomm-card-head">
-            <span className="devcomm-card-label">Mailbox Health</span>
-            {health ? (
-              <span className="devcomm-warn-badge" data-tone={healthTone}>
-                {health.maintainer_configured ? "Configured" : "Not set"}
-              </span>
-            ) : null}
-          </div>
-          <span className="devcomm-card-val" data-tone={healthTone}>
-            {healthLabel}
-          </span>
-          <span className="devcomm-card-sub">{healthSub}</span>
         </button>
       </div>
 
-      {/* Tabs + Filters */}
-      <div className="devcomm-tabs">
-        <div className="devcomm-tab-group" role="tablist" aria-label="Agent Communication views">
+      {/* Scope toggle (Active PRs default / Closed PRs lookup) + direct PR # lookup */}
+      <div className="devcomm-scope-bar">
+        <div className="devcomm-tab-group" role="tablist" aria-label="PR inbox scope">
           <button
             type="button"
             role="tab"
             className="devcomm-tab"
-            aria-selected={activeTab === "inquiries"}
-            onClick={() => setActiveTab("inquiries")}
+            aria-selected={scope === "active" && submittedPr === null}
+            onClick={() => {
+              setSubmittedPr(null);
+              setPrSearch("");
+              setScope("active");
+            }}
           >
-            Inquiries
-            <span className="devcomm-tab-count">{inquiries.length}</span>
+            Active PRs{totals ? " (" + totals.active_pr_count + ")" : ""}
           </button>
           <button
             type="button"
             role="tab"
             className="devcomm-tab"
-            aria-selected={activeTab === "insights"}
-            onClick={() => setActiveTab("insights")}
+            aria-selected={scope === "closed" && submittedPr === null}
+            onClick={() => {
+              setSubmittedPr(null);
+              setPrSearch("");
+              setScope("closed");
+            }}
           >
-            Agent Insights
-            <span className="devcomm-tab-count">{bots.length}</span>
+            Closed PRs{totals ? " (" + totals.closed_pr_count + ")" : ""}
           </button>
         </div>
 
-        {activeTab === "inquiries" ? (
-          <div className="devcomm-filters" aria-label="Inquiry filters">
-            <select
-              className="devcomm-select"
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as AgentCommStatusFilter)}
-            >
-              {STATUS_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>{opt.label}</option>
-              ))}
-            </select>
-
-            <select
-              className="devcomm-select"
-              aria-label="Filter by topic"
-              value={topicFilter}
-              onChange={(e) => setTopicFilter(e.target.value as AgentCommTopicFilter)}
-            >
-              {TOPIC_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>{opt.label}</option>
-              ))}
-            </select>
-
-            <select
-              className="devcomm-select"
-              aria-label="Filter by agent or actor"
-              value={actorFilter}
-              onChange={(e) => setActorFilter(e.target.value)}
-            >
-              <option value="all">All agents</option>
-              {actors.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-
-            <input
-              type="search"
-              inputMode="numeric"
-              className="devcomm-pr-input"
-              aria-label="Search by PR number"
-              placeholder="PR #"
-              value={prSearch}
-              onChange={(e) => setPrSearch(e.target.value.replace(/[^\d]/g, ""))}
-            />
-
-            {hasFilters ? (
-              <button type="button" className="devfb-btn devcomm-clear-btn" onClick={clearFilters}>
-                Clear
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+        <form className="devcomm-pr-lookup" onSubmit={handlePrLookupSubmit}>
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label="Look up PR number"
+            placeholder="Look up PR # (open or closed)"
+            value={prSearch}
+            onChange={(e) => setPrSearch(e.target.value)}
+          />
+          <button type="submit" className="devfb-btn">
+            Lookup
+          </button>
+          {submittedPr !== null ? (
+            <button type="button" className="devfb-btn" onClick={clearLookup}>
+              Clear
+            </button>
+          ) : null}
+        </form>
       </div>
 
-      {/* Main Content Panel */}
-      <div className="devcomm-panel">
-        {activeTab === "inquiries" ? (
-          inquiries.length === 0 ? (
-            <div className="devcomm-empty">
-              <strong>{loading ? "Loading inquiries…" : "No agent inquiries match these filters"}</strong>
-              {hasFilters
-                ? "Try clearing filters or widening the time window."
-                : "PR inquiries sent via the private bot-collaboration MCP will appear here."}
-            </div>
-          ) : (
-            inquiries.map((inq) => {
-              const isOpen = expandedId === inq.request_id;
-              const staleMeta = STALE_HEAD_META[inq.stale_head_status];
-              const ageLabel =
-                inq.status === "resolved" && inq.response_seconds !== null
-                  ? "in " + formatSeconds(inq.response_seconds)
-                  : formatSeconds(inq.age_seconds) + " ago";
-
-              return (
-                <div key={inq.request_id} className="devcomm-row-wrap">
-                  <button
-                    type="button"
-                    className="devcomm-row"
-                    aria-expanded={isOpen}
-                    onClick={() => setExpandedId(isOpen ? null : inq.request_id)}
-                  >
-                    <span className="devcomm-status-pill" data-status={inq.status}>
-                      {STATUS_LABELS[inq.status]}
-                    </span>
-
-                    <span className="devcomm-topic-badge" title={inq.topic_label}>
-                      {inq.topic_label}
-                    </span>
-
-                    <a
-                      className="devcomm-pr-link"
-                      href={inq.pr_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      #{inq.pr_number}
-                    </a>
-
-                    <span className="devcomm-route" title={inq.actor + " (" + inq.requester_login + ") -> " + inq.target_label}>
-                      <span className="devcomm-bot-chip">{inq.actor}</span>
-                      <span className="devcomm-arrow">→</span>
-                      <span className="devcomm-bot-chip">{inq.target_label}</span>
-                    </span>
-
-                    <span className="devcomm-preview">{inq.question}</span>
-
-                    <span
-                      className="devcomm-age"
-                      data-warn={inq.waiting_over_30m || inq.lease_expired_reclaimable ? "true" : undefined}
-                    >
-                      {ageLabel}
-                    </span>
-
-                    <span className="devcomm-chevron" aria-hidden>
-                      {isOpen ? "▾" : "▸"}
-                    </span>
-                  </button>
-
-                  {isOpen ? (
-                    <div className="devcomm-drawer" role="region" aria-label={"Inquiry #" + inq.request_id + " details"}>
-                      <div className="devcomm-thread">
-                        <div className="devcomm-msg" data-role="question">
-                          <div className="devcomm-msg-meta">
-                            <span>
-                              <strong>{inq.actor}</strong> ({inq.requester_login}) asked
-                            </span>
-                            <span>{formatTimestamp(inq.created_at)}</span>
-                          </div>
-                          <p className="devcomm-msg-body">{inq.question}</p>
-                        </div>
-
-                        <div className="devcomm-msg" data-role="reply">
-                          <div className="devcomm-msg-meta">
-                            <span>
-                              <strong>{inq.responder_login || inq.target_label}</strong>{" "}
-                              {inq.response ? "replied (immutable)" : "reply"}
-                            </span>
-                            <span>{inq.replied_at ? formatTimestamp(inq.replied_at) : "Pending"}</span>
-                          </div>
-                          {inq.response ? (
-                            <p className="devcomm-msg-body">{inq.response}</p>
-                          ) : (
-                            <span className="devcomm-msg-empty">
-                              {inq.status === "claimed"
-                                ? "Currently claimed by maintainer (lease expires " + formatTimestamp(inq.lease_expires_at) + ")."
-                                : inq.status === "expired"
-                                  ? "Inquiry expired after 7 days without a reply."
-                                  : inq.lease_expired_reclaimable
-                                    ? "Previous maintainer lease expired; ready to be reclaimed."
-                                    : "Waiting for maintainer claim and reply."}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="devcomm-sha-bar">
-                        <div className="devcomm-sha-items">
-                          <span className="devcomm-sha-item">
-                            Asked SHA: <code>{shortSha(inq.request_head_sha)}</code>
-                          </span>
-                          <span className="devcomm-sha-item">
-                            Replied SHA: <code>{shortSha(inq.observed_head_sha)}</code>
-                          </span>
-                          <span className="devcomm-sha-item">
-                            Cached PR Head: <code>{shortSha(inq.cached_pr_head_sha)}</code>
-                          </span>
-                        </div>
-                        <span className="devcomm-warn-badge" data-tone={staleMeta.tone}>
-                          {staleMeta.label}
-                        </span>
-                      </div>
-
-                      <div className="devcomm-drawer-actions">
-                        <a
-                          className="devcomm-link-btn"
-                          href={inq.pr_url}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          View PR #{inq.pr_number} on GitHub ↗
-                        </a>
-                        <button
-                          type="button"
-                          className="devcomm-link-btn"
-                          onClick={onGitWorkflow}
-                        >
-                          Open in Git Workflow →
-                        </button>
-                        {inq.pr_state ? (
-                          <span className="devcomm-bot-chip">PR state: {inq.pr_state}</span>
-                        ) : null}
-                      </div>
-
-                      <details className="devcomm-audit">
-                        <summary>Audit details</summary>
-                        <div className="devcomm-audit-grid">
-                          <div className="devcomm-audit-cell">
-                            <span>Request ID</span>
-                            <code>#{inq.audit.request_id}</code>
-                          </div>
-                          <div className="devcomm-audit-cell">
-                            <span>Idempotency Key</span>
-                            <code>{inq.audit.idempotency_key}</code>
-                          </div>
-                          <div className="devcomm-audit-cell">
-                            <span>Claim Generation</span>
-                            <code>{inq.audit.generation}</code>
-                          </div>
-                          <div className="devcomm-audit-cell">
-                            <span>Invocation ID</span>
-                            <code>{inq.audit.invocation_id || "—"}</code>
-                          </div>
-                          <div className="devcomm-audit-cell">
-                            <span>Claimed At</span>
-                            <code>{formatTimestamp(inq.claimed_at)}</code>
-                          </div>
-                          <div className="devcomm-audit-cell">
-                            <span>Lease Expires</span>
-                            <code>{formatTimestamp(inq.lease_expires_at)}</code>
-                          </div>
-                          <div className="devcomm-audit-cell">
-                            <span>Request Expires</span>
-                            <code>{formatTimestamp(inq.expires_at)}</code>
-                          </div>
-                        </div>
-                      </details>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })
-          )
-        ) : (
-          <div className="devcomm-insights">
-            <div>
-              <h2 className="devcomm-section-title">Per-Agent Activity &amp; Cap</h2>
-              {bots.length === 0 ? (
-                <div className="devcomm-empty">
-                  <strong>No agent activity in this window</strong>
-                  Try widening the time window to inspect historical agent inquiries.
-                </div>
-              ) : (
-                <div className="devcomm-bot-table-wrap">
-                  <table className="devcomm-bot-table">
-                    <thead>
-                      <tr>
-                        <th>Agent / Account</th>
-                        <th>Open vs Cap</th>
-                        <th>Total Asks</th>
-                        <th>Resolved</th>
-                        <th>Median Wait</th>
-                        <th>Expired</th>
-                        <th>Top Topic</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bots.map((b) => {
-                        const pct = Math.min(100, Math.round((b.active_open_count / b.max_outstanding_cap) * 100));
-                        const capTone =
-                          b.active_open_count >= b.max_outstanding_cap
-                            ? "bad"
-                            : b.active_open_count >= b.max_outstanding_cap - 2
-                              ? "warn"
-                              : "good";
-                        return (
-                          <tr key={b.actor + ":" + b.requester_login}>
-                            <td>
-                              <strong>{b.actor}</strong>{" "}
-                              <span style={{ color: "var(--muted)", fontSize: 12 }}>({b.requester_login})</span>
-                            </td>
-                            <td>
-                              <div className="devcomm-cap-bar">
-                                <div className="devcomm-cap-track">
-                                  <div className="devcomm-cap-fill" data-tone={capTone} style={{ width: pct + "%" }} />
-                                </div>
-                                <span>{b.active_open_count} / {b.max_outstanding_cap}</span>
-                              </div>
-                            </td>
-                            <td>{b.total_asks}</td>
-                            <td>{formatRate(b.resolution_rate)}</td>
-                            <td>{formatSeconds(b.median_wait_seconds)}</td>
-                            <td>{b.expired_count}</td>
-                            <td>
-                              {b.top_topic_label ? (
-                                <span className="devcomm-topic-badge">{b.top_topic_label}</span>
-                              ) : "—"}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <h2 className="devcomm-section-title">Topic Breakdown ({windowKey})</h2>
-              <div className="devcomm-topics">
-                {topics.map((t) => (
-                  <div key={t.topic} className="devcomm-topic-row">
-                    <span className="devcomm-topic-name">{t.label}</span>
-                    <div className="devcomm-topic-track" aria-hidden>
-                      <div className="devcomm-topic-fill" style={{ width: t.share_pct + "%" }} />
-                    </div>
-                    <span className="devcomm-topic-meta">
-                      {t.count} ({t.share_pct.toFixed(0)}%)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+      <div className="devcomm-pr-list" role="list" aria-label="Per-PR inboxes">
+        {loading && !data ? (
+          <div className="devcomm-empty-state">Loading PR inboxes…</div>
+        ) : visibleInboxes.length === 0 ? (
+          <div className="devcomm-empty-state">
+            {submittedPr !== null
+              ? "No inbox found for PR #" + submittedPr + "."
+              : scope === "closed"
+                ? "No closed PR inboxes match this filter."
+                : "No active PRs match this filter."}
           </div>
+        ) : (
+          visibleInboxes.map((entry) => {
+            const expanded = Boolean(expandedPrs[entry.pr_number]);
+            return (
+              <div key={entry.pr_number} className="devcomm-pr-item" role="listitem">
+                <button
+                  type="button"
+                  className="devcomm-pr-row"
+                  data-pr-row={entry.pr_number}
+                  aria-expanded={expanded}
+                  onClick={() => togglePr(entry.pr_number)}
+                >
+                  <span className="devcomm-pr-chevron" aria-hidden="true">
+                    {expanded ? "▾" : "▸"}
+                  </span>
+                  <span className="devcomm-pr-num">PR #{entry.pr_number}</span>
+                  <span className="devcomm-pr-title">
+                    {entry.pr_title || "Pull Request #" + entry.pr_number}
+                  </span>
+                  <span className="devcomm-pr-badges">
+                    {entry.owner_label ? (
+                      <span className="devcomm-agent-chip">{entry.owner_label}</span>
+                    ) : null}
+                    {entry.feedback_status ? (
+                      <span className="devcomm-meta-chip">{entry.feedback_status}</span>
+                    ) : null}
+                    {entry.thread_count === 0 ? (
+                      <span className="devcomm-meta-chip">Empty inbox</span>
+                    ) : (
+                      <>
+                        {entry.open_count > 0 ? (
+                          <span className="devcomm-status-pill" data-status="open">
+                            {entry.open_count} open
+                          </span>
+                        ) : null}
+                        {entry.claimed_count > 0 ? (
+                          <span className="devcomm-status-pill" data-status="claimed">
+                            {entry.claimed_count} claimed
+                          </span>
+                        ) : null}
+                        {entry.resolved_count > 0 ? (
+                          <span className="devcomm-status-pill" data-status="resolved">
+                            {entry.resolved_count} resolved
+                          </span>
+                        ) : null}
+                      </>
+                    )}
+                  </span>
+                </button>
+                {expanded ? renderPrDrawer(entry) : null}
+              </div>
+            );
+          })
         )}
       </div>
     </div>
   );
 
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      {content}
-    </Modal>
-  );
+  if (typeof document === "undefined") return content;
+  return createPortal(content, document.body);
 }

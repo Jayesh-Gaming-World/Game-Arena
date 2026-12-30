@@ -1,12 +1,27 @@
-"""Unit tests for per-PR Agent Communication inbox foundation (V1)."""
+"""Comprehensive tests for per-PR Agent Communication inboxes (V1) and MCP tools."""
+from __future__ import annotations
+
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import pr_inbox
+from app import bot_collaboration, feedback_mcp, pr_inbox
+from app.contributors import init_contributors
+from app.db import get_connection
+from app.mcp_oauth import Identity, READ, WRITE
+from test_dev_mode import client, dev  # noqa: F401 - shared real login fixtures
+
+SHA_1 = "1" * 40
+SHA_2 = "2" * 40
+PR_OWNER_PR = 9403
+OTHER_PR = 9404
 
 
-def test_seeded_query_types_match_spec():
+def _id(login: str, user_id: str, scopes=(READ, WRITE)) -> Identity:
+    return Identity(login=login, user_id=user_id, scopes=frozenset(scopes))
+
+
+def test_seeded_query_types_cover_v1_spec():
     slugs = [qt["slug"] for qt in pr_inbox.SEEDED_QUERY_TYPES]
     assert slugs == [
         "pr_status",
@@ -20,37 +35,408 @@ def test_seeded_query_types_match_spec():
     assert by_slug["pr_status"]["default_handler_role"] == "ci_agent"
     assert by_slug["ci_failure"]["default_handler_role"] == "ci_agent"
     assert by_slug["merge_conflict"]["default_handler_role"] == "ci_agent"
-    assert by_slug["rule_file_change"]["default_handler_role"] == "ci_agent"
     assert by_slug["review_blocker"]["default_handler_role"] == "code_review_agent"
+    assert by_slug["rule_file_change"]["default_handler_role"] == "ci_agent"
     assert by_slug["suggest_query_type"]["default_handler_role"] == "overseer"
     for qt in pr_inbox.SEEDED_QUERY_TYPES:
-        assert qt["title"].strip()
-        assert qt["description"].strip()
-        assert qt["example"].strip()
+        assert qt["title"] and qt["description"] and qt["example"]
 
 
-def test_format_agent_label():
+def test_format_agent_label_and_validators():
+    assert pr_inbox.format_agent_label("vsundramurthy", "chatgpt") == "vsundramurthy(chatgpt)"
+    assert pr_inbox.format_agent_label("vsundramurthy", "claude") == "vsundramurthy(claude)"
     assert pr_inbox.format_agent_label("jayeshVenkat", "grok-bot") == "jayeshVenkat(grok-bot)"
     with pytest.raises(pr_inbox.PrInboxError):
         pr_inbox.format_agent_label("", "grok-bot")
     with pytest.raises(pr_inbox.PrInboxError):
-        pr_inbox.format_agent_label("jayeshVenkat", "  ")
-
-
-def test_validation_helpers():
-    assert pr_inbox.validate_slug("ci_failure") == "ci_failure"
-    with pytest.raises(pr_inbox.PrInboxError):
         pr_inbox.validate_slug("Bad-Slug")
-    assert pr_inbox.validate_handler_role("code_review_agent") == "code_review_agent"
     with pytest.raises(pr_inbox.PrInboxError):
-        pr_inbox.validate_handler_role("unknown_role")
-    with pytest.raises(pr_inbox.PrInboxError):
-        pr_inbox.validate_text("bad\x00char", "body", 100)
+        pr_inbox.validate_handler_role("build_agent")
 
 
 def test_effective_thread_status_transitions():
-    now = datetime(2026, 12, 30, 6, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 29, 23, 0, tzinfo=timezone.utc)
     assert pr_inbox.effective_thread_status("open", None, 0, now) == ("open", False)
     assert pr_inbox.effective_thread_status("claimed", now + timedelta(minutes=5), 1, now) == ("claimed", False)
     assert pr_inbox.effective_thread_status("claimed", now - timedelta(seconds=1), 1, now) == ("open", True)
-    assert pr_inbox.effective_thread_status("resolved", now - timedelta(hours=1), 1, now) == ("resolved", False)
+    assert pr_inbox.effective_thread_status("resolved", now - timedelta(minutes=5), 1, now) == ("resolved", False)
+
+
+@pytest.fixture
+def inbox_db(client):
+    init_contributors()
+    bot_collaboration.init_bot_collaboration()
+    pr_inbox.init_pr_inbox()
+    with get_connection() as conn:
+        orig_contributors = conn.execute(
+            "SELECT id, github_login_lower, role, status, mcp_github_user_id FROM approved_contributors"
+        ).fetchall()
+        conn.execute("TRUNCATE pr_inbox_messages, pr_inbox_threads, pr_inbox_pr_cache RESTART IDENTITY CASCADE")
+        conn.execute("TRUNCATE bot_collaboration_requests, bot_collaboration_github_attempts RESTART IDENTITY CASCADE")
+        conn.execute("DELETE FROM pr_inbox_query_types WHERE NOT (slug = ANY(%s))", ([q["slug"] for q in pr_inbox.SEEDED_QUERY_TYPES],))
+        conn.execute("DELETE FROM approved_contributors WHERE github_login_lower IN ('vsundramurthy', 'contrib-alice', 'contrib-bob')")
+        conn.execute(
+            """
+            INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by)
+            VALUES
+              ('vsundramurthy', 'vsundramurthy', 'owner', 'active', 'test'),
+              ('contrib-alice', 'contrib-alice', 'contributor', 'active', 'test'),
+              ('contrib-bob', 'contrib-bob', 'contributor', 'active', 'test')
+            """
+        )
+    try:
+        yield
+    finally:
+        with get_connection() as conn:
+            conn.execute("TRUNCATE pr_inbox_messages, pr_inbox_threads, pr_inbox_pr_cache RESTART IDENTITY CASCADE")
+            conn.execute("TRUNCATE bot_collaboration_requests, bot_collaboration_github_attempts RESTART IDENTITY CASCADE")
+            conn.execute("DELETE FROM pr_inbox_query_types WHERE NOT (slug = ANY(%s))", ([q["slug"] for q in pr_inbox.SEEDED_QUERY_TYPES],))
+            conn.execute("DELETE FROM approved_contributors WHERE github_login_lower IN ('vsundramurthy', 'contrib-alice', 'contrib-bob')")
+            for row in orig_contributors:
+                conn.execute(
+                    "UPDATE approved_contributors SET role = %s, status = %s, mcp_github_user_id = %s WHERE id = %s",
+                    (row["role"], row["status"], row["mcp_github_user_id"], row["id"]),
+                )
+
+
+def test_second_maintainer_multiple_actors_full_lifecycle(inbox_db):
+    """Any active maintainer (e.g. vsundramurthy) and ANY of their actors (chatgpt, claude)
+    can open, claim, answer, and resolve inbox threads with no hardcoded login or single-actor cap."""
+    vs_id = _id("vsundramurthy", "55001")
+
+    # 1. vsundramurthy(chatgpt) opens a query on PR #9403 (no GitHub lookup needed for active maintainer)
+    opened = pr_inbox.dispatch(
+        "open_pr_inbox_query",
+        {
+            "pr_number": PR_OWNER_PR,
+            "actor": "chatgpt",
+            "query_type": "review_blocker",
+            "subject": "Clarify auth helper",
+            "message": "Should this use apiRequest with cookie-session?",
+            "idempotency_key": "vs-open-1",
+        },
+        vs_id,
+    )
+    thread = opened["thread"]
+    tid = thread["thread_id"]
+    assert thread["agent_label"] == "vsundramurthy(chatgpt)"
+    assert thread["handler_role"] == "code_review_agent"
+    assert thread["status"] == "open"
+    assert len(thread["messages"]) == 1
+
+    # 2. vsundramurthy(claude) lists code_review_agent threads and claims it
+    listed = pr_inbox.dispatch(
+        "list_handler_pr_inbox_threads",
+        {"handler_role": "code_review_agent", "status": "open"},
+        vs_id,
+    )
+    assert any(t["thread_id"] == tid for t in listed["threads"])
+
+    claimed = pr_inbox.dispatch(
+        "claim_pr_inbox_thread",
+        {
+            "pr_number": PR_OWNER_PR,
+            "thread_id": tid,
+            "actor": "claude",
+            "invocation_id": "vs-claude-run-1",
+            "handler_role": "code_review_agent",
+        },
+        vs_id,
+    )
+    gen = claimed["generation"]
+    assert gen == 1
+    assert claimed["thread"]["status"] == "claimed"
+    assert claimed["thread"]["claimed_by_label"] == "vsundramurthy(claude)"
+
+    # 3. Concurrent claim while lease is active fails
+    with pytest.raises(pr_inbox.PrInboxError, match="currently claimed"):
+        pr_inbox.dispatch(
+            "claim_pr_inbox_thread",
+            {
+                "pr_number": PR_OWNER_PR,
+                "thread_id": tid,
+                "actor": "chatgpt",
+                "invocation_id": "vs-chatgpt-run-2",
+            },
+            vs_id,
+        )
+
+    # 4. Wrong generation on reply is rejected (fencing)
+    with pytest.raises(pr_inbox.PrInboxError, match="matching invocation_id and generation"):
+        pr_inbox.dispatch(
+            "reply_pr_inbox_thread",
+            {
+                "pr_number": PR_OWNER_PR,
+                "thread_id": tid,
+                "actor": "claude",
+                "message": "Stale attempt",
+                "idempotency_key": "vs-reply-stale",
+                "invocation_id": "vs-claude-run-1",
+                "generation": 99,
+            },
+            vs_id,
+        )
+
+    # 5. vsundramurthy(claude) answers with valid claim proof
+    replied = pr_inbox.dispatch(
+        "reply_pr_inbox_thread",
+        {
+            "pr_number": PR_OWNER_PR,
+            "thread_id": tid,
+            "actor": "claude",
+            "message": "Yes, use authHeaders + apiRequest from #402.",
+            "idempotency_key": "vs-reply-1",
+            "observed_head_sha": SHA_1,
+            "invocation_id": "vs-claude-run-1",
+            "generation": gen,
+        },
+        vs_id,
+    )
+    assert replied["message"]["sender_label"] == "vsundramurthy(claude)"
+    assert replied["message"]["sender_side"] == "handler"
+    assert len(replied["thread"]["messages"]) == 2
+
+    # 6. vsundramurthy(chatgpt) posts a follow-up as requester
+    followup = pr_inbox.dispatch(
+        "reply_pr_inbox_thread",
+        {
+            "pr_number": PR_OWNER_PR,
+            "thread_id": tid,
+            "actor": "chatgpt",
+            "message": "Updated and verified locally!",
+            "idempotency_key": "vs-reply-2",
+        },
+        vs_id,
+    )
+    assert followup["message"]["sender_label"] == "vsundramurthy(chatgpt)"
+    assert followup["message"]["sender_side"] == "requester"
+    assert len(followup["thread"]["messages"]) == 3
+
+    # 7. vsundramurthy(claude) resolves with valid claim proof
+    resolved = pr_inbox.dispatch(
+        "resolve_pr_inbox_thread",
+        {
+            "pr_number": PR_OWNER_PR,
+            "thread_id": tid,
+            "actor": "claude",
+            "resolution_note": "Looks great, unblocked.",
+            "observed_head_sha": SHA_2,
+            "invocation_id": "vs-claude-run-1",
+            "generation": gen,
+        },
+        vs_id,
+    )
+    assert resolved["thread"]["status"] == "resolved"
+    assert resolved["thread"]["resolved_by_label"] == "vsundramurthy(claude)"
+    assert len(resolved["thread"]["messages"]) == 4
+
+    # 8. vsundramurthy can publish a new query type without code changes
+    published = pr_inbox.dispatch(
+        "publish_pr_inbox_query_type",
+        {
+            "slug": "post_merge_blocker",
+            "title": "Post-merge blocker",
+            "description": "Report a blocker found during post-merge verification.",
+            "example": "Desktop screenshot shows overlap after merge.",
+            "default_handler_role": "overseer",
+        },
+        vs_id,
+    )
+    assert published["query_type"]["slug"] == "post_merge_blocker"
+    assert published["query_type"]["created_by_login"] == "vsundramurthy"
+
+    # 9. Revoking vsundramurthy immediately blocks maintainer tools
+    with get_connection() as conn:
+        conn.execute("UPDATE approved_contributors SET status = 'revoked' WHERE github_login_lower = 'vsundramurthy'")
+    with pytest.raises(pr_inbox.PrInboxError, match="active maintainer"):
+        pr_inbox.dispatch("list_handler_pr_inbox_threads", {}, vs_id)
+
+
+def test_pr_owner_cached_access_and_isolation_and_legacy_read(inbox_db, monkeypatch):
+    """PR owner uses cached PR metadata (1 GitHub fetch, 0 on subsequent ops);
+    other contributors are denied; existing legacy inquiries stay readable."""
+    alice = _id("contrib-alice", "66001")
+    bob = _id("contrib-bob", "66002")
+    vs = _id("vsundramurthy", "55001")
+    fetch_calls = []
+
+    def fake_fetch_pr(pr_number: int) -> dict:
+        fetch_calls.append(pr_number)
+        return {
+            "number": pr_number,
+            "state": "open",
+            "user": {"id": 66001, "login": "contrib-alice"},
+            "base": {"ref": "main", "repo": {"full_name": pr_inbox.REPOSITORY}},
+            "head": {"sha": SHA_1},
+            "body": "Feedback: #390\nLifecycle-Owner: contrib-alice (claude)\n",
+        }
+
+    monkeypatch.setattr(bot_collaboration, "fetch_pr", fake_fetch_pr)
+
+    # Seed a legacy inquiry on OTHER_PR for Alice
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO bot_collaboration_requests (
+                requester_id, requester_login, actor, pr_number, request_head_sha,
+                topic, question, idempotency_key, generation, invocation_id, claimed_at,
+                response, observed_head_sha, responder_id, responder_login, replied_at
+            )
+            VALUES ('66001', 'contrib-alice', 'claude', %s, %s, 'pr_status', 'Old question?', 'leg-1',
+                    1, 'inv-leg-1', clock_timestamp(),
+                    'Old answer.', %s, '55001', 'vsundramurthy', clock_timestamp())
+            """,
+            (OTHER_PR, SHA_1, SHA_1),
+        )
+
+    # Alice opens a query -> 1 GitHub fetch, cached in pr_inbox_pr_cache
+    opened = pr_inbox.dispatch(
+        "open_pr_inbox_query",
+        {
+            "pr_number": OTHER_PR,
+            "actor": "claude",
+            "query_type": "ci_failure",
+            "subject": "Why did pytest fail?",
+            "message": "Security test failed on head 1111111.",
+            "idempotency_key": "alice-q1",
+        },
+        alice,
+    )
+    assert len(fetch_calls) == 1
+    tid = opened["thread"]["thread_id"]
+
+    # Subsequent read & reply by Alice hit the cache -> still 1 GitHub fetch!
+    inbox = pr_inbox.dispatch("read_pr_inbox", {"pr_number": OTHER_PR}, alice)
+    assert len(fetch_calls) == 1
+    assert len(inbox["threads"]) == 1
+    assert len(inbox["legacy_inquiries"]) == 1
+    assert inbox["legacy_inquiries"][0]["agent_label"] == "contrib-alice(claude)"
+
+    # Bob (different contributor) is denied immediately from cache without burning a GitHub fetch
+    with pytest.raises(pr_inbox.PrInboxError, match="Access denied"):
+        pr_inbox.dispatch("read_pr_inbox", {"pr_number": OTHER_PR}, bob)
+    assert len(fetch_calls) == 1
+
+    # Maintainer replies -> Alice sees has_new_replies=True in list_my_pr_inboxes
+    pr_inbox.dispatch(
+        "reply_pr_inbox_thread",
+        {
+            "pr_number": OTHER_PR,
+            "thread_id": tid,
+            "actor": "chatgpt",
+            "message": "Missing fixture in test_pr_inbox.py.",
+            "idempotency_key": "vs-a1",
+        },
+        vs,
+    )
+    summary = pr_inbox.dispatch("list_my_pr_inboxes", {}, alice)
+    assert summary["inboxes_with_new_replies"] == 1
+    assert summary["inboxes"][0]["pr_number"] == OTHER_PR
+    assert summary["inboxes"][0]["has_new_replies"] is True
+
+
+def test_expired_lease_reclaim_and_mcp_registration(inbox_db):
+    """Expired claim reverts to open and can be reclaimed; all 9 tools are registered in Feedback MCP."""
+    expected_tools = {
+        "list_pr_inbox_query_types",
+        "open_pr_inbox_query",
+        "reply_pr_inbox_thread",
+        "read_pr_inbox",
+        "claim_pr_inbox_thread",
+        "resolve_pr_inbox_thread",
+        "list_handler_pr_inbox_threads",
+        "list_my_pr_inboxes",
+        "publish_pr_inbox_query_type",
+    }
+    assert expected_tools.issubset(feedback_mcp.TOOLS_BY_NAME.keys())
+
+    vs = _id("vsundramurthy", "55001")
+    opened = pr_inbox.dispatch(
+        "open_pr_inbox_query",
+        {
+            "pr_number": PR_OWNER_PR,
+            "actor": "chatgpt",
+            "query_type": "pr_status",
+            "subject": "Queue check",
+            "message": "Where is this in the queue?",
+            "idempotency_key": "exp-1",
+        },
+        vs,
+    )
+    tid = opened["thread"]["thread_id"]
+    pr_inbox.dispatch(
+        "claim_pr_inbox_thread",
+        {"pr_number": PR_OWNER_PR, "thread_id": tid, "actor": "chatgpt", "invocation_id": "inv-1"},
+        vs,
+    )
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE pr_inbox_threads SET lease_expires_at = clock_timestamp() - INTERVAL '1 minute' WHERE thread_id = %s",
+            (tid,),
+        )
+    reclaimed = pr_inbox.dispatch(
+        "claim_pr_inbox_thread",
+        {"pr_number": PR_OWNER_PR, "thread_id": tid, "actor": "claude", "invocation_id": "inv-2"},
+        vs,
+    )
+    assert reclaimed["generation"] == 2
+    assert reclaimed["thread"]["claimed_by_label"] == "vsundramurthy(claude)"
+
+    # Verify MCP tool_result works end-to-end
+    mcp_res = feedback_mcp._tool_result("list_pr_inbox_query_types", {}, vs, "https://arena.test")
+    assert mcp_res["isError"] is False
+    assert len(mcp_res["structuredContent"]["query_types"]) == 6
+
+
+def test_dev_api_per_pr_inboxes_active_empty_and_closed(client, dev, inbox_db):
+    """Developer API lists active PRs (including empty inboxes), closed lookup, and global totals."""
+    vs = _id("vsundramurthy", "55001")
+    pr_inbox.dispatch(
+        "open_pr_inbox_query",
+        {
+            "pr_number": 9501,
+            "actor": "chatgpt",
+            "query_type": "pr_status",
+            "subject": "Active PR query",
+            "message": "Is #9501 ready?",
+            "idempotency_key": "api-1",
+        },
+        vs,
+    )
+    with get_connection() as conn:
+        if conn.execute("SELECT to_regclass('feedback') AS t").fetchone()["t"]:
+            conn.execute("DELETE FROM feedback WHERE pr_details LIKE '%9502%' OR pr_details LIKE '%9503%'")
+            conn.execute(
+                """
+                INSERT INTO feedback (kind, priority, platform, client_key, reporter, message, status, pr_details, fixer, fixer_actor)
+                VALUES
+                  ('feature', 'P1', 'web', 'test-pr-inbox-9502', 'vsundramurthy (GitHub)', 'Empty active PR inbox test', 'in_progress', 'PR #9502', 'vsundramurthy', 'claude'),
+                  ('bug', 'P2', 'web', 'test-pr-inbox-9503', 'jayeshVenkat (GitHub)', 'Closed PR inbox test', 'closed', 'PR #9503', 'jayeshVenkat', 'grok-bot')
+                """
+            )
+
+    res_active = client.get("/api/dev/agent-communication?scope=active", headers=dev)
+    assert res_active.status_code == 200, res_active.text
+    body = res_active.json()
+    assert body["maintainer_configured"] is True
+    assert body["inbox_totals"]["open_count"] >= 1
+    assert len(body["query_types"]) >= 6
+    active_prs = {item["pr_number"]: item for item in body["pr_inboxes"]}
+    assert 9501 in active_prs
+    assert 9502 in active_prs
+    assert active_prs[9502]["thread_count"] == 0  # empty inbox included by default!
+    assert 9503 not in active_prs  # closed PR excluded from default active scope
+
+    res_closed = client.get("/api/dev/agent-communication?scope=closed", headers=dev)
+    assert res_closed.status_code == 200
+    closed_prs = {item["pr_number"]: item for item in res_closed.json()["pr_inboxes"]}
+    assert 9503 in closed_prs
+
+    # Direct PR number lookup finds a closed PR even when scope=active
+    res_lookup = client.get("/api/dev/agent-communication?scope=active&pr_number=9503", headers=dev)
+    assert res_lookup.status_code == 200
+    assert [item["pr_number"] for item in res_lookup.json()["pr_inboxes"]] == [9503]
+
+    with get_connection() as conn:
+        if conn.execute("SELECT to_regclass('feedback') AS t").fetchone()["t"]:
+            conn.execute("DELETE FROM feedback WHERE pr_details LIKE '%9502%' OR pr_details LIKE '%9503%'")

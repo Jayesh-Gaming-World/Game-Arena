@@ -1,4 +1,6 @@
 export type AgentCommWindow = "24h" | "7d" | "30d" | "all";
+export type PrInboxScope = "active" | "closed" | "all";
+export type PrInboxThreadStatus = "open" | "claimed" | "resolved";
 export type AgentCommStatus = "open" | "claimed" | "resolved" | "expired";
 export type AgentCommStatusFilter = "all" | AgentCommStatus;
 export type AgentCommTopic =
@@ -15,170 +17,125 @@ export type StaleHeadStatus =
   | "moved_since_ask"
   | "unknown";
 
-export interface NearCapAccount {
-  requester_login: string;
-  actor: string;
-  active_count: number;
-  cap: number;
+export interface PrInboxQueryType {
+  slug: string;
+  title: string;
+  description: string;
+  example: string;
+  default_handler_role: string;
+  default_handler_label: string;
+  active: boolean;
 }
 
-export interface MailboxHealth {
-  status: "healthy" | "warning" | "unconfigured";
-  maintainer_configured: boolean;
-  maintainer_login: string;
-  max_outstanding_cap: number;
-  near_cap_threshold: number;
-  expired_count: number;
-  accounts_near_cap: NearCapAccount[];
+export interface PrInboxMessage {
+  message_id: number;
+  thread_id: number;
+  pr_number: number;
+  sender_login: string;
+  sender_actor: string;
+  sender_label: string;
+  sender_side: "requester" | "handler";
+  sender_role: string | null;
+  body: string;
+  observed_head_sha: string | null;
+  created_at: string | null;
 }
 
-export interface AgentCommSummary {
-  total_in_window: number;
-  open_count: number;
-  open_over_30m_count: number;
-  claimed_count: number;
-  expired_lease_count: number;
-  resolved_count: number;
-  median_response_seconds: number | null;
-  expired_count: number;
-  mailbox_health: MailboxHealth;
-}
-
-export interface InquiryAudit {
-  request_id: number;
-  idempotency_key: string;
-  generation: number;
-  invocation_id: string | null;
-}
-
-export interface AgentInquiry {
-  request_id: number;
+export interface PrInboxThread {
+  thread_id: number;
   pr_number: number;
   pr_url: string;
-  pr_state: string | null;
-  feedback_id: number | null;
+  query_type_slug: string;
+  query_type_title: string;
+  handler_role: string;
+  handler_role_label: string;
+  requester_login: string;
+  requester_actor: string;
+  agent_label: string;
+  subject: string;
+  status: PrInboxThreadStatus;
+  lease_expired_reclaimable: boolean;
+  stale: boolean;
+  claimed_by_label: string | null;
+  claim_generation: number;
+  lease_expires_at: string | null;
+  resolved_at: string | null;
+  resolved_by_label: string | null;
+  request_head_sha: string;
+  last_observed_head_sha: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  last_message_at: string | null;
+  last_message_by_side: "requester" | "handler" | null;
+  messages: PrInboxMessage[];
+  message_count?: number;
+}
+
+export interface PrInboxLegacyInquiry {
+  request_id: number;
+  pr_number: number;
   requester_login: string;
   actor: string;
-  responder_login: string | null;
-  target_label: string;
-  topic: AgentCommTopic;
-  topic_label: string;
-  status: AgentCommStatus;
-  lease_expired_reclaimable: boolean;
-  waiting_over_30m: boolean;
+  agent_label: string;
+  topic: string;
   question: string;
   response: string | null;
+  responder_login: string | null;
+  status: PrInboxThreadStatus;
   request_head_sha: string;
   observed_head_sha: string | null;
-  cached_pr_head_sha: string | null;
-  stale_head_status: StaleHeadStatus;
   created_at: string | null;
-  claimed_at: string | null;
-  lease_expires_at: string | null;
   replied_at: string | null;
-  expires_at: string | null;
-  age_seconds: number;
-  response_seconds: number | null;
-  audit: InquiryAudit;
+  legacy: true;
 }
 
-export interface BotInsight {
-  actor: string;
-  requester_login: string;
-  active_open_count: number;
-  max_outstanding_cap: number;
-  total_asks: number;
-  resolved_count: number;
+export interface PrInboxEntry {
+  pr_number: number;
+  pr_url: string;
+  pr_title: string | null;
+  pr_state: string | null;
+  feedback_id: number | null;
+  feedback_status: string | null;
+  owner_label: string | null;
+  cached_head_sha: string | null;
+  is_closed: boolean;
   open_count: number;
   claimed_count: number;
-  expired_count: number;
-  resolution_rate: number | null;
-  median_wait_seconds: number | null;
-  top_topic: AgentCommTopic | null;
-  top_topic_label: string | null;
+  resolved_count: number;
+  thread_count: number;
+  latest_activity_at: string | null;
+  threads: PrInboxThread[];
+  legacy_inquiries: PrInboxLegacyInquiry[];
 }
 
-export interface TopicInsight {
-  topic: AgentCommTopic;
-  label: string;
-  count: number;
-  resolved_count: number;
+export interface PrInboxTotals {
   open_count: number;
-  expired_count: number;
-  share_pct: number;
+  claimed_count: number;
+  resolved_count: number;
+  active_pr_count: number;
+  closed_pr_count: number;
 }
 
 export interface AgentCommResponse {
   window: AgentCommWindow;
+  scope: PrInboxScope;
   generated_at: string | null;
-  summary: AgentCommSummary;
-  available_actors: string[];
-  inquiries: AgentInquiry[];
-  insights: {
-    bots: BotInsight[];
-    topics: TopicInsight[];
-  };
+  maintainer_configured: boolean;
+  maintainer_logins: string[];
+  inbox_totals: PrInboxTotals;
+  query_types: PrInboxQueryType[];
+  pr_inboxes: PrInboxEntry[];
 }
 
-export const WINDOWS: readonly { id: AgentCommWindow; label: string }[] = [
-  { id: "24h", label: "24h" },
-  { id: "7d", label: "7d" },
-  { id: "30d", label: "30d" },
-  { id: "all", label: "All" },
-];
-
-export const STATUS_OPTIONS: readonly { id: AgentCommStatusFilter; label: string }[] = [
-  { id: "all", label: "All statuses" },
-  { id: "open", label: "Open" },
-  { id: "claimed", label: "Claimed" },
-  { id: "resolved", label: "Resolved" },
-  { id: "expired", label: "Expired" },
-];
-
-export const TOPIC_OPTIONS: readonly { id: AgentCommTopicFilter; label: string }[] = [
-  { id: "all", label: "All topics" },
-  { id: "pr_status", label: "PR Status" },
-  { id: "review_blocker", label: "Review Blocker" },
-  { id: "clarify_review", label: "Clarify Review" },
-  { id: "review_timing", label: "Review Timing" },
-  { id: "action_required", label: "Action Required" },
-];
-
-export const STATUS_LABELS: Record<AgentCommStatus, string> = {
+export const THREAD_STATUS_LABELS: Record<PrInboxThreadStatus, string> = {
   open: "Open",
   claimed: "Claimed",
   resolved: "Resolved",
-  expired: "Expired",
-};
-
-export const STALE_HEAD_META: Record<StaleHeadStatus, { label: string; tone: "good" | "warn" | "muted" }> = {
-  current: { label: "Head current", tone: "good" },
-  moved_before_reply: { label: "Head moved before reply", tone: "warn" },
-  moved_after_reply: { label: "PR moved after reply", tone: "warn" },
-  moved_since_ask: { label: "PR moved since ask", tone: "warn" },
-  unknown: { label: "Current head not cached", tone: "muted" },
 };
 
 export function shortSha(sha: string | null | undefined): string {
-  if (!sha) return "—";
+  if (!sha || /^0+$/.test(sha)) return "—";
   return sha.slice(0, 7);
-}
-
-export function formatSeconds(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "—";
-  const s = Math.max(0, Math.round(seconds));
-  if (s < 60) return s + "s";
-  const m = Math.floor(s / 60);
-  if (m < 60) {
-    const remS = s % 60;
-    return remS > 0 && m < 10 ? m + "m " + remS + "s" : m + "m";
-  }
-  const h = Math.floor(m / 60);
-  const remM = m % 60;
-  if (h < 24) return remM > 0 ? h + "h " + remM + "m" : h + "h";
-  const d = Math.floor(h / 24);
-  const remH = h % 24;
-  return remH > 0 ? d + "d " + remH + "h" : d + "d";
 }
 
 export function formatTimestamp(iso: string | null | undefined): string {
@@ -191,9 +148,4 @@ export function formatTimestamp(iso: string | null | undefined): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-export function formatRate(rate: number | null | undefined): string {
-  if (rate === null || rate === undefined || !Number.isFinite(rate)) return "—";
-  return rate.toFixed(rate >= 100 || Number.isInteger(rate) ? 0 : 1) + "%";
 }
