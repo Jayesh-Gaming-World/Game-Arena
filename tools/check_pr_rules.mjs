@@ -10,7 +10,8 @@
 // newline-separated paths). Exit code 0 = pass, 1 = rule violation, 2 = bad input.
 
 import { readFileSync, appendFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT } from "./approved_contributor_gate.mjs";
 
 export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_gate.mjs";
@@ -31,8 +32,50 @@ export const PROTECTED_PATHS = [
   "docs/ci.md",
 ];
 
-/** Generated test catalog; written only by the post-merge job on main (feedback #379). */
+/**
+ * Generated test catalog. It is not stored in git: builds generate it, and it is
+ * listed in .gitignore (feedback #381, replacing the post-merge job of #379).
+ * A pull request may delete it, but must not add or change it.
+ */
 export const GENERATED_TEST_CATALOG = "backend/app/test_suites_catalog.json";
+const RULES_REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/**
+ * True when this pull request only deletes the generated test catalog.
+ * GitHub API file objects carry a status: "removed" is a deletion, and a rename
+ * away from the catalog path removes it too. Plain path strings (local runs with
+ * git diff --name-only) carry no status, so the catalog counts as deleted only
+ * when the pull request head does not track it.
+ */
+export function catalogOnlyDeleted(files, { repoRoot = RULES_REPO_ROOT } = {}) {
+  let sawDeletion = false;
+  let sawString = false;
+  for (const f of Array.isArray(files) ? files : []) {
+    if (typeof f === "string") {
+      if (normalizePath(f) === GENERATED_TEST_CATALOG) sawString = true;
+      continue;
+    }
+    if (!f || typeof f !== "object") continue;
+    const filename = normalizePath(f.filename || f.path || "");
+    const previous = f.previous_filename ? normalizePath(f.previous_filename) : "";
+    if (filename === GENERATED_TEST_CATALOG) {
+      if (f.status === "removed") sawDeletion = true;
+      else return false;
+    } else if (previous === GENERATED_TEST_CATALOG) {
+      sawDeletion = true;
+    }
+  }
+  if (sawString) {
+    const tracked = spawnSync("git", ["ls-files", "--error-unmatch", "--", GENERATED_TEST_CATALOG], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    // Exit 1 means git ran and the path is not tracked. Exit 0 (tracked) or any
+    // other failure (git unavailable) fails closed.
+    return tracked.status === 1;
+  }
+  return sawDeletion;
+}
 
 const CODE_DIRS = ["backend/app/", "backend/tools/", "client/src/"];
 
@@ -244,13 +287,14 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
-  // Rule 5 (feedback #379): pull requests never commit the generated test
-  // catalog. Only the post-merge job on main writes it, so a pull request that
-  // edits it would conflict with every other open pull request after a merge.
-  if (paths.includes(GENERATED_TEST_CATALOG)) {
+  // Rule 5 (feedback #379, #381): pull requests never commit the generated
+  // test catalog. It is generated at build time and gitignored, so a pull
+  // request that adds or changes it fails. Deleting it passes: this change
+  // removes it from main, and open branches that still carry it drop it.
+  if (paths.includes(GENERATED_TEST_CATALOG) && !catalogOnlyDeleted(files)) {
     errors.push(
-      GENERATED_TEST_CATALOG + " is generated and owned by the post-merge job on main; pull requests must not change it. " +
-        "Merge current main into the branch and take main's version: git checkout origin/main -- " + GENERATED_TEST_CATALOG + ". " +
+      GENERATED_TEST_CATALOG + " is generated at build time, gitignored, and must not be committed; pull requests must not add or change it. " +
+        "Merge current main into the branch and delete it: git rm --cached --ignore-unmatch " + GENERATED_TEST_CATALOG + ". " +
         "CI still checks that the generator runs cleanly on this pull request. See docs/ci.md.",
     );
   }

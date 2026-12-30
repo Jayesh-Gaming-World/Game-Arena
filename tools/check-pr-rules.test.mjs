@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluatePrRules, findFeedbackIds, isTestFile, changedPaths, PROTECTED_PATHS } from "./check_pr_rules.mjs";
+import { evaluatePrRules, findFeedbackIds, isTestFile, changedPaths, PROTECTED_PATHS, catalogOnlyDeleted } from "./check_pr_rules.mjs";
 
 const CLI = fileURLToPath(new URL("./check_pr_rules.mjs", import.meta.url));
 
@@ -481,19 +481,69 @@ test("the gate scripts and approver config are protected paths", () => {
   }
 });
 
-// ---------- Feedback #379: generated test catalog ----------
+// ---------- Feedback #379 and #381: generated test catalog ----------
+// The catalog is generated at build time and gitignored (#381). A pull request
+// that adds or changes it fails; a pull request that deletes it passes.
 
 test("a pull request that edits the generated test catalog fails enforce-rules", () => {
-  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", "backend/app/test_suites_catalog.json"] }));
+  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", { filename: "backend/app/test_suites_catalog.json", status: "modified" }] }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join("\n"), /owned by the post-merge job on main/);
-  assert.match(r.errors.join("\n"), /git checkout origin\/main -- backend\/app\/test_suites_catalog\.json/);
+  assert.match(r.errors.join("\n"), /must not add or change it/);
+  assert.match(r.errors.join("\n"), /git rm --cached --ignore-unmatch backend\/app\/test_suites_catalog\.json/);
 });
 
-test("renaming the generated test catalog away also fails", () => {
-  const r = evaluatePrRules(base({ files: [{ filename: "backend/app/old_catalog.json", previous_filename: "backend/app/test_suites_catalog.json", status: "renamed" }] }));
+test("a pull request that adds the generated test catalog fails enforce-rules", () => {
+  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", { filename: "backend/app/test_suites_catalog.json", status: "added" }] }));
   assert.equal(r.ok, false);
-  assert.match(r.errors.join("\n"), /must not change it/);
+  assert.match(r.errors.join("\n"), /must not add or change it/);
+});
+
+test("renaming another file onto the generated test catalog fails", () => {
+  const r = evaluatePrRules(base({ files: [{ filename: "backend/app/test_suites_catalog.json", previous_filename: "backend/app/old_catalog.json", status: "renamed" }, "tools/a.test.mjs"] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join("\n"), /must not add or change it/);
+});
+
+test("renaming the generated test catalog away deletes it and passes", () => {
+  const r = evaluatePrRules(base({ files: [{ filename: "backend/app/old_catalog.json", previous_filename: "backend/app/test_suites_catalog.json", status: "renamed" }, "tools/a.test.mjs"] }));
+  assert.doesNotMatch(r.errors.join("\n"), /must not add or change it/);
+});
+
+test("a pull request that deletes the generated test catalog passes", () => {
+  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", { filename: "backend/app/test_suites_catalog.json", status: "removed" }] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("a plain path list counts the catalog as deleted only when the head does not track it", async (t) => {
+  // Local runs pass git diff --name-only output, which has no status.
+  const { mkdirSync, rmSync } = await import("node:fs");
+  const path = "backend/app/test_suites_catalog.json";
+  const repoRoot = mkdtempSync(join(tmpdir(), "catalog-rules-"));
+  t.after(() => rmSync(repoRoot, { recursive: true, force: true }));
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd: repoRoot, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git("init", "-q");
+  mkdirSync(join(repoRoot, "backend/app"), { recursive: true });
+  writeFileSync(join(repoRoot, path), "{}\n");
+  git("add", "--", path);
+  assert.equal(catalogOnlyDeleted([path], { repoRoot }), false);
+  git("rm", "--cached", "-q", "--", path);
+  assert.equal(catalogOnlyDeleted([path], { repoRoot }), true);
+
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const listed = spawnSync("git", ["ls-files", "-z", "--", path], { cwd: root, encoding: "utf8" });
+  assert.equal(listed.status, 0, listed.stderr);
+  const tracked = listed.stdout.split("\0").includes(path);
+  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", path] }));
+  assert.equal(catalogOnlyDeleted([path]), !tracked);
+  if (tracked) {
+    assert.equal(r.ok, false);
+    assert.match(r.errors.join("\n"), /must not add or change it/);
+  } else {
+    assert.equal(r.ok, true, r.errors.join("\n"));
+  }
 });
 
 test("a pull request that leaves the generated test catalog alone passes", () => {
@@ -502,7 +552,7 @@ test("a pull request that leaves the generated test catalog alone passes", () =>
 });
 
 test("a catalog edit plus a missing maintainer approval is not approval-pending", () => {
-  const r = evaluatePrRules(base({ files: ["AGENTS.md", "backend/app/test_suites_catalog.json"] }));
+  const r = evaluatePrRules(base({ files: ["AGENTS.md", { filename: "backend/app/test_suites_catalog.json", status: "modified" }] }));
   assert.equal(r.ok, false);
   assert.equal(r.approvalPending, false);
 });
