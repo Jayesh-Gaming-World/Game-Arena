@@ -45,7 +45,7 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  const expectedFiles = ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"];
+  const expectedFiles = ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"];
   // The conflict-draft workflow is proposed separately; include it once installed.
   if (files.includes("conflict-draft.yml")) expectedFiles.push("conflict-draft.yml");
   assert.deepEqual(files.sort(), expectedFiles.sort());
@@ -129,6 +129,15 @@ test("no workflow cancels superseded runs on main", () => {
       // workflow, and never cancels a run, so it cannot cancel a main run.
       const doc = loadYaml(text);
       assert.equal(doc.concurrency.group, "pr-owner-labels");
+      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      continue;
+    }
+    if (name === "maintainer-approval-label.yml") {
+      // Its own groups, and it never cancels a run.
+      const doc = loadYaml(text);
+      const groups = [...doc.concurrency.group.matchAll(/'([^']*)'/g)].map(m => m[1]).filter(s => s.includes('{0}'));
+      assert.equal(groups.length, 2);
+      for (const group of groups) assert.match(group, /^maintainer-approval-label-/);
       assert.equal(doc.concurrency["cancel-in-progress"], false);
       continue;
     }
