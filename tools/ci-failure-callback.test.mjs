@@ -18,8 +18,9 @@ const guard = "failure() && github.event_name == 'pull_request'";
 
 const E = (s) => "$" + "{{ " + s + " }}";
 
+// Feedback #371: the browser jobs live in browser-tests.yml.
 const heavy = {
-  "lobby-smoke.yml": {
+  "browser-tests.yml": {
     lobby: E("matrix.check"),
     browser: "browser",
   },
@@ -70,7 +71,8 @@ test("cheap checks and every other job neither notify nor receive the webhook se
         assert.equal(count, 1, file + ": " + id);
         continue;
       }
-      const reusable = file === "lobby-smoke.yml" && ["multiplayer", "preview"].includes(id);
+      if (file === "browser-tests.yml" && id === "notify-browser-failure") continue;
+      const reusable = file === "browser-tests.yml" && ["multiplayer", "preview"].includes(id);
       if (reusable) continue;
       // The all-green job (Action 2) calls its own webhook with its own secret.
       if (file === "lobby-smoke.yml" && id === "notify-green") {
@@ -94,14 +96,19 @@ test("notification conditions exclude success, cancellation, main pushes and man
     assert.equal(evaluate(() => true, { event_name }), false);
   }
   const lobby = workflows["lobby-smoke.yml"];
+  // Feedback #371: none of these jobs runs on pull requests any more.
+  // Browser tests failures on main are reported by notify-browser-failure.
+  const browsers = workflows["browser-tests.yml"];
   for (const id of ["lobby", "browser", "multiplayer", "preview"]) {
-    // Admission moved to the live ci-admission output (feedback #305).
-    assert.match(lobby.jobs[id].if, /needs\.ci-admission\.outputs\.admitted == 'true'/);
+    assert.equal(lobby.jobs[id], undefined, id);
+    assert.ok(browsers.jobs[id], id);
   }
+  const triggers = browsers.on ?? browsers[true];
+  assert.deepEqual(Object.keys(triggers).sort(), ["schedule", "workflow_dispatch"]);
 });
 
 test("reusable workflows receive only the optional failure webhook secret", () => {
-  const lobby = workflows["lobby-smoke.yml"];
+  const lobby = workflows["browser-tests.yml"];
   for (const [caller, file] of [["multiplayer", "multiplayer-browser.yml"], ["preview", "isolated-preview.yml"]]) {
     assert.deepEqual(lobby.jobs[caller].secrets, {
       GROK_FAILFAST_WEBHOOK_SECRET: E("secrets.GROK_FAILFAST_WEBHOOK_SECRET"),
@@ -214,7 +221,7 @@ test("notify-green waits for every other job and runs only for admitted pull req
   assert.ok(green, "notify-green job exists");
   const others = Object.keys(lobby.jobs).filter((id) => id !== "notify-green");
   assert.deepEqual([...green.needs].sort(), [...others].sort());
-  for (const id of ["plan", "ci-admission", "enforce-rules", "security", "game-performance", "watchdog", "manual-browser-build", "lobby", "browser", "multiplayer", "preview"]) {
+  for (const id of ["plan", "ci-admission", "enforce-rules", "security", "game-performance", "watchdog"]) {
     assert.ok(green.needs.includes(id), "needs " + id);
   }
   // Nothing depends on notify-green, so it is always the last job.

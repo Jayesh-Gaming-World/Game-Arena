@@ -32,7 +32,9 @@ admit the next pull request without waiting for the rest of the run.
 - Only admitted pull requests run the heavy jobs: Lobby UI shards, `browser`,
   the multiplayer jobs and `preview`. Each sends a callback when one of its
   steps fails. Passing jobs, main pushes, manual runs and cheap checks send
-  nothing.
+  nothing from these per-job steps. The separate final `notify-browser-failure`
+  job in `.github/workflows/browser-tests.yml` sends one callback to the same
+  webhook when a scheduled or dispatched Browser tests run on `main` fails.
 - The final multiplayer aggregator, `multiplayer / two-players`, checks out
   only this action when it fails. It also reports failures from earlier
   multiplayer jobs, including jobs that timed out or lost their runner, so it

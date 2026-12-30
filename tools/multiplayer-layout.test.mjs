@@ -204,7 +204,7 @@ function find(node, key) {
   }
 }
 
-test("opening queues blocks play and accepting a new match closes them across all modes", () => {
+test("opening queues blocks play and accepting a new match closes them across all modes", async () => {
   const state = [],
     queues = [{ game: "cricket", phase: "waiting" }];
   const win = new EventTarget();
@@ -238,7 +238,11 @@ test("opening queues blocks play and accepting a new match closes them across al
         startPractice: noop,
         releaseShot: () => shots++,
       },
-      "./src/api": { defaultApiBase: noop, feedbackCharacterCount: () => ({}) },
+      "./src/api": { defaultApiBase: noop, resolveApiBase: (base) => base, feedbackCharacterCount: () => ({}) },
+      "./src/storage": { loadPreferences: async () => ({ name: "Guest", apiBase: "https://arena.test" }) },
+      "./src/session": { loadSessionToken: async () => null },
+      "./src/guest": { loadOrCreateGuestId: async () => "queue-test-guest" },
+      "./src/auth": { completeWebRedirectSignIn: async () => null },
       "./src/wallet": { walletHeaders: noop },
       "./src/BuildInfo": { useBuildInfo: noop },
       "./src/GameGate": { GameGate: "gate" },
@@ -335,6 +339,12 @@ test("opening queues blocks play and accepting a new match closes them across al
     } else {
       const blocked = () =>
         find(render(), "gate").children(false).props.blocked;
+      if (["penalty", "cricket", "hyper_puck"].includes(game)) {
+        // Durable progress needs a player identity before play can start.
+        assert.equal(blocked(), true, game + " before guest restore");
+        effects.find((fn) => fn.toString().includes("loadPreferences"))();
+        await new Promise((resolve) => setImmediate(resolve));
+      }
       assert.equal(blocked(), false, game);
       find(render(), "queue").setOpen(true);
       assert.equal(blocked(), true, game);

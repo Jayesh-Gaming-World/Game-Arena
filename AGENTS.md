@@ -430,19 +430,16 @@ other assistant or scheduler, and human contributors.
 - **No retries or reruns.** Failed GitHub Actions jobs are never retried or
   rerun, including test failures, flakes and infrastructure failures. This
   covers the four mandatory checks (`enforce-rules`, `security`,
-  `game-performance` and `watchdog`) and every path-scoped browser check.
+  `game-performance` and `watchdog`) and every browser check in Browser tests.
   Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all jobs**,
   and do not ask anyone to.
 - **No empty commits.** Empty commits to retrigger CI are banned.
 - **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
   checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
   **and** every selected path-scoped check that runs on that pull request
-  must pass on the latest head. A Lobby startup browser check that
-  path scoping does not select is left out of the dynamic matrix, so it never
-  starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts when
-  it is not needed: it logs `Skipping two-players` and exits 0, which counts
-  as a pass. A failed or pending selected check, or a selected check that
+  must pass on the latest head. Browser checks do not run on pull requests
+  (feedback #371), so a missing browser check does not block review or merge.
+  A failed or pending selected check, or a selected check that
   should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
 - **Action on failure.** Inspect the failed job log. Fix any problem in the
@@ -507,12 +504,54 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `.github/CODEOWNERS`
 - `.github/workflows/enforce-rules.yml`
 - `.github/PULL_REQUEST_TEMPLATE.md`
+- `tools/check_pr_rules.mjs`
+- `tools/maintainer_approvers.mjs`
+- `tools/maintainer-approvers.json`
+- `tools/review_verdict.mjs`
+- `.github/workflows/lobby-smoke.yml`
+- `.github/workflows/enforce-rules-review.yml`
 
 - **Maintainer-only edits.** Only the repository maintainer
   (`jayeshVenkat`) may modify `AGENTS.md` or any other protected
   repository file.
 - **Read-only for everyone else.** All non-maintainer contributors must
   treat protected files as read-only.
+- **Approval on the current head.** A pull request that changes a protected
+  repository file passes `enforce-rules` only when a human maintainer has an
+  `APPROVED` review on that pull request's current head SHA. Being the pull
+  request author does not pass the check, even for a maintainer. An approval
+  on an older head does not count, and a later plain comment does not cancel
+  an approval. Only a human maintainer's approval satisfies the
+  protected-file gate. Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews
+  through a maintainer's account or token, and reviews from bot accounts (a
+  reviewer whose GitHub type is `Bot`, or whose login ends in `[bot]`) never
+  count. The Code Review Agent's verdict is the review posted by the GitHub
+  App `game-arena-grok-bot[bot]`; it is a code review, not a maintainer
+  approval.
+  An App approval never counts as the human maintainer approval that
+  rule-file changes need. Maintainers must not give agents tokens
+  that can submit reviews as them. Maintainers are the accounts with the
+  maintainer
+  role in the
+  private contributor table. Workflows cannot read that table, so CI decides
+  who counts as a maintainer approver from GitHub, using the single config
+  `tools/maintainer-approvers.json` (by default, a reviewer with admin or
+  maintain permission on this repository). GitHub maintainer access must be
+  kept in sync with the maintainer role in that table. The check re-runs
+  in the separate `.github/workflows/enforce-rules-review.yml` workflow
+  when a review is submitted or dismissed.
+- **PR authoring.** When an agent on a maintainer's account opens a rule-file
+  PR (any PR touching a protected rule file: `AGENTS.md`, `CLAUDE.md`,
+  `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
+  `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md`, `.github/**`) or
+  a PR touching another protected file in `PROTECTED_PATHS`, the GitHub App
+  `game-arena-grok-bot[bot]` opens it, so a human maintainer who is not the
+  author can approve it. Every other agent PR is opened and pushed as the
+  maintainer's own login with the maintainer's push token, never as the App.
+  The Code Review Agent still posts its verdicts as the App. Being the PR
+  author never satisfies `enforce-rules` for rule files: only a trusted human
+  maintainer's `APPROVED` review on the current head does, and an approval
+  from the PR author does not count.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for
@@ -586,17 +625,20 @@ sends it back to draft, the author acquires `address_ci_failures` with
 `claim_pr_job` before making changes, then pushes and marks it ready again.
 
 A merge is blocked when `enforce-rules`, `security`, `game-performance`
-or `watchdog` fails, and also when any selected path-scoped check that runs
-on the pull request fails, including `Dialog regressions` or `two-players`
-when path selection runs them. For failed GitHub Actions jobs, see
+or `watchdog` fails, and also when any other selected check that runs
+on the pull request fails. Browser checks do not run on pull requests
+(feedback #371). For failed GitHub Actions jobs, see
 [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 
-Pull requests run **path-scoped** browser checks: only the browser checks that
-cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. Since feedback #237, the four mandatory checks and the browser suites share the Lobby startup workflow: a fast `plan` job builds a dynamic matrix of only the browser checks a pull request needs, and those browser checks start alongside the four mandatory checks (the run is cancelled if a mandatory check fails), at most 4 at a time on pull requests and 4 on `main` (at most 7 runners for each admitted pull request; up to 3 admitted pull requests run at once) (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If that post-merge run fails,
+Pull requests and pushes to `main` do not run the browser test suite (feedback #371).
+The full browser suite runs in the separate Browser tests workflow
+(`browser-tests.yml`), nightly at 10:00 UTC and on manual dispatch; it is not a
+required check and not part of admission (see
+[Browser tests run separately](docs/ci.md#browser-tests-run-separately)).
+Since feedback #237, the four mandatory checks share the Lobby startup workflow, and a fast `plan` job still builds the dynamic browser matrix, which the separate Browser tests workflow uses (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If a post-merge run on `main` fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
-[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main).
 
 `ci-admission` is green with admitted yes/no. It reads the pull request's
 current labels from the GitHub API and outputs `admitted=true` or
