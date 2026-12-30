@@ -637,7 +637,8 @@
         "client/src/dev/AgentSkillsetPage.web.tsx",
         "client/src/dev/agentSkillset.css",
         "client/src/dev/agentSkillsetApi.ts",
-        "client/src/dev/agentSkillsetModel.ts"
+        "client/src/dev/agentSkillsetModel.ts",
+        "backend/app/agent_skillsets/"
       ],
       "dependsOn": [
         "core"
