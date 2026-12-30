@@ -1,21 +1,27 @@
-// Feedback #250: the security job runs backend pytest in parallel with
-// pytest-xdist, one disposable database per worker, on the same single runner.
+// Feedback #250/#399: backend runners retain pytest-xdist and a disposable
+// database per worker, while security remains the single required verdict.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
-test("security stays one job named security and runs the backend script", () => {
+test("security keeps one required verdict and each backend shard runs the backend script", () => {
   const workflow = read(".github/workflows/lobby-smoke.yml");
-  const start = workflow.indexOf("\n  security:\n");
-  assert.ok(start >= 0);
-  const rest = workflow.slice(start + 1);
-  const next = rest.search(/\n  [a-zA-Z0-9_-]+:\n/);
-  const security = next >= 0 ? rest.slice(0, next) : rest;
-  assert.match(security, /bash tools\/test-backend\.sh/);
-  assert.doesNotMatch(security, /^    name:/m, "security keeps its default check name");
-  assert.doesNotMatch(security, /strategy:/, "security stays a single runner");
+  function job(name) {
+    const start = workflow.indexOf(`\n  ${name}:\n`);
+    assert.ok(start >= 0, name);
+    const rest = workflow.slice(start + 1);
+    const next = rest.search(/\n  [a-zA-Z0-9_-]+:\n/);
+    return next >= 0 ? rest.slice(0, next) : rest;
+  }
+  const security = job("security");
+  assert.match(security, /^    name: security$/m);
+  assert.match(security, /^    needs: \[security-prepare, security-backend, security-node\]$/m);
+  assert.doesNotMatch(security, /strategy:/, "required security check is not a matrix");
+  const backend = job("security-backend");
+  assert.match(backend, /bash tools\/test-backend\.sh \$BACKEND_SCOPE/);
+  assert.match(backend, /max-parallel: 2/);
 });
 
 test("backend script runs pytest-xdist with a serial fallback", () => {
