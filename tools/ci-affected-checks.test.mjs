@@ -570,3 +570,8 @@ test("agent skillset data uses its dedicated browser and backend tests once that
   rmSync(join(root, "tools/ci-backend-dependencies.py"));
   assert.equal(runFixture("backend/app/agent_skillsets/bot-admin.json").gate.backend, "all");
 });
+
+
+test("a nested browser script selects the same check as its parent command", () => {
+  assert.deepEqual(run(["tools/bot-actions.browser.mjs"]), ["Test Suites UI"]);
+});
