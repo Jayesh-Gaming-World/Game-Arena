@@ -692,6 +692,38 @@
       "full": false
     },
     {
+      "id": "agent-collaboration",
+      "paths": [
+        "backend/app/agent_work.py",
+        "backend/app/dev_agent_work.py",
+        "tools/agent-capability-preflight.mjs",
+        "client/src/dev/AgentCollaborationPage.tsx",
+        "client/src/dev/AgentCollaborationPage.web.tsx",
+        "client/src/dev/agentCollaboration.css",
+        "client/src/dev/agentCollaborationApi.ts",
+        "client/src/dev/agentCollaborationModel.ts"
+      ],
+      "dependsOn": ["core", "mcp-control"],
+      "browserChecks": ["Agent Communication UI"],
+      "backendTests": [
+        "backend/tests/test_agent_work.py",
+        "backend/tests/test_dev_agent_work.py",
+        "backend/tests/test_feedback_mcp.py"
+      ],
+      "nodeTests": [
+        "tools/dev-cookie-session-auth.test.mjs",
+        "tools/agent-capability-preflight.test.mjs",
+        "tools/agent-collaboration-model.test.mjs"
+      ],
+      "routeTests": [
+        {
+          "path": "/api/dev/agent-collaboration",
+          "tests": ["backend/tests/test_dev_agent_work.py"]
+        }
+      ],
+      "full": false
+    },
+    {
       "id": "lesson-promotion-report",
       "paths": [
         "tools/lesson_promotion_report.py"
@@ -804,6 +836,9 @@
       "Test Suites UI"
     ],
     "tools/agent-communication.browser.mjs": [
+      "Agent Communication UI"
+    ],
+    "tools/agent-collaboration.browser.mjs": [
       "Agent Communication UI"
     ]
   }

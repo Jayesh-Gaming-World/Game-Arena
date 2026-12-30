@@ -225,6 +225,9 @@ test("Agent Communication dashboard changes run the Agent Communication UI brows
   assert.deepEqual(run(["client/src/dev/AgentCommunicationPage.web.tsx"]), ["Agent Communication UI"]);
   assert.deepEqual(run(["client/src/dev/agentCommunicationModel.ts"]), ["Agent Communication UI"]);
   assert.ok(run(["backend/app/dev_agent_communication.py"]).includes("Agent Communication UI"));
+  for (const path of ["tools/agent-collaboration.browser.mjs", "client/src/dev/AgentCollaborationPage.web.tsx", "client/src/dev/agentCollaborationModel.ts", "backend/app/agent_work.py", "backend/app/dev_agent_work.py", "backend/tests/test_agent_work.py", "backend/tests/test_dev_agent_work.py"]) {
+    assert.deepEqual(run([path]), ["Agent Communication UI"], path + " selects the collaboration browser checks");
+  }
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Communication UI" && entry.suite === "Agent Communication UI"));
 });
 

@@ -169,7 +169,7 @@ const RULES = [
   [/^tools\/active-players\.browser\.mjs$/, scoped("active players", ["Active Players UI"])],
   [/^tools\/git-workflow\.browser\.mjs$/, scoped("git workflow", ["Git Workflow UI"])],
   [/^tools\/test-suites\.browser\.mjs$/, scoped("test suites", ["Test Suites UI"])],
-  [/^tools\/agent-communication\.browser\.mjs$/, scoped("agent communication", ["Agent Communication UI"])],
+  [/^tools\/agent-(communication|collaboration)\.browser\.mjs$/, scoped("agent communication and collaboration", ["Agent Communication UI"])],
   [/^tools\/shop\.browser\.mjs$/, scoped("arena shop", SHOP)],
   [/^tools\/agent-skillset\.browser\.mjs$/, scoped("agent skillset", ["Agent Skillset UI"])],
   [/^tools\/fast-hoops\.browser\.mjs$/, scoped("fast hoops", ["Fast Hoops UI"])],
@@ -203,6 +203,7 @@ const RULES = [
   // Agent Skillset UI is introduced separately. Until it is registered, use the
   // existing developer page checks.
   [/^backend\/(app\/agent_skillsets\/.+|app\/dev_agent_skillset\.py|tests\/test_dev_agent_skillset\.py)$/, scoped("agent skillset", AGENT_SKILLSET)],
+  [/^backend\/(app\/(dev_)?agent_work|tests\/test_(dev_)?agent_work)\.py$/, scoped("agent collaboration", ["Agent Communication UI"])],
   [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
   [/^backend\/.*club/, game("pool-masters")],
   [/^backend\/.*hyper_puck/, game("hyper-puck")],
@@ -256,7 +257,7 @@ const RULES = [
   [/^client\/src\/dev\/.*([Aa]ctive[Pp]layers)/, scoped("active players", ["Active Players UI"])],
   [/^client\/src\/dev\/.*([Gg]it[Ww]orkflow)/, scoped("git workflow", ["Git Workflow UI"])],
   [/^client\/src\/dev\/.*([Tt]est[Ss]uites)/, scoped("test suites", ["Test Suites UI"])],
-  [/^client\/src\/dev\/.*([Aa]gent[Cc]ommunication)/, scoped("agent communication", ["Agent Communication UI"])],
+  [/^client\/src\/dev\/.*([Aa]gent[Cc](ommunication|ollaboration))/, scoped("agent communication and collaboration", ["Agent Communication UI"])],
   [/^client\/src\/dev\/.*(Boost|AcEconomy|ReloadAc|reloadAc|acEconomy|arenaBoost)/, scoped("developer boosts", BOOSTS)],
   [/^client\/src\/dev\/.*([Aa]gent[Ss]killset)/, scoped("agent skillset", ["Agent Skillset UI"])],
   [/^client\/src\/dev\//, scoped("developer pages", DEV_PAGES)],

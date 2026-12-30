@@ -357,8 +357,9 @@ async function exerciseViewport(browser, viewport, mobile, label) {
   await devBtn.waitFor();
   await devBtn.click();
 
-  const agentCommBtn = page.getByRole("button", { name: /Agent Communication/i }).first();
+  const agentCommBtn = page.locator("#developer-tool-agent-communication");
   await agentCommBtn.waitFor();
+  assert.match(await agentCommBtn.innerText(), /PR Inbox/);
   await agentCommBtn.click();
 
   const dialog = page.getByRole("dialog", { name: "Developer Agent Communication" });

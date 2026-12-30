@@ -177,9 +177,9 @@ export const SUITE_DEFINITIONS = [
     suite_name: "Agent Communication UI",
     suite_type: "ui",
     workflow_name: "Lobby startup",
-    description: "Playwright verification for the Developer Agent Communication dashboard on desktop, mobile, and landscape.",
+    description: "Playwright verification for the Developer PR Inbox and Agent Collaboration dashboards on desktop, mobile, and landscape.",
     kind: "browser",
-    files: ["tools/agent-communication.browser.mjs"],
+    files: ["tools/agent-communication.browser.mjs", "tools/agent-collaboration.browser.mjs"],
   },
   {
     suite_name: "browser",
