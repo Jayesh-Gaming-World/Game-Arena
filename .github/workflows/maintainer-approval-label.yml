@@ -7,7 +7,7 @@ name: Maintainer approval label
 # branch to label fork pull requests and reconcile all open pull requests.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    types: [opened, edited, synchronize, reopened, ready_for_review, unlabeled]
   pull_request_review:
     types: [submitted, dismissed]
   push:
@@ -17,7 +17,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: maintainer-approval-label-${{ github.event.pull_request.number || github.event_name }}
+  group: >-
+    ${{
+    github.event_name == 'pull_request' && github.event.action == 'unlabeled' && github.event.label.name != 'needs-maintainer-approval'
+    && format('maintainer-approval-label-ignored-{0}', github.run_id)
+    || format('maintainer-approval-label-{0}', github.event.pull_request.number || github.event_name)
+    }}
   cancel-in-progress: false
 
 permissions:
@@ -27,6 +32,11 @@ permissions:
 jobs:
   maintainer-approval-label:
     name: maintainer-approval-label
+    # Removing this label by hand re-checks the pull request immediately.
+    # Removing any other label does nothing here.
+    if: >-
+      github.event_name != 'pull_request' || github.event.action != 'unlabeled' ||
+      github.event.label.name == 'needs-maintainer-approval'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

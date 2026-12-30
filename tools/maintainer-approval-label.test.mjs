@@ -253,7 +253,8 @@ test("label decisions are idempotent", () => {
 
 test("workflow uses trusted default-branch code, minimal permissions and required events", () => {
   const wf = readFileSync(new URL("../.github/workflows/maintainer-approval-label.yml", import.meta.url), "utf8");
-  assert.match(wf, /pull_request:\n\s+types: \[opened, edited, synchronize, reopened, ready_for_review\]/);
+  assert.match(wf, /pull_request:\n\s+types: \[opened, edited, synchronize, reopened, ready_for_review, unlabeled\]/);
+  assert.match(wf, /github\.event\.action != 'unlabeled' \|\|\s+github\.event\.label\.name == 'needs-maintainer-approval'/);
   assert.match(wf, /pull_request_review:\n\s+types: \[submitted, dismissed\]/);
   assert.doesNotMatch(wf, /^\s*pull_request_target\s*:/m);
   assert.match(wf, /ref: [^\n]*github\.event\.repository\.default_branch/);
