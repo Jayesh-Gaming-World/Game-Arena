@@ -523,7 +523,8 @@
     {
       "id": "ci-mandatory-cancellation",
       "paths": [
-        "tools/cancel-pr-run-on-mandatory-failure.mjs"
+        "tools/cancel-pr-run-on-mandatory-failure.mjs",
+        "tools/cancel-pr-run-proposed-workflow.json"
       ],
       "dependsOn": [
         "core"

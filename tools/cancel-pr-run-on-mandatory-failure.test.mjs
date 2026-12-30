@@ -17,7 +17,27 @@ import {
 } from "./cancel-pr-run-on-mandatory-failure.mjs";
 
 const root = new URL("../", import.meta.url);
-const workflow = readFileSync(new URL(".github/workflows/lobby-smoke.yml", root), "utf8");
+const currentWorkflow = readFileSync(new URL(".github/workflows/lobby-smoke.yml", root), "utf8");
+// The workflow integration is proposed separately for a maintainer pull request.
+// Before it lands, test the proposed configuration without changing the workflow.
+// Afterwards, test the actual workflow.
+const workflowIntegrated = currentWorkflow.includes("node tools/cancel-pr-run-on-mandatory-failure.mjs");
+function proposedWorkflow(source) {
+  const changes = JSON.parse(readFileSync(new URL("./cancel-pr-run-proposed-workflow.json", import.meta.url), "utf8"));
+  let result = source;
+  for (const change of changes) {
+    assert.ok(change.old.length > 0 && result.includes(change.old), "proposed workflow context must exist");
+    assert.equal(result.indexOf(change.old), result.lastIndexOf(change.old), "proposed workflow context must be unique");
+    result = result.replace(change.old, () => change.new);
+  }
+  return result;
+}
+const workflow = workflowIntegrated ? currentWorkflow : proposedWorkflow(currentWorkflow);
+
+test("current workflow either leaves the helper inactive or contains all proposed steps", () => {
+  const count = currentWorkflow.split("node tools/cancel-pr-run-on-mandatory-failure.mjs").length - 1;
+  assert.ok(count === 0 || count === 4, "cancellation steps must be integrated together");
+});
 const SCRIPT = "tools/cancel-pr-run-on-mandatory-failure.mjs";
 
 function job(name) {

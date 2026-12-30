@@ -230,7 +230,10 @@ every selected path-scoped check that runs on the pull request must pass
 before it is reviewed or merged. See
 [CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass).
 
-**Fail-fast cancellation on mandatory failure (feedback #260).** Each of the
+**Fail-fast cancellation on mandatory failure (feedback #260).** The helper
+is available for integration through a separate maintainer workflow change.
+Automatic cancellation by this helper starts only after that workflow change.
+Once integrated, each of the
 four mandatory jobs ends with a step that runs only when
 `if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'`. It logs which
 mandatory check failed and schedules
@@ -245,8 +248,8 @@ The workflow grants `actions: write` for this. The four mandatory jobs also gran
 `enforce-rules` and cancelling could stop an earlier run for the same head.
 Pushes to `main` are never cancelled, `enforce-rules` is unchanged, and fork pull requests (read-only
 token, HTTP 403) log a clear message and exit 0 with `continue-on-error: true`.
-To reuse it, copy that step into each required job and copy the helper. See
-[fail-fast cancellation](ci.md#fail-fast-cancellation-when-a-mandatory-check-fails).
+To reuse it, copy that step into each required job, using the configuration in
+`tools/cancel-pr-run-proposed-workflow.json`, and copy the helper.
 
 Pull requests and pushes to `main` do not run the browser test suite (feedback #371);
 the full browser suite runs in `.github/workflows/browser-tests.yml`, nightly

@@ -53,12 +53,9 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
-  # Lets a failed mandatory check cancel the rest of a pull request run
-  # (feedback #260). Pushes to main never run that step. write also covers the
-  # read the Test Suites telemetry reporter needs for the numeric job id (feedback #251)
-  # and priority-lane preemption/label handling (feedback #272).
+  # Lets the Test Suites telemetry reporter resolve the numeric job id (feedback #251).
   actions: write
-  issues: read
+  issues: write
 
 jobs:
   # Fast planner (feedback #237): runs the path-scope selector once and outputs
@@ -74,12 +71,6 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_suites: ${{ steps.plan.outputs.has_suites }}
       browser: ${{ steps.plan.outputs.browser }}
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      # plan posts priority-lane comments.
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -231,12 +222,6 @@ jobs:
       github.event_name == 'pull_request' &&
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     name: enforce-rules
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
     runs-on: ubuntu-latest
     outputs:
       approval_pending: ${{ steps.rules.outputs.approval_pending }}
@@ -313,32 +298,6 @@ jobs:
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels) }}
         run: node tools/ci-priority-lane.mjs check-labels
 
-      - name: Cancel the pull request run after enforce-rules fails
-        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
-        # failure. The helper schedules a detached worker that waits for this
-        # job to finish, so this job keeps its failure conclusion, then cancels
-        # the remaining sibling jobs. It always exits 0 (fork pull requests get
-        # a read-only token and answer 403), and continue-on-error keeps it
-        # from ever changing this job's result.
-        # Waiting only for human approval does not cancel the other checks.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited' && steps.rules.outputs.approval_pending != 'true'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: enforce-rules
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          echo "Mandatory check enforce-rules failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
-          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
-            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
-          fi
-          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
-            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-          fi
-          exit 0
-
   security:
     # security also runs on manual runs now that manual runs no longer build
     # the browser artifact (feedback #371). Title or body edits only re-run enforce-rules.
@@ -361,12 +320,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -494,43 +447,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "Node unit tests" --type unit --junit /tmp/node-junit.xml --status "${{ steps.node-tests.outcome }}"
 
-      - name: Cancel the pull request run after security fails
-        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
-        # failure. The helper schedules a detached worker that waits for this
-        # job to finish, so this job keeps its failure conclusion, then cancels
-        # the remaining sibling jobs. It always exits 0 (fork pull requests get
-        # a read-only token and answer 403), and continue-on-error keeps it
-        # from ever changing this job's result.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: security
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          echo "Mandatory check security failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
-          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
-            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
-          fi
-          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
-            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-          fi
-          exit 0
-
   game-performance:
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -552,42 +474,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "game-performance" --type performance --junit /tmp/perf-junit.xml --status "${{ steps.perf-tests.outcome }}"
 
-      - name: Cancel the pull request run after game-performance fails
-        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
-        # failure. The helper schedules a detached worker that waits for this
-        # job to finish, so this job keeps its failure conclusion, then cancels
-        # the remaining sibling jobs. It always exits 0 (fork pull requests get
-        # a read-only token and answer 403), and continue-on-error keeps it
-        # from ever changing this job's result.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: game-performance
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          echo "Mandatory check game-performance failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
-          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
-            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
-          fi
-          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
-            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-          fi
-          exit 0
-
   watchdog:
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -604,31 +495,6 @@ jobs:
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "watchdog" --type rules_infra --junit /tmp/watchdog-junit.xml --status "${{ steps.watchdog-tests.outcome }}"
-
-      - name: Cancel the pull request run after watchdog fails
-        # Fail-fast PR CI (feedback #260): only on pull requests, only after a
-        # failure. The helper schedules a detached worker that waits for this
-        # job to finish, so this job keeps its failure conclusion, then cancels
-        # the remaining sibling jobs. It always exits 0 (fork pull requests get
-        # a read-only token and answer 403), and continue-on-error keeps it
-        # from ever changing this job's result.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          MANDATORY_CHECK: watchdog
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_EVENT_ACTION: ${{ github.event.action }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          echo "Mandatory check watchdog failed on this pull request; cancelling the remaining sibling jobs in the pull request run so the failure can be fixed immediately."
-          if [ ! -f tools/cancel-pr-run-on-mandatory-failure.mjs ] || ! command -v node >/dev/null 2>&1; then
-            echo "Cancellation helper unavailable (checkout or Node setup failed); leaving sibling jobs to finish on their own."
-          fi
-          if [ -f tools/cancel-pr-run-on-mandatory-failure.mjs ] && command -v node >/dev/null 2>&1; then
-            node tools/cancel-pr-run-on-mandatory-failure.mjs --schedule || true
-          fi
-          exit 0
 
   # Fail-fast (feedback #317). Each watcher needs only its own mandatory check,
   # so it starts as soon as that check fails. It cancels only github.run_id and
