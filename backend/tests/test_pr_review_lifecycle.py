@@ -2,11 +2,21 @@
 import pytest
 
 from app import db, pr_lifecycle
-from app.pr_lifecycle import LifecycleError, dispatch
+from app.pr_lifecycle import LifecycleError, dispatch as dispatch_lifecycle
+from app.mcp_oauth import Identity, READ, WRITE
 from test_pr_lifecycle import (  # noqa: F401 - shared fixtures and helpers
     ACTOR, CLOUD, HEAD, LOCAL, LOGIN, OTHER_HEAD, POST_MERGE, READY,
-    args, attempt, claim_db, eligible, proof, report,
+    args, claim_db, eligible, proof, report,
 )
+
+def dispatch(name, params, login):
+    identity = Identity(login, "101" if login == LOGIN else "998", frozenset({READ, WRITE}))
+    return dispatch_lifecycle(name, params, login, identity=identity)
+
+
+def attempt(params, login=LOGIN):
+    return dispatch("claim_pr_job", params, login)
+
 
 REVIEW = "pr_review"
 REVIEW_URL = "https://github.com/Jayesh-Gaming-World/Game-Arena/pull/{pr}#pullrequestreview-123"
@@ -132,7 +142,8 @@ def test_review_url_must_be_safe_and_match_the_pr(claim_db):
 
 
 def test_review_claim_is_limited_to_maintainer_or_fixer(claim_db):
-    feedback = report(2008)
+    # Contributors cannot claim review even when they fix the linked report.
+    feedback = report(2008, login="other-contributor")
     with pytest.raises(LifecycleError):
         attempt(review_args(2008, feedback), login="other-contributor")
     assert attempt(review_args(2008, feedback))["acquired"] is True

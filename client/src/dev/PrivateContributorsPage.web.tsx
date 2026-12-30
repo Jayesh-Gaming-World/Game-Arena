@@ -4,6 +4,7 @@ import { PanelHeader } from "../PanelHeader";
 import { addContributor, contributorsErrorMessage, listContributors, updateContributor } from "./privateContributorsApi";
 import type { PrivateContributorsPageProps } from "./PrivateContributorsPage";
 import {
+  canPromoteContributor,
   MAX_DISPLAY_NAME,
   MAX_NOTE,
   summarizeContributors,
@@ -41,6 +42,7 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
   const [autoMerge, setAutoMerge] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [busyLogin, setBusyLogin] = useState<string | null>(null);
+  const [roleEditLogin, setRoleEditLogin] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -113,6 +115,22 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
             ? "Revoked @" + item.github_login + ". Feedback MCP access is disabled immediately."
             : "Restored @" + item.github_login + " to active status.",
       });
+    } catch (error) {
+      setBanner({ tone: "error", text: contributorsErrorMessage(error, "update") });
+    } finally {
+      setBusyLogin(null);
+    }
+  }
+
+  async function handlePromote(item: ContributorRecord) {
+    if (busyLogin || roleEditLogin !== item.github_login || !canPromoteContributor(item)) return;
+    setBusyLogin(item.github_login);
+    setBanner(null);
+    try {
+      const result = await updateContributor(apiBase, token, item.github_login, { role: "owner" });
+      setContributors((current) => upsertContributor(current ?? [], result.contributor));
+      setRoleEditLogin(null);
+      setBanner({ tone: "ok", text: "@" + result.contributor.github_login + " is now a protected Owner." });
     } catch (error) {
       setBanner({ tone: "error", text: contributorsErrorMessage(error, "update") });
     } finally {
@@ -336,6 +354,17 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
                           Auto-merge: {item.auto_merge_enabled ? "On" : "Off"}
                         </button>
 
+                        {canPromoteContributor(item) && roleEditLogin !== item.github_login ? (
+                          <button
+                            type="button"
+                            className="devfb-btn devpc-action-btn"
+                            disabled={Boolean(busyLogin)}
+                            onClick={() => { setBanner(null); setRoleEditLogin(item.github_login); }}
+                          >
+                            Edit role
+                          </button>
+                        ) : null}
+
                         {item.is_protected ? (
                           <button
                             type="button"
@@ -365,6 +394,18 @@ export function PrivateContributorsPage({ apiBase, token, onBack, onClose }: Pri
                           </button>
                         )}
                       </div>
+                      {canPromoteContributor(item) && roleEditLogin === item.github_login ? (
+                        <section className="devpc-role-confirm" aria-label={"Confirm Owner promotion for @" + item.github_login}>
+                          <p><strong>Promote @{item.github_login} to Owner?</strong></p>
+                          <p>Owners cannot be revoked or demoted in Private Contributors. Only confirm an authorized promotion.</p>
+                          <div className="devpc-actions">
+                            <button type="button" className="devfb-btn" disabled={Boolean(busyLogin)}
+                              onClick={() => setRoleEditLogin(null)}>Cancel</button>
+                            <button type="button" className="devfb-btn devfb-danger" disabled={Boolean(busyLogin)}
+                              onClick={() => void handlePromote(item)}>{isBusy ? "Saving…" : "Confirm Owner promotion"}</button>
+                          </div>
+                        </section>
+                      ) : null}
                     </li>
                   );
                 })}
