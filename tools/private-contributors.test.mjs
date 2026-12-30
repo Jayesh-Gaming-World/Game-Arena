@@ -50,11 +50,39 @@ test("sortContributors and upsertContributor keep active before revoked and main
   assert.deepEqual(summarizeContributors(updated), { total: 3, active: 3, revoked: 0 });
 });
 
-test("Developer menu labels the entry Private Contributors and page heading matches", () => {
+test("Developer menu labels the entry Private Contributors and page heading matches", async () => {
   const tools = read("client/src/dev/DeveloperTools.tsx");
   const page = read("client/src/dev/PrivateContributorsPage.web.tsx");
   assert.ok(tools.includes('label: "Private Contributors"'));
   assert.ok(page.includes("<h1>Private Contributors</h1>"));
+  // Cover pagination, exact case-insensitive ownership, actor grouping and deduplication.
+  const { collectContributionActivity, summarizeContributorActivity } = await import("../client/src/dev/contributorActivityModel.ts");
+  const item = (feedback_id, owner_login, actor, stage, pr_number) => ({ feedback_id, owner_login, actor, stage, pr_number });
+  const all = [item(1,"Alice","chatgpt","pr_draft",4), item(2,"alice","claude","closed",5),
+    item(3,"Bob","chatgpt","pr_ready",6), item(4,"ALICE",null,"in_progress",null),
+    item(5,null,"chatgpt","open",null), item(6,"Alice","chatgpt","post_merge",4)];
+  const pages = [];
+  const result = await collectContributionActivity(async offset => {
+    pages.push(offset);
+    return { total: all.length, rows: all.slice(offset,offset+2), github_status: "ok", github_complete: true };
+  });
+  assert.deepEqual(pages, [0,2,4]);
+  assert.equal(result.complete,true);
+  assert.equal(result.githubCurrent,true);
+  const summary = summarizeContributorActivity(result.rows,"aLiCe");
+  assert.deepEqual(summary.rows.map(r => r.feedback_id), [6,4,2,1]);
+  assert.deepEqual(summary.stages, {post_merge:1,in_progress:1,closed:1,pr_draft:1});
+  assert.deepEqual(summary.actors, [{actor:"chatgpt",total:2},{actor:"claude",total:1},{actor:"Unattributed",total:1}]);
+  assert.equal(summary.linkedPrs,2);
+  assert.equal(summarizeContributorActivity(result.rows,"unrelated").rows.length,0);
+  const incomplete = await collectContributionActivity(async offset => ({
+    total: 3, rows: offset ? [all[0]] : all.slice(0,2), github_status: "stale", github_complete: false,
+  }));
+  assert.equal(incomplete.complete,false);
+  assert.equal(incomplete.githubCurrent,false);
+  assert.equal(incomplete.rows.length,2);
+  assert.match(page,/listGitWorkflow\(apiBase, token, null, offset, controller.signal, ""\)/);
+  assert.match(page,/Contribution data is incomplete/);
 });
 
 test("Private Contributors displays legacy and current maintainer roles as Maintainer", () => {
