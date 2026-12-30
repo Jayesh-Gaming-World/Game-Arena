@@ -27,8 +27,8 @@
       "label": "Rules / Infra"
     }
   ],
-  "total_suites": 27,
-  "total_tests": 1779,
+  "total_suites": 26,
+  "total_tests": 1763,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 674,
+      "test_count": 662,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1891,32 +1891,32 @@
           "test_name": "test_core_schema_order_and_one_time_identity_migration",
           "description": "Verifies core schema order and one time identity migration. (db schema)",
           "file_path": "backend/tests/test_db_schema.py",
-          "line_number": 86,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L86"
+          "line_number": 84,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L84"
         },
         {
           "test_id": "backend/tests/test_db_schema.py::test_startup_features_run_in_original_order_after_commit_and_retry",
           "test_name": "test_startup_features_run_in_original_order_after_commit_and_retry",
           "description": "Verifies startup features run in original order after commit and retry. (db schema)",
           "file_path": "backend/tests/test_db_schema.py",
-          "line_number": 120,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L120"
+          "line_number": 118,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L118"
         },
         {
           "test_id": "backend/tests/test_db_schema.py::test_core_failure_retries_before_any_post_commit_initializer",
           "test_name": "test_core_failure_retries_before_any_post_commit_initializer",
           "description": "Verifies core failure retries before any post commit initializer. (db schema)",
           "file_path": "backend/tests/test_db_schema.py",
-          "line_number": 157,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L157"
+          "line_number": 155,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L155"
         },
         {
           "test_id": "backend/tests/test_db_schema.py::test_repeated_schema_initialization_preserves_existing_domain_rows",
           "test_name": "test_repeated_schema_initialization_preserves_existing_domain_rows",
           "description": "Verifies repeated schema initialization preserves existing domain rows. (db schema)",
           "file_path": "backend/tests/test_db_schema.py",
-          "line_number": 175,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L175"
+          "line_number": 173,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_db_schema.py#L173"
         },
         {
           "test_id": "backend/tests/test_dev_ac_reload.py::test_empty_whitelist_disables_reload_even_for_a_developer",
@@ -1989,102 +1989,6 @@
           "file_path": "backend/tests/test_dev_ac_reload.py",
           "line_number": 170,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_ac_reload.py#L170"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_dev_auth_enforced_on_every_agent_skillset_route",
-          "test_name": "test_dev_auth_enforced_on_every_agent_skillset_route",
-          "description": "Every Agent Skillset route returns 401 without a session and 403 for non-developers.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 34,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L34"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_seed_is_idempotent_and_lists_real_skills",
-          "test_name": "test_seed_is_idempotent_and_lists_real_skills",
-          "description": "Startup seeding creates the six real Game-Arena skills plus skillset skills once, even when run repeatedly.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 53,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L53"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_init_twice_preserves_existing_skill_tables",
-          "test_name": "test_init_twice_preserves_existing_skill_tables",
-          "description": "Restarting against existing production tables keeps seeds and user changes.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 74,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L74"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_readiness_ready_partial_and_blocked",
-          "test_name": "test_readiness_ready_partial_and_blocked",
-          "description": "Unattested access is partial, attested grants make it ready, and revoked access blocks it.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 101,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L101"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_unconfigured_maintainer_mailbox_blocks_collaboration_skill",
-          "test_name": "test_unconfigured_maintainer_mailbox_blocks_collaboration_skill",
-          "description": "bot_collab_mcp is runtime-checked and missing while no active Owner role exists.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 138,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L138"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_assign_and_unassign_skill",
-          "test_name": "test_assign_and_unassign_skill",
-          "description": "Assigning enables a skill for an agent; unassigning hides it and survives re-seeding.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 155,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L155"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_skill_crud_and_validation",
-          "test_name": "test_skill_crud_and_validation",
-          "description": "Developers can create, edit, and delete skills; invalid input is rejected and deletes cascade.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 180,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L180"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_capability_attestation_rules_and_no_secret_leak",
-          "test_name": "test_capability_attestation_rules_and_no_secret_leak",
-          "description": "Only admin-attested capabilities can be toggled, and responses never carry credential fields.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 207,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L207"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_contributor_skillset_is_listed_with_skills_capabilities_and_bot_type",
-          "test_name": "test_contributor_skillset_is_listed_with_skills_capabilities_and_bot_type",
-          "description": "Feedback #301: the API lists the Contributor Agent skillset with bot_type=contributor.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 233,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L233"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_contributor_skillset_docs_state_the_rules_without_secrets",
-          "test_name": "test_contributor_skillset_docs_state_the_rules_without_secrets",
-          "description": "The skill documents carry the contributor rules and contain no secrets or personal emails.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 257,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L257"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_agents_md_links_the_contributor_skillset",
-          "test_name": "test_agents_md_links_the_contributor_skillset",
-          "description": "Verifies agents md links the contributor skillset. (dev agent skillset)",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 282,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L282"
-        },
-        {
-          "test_id": "backend/tests/test_dev_agent_skillset.py::test_contributor_skillset_routes_list_it_and_require_developer",
-          "test_name": "test_contributor_skillset_routes_list_it_and_require_developer",
-          "description": "GET /skillsets and /skillsets/contributor-bot list the bundle; both routes are developer only.",
-          "file_path": "backend/tests/test_dev_agent_skillset.py",
-          "line_number": 286,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_agent_skillset.py#L286"
         },
         {
           "test_id": "backend/tests/test_dev_bot_actions.py::test_catalog_requires_developer",
@@ -5438,7 +5342,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 980,
+      "test_count": 978,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -7141,8 +7045,8 @@
           "test_name": "browser test runs keep the main runner caps and never cancel each other",
           "description": "Browser test runs keep the main runner caps and never cancel each other.",
           "file_path": "tools/ci-admission.test.mjs",
-          "line_number": 340,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L340"
+          "line_number": 339,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-admission.test.mjs#L339"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the check list matches the browser checks in the workflows",
@@ -7345,172 +7249,156 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L215"
         },
         {
-          "test_id": "tools/ci-affected-checks.test.mjs::Agent Skillset manifest changes run the Agent Skillset backend tests",
-          "test_name": "Agent Skillset manifest changes run the Agent Skillset backend tests",
-          "description": "Agent Skillset manifest changes run the Agent Skillset backend tests.",
-          "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 223,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L223"
-        },
-        {
           "test_id": "tools/ci-affected-checks.test.mjs::story game changes run the campaign browser suite",
           "test_name": "story game changes run the campaign browser suite",
           "description": "Story game changes run the campaign browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 231,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L231"
+          "line_number": 223,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L223"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::localized shell game features run their game and dependent cross-game checks",
           "test_name": "localized shell game features run their game and dependent cross-game checks",
           "description": "Localized shell game features run their game and dependent cross-game checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 237,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L237"
-        },
-        {
-          "test_id": "tools/ci-affected-checks.test.mjs::Agent Skillset portal changes run the Agent Skillset UI browser check",
-          "test_name": "Agent Skillset portal changes run the Agent Skillset UI browser check",
-          "description": "Agent Skillset portal changes run the Agent Skillset UI browser check.",
-          "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 265,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L265"
+          "line_number": 229,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L229"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::workflow-only and single-tool changes skip the browser suites",
           "test_name": "workflow-only and single-tool changes skip the browser suites",
           "description": "Workflow-only and single-tool changes skip the browser suites.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 274,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L274"
+          "line_number": 258,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L258"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::pushes to main and manual runs run every backend and Node test",
           "test_name": "pushes to main and manual runs run every backend and Node test",
           "description": "Pushes to main and manual runs run every backend and Node test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 284,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L284"
+          "line_number": 268,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L268"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::docs-only changes run no backend tests and no web build",
           "test_name": "docs-only changes run no backend tests and no web build",
           "description": "Docs-only changes run no backend tests and no web build.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 293,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L293"
+          "line_number": 277,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L277"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::workflow-only changes run the CI Node tests, not backend tests",
           "test_name": "workflow-only changes run the CI Node tests, not backend tests",
           "description": "Workflow-only changes run the CI Node tests, not backend tests.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 304,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L304"
+          "line_number": 288,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L288"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a single backend module runs its own backend tests, not all of them",
           "test_name": "a single backend module runs its own backend tests, not all of them",
           "description": "A single backend module runs its own backend tests, not all of them.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 311,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L311"
+          "line_number": 295,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L295"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::shared backend code runs every backend test",
           "test_name": "shared backend code runs every backend test",
           "description": "Shared backend code runs every backend test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 338,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L338"
+          "line_number": 322,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L322"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a client game change builds the web output and runs the cache-header checks",
           "test_name": "a client game change builds the web output and runs the cache-header checks",
           "description": "A client game change builds the web output and runs the cache-header checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 344,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L344"
+          "line_number": 328,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L328"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::an unknown path runs every backend and Node test",
           "test_name": "an unknown path runs every backend and Node test",
           "description": "An unknown path runs every backend and Node test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 351,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L351"
+          "line_number": 335,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L335"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the security job uses the gate scope and keeps the full commands for main",
           "test_name": "the security job uses the gate scope and keeps the full commands for main",
           "description": "The security job uses the gate scope and keeps the full commands for main.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 359,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L359"
+          "line_number": 343,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L343"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::nested imports, HTTP route-only helpers and unresolved ownership fail open safely",
           "test_name": "nested imports, HTTP route-only helpers and unresolved ownership fail open safely",
           "description": "Nested imports, HTTP route-only helpers and unresolved ownership fail open safely.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 367,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L367"
+          "line_number": 351,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L351"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the generated test suites catalog runs only Test Suites UI",
           "test_name": "the generated test suites catalog runs only Test Suites UI",
           "description": "The generated test suites catalog runs only Test Suites UI.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 414,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L414"
+          "line_number": 398,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L398"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::feature-scoped developer backend files run their own browser checks",
           "test_name": "feature-scoped developer backend files run their own browser checks",
           "description": "Feature-scoped developer backend files run their own browser checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 430,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L430"
+          "line_number": 414,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L414"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::shared and unknown backend files still run the full browser suite",
           "test_name": "shared and unknown backend files still run the full browser suite",
           "description": "Shared and unknown backend files still run the full browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 448,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L448"
+          "line_number": 432,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L432"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::main pushes still run every check for newly scoped backend files",
           "test_name": "main pushes still run every check for newly scoped backend files",
           "description": "Main pushes still run every check for newly scoped backend files.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 477,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L477"
+          "line_number": 461,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L461"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::security selects the backend tests for feature-scoped developer files",
           "test_name": "security selects the backend tests for feature-scoped developer files",
           "description": "Security selects the backend tests for feature-scoped developer files.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 489,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L489"
+          "line_number": 473,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L473"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::agent skillset data uses its dedicated browser and backend tests once that feature exists",
           "test_name": "agent skillset data uses its dedicated browser and backend tests once that feature exists",
           "description": "Agent skillset data uses its dedicated browser and backend tests once that feature exists.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 505,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L505"
+          "line_number": 489,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L489"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a nested browser script selects the same check as its parent command",
           "test_name": "a nested browser script selects the same check as its parent command",
           "description": "A nested browser script selects the same check as its parent command.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 564,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L564"
+          "line_number": 548,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L548"
         },
         {
           "test_id": "tools/ci-backend-cache-results.test.mjs::full-run JUnit cache guard accepts all expected cases and ignores unrelated tests",
@@ -7541,48 +7429,48 @@
           "test_name": "every non-Hardcore legacy command remains exactly once with the same arguments",
           "description": "Every non-Hardcore legacy command remains exactly once with the same arguments.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 33,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L33"
+          "line_number": 32,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L32"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::each legacy logical check has a retained original name and every planned job is unique",
           "test_name": "each legacy logical check has a retained original name and every planned job is unique",
           "description": "Each legacy logical check has a retained original name and every planned job is unique.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 43,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L43"
+          "line_number": 42,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L42"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::a Hardcore source change schedules every shard exactly once, not just the original check",
           "test_name": "a Hardcore source change schedules every shard exactly once, not just the original check",
           "description": "A Hardcore source change schedules every shard exactly once, not just the original check.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 52,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L52"
+          "line_number": 51,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L51"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::all 19 original Hardcore cases remain, including short phone and slow playback",
           "test_name": "all 19 original Hardcore cases remain, including short phone and slow playback",
           "description": "All 19 original Hardcore cases remain, including short phone and slow playback.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 79,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L79"
+          "line_number": 78,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L78"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::multiplayer-only shard planner changes select only the aggregate multiplayer suite",
           "test_name": "multiplayer-only shard planner changes select only the aggregate multiplayer suite",
           "description": "Multiplayer-only shard planner changes select only the aggregate multiplayer suite.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 102,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L102"
+          "line_number": 101,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L101"
         },
         {
           "test_id": "tools/ci-browser-suites.test.mjs::the documented Test Suites UI command also runs the Bot Actions browser checks",
           "test_name": "the documented Test Suites UI command also runs the Bot Actions browser checks",
           "description": "The documented Test Suites UI command also runs the Bot Actions browser checks.",
           "file_path": "tools/ci-browser-suites.test.mjs",
-          "line_number": 108,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L108"
+          "line_number": 107,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-browser-suites.test.mjs#L107"
         },
         {
           "test_id": "tools/ci-candidate-reuse.test.mjs::allows published exact candidate in running producer",
@@ -14503,32 +14391,6 @@
           "file_path": ".github/workflows/isolated-preview.yml",
           "line_number": 1,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/.github/workflows/isolated-preview.yml#L1"
-        }
-      ]
-    },
-    {
-      "suite_name": "Agent Skillset UI",
-      "suite_type": "ui",
-      "type_label": "UI",
-      "workflow_name": "Browser tests",
-      "description": "Playwright verification for the Developer Agent Skillset portal on desktop, mobile, and landscape.",
-      "test_count": 2,
-      "tests": [
-        {
-          "test_id": "tools/agent-skillset.browser.mjs::assertHeaderAndLayoutClean",
-          "test_name": "assertHeaderAndLayoutClean",
-          "description": "Verifies assert header and layout clean. (agent skillset)",
-          "file_path": "tools/agent-skillset.browser.mjs",
-          "line_number": 135,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/agent-skillset.browser.mjs#L135"
-        },
-        {
-          "test_id": "tools/agent-skillset.browser.mjs::exerciseViewport",
-          "test_name": "exerciseViewport",
-          "description": "Verifies exercise viewport. (agent skillset)",
-          "file_path": "tools/agent-skillset.browser.mjs",
-          "line_number": 191,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/agent-skillset.browser.mjs#L191"
         }
       ]
     }
