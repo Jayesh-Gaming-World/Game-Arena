@@ -110,7 +110,7 @@ def test_readiness_ready_partial_and_blocked(client, dev, skillset_db):
 def test_unconfigured_maintainer_mailbox_blocks_collaboration_skill(client, dev, monkeypatch, skillset_db):
     """bot_collab_mcp is runtime-checked and missing while no active Owner role exists."""
     with get_connection() as conn:
-        conn.execute("UPDATE approved_contributors SET status = 'revoked' WHERE role = 'owner'")
+        conn.execute("UPDATE approved_contributors SET role = 'contributor' WHERE role = 'owner'")
         conn.commit()
     try:
         data = client.get(BASE, headers=dev).json()
@@ -120,7 +120,7 @@ def test_unconfigured_maintainer_mailbox_blocks_collaboration_skill(client, dev,
         assert data["maintainer_mailbox_configured"] is False
     finally:
         with get_connection() as conn:
-            conn.execute("UPDATE approved_contributors SET status = 'active' WHERE role = 'owner'")
+            conn.execute("UPDATE approved_contributors SET role = 'owner' WHERE github_login_lower = 'jayeshvenkat'")
             conn.commit()
 
 
