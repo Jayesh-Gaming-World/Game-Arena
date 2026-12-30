@@ -49,7 +49,7 @@ Each PR has exactly one owner per stage. Marking ready starts no CI. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
 path-scoped check must pass on the current head.
-Never wait for a `ci-green` note. The `get_review_knowledge` self-check is optional. Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits.
+Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits.
 
 In stage 4, claim `address_ci_failures` on the PR's current head before starting
 any changes, with `eligible_at` set to the verified time the PR was converted

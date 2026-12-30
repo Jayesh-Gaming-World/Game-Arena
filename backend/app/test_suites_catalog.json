@@ -10493,16 +10493,16 @@
           "test_name": "every link to the lifecycle-claims section resolves",
           "description": "Every link to the lifecycle-claims section resolves.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 174,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L174"
+          "line_number": 170,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L170"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::workflow documentation no longer requires CI or a claim before the first ready",
           "test_name": "workflow documentation no longer requires CI or a claim before the first ready",
           "description": "Workflow documentation no longer requires CI or a claim before the first ready.",
           "file_path": "tools/pr-lifecycle-claims-docs.test.mjs",
-          "line_number": 188,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L188"
+          "line_number": 184,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lifecycle-claims-docs.test.mjs#L184"
         },
         {
           "test_id": "tools/pr-owner-labels.test.mjs::committed registry is valid and maps the known owner pairs",

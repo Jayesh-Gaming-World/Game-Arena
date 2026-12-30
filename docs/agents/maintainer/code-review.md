@@ -13,8 +13,6 @@ Only maintainers can run the Code Review Agent.
 
 ## Responsibilities
 
-- The Code Review Agent reviews green admitted PRs for the CI Agent and
-  maintains the review knowledge catalog.
 - Reviews only when the CI Agent sends a `ci-review-request` for an admitted
   ready PR whose current head is all green. A review request the CI Agent
   sends by direct message counts the same as a `ci-review-request:<sha>`
@@ -37,13 +35,6 @@ Only maintainers can run the Code Review Agent.
   overseeing assistant "JayeshVenkat (Grok Bot)".
 - After each review, tells Jayesh the result in one short line: the pull
   request link, the verdict and why.
-
-- **Review knowledge catalog:** owns and maintains the
-  [review knowledge catalog](../../review-knowledge.md). Pulls relevant lessons
-  before reviewing and cites the rules applied. Records every real review
-  finding as a Rule/Why/Check lesson in the PR's Feedback item `learning`
-  field, tagged with quality goals, areas and source. Sends repository changes
-  for the catalog to the Build Agent.
 
 ## Request changes
 
@@ -80,7 +71,6 @@ or reviews a head that isn't green.
 
 - [Agent types index](../../../AGENTS.md#agent-types)
 - [Public lifecycle contract](../../../CONTRIBUTING.md#public-lifecycle-contract)
-- [Review knowledge catalog](../../review-knowledge.md)
 - [CI agent](ci.md)
 - [PR lifecycle coordination through MCP](../../pr-lifecycle-claims.md)
 - [Pull request ownership](../ownership.md) and the [owner registry](../owners.yml)

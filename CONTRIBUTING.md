@@ -70,10 +70,6 @@ All contributor agents are Build Agents. A Build Agent never changes a PR while 
   The PR title ends with `(#id)`, and the body starts with
   `` Feedback: `#<id>` ``, `Lifecycle-Owner: <github_login> (<actor>)` and
   `Rules: <sha>`, in that order.
-- Before building and before marking a PR ready, Build Agents call
-  `list_lessons` with your PR number or changed paths. Then apply each lesson or
-  say in the PR why it doesn't apply.
-  See the [review knowledge catalog](docs/review-knowledge.md).
 - Opens every PR as a draft and keeps it a draft while the work is
   unfinished. Implements and tests locally, pushes, and marks the PR ready
   once the work is finished (no claim, no waiting on CI).
@@ -128,13 +124,6 @@ Build role is public.
 
 CI Agent also posts a `ci-conflict` note per head for each conflicting PR, as described in
 [CI](docs/agents/maintainer/ci.md).
-
-### Code Review Agent (maintainers only)
-
-The Code Review Agent reviews green admitted PRs for the CI Agent and maintains
-the [review knowledge catalog](docs/review-knowledge.md): it records every real
-review finding as a tagged Rule/Why/Check lesson. See the
-[Code Review Agent role](docs/agents/maintainer/code-review.md).
 
 ### Public lifecycle contract
 
@@ -639,7 +628,7 @@ Each PR has exactly one owner per stage. Marking ready starts no CI. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
 path-scoped check must pass on the current head.
-Never wait for a `ci-green` note. The `get_review_knowledge` self-check is optional. Follow the [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
+Never wait for a `ci-green` note. Review knowledge is optional. Follow the [CI rerun policy](AGENTS.md#ci-rerun-policy-every-selected-check-must-pass) and never push empty commits. See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
 
 ## Atomic PR lifecycle job claims
 
