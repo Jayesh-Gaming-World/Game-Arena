@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 const { chromium } = createRequire(import.meta.url)("playwright");
+const { PNG } = createRequire(import.meta.url)("pngjs");
 const web = resolve(import.meta.dirname, "../web");
 const build = JSON.parse(readFileSync(resolve(web, "build-info.json"), "utf8"));
 const site = "https://arena.test";
@@ -55,6 +56,20 @@ async function shot(page, dialog, label) {
   const bytes = await page.screenshot({ animations: "disabled", caret: "hide" });
   if (screenshotDir) { mkdirSync(screenshotDir, { recursive: true }); writeFileSync(resolve(screenshotDir, `agent-management-${label}.png`), bytes); }
   return bytes;
+}
+// Chromium can re-rasterize edges by a few channel values after keyboard focus.
+// Keep both a strict per-channel bound and a tiny total pixel budget; a changed
+// checkbox, layout or focus outline must still fail the visual comparison.
+function samePaint(initial, restored) {
+  const a = PNG.sync.read(initial), b = PNG.sync.read(restored);
+  if (a.width !== b.width || a.height !== b.height) return false;
+  let changed = 0;
+  const budget = Math.ceil(a.width * a.height * 0.0002);
+  for (let i = 0; i < a.data.length; i += 4) {
+    const delta = Math.max(...[0, 1, 2, 3].map(c => Math.abs(a.data[i + c] - b.data[i + c])));
+    if (delta > 8 || (delta && ++changed > budget)) return false;
+  }
+  return true;
 }
 async function exercise(browser, viewport, mobile, label) {
   const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1, serviceWorkers: "block", reducedMotion: "reduce" });
@@ -132,7 +147,7 @@ async function exercise(browser, viewport, mobile, label) {
     await card.getByRole("button", { name: "Reset" }).click();
     assert.equal(await review.isChecked(), false);
     const restored = await shot(page, dialog, label + "-restored");
-    if (!initial.equals(restored)) {
+    if (!samePaint(initial, restored)) {
       writeFileSync(`failure-agent-management-${label}-initial.png`, initial);
       writeFileSync(`failure-agent-management-${label}-restored.png`, restored);
       assert.fail(label + ": reset did not restore visual state");

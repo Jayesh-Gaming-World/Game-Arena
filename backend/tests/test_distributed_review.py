@@ -181,7 +181,8 @@ def test_authorization_self_review_revocation_and_role_limit(review_db):
         claim(OWNER)
     with pytest.raises(review.DistributedReviewError, match="maintainer"):
         claim(CONTRIBUTOR)
-    with pytest.raises(review.DistributedReviewError, match="maintainer"):
+    # The login alone is insufficient: the active role is bound to the verified user ID.
+    with pytest.raises(review.DistributedReviewError, match="Review role and active agent registration"):
         claim(Identity(REVIEWER.login, "99999999", REVIEWER.scopes))
     configure(REVIEWER, ids[REVIEWER.login], concurrency=1, revision=1)
     p = proof(claim())
