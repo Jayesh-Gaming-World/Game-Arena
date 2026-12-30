@@ -23,7 +23,7 @@
 // - Events caused by GITHUB_TOKEN do not retrigger other workflows, so after
 //   drafting, unfinished pull_request runs for that head are cancelled directly.
 //   Runs from push, schedule and workflow_dispatch (including main) are kept.
-// - The note is addressed to the build_agent in docs/agents/owners.yml for the
+// - The note is addressed to the Build Agent for the
 //   Lifecycle-Owner parsed from the PR body, and falls back to the PR author
 //   when the body has no valid Lifecycle-Owner line.
 // - One PR failing does not stop the others; the job fails at the end if any did.
@@ -66,7 +66,9 @@ export function buildConflictNote({ headSha, owner, owners }) {
     const key = String(owner.login).toLowerCase() + "/" + String(owner.actor).toLowerCase();
     const entry = (owners ?? loadOwnerRegistry()).get(key);
     const agent = typeof entry?.build_agent === "string" ? entry.build_agent.trim() : "";
-    const addressee = agent || owner.login + " (" + owner.actor + ")";
+    // All maintainer and contributor pull requests are built by a Build Agent.
+    // The registry no longer lists contributors, so address the role by default.
+    const addressee = agent || "Build Agent";
     who = `${addressee} (Lifecycle-Owner: ${owner.login} (${owner.actor}))`;
   } else {
     who = `@${owner.login} (PR author)`;

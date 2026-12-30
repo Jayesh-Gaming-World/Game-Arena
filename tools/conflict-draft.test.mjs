@@ -122,7 +122,7 @@ test("note starts with the head marker, addresses the owner, and asks to merge m
   assert.match(buildConflictNote({ headSha: SHA_A, owner: resolveOwner("Lifecycle-Owner: Contributor (custom)", "x"), owners: customOwners }),
     /To Custom Build Agent \(Lifecycle-Owner: Contributor \(custom\)\):/);
   assert.match(buildConflictNote({ headSha: SHA_A, owner: resolveOwner("Lifecycle-Owner: vsundramurthy (chatgpt)", "x") }),
-    /To vsundramurthy \(chatgpt\) \(Lifecycle-Owner: vsundramurthy \(chatgpt\)\):/);
+    /To Build Agent \(Lifecycle-Owner: vsundramurthy \(chatgpt\)\):/);
   assert.match(note, /merge latest main/);
   assert.match(note, /no rebase/);
   assert.match(note, /resolve the conflicts/);
@@ -346,4 +346,17 @@ test("conflict-draft implementation and any installed documentation describe the
     assert.match(text, /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/, path);
     assert.match(text, /cancels? (?:its |the )?(?:queued and in-progress|unfinished)/, path);
   }
+});
+
+test("notes address the Build Agent without a public contributor registry", () => {
+  for (const actor of ["chatgpt", "claude", "custom"]) {
+    const note = buildConflictNote({
+      headSha: SHA_A,
+      owner: resolveOwner(`Lifecycle-Owner: contributor-one (${actor})`, "contributor-one"),
+      owners: new Map(),
+    });
+    assert.ok(note.includes(`To Build Agent (Lifecycle-Owner: contributor-one (${actor})):`));
+  }
+  const fallback = buildConflictNote({ headSha: SHA_A, owner: resolveOwner("", "octocat"), owners: new Map() });
+  assert.ok(fallback.includes("To @octocat (PR author):"));
 });
