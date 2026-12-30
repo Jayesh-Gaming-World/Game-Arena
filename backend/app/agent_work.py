@@ -499,6 +499,12 @@ def _claim(connection, row: dict, agent: dict, arguments: dict, now: datetime) -
         raise AgentWorkError("Work request already has an active claim.")
     if status != "pending":
         raise AgentWorkError("Work request is no longer claimable.")
+    # Management restrictions affect new claims only. Existing fenced claims
+    # can still report/release their results, including after a role is removed.
+    from app.agent_management import config_for_agent
+    config = config_for_agent(connection, agent)
+    if not config["enabled"] or row["capability"] not in config["effective_roles"]:
+        raise AgentWorkError("Agent management policy does not permit this new work claim.")
     previous_invocation = connection.execute("""
         SELECT 1 FROM agent_work_events WHERE request_id = %s AND agent_id = %s
         AND event = 'claimed' AND invocation_id = %s
@@ -509,6 +515,15 @@ def _claim(connection, row: dict, agent: dict, arguments: dict, now: datetime) -
         raise AgentWorkError("This agent already holds a live work claim.")
     if agent["reported_busy"]:
         raise AgentWorkError("This agent reported busy; advertise available before claiming new work.")
+    # The shadow Review claim path takes the same agent-work transaction lock.
+    # Count those live claims before allocating this agent's next work slot.
+    review_count = connection.execute("""
+        SELECT COUNT(*) AS n FROM distributed_review_claims
+        WHERE reviewer_agent_id = %s AND reviewer_github_user_id = %s
+          AND state = 'claimed' AND lease_expires_at > %s
+    """, (agent["agent_id"], agent["github_user_id"], now)).fetchone()["n"]
+    if review_count >= config["concurrency_limit"]:
+        raise AgentWorkError("Configured agent concurrency limit reached.")
     if row["status"] == "in_progress":
         _event(connection, agent["agent_id"], "expired_claim_recovered", now, row,
                json.dumps(_recovery_context(row, reason="expired")))

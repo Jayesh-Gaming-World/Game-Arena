@@ -7,6 +7,8 @@ from threading import Barrier
 import pytest
 
 from app import agent_work as work
+from app.agent_management import init_agent_management
+from app.distributed_review import init_distributed_review
 from app.contributors import init_contributors
 from app.db import get_connection
 from app.mcp_oauth import Identity, READ, WRITE
@@ -25,6 +27,8 @@ GROK = dict(actor="grok", environment="local")
 def work_db(disposable_database):
     init_contributors()
     work.init_agent_work()
+    init_agent_management()
+    init_distributed_review()
     with get_connection() as connection:
         connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
         connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = ANY(%s)", (NAMES,))

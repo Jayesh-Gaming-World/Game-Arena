@@ -696,6 +696,14 @@
       "paths": [
         "backend/app/agent_work.py",
         "backend/app/dev_agent_work.py",
+        "backend/app/agent_management.py",
+        "backend/app/dev_agent_management.py",
+        "backend/app/distributed_review.py",
+        "client/src/dev/AgentManagementPage.tsx",
+        "client/src/dev/AgentManagementPage.web.tsx",
+        "client/src/dev/agentManagement.css",
+        "client/src/dev/agentManagementApi.ts",
+        "client/src/dev/agentManagementModel.ts",
         "tools/agent-capability-preflight.mjs",
         "client/src/dev/AgentCollaborationPage.tsx",
         "client/src/dev/AgentCollaborationPage.web.tsx",
@@ -708,17 +716,25 @@
       "backendTests": [
         "backend/tests/test_agent_work.py",
         "backend/tests/test_dev_agent_work.py",
+        "backend/tests/test_agent_management.py",
+        "backend/tests/test_dev_agent_management.py",
+        "backend/tests/test_distributed_review.py",
         "backend/tests/test_feedback_mcp.py"
       ],
       "nodeTests": [
         "tools/dev-cookie-session-auth.test.mjs",
         "tools/agent-capability-preflight.test.mjs",
-        "tools/agent-collaboration-model.test.mjs"
+        "tools/agent-collaboration-model.test.mjs",
+        "tools/agent-management-model.test.mjs"
       ],
       "routeTests": [
         {
           "path": "/api/dev/agent-collaboration",
           "tests": ["backend/tests/test_dev_agent_work.py"]
+        },
+        {
+          "path": "/api/dev/agent-management",
+          "tests": ["backend/tests/test_dev_agent_management.py"]
         }
       ],
       "full": false
@@ -839,6 +855,9 @@
       "Agent Communication UI"
     ],
     "tools/agent-collaboration.browser.mjs": [
+      "Agent Communication UI"
+    ],
+    "tools/agent-management.browser.mjs": [
       "Agent Communication UI"
     ]
   }
