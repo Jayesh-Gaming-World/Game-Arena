@@ -514,12 +514,36 @@ test("a pull request that deletes the generated test catalog passes", () => {
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
-test("a plain path list counts the catalog as deleted only when the head does not track it", () => {
-  // Local runs pass git diff --name-only output, which has no status. This
-  // checkout no longer tracks the catalog, so the string is a deletion.
-  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", "backend/app/test_suites_catalog.json"] }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
-  assert.equal(catalogOnlyDeleted(["backend/app/test_suites_catalog.json"]), true);
+test("a plain path list counts the catalog as deleted only when the head does not track it", async (t) => {
+  // Local runs pass git diff --name-only output, which has no status.
+  const { mkdirSync, rmSync } = await import("node:fs");
+  const path = "backend/app/test_suites_catalog.json";
+  const repoRoot = mkdtempSync(join(tmpdir(), "catalog-rules-"));
+  t.after(() => rmSync(repoRoot, { recursive: true, force: true }));
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd: repoRoot, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git("init", "-q");
+  mkdirSync(join(repoRoot, "backend/app"), { recursive: true });
+  writeFileSync(join(repoRoot, path), "{}\n");
+  git("add", "--", path);
+  assert.equal(catalogOnlyDeleted([path], { repoRoot }), false);
+  git("rm", "--cached", "-q", "--", path);
+  assert.equal(catalogOnlyDeleted([path], { repoRoot }), true);
+
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const listed = spawnSync("git", ["ls-files", "-z", "--", path], { cwd: root, encoding: "utf8" });
+  assert.equal(listed.status, 0, listed.stderr);
+  const tracked = listed.stdout.split("\0").includes(path);
+  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", path] }));
+  assert.equal(catalogOnlyDeleted([path]), !tracked);
+  if (tracked) {
+    assert.equal(r.ok, false);
+    assert.match(r.errors.join("\n"), /must not add or change it/);
+  } else {
+    assert.equal(r.ok, true, r.errors.join("\n"));
+  }
 });
 
 test("a pull request that leaves the generated test catalog alone passes", () => {
