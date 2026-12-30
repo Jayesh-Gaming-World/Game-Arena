@@ -372,7 +372,8 @@ test("an unknown path runs every backend and Node test", () => {
 test("the security job uses the gate scope and keeps the full commands for main", () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
   assert.match(workflow, /--gate-scope/);
-  assert.match(workflow, /bash tools\/test-backend\.sh\n/);
+  assert.match(workflow, /bash tools\/test-backend\.sh \$BACKEND_SCOPE/);
+  assert.match(workflow, /python3 tools\/ci-security-shards\.py plan/);
   assert.match(workflow, /node --test tools\/\*\.test\.mjs/);
   assert.match(workflow, /python3 tools\/check_db_guard\.py/);
 });
