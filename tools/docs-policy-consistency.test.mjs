@@ -193,21 +193,6 @@ export function findContradictions(rule, text) {
   }
   return hits;
 }
-// Known temporary exception: CLAUDE.md still has this one outdated sentence.
-// The proposed CLAUDE.md correction is handled in a separate maintainer pull
-// request. Remove this exception when that correction lands. Until then, only
-// this single occurrence in CLAUDE.md is exempt; every other hit still fails.
-const KNOWN_CLAUDE_SENTENCE = "All four mandatory checks and every selected path-scoped check that runs on a pull request must pass before it is marked ready for review or merged.";
-
-function findSourceContradictions(rule, src) {
-  let text = src.text;
-  if (src.path === "CLAUDE.md" && rule.id === "ready-anytime") {
-    const known = new RegExp(KNOWN_CLAUDE_SENTENCE.split(" ").join("\\s+"));
-    text = text.replace(known, m => m.replace(/[^\n]/g, " "));
-  }
-  return findContradictions(rule, text);
-}
-
 const sources = loadSources();
 const agents = sources.find((s) => s.path === SOURCE_OF_TRUTH);
 
@@ -220,19 +205,20 @@ test("the policy sources under test are all present", () => {
 });
 
 for (const rule of RULES) {
-  // AGENTS.md is the source of truth and only jayeshVenkat edits it. If it
-  // contradicts a rule, skip that one check with the line named instead of
-  // weakening the rule, and leave the decision to jayeshVenkat.
+  // AGENTS.md is the source of truth; only the maintainer agents, CI Agent and
+  // Code Review Agent, may write it. If it contradicts a rule, skip that one
+  // check with the line named instead of weakening the rule, and leave the
+  // decision to a maintainer.
   const agentHits = findContradictions(rule, agents.text);
   for (const src of sources) {
     const name = src.path + " does not contradict the " + rule.id + " rule";
     if (src.path === SOURCE_OF_TRUTH && agentHits.length) {
       const where = agentHits.map((h) => "AGENTS.md:" + h.line + " \"" + h.excerpt.trim() + "\"").join("; ");
-      test(name, { skip: "AGENTS.md contradicts " + rule.id + " at " + where + ". Only jayeshVenkat edits AGENTS.md; decision needed from jayeshVenkat." }, () => {});
+      test(name, { skip: "AGENTS.md contradicts " + rule.id + " at " + where + ". Only maintainer agents edit AGENTS.md; decision needed from a maintainer." }, () => {});
       continue;
     }
     test(name, () => {
-      const hits = findSourceContradictions(rule, src);
+      const hits = findContradictions(rule, src.text);
       assert.deepEqual(hits.map((h) => src.path + ":" + h.line + " \"" + h.excerpt.trim() + "\""), [], src.path + " contradicts the " + rule.id + " rule");
     });
   }
@@ -346,21 +332,3 @@ for (const rule of RULES) {
     for (const text of sample.allowed) assert.deepEqual(findContradictions(rule, text), [], "should allow: " + text);
   });
 }
-
-test("the known CLAUDE.md exception covers only one existing sentence", () => {
-  const rule = RULES.find(r => r.id === "ready-anytime");
-  const known = KNOWN_CLAUDE_SENTENCE.replace(" must pass", " must\npass");
-  assert.equal(findContradictions(rule, known).length, 1);
-  assert.deepEqual(findSourceContradictions(rule, { path: "CLAUDE.md", text: known }), []);
-
-  const duplicate = findSourceContradictions(rule, { path: "CLAUDE.md", text: known + "\n" + KNOWN_CLAUDE_SENTENCE });
-  assert.equal(duplicate.length, 1);
-  assert.equal(duplicate[0].line, 3);
-
-  const other = known + "\nWait for CI to be green before marking the PR ready.";
-  const hits = findSourceContradictions(rule, { path: "CLAUDE.md", text: other });
-  assert.equal(hits.length, 1);
-  assert.equal(hits[0].line, 3);
-
-  assert.equal(findSourceContradictions(rule, { path: "CONTRIBUTING.md", text: known }).length, 1);
-});
