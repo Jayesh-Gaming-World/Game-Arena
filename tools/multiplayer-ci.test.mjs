@@ -90,8 +90,8 @@ test("every original browser script remains selected with bounded isolated runne
   assert.doesNotMatch(shards, /npm run build|npm ci/);
   assert.match(build, /ci-web-artifact\.sh pack/);
   assert.match(shards, /ci-web-artifact\.sh unpack/);
-  assert.match(build, /ref: \$\{\{ github\.sha \}\}/);
-  assert.match(shards, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(build, /ref: \$\{\{ inputs\.sha \|\| github\.sha \}\}/);
+  assert.match(shards, /ref: \$\{\{ inputs\.sha \|\| github\.sha \}\}/);
   assert.match(shards, /name: Game layout screenshots - \$\{\{ matrix\.group \}\}/);
 });
 
@@ -100,7 +100,7 @@ test("two-players fails closed except explicit skip or all selected work succeed
   assert.match(gate, /name: two-players/);
   assert.match(gate, /needs: \[multiplayer-plan, multiplayer-build, multiplayer-suites\]/);
   assert.match(gate, /always\(\)/);
-  const command = gate.split("        run: |\n")[1].split("\n").map(line => line.replace(/^ {10}/, "")).join("\n");
+  const command = gate.split("        run: |\n")[1].split("\n      - ")[0].split("\n").map(line => line.replace(/^ {10}/, "")).join("\n");
   const verify = (plan, selected, build, suites) => spawnSync("bash", ["-c", command], {
     encoding: "utf8", env: {
       ...process.env, PLAN_RESULT: plan, SELECTED: selected, BUILD_RESULT: build, SUITES_RESULT: suites,

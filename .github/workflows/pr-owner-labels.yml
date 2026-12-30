@@ -1,0 +1,70 @@
+name: PR owner labels
+
+# Reads each open pull request's Lifecycle-Owner line, applies the actor:<name>
+# label exactly as that line names it (contributor actor names are free-form;
+# the jayeshVenkat account always uses actor:grok-bot), and keeps one
+# owner-tagged note per head for draft, conflicting, needs-main or ci-stopped
+# pull requests (feedback #350).
+#
+# pull_request is used instead of pull_request_target: GitHub blocks
+# pull_request_target on this public repository (startup failure), and every
+# workflow here is tested to avoid it. The job checks out only the default
+# branch, never pull request code. Fork pull requests get a read-only token, so
+# their pull_request run only checks the line; pushes to main and the schedule
+# run from the default branch with a write token and backfill every open pull
+# request, forks included.
+#
+# It pushes nothing and dispatches no workflow, so it starts no CI run or
+# rerun. Adding or removing an actor:* label starts a Lobby startup run whose
+# jobs are all skipped (only ci:admitted label changes run jobs).
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+# One group for this workflow only, shared with no other workflow, so it never
+# cancels a Lobby startup run or a main run. Runs queue instead of cancelling.
+concurrency:
+  group: pr-owner-labels
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  pr-owner-labels:
+    name: pr-owner-labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the default branch only
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply owner labels and notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            export PR_NUMBER
+            if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+              export CAN_WRITE=false
+            fi
+          else
+            unset PR_NUMBER
+          fi
+          node tools/pr-owner-labels.mjs
