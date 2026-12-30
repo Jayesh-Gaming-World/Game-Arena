@@ -8,6 +8,7 @@ from app import (
     pr_lifecycle, presence, review_knowledge, user_lookup_indexes, wallet,
 )
 import tools
+from app import bot_actions
 from app import dev_agent_skillset
 from app.schema_registry import initialize_core_schema
 
@@ -65,6 +66,7 @@ _FEATURE_INITIALIZERS = [
     (contributors, "init_contributors"),
     (pr_lifecycle, "init_pr_lifecycle"),
     (bot_collaboration, "init_bot_collaboration"),
+    (bot_actions, "init_bot_actions"),
     (dev_git_workflow, "init_workflow_monitor"),
     (dev_agent_skillset, "init_agent_skillset"),
     (ci_queue, "init_ci_queue"),

@@ -72,6 +72,9 @@ def initialize_feature_schemas() -> None:
     from app.bot_collaboration import init_bot_collaboration
 
     init_bot_collaboration()
+    from app.bot_actions import init_bot_actions
+
+    init_bot_actions()
     from app.dev_git_workflow import init_workflow_monitor
 
     init_workflow_monitor()
