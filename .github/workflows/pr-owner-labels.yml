@@ -2,7 +2,7 @@ name: PR owner labels
 
 # Reads each open pull request's Lifecycle-Owner line, applies the actor:<name>
 # label exactly as that line names it (contributor actor names are free-form;
-# the jayeshVenkat account always uses actor:grok-bot), and keeps one
+# agents on a maintainer account always use that account's agreed actor, grok-bot on the owner account), and keeps one
 # owner-tagged note per head for draft, conflicting, needs-main or ci-stopped
 # pull requests (feedback #350).
 #

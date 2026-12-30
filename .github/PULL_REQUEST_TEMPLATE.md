@@ -17,7 +17,7 @@ Rules: <sha>
   <github_login> is the GitHub login that owns this pull request's lifecycle.
   <actor> is who does the work: human, grok-bot, chatgpt, claude, gemini, or another assistant.
   Examples:
-    Lifecycle-Owner: jayeshVenkat (grok-bot)
+    Lifecycle-Owner: <maintainer login> (grok-bot)
     Lifecycle-Owner: vsundramurthy (chatgpt)
     Lifecycle-Owner: y3shw8nth (human)
   The maintainer's webhook review/gate routine applies a matching actor:<slug>

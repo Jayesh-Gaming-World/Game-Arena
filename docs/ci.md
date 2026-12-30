@@ -222,7 +222,7 @@ never cancel each other. `queue: max` is not used.
 close/reopen promotion, preemption and resume. `tools/ci-priority-lane.mjs`
 stays only because `enforce-rules` still calls its `check-labels` command,
 which checks that any `priority:critical` or `priority:high` label was applied
-by `jayeshVenkat`.
+by a maintainer.
 
 To reuse this on another project, run the cheap checks on every pull request,
 gate the heavy jobs on an admission label, add a gate job that reads the label
@@ -435,7 +435,7 @@ approve the run. A Vercel preview authorization notice does not block review.
    See [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
-   `jayeshVenkat`'s own agents; see [AGENTS.md](../AGENTS.md).
+   a maintainer's own agents; see [AGENTS.md](../AGENTS.md).
 4. Once every selected check passes on the current head, Code review acquires
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
    diff, tests and quality. If it sends the pull request back to draft,

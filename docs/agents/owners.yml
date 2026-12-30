@@ -1,6 +1,6 @@
 # docs/agents/owners.yml — PR owner registry for Game Arena.
 #
-# Jayesh's future dashboard will edit this file.
+# A maintainer's future dashboard will edit this file.
 #
 # Each owner pair is one GitHub login plus one actor slug, written in pull
 # requests as "Lifecycle-Owner: <github-login> (<actor>)".

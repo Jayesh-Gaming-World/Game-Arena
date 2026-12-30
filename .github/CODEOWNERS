@@ -1,12 +1,14 @@
-# Maintainer agents (CI Agent and Code Review Agent) use this GitHub account.
+# Rule-file code owners are the GitHub team @Jayesh-Gaming-World/maintainers.
+# Keep that team in sync with the accounts that have the maintainer role in the
+# private contributor table. Maintainers are the accounts with that role.
 # Rule files: every change needs the maintainer's own approval before merge.
-/AGENTS.md @jayeshVenkat
-/CLAUDE.md @jayeshVenkat
-/CONTRIBUTING.md @jayeshVenkat
-/docs/agents/** @jayeshVenkat
-/docs/agents/owners.yml @jayeshVenkat
-/docs/ci.md @jayeshVenkat
-/docs/pr-lifecycle-claims.md @jayeshVenkat
-/docs/review-knowledge.md @jayeshVenkat
-/.github/** @jayeshVenkat
-/docs/feedback-mcp.md @jayeshVenkat
+/AGENTS.md @Jayesh-Gaming-World/maintainers
+/CLAUDE.md @Jayesh-Gaming-World/maintainers
+/CONTRIBUTING.md @Jayesh-Gaming-World/maintainers
+/docs/agents/** @Jayesh-Gaming-World/maintainers
+/docs/agents/owners.yml @Jayesh-Gaming-World/maintainers
+/docs/ci.md @Jayesh-Gaming-World/maintainers
+/docs/pr-lifecycle-claims.md @Jayesh-Gaming-World/maintainers
+/docs/review-knowledge.md @Jayesh-Gaming-World/maintainers
+/.github/** @Jayesh-Gaming-World/maintainers
+/docs/feedback-mcp.md @Jayesh-Gaming-World/maintainers

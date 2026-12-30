@@ -48,8 +48,8 @@ test("committed registry is valid and maps the known owner pairs", () => {
   assert.doesNotMatch(registryText, /actor: ?(ci|review)\b|actor: (ci|review)\b/);
 });
 
-test("registry header says Jayesh's future dashboard will edit it", () => {
-  assert.match(registryText, /Jayesh's future dashboard will edit this file/);
+test("registry header says A maintainer's future dashboard will edit it", () => {
+  assert.match(registryText, /A maintainer's future dashboard will edit this file/);
 });
 
 test("registry lists maintainer agents with their stages", () => {

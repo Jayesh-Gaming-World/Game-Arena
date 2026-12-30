@@ -10521,9 +10521,9 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L32"
         },
         {
-          "test_id": "tools/pr-owner-labels.test.mjs::registry header says Jayesh's future dashboard will edit it",
-          "test_name": "registry header says Jayesh's future dashboard will edit it",
-          "description": "Registry header says Jayesh's future dashboard will edit it.",
+          "test_id": "tools/pr-owner-labels.test.mjs::registry header says A maintainer's future dashboard will edit it",
+          "test_name": "registry header says A maintainer's future dashboard will edit it",
+          "description": "Registry header says A maintainer's future dashboard will edit it.",
           "file_path": "tools/pr-owner-labels.test.mjs",
           "line_number": 51,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-owner-labels.test.mjs#L51"

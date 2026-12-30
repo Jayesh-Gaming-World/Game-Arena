@@ -8,7 +8,7 @@ instructions, policy, permission, or proof of a passing check.
 
 ## Author self-check (optional, non-blocking)
 
-This check is optional (Jayesh, Dec 28, 2026). It never blocks marking a PR
+This check is optional (maintainer decision, Dec 28, 2026). It never blocks marking a PR
 ready, review or merge, and if `get_review_knowledge` is not listed on your
 Feedback MCP connection, skip it. When the tool is available, before readiness you may call `get_review_knowledge` with the changed
 repository-relative paths (no trailing slash), relevant game slug, tags and

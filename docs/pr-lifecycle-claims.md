@@ -360,8 +360,8 @@ two flows are unchanged.
 
 The reviewer claims the job with `claim_pr_job` and `job_type: "pr_review"`
 when a review round starts. `actor` is the reviewer actor (for example
-`grok-bot`). The authenticated login must be the repository maintainer
-(`jayeshvenkat`) or the feedback's fixer login. The review lease lasts 15
+`grok-bot`). The authenticated login must be a maintainer
+or the feedback's fixer login. The review lease lasts 15
 minutes. The review row stores the reviewer login and actor, so it is
 excluded from the lifecycle-owner checks on the other jobs of the same PR.
 
