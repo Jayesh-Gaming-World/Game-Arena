@@ -24,14 +24,18 @@ repository applies generally only after it is merged into the documents on
 `main`; agents send such rules to JayeshVenkat (Grok Bot), who arranges a
 pull request.
 
-Only `jayeshVenkat` (the human repository owner), CI Agent and Code Review
-Agent may write `AGENTS.md`. Build Agents and contributor agents never edit
-it; they put proposed AGENTS.md wording in the PR body.
+Only the maintainer agents, CI Agent and Code Review Agent, may write any rule
+file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/agents/**`,
+`docs/ci.md`, `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and
+`.github/**`). Build Agent and contributor agents never edit rule files; they
+propose wording in their PR body for a maintainer agent to apply. Every
+rule-file pull request needs a maintainer's GitHub approval on its current
+head before it merges, even when the pull request is green and reviewed.
 
 Every change to a rule file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
 `docs/agents/**`, `docs/ci.md`, `docs/pr-lifecycle-claims.md`,
 `docs/review-knowledge.md` or `.github/**`) needs
-`jayeshVenkat`'s own approval before merge, even when a maintainer agent
+a human maintainer's approval before merge, even when a maintainer agent
 wrote it.
 
 The roles and shared rules below apply to every contributor. Use the fork
@@ -81,7 +85,7 @@ All contributor agents are Build Agents. A Build Agent never changes a PR while 
 - On a `ci-merged` note: claims `post_merge_verification`, checks desktop and
   mobile on merged `main`, and closes the Feedback item.
 - Never admits, reviews, merges, or requests reruns; never pushes empty commits;
-  never edits `AGENTS.md` or workflow files; never commits local-only
+  never edits any rule file; never commits local-only
   `docker-compose.yml` changes.
 
 #### Keep your PRs mergeable
@@ -117,9 +121,12 @@ Build role is public.
 9. When resolving a merge conflict, it preserves the intent of both sides;
    where a stale copy conflicts with a newer infrastructure or lifecycle
    change on `main`, `main` wins. After resolving the other files, it
-   regenerates `backend/app/test_suites_catalog.json` with
-   `node tools/generate-test-catalog.mjs` instead of merging it by hand,
-   and keeps the expected workflow count in `tools/ci-admission.test.mjs`
+   never commits `backend/app/test_suites_catalog.json`: that generated
+   file is owned by the post-merge job on `main`
+   (`.github/workflows/test-catalog-post-merge.yml`), and `enforce-rules`
+   fails a pull request that changes it. If the catalog conflicts, take
+   `main`'s version (`git checkout origin/main -- backend/app/test_suites_catalog.json`). It keeps the
+   expected workflow count in `tools/ci-admission.test.mjs`
    consistent with the actual workflows.
 
 CI Agent also posts a `ci-conflict` note per head for each conflicting PR, as described in
@@ -234,8 +241,8 @@ collaborator and every AI assistant a collaborator uses.
   `jayeshVenkat` as items through the Feedback MCP, with a title beginning
   `Decision needed (owner: jayeshVenkat)` and kind `operations`, rather
   than keeping them only in agent memory.
-- **Rule-file approval.** Every change to a rule file needs `jayeshVenkat`'s
-  own approval before merge, even when a maintainer agent wrote it.
+- **Rule-file approval.** Every change to a rule file needs a human maintainer's
+  approval before merge, even when a maintainer agent wrote it.
 - **Code before documentation.** When a behavior change and its
   documentation are delivered separately, roll out the code first and the
   Markdown documentation afterwards. Documentation must not describe
@@ -567,8 +574,9 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
     matches `<login> (<actor>)`. Stop immediately if a human or another
     owner took over, for example
     `Lifecycle-Owner: <login> (human)`.
-  - **Multiple assistants per contributor:** when one contributor runs more
-    than one assistant or scheduler, give each a distinct kebab-case
+  - **Multiple assistants per contributor:** when one contributor on an
+    account other than a maintainer account runs more than one assistant or
+    scheduler, give each a distinct kebab-case
     `<actor>` slug, for example `chatgpt-qe` and `chatgpt-dev`, which
     become `actor:chatgpt-qe` and `actor:chatgpt-dev`, so schedulers
     never collide.
@@ -588,6 +596,16 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   In-app player feedback records `reporter_actor` as `human` automatically.
   `list_feedback` returns both fields and can filter by `reporter_actor` or
   `fixer_actor`.
+  - **Maintainer account actor.** The agents (CI Agent, Code Review
+    Agent and Build Agent) on a maintainer account all use that account's
+    single agreed actor in every place an actor appears, including Feedback
+    `reporter_actor` and `fixer_actor`, PR job and claim actors,
+    `reviewer_actor`, `Lifecycle-Owner`, and `actor:*` labels. On the owner
+    account that agreed actor is `grok-bot`, so the Lifecycle-Owner line is
+    `Lifecycle-Owner: <owner login> (grok-bot)` and the label is
+    `actor:grok-bot`. The agent's role (`ci`, `code-review`, `build` or
+    `review`) is never used as an actor. Contributors on other accounts
+    still choose their own actor names freely.
 - **Local primary and cloud standby schedulers.** A contributor who runs a
   local primary scheduler and an hourly cloud standby scheduler for the same
   logical owner can follow the
@@ -738,14 +756,57 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 - `.github/CODEOWNERS`
 - `.github/workflows/enforce-rules.yml`
 - `.github/PULL_REQUEST_TEMPLATE.md`
+- `tools/check_pr_rules.mjs`
+- `tools/maintainer_approvers.mjs`
+- `tools/maintainer-approvers.json`
+- `tools/review_verdict.mjs`
+- `.github/workflows/lobby-smoke.yml`
+- `.github/workflows/enforce-rules-review.yml`
+- `docs/ci.md`
 
-- **Maintainer-only edits.** Only `jayeshVenkat` (the human repository
-  owner), CI Agent and Code Review Agent may write `AGENTS.md`. Build
-  Agents and contributor agents never edit it. Only the repository
-  maintainer (`jayeshVenkat`) may modify any other protected repository
-  file.
+- **Maintainer-only edits.** Only the maintainer agents, CI Agent and Code
+  Review Agent, may write `AGENTS.md` or any other rule file. Build Agent and
+  contributor agents never edit rule files; they propose wording in their PR
+  body for a maintainer agent to apply. Every rule-file pull request needs a
+  maintainer's GitHub approval on its current head.
 - **Read-only for everyone else.** All non-maintainer contributors must
   treat protected files as read-only.
+- **Approval on the current head.** A pull request that changes a protected
+  repository file passes `enforce-rules` only when a human maintainer has an
+  `APPROVED` review on that pull request's current head SHA. Being the pull
+  request author does not pass the check, even for a maintainer. An approval
+  on an older head does not count, and a later plain comment does not cancel
+  an approval. Only a human maintainer's approval satisfies the
+  protected-file gate. Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews
+  through a maintainer's account or token, and reviews from bot accounts (a
+  reviewer whose GitHub type is `Bot`, or whose login ends in `[bot]`) never
+  count. The Code Review Agent's verdict is the review posted by the GitHub
+  App `game-arena-grok-bot[bot]`; it is a code review, not a maintainer
+  approval.
+  An App approval never counts as the human maintainer approval that
+  rule-file changes need. Maintainers must not give agents tokens
+  that can submit reviews as them. Maintainers are the accounts with the
+  maintainer
+  role in the
+  private contributor table. Workflows cannot read that table, so CI decides
+  who counts as a maintainer approver from GitHub, using the single config
+  `tools/maintainer-approvers.json` (by default, a reviewer with admin or
+  maintain permission on this repository). GitHub maintainer access must be
+  kept in sync with the maintainer role in that table. The check re-runs
+  in the separate `.github/workflows/enforce-rules-review.yml` workflow
+  when a review is submitted or dismissed.
+- **PR authoring.** When an agent on a maintainer's account opens a rule-file
+  PR (any PR touching a protected rule file: `AGENTS.md`, `CLAUDE.md`,
+  `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
+  `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md`, `.github/**`) or
+  a PR touching another protected file in `PROTECTED_PATHS`, the GitHub App
+  `game-arena-grok-bot[bot]` opens it, so a human maintainer who is not the
+  author can approve it. Every other agent PR is opened and pushed as the
+  maintainer's own login with the maintainer's push token, never as the App.
+  The Code Review Agent still posts its verdicts as the App. Being the PR
+  author never satisfies `enforce-rules` for rule files: only a trusted human
+  maintainer's `APPROVED` review on the current head does, and an approval
+  from the PR author does not count.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for
@@ -769,6 +830,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   check is the contributor's own responsibility.
 - **Everyone is covered.** This rule applies to every human, AI
   assistant, agent, and automated scheduler.
+- **Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a rule file and has no trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does.
 - **`enforce-rules` stays as a backstop.** The existing
   `enforce-rules` CI check is retained as a secondary enforcement
   mechanism. It does not replace this pre-submission validation, and
@@ -876,7 +938,7 @@ therefore be one whose heavy CI was skipped. Review or merge a pull request only
 `ci-admission` summary (or its `Admitted: yes — heavy CI will run` step
 through the Actions jobs API) and every selected check. Pushes to `main` and
 manual runs are always admitted. See
-[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
+[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-5-pull-requests-at-a-time).
 
 ## Verify and finish
 

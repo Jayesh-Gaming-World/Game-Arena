@@ -13,7 +13,7 @@ const base = (over = {}) => ({
   author: "jayeshVenkat",
   title: "Add collaborator rule enforcement (#93)",
   body: "Feedback: #93\nLifecycle-Owner: jayeshVenkat (grok-bot)\n\nAdds the enforce-rules check.",
-  files: ["tools/check_pr_rules.mjs", "tools/check-pr-rules.test.mjs"],
+  files: ["tools/check-pr-rules.test.mjs", "README.md"],
   ...over,
 });
 
@@ -34,6 +34,13 @@ test("protected path list matches CODEOWNERS scope", () => {
     ".github/CODEOWNERS",
     ".github/workflows/enforce-rules.yml",
     ".github/PULL_REQUEST_TEMPLATE.md",
+    "tools/check_pr_rules.mjs",
+    "tools/maintainer_approvers.mjs",
+    "tools/maintainer-approvers.json",
+    "tools/review_verdict.mjs",
+    ".github/workflows/lobby-smoke.yml",
+    ".github/workflows/enforce-rules-review.yml",
+    "docs/ci.md",
   ]);
 });
 
@@ -41,20 +48,32 @@ for (const p of PROTECTED_PATHS) {
   test(`collaborator cannot modify protected file ${p}`, () => {
     const r = evaluatePrRules(base({ author: "vsundramurthy", files: [p, "README.md"] }));
     assert.equal(r.ok, false);
-    assert.match(r.errors.join(" "), /read-only for collaborators/);
-    assert.match(r.errors.join(" "), /@jayeshVenkat/);
+    assert.match(r.errors.join(" "), /current head SHA/);
+    assert.match(r.errors.join(" "), /from a human maintainer/);
     assert.deepEqual(r.protectedChanges, [p]);
   });
 
-  test(`owner may modify protected file ${p}`, () => {
+  test(`the former owner author does not pass protected file ${p} without an approval`, () => {
     const r = evaluatePrRules(base({ author: "jayeshVenkat", files: [p] }));
+    assert.equal(r.ok, false);
+  });
+
+  test(`a trusted maintainer approval on the current head passes protected file ${p}`, () => {
+    const head = "a".repeat(40);
+    const r = evaluatePrRules(base({
+      author: "game-arena-grok-bot[bot]",
+      files: [p],
+      headSha: head,
+      reviews: [{ id: 1, state: "APPROVED", commit_id: head, submitted_at: "2026-12-29T20:00:00Z", user: { login: "maintainer-one" } }],
+      trustedApprovers: ["maintainer-one"],
+    }));
     assert.equal(r.ok, true, r.errors.join("\n"));
   });
 }
 
-test("owner check is case-insensitive", () => {
+test("a maintainer author alone does not pass a protected-file change", () => {
   const r = evaluatePrRules(base({ author: "JayeshVenkat", files: ["AGENTS.md"] }));
-  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.equal(r.ok, false);
 });
 
 test("collaborator renaming a protected file away is rejected", () => {
@@ -67,7 +86,7 @@ test("collaborator renaming a protected file away is rejected", () => {
 });
 
 test("collaborator changing unprotected workflow files is allowed", () => {
-  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/lobby-smoke.yml", "docs/ci.md"] }));
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/multiplayer-browser.yml", "docs/ci-commands.md"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
@@ -264,7 +283,7 @@ test("changed test file under client/src alone is not a code change", () => {
 });
 
 test("docs-only change does not require tests", () => {
-  const r = evaluatePrRules(base({ files: ["README.md", "docs/ci.md"] }));
+  const r = evaluatePrRules(base({ files: ["README.md", "docs/ci-commands.md"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
@@ -312,10 +331,178 @@ test("CLI reads PR_* environment variables", () => {
     env: { ...process.env, PR_AUTHOR: "vsundramurthy", PR_TITLE: "Docs (#93)", PR_BODY: "", PR_FILES: "AGENTS.md\nREADME.md" },
   });
   assert.equal(res.status, 1);
-  assert.match(res.stdout, /read-only for collaborators/);
+  assert.match(res.stdout, /current head SHA/);
 });
 
 test("CLI exits 2 on invalid input", () => {
   const res = runCli(["-"], { input: "{not json" });
   assert.equal(res.status, 2);
+});
+
+// ---------- Rule 1: maintainer approval on the current head ----------
+
+const HEAD = "a".repeat(40);
+const OLD = "b".repeat(40);
+
+const review = (over = {}) => ({
+  id: 1,
+  state: "APPROVED",
+  commit_id: HEAD,
+  submitted_at: "2026-12-29T20:00:00Z",
+  user: { login: "maintainer-one" },
+  ...over,
+});
+
+const protectedPr = (over = {}) => base({
+  author: "game-arena-grok-bot[bot]",
+  files: ["AGENTS.md"],
+  headSha: HEAD,
+  reviews: [],
+  trustedApprovers: ["maintainer-one", "maintainer-two"],
+  ...over,
+});
+
+test("a maintainer author does not pass a protected-file change without an approval", () => {
+  for (const author of ["maintainer-one", "jayeshVenkat"]) {
+    const r = evaluatePrRules(protectedPr({ author }));
+    assert.equal(r.ok, false, author);
+    assert.match(r.errors.join(" "), /APPROVED review from a human maintainer on the current head SHA/);
+  }
+});
+
+test("a trusted maintainer approval on the current head passes a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review()] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("a second trusted maintainer's approval on the current head also passes", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "Maintainer-Two" } })] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("a trusted maintainer approval on an older head fails a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ commit_id: OLD })] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /current head SHA/);
+});
+
+test("an approval from an account that is not a trusted approver fails", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "some-contributor" } })] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /not a maintainer/);
+});
+
+test("with no trusted approvers resolved, no approval passes", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review()], trustedApprovers: [] }));
+  assert.equal(r.ok, false);
+});
+
+test("a trusted approver cannot approve their own pull request", () => {
+  const r = evaluatePrRules(protectedPr({ author: "Maintainer-One", reviews: [review()] }));
+  assert.equal(r.ok, false);
+});
+
+test("a dismissed maintainer approval fails a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({
+    reviews: [
+      review({ id: 1, state: "APPROVED" }),
+      review({ id: 2, state: "DISMISSED", submitted_at: "2026-12-29T21:00:00Z" }),
+    ],
+  }));
+  assert.equal(r.ok, false);
+});
+
+test("a maintainer approval superseded by CHANGES_REQUESTED fails a protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({
+    reviews: [
+      review({ id: 1, state: "APPROVED" }),
+      review({ id: 2, state: "CHANGES_REQUESTED", submitted_at: "2026-12-29T21:00:00Z" }),
+    ],
+  }));
+  assert.equal(r.ok, false);
+});
+
+test("a later comment does not replace a maintainer's approval on the current head", () => {
+  const r = evaluatePrRules(protectedPr({
+    reviews: [
+      review({ id: 1, state: "APPROVED" }),
+      review({ id: 2, state: "COMMENTED", submitted_at: "2026-12-29T21:00:00Z" }),
+    ],
+  }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("one maintainer's standing approval passes even if another reviewer requested changes", () => {
+  const r = evaluatePrRules(protectedPr({
+    reviews: [
+      review({ id: 1, state: "APPROVED" }),
+      review({ id: 2, state: "CHANGES_REQUESTED", submitted_at: "2026-12-29T21:00:00Z", user: { login: "maintainer-two" } }),
+    ],
+  }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("an approval from a bot account never passes a protected-file change", () => {
+  const byType = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "maintainer-one", type: "Bot" } })] }));
+  assert.equal(byType.ok, false);
+  const byLogin = evaluatePrRules(protectedPr({
+    reviews: [review({ user: { login: "game-arena-grok-bot[bot]", type: "Bot" } })],
+    trustedApprovers: ["game-arena-grok-bot[bot]"],
+  }));
+  assert.equal(byLogin.ok, false);
+});
+
+test("a human maintainer approval with user.type User passes", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "maintainer-one", type: "User" } })] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("a missing maintainer approval alone exits 3 and marks approval_pending", () => {
+  const dir = mkdtempSync(join(tmpdir(), "approval-pending-"));
+  const out = join(dir, "output.txt");
+  writeFileSync(out, "");
+  const input = JSON.stringify(protectedPr({ reviews: [] }));
+  const res = runCli(["-"], { input, env: { ...process.env, GITHUB_OUTPUT: out } });
+  assert.equal(res.status, 3);
+  assert.match(readFileSync(out, "utf8"), /^approval_pending=true$/m);
+});
+
+test("a missing approval together with another rule failure exits 1", () => {
+  const res = runCli(["-"], { input: JSON.stringify(protectedPr({ reviews: [], title: "No feedback id" })) });
+  assert.equal(res.status, 1);
+});
+
+test("the gate scripts and approver config are protected paths", () => {
+  for (const p of ["tools/check_pr_rules.mjs", "tools/maintainer_approvers.mjs", "tools/maintainer-approvers.json", "tools/review_verdict.mjs"]) {
+    assert.ok(PROTECTED_PATHS.includes(p), p);
+    const r = evaluatePrRules(base({ author: "some-contributor", files: [p] }));
+    assert.equal(r.ok, false, p);
+    assert.equal(r.approvalPending, true, p);
+  }
+});
+
+// ---------- Feedback #379: generated test catalog ----------
+
+test("a pull request that edits the generated test catalog fails enforce-rules", () => {
+  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", "backend/app/test_suites_catalog.json"] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join("\n"), /owned by the post-merge job on main/);
+  assert.match(r.errors.join("\n"), /git checkout origin\/main -- backend\/app\/test_suites_catalog\.json/);
+});
+
+test("renaming the generated test catalog away also fails", () => {
+  const r = evaluatePrRules(base({ files: [{ filename: "backend/app/old_catalog.json", previous_filename: "backend/app/test_suites_catalog.json", status: "renamed" }] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join("\n"), /must not change it/);
+});
+
+test("a pull request that leaves the generated test catalog alone passes", () => {
+  const r = evaluatePrRules(base({ files: ["tools/a.test.mjs", "backend/app/test_suites_catalog.backup.json"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("a catalog edit plus a missing maintainer approval is not approval-pending", () => {
+  const r = evaluatePrRules(base({ files: ["AGENTS.md", "backend/app/test_suites_catalog.json"] }));
+  assert.equal(r.ok, false);
+  assert.equal(r.approvalPending, false);
 });

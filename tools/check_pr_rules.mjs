@@ -15,7 +15,6 @@ import { parseLifecycleOwner, LIFECYCLE_OWNER_FORMAT } from "./approved_contribu
 
 export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_gate.mjs";
 
-export const OWNER = "jayeshvenkat";
 
 export const PROTECTED_PATHS = [
   "AGENTS.md",
@@ -23,7 +22,17 @@ export const PROTECTED_PATHS = [
   ".github/CODEOWNERS",
   ".github/workflows/enforce-rules.yml",
   ".github/PULL_REQUEST_TEMPLATE.md",
+  "tools/check_pr_rules.mjs",
+  "tools/maintainer_approvers.mjs",
+  "tools/maintainer-approvers.json",
+  "tools/review_verdict.mjs",
+  ".github/workflows/lobby-smoke.yml",
+  ".github/workflows/enforce-rules-review.yml",
+  "docs/ci.md",
 ];
+
+/** Generated test catalog; written only by the post-merge job on main (feedback #379). */
+export const GENERATED_TEST_CATALOG = "backend/app/test_suites_catalog.json";
 
 const CODE_DIRS = ["backend/app/", "backend/tools/", "client/src/"];
 
@@ -109,22 +118,82 @@ function noTestsReason(body) {
   return m[1].replace(/[*_`\s]+$/g, "").trim();
 }
 
+
+function reviewLogin(review) {
+  return String(review?.user?.login ?? "").trim().toLowerCase();
+}
+
+/** Bot accounts (user.type Bot, or a login ending in [bot]) are never human maintainers. */
+export function isBotReview(review) {
+  const type = String(review?.user?.type ?? "").trim().toLowerCase();
+  return type === "bot" || /\[bot\]$/i.test(String(review?.user?.login ?? "").trim());
+}
+
+function reviewTime(review) {
+  const t = Date.parse(review?.submitted_at ?? "");
+  return Number.isFinite(t) ? t : 0;
+}
+
+/**
+ * Latest review state for one reviewer. COMMENTED and PENDING reviews do not
+ * change that state, matching GitHub's review decision. A dismissed review
+ * has state DISMISSED.
+ */
+export function latestReviewFor(reviews, login) {
+  const want = String(login ?? "").trim().toLowerCase();
+  const decisive = (Array.isArray(reviews) ? reviews : [])
+    .filter((review) => reviewLogin(review) === want && !isBotReview(review))
+    .filter((review) => {
+      const state = String(review?.state ?? "").toUpperCase();
+      return state !== "COMMENTED" && state !== "PENDING";
+    })
+    .sort((a, b) => reviewTime(a) - reviewTime(b) || Number(a?.id ?? 0) - Number(b?.id ?? 0));
+  return decisive.length ? decisive[decisive.length - 1] : null;
+}
+
+/**
+ * True when some trusted approver's latest review is APPROVED and was
+ * submitted on the pull request's current head SHA. trustedApprovers is the
+ * list of reviewer logins that the workflow resolved from the single
+ * approver config (tools/maintainer-approvers.json). An approval by the pull
+ * request author never counts. A later COMMENTED review does not cancel an
+ * approval; a later DISMISSED or CHANGES_REQUESTED review does.
+ */
+export function maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers = [], author = "") {
+  const head = String(headSha ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(head)) return false;
+  const authorLogin = String(author ?? "").trim().toLowerCase();
+  const trusted = [...new Set((Array.isArray(trustedApprovers) ? trustedApprovers : [])
+    .map((l) => String(l ?? "").trim().toLowerCase())
+    .filter((l) => l && l !== authorLogin && !/\[bot\]$/i.test(l)))];
+  return trusted.some((login) => {
+    const latest = latestReviewFor(reviews, login);
+    if (!latest) return false;
+    if (String(latest.state ?? "").toUpperCase() !== "APPROVED") return false;
+    return String(latest.commit_id ?? "").trim().toLowerCase() === head;
+  });
+}
+
 /**
  * Evaluate all rules. Returns { ok, errors, warnings, feedbackIds, protectedChanges }.
  */
-export function evaluatePrRules({ author = "", title = "", body = "", files = [] } = {}) {
+export function evaluatePrRules({ author = "", title = "", body = "", files = [], reviews = [], headSha = "", trustedApprovers = [] } = {}) {
   const errors = [];
   const warnings = [];
   const paths = changedPaths(files);
   const who = String(author ?? "").trim();
 
-  // Rule 1: protected rule files may only be changed by jayeshVenkat.
+  // Rule 1: protected rule files pass only when a trusted maintainer
+  // approver's latest review is APPROVED on the current head SHA. Being the
+  // author, maintainer or not, does not pass the check.
   const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p));
-  if (protectedChanges.length && who.toLowerCase() !== OWNER) {
+  const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who);
+  const approvalMissing = protectedChanges.length > 0 && !approvedOnHead;
+  if (approvalMissing) {
     errors.push(
-      `Protected rule files are read-only for collaborators; only @jayeshVenkat may modify them. ` +
-        `Changed by "${who || "unknown"}": ${protectedChanges.join(", ")}. ` +
-        `Remove these files from the PR and propose the rule change to @jayeshVenkat instead.`,
+      "Protected rule files need an APPROVED review from a human maintainer on the current head SHA. " +
+        "An approval on an older head does not count, and neither does an approval from an account that is not a maintainer. " +
+        'Changed by "' + (who || "unknown") + '": ' + protectedChanges.join(", ") + ".",
     );
   }
 
@@ -175,6 +244,17 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
+  // Rule 5 (feedback #379): pull requests never commit the generated test
+  // catalog. Only the post-merge job on main writes it, so a pull request that
+  // edits it would conflict with every other open pull request after a merge.
+  if (paths.includes(GENERATED_TEST_CATALOG)) {
+    errors.push(
+      GENERATED_TEST_CATALOG + " is generated and owned by the post-merge job on main; pull requests must not change it. " +
+        "Merge current main into the branch and take main's version: git checkout origin/main -- " + GENERATED_TEST_CATALOG + ". " +
+        "CI still checks that the generator runs cleanly on this pull request. See docs/ci.md.",
+    );
+  }
+
   // Rule 4: code changes need tests or a stated reason.
   const codeChanges = paths.filter(isCodeFile);
   const testChanges = paths.filter(isTestFile);
@@ -188,7 +268,12 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
     );
   }
 
-  return { ok: errors.length === 0, errors, warnings, feedbackIds, protectedChanges, codeChanges, testChanges, lifecycleOwner };
+  // True when the only failure is a missing human maintainer approval. The
+  // workflow then fails enforce-rules without the fail-fast cancellation, so
+  // the other mandatory checks finish and a later approval can turn the head
+  // green by re-running only enforce-rules.
+  const approvalPending = approvalMissing && errors.length === 1;
+  return { ok: errors.length === 0, errors, warnings, feedbackIds, protectedChanges, codeChanges, testChanges, lifecycleOwner, approvalPending };
 }
 
 export function formatSummary(result, input = {}) {
@@ -231,15 +316,26 @@ export function loadInput(argv = process.argv.slice(2), env = process.env) {
   if (!raw.trim() && env.PR_RULES_JSON) raw = env.PR_RULES_JSON;
   if (raw.trim()) return JSON.parse(raw);
   if (env.PR_AUTHOR !== undefined || env.PR_TITLE !== undefined || env.PR_FILES !== undefined) {
+    let reviews = [];
+    if (env.PR_REVIEWS) {
+      const parsed = JSON.parse(env.PR_REVIEWS);
+      reviews = Array.isArray(parsed) ? parsed.flat() : [];
+    }
     return {
       author: env.PR_AUTHOR ?? "",
       title: env.PR_TITLE ?? "",
       body: env.PR_BODY ?? "",
       files: parseFilesEnv(env.PR_FILES),
+      reviews,
+      headSha: env.PR_HEAD_SHA ?? "",
+      trustedApprovers: env.PR_TRUSTED_APPROVERS ? JSON.parse(env.PR_TRUSTED_APPROVERS) : [],
     };
   }
   throw new Error("No PR input: pass a JSON file, pipe JSON on stdin, or set PR_AUTHOR/PR_TITLE/PR_BODY/PR_FILES.");
 }
+
+/** Exit code when the only failure is a missing human maintainer approval. */
+export const EXIT_APPROVAL_PENDING = 3;
 
 function main() {
   let input;
@@ -261,8 +357,16 @@ function main() {
   console.log(summary);
   if (!result.ok) {
     for (const e of result.errors) console.log(`::error title=enforce-rules::${e.replace(/\r?\n/g, " ")}`);
-    process.exit(1);
+    if (result.approvalPending && process.env.GITHUB_OUTPUT) {
+      try {
+        appendFileSync(process.env.GITHUB_OUTPUT, "approval_pending=true\n");
+      } catch {
+        // Without the output the fail-fast watcher treats this as an ordinary failure.
+      }
+    }
+    process.exit(result.approvalPending ? EXIT_APPROVAL_PENDING : 1);
   }
 }
+
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

@@ -223,40 +223,73 @@ jobs:
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     name: enforce-rules
     runs-on: ubuntu-latest
+    outputs:
+      approval_pending: ${{ steps.rules.outputs.approval_pending }}
     # Leave room for the shared retry budget to fail with the infra message (#307).
     timeout-minutes: 12
     env:
       GITHUB_API_RETRY_BUDGET_MINUTES: "8"
     steps:
+      # The checker, the approver lookup and its config come from the BASE
+      # commit, so a pull request cannot rewrite its own gate. The pull
+      # request's changed files are read through the API, not from a checkout.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Check PR rules
+        id: rules
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" pr-files-pages.json
+          node tools/github-api-retry.mjs --paginate-slurp "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" pr-reviews-pages.json
+          # Trusted approvers come from the single config tools/maintainer-approvers.json.
+          node tools/maintainer_approvers.mjs pr-reviews-pages.json pr-trusted-approvers.json
           node --input-type=module -e '
             import { readFileSync, writeFileSync } from "node:fs";
             const pages = JSON.parse(readFileSync("pr-files-pages.json", "utf8"));
             const files = pages.flat().map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status }));
+            const reviewPages = JSON.parse(readFileSync("pr-reviews-pages.json", "utf8"));
+            const reviews = reviewPages.flat().map((r) => ({
+              id: r.id,
+              state: r.state,
+              commit_id: r.commit_id,
+              submitted_at: r.submitted_at,
+              user: { login: r.user?.login ?? "", type: r.user?.type ?? "" },
+            }));
+            const trustedApprovers = JSON.parse(readFileSync("pr-trusted-approvers.json", "utf8"));
             writeFileSync("pr-rules-input.json", JSON.stringify({
               author: process.env.PR_AUTHOR ?? "",
               title: process.env.PR_TITLE ?? "",
               body: process.env.PR_BODY ?? "",
               files,
+              reviews,
+              headSha: process.env.PR_HEAD_SHA ?? "",
+              trustedApprovers,
             }));
           '
+          # Exit 3 means the only failure is a missing human maintainer
+          # approval. Record it so gate-fail-fast leaves the other checks alone.
+          set +e
           node tools/check_pr_rules.mjs pr-rules-input.json
+          status=$?
+          set -e
+          if [ "$status" -eq 3 ]; then
+            echo "approval_pending=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=enforce-rules::Waiting for a human maintainer approval on the current head."
+          fi
+          exit "$status"
       - name: Check priority labels were applied by the maintainer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -395,6 +428,11 @@ jobs:
       - name: Verify no cache-header tests were skipped
         if: steps.scope.outputs.web == 'true'
         run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
+      # Feedback #379: pull requests never commit the generated test catalog, so
+      # check on every run that the generator still runs cleanly and writes a
+      # valid catalog to a temporary file. The committed catalog is not compared.
+      - name: Check the test catalog generator
+        run: node tools/check-test-catalog.mjs
       - name: Run Node test suites
         id: node-tests
         if: steps.scope.outputs.node != ''
@@ -470,7 +508,10 @@ jobs:
   gate-fail-fast-enforce-rules:
     name: gate-fail-fast (enforce-rules)
     needs: enforce-rules
-    if: failure()
+    # A missing human maintainer approval fails enforce-rules but does not
+    # cancel the other mandatory checks, so a later approval can make the
+    # head green by re-running only enforce-rules.
+    if: failure() && needs.enforce-rules.outputs.approval_pending != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

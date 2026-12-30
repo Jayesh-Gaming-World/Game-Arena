@@ -6,7 +6,9 @@ from typing import Any, Literal
 
 import httpx
 import jwt
+from contextlib import contextmanager
 from contextvars import ContextVar
+from collections.abc import Iterator
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -399,23 +401,47 @@ def set_session_cookie(response: Response, request: Request, token: str, remembe
     )
 
 
+def _user_for_token(connection: Any, token: str) -> dict[str, Any] | None:
+    return connection.execute(
+        """
+        SELECT users.id, users.display_name, sessions.provider,
+               sessions.created_at AS session_created_at
+        FROM sessions
+        JOIN users ON users.id = sessions.user_id
+        WHERE sessions.token_hash = %s
+          AND sessions.expires_at > NOW()
+        """,
+        (_hash_token(token),),
+    ).fetchone()
+
+
 def user_from_authorization(authorization: str | None) -> dict[str, Any] | None:
     token = _token_from_authorization(authorization) or (session_cookie_token.get() or "")
     if not token:
         return None
     with get_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT users.id, users.display_name, sessions.provider,
-                   sessions.created_at AS session_created_at
-            FROM sessions
-            JOIN users ON users.id = sessions.user_id
-            WHERE sessions.token_hash = %s
-              AND sessions.expires_at > NOW()
-            """,
-            (_hash_token(token),),
-        ).fetchone()
-    return row
+        return _user_for_token(connection, token)
+
+
+@contextmanager
+def session_connection(
+    authorization: str | None,
+) -> Iterator[tuple[dict[str, Any] | None, Any | None]]:
+    """Authenticate and let a following handler reuse this request's connection.
+
+    Finish the read-only auth transaction before the handler starts its own
+    transaction, preserving the existing auth/handler boundary. There is no
+    pool, global connection or retry: every request opens and closes its own
+    connection, and a missing token does not touch the database.
+    """
+    token = _token_from_authorization(authorization) or (session_cookie_token.get() or "")
+    if not token:
+        yield None, None
+        return
+    with get_connection() as connection:
+        user = _user_for_token(connection, token)
+        connection.commit()
+        yield user, connection
 
 
 def require_user(authorization: str | None) -> dict[str, Any]:
@@ -569,8 +595,9 @@ def login(
 
 @router.get("/api/me", response_model=PlayerProfile)
 def me(authorization: str | None = Header(default=None)) -> PlayerProfile:
-    user = require_user(authorization)
-    with get_connection() as connection:
+    with session_connection(authorization) as (user, connection):
+        if user is None:
+            raise HTTPException(status_code=401, detail="Sign in to restore your games.")
         return _profile_for_user(connection, int(user["id"]), str(user["provider"]))
 
 

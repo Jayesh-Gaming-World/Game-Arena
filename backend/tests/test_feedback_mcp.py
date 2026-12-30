@@ -21,11 +21,16 @@ EXPECTED_WRITER_TOOLS = {
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge",
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
+    # Bot action catalog (Feedback #299). Admin-only tools appear only for active Owners.
+    "register_bot", "publish_bot_action", "list_bot_actions", "list_action_categories",
+    "list_admin_actions", "request_admin_action", "list_admin_action_requests",
 }
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
-    "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
+    "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
     "publish_ci_queue_observation",
+    # Bot action catalog admin tools are visible to the live database Owner.
+    "add_action_category", "update_admin_action_request",
 }
 ENV = {
     "GITHUB_MCP_CLIENT_ID": "gh-client",
@@ -505,7 +510,9 @@ def test_reader_cannot_write(client, github):
     token = tokens["access_token"]
     names = [tool["name"] for tool in rpc(client, token, "tools/list").json()["result"]["tools"]]
     assert names == ["who_am_i", "list_feedback", "get_request_status", "list_my_requests", "get_review_knowledge",
-                     "ci_queue_state", "list_ci_queue_work_orders"]
+                     "ci_queue_state", "list_ci_queue_work_orders",
+                     "list_bot_actions", "list_action_categories", "list_admin_actions",
+                     "list_admin_action_requests"]
     assert call(client, token, "who_am_i")["structuredContent"]["role"] == "reader"
     assert len(call(client, token, "list_feedback")["structuredContent"]["feedback"]) == 1
     for name, arguments in (("triage_feedback", {"id": report, "priority": "P0"}),
