@@ -35,6 +35,7 @@ export const BROWSER_CHECKS = [
   ...STORY_CHECKS,
   "browser",
   "two-players",
+  "Agent Skillset UI",
 ];
 
 /**
@@ -70,6 +71,7 @@ const SHOP = ["Arena Shop UI"];
 const ACCOUNT = ["Account Info UI"];
 const DEV_PAGES = ["Active Players UI", "Git Workflow UI", "Test Suites UI"];
 const MULTIPLAYER = ["two-players"];
+DEV_PAGES.push("Agent Skillset UI");
 
 const uniq = lists => [...new Set(lists.flat())];
 
@@ -167,6 +169,7 @@ const RULES = [
   [/^tools\/git-workflow\.browser\.mjs$/, scoped("git workflow", ["Git Workflow UI"])],
   [/^tools\/test-suites\.browser\.mjs$/, scoped("test suites", ["Test Suites UI"])],
   [/^tools\/shop\.browser\.mjs$/, scoped("arena shop", SHOP)],
+  [/^tools\/agent-skillset\.browser\.mjs$/, scoped("agent skillset", ["Agent Skillset UI"])],
   [/^tools\/fast-hoops\.browser\.mjs$/, scoped("fast hoops", ["Fast Hoops UI"])],
   [/^tools\/hoops-idle\.browser\.mjs$/, scoped("fast hoops", ["Fast Hoops idle UI"])],
   [/^tools\/(boosts|arena-boost|reload-ac|gamer-id|ac-economy)\.browser\.mjs$/, scoped("arena boosts", BOOSTS)],
@@ -252,6 +255,7 @@ const RULES = [
   [/^client\/src\/dev\/.*([Gg]it[Ww]orkflow)/, scoped("git workflow", ["Git Workflow UI"])],
   [/^client\/src\/dev\/.*([Tt]est[Ss]uites)/, scoped("test suites", ["Test Suites UI"])],
   [/^client\/src\/dev\/.*(Boost|AcEconomy|ReloadAc|reloadAc|acEconomy|arenaBoost)/, scoped("developer boosts", BOOSTS)],
+  [/^client\/src\/dev\/.*([Aa]gent[Ss]killset)/, scoped("agent skillset", ["Agent Skillset UI"])],
   [/^client\/src\/dev\//, scoped("developer pages", DEV_PAGES)],
   [/^client\/src\/(AccountInfo|AccountData|accountInfo|accountData|GamerIdDialog)/, scoped("account info", ACCOUNT)],
   [/^client\/src\/gamerId\.ts$/, scoped("gamer id", BOOSTS)],
