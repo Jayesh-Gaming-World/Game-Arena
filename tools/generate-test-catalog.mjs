@@ -251,7 +251,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Agent Skillset UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright verification for the Developer Agent Skillset portal on desktop, mobile, and landscape.",
     kind: "browser",
     files: ["tools/agent-skillset.browser.mjs"],
