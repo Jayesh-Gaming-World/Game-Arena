@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1669,
+  "total_tests": 1670,
   "suites": [
     {
       "suite_name": "security",
@@ -5078,7 +5078,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 919,
+      "test_count": 920,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -8381,40 +8381,48 @@
           "test_name": "the policy sources under test are all present",
           "description": "The policy sources under test are all present.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 194,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L194"
+          "line_number": 214,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L214"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::AGENTS.md states the canonical",
           "test_name": "AGENTS.md states the canonical",
           "description": "AGENTS.md states the canonical.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 269,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L269"
+          "line_number": 289,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L289"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::CONTRIBUTING.md says to merge main and never rebase",
           "test_name": "CONTRIBUTING.md says to merge main and never rebase",
           "description": "CONTRIBUTING.md says to merge main and never rebase.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 274,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L274"
+          "line_number": 294,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L294"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::canonical checks accept equivalent wording and fail when the rule is missing",
           "test_name": "canonical checks accept equivalent wording and fail when the rule is missing",
           "description": "Canonical checks accept equivalent wording and fail when the rule is missing.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 281,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L281"
+          "line_number": 301,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L301"
         },
         {
           "test_id": "tools/docs-policy-consistency.test.mjs::the",
           "test_name": "the",
           "description": "The.",
           "file_path": "tools/docs-policy-consistency.test.mjs",
-          "line_number": 323,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L323"
+          "line_number": 343,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L343"
+        },
+        {
+          "test_id": "tools/docs-policy-consistency.test.mjs::the known CLAUDE.md exception covers only one existing sentence",
+          "test_name": "the known CLAUDE.md exception covers only one existing sentence",
+          "description": "The known CLAUDE.md exception covers only one existing sentence.",
+          "file_path": "tools/docs-policy-consistency.test.mjs",
+          "line_number": 350,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/docs-policy-consistency.test.mjs#L350"
         },
         {
           "test_id": "tools/duel-bar.test.mjs::a finished match reads Final, not Waiting for rival",
