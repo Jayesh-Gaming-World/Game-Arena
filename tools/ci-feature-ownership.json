@@ -540,7 +540,7 @@
     {
       "id": "enforce-rules-protection",
       "paths": [
-        ".github/workflows/enforce-rules-guard.yml",
+        "tools/fixtures/enforce-rules-guard.yml",
         "tools/enforce_rules_base_guard.mjs",
         "tools/enforce_rules_review_gate.mjs",
         "tools/enforce_rules_job_guard.mjs"
