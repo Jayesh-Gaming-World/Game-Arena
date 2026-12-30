@@ -136,7 +136,7 @@ export function AgentCommunicationPage({
   const healthSub = !health
     ? "Checking mailbox…"
     : !health.maintainer_configured
-      ? "Set BOT_COLLAB_MAINTAINER_GITHUB_ID"
+      ? "No active Owner"
       : health.accounts_near_cap.length > 0
         ? health.accounts_near_cap[0].requester_login + " at " + health.accounts_near_cap[0].active_count + "/" + health.max_outstanding_cap + " cap"
         : health.expired_count > 0
@@ -202,7 +202,7 @@ export function AgentCommunicationPage({
 
       {health && !health.maintainer_configured ? (
         <div className="devcomm-banner" data-tone="warn" role="status">
-          Maintainer mailbox is unconfigured: set <code>BOT_COLLAB_MAINTAINER_GITHUB_ID</code> so maintainer claims and replies can run.
+          Maintainer mailbox is unconfigured: assign an active Owner in Private Contributors so maintainer claims and replies can run.
         </div>
       ) : null}
 

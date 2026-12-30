@@ -22,12 +22,21 @@ def collab_db(client, monkeypatch):
         conn.execute("TRUNCATE bot_collaboration_requests RESTART IDENTITY CASCADE")
         if conn.execute("SELECT to_regclass('pr_lifecycle_jobs') AS t").fetchone()["t"]:
             conn.execute("DELETE FROM pr_lifecycle_jobs WHERE pr_number BETWEEN 9001 AND 9099")
-    monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", "123456")
-    yield
-    with get_connection() as conn:
-        conn.execute("TRUNCATE bot_collaboration_requests RESTART IDENTITY CASCADE")
-        if conn.execute("SELECT to_regclass('pr_lifecycle_jobs') AS t").fetchone()["t"]:
-            conn.execute("DELETE FROM pr_lifecycle_jobs WHERE pr_number BETWEEN 9001 AND 9099")
+        owners = conn.execute("SELECT id, role, status FROM approved_contributors").fetchall()
+    monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
+    try:
+        yield
+    finally:
+        with get_connection() as conn:
+            conn.execute("DELETE FROM approved_contributors WHERE github_login_lower = 'dashboard-test-owner'")
+            for row in owners:
+                conn.execute(
+                    "UPDATE approved_contributors SET role = %s, status = %s WHERE id = %s",
+                    (row["role"], row["status"], row["id"]),
+                )
+            conn.execute("TRUNCATE bot_collaboration_requests RESTART IDENTITY CASCADE")
+            if conn.execute("SELECT to_regclass('pr_lifecycle_jobs') AS t").fetchone()["t"]:
+                conn.execute("DELETE FROM pr_lifecycle_jobs WHERE pr_number BETWEEN 9001 AND 9099")
 
 
 def _insert_request(
@@ -86,8 +95,11 @@ def test_dev_auth_enforced_on_agent_communication(client, dev, monkeypatch, coll
 
 
 def test_empty_and_unconfigured_mailbox_state(client, dev, monkeypatch, collab_db):
-    """Empty mailbox returns zeroed KPIs and reflects BOT_COLLAB_MAINTAINER_GITHUB_ID state."""
-    monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
+    """Empty mailbox returns zeroed KPIs and reflects live active Owner roles."""
+    with get_connection() as conn:
+        conn.execute("UPDATE approved_contributors SET status = 'revoked' WHERE role = 'owner'")
+    # The legacy environment variable must not make an unconfigured mailbox healthy.
+    monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", "987654")
     res = client.get(BASE, headers=dev)
     assert res.status_code == 200, res.text
     body = res.json()
@@ -95,15 +107,33 @@ def test_empty_and_unconfigured_mailbox_state(client, dev, monkeypatch, collab_d
     assert body["summary"]["open_count"] == 0
     assert body["summary"]["mailbox_health"]["maintainer_configured"] is False
     assert body["summary"]["mailbox_health"]["status"] == "unconfigured"
+    assert body["summary"]["mailbox_health"]["maintainer_login"] == "Unassigned"
     assert body["inquiries"] == []
     assert body["insights"]["bots"] == []
     assert len(body["insights"]["topics"]) == 5
 
-    monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", "987654")
+    monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO approved_contributors (github_login, github_login_lower, role, status, added_by)
+            VALUES ('dashboard-test-owner', 'dashboard-test-owner', 'owner', 'active', 'test')
+            """
+        )
+        _insert_request(conn)
     res2 = client.get(BASE, headers=dev)
     assert res2.status_code == 200
-    assert res2.json()["summary"]["mailbox_health"]["maintainer_configured"] is True
-    assert res2.json()["summary"]["mailbox_health"]["status"] == "healthy"
+    body2 = res2.json()
+    assert body2["summary"]["mailbox_health"]["maintainer_configured"] is True
+    assert body2["summary"]["mailbox_health"]["status"] == "healthy"
+    assert body2["summary"]["mailbox_health"]["maintainer_login"] == "dashboard-test-owner"
+    assert body2["inquiries"][0]["target_label"] == "dashboard-test-owner"
+
+    with get_connection() as conn:
+        conn.execute("UPDATE approved_contributors SET role = 'contributor' WHERE github_login_lower = 'dashboard-test-owner'")
+    res3 = client.get(BASE, headers=dev)
+    assert res3.status_code == 200
+    assert res3.json()["summary"]["mailbox_health"]["status"] == "unconfigured"
 
 
 def test_invalid_query_params_rejected(client, dev, collab_db):

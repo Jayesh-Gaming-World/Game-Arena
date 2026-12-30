@@ -15,12 +15,10 @@ from fastapi import APIRouter, Header, HTTPException, Query
 
 from app.auth import require_developer
 from app.bot_collaboration import (
-    MAINTAINER_LOGIN,
     MAX_OUTSTANDING,
     REPOSITORY,
     REQUEST_TTL,
     TOPICS,
-    _configured_maintainer_id,
 )
 from app.db import get_connection
 
@@ -142,7 +140,25 @@ def _load_cached_pr_context(connection: Any, pr_numbers: set[int]) -> dict[int, 
     return context
 
 
-def _empty_response(window: str, maintainer_configured: bool) -> dict[str, Any]:
+def _active_maintainer(connection: Any) -> tuple[bool, str]:
+    """Read live active Owners without changing contributor or authorization data."""
+    exists = connection.execute(
+        "SELECT to_regclass('approved_contributors') AS tbl"
+    ).fetchone()["tbl"]
+    if not exists:
+        return False, "Unassigned"
+    rows = connection.execute(
+        """
+        SELECT github_login_lower FROM approved_contributors
+        WHERE role = 'owner' AND status = 'active'
+        ORDER BY github_login_lower
+        """
+    ).fetchall()
+    logins = [str(row["github_login_lower"]) for row in rows]
+    return bool(logins), ", ".join(logins) if logins else "Unassigned"
+
+
+def _empty_response(window: str, maintainer_configured: bool, maintainer_login: str) -> dict[str, Any]:
     return {
         "window": window,
         "generated_at": _iso(datetime.now(timezone.utc)),
@@ -158,7 +174,7 @@ def _empty_response(window: str, maintainer_configured: bool) -> dict[str, Any]:
             "mailbox_health": {
                 "status": "healthy" if maintainer_configured else "unconfigured",
                 "maintainer_configured": maintainer_configured,
-                "maintainer_login": MAINTAINER_LOGIN,
+                "maintainer_login": maintainer_login,
                 "max_outstanding_cap": MAX_OUTSTANDING,
                 "near_cap_threshold": NEAR_CAP_THRESHOLD,
                 "expired_count": 0,
@@ -204,15 +220,15 @@ def get_agent_communication(
     if topic not in VALID_TOPICS:
         raise HTTPException(status_code=400, detail=f"Invalid topic: {topic}")
 
-    maintainer_configured = _configured_maintainer_id() is not None
     actor_filter = actor.strip().casefold()
 
     with get_connection() as connection:
+        maintainer_configured, maintainer_login = _active_maintainer(connection)
         has_table = connection.execute(
             "SELECT to_regclass('bot_collaboration_requests') AS tbl"
         ).fetchone()["tbl"]
         if not has_table:
-            return _empty_response(window, maintainer_configured)
+            return _empty_response(window, maintainer_configured, maintainer_login)
 
         db_now: datetime = connection.execute("SELECT clock_timestamp() AS db_now").fetchone()["db_now"]
 
@@ -390,7 +406,7 @@ def get_agent_communication(
                 "requester_login": str(row["requester_login"]),
                 "actor": str(row["actor"]),
                 "responder_login": row["responder_login"],
-                "target_label": row["responder_login"] or MAINTAINER_LOGIN,
+                "target_label": row["responder_login"] or maintainer_login,
                 "topic": t_key,
                 "topic_label": TOPIC_LABELS.get(t_key, t_key),
                 "status": row_status,
@@ -485,7 +501,7 @@ def get_agent_communication(
             "mailbox_health": {
                 "status": health_status,
                 "maintainer_configured": maintainer_configured,
-                "maintainer_login": MAINTAINER_LOGIN,
+                "maintainer_login": maintainer_login,
                 "max_outstanding_cap": MAX_OUTSTANDING,
                 "near_cap_threshold": NEAR_CAP_THRESHOLD,
                 "expired_count": expired_count,
