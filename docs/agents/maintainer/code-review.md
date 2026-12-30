@@ -66,7 +66,7 @@ and before recording a verdict; do not create another schedule.
   comment as the verdict. An App approval never counts as the human
   maintainer approval required by protected files. Maintainers must not
   give agents tokens that can submit reviews as them.
-- **Human maintainer review verdict:** In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+- **Human maintainer review verdict:** In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). In `shadow_only` mode, an exact-head Feedback MCP verdict (`claim_distributed_review` / `submit_distributed_review_verdict`) from an active maintainer is also an accepted authoritative verdict — including when a maintainer reviews its own PR, since GitHub blocks self-approval (feedback #411). If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 - Independent MCP shadow reviews may be run as validation without
   replacing, duplicating the active claim of, or delaying the official
   App reviewer. They record evidence only. Neither approval nor changes
@@ -80,10 +80,10 @@ and before recording a verdict; do not create another schedule.
   `list_distributed_review_candidates`; these are cached hints, never
   authorization to claim. Re-read GitHub state and current lifecycle
   claims first. A `ci-review-request` comment is not required.
-- Be independent of the PR author, Lifecycle-Owner, and repair delegates;
-  compare authenticated GitHub principals, not just actor slugs, agent
-  names or environments. No self-review or reviewing your implemented
-  work through another identity. Skip excluded or actively held PRs.
+- Under shared maintainer PR ownership (feedback #411), any authenticated
+  active maintainer with an enabled Review role may review any PR (including
+  its own or repaired work) by recording an exact-head verdict in Feedback
+  MCP. Skip excluded or actively held PRs.
 - Use `claim_distributed_review` with your own actor, environment, invocation
   ID and current PR head SHA. Only the acquired claim permits review.
   Carry the returned generation, renew with `renew_distributed_review`
@@ -158,7 +158,7 @@ Request changes, and list the fix, when a PR:
 - When reviewing docs PRs, check that every item in the CI Agent's master
   list of rules landed in some doc.
 
-- **Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a protected file and has no independent trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does.
+- **Maintainer approval label.** Automation adds `needs-maintainer-approval` only for non-maintainer pull requests touching a protected file without a current-head human maintainer `APPROVED` review; maintainer-authored rule-file PRs do not need the label and automation removes it automatically (feedback #411). Agents never remove the label by hand; only the automation does.
 
 ## Never
 

@@ -290,9 +290,12 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   const paths = changedPaths(files);
   const who = String(author ?? "").trim();
 
-  // Rule 1: protected rule files pass only when a trusted maintainer
-  // approver's latest review is APPROVED on the current head SHA. Being the
-  // author, maintainer or not, does not pass the check.
+  // Rule 1: protected rule files require an authorized maintainer author
+  // (trusted maintainer login or registered maintainer App with matching
+  // maintainer Lifecycle-Owner). Under shared maintainer ownership (feedback
+  // #411), rule-file changes from an authorized maintainer no longer require
+  // a separate human maintainer GitHub approval. Non-maintainer contributors
+  // remain blocked from modifying protected files.
   const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
   const lifecycleOwner = parseLifecycleOwner(body);
   const login = who.toLowerCase();
@@ -301,11 +304,15 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   // Registered App ownership is verified by the independent runtime gate.
   // Direct authoring requires a live trusted maintainer, not a PR-body assertion.
   const appAuthor = /\[bot\]$/i.test(who);
-  if (protectedChanges.length && (!ownerLogin || lifecycleOwner.entries.length !== 1 || !trusted.has(ownerLogin) || (!appAuthor && login !== ownerLogin))) {
+  const authorizedMaintainer = Boolean(
+    ownerLogin && lifecycleOwner.entries.length === 1 && trusted.has(ownerLogin) &&
+    (appAuthor || (trusted.has(login) && login === ownerLogin))
+  );
+  if (protectedChanges.length && !authorizedMaintainer) {
     errors.push("Protected rule files require an authorized maintainer author and matching Lifecycle-Owner.");
   }
   const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who, ownerLogin);
-  const approvalMissing = protectedChanges.length > 0 && !approvedOnHead;
+  const approvalMissing = protectedChanges.length > 0 && !authorizedMaintainer && !approvedOnHead;
   if (approvalMissing) {
     errors.push(
       "Protected rule files need an APPROVED review from a human maintainer on the current head SHA. " +

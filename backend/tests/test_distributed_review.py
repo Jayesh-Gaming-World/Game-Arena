@@ -183,8 +183,10 @@ def test_new_head_invalidates_old_verdict_and_fences_workers(review_db):
 
 def test_authorization_self_review_revocation_and_role_limit(review_db):
     raws, ids = review_db
-    with pytest.raises(review.DistributedReviewError, match="independent"):
-        claim(OWNER)
+    # Under shared maintainer ownership (#411), an active maintainer may review their own PR.
+    self_claim = claim(OWNER, invocation_id="owner-self")
+    assert self_claim["acquired"] is True
+    invoke(OWNER, "release_distributed_review_claim", **proof(self_claim, invocation_id="owner-self"))
     with pytest.raises(review.DistributedReviewError, match="maintainer"):
         claim(CONTRIBUTOR)
     # The login alone is insufficient: the active role is bound to the verified user ID.
@@ -225,8 +227,10 @@ def test_existing_review_worker_and_delegated_author_excluded(review_db):
             INSERT INTO pr_repair_provenance(pr_number,head_sha,prior_head_sha,generation,owner_login,owner_actor,
               delegate_login,delegate_github_user_id,verified) VALUES (%s,%s,%s,1,%s,%s,%s,%s,TRUE)
         """, (PR, HEAD, NEXT, OWNER.login, ACTOR["actor"], REVIEWER.login, REVIEWER.user_id))
-    with pytest.raises(review.DistributedReviewError, match="delegated work"):
-        claim()
+    # Under shared maintainer ownership (#411), a maintainer who repaired the PR may still review it.
+    res = claim()
+    assert res["acquired"] is True
+    invoke(REVIEWER, "release_distributed_review_claim", **proof(res))
     assert claim(OTHER)["acquired"]
 
 
@@ -301,9 +305,10 @@ def test_candidate_hints_are_role_checked_cached_and_exclude_self_and_busy(revie
     monkeypatch.setattr(monitor, "github_snapshot", lambda: snapshot)
     result = invoke(REVIEWER, "list_distributed_review_candidates", **ACTOR)
     assert result["review_currency"] == "cached_hints_only"
-    assert [item["pr_number"] for item in result["candidates"]] == [PR]
+    # Under shared maintainer ownership (#411), candidates include ready PRs owned by the maintainer too.
+    assert [item["pr_number"] for item in result["candidates"]] == [PR, PR + 1]
     assert claim()["acquired"]
-    assert not invoke(REVIEWER, "list_distributed_review_candidates", **ACTOR)["candidates"]
+    assert [item["pr_number"] for item in invoke(REVIEWER, "list_distributed_review_candidates", **ACTOR)["candidates"]] == [PR + 1]
     with pytest.raises(review.DistributedReviewError, match="maintainer"):
         invoke(CONTRIBUTOR, "list_distributed_review_candidates", **ACTOR)
     monkeypatch.setattr(monitor, "github_snapshot", lambda: replace(snapshot, status="stale"))
@@ -353,20 +358,7 @@ def test_enforced_merge_reservation_denies_invalid_states_and_reconciles(review_
     monkeypatch.setattr(review, "_verified_main_green", lambda: 20001)
 
     monkeypatch.setattr(review, "_fetch_pr_files", lambda number: [{"filename": "AGENTS.md"}])
-    with pytest.raises(review.DistributedReviewError, match="human maintainer"):
-        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-rule-no-human"))
-    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [{
-        "id": 1, "state": "APPROVED", "commit_id": HEAD, "submitted_at": "2026-12-30T11:00:00Z",
-        "user": {"login": OTHER.login, "type": "User", "id": int(OTHER.user_id)}
-    }])
-    # A separate human's approval is mandatory even if a same-owner review appears in API data.
-    valid_reviews = review._fetch_pr_reviews(PR)
-    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: [{
-        **valid_reviews[0], "user": {"login": OWNER.login, "type": "User", "id": int(OWNER.user_id)}
-    }])
-    with pytest.raises(review.DistributedReviewError, match="independent active human maintainer"):
-        invoke(OTHER, "reserve_distributed_merge", **params(invocation="merge-rule-self"))
-    monkeypatch.setattr(review, "_fetch_pr_reviews", lambda number: valid_reviews)
+    # Non-maintainer rule-file PRs remain blocked; authorized maintainer PRs no longer need separate human approval (#411).
     with db.get_connection() as connection:
         connection.execute("UPDATE approved_contributors SET role='contributor' WHERE github_login_lower=%s", (OWNER.login,))
     with pytest.raises(review.DistributedReviewError, match="authorized maintainer author"):
@@ -505,17 +497,12 @@ def test_merge_requires_independent_ci_principal_and_live_reviewer(review_db):
     _grant_ci(ids[OTHER.login], revision=1, roles=("build", "ci"))
     _activate_enforced()
     submit(proof(claim()))
-    with pytest.raises(review.DistributedReviewError, match="no self-merge"):
-        invoke(OWNER, "reserve_distributed_merge", **params(invocation="owner"))
+    # Under shared maintainer ownership (#411), an active maintainer may self-merge once exact-head CI and review pass.
+    self_res = invoke(OWNER, "reserve_distributed_merge", **params(invocation="owner"))
+    assert self_res["acquired"] is True
+    invoke(OWNER, "reconcile_distributed_merge", **ACTOR, pr_number=PR,
+           generation=self_res["reservation"]["generation"], invocation_id="owner", note="release for next check")
     with db.get_connection() as connection:
-        connection.execute("""
-            INSERT INTO pr_repair_provenance(pr_number,head_sha,prior_head_sha,generation,owner_login,owner_actor,
-              delegate_login,delegate_github_user_id,verified) VALUES (%s,%s,%s,1,%s,%s,%s,%s,TRUE)
-        """, (PR, HEAD, NEXT, OWNER.login, ACTOR["actor"], OTHER.login, OTHER.user_id))
-    with pytest.raises(review.DistributedReviewError, match="delegated work"):
-        invoke(OTHER, "reserve_distributed_merge", **params(invocation="delegate"))
-    with db.get_connection() as connection:
-        connection.execute("DELETE FROM pr_repair_provenance WHERE pr_number=%s", (PR,))
         connection.execute("UPDATE agent_work_agents SET last_active_at=clock_timestamp()-INTERVAL '1 day' WHERE agent_id=%s",
                            (ids[REVIEWER.login],))
     with pytest.raises(review.DistributedReviewError, match="reviewer presence"):

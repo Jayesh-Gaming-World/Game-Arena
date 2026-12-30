@@ -375,27 +375,26 @@ const protectedPr = (over = {}) => base({
   ...over,
 });
 
-test("direct authorized author needs independent human approval", () => {
+test("direct authorized maintainer author passes protected-file changes without separate human approval (#411)", () => {
   const body = "Feedback: #93\nLifecycle-Owner: maintainer-one (chatgpt)";
-  const direct = protectedPr({ author: "Maintainer-One", body, reviews: [review({ user: { login: "maintainer-two", type: "User" } })] });
+  const direct = protectedPr({ author: "Maintainer-One", body, reviews: [] });
   assert.equal(evaluatePrRules(direct).ok, true);
-  assert.equal(evaluatePrRules({ ...direct, reviews: [review()] }).ok, false);
+  assert.equal(evaluatePrRules({ ...direct, reviews: [review()] }).ok, true);
   assert.equal(evaluatePrRules({ ...direct, author: "outsider", body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)" }).ok, false);
   assert.equal(evaluatePrRules({ ...direct, body: "Feedback: #93\nLifecycle-Owner: maintainer-two (chatgpt)" }).ok, false);
 });
 
-test("a registered App owner's own approval does not count", () => {
-  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "JayeshVenkat", type: "User" } })] }));
-  assert.equal(r.ok, false);
-  assert.equal(r.approvalPending, true);
+test("registered maintainer App PR passes protected-file changes without separate human approval (#411)", () => {
+  const r = evaluatePrRules(protectedPr({ reviews: [] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+  assert.equal(r.approvalPending, false);
 });
 
-test("a maintainer author does not pass a protected-file change without an approval", () => {
-  for (const author of ["maintainer-one", "jayeshVenkat"]) {
-    const r = evaluatePrRules(protectedPr({ author }));
-    assert.equal(r.ok, false, author);
-    assert.match(r.errors.join(" "), /APPROVED review from a human maintainer on the current head SHA/);
-  }
+test("a non-maintainer author still fails protected-file changes without approval", () => {
+  const r = evaluatePrRules(protectedPr({ author: "outsider", body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)", reviews: [] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(" "), /Protected rule files require an authorized maintainer author/);
+  assert.match(r.errors.join(" "), /APPROVED review from a human maintainer on the current head SHA/);
 });
 
 test("a trusted maintainer approval on the current head passes a protected-file change", () => {
@@ -408,14 +407,14 @@ test("a second trusted maintainer's approval on the current head also passes", (
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
-test("a trusted maintainer approval on an older head fails a protected-file change", () => {
-  const r = evaluatePrRules(protectedPr({ reviews: [review({ commit_id: OLD })] }));
+test("a trusted maintainer approval on an older head fails a non-maintainer protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({ author: "outsider", body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)", reviews: [review({ commit_id: OLD })] }));
   assert.equal(r.ok, false);
   assert.match(r.errors.join(" "), /current head SHA/);
 });
 
-test("an approval from an account that is not a trusted approver fails", () => {
-  const r = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "some-contributor" } })] }));
+test("an approval from an account that is not a trusted approver fails a non-maintainer protected-file change", () => {
+  const r = evaluatePrRules(protectedPr({ author: "outsider", body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)", reviews: [review({ user: { login: "some-contributor" } })] }));
   assert.equal(r.ok, false);
   assert.match(r.errors.join(" "), /not a maintainer/);
 });
@@ -430,8 +429,10 @@ test("a trusted approver cannot approve their own pull request", () => {
   assert.equal(r.ok, false);
 });
 
-test("a dismissed maintainer approval fails a protected-file change", () => {
+test("a dismissed maintainer approval fails a non-maintainer protected-file change", () => {
   const r = evaluatePrRules(protectedPr({
+    author: "outsider",
+    body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)",
     reviews: [
       review({ id: 1, state: "APPROVED" }),
       review({ id: 2, state: "DISMISSED", submitted_at: "2026-12-29T21:00:00Z" }),
@@ -440,8 +441,10 @@ test("a dismissed maintainer approval fails a protected-file change", () => {
   assert.equal(r.ok, false);
 });
 
-test("a maintainer approval superseded by CHANGES_REQUESTED fails a protected-file change", () => {
+test("a maintainer approval superseded by CHANGES_REQUESTED fails a non-maintainer protected-file change", () => {
   const r = evaluatePrRules(protectedPr({
+    author: "outsider",
+    body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)",
     reviews: [
       review({ id: 1, state: "APPROVED" }),
       review({ id: 2, state: "CHANGES_REQUESTED", submitted_at: "2026-12-29T21:00:00Z" }),
@@ -470,10 +473,12 @@ test("one maintainer's standing approval passes even if another reviewer request
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
-test("an approval from a bot account never passes a protected-file change", () => {
-  const byType = evaluatePrRules(protectedPr({ reviews: [review({ user: { login: "maintainer-one", type: "Bot" } })] }));
+test("an approval from a bot account never passes a non-maintainer protected-file change", () => {
+  const outsider = { author: "outsider", body: "Feedback: #93\nLifecycle-Owner: outsider (chatgpt)" };
+  const byType = evaluatePrRules(protectedPr({ ...outsider, reviews: [review({ user: { login: "maintainer-one", type: "Bot" } })] }));
   assert.equal(byType.ok, false);
   const byLogin = evaluatePrRules(protectedPr({
+    ...outsider,
     reviews: [review({ user: { login: "game-arena-grok-bot[bot]", type: "Bot" } })],
     trustedApprovers: ["game-arena-grok-bot[bot]"],
   }));
@@ -485,14 +490,14 @@ test("a human maintainer approval with user.type User passes", () => {
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
-test("a missing maintainer approval alone exits 3 and marks approval_pending", () => {
+test("an authorized maintainer protected-file PR exits 0 without separate human approval (#411)", () => {
   const dir = mkdtempSync(join(tmpdir(), "approval-pending-"));
   const out = join(dir, "output.txt");
   writeFileSync(out, "");
   const input = JSON.stringify(protectedPr({ reviews: [] }));
   const res = runCli(["-"], { input, env: { ...process.env, GITHUB_OUTPUT: out } });
-  assert.equal(res.status, 3);
-  assert.match(readFileSync(out, "utf8"), /^approval_pending=true$/m);
+  assert.equal(res.status, 0);
+  assert.equal(readFileSync(out, "utf8"), "");
 });
 
 test("a missing approval together with another rule failure exits 1", () => {

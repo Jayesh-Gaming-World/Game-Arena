@@ -27,13 +27,14 @@ head before it merges, even when the pull request is green and reviewed.
 
 The rule files are `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`,
 `docs/agents/**`, `docs/ci.md`, `docs/pr-lifecycle-claims.md`,
-`docs/review-knowledge.md` and `.github/**`. Any change to a rule file
-needs a maintainer's GitHub approval on that pull request's current head before it merges,
-even when the pull request is green and reviewed.
+`docs/review-knowledge.md` and `.github/**`. Under shared maintainer PR
+ownership (feedback #411), rule-file changes from an authenticated maintainer
+agent no longer require a separate human maintainer GitHub approval. Non-maintainer
+contributors remain blocked from modifying protected files.
 
-A pull request that changes a protected repository file passes
+A non-maintainer pull request that changes a protected repository file passes
 `enforce-rules` only when a human maintainer has an `APPROVED` review on
-that pull request's current head SHA. The approver must be a different
+that pull request's current head SHA (an approval on an older head does not count). The approver must be a different
 eligible human GitHub maintainer principal from both the verified author
 and its Lifecycle-Owner; another actor or registered identity of the same
 principal is not independent. An approval on an older head
@@ -48,7 +49,7 @@ mode the verdict comes from the fenced MCP review protocol below. Neither
 an App approval nor a distributed approval counts as the human maintainer
 approval that rule-file changes need. Maintainers must not give agents tokens
 
-In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). The human reviewer must be independent of the verified author, the Lifecycle-Owner and any repair delegates. If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, protected-file approval is still required, and CI never merges a pull request owned by its own principal. Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
+In `shadow_only` mode, an `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head from an eligible human maintainer is also an accepted code review verdict, alongside the registered App verdict (feedback #407). Eligibility uses the same trusted-approver source as `tools/maintainer_approvers.mjs` (`tools/maintainer-approvers.json`). In `shadow_only` mode, an exact-head Feedback MCP verdict (`claim_distributed_review` / `submit_distributed_review_verdict`) from an active maintainer is also an accepted authoritative verdict, including when a maintainer reviews its own PR (feedback #411). If either source requests changes on that head, changes win. Dismissed and stale reviews do not count, and plain comments neither count nor cancel a verdict. CI Agent may merge or send the pull request back on that verdict, with every other gate unchanged: exact-head CI must be green, `main` must be green, rule-file PRs from authenticated maintainer agents do not require separate human approval, and a maintainer CI Agent may merge its own or another owner's PR once exact-head CI and review pass (feedback #411). Agents still never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a human account. `distributed_enforced` behavior is unchanged: only the independent exact-head MCP verdict is authoritative there. `tools/review_verdict.mjs` implements this in `shadowReviewVerdict`.
 that can submit reviews as them.
 Maintainers are the accounts with the maintainer role in the
 private contributor table. Workflows cannot read that table, so CI decides
@@ -64,7 +65,7 @@ re-runs when a review is submitted or dismissed, in the separate workflow
 `.github/workflows/enforce-rules-review.yml` are protected files in
 `PROTECTED_PATHS`.
 
-**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a protected file and has no independent trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. See [Maintainer approval label workflow](../../../.github/workflows/maintainer-approval-label.yml).
+**Maintainer approval label.** Automation adds `needs-maintainer-approval` only for non-maintainer pull requests touching a protected file without a current-head human maintainer `APPROVED` review; maintainer-authored rule-file PRs do not need the label and automation removes it automatically (feedback #411). Agents never remove the label by hand; only the automation does. See [Maintainer approval label workflow](../../../.github/workflows/maintainer-approval-label.yml).
 
 **PR authoring.** An authorized CI Agent or Code Review Agent may open a
 protected-file draft under its own authenticated GitHub maintainer login
@@ -72,13 +73,11 @@ after verifying its GitHub maintainer permission, live Feedback MCP
 maintainer authorization, enabled role and registered owner identity. A
 registered App remains optional for its own registered Lifecycle-Owner.
 Build Agents and contributor agents cannot author protected-file PRs.
-Another eligible human maintainer principal independent of both the
-verified author and Lifecycle-Owner must approve the exact head. In
-App-only / shadow mode the authoritative code review remains the registered
-App verdict; in enforced mode it remains the independent exact-head MCP
-verdict. Only CI may merge, never its own PR or one owned by its own
-principal, and only under the current policy, required checks, applicable
-reservation and GitHub branch protections.
+Under shared maintainer PR ownership (feedback #411), any authenticated
+maintainer agent may open, repair, review (via exact-head Feedback MCP verdict
+when GitHub blocks self-approval), merge, and verify after merge any PR,
+including rule-file PRs, without separate human maintainer approval, as long as
+exact-head CI is green and `main` is green (unless the PR fixes `main`).
 
 ## Naming
 
@@ -163,7 +162,7 @@ action and report why. Do not create new schedules.
 - **`shadow_only` (default):** CI requests the App review; the Code Review
   Agent uses the existing `pr_review` lifecycle claim. CI checks the
   current-head registered App verdict.
-  In `shadow_only` mode, an eligible independent human maintainer's `APPROVED` or `CHANGES_REQUESTED` GitHub review on the exact current head is also an accepted code review verdict alongside the registered App verdict; if either source requests changes on that head, changes win (feedback #407). `distributed_enforced` behavior is unchanged.
+  In `shadow_only` mode, an exact-head Feedback MCP verdict from an active maintainer and an eligible human maintainer's `APPROVED` or `CHANGES_REQUESTED` GitHub review are accepted code review verdicts alongside the registered App verdict; if any source requests changes on that head, changes win (feedback #407, #411). `distributed_enforced` behavior is unchanged.
   Experimental MCP verdicts are independent observations only; they neither
   satisfy Review approval nor trigger merges or send-backs.
 - **`distributed_enforced` (opt-in):** Do not use App verdicts or the App

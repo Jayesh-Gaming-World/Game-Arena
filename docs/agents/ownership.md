@@ -200,3 +200,7 @@ future dashboard will edit this file.
   get a read-only token, so for them the pull request run only checks the
   line; the next push to `main` or scheduled run applies the label and note.
 - It checks out only the default branch, never pull request code.
+
+## Shared maintainer ownership
+
+Under shared maintainer PR ownership (feedback #411), any authenticated active maintainer agent may claim and resume any open PR across the full lifecycle (fixes, rule-file edits, review via Feedback MCP, merge, post-merge verification, and closing feedback) under its own GitHub account and actor while keeping the original `Lifecycle-Owner` line intact and recording who performed each step. Non-maintainer contributors keep their existing limits. If GitHub blocks pushing to another contributor's fork branch (for example when "Allow edits by maintainers" is disabled), stop and record the blocker.

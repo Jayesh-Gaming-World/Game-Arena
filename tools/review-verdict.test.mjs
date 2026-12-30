@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { verdictOfReview, codeReviewVerdict } from "./review_verdict.mjs";
+import { verdictOfReview, codeReviewVerdict , mcpReviewVerdict } from "./review_verdict.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -81,10 +81,23 @@ test("human verdict needs a trusted approver and fails closed without the truste
   assert.equal(humanMaintainerVerdict([hv()], HEAD), null);
 });
 
-test("human reviewer must be independent of author, Lifecycle-Owner and repair delegates", () => {
+test("human GitHub review excludes PR author (GitHub blocks self-approval) but allows maintainer delegates (#411)", () => {
   assert.equal(humanMaintainerVerdict([hv({ user: { login: "Author-One", type: "User" } })], HEAD, ctx()), null);
-  assert.equal(humanMaintainerVerdict([hv({ user: { login: "owner-one", type: "User" } })], HEAD, ctx()), null);
-  assert.equal(humanMaintainerVerdict([hv({ user: { login: "delegate-one", type: "User" } })], HEAD, ctx()), null);
+  assert.equal(humanMaintainerVerdict([hv({ user: { login: "delegate-one", type: "User" } })], HEAD, ctx()), "approved");
+});
+
+test("mcpReviewVerdict and shadowReviewVerdict accept exact-head maintainer MCP verdicts including self-review (#411)", () => {
+  const mcpApproved = { state: "verdict_submitted", verdict: "approved", head_sha: HEAD, reviewer_login: "Author-One" };
+  const mcpChanges = { state: "verdict_submitted", verdict: "changes_requested", head_sha: HEAD, reviewer_login: "Author-One" };
+  const mcpStale = { state: "verdict_submitted", verdict: "approved", head_sha: OLD, reviewer_login: "Author-One" };
+  const mcpUntrusted = { state: "verdict_submitted", verdict: "approved", head_sha: HEAD, reviewer_login: "someone-else" };
+  assert.equal(mcpReviewVerdict(mcpApproved, HEAD, ctx()), "approved");
+  assert.equal(mcpReviewVerdict(mcpChanges, HEAD, ctx()), "changes");
+  assert.equal(mcpReviewVerdict(mcpStale, HEAD, ctx()), null);
+  assert.equal(mcpReviewVerdict(mcpUntrusted, HEAD, ctx()), null);
+  assert.equal(shadowReviewVerdict([], HEAD, "author-one", ctx({ mcpReview: mcpApproved })), "approved");
+  assert.equal(shadowReviewVerdict([rv()], HEAD, "author-one", ctx({ mcpReview: mcpChanges })), "changes");
+  assert.equal(shadowReviewVerdict([rv({ state: "CHANGES_REQUESTED" })], HEAD, "author-one", ctx({ mcpReview: mcpApproved })), "changes");
 });
 
 test("bot accounts and plain comments are never human verdicts", () => {

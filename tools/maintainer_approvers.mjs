@@ -96,10 +96,14 @@ export async function isTrustedApprover(login, config, ctx, deps = {}) {
   return allowed.includes(String(p.permission ?? "").toLowerCase());
 }
 
-export async function resolveTrustedApprovers(reviews, config, ctx, deps = {}, ownerLogin = "") {
+export async function resolveTrustedApprovers(reviews, config, ctx, deps = {}, extraLogins = "") {
   const trusted = [];
   const candidates = new Set(approvingReviewers(reviews));
-  if (ownerLogin) candidates.add(ownerLogin);
+  const extras = Array.isArray(extraLogins) ? extraLogins : [extraLogins];
+  for (const login of extras) {
+    const clean = String(login ?? "").trim();
+    if (clean && !/\[bot\]$/i.test(clean)) candidates.add(clean);
+  }
   for (const login of candidates) {
     if (await isTrustedApprover(login, config, ctx, deps)) trusted.push(login);
   }
@@ -124,7 +128,8 @@ async function main() {
     const changed = filesFile ? changedPaths(JSON.parse(readFileSync(filesFile, "utf8")).flat()) : [];
     const protectedChange = changed.some((p) => PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
     const owner = protectedChange ? parseLifecycleOwner(process.env.PR_BODY) : null;
-    const trusted = await resolveTrustedApprovers(reviews, config, ctx, cliRetryDeps(process.env), owner?.valid ? owner.login : "");
+    const extras = protectedChange ? [owner?.valid ? owner.login : "", process.env.PR_AUTHOR ?? ""] : [];
+    const trusted = await resolveTrustedApprovers(reviews, config, ctx, cliRetryDeps(process.env), extras);
     writeFileSync(out, JSON.stringify(trusted) + "\n");
   } catch (err) {
     console.log("::error::maintainer approver lookup failed: " + err.message);

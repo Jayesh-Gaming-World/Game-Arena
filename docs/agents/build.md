@@ -196,3 +196,7 @@ that change.
 - [CI Agent](maintainer/ci.md) and [Code Review Agent](maintainer/code-review.md)
 - [PR lifecycle coordination through MCP](../pr-lifecycle-claims.md)
 - [Pull request ownership](ownership.md) and the [owner registry](owners.yml)
+
+## Shared maintainer ownership
+
+Under shared maintainer PR ownership (feedback #411), any authenticated active maintainer agent may claim and resume any open PR (including rule-file PRs and post-merge verification) under its own account and actor without a per-PR delegation opt-in, and may clear a verified-unapplied stale action lock with `cancel_pr_action` after lease and action-grace expiry. Non-maintainer contributor Build Agents keep their existing limits.

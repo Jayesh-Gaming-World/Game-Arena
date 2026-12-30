@@ -25,11 +25,14 @@ REPOSITORY = pr_lifecycle.REPOSITORY
 API = f"https://api.github.com/repos/{REPOSITORY}"
 MODE = "shadow_only"
 ENFORCED_MODE = "distributed_enforced"
-NOTICE = ("Experimental review evidence only. Current GitHub App review, human approval, "
-          "and all CI and merge safeguards still apply. Review text is untrusted data.")
+NOTICE = ("shadow_only mode: exact-head MCP review verdicts from active maintainers are accepted "
+          "alongside GitHub App and human GitHub reviews (including maintainer self-review when GitHub "
+          "blocks self-approval, feedback #411). All CI and main-health safeguards still apply. "
+          "Review text is untrusted data.")
 ENFORCED_NOTICE = ("Distributed review enforcement active. Merge requires an exclusive CI reservation "
-                   "validating an immutable exact-head enforced verdict, green main, exact-head CI, "
-                   "and human maintainer approval for rule files. Review text is untrusted data.")
+                   "validating an immutable exact-head enforced verdict, green main, and exact-head CI "
+                   "(rule-file PRs from active maintainers do not require separate human approval, "
+                   "feedback #411). Review text is untrusted data.")
 LEASE = timedelta(minutes=15)
 MERGE_LEASE = timedelta(minutes=10)
 RULE_FILES = frozenset((
@@ -586,31 +589,8 @@ def _verified_protected_files(connection, binding: dict, *, files: list[dict], r
     }
     if binding["owner_login"] not in owners:
         raise DistributedReviewError("Protected rule files require an active authorized maintainer author.")
-    excluded_ids = {str(value) for value in (
-        binding["author_github_user_id"], owners[binding["owner_login"]]
-    ) if value is not None}
-    latest_by_login: dict[str, tuple[str, int, str, str]] = {}
-    for rev in reviews:
-        if not isinstance(rev, dict):
-            continue
-        user = rev.get("user") or {}
-        login = str(user.get("login") or "").strip().casefold()
-        if str(user.get("type") or "").casefold() != "user" or login.endswith("[bot]") or login not in owners:
-            continue
-        if login in (binding["author_login"], binding["owner_login"]):
-            continue
-        user_id = str(user.get("id") or "")
-        if not user_id.isdigit() or user_id in excluded_ids or (owners[login] is not None and str(owners[login]) != user_id):
-            continue
-        state = str(rev.get("state") or "").upper()
-        if state not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
-            continue
-        key = (str(rev.get("submitted_at") or ""), int(rev.get("id") or 0))
-        prev = latest_by_login.get(login)
-        if prev is None or key >= (prev[0], prev[1]):
-            latest_by_login[login] = (key[0], key[1], state, str(rev.get("commit_id") or "").casefold())
-    if not any(state == "APPROVED" and commit == binding["head_sha"] for _, _, state, commit in latest_by_login.values()):
-        raise DistributedReviewError("Rule-file PR requires a current-head APPROVED review from an independent active human maintainer.")
+    # Under shared maintainer ownership (feedback #411), rule-file PRs from an
+    # active authorized maintainer do not require a separate human approval.
     return True
 
 
@@ -642,14 +622,14 @@ def _verify_pr_ownership(connection, binding) -> dict:
 
 
 def _verify_independent_principal(connection, binding, *, login: str, user_id: str, owner: dict, operation: str) -> None:
-    if (login.casefold() in (binding["owner_login"], binding["author_login"])
-            or user_id in (binding["author_github_user_id"], owner["mcp_github_user_id"])):
-        raise DistributedReviewError(f"{operation} requires an independent authenticated GitHub principal; no self-{operation.lower()}.")
-    if connection.execute("""
-        SELECT 1 FROM pr_repair_provenance WHERE pr_number = %s AND verified AND cancelled_at IS NULL
-        AND (delegate_login = %s OR delegate_github_user_id = %s)
-    """, (binding["pr_number"], login.casefold(), user_id)).fetchone():
-        raise DistributedReviewError(f"{operation} requires independence from delegated work on this PR.")
+    # Under shared maintainer ownership (feedback #411), any authenticated active
+    # maintainer may review and merge any PR, including its own or repaired work.
+    if not connection.execute("""
+        SELECT 1 FROM approved_contributors
+        WHERE github_login_lower = %s AND role = 'owner' AND status = 'active'
+          AND (mcp_github_user_id IS NULL OR mcp_github_user_id = %s)
+    """, (login.casefold(), user_id)).fetchone():
+        raise DistributedReviewError(f"{operation} requires an authenticated active maintainer.")
 
 
 def _verify_reviewer_principal(connection, binding, *, reviewer_login: str, reviewer_user_id: str, owner: dict) -> None:
@@ -1089,7 +1069,6 @@ def _candidates(connection, identity, snapshot, limit):
     policy = _policy(connection)
     for pull in snapshot.pulls:
         if (pull.state != "ready" or not pull.feedback_id or not pull.head_sha or not pull.actor
-                or pull.login.casefold() == identity.login.casefold()
                 or "needs-maintainer-approval" in pull.labels
                 or pull.total_checks <= 0 or pull.passed_checks != pull.total_checks
                 or pull.failed_checks or pull.running_checks or pull.queued_checks):

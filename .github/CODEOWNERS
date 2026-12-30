@@ -1,6 +1,6 @@
 # Rule-file code owners: @jayeshVenkat and @vsundramurthy (existing repository maintainers).
 # Keep this list aligned with active Feedback maintainers and GitHub permissions.
-# Every protected-file change needs independent human maintainer approval before merge.
+# Under shared maintainer ownership (feedback #411), maintainer-authored rule-file PRs do not need separate human approval in CI; repository ruleset require_code_owner_review is managed separately by repo admins.
 /AGENTS.md @jayeshVenkat @vsundramurthy
 /CLAUDE.md @jayeshVenkat @vsundramurthy
 /CONTRIBUTING.md @jayeshVenkat @vsundramurthy

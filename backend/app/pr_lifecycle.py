@@ -367,11 +367,13 @@ TOOL_DEFINITIONS = [
            "verified_not_applied": _field("boolean", const=True,
                                           description="True only after conclusive external read-back.")},
           (*PROOF, "action", "verified_not_applied")),
-    _tool("cancel_pr_action", "Cancel a verified-unapplied delegated push",
+    _tool("cancel_pr_action", "Cancel a verified-unapplied stale PR action",
           "Only the current authenticated active maintainer reconciliation generation may cancel an inherited "
-          "push_delegated_head reservation after trusted GitHub read-back confirms the exact unchanged prior "
-          "head. The abandoned candidate cannot be reused; uncertain, applied, or changed heads remain locked.",
-          {**PROOF, "action": _field("string", const=PUSH_REPAIR), "checkpoint": CHECKPOINT,
+          "unapplied action after independent read-back confirms it was not applied (for push_delegated_head, "
+          "GitHub still shows the exact unchanged prior head; for mark_ready, GitHub still shows an open draft "
+          "even if the head moved; for mark_fixed/close_feedback, feedback status has not advanced). "
+          "Abandoned push candidates cannot be reused; uncertain or applied actions remain locked.",
+          {**PROOF, "action": _field("string", enum=ALL_ACTIONS), "checkpoint": CHECKPOINT,
            "verified_not_applied": _field("boolean", const=True,
                                           description="True only after conclusive external read-back.")},
           (*PROOF, "action", "verified_not_applied")),
@@ -631,17 +633,19 @@ def _repair_eligible(connection, raw, existing, review, head_sha, comments):
     return False
 
 
-def _repair_pr(connection, raw, pr_number, *, draft=None):
-    """Validate immutable owner and same-repository branch using trusted GitHub data."""
+def _repair_pr(connection, raw, pr_number, *, draft=None, allowed_statuses=("in_progress",)):
+    """Validate immutable PR ownership and target repository using trusted GitHub data."""
     try:
         lines = raw["body"].splitlines()
         feedback_match = re.fullmatch(r"Feedback: `#([1-9][0-9]*)`[ \t]*", lines[0])
         owner_match = re.fullmatch(r"Lifecycle-Owner: ([A-Za-z0-9-]+) \(([A-Za-z0-9_.-]+)\)[ \t]*",
                                    lines[1])
+        head_repo = raw["head"].get("repo") or {}
         if (raw["number"] != pr_number or raw["state"] != "open"
                 or raw["base"]["repo"]["full_name"].casefold() != REPOSITORY.casefold()
                 or raw["base"]["ref"] != "main"
-                or raw["head"]["repo"]["full_name"].casefold() != REPOSITORY.casefold()
+                or not isinstance(head_repo.get("full_name"), str)
+                or not head_repo["full_name"].strip()
                 or raw["head"]["ref"] == "main"
                 or (draft is not None and raw["draft"] is not draft)
                 or (draft is True and any(label.get("name") == "ci:admitted"
@@ -656,17 +660,17 @@ def _repair_pr(connection, raw, pr_number, *, draft=None):
         if not re.fullmatch(r"[1-9][0-9]{0,19}", author_id):
             raise ValueError
     except (KeyError, AttributeError, IndexError, ValueError, TypeError) as error:
-        raise LifecycleError("PR is not an eligible open upstream maintainer-owned PR.") from error
+        raise LifecycleError("PR is not an eligible open PR targeting main.") from error
     owner = connection.execute("""
-        SELECT mcp_github_user_id FROM approved_contributors
-        WHERE github_login_lower = %s AND status = 'active' AND role = 'owner' FOR SHARE
+        SELECT mcp_github_user_id, role FROM approved_contributors
+        WHERE github_login_lower = %s AND status = 'active' FOR SHARE
     """, (owner_login,)).fetchone()
     if owner is None:
-        raise LifecycleError("The PR Lifecycle-Owner must be an active maintainer.")
+        raise LifecycleError("The PR Lifecycle-Owner must be an active approved contributor.")
     if author.get("type") == "User":
         if (author.get("login", "").casefold() != owner_login
                 or (owner["mcp_github_user_id"] is not None and owner["mcp_github_user_id"] != author_id)):
-            raise LifecycleError("PR author does not match its maintainer Lifecycle-Owner.")
+            raise LifecycleError("PR author does not match its Lifecycle-Owner.")
     elif author.get("type") == "Bot":
         # Registry is a manual migration; fail closed when unavailable.
         if connection.execute("SELECT to_regclass('maintainer_apps') AS registry").fetchone()["registry"] is None:
@@ -679,8 +683,8 @@ def _repair_pr(connection, raw, pr_number, *, draft=None):
     else:
         raise LifecycleError("PR author cannot be verified.")
     status = _feedback(connection, feedback_id, owner_login, owner_actor)
-    if status != "in_progress":
-        raise LifecycleError("Feedback must be in progress for delegated repair.")
+    if allowed_statuses is not None and status not in allowed_statuses:
+        raise LifecycleError("Feedback status is not eligible for this action.")
     return feedback_id, owner_login, owner_actor, head_sha
 
 
@@ -791,7 +795,7 @@ def _audit_repair_claim(connection, row, event, now, identity=None):
     Disabled settings are retained, so the owner's recovery after revocation
     remains attributable. Never store invocation IDs, checkpoints or tokens.
     """
-    if row["job_type"] != READY:
+    if row["job_type"] not in (READY, "post_merge_verification"):
         return
     delegated = row["executor_login"] is not None
     if not delegated and _delegation(connection, row["pr_number"]) is None:
@@ -953,41 +957,51 @@ def _claim(connection, login, actor, pr_number, job_type, args, identity=None, r
         try:
             status = _feedback(connection, feedback_id, login, actor)
         except LifecycleError:
-            if job_type != READY or not is_mcp_owner(identity, connection=connection):
+            if not is_mcp_owner(identity, connection=connection):
                 raise
-            existing = next((item for item in rows if item["job_type"] == READY), None)
-            continuing = (existing is not None and _executor(existing, login, actor, identity)
-                          and existing["executor_login"] is not None and _active(existing, now)
-                          and (existing["worker_id"], existing["invocation_id"]) == (worker, invocation))
-            setting = _delegation(connection, pr_number)
-            if not continuing and (setting is None or not setting["enabled"]):
-                raise LifecycleError("This PR repair delegation is disabled.")
-            # A mark-ready action may have applied just before a worker crashed.
-            # Allow reconciliation/bookkeeping on that exact ready revision only.
-            mark_ready_recovery = (existing is not None and existing["head_sha"] == head_sha
-                                   and (existing["active_action"] == "mark_ready"
-                                        or existing["last_verified_action"] == "mark_ready")
-                                   and existing["completed_at"] is None)
-            bound_id, owner_login, owner_actor, actual_head = _repair_pr(
-                connection, raw, pr_number, draft=None if mark_ready_recovery else True)
-            if bound_id != feedback_id:
-                raise LifecycleError("PR feedback does not match the claimed item.")
-            if continuing:
-                if (existing["owner_login"], existing["actor"]) != (owner_login, owner_actor):
+            if job_type == "post_merge_verification":
+                # Shared maintainer ownership (#411): any active maintainer may claim
+                # post-merge verification and close feedback under its own account/actor.
+                report = _feedback_row(connection, feedback_id)
+                if report is None:
+                    raise LifecycleError("Feedback item not found.")
+                fixer_raw = (report["fixer"] or "").strip()
+                fixer_match = re.fullmatch(r"([A-Za-z0-9-]+)\s+\(GitHub\)", fixer_raw, re.I)
+                owner_login = fixer_match[1].casefold() if fixer_match else login
+                owner_actor = (report["fixer_actor"] or "").strip().casefold() or actor
+                status = report["status"]
+                executor = (login, actor, identity.user_id)
+            else:
+                # Shared maintainer ownership (#411): any active maintainer may claim
+                # and resume any open PR without requiring a per-PR delegation opt-in.
+                existing = next((item for item in rows if item["job_type"] == READY), None)
+                continuing = (existing is not None and _executor(existing, login, actor, identity)
+                              and existing["executor_login"] is not None and _active(existing, now)
+                              and (existing["worker_id"], existing["invocation_id"]) == (worker, invocation))
+                # A mark-ready action may have applied just before a worker crashed,
+                # or stayed locked on an old head while the PR remained draft.
+                mark_ready_recovery = (existing is not None and existing["head_sha"] == head_sha
+                                       and (existing["active_action"] == "mark_ready"
+                                            or existing["last_verified_action"] == "mark_ready")
+                                       and existing["completed_at"] is None)
+                bound_id, owner_login, owner_actor, actual_head = _repair_pr(
+                    connection, raw, pr_number, draft=None if mark_ready_recovery else True,
+                    allowed_statuses=("in_progress", "fixed", "closed") if mark_ready_recovery else ("in_progress",))
+                if bound_id != feedback_id:
+                    raise LifecycleError("PR feedback does not match the claimed item.")
+                if continuing and (existing["owner_login"], existing["actor"]) != (owner_login, owner_actor):
                     raise LifecycleError("PR Lifecycle-Owner changed.")
-            elif (setting["feedback_id"], setting["owner_login"], setting["owner_actor"]) != (
-                    feedback_id, owner_login, owner_actor):
-                raise LifecycleError("Delegation does not match current PR ownership.")
-            review = next((item for item in rows if item["job_type"] == REVIEW), None)
-            if not continuing and not _repair_eligible(connection, raw, existing, review, head_sha, comments):
-                raise LifecycleError("Delegated repairs require a current-head CI send-back, conflict or review finding.")
-            # A pending push may already have applied; claim the original revision for reconciliation.
-            if actual_head != head_sha and not (existing is not None
-                    and existing["active_action"] == PUSH_REPAIR and existing["head_sha"] == head_sha
-                    and existing["candidate_head_sha"] == actual_head):
-                raise LifecycleError("GitHub head does not match the claimed revision.")
-            status = _feedback(connection, feedback_id, owner_login, owner_actor)
-            executor = (login, actor, identity.user_id)
+                # A pending push may already have applied, or a stale mark_ready lock may
+                # sit on an older head while the PR is still draft; allow claiming the
+                # stored revision for reconciliation.
+                stale_mark_ready = (existing is not None and existing["active_action"] == "mark_ready"
+                                    and existing["head_sha"] == head_sha and raw.get("draft") is True)
+                if actual_head != head_sha and not stale_mark_ready and not (existing is not None
+                        and existing["active_action"] == PUSH_REPAIR and existing["head_sha"] == head_sha
+                        and existing["candidate_head_sha"] == actual_head):
+                    raise LifecycleError("GitHub head does not match the claimed revision.")
+                status = _feedback(connection, feedback_id, owner_login, owner_actor)
+                executor = (login, actor, identity.user_id)
     row = None
     ready_job = None
     review = None
@@ -1148,7 +1162,7 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
     if job_type == REVIEW:
         _owned(row, login, actor)
         status = _review_feedback(connection, row["feedback_id"], identity)
-    elif job_type == READY and row is not None and row["executor_login"] is not None:
+    elif job_type in (READY, "post_merge_verification") and row is not None and row["executor_login"] is not None:
         if not _is_delegate(connection, row, login, actor, identity):
             raise LifecycleError("Only the current authenticated active maintainer executor may mutate this claim.")
     else:
@@ -1165,19 +1179,25 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
     # the generation, the previous invocation is fenced even from finish.
     if name != "finish_pr_action" and not _active(row, now):
         raise LifecycleError("Lease has expired; stop writing and reconcile.")
-    # Delegated external actions require an independent current GitHub read.
+    # Delegated external actions and stale mark_ready cancellations require an independent GitHub read.
     action_arg = args.get("action")
-    delegated = job_type == READY and row["executor_login"] is not None
-    if action_arg in (PUSH_REPAIR, "mark_ready") and (delegated or action_arg == PUSH_REPAIR):
+    delegated = job_type in (READY, "post_merge_verification") and row["executor_login"] is not None
+    need_github_check = (
+        (action_arg in (PUSH_REPAIR, "mark_ready") and (delegated or action_arg == PUSH_REPAIR))
+        or (name == "cancel_pr_action" and action_arg == "mark_ready")
+    )
+    if need_github_check:
         if action_arg == PUSH_REPAIR and not is_mcp_owner(identity, connection=connection):
             raise LifecycleError("Delegated push actions require an authenticated active maintainer.")
         draft = False if action_arg == "mark_ready" and name == "finish_pr_action" else True
         actual = _repair_pr(connection, raw, pr_number, draft=draft)
         if actual[:3] != (row["feedback_id"], row["owner_login"], row["actor"]):
             raise LifecycleError("PR ownership changed.")
-        expected = row["candidate_head_sha"] if action_arg == PUSH_REPAIR and name == "finish_pr_action" else head_sha
-        if actual[3] != expected:
-            raise LifecycleError("GitHub head does not match the expected repair revision.")
+        # Cancelling a stale mark_ready is allowed even if the PR head moved, as long as GitHub still shows draft.
+        if not (name == "cancel_pr_action" and action_arg == "mark_ready"):
+            expected = row["candidate_head_sha"] if action_arg == PUSH_REPAIR and name == "finish_pr_action" else head_sha
+            if actual[3] != expected:
+                raise LifecycleError("GitHub head does not match the expected repair revision.")
     if "candidate_head_sha" in args and action_arg != PUSH_REPAIR:
         raise LifecycleError("candidate_head_sha applies only to push_delegated_head.")
     if name == "begin_pr_action":
@@ -1244,34 +1264,42 @@ def _mutate(connection, name, login, actor, pr_number, job_type, args, identity=
         """, (now, now + timedelta(seconds=LEASE_SECONDS[job_type]), now, checkpoint, checkpoint is not None, now,
               pr_number, job_type)).fetchone()
     elif name == "cancel_pr_action":
-        # No cancellation from the initial invocation (even if it claims not
-        # to have pushed). Takeover must fence the old claim after lease/grace.
-        if action_arg != PUSH_REPAIR or row["active_action"] != PUSH_REPAIR:
-            raise LifecycleError("Only an inherited delegated push can be cancelled.")
+        # Safe audited takeover of stale unapplied action locks (#411):
+        # only an authenticated active maintainer holding a reconciliation
+        # generation (after lease + action-grace expiry) may cancel.
+        if not is_mcp_owner(identity, connection=connection):
+            raise LifecycleError("Cancelling a stale PR action requires an authenticated active maintainer.")
+        if row["active_action"] != action_arg or action_arg not in ACTIONS[job_type]:
+            raise LifecycleError("This action is not currently locked on the claim.")
         if args["verified_not_applied"] is not True:
             raise LifecycleError("verified_not_applied must be true after conclusive read-back.")
         if row["action_started_generation"] is None or generation <= row["action_started_generation"]:
-            raise LifecycleError("Only a reconciliation generation can cancel an inherited delegated push.")
+            raise LifecycleError("Only a reconciliation generation can cancel an inherited PR action.")
         if row["action_retry_generation"] is not None and generation <= row["action_retry_generation"]:
             raise LifecycleError("A retry is in flight; recover after its lease and action grace expire.")
-        # The independent GitHub read above already required an open eligible
-        # draft at precisely the reserved prior SHA. Never infer from a caller
-        # assertion, a missing candidate, or a different current head.
-        cancelled = connection.execute("""
-            UPDATE pr_repair_provenance SET cancelled_at = %s
-            WHERE pr_number = %s AND head_sha = %s AND prior_head_sha = %s
-              AND generation = %s AND owner_login = %s AND owner_actor = %s
-              AND verified = FALSE AND cancelled_at IS NULL RETURNING head_sha
-        """, (now, pr_number, row["candidate_head_sha"], head_sha, row["action_started_generation"],
-              row["owner_login"], row["actor"])).fetchone()
-        if cancelled is None:
-            raise LifecycleError("Missing pending delegated push provenance; reservation remains locked.")
+        if action_arg == PUSH_REPAIR:
+            # The independent GitHub read above already required an open eligible
+            # draft at precisely the reserved prior SHA.
+            cancelled = connection.execute("""
+                UPDATE pr_repair_provenance SET cancelled_at = %s
+                WHERE pr_number = %s AND head_sha = %s AND prior_head_sha = %s
+                  AND generation = %s AND owner_login = %s AND owner_actor = %s
+                  AND verified = FALSE AND cancelled_at IS NULL RETURNING head_sha
+            """, (now, pr_number, row["candidate_head_sha"], head_sha, row["action_started_generation"],
+                  row["owner_login"], row["actor"])).fetchone()
+            if cancelled is None:
+                raise LifecycleError("Missing pending delegated push provenance; reservation remains locked.")
+        elif action_arg == "mark_fixed" and status in ("fixed", "closed"):
+            raise LifecycleError("Feedback is already fixed or closed; finish the action instead of cancelling.")
+        elif action_arg == "close_feedback" and status == "closed":
+            raise LifecycleError("Feedback is already closed; finish the action instead of cancelling.")
         row = connection.execute("""
             UPDATE pr_lifecycle_jobs SET active_action = NULL, action_started_at = NULL,
                 candidate_head_sha = NULL, action_started_generation = NULL, action_retry_granted = FALSE,
                 action_retry_generation = NULL, checkpoint = COALESCE(%s, checkpoint), checkpoint_redacted = checkpoint_redacted OR %s,
                 updated_at = %s WHERE pr_number = %s AND job_type = %s RETURNING *
         """, (checkpoint, checkpoint is not None, now, pr_number, job_type)).fetchone()
+        _audit_repair_claim(connection, row, "reconciled", now, identity)
     elif name == "finish_pr_action":
         action = _choice(args["action"], "action", ACTIONS[job_type])
         if args["verified"] is not True:
@@ -1443,11 +1471,19 @@ def require_post_merge_claim_to_close(feedback_id: int, login: str, pr_details: 
         problems = []
         for job in own:
             label = f"PR #{job['pr_number']}"
-            if job["owner_login"] != login:
+            is_owner_holder = job["owner_login"] == login
+            is_maintainer_executor = (
+                job.get("executor_login") == login
+                and connection.execute(
+                    "SELECT 1 FROM approved_contributors WHERE github_login_lower = %s AND role = 'owner' AND status = 'active'",
+                    (login,),
+                ).fetchone() is not None
+            )
+            if not is_owner_holder and not is_maintainer_executor:
                 problems.append(f"the {label} post_merge_verification job is owned by another contributor")
                 continue
             fixer_actor = (report["fixer_actor"] or "").strip().casefold()
-            if fixer_actor and job["actor"] != fixer_actor:
+            if is_owner_holder and not is_maintainer_executor and fixer_actor and job["actor"] != fixer_actor:
                 problems.append(f"the {label} post_merge_verification job belongs to a different fixer actor")
                 continue
             if claim_id is not None and job["generation"] != claim_id:
@@ -1506,23 +1542,23 @@ def dispatch(name: str, args: dict, login: str, *, identity=None) -> dict:
         if name == "list_pr_jobs":
             limit = _positive_int(args.get("limit", 50), "limit", 200)
             rows = connection.execute("""
-                SELECT * FROM pr_lifecycle_jobs WHERE owner_login = %s AND actor = %s
+                SELECT * FROM pr_lifecycle_jobs
+                WHERE (owner_login = %s AND actor = %s) OR (executor_login = %s AND executor_actor = %s)
                 ORDER BY updated_at DESC, pr_number, job_type LIMIT %s
-            """, (login, actor, limit)).fetchall()
+            """, (login, actor, login, actor, limit)).fetchall()
             return {"jobs": [_serialize(row) for row in rows]}
         pr_number = _positive_int(args["pr_number"], "pr_number")
         job_type = _choice(args["job_type"], "job_type", INPUT_JOB_TYPES)
         job_type = JOB_TYPE_ALIASES.get(job_type, job_type)
         if name == "get_pr_job":
             row = _get(connection, pr_number, job_type)
+            if row is not None and is_mcp_owner(identity, connection=connection):
+                return {"job": _serialize(row)}
             if row is not None and job_type == REVIEW:
                 if row["owner_login"] != login and not _review_visible_to_owner(connection, row, login, actor):
                     row = None
             elif row is not None and (row["owner_login"] != login or row["actor"] != actor):
-                setting = _delegation(connection, pr_number) if job_type == READY else None
-                if not (job_type == READY and is_mcp_owner(identity, connection=connection)
-                        and (_executor(row, login, actor, identity) or (setting and setting["enabled"]))):
-                    row = None
+                row = None
             return {"job": _serialize(row)}
         raw = None
         comments = None
@@ -1539,36 +1575,21 @@ def dispatch(name: str, args: dict, login: str, *, identity=None) -> dict:
                         or (report["fixer_actor"] or "").strip().casefold() != actor):
                     if identity is None:
                         raise LifecycleError("Feedback must be assigned to this GitHub login and fixer actor.")
-                    setting = _delegation(connection, pr_number)
-                    existing = connection.execute("""
-                        SELECT * FROM pr_lifecycle_jobs
-                        WHERE pr_number = %s AND job_type = %s
-                    """, (pr_number, READY)).fetchone()
-                    if not ((setting and setting["enabled"]) or (existing and existing["executor_login"] is not None and _executor(existing, login, actor, identity))):
-                        raise LifecycleError("This PR repair delegation is disabled.")
                     allowed = connection.execute("""
                         SELECT 1 FROM approved_contributors WHERE github_login_lower = %s
                           AND role = 'owner' AND status = 'active'
                           AND (mcp_github_user_id IS NULL OR mcp_github_user_id = %s)
                     """, (login, identity.user_id)).fetchone()
                     if not allowed:
-                        raise LifecycleError("Repair delegation requires an authenticated active Owner.")
+                        raise LifecycleError("Shared PR ownership requires an authenticated active maintainer.")
                     raw = _fetch_repair_pr(pr_number)
-                    review = connection.execute("""
-                        SELECT * FROM pr_lifecycle_jobs WHERE pr_number = %s AND job_type = %s
-                    """, (pr_number, REVIEW)).fetchone()
-                    if not _repair_eligible(connection, raw, existing, review, _sha(args["head_sha"]), None):
-                        # Fetch only for a new delegated repair, never while the advisory lock is held.
-                        if not (existing is not None and existing["executor_login"] is not None
-                                and _executor(existing, login, actor, identity)
-                                and existing["worker_id"] == args["worker_id"]
-                                and existing["invocation_id"] == args["invocation_id"]):
-                            comments = _fetch_repair_comments(pr_number)
             elif args.get("action") in (PUSH_REPAIR, "mark_ready"):
                 row = connection.execute("""
                     SELECT executor_login FROM pr_lifecycle_jobs WHERE pr_number = %s AND job_type = %s
                 """, (pr_number, READY)).fetchone()
-                if args.get("action") == PUSH_REPAIR or (row and row["executor_login"] is not None):
+                if (args.get("action") == PUSH_REPAIR
+                        or name == "cancel_pr_action"
+                        or (row and row["executor_login"] is not None)):
                     raw = _fetch_repair_pr(pr_number)
         if name == "claim_pr_job":
             return _claim(connection, login, actor, pr_number, job_type, args, identity, raw, comments)

@@ -107,7 +107,9 @@ export function humanMaintainerVerdict(reviews, headSha, context = {}) {
   if (!/^[0-9a-f]{40}$/.test(head)) return null;
   const trusted = logins(context?.trustedApprovers);
   if (!trusted.size) return null;
-  const excluded = logins([context?.authorLogin, context?.ownerLogin, ...(Array.isArray(context?.delegateLogins) ? context.delegateLogins : [])]);
+  // Under shared maintainer ownership (feedback #411), a maintainer delegate
+  // may review on GitHub; GitHub itself prevents the PR author from self-approving.
+  const excluded = logins([context?.authorLogin]);
   const latest = new Map();
   for (const review of Array.isArray(reviews) ? reviews : []) {
     const login = loginOf(review);
@@ -131,16 +133,40 @@ export function humanMaintainerVerdict(reviews, headSha, context = {}) {
 }
 
 /**
+ * Exact-head Feedback MCP review verdict from an active trusted maintainer, or null.
+ * Used in both shadow_only (including self-authored PRs where GitHub blocks
+ * self-approval, feedback #411) and distributed_enforced modes.
+ *
+ * mcpReview: { state, verdict, head_sha, reviewer_login }
+ */
+export function mcpReviewVerdict(mcpReview, headSha, context = {}) {
+  const head = sha(headSha);
+  if (!/^[0-9a-f]{40}$/.test(head)) return null;
+  if (!mcpReview || typeof mcpReview !== "object" || Array.isArray(mcpReview)) return null;
+  if (String(mcpReview.state ?? "").toLowerCase() !== "verdict_submitted") return null;
+  if (sha(mcpReview.head_sha) !== head) return null;
+  const trusted = logins(context?.trustedApprovers);
+  if (!trusted.size) return null;
+  const reviewer = String(mcpReview.reviewer_login ?? "").trim().toLowerCase();
+  if (!reviewer || !trusted.has(reviewer)) return null;
+  const verdict = String(mcpReview.verdict ?? "").toLowerCase();
+  if (verdict === "changes_requested") return "changes";
+  if (verdict === "approved") return "approved";
+  return null;
+}
+
+/**
  * Authoritative code review verdict for CI in shadow_only mode, or null.
- * Combines the registered App verdict with the eligible human maintainer
- * verdict. Changes requested by either source on the current head wins.
- * Do not use this in distributed_enforced mode, where only the independent
- * exact-head MCP verdict is authoritative.
+ * Combines the registered App verdict, eligible human maintainer GitHub
+ * verdict, and exact-head Feedback MCP verdict (including maintainer self-review
+ * when GitHub blocks self-approval, feedback #411). Changes requested by any
+ * source on the current head wins.
  */
 export function shadowReviewVerdict(reviews, headSha, prAuthor = "", context = {}) {
   const app = codeReviewVerdict(reviews, headSha, prAuthor);
   const human = humanMaintainerVerdict(reviews, headSha, { ...context, authorLogin: context?.authorLogin ?? prAuthor });
-  if (app === "changes" || human === "changes") return "changes";
-  if (app === "approved" || human === "approved") return "approved";
+  const mcp = mcpReviewVerdict(context?.mcpReview, headSha, context);
+  if (app === "changes" || human === "changes" || mcp === "changes") return "changes";
+  if (app === "approved" || human === "approved" || mcp === "approved") return "approved";
   return null;
 }

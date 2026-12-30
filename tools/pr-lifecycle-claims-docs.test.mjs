@@ -167,7 +167,7 @@ test("AGENTS.md, CONTRIBUTING.md and the lifecycle guide publish the same six-st
   assert.match(server, /"pr_review": \(\),/);
   const cancel = server.match(/_tool\("cancel_pr_action",[\s\S]*?\n\s*\(\*PROOF, "action", "verified_not_applied"\)\)/);
   assert.ok(cancel, "delegated push cancellation requires the existing fencing proof and verified outcome");
-  assert.match(cancel[0], /"action": _field\("string", const=PUSH_REPAIR\)/);
+  assert.match(cancel[0], /"action": _field\("string", enum=ALL_ACTIONS\)/);
   assert.match(cancel[0], /"verified_not_applied": _field\("boolean", const=True,/);
   assert.match(server, /"post_merge_verification": \("mark_fixed", "sync_fork", "close_feedback"\)/);
   for (const job of ["address_ci_failures", "post_merge_verification", "pr_review"]) {

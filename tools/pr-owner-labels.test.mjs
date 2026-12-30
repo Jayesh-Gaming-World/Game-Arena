@@ -531,12 +531,21 @@ test("owner-label run consults delegation for head-identity failure only, preser
   assert.deepEqual((await run(delegated)).problems, []);
   assert.deepEqual(delegated.calls.filter((c) => c[0] === "add"), [["add", 377, "actor:grok-bot"]]);
   assert.equal(lookups, 1);
-  for (const files of [[], [{ filename: "AGENTS.md" }], [{ filename: "client/src/game.ts", previous_filename: "docs/agents/roles.md" }],
+  // Incomplete file list still blocks delegation lookup.
+  const incompleteClient = make(delegatedPR, delegatedCommit, []);
+  assert.ok((await run(incompleteClient)).problems.some((p) => /head committer/.test(p)));
+  assert.equal(lookups, 1, "never fetch delegation for incomplete changed files");
+  // Under shared maintainer ownership (#411), a verified maintainer delegate with live admin/maintain permission may repair protected files.
+  for (const files of [[{ filename: "AGENTS.md" }], [{ filename: "client/src/game.ts", previous_filename: "docs/agents/roles.md" }],
     [{ filename: "tools/check_pr_rules.mjs" }], [{ filename: "tools/pr-owner-labels.mjs" }], [{ filename: ".github/workflows/enforce-rules.yml" }]]) {
     const protectedClient = make(delegatedPR, delegatedCommit, files);
-    assert.ok((await run(protectedClient)).problems.some((p) => /head committer/.test(p)));
+    protectedClient.getCollaboratorPermission = async () => ({ permission: "admin" });
+    assert.deepEqual((await run(protectedClient)).problems, []);
   }
-  assert.equal(lookups, 1, "never fetch delegation for rule paths or incomplete changed files");
+  // A delegate without live maintainer permission is rejected on protected files.
+  const nonMaintDelegate = make(delegatedPR, delegatedCommit, [{ filename: "AGENTS.md" }]);
+  nonMaintDelegate.getCollaboratorPermission = async (who) => ({ permission: who === "repair-test-maintainer" ? "write" : "admin" });
+  assert.ok((await run(nonMaintDelegate)).problems.some((p) => /protected files require/.test(p)));
   const denied = make(delegatedPR, delegatedCommit);
   const result = await runOwnerLabels({ client: denied, registry, log: quiet, wait: noWait, rulesSha: RULES,
     verifyIdentity: true, delegationLookup: async () => null });

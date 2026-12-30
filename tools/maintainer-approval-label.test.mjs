@@ -76,7 +76,7 @@ function fixture({ files = ["AGENTS.md"], reviews = [], labels = [], author = "c
   const client = createClient(ctx, { fetchImpl });
   const sync = (canWrite = true) => syncLabel(7, {
     client, canWrite, log: () => {},
-    resolveApprovers: (r) => resolveTrustedApprovers(r, loadApproverConfig(), ctx, { fetchImpl }),
+    resolveApprovers: (r, extra) => resolveTrustedApprovers(r, loadApproverConfig(), ctx, { fetchImpl }, extra),
   });
   const labelsNow = () => state.pr.labels.map((l) => l.name);
   const writes = () => state.calls.filter((c) => !c.startsWith("GET "));
@@ -273,15 +273,24 @@ test("all maintainer rule documents describe the label consistently", () => {
     const line = text.split("\n").find((l) => l.includes("**Maintainer approval label.**"));
     assert.ok(line, doc);
     assert.match(line, /needs-maintainer-approval/);
-    assert.match(line, /removes the label automatically/);
-    assert.match(line, /any new push puts the label back/);
+    assert.match(line, /removes it automatically/);
     assert.match(line, /Agents never remove the label by hand/);
   }
 });
 
-test("the human Lifecycle-Owner of an App PR cannot clear the label", async () => {
-  const f = fixture({ author: "agent[bot]", reviews: [review("maintainer")], labels: [LABEL] });
-  f.state.pr.body = "Feedback: #93\nLifecycle-Owner: maintainer (chatgpt)";
-  await f.sync();
-  assert.deepEqual(f.labelsNow(), [LABEL]);
+test("authorized maintainer PRs clear needs-maintainer-approval automatically while unregistered bots keep it (#411)", async () => {
+  const registeredApp = fixture({ author: "game-arena-grok-bot[bot]", reviews: [], labels: [LABEL] });
+  registeredApp.state.pr.body = "Feedback: #93\nLifecycle-Owner: maintainer (grok-bot)";
+  await registeredApp.sync();
+  assert.deepEqual(registeredApp.labelsNow(), []);
+
+  const directMaintainer = fixture({ author: "maintainer", reviews: [], labels: [LABEL] });
+  directMaintainer.state.pr.body = "Feedback: #93\nLifecycle-Owner: maintainer (chatgpt)";
+  await directMaintainer.sync();
+  assert.deepEqual(directMaintainer.labelsNow(), []);
+
+  const unregisteredBot = fixture({ author: "agent[bot]", reviews: [], labels: [LABEL] });
+  unregisteredBot.state.pr.body = "Feedback: #93\nLifecycle-Owner: maintainer (chatgpt)";
+  await unregisteredBot.sync();
+  assert.deepEqual(unregisteredBot.labelsNow(), [LABEL]);
 });

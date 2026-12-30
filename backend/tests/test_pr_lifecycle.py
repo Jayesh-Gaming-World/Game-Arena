@@ -705,9 +705,7 @@ def delegated_repair(claim_db, monkeypatch):
 
 def test_delegation_default_off_shared_claim_disable_and_owner_preserved(delegated_repair):
     pr, feedback_id, raw, params, identity, invoke = delegated_repair
-    with pytest.raises(LifecycleError, match="disabled"):
-        invoke("claim_pr_job", params)
-    assert pr_lifecycle.set_repair_delegation(pr, True, "developer:7")["enabled"] is True
+    # Under shared maintainer ownership (#411), any active maintainer can claim without per-PR opt-in.
     result = invoke("claim_pr_job", params)
     assert result["acquired"] is True
     job = result["job"]
@@ -720,14 +718,13 @@ def test_delegation_default_off_shared_claim_disable_and_owner_preserved(delegat
     assert "invocation_id" not in attempt(owner)["job"]
     with pytest.raises(LifecycleError):
         dispatch("renew_pr_claim", proof(owner, result), LOGIN)
+    assert pr_lifecycle.set_repair_delegation(pr, True, "developer:7")["enabled"] is True
     assert pr_lifecycle.set_repair_delegation(pr, False, "developer:7")["enabled"] is False
     assert invoke("renew_pr_claim", proof(params, result))["job"]["generation"] == job["generation"]
     assert invoke("claim_pr_job", params)["reason"] == "already_acquired"
     released = invoke("release_pr_claim", proof(params, result))["job"]
     assert all(released[key] is None for key in ("executor_login", "executor_actor", "executor_github_user_id"))
-    assert invoke("get_pr_job", {"pr_number": pr, "job_type": READY, "actor": params["actor"]})["job"] is None
-    with pytest.raises(LifecycleError, match="disabled"):
-        invoke("claim_pr_job", params)
+    assert invoke("get_pr_job", {"pr_number": pr, "job_type": READY, "actor": params["actor"]})["job"]["pr_number"] == pr
     assert attempt(owner)["acquired"] is True
     with db.get_connection() as connection:
         setting = connection.execute("SELECT * FROM pr_repair_delegations WHERE pr_number = %s", (pr,)).fetchone()
@@ -837,11 +834,10 @@ def test_delegation_owner_delegate_concurrent_and_revocation(delegated_repair):
 
 def test_delegation_rejects_fork_non_draft_and_wrong_feedback(delegated_repair):
     pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    # Under shared maintainer ownership (#411), fork PRs are eligible for maintainer pickup.
     raw["head"]["repo"]["full_name"] = "fork/Game-Arena"
-    with pytest.raises(LifecycleError, match="eligible"):
-        pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
+    assert pr_lifecycle.set_repair_delegation(pr, True, "developer:7")["enabled"] is True
     raw["head"]["repo"]["full_name"] = pr_lifecycle.REPOSITORY
-    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
     raw["draft"] = False
     with pytest.raises(LifecycleError, match="eligible"):
         invoke("claim_pr_job", params)
@@ -857,13 +853,38 @@ def test_delegation_rejects_fork_non_draft_and_wrong_feedback(delegated_repair):
 def test_delegation_rejects_initial_draft_and_untrusted_sendback(delegated_repair, monkeypatch):
     pr, feedback_id, raw, params, identity, invoke = delegated_repair
     raw["mergeable"] = True
-    pr_lifecycle.set_repair_delegation(pr, True, "developer:7")
-    comments = [{"body": f"<!-- ci-stopped:{HEAD} -->", "user": {"type": "User", "login": "random", "id": 99}}]
-    monkeypatch.setattr(pr_lifecycle, "_fetch_repair_comments", lambda number: comments)
-    with pytest.raises(LifecycleError, match="current-head"):
-        invoke("claim_pr_job", params)
-    comments[0]["user"] = {"type": "Bot", "login": "github-actions[bot]", "id": 41898282}
-    assert invoke("claim_pr_job", params)["acquired"]
+    # Under shared maintainer ownership (#411), an active maintainer may claim an open draft PR without waiting for a send-back comment.
+    assert invoke("claim_pr_job", params)["acquired"] is True
+
+
+def test_shared_ownership_cancels_stale_mark_ready_on_moved_head_and_allows_post_merge_close(delegated_repair):
+    pr, feedback_id, raw, params, identity, invoke = delegated_repair
+    owner_claim = attempt(args(pr, feedback_id))
+    assert owner_claim["acquired"] is True
+    dispatch("begin_pr_action", proof(args(pr, feedback_id), owner_claim) | {"action": "mark_ready"}, LOGIN)
+    _expire_delegated_action(pr)
+    # Even if another commit landed on the draft branch while the old mark_ready lock was stuck,
+    # an active maintainer can take over reconciliation and cancel the verified-unapplied mark_ready lock.
+    raw["head"]["sha"] = OTHER_HEAD
+    recovery = invoke("claim_pr_job", params | {"head_sha": OTHER_HEAD, "invocation_id": "maint-reconcile"})
+    assert recovery["acquired"] is True and recovery["reconciliation"] is True
+    cleared = invoke("cancel_pr_action", proof(params | {"head_sha": OTHER_HEAD, "invocation_id": "maint-reconcile"}, recovery) | {
+        "action": "mark_ready", "verified_not_applied": True,
+    })
+    assert cleared["cancelled"] is True and cleared["job"]["action_in_flight"] is None
+    invoke("release_pr_claim", proof(params | {"head_sha": OTHER_HEAD, "invocation_id": "maint-reconcile"}, recovery))
+    # Any active maintainer can also claim post_merge_verification and close the PR-backed feedback.
+    with db.get_connection() as connection:
+        connection.execute("UPDATE feedback SET status = 'fixed' WHERE id = %s", (feedback_id,))
+    raw["state"] = "closed"
+    raw["merged"] = True
+    pm_params = {"pr_number": pr, "job_type": pr_lifecycle.POST_MERGE, "feedback_id": feedback_id,
+                 "actor": params["actor"], "head_sha": OTHER_HEAD, "worker_id": "local-maint", "invocation_id": "pm-1"}
+    pm = invoke("claim_pr_job", pm_params)
+    assert pm["acquired"] is True
+    assert pm["job"]["executor_login"] == identity.login
+    with db.get_connection() as connection:
+        pr_lifecycle.require_post_merge_claim_to_close(connection, feedback_id, identity.login)
 
 
 def _expire_delegated_action(pr):

@@ -154,10 +154,10 @@ test("Lessons do not bypass approval for protected checker changes", () => {
   assert.match(untrusted.errors.join(" "), /Protected rule files require an authorized maintainer author/);
   assert.equal(runCli(body, { files: input.files }).status, 1);
 
+  // Authorized maintainer PR passes without separate human approval (#411).
   const result = evaluatePrRules({ ...input, trustedApprovers });
-  assert.equal(result.ok, false);
-  assert.equal(result.approvalPending, true);
-  assert.equal(runCli(body, { files: input.files, trustedApprovers }).status, 3);
+  assert.equal(result.ok, true, result.errors.join("\n"));
+  assert.equal(runCli(body, { files: input.files, trustedApprovers }).status, 0);
 
   const head = "d".repeat(40);
   const approved = evaluatePrRules({

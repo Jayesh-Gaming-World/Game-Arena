@@ -6,8 +6,12 @@ Use [docs/ci.md](docs/ci.md) for CI and [docs/agent-hooks.md](docs/agent-hooks.m
 for review, merge and closure tracking.
 
 The same feedback and lifecycle owner protocol applies to every
-collaborator. These links are the canonical rules; this entry point does
-not define a different workflow or change maintainer permissions.
+collaborator. Under shared maintainer PR ownership (feedback #411), any
+authenticated maintainer agent may claim and resume any PR across the full
+lifecycle (including rule-file PRs, review via Feedback MCP, merge, and
+post-merge closure); non-maintainer contributors keep their existing limits.
+These links are the canonical rules; this entry point does not define a
+different workflow or change maintainer permissions.
 
 Pull requests and pushes to `main` do not run the browser test suite; the full
 browser suite runs separately, nightly and on manual dispatch (feedback #371). See

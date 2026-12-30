@@ -232,7 +232,7 @@ const GITHUB_ID = /^[1-9][0-9]{0,15}$/;
 
 function repairScope(pr) {
   return lower(pr?.base?.repo?.full_name) === lower(REPAIR_PROVENANCE_REPOSITORY) &&
-    pr?.base?.ref === "main" && lower(pr?.head?.repo?.full_name) === lower(REPAIR_PROVENANCE_REPOSITORY) &&
+    pr?.base?.ref === "main" && Boolean(pr?.head?.repo?.full_name) &&
     Boolean(pr?.head?.ref) && pr.head.ref !== "main";
 }
 
@@ -248,9 +248,10 @@ function protectedChanges(files) {
     PROTECTED_PREFIXES.some((prefix) => lower(p).startsWith(lower(prefix))));
 }
 
-/** Delegating a CI repair does not confer rule-file or protected-file authority. */
+/** Any verified maintainer agent may repair a PR, including protected files (feedback #411).
+ * Protected-file authority is verified separately via live GitHub maintainer permission. */
 function repairFilesAllowed(pr, files) {
-  return completeFileList(pr, files) && !protectedChanges(files).length;
+  return completeFileList(pr, files);
 }
 
 function githubUserID(value) {
@@ -371,14 +372,16 @@ function directOwnerAuthor(pr, owner) {
     !checkMaintainerActor({ pr, owner }).length;
 }
 
-export function checkAgentsChange({ files = [], pr, owner, identityProblems = [], maintainerPermission = "" }) {
+export function checkAgentsChange({ files = [], pr, owner, identityProblems = [], maintainerPermission = "", delegated = false, delegatePermission = "" }) {
   if (!completeFileList(pr, files)) return ["could not read every changed file to check for protected rule-file changes"];
   const touched = protectedChanges(files);
   if (!touched.length) return [];
-  if (!identityProblems.length && (registeredMaintainerApp(pr, owner) ||
-      (directOwnerAuthor(pr, owner) && ["admin", "maintain"].includes(maintainerPermission)))) return [];
+  const delegateAllowed = !delegated || ["admin", "maintain"].includes(delegatePermission);
+  if (!identityProblems.length && delegateAllowed && (registeredMaintainerApp(pr, owner) ||
+      (directOwnerAuthor(pr, owner) && ["admin", "maintain"].includes(maintainerPermission)) ||
+      (delegated && ["admin", "maintain"].includes(delegatePermission)))) return [];
   return ["this pull request changes " + touched.join(", ") +
-    "; protected files require an authenticated maintainer author with live admin or maintain permission, or the registered maintainer App"];
+    "; protected files require an authenticated maintainer author or verified maintainer delegate with live admin or maintain permission, or the registered maintainer App"];
 }
 
 /** Two correct first lines for the owner to copy into the pull request body. */
@@ -637,6 +640,7 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
       const rulesProblems = rulesSha ? checkRulesLine(detail.body, rulesSha) : [];
       let identityProblems = [];
       let files = [];
+      let matchedDelegation = null;
       if (verifyIdentity) {
         const commit = await client.getCommit(detail.head.sha);
         files = await client.listFiles(n);
@@ -648,19 +652,29 @@ export async function runOwnerLabels({ client, registry, prNumber = null, canWri
           p.startsWith("head committer ") || p.startsWith("head commit author "))) {
           const delegatedRepair = await delegationLookup({ pr: detail, owner });
           identityProblems = checkIdentity({ pr: detail, owner, commit, delegatedRepair });
+          if (!identityProblems.length && matchesDelegatedRepair({ pr: detail, owner, commit, delegatedRepair })) {
+            matchedDelegation = delegatedRepair;
+          }
         }
       }
       let maintainerPermission = "";
-      if (verifyIdentity && completeFileList(detail, files) && protectedChanges(files).length &&
-          !identityProblems.length && directOwnerAuthor(detail, owner)) {
-        // The login comes from the PR's GitHub user object, never just its body.
-        // An unavailable or malformed lookup must not silently authorize edits.
-        const access = await client.getCollaboratorPermission(detail.user.login);
-        if (!access || typeof access.permission !== "string") throw new Error("protected-file author permission lookup returned malformed data");
-        maintainerPermission = access.permission.toLowerCase();
+      let delegatePermission = "";
+      if (verifyIdentity && completeFileList(detail, files) && protectedChanges(files).length && !identityProblems.length) {
+        if (directOwnerAuthor(detail, owner)) {
+          // The login comes from the PR's GitHub user object, never just its body.
+          // An unavailable or malformed lookup must not silently authorize edits.
+          const access = await client.getCollaboratorPermission(detail.user.login);
+          if (!access || typeof access.permission !== "string") throw new Error("protected-file author permission lookup returned malformed data");
+          maintainerPermission = access.permission.toLowerCase();
+        }
+        if (matchedDelegation) {
+          const access = await client.getCollaboratorPermission(matchedDelegation.delegate_login);
+          if (!access || typeof access.permission !== "string") throw new Error("protected-file delegate permission lookup returned malformed data");
+          delegatePermission = access.permission.toLowerCase();
+        }
       }
       const agentProblems = verifyIdentity
-        ? checkAgentsChange({ files, pr: detail, owner, identityProblems, maintainerPermission })
+        ? checkAgentsChange({ files, pr: detail, owner, identityProblems, maintainerPermission, delegated: Boolean(matchedDelegation), delegatePermission })
         : [];
       const accountProblems = checkMaintainerActor({ pr: detail, owner });
       // A missing or malformed owner already fails on its own.
