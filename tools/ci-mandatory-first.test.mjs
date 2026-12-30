@@ -122,7 +122,9 @@ test("no workflow cancels superseded runs on main", () => {
     if (name === "maintainer-approval-label.yml") {
       // Its own groups, and it never cancels a run.
       const doc = loadYaml(text);
-      assert.match(doc.concurrency.group, /^maintainer-approval-label-/);
+      const groups = [...doc.concurrency.group.matchAll(/'([^']*)'/g)].map(m => m[1]).filter(s => s.includes('{0}'));
+      assert.equal(groups.length, 2);
+      for (const group of groups) assert.match(group, /^maintainer-approval-label-/);
       assert.equal(doc.concurrency["cancel-in-progress"], false);
       continue;
     }
