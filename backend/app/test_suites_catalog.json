@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1685,
+  "total_tests": 1686,
   "suites": [
     {
       "suite_name": "security",
@@ -5078,7 +5078,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 935,
+      "test_count": 936,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5953,172 +5953,180 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L41"
         },
         {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::enforce-rules waiting only for human approval does not cancel the other checks",
+          "test_name": "enforce-rules waiting only for human approval does not cancel the other checks",
+          "description": "Enforce-rules waiting only for human approval does not cancel the other checks.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 61,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L61"
+        },
+        {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::cancellation is restricted to pull requests and never applies to pushes to main",
           "test_name": "cancellation is restricted to pull requests and never applies to pushes to main",
           "description": "Cancellation is restricted to pull requests and never applies to pushes to main.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 59,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L59"
+          "line_number": 82,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L82"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::the scheduling step never starts a worker outside pull requests",
           "test_name": "the scheduling step never starts a worker outside pull requests",
           "description": "The scheduling step never starts a worker outside pull requests.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 79,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L79"
+          "line_number": 102,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L102"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::a push event never calls the cancel API",
           "test_name": "a push event never calls the cancel API",
           "description": "A push event never calls the cancel API.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 117,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L117"
+          "line_number": 140,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L140"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::fork pull requests that answer 403 are logged and do not fail the step",
           "test_name": "fork pull requests that answer 403 are logged and do not fail the step",
           "description": "Fork pull requests that answer 403 are logged and do not fail the step.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 126,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L126"
+          "line_number": 149,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L149"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::the worker waits for the failed job to complete, then cancels this run and active sibling pull request runs",
           "test_name": "the worker waits for the failed job to complete, then cancels this run and active sibling pull request runs",
           "description": "The worker waits for the failed job to complete, then cancels this run and active sibling pull request runs.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 139,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L139"
+          "line_number": 162,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L162"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::if the failed job cannot be confirmed complete, nothing is cancelled",
           "test_name": "if the failed job cannot be confirmed complete, nothing is cancelled",
           "description": "If the failed job cannot be confirmed complete, nothing is cancelled.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 184,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L184"
+          "line_number": 207,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L207"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::a failed enforce-rules on a pull_request edited event never schedules cancellation",
           "test_name": "a failed enforce-rules on a pull_request edited event never schedules cancellation",
           "description": "A failed enforce-rules on a pull_request edited event never schedules cancellation.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 193,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L193"
+          "line_number": 216,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L216"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::an edited event reads its action from the event payload and cancels nothing for the same head",
           "test_name": "an edited event reads its action from the event payload and cancels nothing for the same head",
           "description": "An edited event reads its action from the event payload and cancels nothing for the same head.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 212,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L212"
+          "line_number": 235,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L235"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::cancels only this pull request's current Lobby startup run and its two-players and preview runs",
           "test_name": "cancels only this pull request's current Lobby startup run and its two-players and preview runs",
           "description": "Cancels only this pull request's current Lobby startup run and its two-players and preview runs.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 315,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L315"
+          "line_number": 338,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L338"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::nothing is cancelled when the current run or pull request cannot be verified",
           "test_name": "nothing is cancelled when the current run or pull request cannot be verified",
           "description": "Nothing is cancelled when the current run or pull request cannot be verified.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 352,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L352"
+          "line_number": 375,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L375"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::pull request number can come from the event payload or pull request ref",
           "test_name": "pull request number can come from the event payload or pull request ref",
           "description": "Pull request number can come from the event payload or pull request ref.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 374,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L374"
+          "line_number": 397,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L397"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::later pages are filtered and a failed listing cancels only the verified current run",
           "test_name": "later pages are filtered and a failed listing cancels only the verified current run",
           "description": "Later pages are filtered and a failed listing cancels only the verified current run.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 388,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L388"
+          "line_number": 411,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L411"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::CI stopped comment names the failed check, links its log and tells the author how to fix it",
           "test_name": "CI stopped comment names the failed check, links its log and tells the author how to fix it",
           "description": "CI stopped comment names the failed check, links its log and tells the author how to fix it.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 455,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L455"
+          "line_number": 478,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L478"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::worker posts one comment after cancelling and deduplicates it for the same head",
           "test_name": "worker posts one comment after cancelling and deduplicates it for the same head",
           "description": "Worker posts one comment after cancelling and deduplicates it for the same head.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 470,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L470"
+          "line_number": 493,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L493"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::deduplication checks later comment pages and ignores markers from other users",
           "test_name": "deduplication checks later comment pages and ignores markers from other users",
           "description": "Deduplication checks later comment pages and ignores markers from other users.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 492,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L492"
+          "line_number": 515,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L515"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::concurrent failures leave only the earliest CI stopped comment",
           "test_name": "concurrent failures leave only the earliest CI stopped comment",
           "description": "Concurrent failures leave only the earliest CI stopped comment.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 506,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L506"
+          "line_number": 529,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L529"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::comment permission errors are logged and do not undo or prevent cancellation",
           "test_name": "comment permission errors are logged and do not undo or prevent cancellation",
           "description": "Comment permission errors are logged and do not undo or prevent cancellation.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 531,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L531"
+          "line_number": 554,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L554"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::unreadable existing comments or network errors skip posting without throwing",
           "test_name": "unreadable existing comments or network errors skip posting without throwing",
           "description": "Unreadable existing comments or network errors skip posting without throwing.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 545,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L545"
+          "line_number": 568,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L568"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::fork pull requests try to notify the author and skip gracefully when the token is read-only",
           "test_name": "fork pull requests try to notify the author and skip gracefully when the token is read-only",
           "description": "Fork pull requests try to notify the author and skip gracefully when the token is read-only.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 555,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L555"
+          "line_number": 578,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L578"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::no comment is posted outside cancellation events or when no run was cancelled",
           "test_name": "no comment is posted outside cancellation events or when no run was cancelled",
           "description": "No comment is posted outside cancellation events or when no run was cancelled.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 585,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L585"
+          "line_number": 608,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L608"
         },
         {
           "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::comment write permission is limited to the mandatory jobs, the planner and called workflows",
           "test_name": "comment write permission is limited to the mandatory jobs, the planner and called workflows",
           "description": "Comment write permission is limited to the mandatory jobs, the planner and called workflows.",
           "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
-          "line_number": 604,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L604"
+          "line_number": 627,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L627"
         },
         {
           "test_id": "tools/challenge-progress-session.test.mjs::challenge session preserves owner scope, payload and wallet application",

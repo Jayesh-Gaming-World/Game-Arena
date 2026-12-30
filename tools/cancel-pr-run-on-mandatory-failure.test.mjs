@@ -42,7 +42,9 @@ test("all four mandatory jobs cancel the pull request run only after a failure o
   assert.deepEqual(MANDATORY_CHECKS, ["enforce-rules", "security", "game-performance", "watchdog"]);
   for (const name of MANDATORY_CHECKS) {
     const step = cancelStep(name);
-    assert.match(step, /^        if: failure\(\) && github\.event_name == 'pull_request' && github\.event\.action != 'edited'$/m, name);
+    const pending = name === "enforce-rules" ? " && steps.rules.outputs.approval_pending != 'true'" : "";
+    const condition = /^        if: (.*)$/m.exec(step)?.[1];
+    assert.equal(condition, "failure() && github.event_name == 'pull_request' && github.event.action != 'edited'" + pending, name);
     assert.match(step, /^        continue-on-error: true$/m, name);
     assert.match(step, new RegExp("^          MANDATORY_CHECK: " + name + "$", "m"), name);
     assert.match(step, /node tools\/cancel-pr-run-on-mandatory-failure\.mjs --schedule/, name);
@@ -53,6 +55,27 @@ test("all four mandatory jobs cancel the pull request run only after a failure o
     // Trailing comment lines introduce the next job (for example the manual-browser-build note).
     const tail = body.replace(/(\n  #[^\n]*)+\s*$/, "").trimEnd();
     assert.ok(tail.endsWith("exit 0"), name + " cancel step should be last");
+  }
+});
+
+test("enforce-rules waiting only for human approval does not cancel the other checks", () => {
+  const enforce = job("enforce-rules");
+  assert.ok(enforce.includes("id: rules"));
+  assert.ok(enforce.includes("approval_pending=true"));
+  const condition = /^        if: (.*)$/m.exec(cancelStep("enforce-rules"))[1];
+  const evaluate = (failed, pending) => {
+    const expr = condition
+      .replace("failure()", failed ? "true" : "false")
+      .replaceAll("github.event_name", JSON.stringify("pull_request"))
+      .replaceAll("github.event.action", JSON.stringify("synchronize"))
+      .replaceAll("steps.rules.outputs.approval_pending", JSON.stringify(pending));
+    return Function("return (" + expr + ")")();
+  };
+  assert.equal(evaluate(true, "true"), false);
+  assert.equal(evaluate(true, ""), true);
+  assert.equal(evaluate(false, ""), false);
+  for (const name of ["security", "game-performance", "watchdog"]) {
+    assert.ok(!cancelStep(name).includes("approval_pending"), name);
   }
 });
 

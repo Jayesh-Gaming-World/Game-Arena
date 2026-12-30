@@ -320,7 +320,8 @@ jobs:
         # the remaining sibling jobs. It always exits 0 (fork pull requests get
         # a read-only token and answer 403), and continue-on-error keeps it
         # from ever changing this job's result.
-        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited'
+        # Waiting only for human approval does not cancel the other checks.
+        if: failure() && github.event_name == 'pull_request' && github.event.action != 'edited' && steps.rules.outputs.approval_pending != 'true'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
