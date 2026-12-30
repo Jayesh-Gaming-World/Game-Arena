@@ -303,7 +303,7 @@ from the last verified step:
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) only after the four
    mandatory GitHub Actions checks (`enforce-rules`, `security`,
    `game-performance` and `watchdog`) and every selected path-scoped check
-   pass on the latest head. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
+   pass on the latest head. Also run the [default-branch review and merge gate](../tools/enforce_rules_review_gate.mjs)); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
 5. **Fix after a kick-out or send-back.** If CI converts the pull
    request to draft for a failure, conflict or review changes, acquire
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`)
@@ -357,7 +357,7 @@ semantics are in
   finish with `finish_pr_action` (`verified: true`) and complete with
   `complete_pr_job`. A pull request is merged only after all four mandatory
   GitHub Actions checks (`enforce-rules`, `security`, `game-performance` and
-  `watchdog`) and every selected path-scoped check pass on its current head. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
+  `watchdog`) and every selected path-scoped check pass on its current head. Also run the [default-branch review and merge gate](../tools/enforce_rules_review_gate.mjs)); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge.
   Code review then claims `pr_review` with `claim_pr_job`
   (`job_type: "pr_review"`) to review it; CI merges it or sends it back.
 - **Post-merge verification and closure.** After the merge into upstream
@@ -442,7 +442,7 @@ Each run:
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
    Code review claims pr_review with claim_pr_job (job_type "pr_review") and
    CI merges only after enforce-rules, security, game-performance, watchdog and
-   every selected path-scoped check pass. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge. Never wait for a ci-green note,
+   every selected path-scoped check pass. Also run the [default-branch review and merge gate](../tools/enforce_rules_review_gate.mjs)); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge. Never wait for a ci-green note,
    follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
    and never push empty commits. The get_review_knowledge self-check is
    optional. After merge, mark feedback fixed,
@@ -509,7 +509,7 @@ Each run:
    action "mark_ready"), mark it ready, finish_pr_action and complete_pr_job.
    Code review claims pr_review with claim_pr_job (job_type "pr_review") and
    CI merges only after enforce-rules, security, game-performance, watchdog and
-   every selected path-scoped check pass. Also run the [default-branch review and merge gate](ci.md#protected-enforce-rules-job-feedback-249); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge. Never wait for a ci-green note,
+   every selected path-scoped check pass. Also run the [default-branch review and merge gate](../tools/enforce_rules_review_gate.mjs)); once on `main`, a missing or unsuccessful trusted `enforce-rules-guard` result blocks review and merge. Never wait for a ci-green note,
    follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
    and never push empty commits. The get_review_knowledge self-check is
    optional. After merge, mark feedback fixed,
