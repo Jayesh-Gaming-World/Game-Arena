@@ -126,7 +126,7 @@ Feedback #237 (Option B) puts the four mandatory checks ahead of the browser
 suites and stops skipped browser checks from using runners.
 
 **Workflows.** `.github/workflows/lobby-smoke.yml` (Lobby startup) is the only
-workflow that runs on pull requests (feedback #305). It runs `plan`,
+workflow that runs on `pull_request` events (feedback #305). It runs `plan`,
 `ci-admission`, `enforce-rules`, `security`, `game-performance` and `watchdog`.
 Since feedback #371, `.github/workflows/browser-tests.yml` runs the Lobby
 startup browser matrix and the `browser` startup check, and calls
@@ -137,7 +137,38 @@ workflows, but GitHub prefixes called jobs with the caller job name, so they
 appear as `multiplayer / two-players`, `multiplayer / Multiplayer / layouts`
 and `preview / preview`. `enforce-rules` runs only on pull requests, including
 `edited` events, so fixing a title or body re-runs it; a title or body edit
-re-runs only `enforce-rules`. `security` runs on pull requests, pushes and
+re-runs only `enforce-rules`. Lobby startup does not run on pull request
+review events. When a pull request review is submitted or dismissed, the
+separate workflow `.github/workflows/enforce-rules-review.yml` runs its only
+job, `enforce-rules`, in its own concurrency group. It checks out the base
+commit and uses the same checker, approver config and exit-3 behavior as
+Lobby startup, and it defines no `security`, `game-performance`, `watchdog`,
+`notify-green` or `gate-fail-fast` job, so a review event never replaces
+those checks with skipped results.
+`.github/workflows/lobby-smoke.yml` and
+`.github/workflows/enforce-rules-review.yml`
+are protected files in `PROTECTED_PATHS`, so changing either needs a human
+maintainer's approval on the current head.
+A pull request that changes a protected repository file passes
+`enforce-rules` only when a human maintainer has an `APPROVED` review on
+that pull request's current head SHA. Being the pull request author does
+not pass the check, even for a maintainer. An approval on an older head
+does not count, and a later plain comment does not cancel an approval.
+Only a human maintainer's approval satisfies the protected-file gate.
+Agents never submit `APPROVED` or `CHANGES_REQUESTED` reviews through a
+maintainer's account or token, and reviews from bot accounts (a reviewer
+whose GitHub type is `Bot`, or whose login ends in `[bot]`) never count.
+The Code Review Agent's verdict is the review posted by the GitHub App
+`game-arena-grok-bot[bot]`; it is a code review, not a maintainer approval.
+An App approval never counts as the human maintainer approval that
+rule-file changes need. Maintainers must not give agents tokens that can
+submit reviews as them.
+Maintainers are the accounts with the maintainer role in the
+private contributor table. Workflows cannot read that table, so CI decides
+who counts as a maintainer approver from GitHub, using the single config
+`tools/maintainer-approvers.json` (by default, a reviewer with admin or
+maintain permission on this repository). GitHub maintainer access must be
+kept in sync with the maintainer role in that table. `security` runs on pull requests, pushes and
 manual Lobby startup runs.
 
 **Order.**

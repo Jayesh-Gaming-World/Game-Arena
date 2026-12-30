@@ -18,12 +18,12 @@ import {
   loadPenaltyIdentity,
   loadPenaltyLeaderboard,
   newShotEventId,
-  recordPenaltyKick,
   submitPenaltyScore,
   type PenaltyIdentity,
   type PenaltyLeaderboardEntry,
 } from "./penaltyApi";
 import type { DailyChallenge, WalletState } from "../wallet";
+import type { Progress } from "../challengeQueue";
 import { useSpacebarStartReplay } from "../useSpacebarStartReplay";
 import { useGameSession, useGameSessionVisible } from "../gameSessionContext";
 
@@ -79,6 +79,8 @@ export function PenaltyKings({
   onFeedback,
   onSettings,
   onHowToPlay,
+  reportProgress,
+  progressWallet,
 }: {
   blocked: boolean;
   onExit: () => void;
@@ -86,6 +88,8 @@ export function PenaltyKings({
   onFeedback: () => void;
   onSettings: () => void;
   onHowToPlay: () => void;
+  reportProgress: (report: Progress) => boolean;
+  progressWallet?: WalletState;
 }) {
   const duel = useDuel("penalty");
   const visible = useGameSessionVisible();
@@ -163,22 +167,21 @@ export function PenaltyKings({
     setChallengesOpen(true);
     void refreshChallenges();
   }
-  async function reportKick(kick: PenaltyKick) {
-    try {
-      const id = await who();
-      if (!id.token && !id.guestId) return;
-      applyChallenges(await recordPenaltyKick(id, {
-        event_id: newShotEventId(),
-        kicks: 1,
-        goals: kick.goals,
-        crowns: kick.crowns,
-        game_score: kick.gameScore,
-        game_finished: kick.gameFinished,
-      }));
-    } catch {
-      // Challenge progress is best effort; the shootout itself carries on.
-    }
+  function reportKick(kick: PenaltyKick) {
+    reportProgress({ game: "penalty", data: {
+      event_id: newShotEventId(),
+      kicks: 1,
+      goals: kick.goals,
+      crowns: kick.crowns,
+      game_score: kick.gameScore,
+      game_finished: kick.gameFinished,
+    } });
   }
+  useEffect(() => {
+    if (!progressWallet) return;
+    setChallenges(progressWallet.challenges ?? []);
+    setChallengesError(false);
+  }, [progressWallet]);
   async function saveScore(score: number, goals: number) {
     setSaveStatus("Saving score…");
     try {

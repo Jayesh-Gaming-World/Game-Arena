@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { startChallengeProgressSession } from "../client/src/gameFeatures/challengeProgressSession.ts";
 
-function fixture(request) {
+function fixture(request, isCurrentOwner) {
   let send;
   let flushes = 0;
   let stopped = 0;
@@ -15,6 +15,7 @@ function fixture(request) {
     headers: { Authorization: "Bearer test" },
     apply: { bowling: wallet => applied.push(wallet) },
     request,
+    isCurrentOwner,
     createQueue: (sender, notify) => { send = sender; notify("pending"); return queue; },
     notify: note => notices.push(note),
     online: {
@@ -63,6 +64,26 @@ test("challenge session propagates a failed delivery so retained events retry", 
   const f = fixture(async () => { throw Error("offline"); });
   try {
     await assert.rejects(f.queue.enqueue({ game: "bowling", data: { event_id: "c" } }), /offline/);
+    assert.deepEqual(f.applied, []);
+  } finally { f.session.stop(); }
+});
+
+test("challenge session protects the old owner before React runs cleanup", async () => {
+  let current = true;
+  let resolve;
+  let sends = 0;
+  const f = fixture(() => {
+    sends += 1;
+    return new Promise(done => { resolve = done; });
+  }, () => current);
+  try {
+    const report = { game: "bowling", data: { event_id: "owner-change" } };
+    const pending = f.queue.enqueue(report);
+    current = false;
+    await assert.rejects(f.queue.enqueue(report), /owner changed/);
+    assert.equal(sends, 1);
+    resolve({ balance: 99 });
+    await pending;
     assert.deepEqual(f.applied, []);
   } finally { f.session.stop(); }
 });

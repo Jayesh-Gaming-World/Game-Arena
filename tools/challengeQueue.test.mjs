@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { challengeQueue } from "../client/src/challengeQueue.ts";
 
 function memory() {
@@ -13,6 +14,11 @@ function memory() {
 }
 const item = { game: "galaxy", data: { event_id: "event-123", kills: 1, bosses: 0, game_finished: false, game_score: 25 } };
 const noop = () => {};
+const sideReports = [
+  { game: "penalty", data: { event_id: "penalty-123", kicks: 1, goals: 1, crowns: 0, game_score: 100, game_finished: false } },
+  { game: "cricket", data: { event_id: "cricket-123", runs: 10, sixes: 1, fours: 1, wickets: 2, won: true, tied: false, overs: 2, batted_first: true, score: 22 } },
+  { game: "hyper_puck", data: { event_id: "hyper-puck-123", goals: 1, bank_shots: 1, power_smashes: 0, game_score: 100 } },
+];
 
 test("a lost acknowledgement survives reload and replays the same ID only to its owner and API", async () => {
   const storage = memory();
@@ -35,6 +41,40 @@ test("a lost acknowledgement survives reload and replays the same ID only to its
   await replay("", "account");
   assert.deepEqual(attempts, ["event-123", "event-123"]);
   assert.deepEqual(await storage.getAllKeys(), []);
+  for (const report of sideReports) {
+    const sideStorage = memory();
+    const sent = [];
+    // Persist before a response arrives, then recreate the queue on reload.
+    const offline = challengeQueue(sideStorage, "arena", "guest:original", async event => {
+      sent.push({ game: event.game, data: event.data });
+      throw Error("ack missing");
+    }, message => assert.match(message, /pending/));
+    await offline.enqueue(report);
+    offline.stop();
+    const replay = (base, scope) => challengeQueue(sideStorage, base, scope, async event => {
+      sent.push({game: event.game, data: event.data});
+    }, noop).flush();
+    await replay("arena", "guest:other");
+    await replay("other-api", "guest:original");
+    assert.deepEqual(sent, [report]);
+    await replay("arena", "guest:original");
+    await replay("arena", "guest:original");
+    assert.deepEqual(sent, [report, report]);
+    assert.deepEqual(await sideStorage.getAllKeys(), []);
+  }
+  const source = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  const app = source("client/App.tsx");
+  assert.match(source("client/src/gameFeatures/challengeProgressSession.ts"), /expected_scope: owner/);
+  for (const [game, file, directReport] of [
+    ["penalty", "penalty/PenaltyKings.tsx", "recordPenaltyKick"],
+    ["cricket", "cricket/CricketSmash.tsx", "recordCricketProgress"],
+    ["hyper_puck", "hyperpuck/HyperPuck.tsx", "recordProgress"],
+  ]) {
+    const screen = source("client/src/" + file);
+    assert.ok(screen.includes("reportProgress("), game);
+    assert.ok(!screen.includes(directReport + "("), game + " bypasses durable queue");
+    assert.ok(app.includes('progressWallet={queuedSideWallet("' + game + '")}'), game);
+  }
 });
 
 test("a second event queued in flight drains once even with simultaneous retries", async () => {
@@ -64,6 +104,14 @@ test("a previous day's event cannot count toward today's challenges", async () =
   await challengeQueue(storage, "", "user", assert.fail, msg => notices.push(msg)).flush();
   assert.match(notices[0], /expired/);
   assert.deepEqual(await storage.getAllKeys(), []);
+  for (const report of sideReports) {
+    const sideStorage = memory();
+    await challengeQueue(sideStorage, "", "user", async () => { throw Error("offline"); }, noop).enqueue(report);
+    const [sideKey] = await sideStorage.getAllKeys();
+    await sideStorage.setItem(sideKey, JSON.stringify({ ...report, created: 0 }));
+    await challengeQueue(sideStorage, "", "user", assert.fail, msg => assert.match(msg, /expired/)).flush();
+    assert.deepEqual(await sideStorage.getAllKeys(), []);
+  }
 });
 
 
@@ -106,4 +154,61 @@ test("restored Club progress rejects unknown routes and prior-day events", async
   await challengeQueue(storage, "arena", "guest:club-player", assert.fail, message => notices.push(message)).flush();
   assert.match(notices[0], /expired/);
   assert.equal(await storage.getItem(prefix + "expired-event"), null);
+  // A suspended entry remains durable, permanent refusal is removed, and
+  // later independent reports reach the server. Retryable failures stop in order.
+  const queueStore = memory();
+  const seen = [];
+  const messages = [];
+  const apiError = (status, detail = "") => Object.assign(new Error(detail), {name:"ApiError", status, detail});
+  const progress = (id, game = "galaxy") => ({...item, game, data:{...item.data,event_id:id}});
+  const seed = challengeQueue(queueStore, "arena", "owner", async () => {throw Error("offline")}, noop);
+  const rows = [progress("suspended","turbo"), progress("invalid"), progress("healthy"),
+    progress("retry"), progress("later")];
+  for(const row of rows) await seed.enqueue(row);
+  seed.stop();
+  const pending = () => queueStore.getAllKeys().then(keys=>keys.map(k=>k.split(":").at(-1)));
+  for (const error of [apiError(401), apiError(408), apiError(429), apiError(503), apiError(409,"The active wallet has changed."), Error("offline")]) {
+    const replay = challengeQueue(queueStore,"arena","owner",async event=>{
+      const id=event.data.event_id;
+      seen.push(id);
+      if(id==="suspended") throw apiError(423);
+      if(id==="invalid") throw apiError(422);
+      if(id==="retry") throw error;
+    }, notice=>messages.push(notice));
+    await replay.flush();
+    replay.stop();
+    assert.deepEqual(await pending(), ["suspended","retry","later"]);
+    assert.match(messages.at(-1), /retrying/);
+    assert.match(messages.at(-1), /waiting for game availability/);
+  }
+  assert.equal(seen.filter(x=>x==="healthy").length,1);
+  assert.equal(seen.filter(x=>x==="invalid").length,1);
+  assert.equal(seen.includes("later"),false);
+  assert.match(messages[0], /rejected/);
+  // When service returns, the original IDs drain in order; leave suspension
+  // pending even after all other work completes and show an accurate notice.
+  const replay = challengeQueue(queueStore,"arena","owner",async event=>{
+    seen.push(event.data.event_id);
+    if(event.data.event_id==="suspended") throw apiError(423);
+  }, notice=>messages.push(notice));
+  await replay.flush();
+  assert.deepEqual(await pending(),["suspended"]);
+  assert.deepEqual(seen.slice(-3),["suspended","retry","later"]);
+  assert.match(messages.at(-1), /waiting for game availability/);
+  assert.doesNotMatch(messages.at(-1),/retrying/);
+  replay.stop();
+  // Suspension survives reload and can succeed when the game returns.
+  await challengeQueue(queueStore,"arena","owner",async event=>seen.push(event.data.event_id),noop).flush();
+  assert.deepEqual(await pending(),[]);
+  assert.equal(seen.at(-1),"suspended");
+  // A suspended report that has crossed the daily reset is never replayed.
+  const expiry = challengeQueue(queueStore,"arena","owner",async()=>{throw apiError(423)},noop);
+  await expiry.enqueue(progress("expired-suspension","turbo"));
+  expiry.stop();
+  const [suspendedKey]=await queueStore.getAllKeys();
+  const expiredData=JSON.parse(await queueStore.getItem(suspendedKey));
+  await queueStore.setItem(suspendedKey,JSON.stringify({...expiredData,created:0}));
+  await challengeQueue(queueStore,"arena","owner",assert.fail,notice=>messages.push(notice)).flush();
+  assert.deepEqual(await pending(),[]);
+  assert.match(messages.at(-1), /expired/);
 });
