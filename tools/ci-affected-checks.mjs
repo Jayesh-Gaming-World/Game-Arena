@@ -169,7 +169,7 @@ const RULES = [
   [/^tools\/active-players\.browser\.mjs$/, scoped("active players", ["Active Players UI"])],
   [/^tools\/git-workflow\.browser\.mjs$/, scoped("git workflow", ["Git Workflow UI"])],
   [/^tools\/test-suites\.browser\.mjs$/, scoped("test suites", ["Test Suites UI"])],
-  [/^tools\/agent-communication\.browser\.mjs$/, scoped("agent communication", ["Agent Communication UI"])],
+  [/^tools\/agent-(communication|collaboration|management)\.browser\.mjs$/, scoped("agent communication and collaboration", ["Agent Communication UI"])],
   [/^tools\/shop\.browser\.mjs$/, scoped("arena shop", SHOP)],
   [/^tools\/agent-skillset\.browser\.mjs$/, scoped("agent skillset", ["Agent Skillset UI"])],
   [/^tools\/fast-hoops\.browser\.mjs$/, scoped("fast hoops", ["Fast Hoops UI"])],
@@ -203,6 +203,7 @@ const RULES = [
   // Agent Skillset UI is introduced separately. Until it is registered, use the
   // existing developer page checks.
   [/^backend\/(app\/agent_skillsets\/.+|app\/dev_agent_skillset\.py|tests\/test_dev_agent_skillset\.py)$/, scoped("agent skillset", AGENT_SKILLSET)],
+  [/^backend\/(app\/(dev_)?agent_(work|management)|app\/distributed_review|tests\/test_(dev_)?agent_(work|management)|tests\/test_distributed_review)\.py$/, scoped("agent collaboration", ["Agent Communication UI"])],
   [/^backend\/(app|tests)\/.*(dev_|feedback|pr_lifecycle|contributor|mcp_oauth)/, scoped("developer backend", DEV_PAGES)],
   [/^backend\/.*club/, game("pool-masters")],
   [/^backend\/.*hyper_puck/, game("hyper-puck")],
@@ -256,7 +257,7 @@ const RULES = [
   [/^client\/src\/dev\/.*([Aa]ctive[Pp]layers)/, scoped("active players", ["Active Players UI"])],
   [/^client\/src\/dev\/.*([Gg]it[Ww]orkflow)/, scoped("git workflow", ["Git Workflow UI"])],
   [/^client\/src\/dev\/.*([Tt]est[Ss]uites)/, scoped("test suites", ["Test Suites UI"])],
-  [/^client\/src\/dev\/.*([Aa]gent[Cc]ommunication)/, scoped("agent communication", ["Agent Communication UI"])],
+  [/^client\/src\/dev\/.*([Aa]gent(?:[Cc](ommunication|ollaboration)|[Mm]anagement))/, scoped("agent communication and collaboration", ["Agent Communication UI"])],
   [/^client\/src\/dev\/.*(Boost|AcEconomy|ReloadAc|reloadAc|acEconomy|arenaBoost)/, scoped("developer boosts", BOOSTS)],
   [/^client\/src\/dev\/.*([Aa]gent[Ss]killset)/, scoped("agent skillset", ["Agent Skillset UI"])],
   [/^client\/src\/dev\//, scoped("developer pages", DEV_PAGES)],
@@ -415,7 +416,7 @@ const SHARED_BACKEND = new Set([
 ]);
 
 // Node tests that check the repository as a whole.
-const REPO_WIDE_NODE_TESTS = ["tools/test-suites-catalog.test.mjs"];
+const REPO_WIDE_NODE_TESTS = ["tools/test-suites-catalog.test.mjs", "tools/environment-variables.test.mjs"];
 
 // CI and workflow Node tests, run for .github changes and for CI tooling.
 const CI_NODE_TESTS = [
@@ -607,9 +608,20 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
   const addNode = set => { for (const t of set) node.add(t); };
 
   for (const path of paths) {
+    // Runtime mapping for the Feedback MCP list_lessons tool.
+    if (path === "docs/review-knowledge-areas.json") {
+      backend.add("backend/tests/test_list_lessons.py");
+      labels.add("backend");
+      continue;
+    }
     // Documentation: docs tests only.
     if (/^docs\//.test(path) || /\.mdx?$/i.test(path) || /^(LICENSE|NOTICE)$/i.test(path) || /^client\/(LICENSE|AGENTS\.md)$/.test(path)) {
       addNode(nodeTestsReferencing(text => text.includes(path) || mentionsBase(text, path)));
+      // The policy contract test recursively reads every Markdown file here,
+      // including newly added agent documents that it cannot name in advance.
+      if (/^docs\/agents\/(?:.+\/)?[^/]+\.md$/.test(path) && existsSync(new URL("tools/docs-policy-consistency.test.mjs", repoRoot))) {
+        node.add("tools/docs-policy-consistency.test.mjs");
+      }
       labels.add("docs");
       continue;
     }

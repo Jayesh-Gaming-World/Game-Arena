@@ -13,7 +13,7 @@ Only maintainers can run the Code Review Agent.
 
 ## Responsibilities
 
-- Reviews only when the CI Agent sends a `ci-review-request` for an admitted
+- Reviews only when the CI Agent sends a `ci-review-request` for a
   ready PR whose current head is all green. A review request the CI Agent
   sends by direct message counts the same as a `ci-review-request:<sha>`
   comment.
@@ -108,7 +108,7 @@ or reviews a head that isn't green.
 
 ## Before any PR work
 
-Before opening, pushing, reviewing, admitting or merging any PR, fetch the
+Before opening, pushing, reviewing or merging any PR, fetch the
 latest `main` and re-read the rule files: `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
 `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and `.github/**`

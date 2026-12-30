@@ -374,12 +374,19 @@ export async function cancelPullRequestRuns(env, opts = {}) {
 
   const cancelled = [];
   let partial = false;
+  let currentRunAlreadyCancelled = false;
   for (const [id, name] of targets) {
     const res = await api(env, "POST", "/repos/" + repo + "/actions/runs/" + id + "/cancel", fetchImpl);
     if (res.ok) {
       cancelled.push(id);
       log("Requested cancellation of run " + id + " (" + name + ").");
     } else if (res.status === 409) {
+      // The gate-fail-fast watcher for the same failed check may have cancelled
+      // this Lobby startup run first. Still notify the author in that case.
+      if (id === runId) {
+        const after = await api(env, "GET", "/repos/" + repo + "/actions/runs/" + id, fetchImpl);
+        if (after.ok && after.body && after.body.conclusion === "cancelled") currentRunAlreadyCancelled = true;
+      }
       log("Run " + id + " (" + name + ") had already finished; nothing to cancel.");
     } else {
       partial = true;
@@ -387,6 +394,9 @@ export async function cancelPullRequestRuns(env, opts = {}) {
     }
   }
   if (cancelled.length) {
+    await postStoppedComment(env, { ...opts, cancelled: true, partial });
+  } else if (currentRunAlreadyCancelled) {
+    log("This Lobby startup run was already cancelled after the mandatory check failed; posting the CI stopped comment.");
     await postStoppedComment(env, { ...opts, cancelled: true, partial });
   }
   return { cancelled, skipped: false };
@@ -404,6 +414,10 @@ export async function runWorker(env, opts = {}) {
     return;
   }
   log("Mandatory check " + env.MANDATORY_CHECK + " completed with conclusion " + wait.conclusion + ".");
+  if (wait.conclusion !== "failure") {
+    log("Not cancelling: " + (env.MANDATORY_CHECK || "the mandatory check") + " concluded " + wait.conclusion + ", not failure.");
+    return;
+  }
   await cancelPullRequestRuns(env, wait.jobId ? { ...opts, jobId: wait.jobId } : opts);
 }
 

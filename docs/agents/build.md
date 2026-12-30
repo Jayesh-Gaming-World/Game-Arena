@@ -4,7 +4,7 @@
 
 ## Before any PR work
 
-Before opening, pushing, reviewing, admitting or merging any PR, fetch the
+Before opening, pushing, reviewing or merging any PR, fetch the
 latest `main` and re-read the rule files: `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
 `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md` and `.github/**`
@@ -185,7 +185,7 @@ choose their own actor names freely.
 
 ## Never
 
-The Build Agent never admits, reviews or merges a pull request, never posts
+The Build Agent never reviews or merges a pull request, never posts
 `ci-review-request`, never requests or performs reruns, never pushes empty
 commits, never rebases or force-pushes, never edits any rule file, and never
 commits local-only `docker-compose.yml` changes. It changes the tracked

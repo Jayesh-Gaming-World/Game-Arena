@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { BROWSER_SUITES, HARDCORE_SHARDS, LOBBY_MATRIX, browserCommands, hardcoreCasePlan } from "./ci-browser-suites.mjs";
 import { BROWSER_CHECKS, affectedChecks, planOutputs } from "./ci-affected-checks.mjs";
 
-// This baseline is the previous workflow's entire command list. Changing it
-// intentionally requires a review of how each old case is covered.
+// This baseline preserves the prior workflow commands and adds new coverage
+// only when the matching feature requires it.
 const oldCommands = {
   "Lobby smoke": ["dialogs --smoke"],
   "Lobby startup performance": ["lobby-startup"],
@@ -14,7 +14,7 @@ const oldCommands = {
   "Active Players UI": ["active-players"],
   "Git Workflow UI": ["git-workflow"],
   "Test Suites UI": ["test-suites"],
-  "Agent Communication UI": ["agent-communication"],
+  "Agent Communication UI": ["agent-communication", "agent-collaboration", "agent-management"],
   "Arena Shop UI": ["shop"],
   "Fast Hoops UI": ["fast-hoops"],
   "Fast Hoops idle UI": ["hoops-idle"],

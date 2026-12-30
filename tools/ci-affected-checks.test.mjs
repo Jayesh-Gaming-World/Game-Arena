@@ -225,6 +225,9 @@ test("Agent Communication dashboard changes run the Agent Communication UI brows
   assert.deepEqual(run(["client/src/dev/AgentCommunicationPage.web.tsx"]), ["Agent Communication UI"]);
   assert.deepEqual(run(["client/src/dev/agentCommunicationModel.ts"]), ["Agent Communication UI"]);
   assert.ok(run(["backend/app/dev_agent_communication.py"]).includes("Agent Communication UI"));
+  for (const path of ["tools/agent-collaboration.browser.mjs", "client/src/dev/AgentCollaborationPage.web.tsx", "client/src/dev/agentCollaborationModel.ts", "backend/app/agent_work.py", "backend/app/dev_agent_work.py", "backend/tests/test_agent_work.py", "backend/tests/test_dev_agent_work.py", "tools/agent-management.browser.mjs", "client/src/dev/AgentManagementPage.web.tsx", "client/src/dev/agentManagementModel.ts", "backend/app/agent_management.py", "backend/app/dev_agent_management.py", "backend/app/distributed_review.py", "backend/tests/test_agent_management.py", "backend/tests/test_dev_agent_management.py", "backend/tests/test_distributed_review.py"]) {
+    assert.deepEqual(run([path]), ["Agent Communication UI"], path + " selects the collaboration browser checks");
+  }
   assert.ok(LOBBY_MATRIX.some(entry => entry.check === "Agent Communication UI" && entry.suite === "Agent Communication UI"));
 });
 
@@ -298,6 +301,19 @@ test("pushes to main and manual runs run every backend and Node test", () => {
   }
 });
 
+test("every Markdown file under docs/agents selects the docs policy consistency test", () => {
+  for (const file of ["docs/agents/maintainer/ci.md", "docs/agents/maintainer/code-review.md", "docs/agents/new-policy.md", "docs/agents/contributor/agent.md", "docs/agents/contributor/nested/agent.md"]) {
+    const result = gate([file]);
+    assert.ok(Array.isArray(result.node) && result.node.includes("tools/docs-policy-consistency.test.mjs"), file);
+    assert.deepEqual(result.backend, [], file);
+    assert.equal(result.web, false, file);
+  }
+  for (const file of ["docs/agents-other/agent.md", "docs/agents/contributor/notes.txt"]) {
+    const result = gate([file]);
+    assert.ok(Array.isArray(result.node) && !result.node.includes("tools/docs-policy-consistency.test.mjs"), file);
+  }
+});
+
 test("docs-only changes run no backend tests and no web build", () => {
   for (const file of ["docs/ci.md", "docs/ci-commands.md"]) {
     const result = gate([file, "README.md"]);
@@ -367,7 +383,8 @@ test("an unknown path runs every backend and Node test", () => {
 test("the security job uses the gate scope and keeps the full commands for main", () => {
   const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
   assert.match(workflow, /--gate-scope/);
-  assert.match(workflow, /bash tools\/test-backend\.sh\n/);
+  assert.match(workflow, /bash tools\/test-backend\.sh \$BACKEND_SCOPE/);
+  assert.match(workflow, /python3 tools\/ci-security-shards\.py plan/);
   assert.match(workflow, /node --test tools\/\*\.test\.mjs/);
   assert.match(workflow, /python3 tools\/check_db_guard\.py/);
 });

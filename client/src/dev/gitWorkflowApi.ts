@@ -25,3 +25,11 @@ export function gitWorkflowErrorMessage(error: unknown): string {
   }
   return "Could not load workflow. Check your connection and try again.";
 }
+
+/** A targeted, authenticated policy update; never infer success from the requested value. */
+export function setRepairDelegation(apiBase: string, token: string, prNumber: number, enabled: boolean): Promise<{ pr_number: number; enabled: boolean; updated_at: string | null }> {
+  return apiRequest(apiBase, `/api/dev/git-workflow/${prNumber}/repair-delegation`, {
+    method: "PUT", cache: "no-store", headers: { ...authHeaders(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+}

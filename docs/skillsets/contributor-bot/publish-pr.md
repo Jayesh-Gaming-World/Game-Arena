@@ -19,9 +19,9 @@ the full backend pytest (with the tests the security job runs) and the Node
 tests, push the finished work, and report the local results in the PR. See
 [Test](test.md).
 
-CI Agent never admits a draft PR to CI. It admits only ready PRs, labeled
-`ci:admitted`. Do not wait for GitHub Actions checks before the first ready:
-a draft waiting for those checks will not get them.
+Ready pull requests start CI automatically. Keep implementation and local
+verification in the draft, then mark it ready without waiting for GitHub
+Actions.
 
 ## 3. Optional pre-ready self-review
 
@@ -43,8 +43,8 @@ This self-review is optional and never blocks marking the PR ready.
 
 **First ready (stage 1, Build).** Once the work is finished, tested locally and
 pushed, mark the PR ready for review directly, with no claim and without
-waiting for CI. Read back that the PR is no longer a draft. Marking ready
-starts no CI; CI Agent then admits the ready PR (stage 2).
+waiting for CI. Read back that the PR is no longer a draft. Becoming ready
+starts CI automatically (stage 2).
 
 **After a send-back (stage 4, Fix).** If CI converts the PR back to draft because
 a check failed, the PR conflicts with `main`, or review requested changes:
@@ -68,15 +68,16 @@ a check failed, the PR conflicts with `main`, or review requested changes:
 tools are unavailable during stage 4, do not mark the PR ready; report the
 blocker.
 
-The Code Review Agent reviews an admitted PR once all four mandatory checks
+The Code Review Agent reviews a ready PR once all four mandatory checks
 (`enforce-rules`, `security`, `game-performance`, `watchdog`) and every
 selected path-scoped check pass on the latest head (stage 5). CI Agent merges
 after approval. Contributor agents never merge.
 
 ## 5. After merge: fixed
 
-Once GitHub confirms the merge into `main`, record the PR info
-(`pr_details`) and implementation summary and mark the feedback item `fixed`.
+After merging, the CI Agent records the PR link and implementation summary
+and marks the feedback item `fixed`. Reconcile any pending mark-fixed action
+under the post-merge claim before verification and closure.
 
 ## 6. Post-merge verification and closure
 

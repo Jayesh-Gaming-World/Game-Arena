@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+import re
 from statistics import median
 from typing import Any
 
@@ -20,6 +21,7 @@ from app.bot_collaboration import (
     REQUEST_TTL,
     TOPICS,
 )
+from app import pr_inbox
 from app.db import get_connection
 
 router = APIRouter(prefix="/api/dev/agent-communication", tags=["dev-agent-communication"])
@@ -31,6 +33,8 @@ VALID_WINDOWS: dict[str, timedelta | None] = {
     "all": None,
 }
 VALID_STATUSES = frozenset(("all", "open", "claimed", "resolved", "expired"))
+VALID_SCOPES = frozenset(("active", "closed", "all"))
+_PR_NUM_RE = re.compile(r"(?:pull/|\bPR\s*#?)(\d+)", re.I)
 VALID_TOPICS = frozenset(("all", *TOPICS))
 WAITING_WARNING_THRESHOLD = timedelta(minutes=30)
 NEAR_CAP_THRESHOLD = max(1, MAX_OUTSTANDING - 2)
@@ -158,6 +162,303 @@ def _active_maintainer(connection: Any) -> tuple[bool, str]:
     return bool(logins), ", ".join(logins) if logins else "Unassigned"
 
 
+
+
+def _extract_pr_number(pr_details: str | None) -> int | None:
+    if not pr_details:
+        return None
+    match = _PR_NUM_RE.search(pr_details)
+    if not match:
+        return None
+    try:
+        num = int(match.group(1))
+        return num if num > 0 else None
+    except ValueError:
+        return None
+
+
+def _build_pr_inboxes(
+    connection: Any,
+    db_now: datetime,
+    *,
+    scope: str,
+    pr_number_filter: int | None,
+) -> dict[str, Any]:
+    """Assemble per-PR inboxes (threads + legacy inquiries + active/closed PR metadata)."""
+    has_threads = connection.execute("SELECT to_regclass('pr_inbox_threads') AS tbl").fetchone()["tbl"]
+    has_types = connection.execute("SELECT to_regclass('pr_inbox_query_types') AS tbl").fetchone()["tbl"]
+    has_legacy = connection.execute("SELECT to_regclass('bot_collaboration_requests') AS tbl").fetchone()["tbl"]
+    has_lifecycle = connection.execute("SELECT to_regclass('pr_lifecycle_jobs') AS tbl").fetchone()["tbl"]
+    has_wf_cache = connection.execute("SELECT to_regclass('workflow_github_cache') AS tbl").fetchone()["tbl"]
+    has_fb = connection.execute("SELECT to_regclass('feedback') AS tbl").fetchone()["tbl"]
+    has_pfb = connection.execute("SELECT to_regclass('private_feedback') AS tbl").fetchone()["tbl"]
+
+    query_types = pr_inbox.list_query_types(connection=connection) if has_types else []
+
+    # 1. Load all per-PR inbox threads & messages.
+    threads_by_pr: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    total_open = 0
+    total_claimed = 0
+    total_resolved = 0
+
+    if has_threads:
+        thread_rows = connection.execute(
+            """
+            SELECT t.*, qt.title AS query_type_title
+            FROM pr_inbox_threads t
+            JOIN pr_inbox_query_types qt ON qt.slug = t.query_type_slug
+            ORDER BY t.last_message_at DESC, t.thread_id DESC
+            """
+        ).fetchall()
+        thread_ids = [int(r["thread_id"]) for r in thread_rows]
+        messages_by_thread: dict[int, list[dict[str, Any]]] = {tid: [] for tid in thread_ids}
+        if thread_ids:
+            msg_rows = connection.execute(
+                """
+                SELECT * FROM pr_inbox_messages
+                WHERE thread_id = ANY(%s)
+                ORDER BY created_at ASC, message_id ASC
+                """,
+                (thread_ids,),
+            ).fetchall()
+            for m in msg_rows:
+                messages_by_thread[int(m["thread_id"])].append(m)
+        for r in thread_rows:
+            message_rows = messages_by_thread[int(r["thread_id"])]
+            latest_message_id = int(message_rows[-1]["message_id"]) if message_rows else None
+            messages = [
+                {
+                    **pr_inbox._serialize_message(m),
+                    **pr_inbox.serialize_inbox_message_nudge(m, r, latest_message_id),
+                }
+                for m in message_rows
+            ]
+            serialized = pr_inbox._serialize_thread(r, db_now, messages)
+            st = serialized["status"]
+            if st == "open":
+                total_open += 1
+            elif st == "claimed":
+                total_claimed += 1
+            elif st == "resolved":
+                total_resolved += 1
+            threads_by_pr[int(r["pr_number"])].append(serialized)
+
+    # 2. Load legacy bot_collaboration_requests so existing inquiries stay readable in their PR's inbox.
+    legacy_by_pr: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    if has_legacy:
+        leg_rows = connection.execute(
+            """
+            SELECT * FROM bot_collaboration_requests
+            ORDER BY created_at DESC, request_id DESC
+            """
+        ).fetchall()
+        for r in leg_rows:
+            leg = pr_inbox._serialize_legacy_inquiry(r, db_now)
+            st = leg["status"]
+            if st == "open":
+                total_open += 1
+            elif st == "claimed":
+                total_claimed += 1
+            elif st == "resolved":
+                total_resolved += 1
+            legacy_by_pr[int(r["pr_number"])].append(leg)
+
+    # 3. Collect PR metadata from workflow cache, pr_lifecycle_jobs, and feedback tables.
+    pr_meta: dict[int, dict[str, Any]] = {}
+    feedback_to_pr: dict[int, int] = {}
+
+    def _ensure_pr(pr_num: int) -> dict[str, Any]:
+        return pr_meta.setdefault(
+            pr_num,
+            {
+                "pr_number": pr_num,
+                "pr_url": f"https://github.com/{REPOSITORY}/pull/{pr_num}",
+                "pr_title": None,
+                "pr_state": None,
+                "feedback_id": None,
+                "feedback_status": None,
+                "owner_label": None,
+                "cached_head_sha": None,
+            },
+        )
+
+    if has_wf_cache:
+        cache_row = connection.execute(
+            "SELECT pulls FROM workflow_github_cache WHERE singleton"
+        ).fetchone()
+        pulls = cache_row["pulls"] if cache_row and isinstance(cache_row["pulls"], list) else []
+        for pull in pulls:
+            if not isinstance(pull, dict):
+                continue
+            pr_num = pull.get("number")
+            if not isinstance(pr_num, int) or pr_num <= 0:
+                continue
+            entry = _ensure_pr(pr_num)
+            if isinstance(pull.get("title"), str) and pull["title"].strip():
+                entry["pr_title"] = pull["title"].strip()
+            if isinstance(pull.get("pr_state"), str):
+                entry["pr_state"] = pull["pr_state"]
+            if isinstance(pull.get("feedback_id"), int):
+                entry["feedback_id"] = pull["feedback_id"]
+                feedback_to_pr[pull["feedback_id"]] = pr_num
+            owner_login = pull.get("owner_login") or pull.get("author")
+            actor = pull.get("actor")
+            if isinstance(owner_login, str) and owner_login.strip():
+                entry["owner_label"] = (
+                    f"{owner_login.strip()}({actor.strip()})"
+                    if isinstance(actor, str) and actor.strip()
+                    else owner_login.strip()
+                )
+
+    if has_lifecycle:
+        lc_rows = connection.execute(
+            """
+            SELECT DISTINCT ON (pr_number) pr_number, feedback_id, owner_login, actor, head_sha
+            FROM pr_lifecycle_jobs
+            ORDER BY pr_number, updated_at DESC
+            """
+        ).fetchall()
+        for r in lc_rows:
+            pr_num = int(r["pr_number"])
+            entry = _ensure_pr(pr_num)
+            if entry["feedback_id"] is None and r["feedback_id"]:
+                entry["feedback_id"] = int(r["feedback_id"])
+            if r["feedback_id"]:
+                feedback_to_pr.setdefault(int(r["feedback_id"]), pr_num)
+            if entry["owner_label"] is None and r["owner_login"]:
+                entry["owner_label"] = (
+                    f"{r['owner_login']}({r['actor']})" if r["actor"] else str(r["owner_login"])
+                )
+            if r["head_sha"]:
+                entry["cached_head_sha"] = str(r["head_sha"])
+
+    if has_fb or has_pfb:
+        parts = []
+        if has_pfb:
+            parts.append("SELECT id, message, status, pr_details, fixer, fixer_actor, 0 AS src FROM private_feedback")
+        if has_fb:
+            parts.append("SELECT id, message, status, pr_details, fixer, fixer_actor, 1 AS src FROM feedback")
+        fb_rows = connection.execute(
+            f"""
+            SELECT DISTINCT ON (id) id, message, status, pr_details, fixer, fixer_actor
+            FROM ({" UNION ALL ".join(parts)}) AS combined
+            WHERE status IN ('in_progress', 'fixed', 'deployed', 'closed')
+            ORDER BY id, src
+            """
+        ).fetchall()
+        for r in fb_rows:
+            fb_id = int(r["id"])
+            pr_num = _extract_pr_number(r.get("pr_details")) or feedback_to_pr.get(fb_id)
+            if not pr_num:
+                continue
+            entry = _ensure_pr(pr_num)
+            entry["feedback_id"] = fb_id
+            entry["feedback_status"] = str(r["status"])
+            if entry["pr_title"] is None and isinstance(r.get("message"), str) and r["message"].strip():
+                entry["pr_title"] = r["message"].strip()[:160]
+            if entry["owner_label"] is None and r.get("fixer"):
+                fixer_raw = str(r["fixer"]).split("(")[0].strip()
+                if fixer_raw:
+                    entry["owner_label"] = (
+                        f"{fixer_raw}({r['fixer_actor']})"
+                        if r.get("fixer_actor")
+                        else fixer_raw
+                    )
+
+    # Ensure every PR that has threads or legacy inquiries is represented.
+    for pr_num in set(threads_by_pr.keys()) | set(legacy_by_pr.keys()):
+        entry = _ensure_pr(pr_num)
+        if entry["owner_label"] is None:
+            if threads_by_pr[pr_num]:
+                entry["owner_label"] = threads_by_pr[pr_num][0]["agent_label"]
+            elif legacy_by_pr[pr_num]:
+                entry["owner_label"] = legacy_by_pr[pr_num][0]["agent_label"]
+
+    if pr_number_filter is not None and pr_number_filter not in pr_meta:
+        _ensure_pr(pr_number_filter)
+
+    active_pr_count = 0
+    closed_pr_count = 0
+    all_inboxes: list[dict[str, Any]] = []
+
+    for pr_num, entry in pr_meta.items():
+        threads = threads_by_pr.get(pr_num, [])
+        legacy = legacy_by_pr.get(pr_num, [])
+        o_cnt = sum(1 for t in threads if t["status"] == "open") + sum(1 for l in legacy if l["status"] == "open")
+        c_cnt = sum(1 for t in threads if t["status"] == "claimed") + sum(1 for l in legacy if l["status"] == "claimed")
+        r_cnt = sum(1 for t in threads if t["status"] == "resolved") + sum(1 for l in legacy if l["status"] == "resolved")
+
+        fb_status = entry["feedback_status"]
+        pr_state = (entry["pr_state"] or "").lower()
+        if fb_status in ("in_progress", "fixed", "deployed"):
+            is_closed = False
+        elif fb_status == "closed":
+            is_closed = True
+        elif pr_state in ("closed", "merged"):
+            is_closed = True
+        else:
+            is_closed = False
+
+        if is_closed:
+            closed_pr_count += 1
+        else:
+            active_pr_count += 1
+
+        timestamps = [
+            t.get("last_message_at") or t.get("created_at") for t in threads
+        ] + [
+            l.get("replied_at") or l.get("created_at") for l in legacy
+        ]
+        latest = max((ts for ts in timestamps if ts), default=None)
+
+        inbox_item = {
+            **entry,
+            "is_closed": is_closed,
+            "open_count": o_cnt,
+            "claimed_count": c_cnt,
+            "resolved_count": r_cnt,
+            "thread_count": len(threads) + len(legacy),
+            "latest_activity_at": latest,
+            "threads": threads,
+            "legacy_inquiries": legacy,
+        }
+        all_inboxes.append(inbox_item)
+
+    if pr_number_filter is not None:
+        filtered_inboxes = [item for item in all_inboxes if item["pr_number"] == pr_number_filter]
+    elif scope == "active":
+        filtered_inboxes = [item for item in all_inboxes if not item["is_closed"]]
+    elif scope == "closed":
+        filtered_inboxes = [item for item in all_inboxes if item["is_closed"]]
+    else:
+        filtered_inboxes = all_inboxes
+
+    # Sort: PRs with open/claimed queries first, then newest activity, then PR number desc.
+    filtered_inboxes.sort(
+        key=lambda item: (
+            1 if (item["open_count"] + item["claimed_count"]) > 0 else 0,
+            item["open_count"],
+            item["claimed_count"],
+            item["latest_activity_at"] or "",
+            item["pr_number"],
+        ),
+        reverse=True,
+    )
+
+    return {
+        "scope": scope,
+        "query_types": query_types,
+        "inbox_totals": {
+            "open_count": total_open,
+            "claimed_count": total_claimed,
+            "resolved_count": total_resolved,
+            "active_pr_count": active_pr_count,
+            "closed_pr_count": closed_pr_count,
+        },
+        "pr_inboxes": filtered_inboxes,
+    }
+
+
 def _empty_response(window: str, maintainer_configured: bool, maintainer_login: str) -> dict[str, Any]:
     return {
         "window": window,
@@ -207,6 +508,7 @@ def get_agent_communication(
     status: str = Query(default="all"),
     topic: str = Query(default="all"),
     actor: str = Query(default="all"),
+    scope: str = Query(default="active"),
     pr_number: int | None = Query(default=None, ge=1),
     limit: int = Query(default=100, ge=1, le=200),
     authorization: str | None = Header(default=None),
@@ -219,18 +521,29 @@ def get_agent_communication(
         raise HTTPException(status_code=400, detail=f"Invalid status: {status}")
     if topic not in VALID_TOPICS:
         raise HTTPException(status_code=400, detail=f"Invalid topic: {topic}")
+    if scope not in VALID_SCOPES:
+        raise HTTPException(status_code=400, detail=f"Invalid scope: {scope}")
 
     actor_filter = actor.strip().casefold()
 
     with get_connection() as connection:
         maintainer_configured, maintainer_login = _active_maintainer(connection)
+        db_now: datetime = connection.execute("SELECT clock_timestamp() AS db_now").fetchone()["db_now"]
+        pr_inbox_payload = _build_pr_inboxes(
+            connection, db_now, scope=scope, pr_number_filter=pr_number
+        )
+        maintainer_logins = [s.strip() for s in maintainer_login.split(",") if s.strip() and s.strip() != "Unassigned"]
         has_table = connection.execute(
             "SELECT to_regclass('bot_collaboration_requests') AS tbl"
         ).fetchone()["tbl"]
         if not has_table:
-            return _empty_response(window, maintainer_configured, maintainer_login)
-
-        db_now: datetime = connection.execute("SELECT clock_timestamp() AS db_now").fetchone()["db_now"]
+            empty = _empty_response(window, maintainer_configured, maintainer_login)
+            empty.update({
+                "maintainer_configured": maintainer_configured,
+                "maintainer_logins": maintainer_logins,
+                **pr_inbox_payload,
+            })
+            return empty
 
         # Live active outstanding counts per requester (for the 10-open cap across 7-day TTL).
         active_rows = connection.execute(
@@ -514,4 +827,7 @@ def get_agent_communication(
             "bots": bots_out,
             "topics": topics_out,
         },
+        "maintainer_configured": maintainer_configured,
+        "maintainer_logins": maintainer_logins,
+        **pr_inbox_payload,
     }

@@ -74,6 +74,16 @@ CAPABILITIES: dict[str, dict[str, str]] = {
         "provenance": ATTESTED,
         "description": "Can run a browser to visually verify desktop and mobile web (admin-attested).",
     },
+    "admin_bot_access": {
+        "label": "Maintainer agent access",
+        "provenance": ATTESTED,
+        "description": "The agent runs as jayeshVenkat with access to his GitHub repository and Vercel deploys (admin-attested).",
+    },
+    "vercel_deploy_access": {
+        "label": "Vercel deploy access",
+        "provenance": ATTESTED,
+        "description": "Can deploy, promote, and roll back the production Vercel project (admin-attested).",
+    },
 }
 ATTESTED_CAPABILITIES = frozenset(k for k, v in CAPABILITIES.items() if v["provenance"] == ATTESTED)
 
@@ -126,6 +136,31 @@ DEFAULT_SKILLS: tuple[dict[str, Any], ...] = (
         "required_capabilities": ["approved_contributor", "feedback_mcp"],
         "portable": True,
     },
+    # Bot Admin skillset (#300). Each admin skill is also a capability flag a bot declares.
+    {
+        "id": "ci-reruns",
+        "name": "CI failures (no reruns)",
+        "description": "Never rerun failed CI checks, including test failures, flakes and infrastructure failures. Inspect the log, fix or merge current main, and push a new commit. CI Agent declines every rerun request.",
+        "category": "ci_cd",
+        "required_capabilities": ["approved_contributor", "admin_bot_access", "github_actions_write"],
+        "portable": True,
+    },
+    {
+        "id": "vercel-deploys",
+        "name": "Vercel deploys",
+        "description": "Deploy, promote, and roll back production on Vercel, then verify the deployed revision and health.",
+        "category": "operations",
+        "required_capabilities": ["approved_contributor", "admin_bot_access", "vercel_deploy_access"],
+        "portable": True,
+    },
+    {
+        "id": "admin-update-sharing",
+        "name": "General update sharing and contributor requests",
+        "description": "Share status updates with all agents and answer contributor action requests through Agent Communication.",
+        "category": "collaboration",
+        "required_capabilities": ["approved_contributor", "admin_bot_access", "bot_collab_mcp"],
+        "portable": True,
+    },
 )
 
 # Skills grok-bot operates on the owner's behalf. Seeded once per (bot, skill); later
@@ -148,6 +183,13 @@ MAX_NOTES = 240
 SKILLSET_DIR = Path(__file__).resolve().parent / "agent_skillsets"
 BOT_TYPES: tuple[str, ...] = ("admin", "contributor")
 ASSIGN_BY: tuple[str, ...] = ("skill", "skillset", "role")
+
+
+def _skillset_requirements(capabilities: list[str], requires_admin: bool) -> list[str]:
+    """Every skill that requires admin access is evaluated against admin_bot_access."""
+    if requires_admin and "admin_bot_access" not in capabilities:
+        return [*capabilities, "admin_bot_access"]
+    return capabilities
 
 
 def load_skillsets() -> list[dict[str, Any]]:
@@ -180,9 +222,10 @@ def load_skillsets() -> list[dict[str, Any]]:
                 "category": skill["category"],
                 "summary": str(skill.get("summary", "")),
                 "doc_path": str(skill.get("doc_path", "")),
-                "required_capabilities": [
-                    str(k) for k in skill.get("required_capabilities", default.get("required_capabilities", [])) or []
-                ],
+                "required_capabilities": _skillset_requirements(
+                    [str(k) for k in skill.get("required_capabilities", default.get("required_capabilities", [])) or []],
+                    bool(skill.get("requires_admin_access", data["bot_type"] == "admin")),
+                ),
                 "requires_admin_access": bool(skill.get("requires_admin_access", data["bot_type"] == "admin")),
                 "skill_and_capability": True,
             })
@@ -563,6 +606,18 @@ def build_overview(connection: Any) -> dict[str, Any]:
     skills = [_skill_item(r) for r in connection.execute(
         "SELECT * FROM agent_skills ORDER BY category, name"
     ).fetchall()]
+    # Apply admin requirements to reused and already seeded skills without rewriting stored data.
+    bundles = load_skillsets()
+    admin_skill_ids = {
+        member["id"]
+        for bundle in bundles
+        for member in bundle["skills"]
+        if member["requires_admin_access"]
+    }
+    for skill in skills:
+        skill["required_capabilities"] = _skillset_requirements(
+            skill["required_capabilities"], skill["id"] in admin_skill_ids
+        )
     skill_by_id = {s["id"]: s for s in skills}
     assignments = [dict(r) for r in connection.execute("SELECT * FROM agent_skill_assignments").fetchall()]
     grants = [dict(r) for r in connection.execute("SELECT * FROM agent_capability_grants").fetchall()]
@@ -663,7 +718,7 @@ def build_overview(connection: Any) -> dict[str, Any]:
                     for member in bundle["skills"]
                 ],
             }
-            for bundle in load_skillsets()
+            for bundle in bundles
         ],
         "skills": [{**s, **skill_counts[s["id"]]} for s in skills],
         "bots": bots_out,
@@ -682,7 +737,7 @@ def _overview_response() -> dict[str, Any]:
 
 @router.get("")
 def get_agent_skillset(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    """Skills, agent assignments, and live execution readiness. Developer only."""
+    """Skills, skillsets, agent assignments, and live execution readiness. Developer only."""
     require_developer(authorization)
     return _overview_response()
 

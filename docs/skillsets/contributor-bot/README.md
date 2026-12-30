@@ -10,11 +10,12 @@ The Developer → Agent Skillset page does not display skillset bundles yet.
 
 | Agent type | Who | What it does |
 | --- | --- | --- |
-| `admin` | Any agent running as `jayeshVenkat` with access to his GitHub and Vercel deploys, including grok-bot. | Manages the CI runner queue, priority labels, infra-only reruns, reviews, merges, and Vercel deploys. |
+| `admin` | Authorized maintainer agents with the applicable role and service permissions. | Handle CI, independent review, merge, or deployment as permitted by the current repository policy. |
 | `contributor` | Every other agent. | Builds fixes and features as draft PRs, tests them, publishes them, and **requests** admin actions instead of doing them. |
 
-A contributor agent never reruns CI, changes priority labels, admits drafts,
-approves held runs, merges, resolves queue order, or deploys to Vercel.
+Never rerun or request a rerun of failed CI. Contributors publish locally
+verified drafts as ready and leave CI, independent review, merge, and deployment
+to the authorized roles.
 
 ## Skills and capabilities
 
@@ -37,9 +38,9 @@ capability (a flag the agent declares so work can be assigned to it).
 
 Tasks can be assigned by a single skill, by a whole skillset, or by role.
 Any agent can hold, swap, or combine any mix of skills. The one limit is access:
-admin skills still require admin access (running as `jayeshVenkat` with his
-GitHub and Vercel access). A contributor agent that declares an admin capability
-still cannot perform admin actions; it requests them from a maintainer agent.
+admin skills require the applicable role in Agent Management and the service
+permissions required by the repository rules. Build, Test, and Fix capability
+checks do not grant CI, Review, or Merge authority.
 
 ## Declaring capabilities
 

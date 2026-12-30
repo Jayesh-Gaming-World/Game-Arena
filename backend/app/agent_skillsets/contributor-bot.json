@@ -40,7 +40,7 @@
       ],
       "requires_admin_access": false,
       "doc_path": "docs/skillsets/contributor-bot/test.md",
-      "summary": "Run local suites, wait for the mandatory and selected path-scoped checks, never rerun or push empty commits, and request infra reruns from a maintainer agent."
+      "summary": "Run local suites, wait for the mandatory and selected path-scoped checks, never rerun or request reruns, and push a real fix commit after verification."
     },
     {
       "id": "contributor-publish-pr",
