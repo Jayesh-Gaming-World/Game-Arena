@@ -10,7 +10,6 @@ secrets, or credential values.
 from __future__ import annotations
 
 import json
-import os
 import re
 from typing import Any, Literal
 
@@ -18,6 +17,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app.auth import require_developer
+from app.contributors import has_active_mcp_owner
 from app.db import get_connection
 
 router = APIRouter(prefix="/api/dev/agent-skillset", tags=["dev-agent-skillset"])
@@ -139,7 +139,6 @@ CAPABILITY_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
 LOGIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38})$")
 ACTOR_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 GITHUB_REPORTER_RE = re.compile(r"^\s*@?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\s*\(GitHub\)\s*$")
-MAINTAINER_ID_ENV = "BOT_COLLAB_MAINTAINER_GITHUB_ID"
 MAX_NAME = 80
 MAX_DESCRIPTION = 400
 MAX_NOTES = 240
@@ -374,8 +373,9 @@ def _discover_bots(connection: Any, assignments: list[dict[str, Any]], grants: l
     return index
 
 
-def _maintainer_configured() -> bool:
-    return re.fullmatch(r"[1-9][0-9]{0,19}", os.environ.get(MAINTAINER_ID_ENV, "").strip()) is not None
+def _maintainer_configured(connection: Any) -> bool:
+    """The maintainer mailbox is available while an active Owner role exists in Private Contributors."""
+    return has_active_mcp_owner(connection)
 
 
 def _evaluate_capability(
@@ -402,8 +402,8 @@ def _evaluate_capability(
                 remediation = "Restore the account in Developer → Private Contributors."
         elif key == "bot_collab_mcp":
             if not maintainer_configured:
-                status, detail = "missing", f"{MAINTAINER_ID_ENV} is not configured, so new inquiries are disabled."
-                remediation = f"Set {MAINTAINER_ID_ENV} in the deployment environment."
+                status, detail = "missing", "No active Owner role in Private Contributors, so new inquiries are disabled."
+                remediation = "Give a maintainer the Owner role in Developer → Private Contributors."
             elif approved:
                 status, detail = "granted", "Approved contributor and maintainer mailbox configured."
             elif account is None or account.get("status") is None:
@@ -477,7 +477,7 @@ def build_overview(connection: Any) -> dict[str, Any]:
     assignments = [dict(r) for r in connection.execute("SELECT * FROM agent_skill_assignments").fetchall()]
     grants = [dict(r) for r in connection.execute("SELECT * FROM agent_capability_grants").fetchall()]
     index = _discover_bots(connection, assignments, grants)
-    maintainer_configured = _maintainer_configured()
+    maintainer_configured = _maintainer_configured(connection)
 
     assigned: dict[str, dict[str, dict[str, Any]]] = {}
     for row in assignments:

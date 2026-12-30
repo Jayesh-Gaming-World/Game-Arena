@@ -373,7 +373,7 @@ test("one pull request uses at most 7 concurrent jobs across the run and its cal
   assert.equal(MAX_ADMITTED_PRS * heavyPhase, 14);
   const docs = read("docs/ci.md");
   assert.match(docs, /\| \*\*Total\*\* \| \| \*\*7\*\* \| \*\*8\*\* \|/);
-  assert.match(docs, /keeps at most 2 open pull requests labeled `ci:admitted`/);
+  assert.match(docs, /keeps up to 3 admitted pull requests running at once/);
 });
 
 test("main and manual runs use at most 8 concurrent jobs without cancelling main", () => {
