@@ -89,7 +89,8 @@ test("the browser startup check is planned and runs in the separate browser work
   for (const name of MANDATORY) assert.doesNotMatch(browser, new RegExp("needs\\." + name + "\\.result"), name);
   assert.match(browser, /needs\.plan\.outputs\.browser == 'true'/);
   assert.doesNotMatch(browser, /steps\.affected/);
-  assert.match(browser, /node tools\/rollback\.mjs/);
+  assert.doesNotMatch(browser, /node tools\/rollback\.mjs/);
+  assert.match(job("production-alias"), /node tools\/rollback\.mjs/);
 });
 
 test("no workflow cancels superseded runs on main", () => {

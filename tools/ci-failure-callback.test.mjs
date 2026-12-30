@@ -71,6 +71,7 @@ test("cheap checks and every other job neither notify nor receive the webhook se
         assert.equal(count, 1, file + ": " + id);
         continue;
       }
+      if (file === "browser-tests.yml" && id === "notify-browser-failure") continue;
       const reusable = file === "browser-tests.yml" && ["multiplayer", "preview"].includes(id);
       if (reusable) continue;
       // The all-green job (Action 2) calls its own webhook with its own secret.
@@ -95,8 +96,8 @@ test("notification conditions exclude success, cancellation, main pushes and man
     assert.equal(evaluate(() => true, { event_name }), false);
   }
   const lobby = workflows["lobby-smoke.yml"];
-  // Feedback #371: none of these jobs runs on pull requests any more, so the
-  // pull-request-only failure notification never fires from browser tests.
+  // Feedback #371: none of these jobs runs on pull requests any more.
+  // Browser tests failures on main are reported by notify-browser-failure.
   const browsers = workflows["browser-tests.yml"];
   for (const id of ["lobby", "browser", "multiplayer", "preview"]) {
     assert.equal(lobby.jobs[id], undefined, id);

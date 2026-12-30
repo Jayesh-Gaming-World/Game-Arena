@@ -50,8 +50,11 @@ test("the lobby browser job includes both production repositories on main", () =
   const gate = workflow.match(/\n  browser:\n(?:\s*#[^\n]*\n)*\s+if: >-([\s\S]*?)\n    (?:needs:|runs-on:)/)?.[1];
   assert.ok(gate, "Missing browser job condition");
   const repos = [...gate.matchAll(/github\.repository == '([^']+)'/g)].map(match => match[1]);
-  const smoke = workflow.slice(workflow.indexOf("      - name: Check the deployed production alias"), workflow.indexOf("      - name: Restore verified previous deployment"));
-  assert.match(smoke, /if: github\.ref == 'refs\/heads\/main' && \(!inputs\.ref \|\| inputs\.ref == 'main'\)/);
+  const smokeStart = workflow.indexOf("      - name: Check the deployed production alias");
+  const smokeEnd = workflow.indexOf("      - name: Notify grok-bot of CI failure", smokeStart);
+  assert.ok(smokeStart >= 0 && smokeEnd > smokeStart);
+  const smoke = workflow.slice(smokeStart, smokeEnd);
+  assert.match(smoke, /if: needs\.resolve-ref\.outputs\.is_main == 'true'/);
   assert.deepEqual(repos.sort(), [...sites.keys()].sort());
   const selector = `github.repository == '${upstream}' && 'https://${sites.get(upstream)}/' || 'https://${sites.get(fork)}/'`;
   const site = workflow.split("\n").find(line => line.trim().startsWith("SITE:"));

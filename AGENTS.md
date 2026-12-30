@@ -588,7 +588,7 @@ on the pull request fails. Browser checks do not run on pull requests
 (feedback #371). For failed GitHub Actions jobs, see
 [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
 
-Pull requests and pushes to `main` do not run browser checks (feedback #371).
+Pull requests and pushes to `main` do not run the browser test suite (feedback #371).
 The full browser suite runs in the separate Browser tests workflow
 (`browser-tests.yml`), nightly at 10:00 UTC and on manual dispatch; it is not a
 required check and not part of admission (see
@@ -596,7 +596,7 @@ required check and not part of admission (see
 Since feedback #237, the four mandatory checks share the Lobby startup workflow, and a fast `plan` job still builds the dynamic browser matrix, which the separate Browser tests workflow uses (see [mandatory-first CI](docs/ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix)). If a post-merge run on `main` fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
-[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+[path-scoped pull request CI](docs/ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main).
 
 `ci-admission` is green with admitted yes/no. It reads the pull request's
 current labels from the GitHub API and outputs `admitted=true` or

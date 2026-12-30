@@ -38,6 +38,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
+      is_main: ${{ steps.resolve.outputs.is_main }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,9 +46,32 @@ jobs:
           persist-credentials: false
       - name: Record the revision under test
         id: resolve
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           sha="$(git rev-parse HEAD)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          # Empty input means the run ref. Strip refs/heads/ so main and
+          # refs/heads/main are identical; accept the current main commit SHA too.
+          requested="${REQUESTED_REF:-$GITHUB_REF}"
+          normalized="${requested#refs/heads/}"
+          is_main=false
+          if [ "$normalized" = main ]; then
+            is_main=true
+          elif [[ "$normalized" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            prefix="$(printf '%s' "$normalized" | tr 'A-F' 'a-f')"
+            if [ "${sha#"$prefix"}" != "$sha" ]; then
+              if [ "$GITHUB_REF" = refs/heads/main ] && [ "$sha" = "$GITHUB_SHA" ]; then
+                is_main=true
+              else
+                main_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha || true)"
+                if [ -n "$main_sha" ] && [ "$sha" = "$main_sha" ]; then is_main=true; fi
+              fi
+            fi
+          fi
+          echo "is_main=$is_main" >> "$GITHUB_OUTPUT"
           echo "Browser tests run on $sha"
 
   plan:
@@ -285,7 +309,8 @@ jobs:
     # Parallel CI (feedback #317): the plan job decides whether this
     # pull request needs the browser startup check, so it never boots a runner
     # just to skip itself. It starts alongside the mandatory checks.
-    # Pushes to main keep the production alias check and guarded rollback.
+    # Pushes to main run the production alias check and guarded rollback in
+    # lobby-smoke.yml (production-alias). This job repeats only the alias check.
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
       needs.plan.outputs.browser == 'true' &&
@@ -294,7 +319,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     concurrency:
-      group: lobby-deploy-${{ github.ref }}
+      group: browser-tests-startup-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -319,24 +344,13 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/startup.browser.mjs
       - name: Check the deployed production alias
         id: smoke
-        # Only when the tested revision is main itself; a run on another ref
-        # would compare production with a build that was never deployed.
-        if: github.ref == 'refs/heads/main' && (!inputs.ref || inputs.ref == 'main')
+        # Extra nightly check. resolve-ref normalizes empty, main,
+        # refs/heads/main and the main commit SHA to the same result.
+        if: needs.resolve-ref.outputs.is_main == 'true'
         env:
           GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
           SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
         run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
-      - name: Restore verified previous deployment after three startup failures
-        if: >-
-          failure() && !cancelled() && github.event_name == 'push' &&
-          github.ref == 'refs/heads/main' && steps.smoke.outcome == 'failure' &&
-          steps.smoke.outputs.failed_build != ''
-        env:
-          FAILED_BUILD: ${{ steps.smoke.outputs.failed_build }}
-          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-          VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
       - name: Notify grok-bot of CI failure
         if: failure() && github.event_name == 'pull_request'
         continue-on-error: true
@@ -378,3 +392,79 @@ jobs:
       pull-requests: read
       actions: write
       issues: write
+
+  # Reports one failure of a scheduled or dispatched Browser tests run on main.
+  # Uses the existing CI failure callback and leaves a GitHub issue for CI Agent.
+  notify-browser-failure:
+    name: notify-browser-failure
+    needs: [resolve-ref, plan, browser-build, lobby, browser, multiplayer, preview]
+    if: >-
+      !cancelled() &&
+      contains(needs.*.result, 'failure') &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' &&
+      (needs.resolve-ref.result != 'success' || needs.resolve-ref.outputs.is_main == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the main browser failure issue
+        id: issue
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: ${{ toJSON(needs) }}
+          TESTED_SHA: ${{ needs.resolve-ref.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Browser tests failed on main"
+          marker="<!-- browser-tests-main-failure -->"
+          failed="$(jq -r 'to_entries | map(select(.value.result == "failure") | .key) | join(", ")' <<< "$JOBS")"
+          body="$(printf '%s\nCI Agent: investigate this Browser tests failure on main.\n\n- Event: %s\n- Tested commit: %s\n- Failed jobs: %s\n- Run: %s\n\nThis separate workflow does not change pull request admission and does not roll back production.\n' \
+            "$marker" "$GITHUB_EVENT_NAME" "${TESTED_SHA:-$GITHUB_SHA}" "$failed" "$RUN_URL")"
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .user.login == "github-actions[bot]") | select((.body // "") | contains("<!-- browser-tests-main-failure -->")) | .number' | sed -n '1p')" || existing=""
+          if [ -n "$existing" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$existing/comments" -f body="$body" --silent
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" --silent
+          fi
+      - name: Send failure callback to CI Agent
+        id: callback
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          JOBS: ${{ toJSON(needs) }}
+          TESTED_SHA: ${{ needs.resolve-ref.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SECRET:-}" ]; then
+            echo "GROK_FAILFAST_WEBHOOK_SECRET is not set; see the GitHub issue for this failure."
+            exit 0
+          fi
+          JSON="$(jq -nc \
+            --argjson jobs "$JOBS" \
+            --arg event "$GITHUB_EVENT_NAME" \
+            --arg sha "${TESTED_SHA:-$GITHUB_SHA}" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg url "$RUN_URL" \
+            '($jobs | to_entries | map(select(.value.result == "failure") | .key)) as $failed |
+             {action:"completed",source:"actions-callback",
+              workflow_job:{name:("browser-tests: " + ($failed | join(", "))),conclusion:"failure",head_branch:"main",head_sha:$sha,run_id:($run_id|tonumber),html_url:$url},
+              workflow_run:{name:"Browser tests",conclusion:"failure",event:$event,head_branch:"main",head_sha:$sha,id:($run_id|tonumber),html_url:$url}}')"
+          curl -fsS -m 15 --retry 2 -X POST https://api2.cursor.sh/automations/webhook/ed7760b3-d44f-5ff0-9e5c-8af3a26d99a9 \
+            -H "Authorization: Bearer $SECRET" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: workflow_job" \
+            --output /dev/null \
+            -d "$JSON"
+      - name: Report undelivered failure notification
+        if: ${{ !cancelled() && steps.issue.outcome != 'success' }}
+        run: |
+          echo "::error::Could not open or update the GitHub issue for the failed Browser tests run."
+          exit 1

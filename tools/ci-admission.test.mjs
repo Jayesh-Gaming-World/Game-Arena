@@ -136,7 +136,7 @@ test("ready and non-admission label events neither start jobs nor cancel running
     }
   }
   const main = { event_name: "push", ref: "refs/heads/main", run_id: 600, repository: "Jayesh-Gaming-World/Game-Arena", event: {} };
-  assert.deepEqual(selected(main), ["plan", "ci-admission", "security", "game-performance", "watchdog"]);
+  assert.deepEqual(selected(main), ["plan", "ci-admission", "security", "game-performance", "watchdog", "production-alias"]);
   const manual = { ...main, event_name: "workflow_dispatch" };
   assert.deepEqual(selected(manual), ["plan", "ci-admission", "security", "game-performance", "watchdog"]);
   for (const e of [main, manual]) {
@@ -260,10 +260,14 @@ test("admission gate retries API errors and fails loudly without admitting when 
   assert.match(noToken.stdout, /::error/);
 });
 
-test("no Lobby startup job waits for admission; browser suites run outside admission (feedback #371)", () => {
+test("only the main production check waits for admission; browser suites run outside admission (feedback #371)", () => {
   const dependents = Object.entries(lobby.jobs).filter(([name, job]) => name !== "notify-green" && [job.needs ?? []].flat().includes("ci-admission"));
-  assert.deepEqual(dependents.map(([name]) => name), []);
+  assert.deepEqual(dependents.map(([name]) => name), ["production-alias"]);
   for (const [name, job] of Object.entries(lobby.jobs)) {
+    if (name === "production-alias") {
+      assert.match(String(job.if), /github\.event_name == 'push'/);
+      continue;
+    }
     assert.doesNotMatch(String(job.if ?? ""), /needs\.ci-admission/, name + " does not read the admission output");
   }
   // The separate browser workflow never reads ci:admitted or calls ci-admission.
@@ -318,9 +322,9 @@ test("a pull request run uses at most the five initial jobs, and browser tests k
 
   // Every Lobby startup job is one of the kept checks (feedback #371).
   const watchers = ["enforce-rules", "security", "game-performance", "watchdog"].map((gate) => "gate-fail-fast-" + gate);
-  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", ...watchers, "notify-green"].sort());
+  assert.deepEqual(Object.keys(lobby.jobs).sort(), [...initialRoots, "ci-admission", "production-alias", ...watchers, "notify-green"].sort());
   assert.ok(initialRoots.length <= 5);
-  assert.deepEqual(Object.keys(browsers.jobs), ["resolve-ref", "plan", "browser-build", "lobby", "browser", "multiplayer", "preview"]);
+  assert.deepEqual(Object.keys(browsers.jobs), ["resolve-ref", "plan", "browser-build", "lobby", "browser", "multiplayer", "preview", "notify-browser-failure"]);
   assert.deepEqual(Object.keys(multi.jobs), ["multiplayer-plan", "multiplayer-build", "multiplayer-suites", "two-players"]);
   assert.equal(multi.jobs["multiplayer-build"].needs, "multiplayer-plan");
   assert.deepEqual(multi.jobs["multiplayer-suites"].needs, ["multiplayer-plan", "multiplayer-build"]);

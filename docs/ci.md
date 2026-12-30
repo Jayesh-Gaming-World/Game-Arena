@@ -66,9 +66,18 @@ pull request or push CI. Every other test still runs there.
   startup). It runs `plan`, `ci-admission`, `enforce-rules`, `security`
   (backend pytest and `node --test tools/*.test.mjs`), `game-performance`,
   `watchdog`, the `gate-fail-fast` watchers and `notify-green`. It runs no
-  browser or Playwright job: the Lobby startup matrix, the `browser` startup
+  browser test suite: the Lobby startup matrix, the `browser` startup
   check, `manual-browser-build`, the Multiplayer browser suites,
   `two-players` and the isolated `preview` are not part of it.
+- **Production check on every push to `main`.** Lobby startup runs the
+  lightweight `production-alias` job on pushes to `main` only, after `plan`
+  and `ci-admission`, as the previous production check did. It checks out the
+  commit, sets up Node 22 and installs Playwright with Chromium; it builds
+  nothing. It waits for the production deployment of that commit and checks the
+  production alias with `tools/lobby-smoke.mjs`. After three production
+  startup failures it runs the guarded rollback, `tools/rollback.mjs`, under
+  the same conditions as before. It uses the `lobby-deploy` concurrency group
+  on `main`, so a newer push can supersede an older production check.
 - **Browser tests** are `.github/workflows/browser-tests.yml`. It runs the
   full browser suite: `resolve-ref`, `plan`, `browser-build`, the Lobby
   startup matrix, the `browser` startup check, and the called
@@ -82,9 +91,19 @@ pull request or push CI. Every other test still runs there.
   four mandatory checks (`enforce-rules`, `security`, `game-performance` and
   `watchdog`) and `plan` / `ci-admission`. A missing browser check on a pull
   request is expected, not a missing check.
-- The `browser` startup check still checks the deployed production alias when
-  the tested revision is `main` itself. The guarded rollback step runs only on
-  a `push` event, so it no longer runs automatically after a push to `main`.
+- The separate Browser tests workflow also repeats the production alias check
+  in its `browser` job when the tested revision is `main`. `resolve-ref`
+  normalizes the input: an empty input on `main`, `main`, `refs/heads/main`,
+  and the full or abbreviated SHA of the current `main` commit all match.
+  This extra check never rolls back production, and its job concurrency group
+  is separate from the `lobby-deploy` group.
+- **Failure notification.** When a scheduled or dispatched Browser tests run
+  on `main` has a failed job, the final `notify-browser-failure` job opens a
+  GitHub issue titled "Browser tests failed on main" for CI Agent, or comments
+  on that issue if it is still open. It also sends one callback to the existing
+  CI failure webhook (`GROK_FAILFAST_WEBHOOK_SECRET`). Successful and cancelled
+  runs, and runs that test another revision, send nothing. This notification
+  does not change pull request admission.
 
 **Run the browser tests manually.** From a checkout with GitHub CLI access:
 
@@ -333,10 +352,11 @@ Hardcore completion; compare against the full candidate run rather than
 claiming a speedup from a skipped path-scoped suite. Backend parallelism
 from #250 and separate browser-script optimizations from #254 are independent.
 
-## Path-scoped pull request CI and full post-merge CI on main
+## Path-scoped pull request CI and post-merge CI on main
 
-Pull requests and pushes to `main` no longer run browser checks
-(feedback #371). The path selection below still decides which backend and Node
+Pull requests and pushes to `main` no longer run the browser test suite
+(feedback #371). Pushes to `main` still run the `production-alias` job, which
+checks production and performs the guarded rollback. The path selection below still decides which backend and Node
 tests `security` runs, and `plan` still reports which browser checks a change
 would select. Browser tests always run the **full** browser suite: every Lobby
 startup check, the `browser` startup check and the `two-players` Multiplayer

@@ -587,6 +587,59 @@ jobs:
           echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
           exit 1
 
+  # Feedback #371: production monitoring stays on every push to main.
+  # Vercel deploys the pushed commit; the alias check waits for that deploy.
+  # This job tests the deployed site and builds nothing.
+  production-alias:
+    name: production-alias
+    needs: [plan, ci-admission]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena') &&
+      needs.ci-admission.result == 'success' &&
+      needs.ci-admission.outputs.admitted == 'true' &&
+      needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    concurrency:
+      group: lobby-deploy-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-full
+      - name: Install isolated browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check the deployed production alias
+        id: smoke
+        env:
+          SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
+      - name: Restore verified previous deployment after three startup failures
+        if: >-
+          failure() && !cancelled() && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && steps.smoke.outcome == 'failure' &&
+          steps.smoke.outputs.failed_build != ''
+        env:
+          FAILED_BUILD: ${{ steps.smoke.outputs.failed_build }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
+
   # All-green callback (feedback #313, Action 2). Runs once, after every other
   # job in this workflow has finished, and only for an admitted pull request
   # whose run had no failure and no cancellation. It tells grok-bot the whole
@@ -600,7 +653,7 @@ jobs:
   # only re-run enforce-rules, so edited runs send nothing.
   notify-green:
     name: notify-green
-    needs: [plan, ci-admission, enforce-rules, security, game-performance, watchdog, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
+    needs: [plan, ci-admission, enforce-rules, security, game-performance, watchdog, production-alias, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
     if: >-
       !cancelled() &&
       !contains(needs.*.result, 'failure') &&
