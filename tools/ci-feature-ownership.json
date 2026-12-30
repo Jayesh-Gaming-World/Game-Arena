@@ -698,11 +698,11 @@
     "tools/turbo-tracks.browser.mjs": [
       "Turbo Tracks UI"
     ],
-    "tools/bot-actions.browser.mjs": [
-      "Test Suites UI"
-    ],
     "tools/agent-skillset.browser.mjs": [
       "Agent Skillset UI"
+    ],
+    "tools/bot-actions.browser.mjs": [
+      "Test Suites UI"
     ]
   }
 }

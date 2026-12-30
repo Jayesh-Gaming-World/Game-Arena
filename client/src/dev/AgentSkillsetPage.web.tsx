@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "react-native";
 import "./feedbacks.css";
 import "./agentSkillset.css";
@@ -117,16 +117,24 @@ export function AgentSkillsetPage({ apiBase, token, onBack, onClose }: AgentSkil
   const [draft, setDraft] = useState<SkillDraft | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
+  // Every read and write advances this tag; only the latest response may update the page.
+  const requestVersion = useRef(0);
+  const mutating = useRef(false);
+
   const load = useCallback(async (signal?: AbortSignal) => {
+    if (mutating.current) return;
+    const version = ++requestVersion.current;
     setLoading(true);
     setError(null);
     try {
-      setData(await getAgentSkillset(apiBase, token, signal));
+      const result = await getAgentSkillset(apiBase, token, signal);
+      if (version === requestVersion.current && !signal?.aborted) setData(result);
     } catch (err) {
+      if (version !== requestVersion.current || signal?.aborted) return;
       if (err instanceof DOMException && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Failed to load Agent Skillset.");
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
   }, [apiBase, token]);
 
@@ -148,17 +156,24 @@ export function AgentSkillsetPage({ apiBase, token, onBack, onClose }: AgentSkil
   }, [draft, expandedBot, onClose]);
 
   const mutate = async (action: () => Promise<AgentSkillsetResponse>, done: string) => {
+    requestVersion.current += 1;
+    mutating.current = true;
+    setLoading(false);
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      setData(await action());
+      const result = await action();
+      requestVersion.current += 1;
+      setData(result);
       setNotice(done);
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed.");
       return false;
     } finally {
+      requestVersion.current += 1;
+      mutating.current = false;
       setBusy(false);
     }
   };
@@ -252,7 +267,7 @@ export function AgentSkillsetPage({ apiBase, token, onBack, onClose }: AgentSkil
               <button type="button" role="tab" aria-selected={tab === "bots"} onClick={() => setTab("bots")}>Agent Assignments</button>
               <button type="button" role="tab" aria-selected={tab === "catalog"} onClick={() => setTab("catalog")}>Skills Catalog</button>
             </div>
-            <button type="button" className="devfb-btn" disabled={loading} onClick={() => void load()}>
+            <button type="button" className="devfb-btn" disabled={loading || busy} onClick={() => void load()}>
               {loading ? "Loading…" : "Refresh"}
             </button>
             <button type="button" className="devfb-btn" aria-label="Close agent skillset" onClick={onClose}>✕</button>

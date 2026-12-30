@@ -305,9 +305,9 @@ test("a pull request run uses at most the five initial jobs, and browser tests k
   const { fullPlan } = await import("./ci-affected-checks.mjs");
   const checks = JSON.parse(fullPlan().matrix).include;
   assert.equal(checks.length, 24);
-  assert.ok(checks.some((entry) => entry.check === "Agent Skillset UI"));
   assert.deepEqual(checks.filter(job => job.storyView).map(job => job.storyView).sort(),
     ["desktop", "landscape", "phone"]);
+  assert.ok(checks.some((entry) => entry.check === "Agent Skillset UI"));
 
   // The initial phase starts plan and the four mandatory checks together.
   const initialRoots = Object.entries(lobby.jobs).filter(([, job]) => !job.needs).map(([name]) => name);

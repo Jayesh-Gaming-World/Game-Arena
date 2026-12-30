@@ -59,16 +59,16 @@ function TestSuitesIcon() {
   return <Text aria-hidden style={styles.glyph}>✓</Text>;
 }
 
-const BotActionsPage = lazy(() => import("./BotActionsPage").then((module) => ({ default: module.BotActionsPage })));
-
-function BotActionsIcon() {
-  return <Text aria-hidden style={styles.glyph}>⚑</Text>;
-}
-
 const AgentSkillsetPage = lazy(() => import("./AgentSkillsetPage").then((module) => ({ default: module.AgentSkillsetPage })));
 
 function AgentSkillsetIcon() {
   return <Text aria-hidden style={styles.glyph}>◆</Text>;
+}
+
+const BotActionsPage = lazy(() => import("./BotActionsPage").then((module) => ({ default: module.BotActionsPage })));
+
+function BotActionsIcon() {
+  return <Text aria-hidden style={styles.glyph}>⚑</Text>;
 }
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
@@ -82,8 +82,8 @@ const TOOLS = [
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
   { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
-  { id: "bot-actions", label: "Bot Actions", description: "Agent Communication: bot action catalog and admin requests", Icon: BotActionsIcon },
   { id: "agent-skillset", label: "Agent Skillset", description: "Agent skill assignments and access readiness", Icon: AgentSkillsetIcon },
+  { id: "bot-actions", label: "Bot Actions", description: "Agent Communication: bot action catalog and admin requests", Icon: BotActionsIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -239,8 +239,8 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
               if ((id === "git-workflow" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
-              if (id === "bot-actions" && Platform.OS !== "web") return null;
               if (id === "agent-skillset" && Platform.OS !== "web") return null;
+              if (id === "bot-actions" && Platform.OS !== "web") return null;
               return (
               <Pressable
                 key={id}

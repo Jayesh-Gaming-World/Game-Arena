@@ -129,7 +129,7 @@ def test_readiness_ready_partial_and_blocked(client, dev, skillset_db):
     missing = next(c for c in runner["capabilities"] if c["key"] == "github_actions_write")
     assert missing["remediation"]
 
-    # A collaborator bot never has the maintainer review role.
+    # A Contributor Agent never has the maintainer review role.
     res = client.put(f"{BASE}/assignments", headers=dev, json={
         "bot_key": "vsundramurthy/chatgpt", "skill_id": "pr-review-auto-merge", "enabled": True})
     collab = _assignment(res.json(), "vsundramurthy/chatgpt", "pr-review-auto-merge")
@@ -155,7 +155,7 @@ def test_unconfigured_maintainer_mailbox_blocks_collaboration_skill(client, dev,
 
 
 def test_assign_and_unassign_skill(client, dev, skillset_db):
-    """Assigning enables a skill for a bot; unassigning hides it and survives re-seeding."""
+    """Assigning enables a skill for an agent; unassigning hides it and survives re-seeding."""
     res = client.put(f"{BASE}/assignments", headers=dev, json={
         "bot_key": "Y3shw8nth/Claude", "skill_id": "post-merge-visual-verification", "enabled": True})
     assert res.status_code == 200, res.text
@@ -223,6 +223,27 @@ def test_capability_attestation_rules_and_no_secret_leak(client, dev, skillset_d
     text = client.get(BASE, headers=dev).text.lower()
     for forbidden in ("token", "secret", "password"):
         assert forbidden not in text
+
+
+def test_seed_updates_legacy_readiness_description_and_preserves_edits(client, dev, skillset_db):
+    """The seeded description documents current readiness rules without overwriting developer edits."""
+    def description():
+        data = client.get(BASE, headers=dev).json()
+        return next(s["description"] for s in data["skills"] if s["id"] == "separate-pr-per-feedback")
+
+    current = description()
+    assert "ready_for_review" not in current
+    assert "address_ci_failures" in current
+    with get_connection() as conn:
+        conn.execute("UPDATE agent_skills SET description = %s WHERE id = 'separate-pr-per-feedback'", ("Track each feedback item in its own branch and draft PR, then claim ready_for_review before marking it ready.",))
+        conn.commit()
+    skillset.init_agent_skillset()
+    assert description() == current
+
+    res = client.patch(f"{BASE}/skills/separate-pr-per-feedback", headers=dev, json={"description": "Custom workflow."})
+    assert res.status_code == 200
+    skillset.init_agent_skillset()
+    assert description() == "Custom workflow."
 
 
 BOT_ADMIN_SKILLS = {

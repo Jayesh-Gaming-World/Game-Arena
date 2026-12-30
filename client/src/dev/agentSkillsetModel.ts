@@ -120,7 +120,7 @@ export interface BotFilters {
   search: string;
 }
 
-/** Filter bots, narrowing each bot's visible skill pills to the category/search/readiness filters. */
+/** Filter agents, narrowing each agent's visible skill pills to the category/search/readiness filters. */
 export function filterBots(bots: BotEntry[], filters: BotFilters): { bot: BotEntry; assignments: SkillAssignment[] }[] {
   const q = filters.search.trim().toLowerCase();
   const out: { bot: BotEntry; assignments: SkillAssignment[] }[] = [];

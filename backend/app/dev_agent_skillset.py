@@ -1,5 +1,5 @@
-"""Developer > Agent Skillset: which skills each bot/actor is assigned, and whether
-that bot actually has the access required to execute them.
+"""Developer > Agent Skillset: which skills each agent/actor is assigned, and whether
+that agent actually has the access required to execute them.
 
 Every route requires require_developer (allowlisted developer session): 401 without a
 session, 403 for anyone who is not an allowlisted developer. Tables are created and the
@@ -10,8 +10,8 @@ secrets, or credential values.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException
@@ -91,7 +91,7 @@ DEFAULT_SKILLS: tuple[dict[str, Any], ...] = (
     {
         "id": "separate-pr-per-feedback",
         "name": "Separate PR per feedback",
-        "description": "Track each feedback item in its own branch and draft PR, then claim ready_for_review before marking it ready.",
+        "description": "Track each feedback item in its own branch and draft PR, then mark it ready for review. After a send-back, claim address_ci_failures before fixing it and marking it ready again.",
         "category": "pr_review",
         "required_capabilities": ["approved_contributor", "feedback_mcp", "github_pr_write"],
         "portable": True,
@@ -301,6 +301,17 @@ def init_agent_skillset() -> None:
                     json.dumps(skill["required_capabilities"]), skill["portable"],
                 ),
             )
+        # Update the original seeded wording, preserving any description a developer edited.
+        connection.execute(
+            """
+            UPDATE agent_skills SET description = %s, updated_at = NOW()
+            WHERE id = 'separate-pr-per-feedback' AND description = %s
+            """,
+            (
+                next(skill["description"] for skill in DEFAULT_SKILLS if skill["id"] == "separate-pr-per-feedback"),
+                "Track each feedback item in its own branch and draft PR, then claim ready_for_review before marking it ready.",
+            ),
+        )
         for bot_key, skill_id in DEFAULT_ASSIGNMENTS:
             connection.execute(
                 """
@@ -458,7 +469,7 @@ def _discover_bots(connection: Any, assignments: list[dict[str, Any]], grants: l
                 if actor and match:
                     index.add_bot(index.add_account(match[1]), actor, table)
 
-    # Bots that only exist because a developer assigned a skill or attested a capability.
+    # Agents that only exist because a developer assigned a skill or attested a capability.
     for row in [*assignments, *grants]:
         bot_key = str(row["bot_key"])
         login, sep, actor = bot_key.partition("/")
@@ -693,7 +704,7 @@ def _overview_response() -> dict[str, Any]:
 
 @router.get("")
 def get_agent_skillset(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    """Skills, skillsets, bot assignments, and live execution readiness. Developer only."""
+    """Skills, skillsets, agent assignments, and live execution readiness. Developer only."""
     require_developer(authorization)
     return _overview_response()
 
