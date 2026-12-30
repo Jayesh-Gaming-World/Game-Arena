@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1671,
+  "total_tests": 1697,
   "suites": [
     {
       "suite_name": "security",
@@ -5078,7 +5078,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 921,
+      "test_count": 947,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -5943,6 +5943,198 @@
           "file_path": "tools/campaign-progress.test.mjs",
           "line_number": 15,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/campaign-progress.test.mjs#L15"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::current workflow either leaves the helper inactive or contains all proposed steps",
+          "test_name": "current workflow either leaves the helper inactive or contains all proposed steps",
+          "description": "Current workflow either leaves the helper inactive or contains all proposed steps.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 37,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L37"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::all four mandatory jobs cancel the pull request run only after a failure on pull_request",
+          "test_name": "all four mandatory jobs cancel the pull request run only after a failure on pull_request",
+          "description": "All four mandatory jobs cancel the pull request run only after a failure on pull_request.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 61,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L61"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::enforce-rules waiting only for human approval does not cancel the other checks",
+          "test_name": "enforce-rules waiting only for human approval does not cancel the other checks",
+          "description": "Enforce-rules waiting only for human approval does not cancel the other checks.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 81,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L81"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::cancellation is restricted to pull requests and never applies to pushes to main",
+          "test_name": "cancellation is restricted to pull requests and never applies to pushes to main",
+          "description": "Cancellation is restricted to pull requests and never applies to pushes to main.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 102,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L102"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::the scheduling step never starts a worker outside pull requests",
+          "test_name": "the scheduling step never starts a worker outside pull requests",
+          "description": "The scheduling step never starts a worker outside pull requests.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 122,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L122"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::a push event never calls the cancel API",
+          "test_name": "a push event never calls the cancel API",
+          "description": "A push event never calls the cancel API.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 160,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L160"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::fork pull requests that answer 403 are logged and do not fail the step",
+          "test_name": "fork pull requests that answer 403 are logged and do not fail the step",
+          "description": "Fork pull requests that answer 403 are logged and do not fail the step.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 169,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L169"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::the worker waits for the failed job to complete, then cancels this run and active sibling pull request runs",
+          "test_name": "the worker waits for the failed job to complete, then cancels this run and active sibling pull request runs",
+          "description": "The worker waits for the failed job to complete, then cancels this run and active sibling pull request runs.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 182,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L182"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::if the failed job cannot be confirmed complete, nothing is cancelled",
+          "test_name": "if the failed job cannot be confirmed complete, nothing is cancelled",
+          "description": "If the failed job cannot be confirmed complete, nothing is cancelled.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 227,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L227"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::a failed enforce-rules on a pull_request edited event never schedules cancellation",
+          "test_name": "a failed enforce-rules on a pull_request edited event never schedules cancellation",
+          "description": "A failed enforce-rules on a pull_request edited event never schedules cancellation.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 236,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L236"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::an edited event reads its action from the event payload and cancels nothing for the same head",
+          "test_name": "an edited event reads its action from the event payload and cancels nothing for the same head",
+          "description": "An edited event reads its action from the event payload and cancels nothing for the same head.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 255,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L255"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::cancels only this pull request's current Lobby startup run and its two-players and preview runs",
+          "test_name": "cancels only this pull request's current Lobby startup run and its two-players and preview runs",
+          "description": "Cancels only this pull request's current Lobby startup run and its two-players and preview runs.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 358,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L358"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::nothing is cancelled when the current run or pull request cannot be verified",
+          "test_name": "nothing is cancelled when the current run or pull request cannot be verified",
+          "description": "Nothing is cancelled when the current run or pull request cannot be verified.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 395,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L395"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::pull request number can come from the event payload or pull request ref",
+          "test_name": "pull request number can come from the event payload or pull request ref",
+          "description": "Pull request number can come from the event payload or pull request ref.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 417,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L417"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::later pages are filtered and a failed listing cancels only the verified current run",
+          "test_name": "later pages are filtered and a failed listing cancels only the verified current run",
+          "description": "Later pages are filtered and a failed listing cancels only the verified current run.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 431,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L431"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::CI stopped comment names the failed check, links its log and tells the author how to fix it",
+          "test_name": "CI stopped comment names the failed check, links its log and tells the author how to fix it",
+          "description": "CI stopped comment names the failed check, links its log and tells the author how to fix it.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 498,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L498"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::worker posts one comment after cancelling and deduplicates it for the same head",
+          "test_name": "worker posts one comment after cancelling and deduplicates it for the same head",
+          "description": "Worker posts one comment after cancelling and deduplicates it for the same head.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 513,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L513"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::deduplication checks later comment pages and ignores markers from other users",
+          "test_name": "deduplication checks later comment pages and ignores markers from other users",
+          "description": "Deduplication checks later comment pages and ignores markers from other users.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 535,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L535"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::concurrent failures leave only the earliest CI stopped comment",
+          "test_name": "concurrent failures leave only the earliest CI stopped comment",
+          "description": "Concurrent failures leave only the earliest CI stopped comment.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 549,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L549"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::comment permission errors are logged and do not undo or prevent cancellation",
+          "test_name": "comment permission errors are logged and do not undo or prevent cancellation",
+          "description": "Comment permission errors are logged and do not undo or prevent cancellation.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 574,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L574"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::unreadable existing comments or network errors skip posting without throwing",
+          "test_name": "unreadable existing comments or network errors skip posting without throwing",
+          "description": "Unreadable existing comments or network errors skip posting without throwing.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 588,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L588"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::fork pull requests try to notify the author and skip gracefully when the token is read-only",
+          "test_name": "fork pull requests try to notify the author and skip gracefully when the token is read-only",
+          "description": "Fork pull requests try to notify the author and skip gracefully when the token is read-only.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 598,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L598"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::no comment is posted outside cancellation events or when no run was cancelled",
+          "test_name": "no comment is posted outside cancellation events or when no run was cancelled",
+          "description": "No comment is posted outside cancellation events or when no run was cancelled.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 628,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L628"
+        },
+        {
+          "test_id": "tools/cancel-pr-run-on-mandatory-failure.test.mjs::comment write permission is limited to the mandatory jobs, the planner and called workflows",
+          "test_name": "comment write permission is limited to the mandatory jobs, the planner and called workflows",
+          "description": "Comment write permission is limited to the mandatory jobs, the planner and called workflows.",
+          "file_path": "tools/cancel-pr-run-on-mandatory-failure.test.mjs",
+          "line_number": 647,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/cancel-pr-run-on-mandatory-failure.test.mjs#L647"
         },
         {
           "test_id": "tools/challenge-progress-session.test.mjs::challenge session preserves owner scope, payload and wallet application",
@@ -6837,104 +7029,104 @@
           "test_name": "workflow-only changes run the CI Node tests, not backend tests",
           "description": "Workflow-only changes run the CI Node tests, not backend tests.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 285,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L285"
+          "line_number": 288,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L288"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a single backend module runs its own backend tests, not all of them",
           "test_name": "a single backend module runs its own backend tests, not all of them",
           "description": "A single backend module runs its own backend tests, not all of them.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 292,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L292"
+          "line_number": 295,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L295"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::shared backend code runs every backend test",
           "test_name": "shared backend code runs every backend test",
           "description": "Shared backend code runs every backend test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 319,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L319"
+          "line_number": 322,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L322"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::a client game change builds the web output and runs the cache-header checks",
           "test_name": "a client game change builds the web output and runs the cache-header checks",
           "description": "A client game change builds the web output and runs the cache-header checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 325,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L325"
+          "line_number": 328,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L328"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::an unknown path runs every backend and Node test",
           "test_name": "an unknown path runs every backend and Node test",
           "description": "An unknown path runs every backend and Node test.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 332,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L332"
+          "line_number": 335,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L335"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the security job uses the gate scope and keeps the full commands for main",
           "test_name": "the security job uses the gate scope and keeps the full commands for main",
           "description": "The security job uses the gate scope and keeps the full commands for main.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 340,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L340"
+          "line_number": 343,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L343"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::nested imports, HTTP route-only helpers and unresolved ownership fail open safely",
           "test_name": "nested imports, HTTP route-only helpers and unresolved ownership fail open safely",
           "description": "Nested imports, HTTP route-only helpers and unresolved ownership fail open safely.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 348,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L348"
+          "line_number": 351,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L351"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::the generated test suites catalog runs only Test Suites UI",
           "test_name": "the generated test suites catalog runs only Test Suites UI",
           "description": "The generated test suites catalog runs only Test Suites UI.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 395,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L395"
+          "line_number": 398,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L398"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::feature-scoped developer backend files run their own browser checks",
           "test_name": "feature-scoped developer backend files run their own browser checks",
           "description": "Feature-scoped developer backend files run their own browser checks.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 411,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L411"
+          "line_number": 414,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L414"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::shared and unknown backend files still run the full browser suite",
           "test_name": "shared and unknown backend files still run the full browser suite",
           "description": "Shared and unknown backend files still run the full browser suite.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 429,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L429"
+          "line_number": 432,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L432"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::main pushes still run every check for newly scoped backend files",
           "test_name": "main pushes still run every check for newly scoped backend files",
           "description": "Main pushes still run every check for newly scoped backend files.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 458,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L458"
+          "line_number": 461,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L461"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::security selects the backend tests for feature-scoped developer files",
           "test_name": "security selects the backend tests for feature-scoped developer files",
           "description": "Security selects the backend tests for feature-scoped developer files.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 470,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L470"
+          "line_number": 473,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L473"
         },
         {
           "test_id": "tools/ci-affected-checks.test.mjs::agent skillset data uses its dedicated browser and backend tests once that feature exists",
           "test_name": "agent skillset data uses its dedicated browser and backend tests once that feature exists",
           "description": "Agent skillset data uses its dedicated browser and backend tests once that feature exists.",
           "file_path": "tools/ci-affected-checks.test.mjs",
-          "line_number": 486,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L486"
+          "line_number": 489,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-affected-checks.test.mjs#L489"
         },
         {
           "test_id": "tools/ci-backend-cache-results.test.mjs::full-run JUnit cache guard accepts all expected cases and ignores unrelated tests",
@@ -7193,28 +7385,44 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-feature-ownership.test.mjs#L113"
         },
         {
-          "test_id": "tools/ci-guide.test.mjs::docs/ci.md gives the local command for every browser test in",
-          "test_name": "docs/ci.md gives the local command for every browser test in",
-          "description": "Docs/ci.md gives the local command for every browser test in.",
+          "test_id": "tools/ci-guide.test.mjs::docs/ci-commands.md gives the local command for every browser test in",
+          "test_name": "docs/ci-commands.md gives the local command for every browser test in",
+          "description": "Docs/ci-commands.md gives the local command for every browser test in.",
           "file_path": "tools/ci-guide.test.mjs",
           "line_number": 13,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-guide.test.mjs#L13"
         },
         {
-          "test_id": "tools/ci-guide.test.mjs::docs/ci.md lists each Lobby startup check by name with the commands CI runs",
-          "test_name": "docs/ci.md lists each Lobby startup check by name with the commands CI runs",
-          "description": "Docs/ci.md lists each Lobby startup check by name with the commands CI runs.",
+          "test_id": "tools/ci-guide.test.mjs::docs/ci-commands.md lists each Lobby startup check by name with the commands CI runs",
+          "test_name": "docs/ci-commands.md lists each Lobby startup check by name with the commands CI runs",
+          "description": "Docs/ci-commands.md lists each Lobby startup check by name with the commands CI runs.",
           "file_path": "tools/ci-guide.test.mjs",
           "line_number": 21,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-guide.test.mjs#L21"
         },
         {
-          "test_id": "tools/ci-guide.test.mjs::docs/ci.md lists every two-players command with the local server address",
-          "test_name": "docs/ci.md lists every two-players command with the local server address",
-          "description": "Docs/ci.md lists every two-players command with the local server address.",
+          "test_id": "tools/ci-guide.test.mjs::docs/ci-commands.md lists every two-players command with the local server address",
+          "test_name": "docs/ci-commands.md lists every two-players command with the local server address",
+          "description": "Docs/ci-commands.md lists every two-players command with the local server address.",
           "file_path": "tools/ci-guide.test.mjs",
           "line_number": 32,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-guide.test.mjs#L32"
+        },
+        {
+          "test_id": "tools/ci-guide.test.mjs::docs/ci-commands.md is open to contributors and linked from docs/ci.md",
+          "test_name": "docs/ci-commands.md is open to contributors and linked from docs/ci.md",
+          "description": "Docs/ci-commands.md is open to contributors and linked from docs/ci.md.",
+          "file_path": "tools/ci-guide.test.mjs",
+          "line_number": 39,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-guide.test.mjs#L39"
+        },
+        {
+          "test_id": "tools/ci-guide.test.mjs::docs/ci-commands.md documents manual browser test dispatch",
+          "test_name": "docs/ci-commands.md documents manual browser test dispatch",
+          "description": "Docs/ci-commands.md documents manual browser test dispatch.",
+          "file_path": "tools/ci-guide.test.mjs",
+          "line_number": 65,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/ci-guide.test.mjs#L65"
         },
         {
           "test_id": "tools/ci-mandatory-first.test.mjs::enforce-rules and security run once, inside the unified Lobby startup workflow",
