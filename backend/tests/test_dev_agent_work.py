@@ -46,7 +46,10 @@ def test_developer_web_session_can_read_agent_collaboration(client, monkeypatch,
     assert client.get("/api/me").json()["is_dev"] is True
     response = client.get(BASE)
     assert response.status_code == 200, response.text
-    assert response.headers["cache-control"] == "no-store"
+    # Shared API middleware adds private; both directives must be present.
+    cache_directives = {directive.strip().lower() for directive in response.headers["cache-control"].split(",")}
+    assert {"private", "no-store"} <= cache_directives
+    assert "public" not in cache_directives
     snapshot = response.json()
     assert len(snapshot["agents"]) == 1
     registered = snapshot["agents"][0]
