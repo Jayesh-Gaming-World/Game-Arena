@@ -154,4 +154,61 @@ test("restored Club progress rejects unknown routes and prior-day events", async
   await challengeQueue(storage, "arena", "guest:club-player", assert.fail, message => notices.push(message)).flush();
   assert.match(notices[0], /expired/);
   assert.equal(await storage.getItem(prefix + "expired-event"), null);
+  // A suspended entry remains durable, permanent refusal is removed, and
+  // later independent reports reach the server. Retryable failures stop in order.
+  const queueStore = memory();
+  const seen = [];
+  const messages = [];
+  const apiError = (status, detail = "") => Object.assign(new Error(detail), {name:"ApiError", status, detail});
+  const progress = (id, game = "galaxy") => ({...item, game, data:{...item.data,event_id:id}});
+  const seed = challengeQueue(queueStore, "arena", "owner", async () => {throw Error("offline")}, noop);
+  const rows = [progress("suspended","turbo"), progress("invalid"), progress("healthy"),
+    progress("retry"), progress("later")];
+  for(const row of rows) await seed.enqueue(row);
+  seed.stop();
+  const pending = () => queueStore.getAllKeys().then(keys=>keys.map(k=>k.split(":").at(-1)));
+  for (const error of [apiError(401), apiError(408), apiError(429), apiError(503), apiError(409,"The active wallet has changed."), Error("offline")]) {
+    const replay = challengeQueue(queueStore,"arena","owner",async event=>{
+      const id=event.data.event_id;
+      seen.push(id);
+      if(id==="suspended") throw apiError(423);
+      if(id==="invalid") throw apiError(422);
+      if(id==="retry") throw error;
+    }, notice=>messages.push(notice));
+    await replay.flush();
+    replay.stop();
+    assert.deepEqual(await pending(), ["suspended","retry","later"]);
+    assert.match(messages.at(-1), /retrying/);
+    assert.match(messages.at(-1), /waiting for game availability/);
+  }
+  assert.equal(seen.filter(x=>x==="healthy").length,1);
+  assert.equal(seen.filter(x=>x==="invalid").length,1);
+  assert.equal(seen.includes("later"),false);
+  assert.match(messages[0], /rejected/);
+  // When service returns, the original IDs drain in order; leave suspension
+  // pending even after all other work completes and show an accurate notice.
+  const replay = challengeQueue(queueStore,"arena","owner",async event=>{
+    seen.push(event.data.event_id);
+    if(event.data.event_id==="suspended") throw apiError(423);
+  }, notice=>messages.push(notice));
+  await replay.flush();
+  assert.deepEqual(await pending(),["suspended"]);
+  assert.deepEqual(seen.slice(-3),["suspended","retry","later"]);
+  assert.match(messages.at(-1), /waiting for game availability/);
+  assert.doesNotMatch(messages.at(-1),/retrying/);
+  replay.stop();
+  // Suspension survives reload and can succeed when the game returns.
+  await challengeQueue(queueStore,"arena","owner",async event=>seen.push(event.data.event_id),noop).flush();
+  assert.deepEqual(await pending(),[]);
+  assert.equal(seen.at(-1),"suspended");
+  // A suspended report that has crossed the daily reset is never replayed.
+  const expiry = challengeQueue(queueStore,"arena","owner",async()=>{throw apiError(423)},noop);
+  await expiry.enqueue(progress("expired-suspension","turbo"));
+  expiry.stop();
+  const [suspendedKey]=await queueStore.getAllKeys();
+  const expiredData=JSON.parse(await queueStore.getItem(suspendedKey));
+  await queueStore.setItem(suspendedKey,JSON.stringify({...expiredData,created:0}));
+  await challengeQueue(queueStore,"arena","owner",assert.fail,notice=>messages.push(notice)).flush();
+  assert.deepEqual(await pending(),[]);
+  assert.match(messages.at(-1), /expired/);
 });
