@@ -70,7 +70,7 @@ runs, merges, Vercel deploys) are also requested, never performed. See
 
 After the local tests pass, push the work. Before marking the PR ready, you may
 do the pre-ready self-review in
-[Publish PR](publish-pr.md#3-pre-ready-self-review) and read the fix knowledge
+[Publish PR](publish-pr.md#3-optional-pre-ready-self-review) and read the fix knowledge
 for your changed files. Skipping it does not block readiness.
 
 Mark the PR ready for the first time with no claim and without waiting for CI.
