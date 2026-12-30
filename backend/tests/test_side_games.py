@@ -307,3 +307,26 @@ def test_replay_requires_original_wallet_and_deduplicates(client):
     assert first.json()["balance"] == replay.json()["balance"]
     assert first.json()["challenges"] == replay.json()["challenges"]
     assert not replay.json()["newly_completed"]
+
+
+    # The three additional queued routes must apply the same owner check and
+    # event-id deduplication, with no credit to a different active session.
+    for path, data in (
+        ("penalty", {"kicks": 1, "goals": 1, "game_score": 100}),
+        ("cricket", {"runs": 35, "sixes": 3, "wickets": 3, "won": True, "score": 51}),
+        ("hyper_puck", {"goals": 5, "bank_shots": 2, "power_smashes": 3, "game_score": 100}),
+    ):
+        url = f"/api/wallet/{path}"
+        body = {"event_id": f"delayed-{path.replace('_', '-')}", "expected_scope": "guest:guest-one", **data}
+        other = {"X-Guest-Id": "guest-two"}
+        start_other = client.get(url, headers=other).json()
+        assert client.post(url, json=body, headers=other).status_code == 409
+        assert client.get(url, headers=other).json()["challenges"] == start_other["challenges"]
+        assert client.get(url, headers=other).json()["balance"] == start_other["balance"]
+        first = client.post(url, json=body, headers=headers)
+        replay = client.post(url, json=body, headers=headers)
+        assert first.status_code == replay.status_code == 200
+        assert any(challenge["progress"] > 0 for challenge in first.json()["challenges"])
+        assert first.json()["balance"] == replay.json()["balance"]
+        assert first.json()["challenges"] == replay.json()["challenges"]
+        assert not replay.json()["newly_completed"]

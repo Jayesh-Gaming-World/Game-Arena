@@ -1,5 +1,5 @@
 import { join, leave, useQueues } from "../club/duel";
-import { walletHeaders } from "../wallet";
+import { newShotEventId, walletHeaders } from "../wallet";
 import { PanelBackdrop, PanelHeader } from "../PanelHeader";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useRef, useState } from "react";
@@ -8,8 +8,9 @@ import { GameFrame, MaximizeButton, gameStageFrame } from "../GameFrame";
 import { GameTabs } from "../GameTabs";
 import { StagePoster } from "../StagePoster";
 import type { DailyChallenge, WalletState } from "../wallet";
+import type { Progress } from "../challengeQueue";
 import {
-  loadChallenges, loadIdentity, loadLeaderboard, recordProgress, submitScore,
+  loadChallenges, loadIdentity, loadLeaderboard, submitScore,
   type HyperPuckEntry, type HyperPuckIdentity, type HyperPuckReport,
 } from "./api";
 import { shouldResetTable } from "./autoEnter";
@@ -46,13 +47,15 @@ const blur = () => {
 
 type Banner = { title: string; detail?: string; color: string; id: number };
 
-export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBrowseGames }: {
+export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBrowseGames, reportProgress, progressWallet }: {
   blocked: boolean;
   onExit: () => void;
   name: string;
   onSettings: () => void;
   onFeedback: () => void;
   onBrowseGames?: () => void;
+  reportProgress: (report: Progress) => boolean;
+  progressWallet?: WalletState;
 }) {
   const gameRef = useRef<Game>(newGame());
   const inputRef = useRef(newInput());
@@ -147,14 +150,14 @@ export function HyperPuck({ blocked, onExit, name, onSettings, onFeedback, onBro
       setBoardLoading(false);
     }
   }
-  async function report(progress: HyperPuckReport) {
-    try {
-      const id = await who();
-      if (id.token || id.guestId) applyChallenges(await recordProgress(id, progress));
-    } catch {
-      // Challenge progress is best effort; the match carries on.
-    }
+  function report(progress: HyperPuckReport) {
+    reportProgress({ game: "hyper_puck", data: { ...progress, event_id: newShotEventId() } });
   }
+  useEffect(() => {
+    if (!progressWallet) return;
+    setChallenges(progressWallet.challenges ?? []);
+    setChallengesError(false);
+  }, [progressWallet]);
   async function saveScore(score: number, goals: number, conceded: number) {
     if (score <= 0) return;
     setSaveStatus("Saving score…");
