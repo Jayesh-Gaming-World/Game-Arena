@@ -147,16 +147,23 @@ test("warning directs agents to the available list_feedback tool", () => {
 test("Lessons do not bypass approval for protected checker changes", () => {
   const body = own + "## Lessons\n- #270: applied";
   const input = { ...pr(body), files: ["tools/check_pr_rules.mjs"] };
-  const result = evaluatePrRules(input);
+  const trustedApprovers = ["jayeshVenkat", "maintainer"];
+
+  const untrusted = evaluatePrRules(input);
+  assert.equal(untrusted.ok, false);
+  assert.match(untrusted.errors.join(" "), /Protected rule files require an authorized maintainer author/);
+  assert.equal(runCli(body, { files: input.files }).status, 1);
+
+  const result = evaluatePrRules({ ...input, trustedApprovers });
   assert.equal(result.ok, false);
   assert.equal(result.approvalPending, true);
-  assert.equal(runCli(body, { files: input.files }).status, 3);
+  assert.equal(runCli(body, { files: input.files, trustedApprovers }).status, 3);
 
   const head = "d".repeat(40);
   const approved = evaluatePrRules({
     ...input,
     headSha: head,
-    trustedApprovers: ["maintainer"],
+    trustedApprovers,
     reviews: [{ state: "APPROVED", commit_id: head, user: { login: "maintainer", type: "User" } }],
   });
   assert.equal(approved.ok, true, approved.errors.join("\n"));
