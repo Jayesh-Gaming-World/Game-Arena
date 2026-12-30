@@ -5,9 +5,10 @@
 # Each owner pair is one GitHub login plus one actor slug, written in pull
 # requests as "Lifecycle-Owner: <github-login> (<actor>)".
 #
-# Every agent on the jayeshVenkat account (CI Agent, Code Review Agent and
-# Build Agent) uses the same actor, grok-bot. Their Lifecycle-Owner is always
-# "jayeshVenkat (grok-bot)" and their label is actor:grok-bot. The roles of
+# Every agent on a maintainer account (CI Agent, Code Review Agent and
+# Build Agent) uses that account's single agreed actor. On the owner account
+# that actor is grok-bot: their Lifecycle-Owner is
+# "<owner login> (grok-bot)" and their label is actor:grok-bot. The roles of
 # that one entry are listed in its "roles" field.
 #
 # Contributor actor names are free-form: contributors choose their own actor
@@ -21,7 +22,7 @@
 # tools/pr-owner-labels.mjs) reads this file from the default branch.
 # tools/pr-owner-labels.test.mjs validates it.
 # AGENTS.md on main is the primary rulebook. Only the maintainer agents below
-# may change AGENTS.md.
+# may change rule files.
 # "identities" lists the real GitHub accounts and apps allowed to open pull
 # requests for that login and to write its head commit.
 version: 1

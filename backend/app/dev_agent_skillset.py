@@ -80,7 +80,7 @@ DEFAULT_SKILLS: tuple[dict[str, Any], ...] = (
     {
         "id": "separate-pr-per-feedback",
         "name": "Separate PR per feedback",
-        "description": "Track each feedback item in its own branch and draft PR, then claim ready_for_review before marking it ready.",
+        "description": "Track each feedback item in its own branch and draft PR, then mark it ready for review. After a send-back, claim address_ci_failures before fixing it and marking it ready again.",
         "category": "pr_review",
         "required_capabilities": ["approved_contributor", "feedback_mcp", "github_pr_write"],
         "portable": True,
@@ -200,6 +200,17 @@ def init_agent_skillset() -> None:
                     json.dumps(skill["required_capabilities"]), skill["portable"],
                 ),
             )
+        # Update the original seeded wording, preserving any description a developer edited.
+        connection.execute(
+            """
+            UPDATE agent_skills SET description = %s, updated_at = NOW()
+            WHERE id = 'separate-pr-per-feedback' AND description = %s
+            """,
+            (
+                next(skill["description"] for skill in DEFAULT_SKILLS if skill["id"] == "separate-pr-per-feedback"),
+                "Track each feedback item in its own branch and draft PR, then claim ready_for_review before marking it ready.",
+            ),
+        )
         for bot_key, skill_id in DEFAULT_ASSIGNMENTS:
             connection.execute(
                 """

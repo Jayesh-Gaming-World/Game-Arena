@@ -193,3 +193,24 @@ def test_capability_attestation_rules_and_no_secret_leak(client, dev, skillset_d
     text = client.get(BASE, headers=dev).text.lower()
     for forbidden in ("token", "secret", "password"):
         assert forbidden not in text
+
+
+def test_seed_updates_legacy_readiness_description_and_preserves_edits(client, dev, skillset_db):
+    """The seeded description documents current readiness rules without overwriting developer edits."""
+    def description():
+        data = client.get(BASE, headers=dev).json()
+        return next(s["description"] for s in data["skills"] if s["id"] == "separate-pr-per-feedback")
+
+    current = description()
+    assert "ready_for_review" not in current
+    assert "address_ci_failures" in current
+    with get_connection() as conn:
+        conn.execute("UPDATE agent_skills SET description = %s WHERE id = 'separate-pr-per-feedback'", ("Track each feedback item in its own branch and draft PR, then claim ready_for_review before marking it ready.",))
+        conn.commit()
+    skillset.init_agent_skillset()
+    assert description() == current
+
+    res = client.patch(f"{BASE}/skills/separate-pr-per-feedback", headers=dev, json={"description": "Custom workflow."})
+    assert res.status_code == 200
+    skillset.init_agent_skillset()
+    assert description() == "Custom workflow."
