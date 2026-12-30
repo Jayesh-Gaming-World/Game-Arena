@@ -482,7 +482,10 @@ def _claim_review(connection, login, actor, pr_number, row, status, head_sha,
             return {"acquired": True, "reason": "already_acquired", "job": _serialize(row, own_proof=True)}
         return _denied("busy", row)
     if row is not None and row["completed_at"] is not None and row["review_outcome"] == "approved_merged":
-        return _denied("completed", row)
+        # An earlier approval can become stale when the PR gets a new head before
+        # merging. Only unfinished feedback permits a fresh review of that head.
+        if row["head_sha"] == head_sha or status != "in_progress":
+            return _denied("completed", row)
     if status not in ("in_progress", "fixed"):
         raise LifecycleError("Feedback status is not eligible for this job type.")
     if row is not None and row["completed_at"] is not None and eligible <= row["completed_at"]:
