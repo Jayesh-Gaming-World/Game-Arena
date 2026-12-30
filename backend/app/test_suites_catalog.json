@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1735,
+  "total_tests": 1737,
   "suites": [
     {
       "suite_name": "security",
@@ -5150,7 +5150,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 976,
+      "test_count": 978,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -8767,6 +8767,22 @@
           "file_path": "tools/enforce-rules-review.test.mjs",
           "line_number": 74,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/enforce-rules-review.test.mjs#L74"
+        },
+        {
+          "test_id": "tools/environment-variables.test.mjs::every environment variable read by the code is documented in section 7.2",
+          "test_name": "every environment variable read by the code is documented in section 7.2",
+          "description": "Every environment variable read by the code is documented in section 7.2.",
+          "file_path": "tools/environment-variables.test.mjs",
+          "line_number": 215,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/environment-variables.test.mjs#L215"
+        },
+        {
+          "test_id": "tools/environment-variables.test.mjs::environment scanner recognizes backend, client, tool and workflow reads",
+          "test_name": "environment scanner recognizes backend, client, tool and workflow reads",
+          "description": "Environment scanner recognizes backend, client, tool and workflow reads.",
+          "file_path": "tools/environment-variables.test.mjs",
+          "line_number": 223,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/environment-variables.test.mjs#L223"
         },
         {
           "test_id": "tools/fast-hoops-hands.test.mjs::hands are compact and built from finite, outward-facing geometry",
