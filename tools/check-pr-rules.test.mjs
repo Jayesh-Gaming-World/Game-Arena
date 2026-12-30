@@ -38,6 +38,8 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/maintainer_approvers.mjs",
     "tools/maintainer-approvers.json",
     "tools/review_verdict.mjs",
+    ".github/workflows/lobby-smoke.yml",
+    ".github/workflows/enforce-rules-review.yml",
   ]);
 });
 
@@ -83,7 +85,7 @@ test("collaborator renaming a protected file away is rejected", () => {
 });
 
 test("collaborator changing unprotected workflow files is allowed", () => {
-  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/lobby-smoke.yml", "docs/ci.md"] }));
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/multiplayer-browser.yml", "docs/ci.md"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 

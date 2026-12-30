@@ -26,6 +26,8 @@ export const PROTECTED_PATHS = [
   "tools/maintainer_approvers.mjs",
   "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs",
+  ".github/workflows/lobby-smoke.yml",
+  ".github/workflows/enforce-rules-review.yml",
 ];
 
 const CODE_DIRS = ["backend/app/", "backend/tools/", "client/src/"];

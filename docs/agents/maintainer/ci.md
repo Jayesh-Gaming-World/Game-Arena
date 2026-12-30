@@ -48,7 +48,13 @@ who counts as a maintainer approver from GitHub, using the single config
 `tools/maintainer-approvers.json` (by default, a reviewer with admin or
 maintain permission on this repository). GitHub maintainer access must be
 kept in sync with the maintainer role in that table. `enforce-rules`
-re-runs when a review is submitted or dismissed.
+re-runs when a review is submitted or dismissed, in the separate workflow
+`.github/workflows/enforce-rules-review.yml`. That workflow's only job is
+`enforce-rules`, so a review event never replaces `security`,
+`game-performance` or `watchdog` with skipped results. Both
+`.github/workflows/lobby-smoke.yml` and
+`.github/workflows/enforce-rules-review.yml` are protected files in
+`PROTECTED_PATHS`.
 
 ## Naming
 
