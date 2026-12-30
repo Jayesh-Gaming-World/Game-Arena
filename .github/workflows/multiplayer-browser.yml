@@ -4,6 +4,15 @@ name: Multiplayer browser
 # run and one concurrency group. It has no triggers of its own.
 on:
   workflow_call:
+    inputs:
+      sha:
+        description: Revision to test. Empty uses the commit that started the run.
+        required: false
+        type: string
+        default: ''
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET:
+        required: false
 
 permissions:
   contents: read
@@ -21,6 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - name: Decide whether this pull request needs the browser check
@@ -43,8 +53,18 @@ jobs:
           fi
           git fetch --no-tags --quiet origin "$BASE_SHA" "$HEAD_SHA" || true
           node tools/ci-affected-checks.mjs --event pull_request --check "$CHECK_NAME" --base "$BASE_SHA" --head "$HEAD_SHA" --github-output || echo "run=true" >> "$GITHUB_OUTPUT"
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: multiplayer / Multiplayer plan
 
   multiplayer-build:
+    permissions:
+      contents: read
+      actions: read
     name: Multiplayer web build
     needs: multiplayer-plan
     if: needs.multiplayer-plan.outputs.run != 'false'
@@ -55,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@v4
@@ -65,20 +85,51 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             client/package-lock.json
-      - name: Build the exact candidate revision once
+      - name: Find matching early candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/ci-find-candidate.mjs
+      - name: Download exact candidate web build
+        if: steps.candidate.outputs.found == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.candidate.outputs.run_id }}
+          name: ${{ steps.candidate.outputs.name }}
+          path: ${{ runner.temp }}/candidate-web
+      - name: Verify and unpack candidate
+        if: steps.candidate.outputs.found == 'true'
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/candidate-web"
+      - name: Build local candidate when no matching artifact is available
+        if: steps.candidate.outputs.found != 'true'
+        env:
+          EXPECTED_SHA: ${{ inputs.sha || github.sha }}
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix client --ignore-scripts --no-audit --no-fund
           npm run build
-          bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/multiplayer-web"
+      - name: Package verified candidate for every multiplayer shard
+        env:
+          GITHUB_SHA: ${{ inputs.sha || github.sha }}
+        run: bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/multiplayer-web"
       - uses: actions/upload-artifact@v4
         with:
-          name: multiplayer-web-${{ github.sha }}-${{ github.run_attempt }}
+          name: multiplayer-web-${{ inputs.sha || github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/multiplayer-web/
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: multiplayer / Multiplayer web build
 
   multiplayer-suites:
     name: Multiplayer / ${{ matrix.group }}
@@ -109,13 +160,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: multiplayer-web-${{ github.sha }}-${{ github.run_attempt }}
+          name: multiplayer-web-${{ inputs.sha || github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/multiplayer-web
       - name: Unpack and verify the candidate web build
+        env:
+          GITHUB_SHA: ${{ inputs.sha || github.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/multiplayer-web"
@@ -176,6 +229,13 @@ jobs:
           path: failure-*.png
           if-no-files-found: ignore
           retention-days: 5
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: multiplayer / Multiplayer / ${{ matrix.group }}
 
   two-players:
     # Keep the original check name and fail closed on missing, failed or
@@ -203,3 +263,17 @@ jobs:
             echo "::error::Multiplayer plan, build or shard failed, was cancelled or was missing."
             exit 1
           fi
+      - name: Check out the failure notification action
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/notify-failure
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: multiplayer / two-players

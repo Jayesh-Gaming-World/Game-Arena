@@ -2,7 +2,7 @@
 
 This playbook describes how Game Arena is built, governed and automated, so
 that a new project can be set up the same way. It is written for people and
-for any AI coding assistant (Claude, ChatGPT, Gemini, Grok Bot, Codex or
+for any AI coding assistant (Claude, ChatGPT, Gemini, Maintainer Agent, Codex or
 another assistant). Every assistant and every person follows the same rules.
 
 It is grounded in the files on `main` of
@@ -10,7 +10,7 @@ It is grounded in the files on `main` of
 When this playbook and a rule file disagree, the rule files win:
 [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md),
 [docs/feedback-mcp.md](feedback-mcp.md), [docs/ci.md](ci.md) and
-[docs/bot-hooks.md](bot-hooks.md).
+[docs/agent-hooks.md](agent-hooks.md).
 
 Placeholders such as `<ENV_VAR_NAME>`, `<YOUR_WEBHOOK_URL>`,
 `<owner>/<repo>` and `<production-url>` stand for values you supply.
@@ -24,7 +24,7 @@ addresses into the repository, pull requests, feedback items or chat.
 3. [Private Contributors governance (public vs. private repo)](#3-private-contributors-governance-public-vs-private-repo)
 4. [GitHub Actions CI and PR governance](#4-github-actions-ci-and-pr-governance)
 5. [Multi-human and multi-AI PR lifecycle contract](#5-multi-human-and-multi-ai-pr-lifecycle-contract)
-6. [Automated PR review and auto-merge webhook bot](#6-automated-pr-review-and-auto-merge-webhook-bot)
+6. [Automated PR review and auto-merge webhook agent](#6-automated-pr-review-and-auto-merge-webhook-agent)
 7. [Vercel Pro and environment configuration](#7-vercel-pro-and-environment-configuration)
 8. [Local development (Docker) and cloud execution](#8-local-development-docker-and-cloud-execution)
 9. [Quick-start bootstrap checklist](#9-quick-start-bootstrap-checklist)
@@ -38,8 +38,8 @@ addresses into the repository, pull requests, feedback items or chat.
 | Vercel (Pro) | Hosts the FastAPI backend and the exported web app. Only `main` is deployed automatically (see [section 7](#7-vercel-pro-and-environment-configuration)). |
 | Feedback MCP | Remote MCP server at `<production-url>/mcp` with GitHub OAuth. Lets approved contributors' assistants read, file, triage and close feedback without database credentials. |
 | GitHub Actions | Required pull request verification: `enforce-rules`, `security`, `game-performance` and `watchdog`. |
-| Review and auto-merge bot | A maintainer bot started by a GitHub `pull_request` webhook. It reviews non-draft pull requests and merges only when satisfied. Its review/gate routine also auto-closes pull requests from unapproved or revoked authors and syncs `actor:<slug>` labels from the `Lifecycle-Owner` line. |
-| Cloud execution box (optional) | A persistent Linux machine where bots clone the repo, run tests, push branches and resolve merge conflicts while the owner's laptop is closed. |
+| Review and auto-merge agent | A maintainer agent started by a GitHub `pull_request` webhook. It reviews non-draft pull requests and merges only when satisfied. Its review/gate routine also auto-closes pull requests from unapproved or revoked authors and syncs `actor:<slug>` labels from the `Lifecycle-Owner` line. |
+| Cloud execution box (optional) | A persistent Linux machine where agents clone the repo, run tests, push branches and resolve merge conflicts while the owner's laptop is closed. |
 
 Game Arena itself is a FastAPI backend (`backend/app/`) that serves an Expo
 web build (`client/`) from `web/`. A new project can use a different
@@ -63,7 +63,7 @@ the same shape: `feedback` (public/guest reports) and `private_feedback`
 
 | Column | Purpose |
 | --- | --- |
-| `id SERIAL PRIMARY KEY` | Feedback ID referenced as `Feedback: #<id>` in pull requests. |
+| `id SERIAL PRIMARY KEY` | Feedback ID referenced as `` Feedback: `#<id>` `` in pull requests. |
 | `kind`, `message`, `platform`, `source` | Report type, text, platform (`web`, `android`, `ios`) and origin (`arena`, `game`, `mcp`). |
 | `reporter` | Who filed the report, written as `<name> (<Provider>)`. |
 | `status` | `open`, `in_progress`, `fixed`, `deployed` or `closed`. |
@@ -191,43 +191,52 @@ item and pull request.
 
 Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 `.github/workflows/isolated-preview.yml`, `two-players` in
-`.github/workflows/multiplayer-browser.yml`) add coverage. Every selected
+`.github/workflows/multiplayer-browser.yml`) add coverage. Since feedback #371
+they run only in `.github/workflows/browser-tests.yml`, nightly or on manual
+dispatch, not on pull requests or pushes. Every selected
 path-scoped check that runs on a pull request must pass before the pull
-request is marked ready for review or merged.
+request is merged.
 
 The four **mandatory** checks are `enforce-rules`, `security`,
 `game-performance` and `watchdog`.
 
-**Mandatory-first CI (feedback #237).** `plan`, the four mandatory checks, the
-Lobby startup browser matrix and the `browser` startup check share
-`.github/workflows/lobby-smoke.yml`. The fast `plan` job outputs a dynamic
-matrix with only the browser checks a pull request needs, so unneeded checks
-never boot a runner. The matrix waits for all four mandatory checks to pass
-(`needs: [plan, enforce-rules, security, game-performance, watchdog, ci-admission]`) and runs
-at most 2 browser checks at once on pull requests and 4 on `main`. At most 3
-pull requests are admitted, each using at most 5 concurrent jobs; each `main`
-run uses at most 8 (feedback #312). Pushes to `main` still
-run the full suite. `ci-admission` is green with admitted yes/no: it reads the
+**Mandatory-first CI (feedback #237).** `.github/workflows/lobby-smoke.yml`
+runs `plan`, `ci-admission` and the four mandatory checks on pull requests and
+pushes. A `gate-fail-fast` watcher cancels the rest of that run if a mandatory
+check fails (feedback #317). Pushes to `main` run the full backend and Node
+suite, and also the `production-alias` job after `plan` and `ci-admission`.
+That job waits for the pushed commit's deployment, checks the production alias
+and runs the guarded rollback after three production startup failures
+(feedback #371). The separate `.github/workflows/browser-tests.yml` runs the
+full browser suite nightly and on manual dispatch: `resolve-ref`, its own
+`plan`, `browser-build`, the Lobby startup browser matrix
+(`needs: [resolve-ref, plan, browser-build]`), the `browser` startup check,
+Multiplayer and preview. It runs at most 4 Lobby browser checks at once, does
+not need `ci-admission`, and never rolls back production. Up to 3 pull requests
+are admitted, each using at most 7 concurrent jobs (feedback #316). `ci-admission` is green with admitted yes/no: it reads the
 live labels and outputs `admitted`, and every heavy job runs only when
 `needs.ci-admission.outputs.admitted == 'true'`. Check that output's summary
 before treating a pull request as green. Opening, reopening or pushing to a pull request, or adding or removing `ci:admitted`, cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). Marking a pull request ready starts no CI, and other label changes start no jobs and cancel nothing (feedback #315). See
 [mandatory-first CI](ci.md#mandatory-first-ci-and-the-dynamic-browser-matrix).
 
-**No reruns.** Failed GitHub Actions jobs are never retried or rerun, on the
-mandatory checks or on the path-scoped browser checks. Do not wait for a
-maintainer to click **Re-run failed jobs**. Inspect the failed job log, fix
-the pull request or merge current `main` once an unrelated fix lands there,
+**No reruns.** Failed GitHub Actions jobs are never retried or rerun, including
+test failures, flakes and infrastructure failures, on the mandatory checks or
+on the path-scoped browser checks. Do not ask anyone to rerun a failed job.
+See the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
+Inspect the failed job log, fix
+the pull request or merge current `main` into the branch once an unrelated fix lands there,
 and push a new commit so a clean run starts. All four mandatory checks and
 every selected path-scoped check that runs on the pull request must pass
-before it is marked ready for review or merged. See
-[No reruns: every selected check must pass](ci.md#no-reruns-every-selected-check-must-pass).
+before it is reviewed or merged. See
+[CI rerun policy: every selected check must pass](ci.md#ci-rerun-policy-every-selected-check-must-pass).
 
-Pull requests run **path-scoped** browser checks: only the browser checks that
-cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. If that post-merge run fails,
+Pull requests and pushes to `main` do not run the browser test suite (feedback #371);
+the full browser suite runs in `.github/workflows/browser-tests.yml`, nightly
+and on manual dispatch. If a Browser tests run on `main` fails, it opens or
+updates a GitHub issue and notifies CI Agent. If a post-merge run on `main` fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
-[path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+[path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main).
 
 **Parallel browser suites (feedback #254).** When a browser check spends most
 of its time looping over independent viewports or scenarios, run those
@@ -260,7 +269,7 @@ routine (section 6), not in a GitHub Actions workflow:
   does not merge and does not assume the author is approved.
 - Approved author: the `<actor>` from `Lifecycle-Owner` becomes a kebab-case
   slug and exactly one `actor:<slug>` label is kept on the pull request.
-- `enforce-rules` still validates `Feedback: #<id>` and
+- `enforce-rules` still validates `` Feedback: `#<id>` `` and
   `Lifecycle-Owner: <github_login> (<actor>)` in CI.
 
 `tools/approved_contributor_gate.mjs` stays in the repository because
@@ -279,7 +288,7 @@ needed. A new public project should do the same. Do not enable
 `pull_request_target` just for this gate, because a future workflow could
 accidentally run untrusted fork code with write permissions.
 
-The review bot must always check the approved list itself before merging, so
+The review agent must always check the approved list itself before merging, so
 a missed gate event can never let an unapproved pull request merge.
 
 ## 5. Multi-human and multi-AI PR lifecycle contract
@@ -300,23 +309,33 @@ The same contract applies to every person and every assistant.
    [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md)):
 
    ```text
-   Feedback: #<id>
+   Feedback: `#<id>`
    Lifecycle-Owner: <github_login> (<actor>)
+   Rules: <sha>
    ```
 
    `<actor>` is `human`, `grok-bot`, `chatgpt`, `claude`, `gemini` or another
    assistant slug. `enforce-rules` fails when either is missing. The webhook
    review/gate routine applies the matching `actor:<slug>` label.
-4. **Stay in draft until checks pass.** Wait until `enforce-rules`,
-   `security`, `game-performance` and `watchdog`, and every selected
-   path-scoped check that runs on the pull request, pass on the latest head
-   then mark the PR **ready for review**. Never rerun a failed job. After every new push, wait for the checks on the new head again.
-5. **Review.** The maintainer review bot reviews the diff, tests and quality,
-   requests changes when not satisfied, and merges only when satisfied.
+4. **Mark ready after local testing.** Finish, test locally and push, then
+   mark the PR **ready for review** the first time with no claim and no CI
+   wait. CI admits ready PRs first. If a check fails or the PR
+   conflicts with `main`, CI removes `ci:admitted` and converts it to
+   draft. The author then acquires `address_ci_failures` with `claim_pr_job`
+   (`job_type: "address_ci_failures"`) before fixing it, pushes and marks it
+   ready again with `begin_pr_action` (`action: "mark_ready"`). Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass)
+   and never push empty commits.
+5. **Review.** Once `enforce-rules`, `security`, `game-performance`,
+   `watchdog` and every selected path-scoped check pass on the latest head,
+   Code review acquires `pr_review` with `claim_pr_job` (`job_type: "pr_review"`)
+   and reviews the diff, tests and quality. CI merges only when the review is
+   satisfactory; otherwise CI sends the PR back to draft with comments, returning it to
+   stage 4 (Fix).
 6. **After merge: `fixed`.** Record the PR URL and merge commit in
    `pr_details`, add an `implementation` summary, keep the learning metadata
    and set the feedback item to `fixed`.
-7. **Verify merged `main`, then `closed`.** Sync `main` and confirm it
+7. **Verify merged `main`, then `closed`.** Acquire `post_merge_verification`
+   with `claim_pr_job` (`job_type: "post_merge_verification"`). Sync `main` and confirm it
    contains the merge. For UI, layout or game changes, visually verify merged
    `main` on **desktop web (e.g. 1280×800)** and **mobile web (e.g. 390×844,
    plus landscape when relevant)**, from a local server on any free port or
@@ -324,9 +343,11 @@ The same contract applies to every person and every assistant.
    the rendered document and links or run an end-to-end check. Only then mark
    the feedback item `closed`. If verification fails, leave it `fixed`.
 
-### Scheduler and multi-bot discovery
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
-Bots and schedulers find their own work with the `actor:*` labels:
+### Scheduler and multi-agent discovery
+
+Agents and schedulers find their own work with the `actor:*` labels:
 
 - **Open PRs:** `is:pr is:open author:<login> label:actor:<actor>`
 - **Merged PRs:** `is:pr is:merged author:<login> label:actor:<actor>`, to
@@ -343,20 +364,41 @@ Bots and schedulers find their own work with the `actor:*` labels:
 
 This discovery contract is also documented in `AGENTS.md` and
 `CONTRIBUTING.md` under **Private Contributors and pull request ownership**.
-The `actor:*` label is applied by the maintainer's webhook review/gate
-routine from the `Lifecycle-Owner` line. If a label is missing, the
-lifecycle owner can ask the maintainer to apply it so discovery still works.
+The `actor:*` label is applied by the CI Agent's webhook review/gate
+routine from the `Lifecycle-Owner` line. CI Agent also backfills unlabelled
+open pull requests so discovery still works.
 
-## 6. Automated PR review and auto-merge webhook bot
+### 5.4 Pre-ready author workflow visibility (Git Workflow monitor)
+
+To make in-flight agent work visible before a PR is marked ready without
+cluttering the monitor or adding mandatory agent ceremony:
+
+- **Automatic derivation (zero extra agent calls):** `Feedback` (`in_progress`),
+  `Draft PR` (opened timestamp and branch), `Draft CI` (bounded, best-effort
+  check-run counts for open draft PRs), fix/sync iterations (head SHA changes,
+  review send-backs, or ready-claim rounds), and `Ready` promotion are derived
+  automatically from Feedback, GitHub PR observations, and lifecycle claims.
+- **Optional pre-PR phase updates:** agents may optionally pass
+  `author_phase` (`implementing` or `local_verification`), `author_branch`,
+  and `author_note` to `triage_feedback` while working locally before opening
+  a draft PR. Omitting them never blocks human contributors or existing agents.
+- **Uncluttered UI layout:** collapsed rows display at most one compact
+  pre-ready summary pill (`Coding`, `Local check`, `Draft · CI 5/7`,
+  `Fixing · pass 2`, `Ready`); the expandable details drawer groups the
+  5-step pre-ready track separately from the 4-step post-ready track
+  (`Review` → `Merge` → `Verify` → `Closed`) and keeps unreported optional
+  steps muted.
+
+## 6. Automated PR review and auto-merge webhook agent
 
 ### 6.1 Webhook
 
 1. In the repository, go to Settings → Webhooks → Add webhook.
-2. Payload URL: `<YOUR_WEBHOOK_URL>` (the bot routine's webhook endpoint).
+2. Payload URL: `<YOUR_WEBHOOK_URL>` (the agent routine's webhook endpoint).
    Content type: `application/json`. Secret: `<WEBHOOK_SECRET>`, stored only
-   in the bot's secret store and verified on every delivery.
+   in the agent's secret store and verified on every delivery.
 3. Events: **Pull requests** only.
-4. The bot acts only on these `pull_request` actions, and only when
+4. The agent acts only on these `pull_request` actions, and only when
    `pull_request.draft == false`:
    - `ready_for_review`
    - `synchronize` (re-review after new commits)
@@ -382,8 +424,9 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
    `watchdog`, and every selected path-scoped check that runs on the pull
    request, finish on the latest head.
    Any failure or missing mandatory or selected path-scoped check blocks the
-   merge. Never rerun a failed job.
-5. **Review rubric:**
+   merge. Follow the [CI rerun policy](../AGENTS.md#ci-rerun-policy-every-selected-check-must-pass).
+5. **Review rubric** (under `pr_review` acquired with `claim_pr_job`,
+   `job_type: "pr_review"`):
    - The PR references exactly one feedback item and has a valid
      `Lifecycle-Owner` line.
    - The diff does what the feedback item asks, with no unrelated changes.
@@ -393,14 +436,15 @@ lifecycle owner can ask the maintainer to apply it so discovery still works.
    - No secrets, tokens or personal data are committed.
    - Docs and links are accurate.
 6. If not satisfied, leave review comments or `REQUEST_CHANGES` explaining
-   what to fix. New commits trigger `synchronize` and a re-review.
+   what to fix, and convert the PR to draft. The author acquires
+   `address_ci_failures` with `claim_pr_job` before making changes.
 7. If satisfied and all required checks pass, merge into `main`, resolving
    merge conflicts when needed. Then make sure the linked feedback item is
    `fixed` with `pr_details` and `implementation`.
 
 ### 6.3 Cloud git push and conflict resolution
 
-The maintainer's bots can push branches and resolve conflicts from a cloud
+The maintainer's agents can push branches and resolve conflicts from a cloud
 machine with a fine-grained GitHub personal access token limited to this
 repository, stored as an environment secret (in Game Arena:
 `GAME_ARENA_GITHUB_PUSH_TOKEN`). Pass it only for the single command:
@@ -463,7 +507,7 @@ git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$<PU
 `VERCEL`, `VERCEL_ENV`, `VERCEL_GIT_COMMIT_SHA` and `VERCEL_DEPLOYMENT_ID`
 are set by Vercel automatically.
 
-Bot-side secrets (not Vercel): the webhook secret `<WEBHOOK_SECRET>` and the
+Agent-side secrets (not Vercel): the webhook secret `<WEBHOOK_SECRET>` and the
 fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
 
 ## 8. Local development (Docker) and cloud execution
@@ -474,7 +518,7 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
   web game are at [http://127.0.0.1:8000](http://127.0.0.1:8000)
   (`docker-compose.yml`, `Dockerfile`). `bash tools/rebuild.sh` rebuilds with
   the Git revision.
-- Bots work in their own isolated clone with a task-specific Compose project
+- Agents work in their own isolated clone with a task-specific Compose project
   and a free host port other than `8000`, leaving the owner's checkout and
   port `8000` untouched.
 - Keep local OAuth overrides (client IDs, secrets, `DEV_MODE_EMAILS`) in an
@@ -518,16 +562,16 @@ fine-grained push token `<PUSH_TOKEN_ENV_VAR>`.
 9. Add the workflows: `enforce-rules`, `security`, the performance gate
    (`game-performance`) and `watchdog`. Do not add a `pull_request_target`
    contributor gate workflow on a public repo (section 4).
-10. Create the review/auto-merge bot routine, including the contributor
+10. Create the review/auto-merge agent routine, including the contributor
     gate (auto-close unapproved or revoked authors' pull requests and sync
     `actor:<slug>` labels), and the GitHub `pull_request` webhook pointing
     at `<YOUR_WEBHOOK_URL>` with `<WEBHOOK_SECRET>`.
-11. Store the fine-grained push token as a bot environment secret, and connect
+11. Store the fine-grained push token as an agent environment secret, and connect
     a GitHub connector or App for opening and merging PRs.
 12. Connect each assistant to the Feedback MCP at `<production-url>/mcp`.
 13. Pilot with one real feedback item: open it, mark it `in_progress`, open a
-    draft PR, wait for the checks, mark it ready, confirm the webhook review
-    and merge, mark it `fixed`, verify merged `main` on desktop and mobile
+    draft PR, mark it ready after local testing with no claim and no CI wait,
+   wait for the checks, confirm the webhook review and merge, mark it `fixed`, verify merged `main` on desktop and mobile
     web, then mark it `closed`.
 14. Copy this playbook into the new repository and adjust project-specific
     names (checks, URLs, ports).

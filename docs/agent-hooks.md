@@ -13,7 +13,7 @@ doesn’t install hooks or connect an assistant.
 2. Watch PRs targeting `main` where the PR author is `<your-login>` and
    the source repository is `<your-login>/Game-Arena`. Replace both
    placeholders with your GitHub username. Filter on the **PR author**
-   so events from reviewers, bots and maintainers still reach you.
+   so events from reviewers, agents and maintainers still reach you.
 3. Choose a private destination and enable the events below. Identify the
    [lifecycle owner](../CONTRIBUTING.md#one-owner-from-assignment-to-closure)
    by the PR owner line and durable record; author filtering alone is
@@ -24,7 +24,7 @@ doesn’t install hooks or connect an assistant.
 To ask an assistant for help, replace `<your-login>` in this prompt.
 
 ```text
-Follow docs/bot-hooks.md for my PRs from <your-login>/Game-Arena to
+Follow docs/agent-hooks.md for my PRs from <your-login>/Game-Arena to
 Jayesh-Gaming-World/Game-Arena:main. Tell me which events you can receive
 and how to check the rest. Send me one private update per new review,
 comment, check result or closure. Use read-only access for notifications.
@@ -56,15 +56,24 @@ match is uncertain, check each PR’s **Checks** tab directly.
   Identify runs by PR head SHA. Some jobs check out a temporary merge commit.
   Follow the [fork CI guide](ci.md#checks-for-pull-requests-from-forks)
   to verify the change and post linked results for `enforce-rules`,
-  `security`, `game-performance` and `watchdog`. Keep the PR in draft until
-  all four pass. Recheck the head immediately before marking it ready.
+  `security`, `game-performance` and `watchdog`. Mark a finished,
+  locally tested PR ready for the first time with no claim and no CI wait.
+  If CI converts it back to draft, acquire `address_ci_failures` with
+  `claim_pr_job` (`job_type: "address_ci_failures"`) before making changes and
+  mark it ready again under that `address_ci_failures` claim. All four checks
+  and every selected path-scoped check must pass on the same head before
+  Code review claims `pr_review` and CI merges. Recheck the head immediately before
+  marking it ready.
   If it moved, repeat verification. Leave merging to upstream.
 - **Merged into upstream main.** Follow the [post-merge steps](../CONTRIBUTING.md#verify-and-finish).
-  Record the PR and implementation, mark feedback `fixed`, fast-forward
-  after checking ancestry, then verify the synced revision before closing
-  feedback.
+  Acquire `post_merge_verification` with `claim_pr_job`
+  (`job_type: "post_merge_verification"`). Record the PR and implementation,
+  mark feedback `fixed`, fast-forward after checking ancestry, then verify
+  the synced revision before closing feedback.
 - **Closed without merging.** Stop checking that PR until it reopens.
   Leave feedback unchanged and skip the sync.
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ## Avoid repeats and missed events
 
@@ -85,7 +94,7 @@ GitHub’s current state with the same record and process only missed changes.
 On your first real draft, compare the head SHA and checks with GitHub.
 Confirm a review or comment reaches you once. Repeat the lookup and check
 that it produces no duplicate alert. After the next push, confirm that a
-passing run on the old SHA cannot make the updated draft ready.
+passing run on the old SHA cannot allow the updated PR to merge.
 
 ## Pilot the complete lifecycle
 
@@ -93,7 +102,8 @@ Use one real assigned feedback item and its draft PR, not fake production
 player feedback or scores. For the pilot the owner must:
 
 - Record feedback ID, stable owner ID, branch, PR and exact head SHA.
-- Verify required checks on that head, mark ready and continue tracking.
+- Mark that head ready after local testing, with no claim and no CI wait,
+  and continue tracking the required checks.
   A stale head, failed check or unmerged closure cannot advance to fixed.
 - Observe the maintainer merge via GitHub and reconcile feedback status.
   If a webhook is missed, reconciliation must find the merged PR and
@@ -106,7 +116,9 @@ player feedback or scores. For the pilot the owner must:
   evidence. Repeat reconciliation to confirm no duplicate writes.
 - On pending/failed verification leave fixed with a blocker and retry.
   A different assistant sharing the GitHub account must not write without
-  explicit handoff.
+  explicit handoff or the applicable lifecycle claim acquired with
+  `claim_pr_job`: `address_ci_failures` for stage 4 (Fix) or
+  `post_merge_verification` after merge.
 
 A document review or simulated walkthrough is not proof of a successful
 live event-to-closure pilot. Report the verified step and remaining gap

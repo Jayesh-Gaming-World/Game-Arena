@@ -288,7 +288,7 @@ test("runGate labels an approved PR and removes stale actor labels", async () =>
 
 test("PR template asks for Feedback and Lifecycle-Owner lines", () => {
   const tpl = read(".github/PULL_REQUEST_TEMPLATE.md");
-  assert.match(tpl, /Feedback: #<id>/);
+  assert.ok(tpl.includes('Feedback: `#<id>`'));
   assert.match(tpl, /Lifecycle-Owner: <github_login> \(<actor>\)/);
   for (const actor of ["human", "grok-bot", "chatgpt", "claude", "gemini"]) assert.ok(tpl.includes(actor), actor);
   assert.equal(existsSync(new URL(".github/approved-contributors.json", root)), false);
@@ -324,13 +324,13 @@ test("docs say the webhook review/gate routine gates contributors and syncs acto
     assert.match(text, /\/api\/contributors\/approved/, doc);
     assert.match(text, /actor:<slug>/, doc);
     assert.match(text, /`enforce-rules` (still validates|fails)/, doc);
-    assert.match(text, /Feedback: #<id>/, doc);
+    assert.ok(text.includes('Feedback: `#<id>`') || (doc === "AGENTS.md" && text.includes("Feedback: #<id>")), doc);
     assert.match(text, /Lifecycle-Owner: <github_login> \(<actor>\)/, doc);
   }
   for (const doc of ["AGENTS.md", "CONTRIBUTING.md"]) {
     const text = read(doc);
     assert.match(text, /No `pull_request_target` GitHub Action is needed/, doc);
-    assert.match(text, /`enforce-rules` still validates `Feedback: #<id>` and/, doc);
+    assert.ok(text.includes('`enforce-rules` still validates `` Feedback: `#<id>` `` and') || (doc === "AGENTS.md" && /`enforce-rules` still validates `Feedback: #<id>` and/.test(text)), doc);
     assert.doesNotMatch(text, /the gate then swaps/, doc);
   }
   const playbook = read("docs/PROJECT_SETUP_PLAYBOOK.md");

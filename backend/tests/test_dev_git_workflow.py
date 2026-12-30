@@ -10,6 +10,7 @@ import pytest
 
 from app import dev_git_workflow as workflow, pr_lifecycle
 from app.db import get_connection
+from app.mcp_oauth import Identity, READ, WRITE
 from app.retention import ensure_retention_schema
 from tools.feedback import FeedbackClose, apply_close, init_feedback
 from test_dev_mode import client, dev, _bearer, _sign_in  # noqa: F401 - shared real login fixtures
@@ -43,11 +44,11 @@ def snapshot(*raw, status="ok", complete=True):
 @pytest.fixture
 def monitor_db(client, monkeypatch):
     with get_connection() as conn:
-        conn.execute("TRUNCATE pr_lifecycle_jobs")
+        conn.execute("TRUNCATE pr_lifecycle_jobs, workflow_pr_observations")
     monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot())
     yield
     with get_connection() as conn:
-        conn.execute("TRUNCATE pr_lifecycle_jobs")
+        conn.execute("TRUNCATE pr_lifecycle_jobs, workflow_pr_observations")
 
 
 def read(client, dev, **params):
@@ -322,14 +323,27 @@ def test_parser_rejects_ambiguous_headers_and_wrong_repo():
     assert workflow._parse_pull(pull(2503, 42, body="Feedback:\n#42")).feedback_id is None
 
 
-def template_body(feedback_id, login=LOGIN, actor=ACTOR):
+def template_body(feedback_id, login=LOGIN, actor=ACTOR, template=None):
     """The repository's own PR template, filled in with its hidden guidance left in place."""
-    text = (Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
-    for placeholder, value in (("\nFeedback: #<id>\n", f"\nFeedback: #{feedback_id}\n"),
-                               ("\nLifecycle-Owner: <github_login> (<actor>)\n", f"\nLifecycle-Owner: {login} ({actor})\n")):
-        assert text.count(placeholder) == 1
-        text = text.replace(placeholder, value)
-    return text
+    text = template if template is not None else (
+        Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md"
+    ).read_text()
+    # Match whole header lines wherever they are, including the first line.
+    lines = text.splitlines(keepends=True)
+    counts = {"feedback": 0, "owner": 0}
+    for index, line in enumerate(lines):
+        content = line.rstrip("\r\n")
+        ending = line[len(content):]
+        if content in ("Feedback: #<id>", "Feedback: `#<id>`"):
+            lines[index] = content.replace("#<id>", f"#{feedback_id}") + ending
+            counts["feedback"] += 1
+        elif content == "Lifecycle-Owner: <github_login> (<actor>)":
+            lines[index] = f"Lifecycle-Owner: {login} ({actor}){ending}"
+            counts["owner"] += 1
+        elif content == "Rules: <sha>":
+            lines[index] = "Rules: " + "a" * 40 + ending
+    assert counts == {"feedback": 1, "owner": 1}, counts
+    return "".join(lines)
 
 
 @pytest.mark.parametrize("body", [
@@ -437,6 +451,8 @@ def test_template_pr_keeps_its_stage_once_claimed(client, dev, monitor_db, monke
 def test_github_fixed_pagination_is_bounded_and_never_follows_remote_links(monkeypatch):
     seen = []
     def handler(request):
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request)
         page = int(request.url.params["page"])
         assert request.url.host == "api.github.com"
@@ -815,6 +831,8 @@ def mock_github(monkeypatch, handler):
 def test_unchanged_first_page_reuses_cached_pulls_on_304(client, workflow_cache, monkeypatch):
     seen = []
     def handler(request):
+        if "/actions/" in request.url.path:
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request.headers.get("if-none-match"))
         assert "authorization" not in request.headers
         if request.headers.get("if-none-match") == 'W/"inventory-1"':
@@ -874,6 +892,8 @@ def test_not_modified_does_not_consume_rolling_hour_attempt(client, workflow_cac
     seen = []
 
     def handler(request):
+        if "/actions/" in request.url.path:
+            return httpx.Response(200, json={"workflow_runs": []})
         seen.append(request.headers.get("if-none-match"))
         if request.headers.get("if-none-match") == 'W/"inventory-1"':
             return httpx.Response(304)
@@ -947,14 +967,20 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
     pr_lifecycle.dispatch("finish_pr_action", ready_proof | {"action": "mark_ready", "verified": True}, LOGIN)
     pr_lifecycle.dispatch("complete_pr_job", ready_proof, LOGIN)
     review = args(2301, feedback, job_type="pr_review", actor="grok-bot", invocation="review-run-1")
-    review_proof = proof(review, attempt(review))
+    # A login string alone cannot authorize a privileged review action.
+    with pytest.raises(pr_lifecycle.LifecycleError, match="authenticated active Owner"):
+        attempt(review)
+    reviewer = Identity(LOGIN, "101", frozenset({READ, WRITE}))
+    claimed = pr_lifecycle.dispatch("claim_pr_job", review, LOGIN, identity=reviewer)
+    assert claimed["acquired"] is True
+    review_proof = proof(review, claimed)
     url = f"https://github.com/{REPO}/pull/2301#pullrequestreview-42"
     pr_lifecycle.dispatch("complete_pr_job", review_proof | {
-        "outcome": "changes_requested", "review_url": url}, LOGIN)
+        "outcome": "changes_requested", "review_url": url}, LOGIN, identity=reviewer)
     monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot(pull(2301, feedback, "draft")))
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     claims = {claim["job_type"]: claim for claim in view["claims"]}
-    assert set(claims) == {"ready_for_review", "pr_review"}
+    assert set(claims) == {"address_ci_failures", "pr_review"}
     seen = claims["pr_review"]
     assert seen["actor"] == "grok-bot"
     assert seen["status"] == "completed"
@@ -969,6 +995,20 @@ def test_monitor_exposes_pr_review_outcome_rounds_and_safe_review_url(client, de
         conn.execute("UPDATE pr_lifecycle_jobs SET review_url = 'javascript:alert(1)' WHERE job_type = 'pr_review'")
     view = read(client, dev, feedback_id=feedback)["rows"][0]
     assert next(c for c in view["claims"] if c["job_type"] == "pr_review")["review_url"] is None
+
+
+@pytest.mark.parametrize("job_type", ["address_ci_failures", "ready_for_review"])
+def test_pre_ready_counts_current_and_legacy_stage_four_claims(job_type):
+    claim = {"job_type": job_type, "generation": 3, "status": "active"}
+    p = workflow.Pull(number=3202, feedback_id=1, has_feedback_header=True, state="draft",
+                      login=LOGIN, actor=ACTOR, has_owner_header=True)
+    view = workflow._pre_ready_view({"status": "in_progress"}, p, "pr_draft", [claim])
+    assert view["fix_iterations"] == 2
+    assert view["pass_count"] == 3
+    assert {s["key"]: s for s in view["steps"]}["ready"]["status"] == "active"
+    claim["status"] = "completed"
+    view = workflow._pre_ready_view({"status": "in_progress"}, p, "pr_draft", [claim])
+    assert {s["key"]: s for s in view["steps"]}["ready"]["status"] == "completed"
 
 
 def test_schema_init_does_not_deadlock_feedback_close(client, workflow_cache):
@@ -1144,3 +1184,300 @@ def _verify_ci_queue_control_plane(client, dev, other, monkeypatch):
         assert client.get(path, headers=dev).json()["runner_active"] is None
     finally:
         clear()
+
+
+def test_pre_ready_optional_author_phase_and_triage_validation(client, dev, monitor_db, monkeypatch):
+    from tools.feedback import FeedbackUpdate, apply_triage
+
+    fb_id = report("in_progress")
+    # Without optional author_phase, Build & Verify stays quiet/optional.
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: snapshot())
+    row = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row["pre_ready"]["summary_key"] == "claimed"
+    assert row["pre_ready"]["summary_label"] == "Claimed"
+    steps = {s["key"]: s for s in row["pre_ready"]["steps"]}
+    assert steps["feedback"]["status"] == "completed"
+    assert steps["build_verify"]["status"] == "optional"
+
+    # Reporting implementing + branch updates summary pill to Coding.
+    updated = apply_triage(
+        fb_id,
+        FeedbackUpdate(author_phase="implementing", author_branch="feat/253-pre-ready", author_note="Wiring backend"),
+    )
+    assert updated.author_phase == "implementing"
+    assert updated.author_branch == "feat/253-pre-ready"
+    assert updated.author_phase_at is not None
+    row = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row["pre_ready"]["summary_key"] == "coding"
+    assert row["pre_ready"]["summary_label"] == "Coding"
+    assert row["pre_ready"]["head_ref"] == "feat/253-pre-ready"
+    assert row["pre_ready"]["author_note"] == "Wiring backend"
+
+    # Reporting local_verification updates summary pill to Local check.
+    apply_triage(fb_id, FeedbackUpdate(author_phase="local_verification", author_note="pytest 142/142"))
+    row = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row["pre_ready"]["summary_key"] == "local_check"
+    assert row["pre_ready"]["summary_label"] == "Local check"
+
+    # Explicit null clears author_phase back to optional.
+    cleared = apply_triage(fb_id, FeedbackUpdate(author_phase=None, author_note=None))
+    assert cleared.author_phase is None
+    assert cleared.author_phase_at is None
+
+    with pytest.raises(ValueError):
+        FeedbackUpdate(author_phase="invalid_phase")
+    with pytest.raises(ValueError):
+        FeedbackUpdate(author_branch="bad..branch")
+
+
+def test_pre_ready_draft_ci_check_runs_and_rate_limit_fallback(monkeypatch):
+    sha_ok = "a" * 40
+    sha_fail = "b" * 40
+    raw_pulls = [
+        {**pull(3101, 1, state="draft"), "created_at": NOW.isoformat(),
+         "head": {"ref": "feat/ok", "sha": sha_ok}},
+        {**pull(3102, 2, state="draft"), "created_at": NOW.isoformat(),
+         "head": {"ref": "feat/fail", "sha": sha_fail}},
+    ]
+    def handler(request):
+        if request.url.path == f"/repos/{REPO}/pulls":
+            return httpx.Response(200, json=raw_pulls)
+        if request.url.path.endswith(f"/{sha_ok}/check-runs"):
+            return httpx.Response(200, json={"check_runs": [
+                {"status": "completed", "conclusion": "success"},
+                {"status": "completed", "conclusion": "success"},
+                {"status": "in_progress", "conclusion": None},
+            ]})
+        if request.url.path.endswith(f"/{sha_fail}/check-runs"):
+            return httpx.Response(403, json={"message": "API rate limit exceeded"})
+        if request.url.path == f"/repos/{REPO}/actions/runs":
+            assert "authorization" not in request.headers
+            return httpx.Response(200, json={"workflow_runs": [{
+                "id": 79, "workflow_id": 1, "head_sha": sha_ok, "status": "completed",
+                "conclusion": "success", "created_at": NOW.isoformat(),
+            }]})
+        raise AssertionError(f"Unexpected URL {request.url}")
+
+    original_client = httpx.Client
+    monkeypatch.setattr(workflow.httpx, "Client", lambda **kwargs: original_client(
+        transport=httpx.MockTransport(handler), **kwargs
+    ))
+    fetched = workflow._fetch_pulls()
+    assert fetched.status == "ok"
+    by_num = {p.number: p for p in fetched.pulls}
+    assert by_num[3101].head_ref == "feat/ok"
+    assert (by_num[3101].ci_total, by_num[3101].ci_passed, by_num[3101].ci_failed, by_num[3101].ci_pending) == (3, 2, 0, 1)
+    assert (by_num[3101].total_checks, by_num[3101].passed_checks) == (1, 1)
+    # 403 on check-runs degrades gracefully without failing the PR snapshot.
+    assert by_num[3102].ci_total is None
+
+
+def test_304_refreshes_pending_and_missing_draft_check_runs_with_cap(client, workflow_cache, monkeypatch):
+    def item(number, state="draft"):
+        return {**pull(number, number, state=state),
+                "head": {"ref": f"feat/{number}", "sha": f"{number:040x}"}}
+
+    # Most recently updated first, as GitHub returns the inventory.
+    inventory = [item(3300), item(3301, "ready"), *[item(n) for n in range(3302, 3307)], item(3307, "closed")]
+    by_sha = {f"{n:040x}": n for n in range(3300, 3308)}
+    phase = 1
+    check_calls = []
+
+    def handler(request):
+        assert "authorization" not in request.headers
+        path = request.url.path
+        if path == f"/repos/{REPO}/pulls":
+            if request.headers.get("if-none-match") == 'W/"inventory-1"':
+                return httpx.Response(304)
+            return httpx.Response(200, json=inventory, headers={"etag": 'W/"inventory-1"'})
+        if path == f"/repos/{REPO}/actions/runs":
+            return httpx.Response(200, json={"workflow_runs": []})
+        if path.endswith("/check-runs"):
+            number = by_sha[path.split("/")[-2]]
+            check_calls.append(number)
+            if phase == 1:
+                if number == 3300:
+                    return httpx.Response(200, json={"check_runs": [
+                        {"status": "completed", "conclusion": "success"},
+                    ]})
+                if number == 3302:
+                    return httpx.Response(200, json={"check_runs": [
+                        {"status": "completed", "conclusion": "success"},
+                        {"status": "in_progress", "conclusion": None},
+                    ]})
+                return httpx.Response(403, json={"message": "API rate limit exceeded"})
+            if number == 3302:
+                return httpx.Response(200, json={"check_runs": [
+                    {"status": "completed", "conclusion": "success"},
+                    {"status": "completed", "conclusion": "failure"},
+                ]})
+            return httpx.Response(200, json={"check_runs": [
+                {"status": "completed", "conclusion": "success"},
+            ]})
+        raise AssertionError(f"Unexpected URL {request.url}")
+
+    def refresh():
+        with get_connection() as conn:
+            conn.execute("""
+                UPDATE workflow_github_cache SET event_version = observed_version + 1,
+                    last_event_at = clock_timestamp() - interval '16 seconds',
+                    next_allowed_at = clock_timestamp()
+            """)
+        check_calls.clear()
+        result = workflow.github_snapshot()
+        assert result.status == "ok"
+        return {p.number: p for p in result.pulls}
+
+    def counts(found, number):
+        p = found[number]
+        return (p.ci_total, p.ci_passed, p.ci_failed, p.ci_pending)
+
+    mock_github(monkeypatch, handler)
+    first = {p.number: p for p in workflow.github_snapshot().pulls}
+    assert check_calls == [3300, 3302, 3303]
+    assert counts(first, 3300) == (1, 1, 0, 0)
+    assert counts(first, 3302) == (2, 1, 0, 1)
+    assert all(first[n].ci_total is None for n in range(3303, 3307))
+
+    phase = 2
+    second = refresh()
+    assert check_calls == [3302, 3303, 3304, 3305]
+    assert len(check_calls) == workflow.GITHUB_DRAFT_CHECK_RUN_CAP
+    assert counts(second, 3300) == (1, 1, 0, 0)
+    assert counts(second, 3302) == (2, 1, 1, 0)
+    assert all(counts(second, n) == (1, 1, 0, 0) for n in (3303, 3304, 3305))
+    assert second[3306].ci_total is None
+    assert second[3301].ci_total is None and second[3307].ci_total is None
+    saved = {p["number"]: p for p in cache_row()["pulls"]}
+    assert saved[3302]["ci_pending"] == 0 and saved[3302]["ci_failed"] == 1
+    assert cache_row()["etag"] == 'W/"inventory-1"'
+
+    third = refresh()
+    assert check_calls == [3306]
+    assert counts(third, 3306) == (1, 1, 0, 0)
+
+    refresh()
+    assert check_calls == []
+
+
+def test_pre_ready_tracks_draft_ci_and_fix_iterations(client, dev, monitor_db, monkeypatch):
+    fb_id = report("in_progress")
+    sha1, sha2 = "1" * 40, "2" * 40
+    p1 = workflow.Pull(
+        number=3201, feedback_id=fb_id, has_feedback_header=True, state="draft",
+        login=LOGIN, actor=ACTOR, has_owner_header=True, created_at=NOW.isoformat(),
+        head_ref="feat/fix-loop", head_sha=sha1, ci_total=7, ci_passed=5, ci_failed=0, ci_pending=2,
+    )
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("ok", NOW, True, (p1,)))
+    row = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row["pre_ready"]["summary_key"] == "draft_ci"
+    assert row["pre_ready"]["summary_label"] == "Draft · CI 5/7"
+    assert row["pre_ready"]["pass_count"] == 1
+    assert {s["key"]: s for s in row["pre_ready"]["steps"]}["draft_ci"]["badge"] is None
+
+    # Record a SHA change in workflow_pr_observations -> Fixing · pass 2 with ×2 badge.
+    with get_connection() as conn:
+        workflow._record_pr_observations(conn, (p1,))
+        p2 = workflow.Pull(**{**p1.__dict__, "head_sha": sha2, "ci_passed": 7, "ci_pending": 0})
+        workflow._record_pr_observations(conn, (p2,))
+        conn.commit()
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("ok", NOW, True, (p2,)))
+    row2 = read(client, dev, feedback_id=fb_id)["rows"][0]
+    assert row2["pre_ready"]["summary_key"] == "fixing"
+    assert row2["pre_ready"]["summary_label"] == "Fixing · pass 2"
+    assert row2["pre_ready"]["pass_count"] == 2
+    assert {s["key"]: s for s in row2["pre_ready"]["steps"]}["draft_ci"]["badge"] == "×2"
+
+
+def test_open_pull_exposes_priority_labels_and_ci_counts(client, dev, monitor_db, monkeypatch):
+    item = report(2810, status="in_progress")
+    raw = pull(2810, item, "draft")
+    raw["labels"] = [{"name": "actor:grok-bot"}, {"name": "priority:high"}]
+    raw["updated_at"] = NOW.isoformat()
+    raw["head"] = {"sha": "b" * 40}
+    parsed = workflow._parse_pull(raw)
+    assert parsed is not None
+    assert parsed.labels == ("actor:grok-bot", "priority:high")
+    assert workflow.priority_tier(parsed.labels) == "high"
+    critical = workflow._parse_pull({**raw, "labels": [{"name": "priority:high"}, {"name": "priority:critical"}]})
+    assert workflow.priority_tier(critical.labels) == "critical"
+    enriched = workflow.replace(parsed, running_checks=5, queued_checks=2, passed_checks=7, failed_checks=1, total_checks=15)
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("ok", NOW, True, (enriched,)))
+    row = next(row for row in read(client, dev, feedback_id=item)["rows"] if row["feedback_id"] == item)
+    assert row["labels"] == ["actor:grok-bot", "priority:high"]
+    assert row["priority_tier"] == "high"
+    assert row["pr_updated_at"] == NOW.isoformat()
+    assert (row["running_checks"], row["queued_checks"], row["passed_checks"], row["failed_checks"], row["total_checks"]) == (5, 2, 7, 1, 15)
+
+
+def test_ci_counts_use_active_run_jobs_without_per_pull_storm(monkeypatch):
+    sha = "c" * 40
+    raw = pull(2901, 1, "draft")
+    raw["head"] = {"sha": sha}
+    raw["labels"] = [{"name": "priority:critical"}]
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        assert "authorization" not in request.headers
+        if request.url.path == f"/repos/{REPO}/pulls":
+            return httpx.Response(200, json=[raw])
+        if request.url.path == f"/repos/{REPO}/actions/runs":
+            return httpx.Response(200, json={"workflow_runs": [{
+                "id": 77, "workflow_id": 1, "head_sha": sha, "status": "in_progress",
+                "conclusion": None, "created_at": NOW.isoformat(),
+            }, {
+                "id": 78, "workflow_id": 2, "head_sha": sha, "status": "completed",
+                "conclusion": "success", "created_at": NOW.isoformat(),
+            }]})
+        if request.url.path == f"/repos/{REPO}/actions/runs/77/jobs":
+            return httpx.Response(200, json={"jobs": [
+                {"status": "in_progress", "conclusion": None},
+                {"status": "in_progress", "conclusion": None},
+                {"status": "queued", "conclusion": None},
+                {"status": "completed", "conclusion": "success"},
+                {"status": "completed", "conclusion": "failure"},
+            ]})
+        if request.url.path == f"/repos/{REPO}/commits/{sha}/check-runs":
+            return httpx.Response(200, json={"check_runs": [
+                {"status": "completed", "conclusion": "success"},
+                {"status": "in_progress", "conclusion": None},
+            ]})
+        raise AssertionError(request.url.path)
+
+    mock_github(monkeypatch, handler)
+    fetched = workflow._fetch_pulls()
+    found = fetched.pulls[0]
+    assert (found.ci_total, found.ci_passed, found.ci_pending) == (2, 1, 1)
+    assert found.priority_tier if hasattr(found, "priority_tier") else workflow.priority_tier(found.labels) == "critical"
+    assert workflow.priority_tier(found.labels) == "critical"
+    assert found.running_checks == 2
+    assert found.queued_checks == 1
+    assert found.passed_checks == 2  # one job success plus one completed successful workflow
+    assert found.failed_checks == 1
+    assert found.total_checks == 6
+    assert calls.count(f"/repos/{REPO}/actions/runs") == 1
+    assert sum(path.endswith("/jobs") for path in calls) == 1
+
+
+def test_template_body_fills_headers_in_any_position():
+    template = (Path(__file__).parents[2] / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text()
+    owner = "Lifecycle-Owner: <github_login> (<actor>)"
+    filled_owner = f"Lifecycle-Owner: {LOGIN} ({ACTOR})"
+    known = {"Feedback: #<id>", "Feedback: `#<id>`", owner, "Rules: <sha>"}
+    rest = "".join(line for line in template.splitlines(keepends=True) if line.rstrip("\r\n") not in known)
+    for placeholder, filled in (("Feedback: #<id>", "Feedback: #42"),
+                                ("Feedback: `#<id>`", "Feedback: `#42`")):
+        for with_rules in (False, True):
+            headers = [placeholder, owner] + (["Rules: <sha>"] if with_rules else [])
+            expected = [filled, filled_owner] + (["Rules: " + "a" * 40] if with_rules else [])
+            for prefix, suffix in (("", "\n\n" + rest), ("## Intro\n\n", "\n\n" + rest), ("## Intro\n\n", "")):
+                fake = prefix + "\n".join(headers) + suffix
+                want = prefix + "\n".join(expected) + suffix
+                body = template_body(42, template=fake)
+                assert body == want
+                parsed = workflow._parse_pull(pull(2504, 42, body=body))
+                assert (parsed.feedback_id, parsed.actor) == (42, ACTOR)
+    for invalid in (rest, "Feedback: #<id>\nFeedback: #<id>\n" + owner + "\n"):
+        with pytest.raises(AssertionError):
+            template_body(42, template=invalid)

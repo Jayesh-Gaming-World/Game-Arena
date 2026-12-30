@@ -16,6 +16,7 @@ export type CreateContributorInput = {
 };
 
 export type UpdateContributorInput = {
+  role?: ContributorRole;
   status?: ContributorStatus;
   auto_merge_enabled?: boolean;
   display_name?: string | null;
