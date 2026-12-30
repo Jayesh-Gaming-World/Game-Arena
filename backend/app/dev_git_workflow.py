@@ -110,6 +110,7 @@ class Pull:
     passed_checks: int = 0
     failed_checks: int = 0
     total_checks: int = 0
+    merged_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -182,6 +183,7 @@ def _parse_pull(raw: object) -> Pull | None:
         number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
         title, sha, priority,
         labels=_parse_labels(labels), updated_at=updated_at,
+        merged_at=raw["merged_at"] if pr_state == "merged" else None,
     )
     return _with_pre_ready_fields(pull, raw, head)
 
@@ -649,6 +651,10 @@ def init_workflow_monitor() -> None:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
+
+    from app.dev_code_review import init_code_review
+
+    init_code_review()
 
 
 def _webhook_secret() -> str:

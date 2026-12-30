@@ -9,6 +9,7 @@ import { listActivePlayers } from "./activePlayersApi";
 const StartupPerformancePage = lazy(() => import("./StartupPerformancePage").then((module) => ({ default: module.StartupPerformancePage })));
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
 const GitWorkflowTool = lazy(() => import("./GitWorkflowTool").then((module) => ({ default: module.GitWorkflowTool })));
+const CodeReviewTool = lazy(() => import("./CodeReviewTool").then((module) => ({ default: module.CodeReviewTool })));
 const ArenaBoostPage = lazy(() => import("./ArenaBoostPage").then((module) => ({ default: module.ArenaBoostPage })));
 const AcEconomyPage = lazy(() => import("./AcEconomyPage").then((module) => ({ default: module.AcEconomyPage })));
 const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
@@ -80,6 +81,7 @@ function AgentCommunicationIcon() {
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
   { id: "git-workflow", label: "Git Workflow", description: "Track active work and PRs", Icon: GitWorkflowIcon },
+  { id: "code-review", label: "Code Review", description: "PR review rounds, check progress and reviewer findings", Icon: GitWorkflowIcon },
   { id: "review-knowledge", label: "Review Knowledge", description: "Reusable review rules and outcomes", Icon: TestSuitesIcon },
   { id: "players", label: "Active Players", description: "Online players and activity", Icon: PlayersIcon },
   { id: "games", label: "Games Control", description: "Availability and game activity", Icon: GamesIcon },
@@ -185,6 +187,10 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "code-review") {
+    return <Suspense fallback={null}><CodeReviewTool apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} /></Suspense>;
+  }
+
   if (tool === "review-knowledge") {
     return <Suspense fallback={null}><ReviewKnowledgeTool apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose}/></Suspense>;
   }
@@ -251,7 +257,7 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "code-review" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
               if (id === "agent-skillset" && Platform.OS !== "web") return null;
