@@ -160,6 +160,8 @@ maintain permission on this repository). GitHub maintainer access must be
 kept in sync with the maintainer role in that table. `security` runs on pull requests, pushes and
 manual Lobby startup runs.
 
+**Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a rule file and has no trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does. Fork pull request runs are read-only; pushes to `main`, manual runs and a scheduled run every 30 minutes reconcile all open pull requests, including forks, from the default branch.
+
 **Order.**
 
 1. `plan`, `enforce-rules`, `security`, `game-performance` and `watchdog`
