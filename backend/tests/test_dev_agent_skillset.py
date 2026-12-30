@@ -12,8 +12,7 @@ BASE = "/api/dev/agent-skillset"
 
 @pytest.fixture
 def skillset_db(client, monkeypatch):
-    """Fresh Agent Skillset tables with the default seed, and a configured maintainer mailbox."""
-    monkeypatch.setenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", "123456")
+    """Fresh Agent Skillset tables with the default seed, and an active Owner role for the maintainer mailbox."""
     init_db()
     with get_connection() as conn:
         conn.execute("TRUNCATE agent_capability_grants, agent_skill_assignments, agent_skills")
@@ -139,12 +138,20 @@ def test_readiness_ready_partial_and_blocked(client, dev, skillset_db):
 
 
 def test_unconfigured_maintainer_mailbox_blocks_collaboration_skill(client, dev, monkeypatch, skillset_db):
-    """bot_collab_mcp is runtime-checked and missing while BOT_COLLAB_MAINTAINER_GITHUB_ID is unset."""
-    monkeypatch.delenv("BOT_COLLAB_MAINTAINER_GITHUB_ID", raising=False)
-    data = client.get(BASE, headers=dev).json()
-    collab = _assignment(data, "jayeshvenkat/grok-bot", "bot-collaboration-inquiries")
-    assert collab["readiness"] == "blocked"
-    assert collab["missing_capabilities"] == ["bot_collab_mcp"]
+    """bot_collab_mcp is runtime-checked and missing while no active Owner role exists."""
+    with get_connection() as conn:
+        conn.execute("UPDATE approved_contributors SET role = 'contributor' WHERE role = 'owner'")
+        conn.commit()
+    try:
+        data = client.get(BASE, headers=dev).json()
+        collab = _assignment(data, "jayeshvenkat/grok-bot", "bot-collaboration-inquiries")
+        assert collab["readiness"] == "blocked"
+        assert collab["missing_capabilities"] == ["bot_collab_mcp"]
+        assert data["maintainer_mailbox_configured"] is False
+    finally:
+        with get_connection() as conn:
+            conn.execute("UPDATE approved_contributors SET role = 'owner' WHERE github_login_lower = 'jayeshvenkat'")
+            conn.commit()
 
 
 def test_assign_and_unassign_skill(client, dev, skillset_db):

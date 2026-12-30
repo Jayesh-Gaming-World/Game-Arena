@@ -59,7 +59,7 @@ Missing tables are skipped, so the portal still loads on a fresh database.
 | --- | --- | --- |
 | `approved_contributor` | Runtime | Active row in `approved_contributors`. Revoked → missing; not listed → unknown. |
 | `feedback_mcp` | Runtime | Same approved-contributor gate that guards Feedback MCP. |
-| `bot_collab_mcp` | Runtime | Approved contributor **and** `BOT_COLLAB_MAINTAINER_GITHUB_ID` configured. |
+| `bot_collab_mcp` | Runtime | Approved contributor **and** at least one active Owner role in `approved_contributors`. |
 | `maintainer_review_role` | Runtime | The account is the active owner in `approved_contributors`. |
 | `github_pr_write` | Admin-attested | `agent_capability_grants`; unknown until a developer attests it. |
 | `github_actions_write` | Admin-attested | `agent_capability_grants`. |
