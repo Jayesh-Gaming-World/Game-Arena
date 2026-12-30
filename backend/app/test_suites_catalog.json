@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1621,
+  "total_tests": 1625,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 629,
+      "test_count": 632,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -1725,6 +1725,30 @@
           "file_path": "backend/tests/test_contributors.py",
           "line_number": 262,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_contributors.py#L262"
+        },
+        {
+          "test_id": "backend/tests/test_contributors.py::test_maintainer_and_legacy_owner_inputs_preserve_authorization",
+          "test_name": "test_maintainer_and_legacy_owner_inputs_preserve_authorization",
+          "description": "Verifies maintainer and legacy owner inputs preserve authorization. (contributors)",
+          "file_path": "backend/tests/test_contributors.py",
+          "line_number": 292,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_contributors.py#L292"
+        },
+        {
+          "test_id": "backend/tests/test_contributors.py::test_invalid_contributor_roles_are_rejected",
+          "test_name": "test_invalid_contributor_roles_are_rejected",
+          "description": "Verifies invalid contributor roles are rejected. (contributors)",
+          "file_path": "backend/tests/test_contributors.py",
+          "line_number": 379,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_contributors.py#L379"
+        },
+        {
+          "test_id": "backend/tests/test_contributors.py::test_maintainer_promotion_requires_trusted_developer",
+          "test_name": "test_maintainer_promotion_requires_trusted_developer",
+          "description": "Verifies maintainer promotion requires trusted developer. (contributors)",
+          "file_path": "backend/tests/test_contributors.py",
+          "line_number": 396,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_contributors.py#L396"
         },
         {
           "test_id": "backend/tests/test_db_schema.py::test_core_schema_order_and_one_time_identity_migration",
@@ -5078,7 +5102,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 871,
+      "test_count": 872,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -10837,32 +10861,40 @@
           "test_name": "normalizeGithubLogin strips whitespace and optional leading @",
           "description": "NormalizeGithubLogin strips whitespace and optional leading @.",
           "file_path": "tools/private-contributors.test.mjs",
-          "line_number": 16,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L16"
+          "line_number": 18,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L18"
         },
         {
           "test_id": "tools/private-contributors.test.mjs::validateGithubLogin accepts valid GitHub handles and rejects invalid ones",
           "test_name": "validateGithubLogin accepts valid GitHub handles and rejects invalid ones",
           "description": "ValidateGithubLogin accepts valid GitHub handles and rejects invalid ones.",
           "file_path": "tools/private-contributors.test.mjs",
-          "line_number": 21,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L21"
+          "line_number": 23,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L23"
         },
         {
-          "test_id": "tools/private-contributors.test.mjs::sortContributors and upsertContributor keep active before revoked and owner first",
-          "test_name": "sortContributors and upsertContributor keep active before revoked and owner first",
-          "description": "SortContributors and upsertContributor keep active before revoked and owner first.",
+          "test_id": "tools/private-contributors.test.mjs::sortContributors and upsertContributor keep active before revoked and maintainers first",
+          "test_name": "sortContributors and upsertContributor keep active before revoked and maintainers first",
+          "description": "SortContributors and upsertContributor keep active before revoked and maintainers first.",
           "file_path": "tools/private-contributors.test.mjs",
-          "line_number": 33,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L33"
+          "line_number": 35,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L35"
         },
         {
           "test_id": "tools/private-contributors.test.mjs::Developer menu labels the entry Private Contributors and page heading matches",
           "test_name": "Developer menu labels the entry Private Contributors and page heading matches",
           "description": "Developer menu labels the entry Private Contributors and page heading matches.",
           "file_path": "tools/private-contributors.test.mjs",
-          "line_number": 51,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L51"
+          "line_number": 53,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L53"
+        },
+        {
+          "test_id": "tools/private-contributors.test.mjs::Private Contributors displays legacy and current maintainer roles as Maintainer",
+          "test_name": "Private Contributors displays legacy and current maintainer roles as Maintainer",
+          "description": "Private Contributors displays legacy and current maintainer roles as Maintainer.",
+          "file_path": "tools/private-contributors.test.mjs",
+          "line_number": 60,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/private-contributors.test.mjs#L60"
         },
         {
           "test_id": "tools/production-html-ready.test.mjs::waits through stale production HTML and missing old bundles",
