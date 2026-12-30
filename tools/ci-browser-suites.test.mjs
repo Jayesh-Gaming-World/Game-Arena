@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { BROWSER_SUITES, HARDCORE_SHARDS, LOBBY_MATRIX, browserCommands, hardcoreCasePlan } from "./ci-browser-suites.mjs";
 import { BROWSER_CHECKS, affectedChecks, planOutputs } from "./ci-affected-checks.mjs";
@@ -13,6 +14,7 @@ const oldCommands = {
   "Active Players UI": ["active-players"],
   "Git Workflow UI": ["git-workflow"],
   "Test Suites UI": ["test-suites"],
+  "Agent Communication UI": ["agent-communication"],
   "Arena Shop UI": ["shop"],
   "Fast Hoops UI": ["fast-hoops"],
   "Fast Hoops idle UI": ["hoops-idle"],
@@ -25,6 +27,7 @@ const oldCommands = {
   "Story campaigns UI (phone)": ["story-campaigns"],
   "Story campaigns UI (landscape)": ["story-campaigns"],
   "Turbo Tracks UI": ["turbo-tracks"],
+  "Agent Skillset UI": ["agent-skillset"],
 };
 
 const oldName = ([path, ...args]) => [path.replace(/^tools\//, "").replace(/\.browser\.mjs$/, ""), ...args].join(" ");
@@ -101,4 +104,12 @@ test("multiplayer-only shard planner changes select only the aggregate multiplay
   const result = affectedChecks({ files: ["tools/multiplayer-ci-plan.mjs"] });
   assert.deepEqual(Object.entries(result.checks).filter(([, selected]) => selected).map(([check]) => check), ["two-players"]);
   assert.deepEqual(JSON.parse(planOutputs(result).matrix).include, []);
+});
+
+test("the documented Test Suites UI command also runs the Bot Actions browser checks", () => {
+  const source = readFileSync(new URL("./test-suites.browser.mjs", import.meta.url), "utf8");
+  const combined = source.indexOf("browser.close()");
+  const child = source.indexOf('resolve(import.meta.dirname, "bot-actions.browser.mjs")');
+  assert.ok(combined >= 0 && child > combined, "Bot Actions runs after the Test Suites browser closes");
+  assert.match(source.slice(child), /child\.status !== 0/);
 });

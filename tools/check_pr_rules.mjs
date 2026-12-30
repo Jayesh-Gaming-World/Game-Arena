@@ -28,7 +28,11 @@ export const PROTECTED_PATHS = [
   "tools/review_verdict.mjs",
   ".github/workflows/lobby-smoke.yml",
   ".github/workflows/enforce-rules-review.yml",
+  "docs/ci.md",
 ];
+
+/** Generated test catalog; written only by the post-merge job on main (feedback #379). */
+export const GENERATED_TEST_CATALOG = "backend/app/test_suites_catalog.json";
 
 const CODE_DIRS = ["backend/app/", "backend/tools/", "client/src/"];
 
@@ -335,6 +339,17 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
         'for example "Lifecycle-Owner: jayeshVenkat (grok-bot)". <github_login> is the GitHub login that owns the PR lifecycle, ' +
         "and <actor> is who does the work, such as human, grok-bot, chatgpt, claude or gemini. " +
         '"Lifecycle owner:" is accepted as the header. See AGENTS.md.',
+    );
+  }
+
+  // Rule 5 (feedback #379): pull requests never commit the generated test
+  // catalog. Only the post-merge job on main writes it, so a pull request that
+  // edits it would conflict with every other open pull request after a merge.
+  if (paths.includes(GENERATED_TEST_CATALOG)) {
+    errors.push(
+      GENERATED_TEST_CATALOG + " is generated and owned by the post-merge job on main; pull requests must not change it. " +
+        "Merge current main into the branch and take main's version: git checkout origin/main -- " + GENERATED_TEST_CATALOG + ". " +
+        "CI still checks that the generator runs cleanly on this pull request. See docs/ci.md.",
     );
   }
 

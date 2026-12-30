@@ -60,7 +60,7 @@ test("no pull_request_review workflow defines security, game-performance or watc
       assert.equal(job.uses, undefined, file + ": " + id + " must not call another workflow");
     }
   }
-  assert.deepEqual(reviewed, ["enforce-rules-review.yml"]);
+  assert.deepEqual(reviewed, ["enforce-rules-review.yml", "maintainer-approval-label.yml"]);
   assert.doesNotMatch(workflow, /pull_request_review/);
 });
 

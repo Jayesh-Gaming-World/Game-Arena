@@ -45,7 +45,10 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  assert.deepEqual(files.sort(), ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
+  const expectedFiles = ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
+  // The conflict-draft workflow is proposed separately; include it once installed.
+  if (files.includes("conflict-draft.yml")) expectedFiles.push("conflict-draft.yml");
+  assert.deepEqual(files.sort(), expectedFiles.sort());
   for (const name of ["lobby", "browser", "multiplayer", "preview", "manual-browser-build"]) {
     assert.doesNotMatch(workflow, new RegExp("\n  " + name + ":\n"), name + " moved to browser-tests.yml");
   }
@@ -96,6 +99,16 @@ test("the browser startup check is planned and runs in the separate browser work
 test("no workflow cancels superseded runs on main", () => {
   for (const name of readdirSync(new URL(".github/workflows/", root))) {
     const text = read(".github/workflows/" + name);
+    if (name === "conflict-draft.yml") {
+      // The conflict-draft backstop has its own group, shared with no other
+      // workflow. It cancels only pull request runs through the API (tested in
+      // tools/conflict-draft.test.mjs), never a main run.
+      const doc = loadYaml(text);
+      assert.equal(doc.concurrency.group, "conflict-draft-backstop");
+      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      assert.equal((doc.on ?? doc[true]).pull_request, undefined);
+      continue;
+    }
     if (name === "browser-tests.yml") {
       // Feedback #371: the browser workflow has its own group and never
       // cancels a run, so it cannot cancel a main run.
@@ -116,6 +129,23 @@ test("no workflow cancels superseded runs on main", () => {
       // workflow, and never cancels a run, so it cannot cancel a main run.
       const doc = loadYaml(text);
       assert.equal(doc.concurrency.group, "pr-owner-labels");
+      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      continue;
+    }
+    if (name === "maintainer-approval-label.yml") {
+      // Its own groups, and it never cancels a run.
+      const doc = loadYaml(text);
+      const groups = [...doc.concurrency.group.matchAll(/'([^']*)'/g)].map(m => m[1]).filter(s => s.includes('{0}'));
+      assert.equal(groups.length, 2);
+      for (const group of groups) assert.match(group, /^maintainer-approval-label-/);
+      assert.equal(doc.concurrency["cancel-in-progress"], false);
+      continue;
+    }
+    if (name === "test-catalog-post-merge.yml") {
+      // Feedback #379: the post-merge catalog job runs one at a time in its own
+      // group and never cancels a run, so it cannot cancel a main run.
+      const doc = loadYaml(text);
+      assert.equal(doc.concurrency.group, "test-catalog-main");
       assert.equal(doc.concurrency["cancel-in-progress"], false);
       continue;
     }
