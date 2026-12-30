@@ -776,6 +776,18 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   kept in sync with the maintainer role in that table. The check re-runs
   in the separate `.github/workflows/enforce-rules-review.yml` workflow
   when a review is submitted or dismissed.
+- **PR authoring.** When an agent on a maintainer's account opens a rule-file
+  PR (any PR touching a protected rule file: `AGENTS.md`, `CLAUDE.md`,
+  `CONTRIBUTING.md`, `docs/agents/**`, `docs/ci.md`,
+  `docs/pr-lifecycle-claims.md`, `docs/review-knowledge.md`, `.github/**`) or
+  a PR touching another protected file in `PROTECTED_PATHS`, the GitHub App
+  `game-arena-grok-bot[bot]` opens it, so a human maintainer who is not the
+  author can approve it. Every other agent PR is opened and pushed as the
+  maintainer's own login with the maintainer's push token, never as the App.
+  The Code Review Agent still posts its verdicts as the App. Being the PR
+  author never satisfies `enforce-rules` for rule files: only a trusted human
+  maintainer's `APPROVED` review on the current head does, and an approval
+  from the PR author does not count.
 - **Check before submitting.** Before committing, pushing, or opening a
   PR, inspect the proposed changes against upstream `main` and verify
   that no unauthorized protected-file modifications are included, for
