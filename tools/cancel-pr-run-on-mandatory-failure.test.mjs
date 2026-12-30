@@ -607,15 +607,18 @@ test("comment write permission is limited to the mandatory jobs, the planner and
   assert.match(defaults, /^  pull-requests: read$/m);
   const expected = /^    permissions:\n      contents: read\n      pull-requests: read\n      actions: write\n      # .+\n      issues: write$/m;
   for (const name of ["plan", ...MANDATORY_CHECKS]) assert.match(job(name), expected, name);
-  // The caller must grant the reusable Multiplayer browser and preview workflows
-  // the permissions those workflows declare (feedback #305).
+  // Since feedback #371 the separate Browser tests workflow calls Multiplayer
+  // browser and preview. The caller must grant those workflows the permissions
+  // they declare, and pull request CI must not call them.
+  const browserWorkflow = readFileSync(new URL(".github/workflows/browser-tests.yml", root), "utf8");
   for (const [name, file] of [["multiplayer", "multiplayer-browser.yml"], ["preview", "isolated-preview.yml"]]) {
-    const callers = workflow.split(/^  (?=[A-Za-z][\w-]*:$)/m).filter(part => part.includes("    uses: ./.github/workflows/" + file + "\n"));
+    assert.equal(workflow.includes("uses: ./.github/workflows/" + file), false, name);
+    const callers = browserWorkflow.split(/^  (?=[A-Za-z][\w-]*:$)/m).filter(part => part.includes("    uses: ./.github/workflows/" + file + "\n"));
     assert.equal(callers.length, 1, name);
     assert.match(callers[0], /^    permissions:\n      contents: read\n      pull-requests: read\n      actions: write\n      issues: write$/m, name);
     const called = readFileSync(new URL(".github/workflows/" + file, root), "utf8");
     assert.match(called.split("\njobs:\n")[0], /^  issues: write$/m, file);
   }
-  assert.equal((workflow.match(/issues: write/g) || []).length, 7);
+  assert.equal((workflow.match(/issues: write/g) || []).length, 5);
   assert.doesNotMatch(workflow, /pull-requests: write/);
 });
