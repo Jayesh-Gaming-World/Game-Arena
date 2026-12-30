@@ -3,11 +3,15 @@ import type { recordBowlingRoll, recordBullseyeDart, recordGalaxyProgress, recor
 export type ClubGame = "pool_masters" | "spin_clash" | "arrow_legends" | "mini_golf_paradise";
 type ClubReports = Record<`club/${ClubGame}`, { event_id: string; score: number }>;
 
+// Keep these payloads in the queue contract, not in storage-bound game clients.
 type Reports = {
   bowling: Parameters<typeof recordBowlingRoll>[3];
   bullseye: Parameters<typeof recordBullseyeDart>[3];
   galaxy: Parameters<typeof recordGalaxyProgress>[3];
   turbo: Parameters<typeof recordTurboProgress>[3];
+  penalty: { event_id: string; kicks: number; goals: number; crowns: number; game_score: number; game_finished: boolean };
+  cricket: { event_id: string; runs: number; sixes: number; fours: number; wickets: number; won: boolean; tied: boolean; overs: 2 | 4 | 6; batted_first: boolean; score: number };
+  hyper_puck: { event_id: string; goals?: number; bank_shots?: number; power_smashes?: number; matches_finished?: number; matches_won?: number; game_score: number };
 } & ClubReports;
 export type Progress = { [K in keyof Reports]: { game: K; data: Reports[K] } }[keyof Reports];
 type Entry = Progress & { created: number };
@@ -37,7 +41,7 @@ export function challengeQueue(
       try {
         const entry = JSON.parse((await storage.getItem(key)) ?? "null");
         if (entry?.data?.event_id && prefix + entry.data.event_id === key &&
-            ["bowling", "bullseye", "galaxy", "turbo", "club/pool_masters",
+            ["bowling", "bullseye", "galaxy", "turbo", "penalty", "cricket", "hyper_puck", "club/pool_masters",
               "club/spin_clash", "club/arrow_legends", "club/mini_golf_paradise"].includes(entry.game) &&
             Number.isFinite(entry.created)) pending.set(key, entry);
       } catch {
