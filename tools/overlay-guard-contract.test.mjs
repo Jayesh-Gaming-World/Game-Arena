@@ -1293,15 +1293,41 @@ test("overlay guard: every registered overlay is in the gameplay pause guard", (
   assert.equal(shellBlocked.trim(), "const blocked = !visible || paused;");
 });
 
+// Authentication may add blocking conditions, but loading and the shell pause
+// guard must always block the game. A pure OR restores play when all clear.
+function blocksOnLoadingAndOverlays(expression) {
+  const terms = expression.split("||").map(t => t.trim());
+  return terms.length >= 2 && terms[0] === "loading" && terms[1] === "blocked" &&
+    terms.slice(2).every(t => ["!authReady", "!owner"].includes(t));
+}
+
 test("overlay guard: the loading screen blocks every game", () => {
   // Club games share one GameGate and story campaigns share one, so count gates, not games.
   const gates = (app.match(/<GameGate\b/g) ?? []).length;
-  const passed = (app.match(/blocked=\{loading \|\| blocked(\s*\|\|\s*!authReady)?\}/g) ?? []).length;
+  const passed = [...app.matchAll(/blocked=\{([^{}]*)\}/g)].filter(m => blocksOnLoadingAndOverlays(m[1])).length;
   assert.ok(gates >= 11, "App renders the game loading gates");
   assert.equal(passed, gates - 1, "every GameGate except Fast Hoops passes loading into blocked");
   assert.match(app, /onLoadingChange=\{loading => \{ setCourtLoading\(loading\);/);
   // Fast Hoops: loading stops its loop and keys.
   assert.match(statement(app, "if (screen !== \"game\" || hoopsReady"), /courtLoading/);
+});
+
+test("overlay guard regression: additional blocking conditions preserve loading and overlay guards", () => {
+  for (const expression of [
+    "loading || blocked",
+    "loading || blocked || !authReady",
+    "loading || blocked || !authReady || !owner",
+  ]) assert.ok(blocksOnLoadingAndOverlays(expression), expression);
+  for (const expression of [
+    "blocked || !authReady || !owner",
+    "loading || !authReady || !owner",
+    "loading || blocked && !authReady",
+    "loading || blocked && !owner",
+    "loading || blocked || !authReady ? false : true",
+    "!loading || blocked || !owner",
+    "loading || !blocked || !owner",
+    "false",
+  ]) assert.equal(blocksOnLoadingAndOverlays(expression), false, expression);
 });
 
 test("overlay guard: every game receives the shell pause guard through blocked", () => {
@@ -1317,7 +1343,8 @@ test("overlay guard: every game receives the shell pause guard through blocked",
     const at = scroll.search(new RegExp("<" + component + "\\b"));
     assert.ok(at >= 0, component + " is rendered in renderGameScroll");
     const element = scroll.slice(at, scroll.indexOf("/>", at));
-    assert.match(element, /blocked=\{loading \|\| blocked(\s*\|\|\s*!authReady)?\}/, component + " gets blocked={loading || blocked}");
+    const guard = element.match(/blocked=\{([^{}]*)\}/);
+    assert.ok(guard && blocksOnLoadingAndOverlays(guard[1]), component + " gets blocked={loading || blocked}: " + element);
   }
 });
 
