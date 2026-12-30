@@ -6,14 +6,15 @@ on:
     # Marking a pull request ready starts no tests (feedback #315).
     # edited re-runs enforce-rules when a title or body changes, as before.
     # labeled and unlabeled are needed so adding or removing ci:admitted
-    # starts heavy CI or stops it (feedback #305). GitHub cannot filter these
+    # starts a run that records the new admission state (feedback #305). GitHub cannot filter these
     # events by label, so the jobs skip every other label change.
     types: [opened, edited, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
-# One workflow per pull request (feedback #305). Multiplayer browser and
-# Isolated Game Arena preview are called from this workflow, so every pull
-# request has one run in the group lobby-pr-<number>. Only opened, synchronize,
+# One workflow per pull request (feedback #305), so every pull request has
+# one run in the group lobby-pr-<number>. Browser suites run separately in
+# browser-tests.yml, nightly or on manual dispatch (feedback #371).
+# Only opened, synchronize,
 # reopened, and adding or removing ci:admitted enter that group and cancel the
 # older run. edited only re-runs enforce-rules; other label changes start no
 # jobs. Both get a group per run so they cannot cancel or displace a full run.
@@ -305,9 +306,9 @@ jobs:
           exit 0
 
   security:
-    # security never ran on manual runs; title or body edits only re-run enforce-rules.
+    # security also runs on manual runs now that manual runs no longer build
+    # the browser artifact (feedback #371). Title or body edits only re-run enforce-rules.
     if: >-
-      github.event_name != 'workflow_dispatch' &&
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-latest
@@ -484,196 +485,6 @@ jobs:
           fi
           exit 0
 
-  # Manual runs have no security job; produce the same full web artifact once.
-  manual-browser-build:
-    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.has_suites == 'true'
-    needs: [plan]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      EXPO_NO_TELEMETRY: 1
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            client/package-lock.json
-      - run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm ci --prefix client --ignore-scripts --no-audit --no-fund
-          npm run build
-          bash tools/ci-web-artifact.sh pack "$RUNNER_TEMP/arena-web"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arena-web/
-          retention-days: 1
-          compression-level: 1
-          if-no-files-found: error
-
-  lobby:
-    # Separate checks let the smoke test finish independently of the dialog suite.
-    name: ${{ matrix.check }}
-    # Parallel CI (feedback #317): the plan job decides which browser
-    # checks this run needs, so checks a pull request does not need never queue
-    # and never boot a runner. The browser checks start alongside the four
-    # mandatory checks instead of waiting for them; a gate-fail-fast job cancels
-    # this run as soon as a mandatory check fails. At most 4 run at once on pull
-    # requests (4 on main) so each run leaves runner slots for other work.
-    needs: [plan, manual-browser-build, ci-admission]
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      needs.ci-admission.result == 'success' &&
-      needs.ci-admission.outputs.admitted == 'true' &&
-      !cancelled() && needs.plan.result == 'success' &&
-      needs.plan.outputs.has_suites == 'true' &&
-      (needs.manual-browser-build.result == 'success' && github.event_name == 'workflow_dispatch' ||
-       needs.manual-browser-build.result == 'skipped' && github.event_name != 'workflow_dispatch')
-    strategy:
-      fail-fast: false
-      # Runner budget (feedback #316): 2 admitted pull requests × 7 runners each,
-      # across this run and its called workflows.
-      # GitHub Free allows 20 concurrent hosted jobs for the whole account.
-      #                                  pull request    main / manual
-      #   Lobby browser shards                4               4
-      #   browser startup check               1               1
-      #   Multiplayer browser                 1               2
-      #   Isolated Game Arena preview         1               1
-      #   Total                               7               8
-      # Only concurrency is limited; every shard and check is retained.
-      max-parallel: ${{ github.event_name == 'pull_request' && 4 || 4 }}
-      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
-    runs-on: ubuntu-24.04
-    # Some browser checks play whole runs under software rendering.
-    # Includes waiting for the shared web build that security publishes.
-    timeout-minutes: ${{ matrix.minutes || 35 }}
-    env:
-      EXPO_NO_TELEMETRY: 1
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      # Parallel CI (feedback #317): security (or manual-browser-build) publishes
-      # the shared web build while this shard runs, so wait for it here.
-      - name: Wait for the shared browser build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-        run: |
-          set -euo pipefail
-          deadline=$((SECONDS + 1500))
-          while true; do
-            found="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
-              --jq ".artifacts[] | select(.name == \"${ARTIFACT_NAME}\" and (.expired | not)) | .name" 2>/dev/null || true)"
-            if [ -n "$found" ]; then
-              echo "Shared browser build ${ARTIFACT_NAME} is available."
-              break
-            fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error title=shared browser build missing::${ARTIFACT_NAME} was not published within 25 minutes."
-              exit 1
-            fi
-            sleep 10
-          done
-      - uses: actions/download-artifact@v4
-        with:
-          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arena-web
-      - name: Verify and unpack the exact-revision shared build
-        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-shell
-      - name: Exercise the exported app
-        env:
-          STORY_VIEWS: ${{ matrix.storyView }}
-          BROWSER_CHECK: ${{ matrix.check }}
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1 pngjs@3.4.0
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/ci-browser-suites.mjs --check "$BROWSER_CHECK"
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Lobby startup performance'
-        with:
-          name: Lobby startup performance review screenshots
-          path: startup-performance-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Git Workflow UI'
-        with:
-          name: Git Workflow UI review screenshots
-          path: git-workflow-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Account Info UI'
-        with:
-          name: Account Info UI review screenshots
-          path: account-info-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Arena Shop UI'
-        with:
-          name: Arena Shop UI review screenshots
-          path: arena-shop-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Turbo Tracks UI'
-        with:
-          name: Turbo Tracks UI review screenshots
-          path: turbo-track-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Strike Zone UI'
-        with:
-          name: Strike Zone UI review screenshots
-          path: strike-camera-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'Hyper Puck UI'
-        with:
-          name: Hyper Puck comfort review screenshots
-          path: hyperpuck-comfort-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.storyView != ''
-        with:
-          name: Story campaign screenshots (${{ matrix.storyView }})
-          path: story-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: ${{ matrix.check }} screenshots
-          path: failure-*.png
-          if-no-files-found: ignore
-          retention-days: 5
-      - name: Notify grok-bot of CI failure
-        if: failure() && github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: ./.github/actions/notify-failure
-        with:
-          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
-          job-name: ${{ matrix.check }}
-
   game-performance:
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
@@ -785,114 +596,8 @@ jobs:
           fi
           exit 0
 
-  browser:
-    # Parallel CI (feedback #317): the plan job decides whether this
-    # pull request needs the browser startup check, so it never boots a runner
-    # just to skip itself. It starts alongside the mandatory checks.
-    # Pushes to main keep the production alias check and guarded rollback.
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      needs.ci-admission.result == 'success' &&
-      needs.ci-admission.outputs.admitted == 'true' &&
-      !cancelled() && needs.plan.result == 'success' &&
-      (github.event_name != 'pull_request' || needs.plan.outputs.browser == 'true') &&
-      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' &&
-      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena'))
-    needs: [plan, ci-admission]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 26
-    concurrency:
-      group: lobby-deploy-${{ github.ref }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-full
-      - name: Install isolated browser tools
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Exercise healthy, failed and recovered startup
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/startup.browser.mjs
-      - name: Check the deployed production alias
-        id: smoke
-        if: github.event_name != 'pull_request'
-        env:
-          SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
-      - name: Restore verified previous deployment after three startup failures
-        if: >-
-          failure() && !cancelled() && github.event_name == 'push' &&
-          github.ref == 'refs/heads/main' && steps.smoke.outcome == 'failure' &&
-          steps.smoke.outputs.failed_build != ''
-        env:
-          FAILED_BUILD: ${{ steps.smoke.outputs.failed_build }}
-          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-          VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
-        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
-      - name: Notify grok-bot of CI failure
-        if: failure() && github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: ./.github/actions/notify-failure
-        with:
-          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
-          job-name: browser
-
-  # Heavy CI folded into this workflow (feedback #305). Called workflows run
-  # alongside the mandatory checks (feedback #317), and only when ci-admission
-  # outputs admitted=true. Main pushes and manual runs are always admitted.
-  multiplayer:
-    name: multiplayer
-    needs: [plan, ci-admission]
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      !cancelled() &&
-      needs.ci-admission.result == 'success' &&
-      needs.ci-admission.outputs.admitted == 'true' &&
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      needs.plan.result == 'success'
-    uses: ./.github/workflows/multiplayer-browser.yml
-    secrets:
-      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      issues: write
-
-  preview:
-    name: preview
-    needs: [plan, ci-admission]
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
-      !cancelled() &&
-      needs.ci-admission.result == 'success' &&
-      needs.ci-admission.outputs.admitted == 'true' &&
-      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
-      needs.plan.result == 'success'
-    uses: ./.github/workflows/isolated-preview.yml
-    secrets:
-      GROK_FAILFAST_WEBHOOK_SECRET: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      issues: write
-
-  # Fail-fast (feedback #317). The heavy jobs start alongside the four mandatory
-  # checks, so when one of those checks fails its watcher cancels the rest of
-  # this same run and heavy runners are not wasted. Each watcher needs only its
-  # own mandatory check, so it starts as soon as that check fails instead of
-  # waiting for the other mandatory checks. It cancels only github.run_id and
+  # Fail-fast (feedback #317). Each watcher needs only its own mandatory check,
+  # so it starts as soon as that check fails. It cancels only github.run_id and
   # never looks at any other run. A cancelled mandatory check is not a failure,
   # so a run cancelled by a newer pull request event does not trigger it.
   gate-fail-fast-enforce-rules:
@@ -1015,20 +720,73 @@ jobs:
           echo "::error title=gate fail-fast::Could not cancel run ${GITHUB_RUN_ID} after a mandatory check failed."
           exit 1
 
+  # Feedback #371: production monitoring stays on every push to main.
+  # Vercel deploys the pushed commit; the alias check waits for that deploy.
+  # This job tests the deployed site and builds nothing.
+  production-alias:
+    name: production-alias
+    needs: [plan, ci-admission]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      (github.repository == 'Jayesh-Gaming-World/Game-Arena' || github.repository == 'vsundramurthy/Game-Arena') &&
+      needs.ci-admission.result == 'success' &&
+      needs.ci-admission.outputs.admitted == 'true' &&
+      needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    concurrency:
+      group: lobby-deploy-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-full
+      - name: Install isolated browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check the deployed production alias
+        id: smoke
+        env:
+          SITE: ${{ github.repository == 'Jayesh-Gaming-World/Game-Arena' && 'https://game-arena-live.vercel.app/' || 'https://game-arena-venkat.vercel.app/' }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/lobby-smoke.mjs "$SITE" "$GITHUB_SHA" --wait-for-production-html
+      - name: Restore verified previous deployment after three startup failures
+        if: >-
+          failure() && !cancelled() && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && steps.smoke.outcome == 'failure' &&
+          steps.smoke.outputs.failed_build != ''
+        env:
+          FAILED_BUILD: ${{ steps.smoke.outputs.failed_build }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_ROLLBACK_TOKEN: ${{ secrets.VERCEL_ROLLBACK_TOKEN }}
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tools/rollback.mjs
+
   # All-green callback (feedback #313, Action 2). Runs once, after every other
   # job in this workflow has finished, and only for an admitted pull request
   # whose run had no failure and no cancellation. It tells grok-bot the whole
   # Lobby startup run passed, so grok-bot can ask the Contributor Agent to mark the
-  # pull request ready for review. It starts only after the heavy jobs end, so
-  # it never adds to the per-pull-request runner budget while they run.
-  # Skipped needs are allowed: manual-browser-build is skipped on pull
-  # requests, and path-scoped runs can skip the Lobby shards or browser.
+  # pull request ready for review. Browser suites are not part of this run
+  # (feedback #371); they run in browser-tests.yml.
+  # Skipped needs are allowed: enforce-rules is skipped on pushes, and
+  # gate-fail-fast watchers are skipped unless their check failed.
   # success() would skip this job whenever a need was skipped, so the
   # condition checks for failure and cancellation instead. Title or body edits
-  # only re-run enforce-rules and skip heavy CI, so edited runs send nothing.
+  # only re-run enforce-rules, so edited runs send nothing.
   notify-green:
     name: notify-green
-    needs: [plan, ci-admission, enforce-rules, security, manual-browser-build, lobby, game-performance, watchdog, browser, multiplayer, preview, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
+    needs: [plan, ci-admission, enforce-rules, security, game-performance, watchdog, production-alias, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
     if: >-
       !cancelled() &&
       !contains(needs.*.result, 'failure') &&

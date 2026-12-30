@@ -191,23 +191,29 @@ item and pull request.
 
 Other jobs (`Lobby smoke`, `Dialog regressions`, the UI jobs, `preview` in
 `.github/workflows/isolated-preview.yml`, `two-players` in
-`.github/workflows/multiplayer-browser.yml`) add coverage. Every selected
+`.github/workflows/multiplayer-browser.yml`) add coverage. Since feedback #371
+they run only in `.github/workflows/browser-tests.yml`, nightly or on manual
+dispatch, not on pull requests or pushes. Every selected
 path-scoped check that runs on a pull request must pass before the pull
 request is merged.
 
 The four **mandatory** checks are `enforce-rules`, `security`,
 `game-performance` and `watchdog`.
 
-**Mandatory-first CI (feedback #237).** `plan`, the four mandatory checks, the
-Lobby startup browser matrix and the `browser` startup check share
-`.github/workflows/lobby-smoke.yml`. The fast `plan` job outputs a dynamic
-matrix with only the browser checks a pull request needs, so unneeded checks
-never boot a runner. The matrix starts alongside the four mandatory checks
-(`needs: [plan, manual-browser-build, ci-admission]`), and a `gate-fail-fast` watcher cancels the run if a mandatory check fails (feedback #317). It runs
-at most 4 browser checks at once on pull requests and 4 on `main`. At most 2
-pull requests are admitted, each using at most 7 concurrent jobs; each `main`
-run uses at most 8 (feedback #316). Pushes to `main` still
-run the full suite. `ci-admission` is green with admitted yes/no: it reads the
+**Mandatory-first CI (feedback #237).** `.github/workflows/lobby-smoke.yml`
+runs `plan`, `ci-admission` and the four mandatory checks on pull requests and
+pushes. A `gate-fail-fast` watcher cancels the rest of that run if a mandatory
+check fails (feedback #317). Pushes to `main` run the full backend and Node
+suite, and also the `production-alias` job after `plan` and `ci-admission`.
+That job waits for the pushed commit's deployment, checks the production alias
+and runs the guarded rollback after three production startup failures
+(feedback #371). The separate `.github/workflows/browser-tests.yml` runs the
+full browser suite nightly and on manual dispatch: `resolve-ref`, its own
+`plan`, `browser-build`, the Lobby startup browser matrix
+(`needs: [resolve-ref, plan, browser-build]`), the `browser` startup check,
+Multiplayer and preview. It runs at most 4 Lobby browser checks at once, does
+not need `ci-admission`, and never rolls back production. Up to 3 pull requests
+are admitted, each using at most 7 concurrent jobs (feedback #316). `ci-admission` is green with admitted yes/no: it reads the
 live labels and outputs `admitted`, and every heavy job runs only when
 `needs.ci-admission.outputs.admitted == 'true'`. Check that output's summary
 before treating a pull request as green. Opening, reopening or pushing to a pull request, or adding or removing `ci:admitted`, cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). Marking a pull request ready starts no CI, and other label changes start no jobs and cancel nothing (feedback #315). See
@@ -242,12 +248,13 @@ token, HTTP 403) log a clear message and exit 0 with `continue-on-error: true`.
 To reuse it, copy that step into each required job and copy the helper. See
 [fail-fast cancellation](ci.md#fail-fast-cancellation-when-a-mandatory-check-fails).
 
-Pull requests run **path-scoped** browser checks: only the browser checks that
-cover the changed files run, and shared or core changes run the full suite.
-Every push to `main` runs the full browser suite. If that post-merge run fails,
+Pull requests and pushes to `main` do not run the browser test suite (feedback #371);
+the full browser suite runs in `.github/workflows/browser-tests.yml`, nightly
+and on manual dispatch. If a Browser tests run on `main` fails, it opens or
+updates a GitHub issue and notifies CI Agent. If a post-merge run on `main` fails,
 open a high-priority fix pull request or revert the merge, and keep the related
 feedback unclosed until merged `main` is verified. See
-[path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-full-post-merge-ci-on-main).
+[path-scoped pull request CI](ci.md#path-scoped-pull-request-ci-and-post-merge-ci-on-main).
 
 **Parallel browser suites (feedback #254).** When a browser check spends most
 of its time looping over independent viewports or scenarios, run those

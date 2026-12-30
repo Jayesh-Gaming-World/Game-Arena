@@ -90,8 +90,8 @@ test("every original browser script remains selected with bounded isolated runne
   assert.doesNotMatch(shards, /npm run build|npm ci/);
   assert.match(build, /ci-web-artifact\.sh pack/);
   assert.match(shards, /ci-web-artifact\.sh unpack/);
-  assert.match(build, /ref: \$\{\{ github\.sha \}\}/);
-  assert.match(shards, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(build, /ref: \$\{\{ inputs\.sha \|\| github\.sha \}\}/);
+  assert.match(shards, /ref: \$\{\{ inputs\.sha \|\| github\.sha \}\}/);
   assert.match(shards, /name: Game layout screenshots - \$\{\{ matrix\.group \}\}/);
 });
 
