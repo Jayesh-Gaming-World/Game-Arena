@@ -275,11 +275,14 @@ test("pushes to main and manual runs run every backend and Node test", () => {
 });
 
 test("docs-only changes run no backend tests and no web build", () => {
-  const result = gate(["docs/ci.md", "README.md"]);
-  assert.deepEqual(result.backend, []);
-  assert.equal(result.web, false);
+  for (const file of ["docs/ci.md", "docs/ci-commands.md"]) {
+    const result = gate([file, "README.md"]);
+    assert.deepEqual(result.backend, []);
+    assert.equal(result.web, false);
+    assert.ok(result.node.length < 30, "docs run only the docs tests");
+  }
+  const result = gate(["docs/ci-commands.md", "README.md"]);
   assert.ok(Array.isArray(result.node) && result.node.includes("tools/ci-guide.test.mjs"));
-  assert.ok(result.node.length < 30, "docs run only the docs tests");
 });
 
 test("workflow-only changes run the CI Node tests, not backend tests", () => {
