@@ -22,13 +22,13 @@ merge only when the change is good and every required check passed.
 The author finishes the work, runs the full backend pytest (including the tests
 the security job runs) and the Node tests locally, pushes, and reports the
 results in the pull request. The author then marks the pull request ready for
-the first time with no claim and without waiting for CI. CI never admits draft
-pull requests.
+the first time with no claim and without waiting for CI. Draft
+pull requests run no CI.
 
 Before a pull request is reviewed, and before it is merged, **all four
 mandatory checks** (`enforce-rules`, `security`, `game-performance`,
 `watchdog`) **and every selected path-scoped check** that runs on that pull
-request must pass on the latest head in an admitted run. A selected check that
+request must pass on the latest head on a ready pull request. A selected check that
 failed, is pending, or should have run but is missing blocks review and merge.
 
 Failed checks follow the no-reruns policy in [ci-reruns.md](ci-reruns.md).

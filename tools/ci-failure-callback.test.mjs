@@ -230,7 +230,8 @@ test("notify-green waits for every other job and runs only for admitted pull req
   }
   const cond = green.if;
   assert.match(cond, /github\.event_name == 'pull_request'/);
-  assert.match(cond, /contains\(github\.event\.pull_request\.labels\.\*\.name, 'ci:admitted'\)/);
+  assert.match(cond, /github\.event\.pull_request\.draft == false/);
+  assert.doesNotMatch(cond, /ci:admitted/);
   assert.match(cond, /!contains\(needs\.\*\.result, 'failure'\)/);
   assert.match(cond, /!contains\(needs\.\*\.result, 'cancelled'\)/);
   assert.match(cond, /!cancelled\(\)/);
@@ -247,20 +248,20 @@ test("notify-green waits for every other job and runs only for admitted pull req
 });
 
 test("notify-green condition accepts skipped needs and rejects failures, cancellations, main and non-admitted runs", () => {
-  const expr = green.if.replace(/needs\.\*\.result/g, "needsResults").replace(/github\.event\.pull_request\.labels\.\*\.name/g, "labels");
-  const evaluate = new Function("cancelled", "needsResults", "github", "labels", "contains", "return (" + expr + ");");
+  const expr = green.if.replace(/needs\.\*\.result/g, "needsResults");
+  const evaluate = new Function("cancelled", "needsResults", "github", "contains", "return (" + expr + ");");
   const contains = (list, value) => list.includes(value);
-  const pr = (action = "synchronize") => ({ event_name: "pull_request", event: { action } });
-  const admitted = ["ci:admitted"];
-  assert.equal(evaluate(() => false, ["success", "success"], pr(), admitted, contains), true);
-  assert.equal(evaluate(() => false, ["success", "skipped", "skipped"], pr(), admitted, contains), true);
-  assert.equal(evaluate(() => false, ["success", "failure"], pr(), admitted, contains), false);
-  assert.equal(evaluate(() => false, ["success", "cancelled"], pr(), admitted, contains), false);
-  assert.equal(evaluate(() => true, ["success"], pr(), admitted, contains), false);
-  assert.equal(evaluate(() => false, ["success"], pr("edited"), admitted, contains), false);
-  assert.equal(evaluate(() => false, ["success"], pr(), [], contains), false);
+  const pr = (action = "synchronize", draft = false) => ({ event_name: "pull_request", event: { action, pull_request: { draft } } });
+  assert.equal(evaluate(() => false, ["success", "success"], pr(), contains), true);
+  assert.equal(evaluate(() => false, ["success", "skipped", "skipped"], pr(), contains), true);
+  assert.equal(evaluate(() => false, ["success", "skipped", "skipped"], pr("ready_for_review"), contains), true);
+  assert.equal(evaluate(() => false, ["success", "failure"], pr(), contains), false);
+  assert.equal(evaluate(() => false, ["success", "cancelled"], pr(), contains), false);
+  assert.equal(evaluate(() => true, ["success"], pr(), contains), false);
+  assert.equal(evaluate(() => false, ["success"], pr("edited"), contains), false);
+  assert.equal(evaluate(() => false, ["success"], pr("synchronize", true), contains), false);
   for (const event_name of ["push", "workflow_dispatch"]) {
-    assert.equal(evaluate(() => false, ["success"], { event_name, event: {} }, admitted, contains), false);
+    assert.equal(evaluate(() => false, ["success"], { event_name, event: {} }, contains), false);
   }
 });
 

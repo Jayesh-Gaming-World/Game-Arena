@@ -252,7 +252,7 @@ def _pr_binding(raw: dict, pr_number: int, *, eligible: bool = True) -> dict:
             raise ValueError("labels")
         names = {label["name"] for label in labels}
         if eligible and (raw["state"] != "open" or raw["draft"] is not False
-                         or raw.get("mergeable") is not True or "ci:admitted" not in names
+                         or raw.get("mergeable") is not True
                          or "needs-maintainer-approval" in names):
             raise ValueError("not eligible")
         author = raw["user"]
@@ -276,10 +276,10 @@ def _pr_binding(raw: dict, pr_number: int, *, eligible: bool = True) -> dict:
             "owner_actor": agent_work._actor(owner[2]), "author_github_user_id": str(author["id"]),
             "author_login": author["login"].casefold(), "author_type": author["type"],
             "github_updated_at": updated, "head_repo_id": head_repo["id"], "head_ref": head_ref,
-            "open_ready": raw["state"] == "open" and raw["draft"] is False and "ci:admitted" in names,
+            "open_ready": raw["state"] == "open" and raw["draft"] is False,
         }
     except (KeyError, AttributeError, TypeError, ValueError, IndexError, agent_work.AgentWorkError) as error:
-        raise DistributedReviewError("PR is not a verified eligible open, ready, admitted upstream PR.") from error
+        raise DistributedReviewError("PR is not a verified eligible open, ready upstream PR.") from error
 
 
 def _matches_run(run, binding):
@@ -609,7 +609,7 @@ def _candidates(connection, identity, snapshot, limit):
     for pull in snapshot.pulls:
         if (pull.state != "ready" or not pull.feedback_id or not pull.head_sha or not pull.actor
                 or pull.login.casefold() == identity.login.casefold()
-                or "ci:admitted" not in pull.labels or "needs-maintainer-approval" in pull.labels
+                or "needs-maintainer-approval" in pull.labels
                 or pull.total_checks <= 0 or pull.passed_checks != pull.total_checks
                 or pull.failed_checks or pull.running_checks or pull.queued_checks):
             continue

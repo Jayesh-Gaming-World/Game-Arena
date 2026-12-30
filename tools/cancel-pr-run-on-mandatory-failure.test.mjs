@@ -116,7 +116,7 @@ test("cancellation is restricted to pull requests and never applies to pushes to
   assert.match(workflow, /^  actions: write$/m);
   // enforce-rules itself is unchanged.
   assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
-  assert.match(job("enforce-rules"), /^    if: >-\n      github\.event_name == 'pull_request' &&\n      \(github\.event_name != 'pull_request' \|\| \(github\.event\.action != 'labeled' && github\.event\.action != 'unlabeled'\) \|\| github\.event\.label\.name == 'ci:admitted'\)\n    name: enforce-rules$/m);
+  assert.match(job("enforce-rules"), /^    if: >-\n      github\.event_name == 'pull_request' &&\n      \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.draft == false\)\n    name: enforce-rules$/m);
 });
 
 test("the scheduling step never starts a worker outside pull requests", () => {

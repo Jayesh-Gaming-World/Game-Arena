@@ -6,38 +6,30 @@
 
 CI Agent manages the CI queue. Follow
 [CI Agent](../../agents/maintainer/ci.md) and
-[Admission with `ci:admitted`](../../ci.md#admission-with-ciadmitted-5-pull-requests-at-a-time)
+[pull request CI without admission](../../ci.md#pull-request-ci-without-admission)
 on `main`.
 
-## Admission
+## CI runs
 
-- Only CI Agent adds `ci:admitted`, and only to **ready** pull requests.
-  Drafts are never admitted.
-- CI Agent keeps up to 5 admitted pull requests running at once. A green
-  admitted pull request waiting for review does not count toward the 5.
-- CI Agent admits every eligible pull request when a slot is free. It admits
-  fixes for `main` first, then the safest picks. The queue decides only which
-  pull request is admitted next.
+- The CI admission label and gate are removed (feedback #402). CI Agent adds
+  no admission label.
+- Ready (non-draft) pull requests run CI on open, push and ready-for-review.
+  Draft pull requests run no CI.
 - CI Agent never uses priority labels. The former priority lanes were removed.
-- While `main` is red, CI Agent admits no new pull requests except pull
-  requests that fix the `main` failure. When `main` is red, the maintainer
+- While `main` is red, a maintainer pauses normal merges. When `main` is red, the maintainer
   agents ask for a high-priority fix or revert; this does not use a priority
   label.
 - CI Agent skips conflicting pull requests with a note, converts every open
-  pull request that conflicts with `main` to draft, removes `ci:admitted`, and
+  pull request that conflicts with `main` to draft, and
   cancels its runs.
-- When an admitted pull request merges, closes, fails or is waiting on its
-  author, CI Agent removes `ci:admitted` and admits the next eligible pull
-  request.
 
 ## Checks and concurrency
 
-- `plan` and the four mandatory checks run on every pull request push, admitted
-  or not. Review and merge use a successful **admitted** run on the current
-  head. A green check on a run that was not admitted is not enough.
-- Marking a pull request ready does not trigger Lobby startup.
-- Adding or removing `ci:admitted`, or a new push, starts a new Lobby startup
-  run. A new push cancels that pull request's older run. Title or body edits
+- `plan` and the four mandatory checks run on every ready pull request push.
+  Review and merge use a successful run on the current head.
+- Marking a draft pull request ready for review starts Lobby startup.
+- A new push starts a new Lobby startup
+  run. Label changes start no run. A new push cancels that pull request's older run. Title or body edits
   only re-run `enforce-rules` and do not cancel a full run.
 - Browser checks do not run on pull requests; they run separately, nightly and
   on manual dispatch.
