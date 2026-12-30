@@ -21,7 +21,7 @@ EXPECTED_WRITER_TOOLS = {
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
     "ask_maintainer", "get_request_status", "list_my_requests", "get_review_knowledge",
     "ci_queue_state", "ci_queue_heartbeat", "list_ci_queue_work_orders",
-    # Bot action catalog (Feedback #299). Admin-only tools appear only for the configured maintainer.
+    # Bot action catalog (Feedback #299). Admin-only tools appear only for active Owners.
     "register_bot", "publish_bot_action", "list_bot_actions", "list_action_categories",
     "list_admin_actions", "request_admin_action", "list_admin_action_requests",
 }
@@ -29,6 +29,8 @@ EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
     "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
     "publish_ci_queue_observation",
+    # Bot action catalog admin tools are visible to the live database Owner.
+    "add_action_category", "update_admin_action_request",
 }
 ENV = {
     "GITHUB_MCP_CLIENT_ID": "gh-client",

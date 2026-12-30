@@ -3,7 +3,7 @@
 // always a union, not a replacement. Ambiguous/unknown coverage is full.
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { BROWSER_SUITES, LOBBY_MATRIX } from "./ci-browser-suites.mjs";
+import { BROWSER_SUITES, LOBBY_MATRIX, NESTED_BROWSER_SCRIPTS } from "./ci-browser-suites.mjs";
 import { affectedChecks, affectedGateScope, BROWSER_CHECKS } from "./ci-affected-checks.mjs";
 
 const root = new URL("../", import.meta.url);
@@ -68,7 +68,10 @@ function buildCommandOwners(suites, direct) {
     collected.get(path).add(check);
   };
   for (const entry of suites) {
-    for (const [path] of entry.commands) add(path, entry.suite);
+    for (const [path] of entry.commands) {
+      add(path, entry.suite);
+      for (const nested of NESTED_BROWSER_SCRIPTS[path] ?? []) add(nested, entry.suite);
+    }
   }
   for (const [path, checks] of Object.entries(direct)) {
     for (const check of checks) add(path, check);

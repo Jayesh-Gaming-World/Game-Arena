@@ -48,6 +48,12 @@ export const BROWSER_SUITES = [
 export const LOBBY_MATRIX = BROWSER_SUITES.map(({ commands, ...entry }) => entry)
   .sort((a, b) => b.seconds - a.seconds || a.check.localeCompare(b.check));
 
+// Browser scripts launched by another browser script. The documented parent
+// command runs them sequentially.
+export const NESTED_BROWSER_SCRIPTS = {
+  "tools/test-suites.browser.mjs": ["tools/bot-actions.browser.mjs"],
+};
+
 export function browserCommands(check) {
   const entry = BROWSER_SUITES.find(candidate => candidate.check === check);
   if (!entry) throw new Error("Unknown browser job: " + check);

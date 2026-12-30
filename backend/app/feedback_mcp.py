@@ -503,7 +503,7 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
     if name in BOT_ACTION_TOOL_NAMES:
         # Discovery filtering is a convenience; dispatch re-checks admin identity.
         if name in bot_actions.ADMIN_TOOLS and not bot_actions.is_admin(identity):
-            raise ToolError("This tool requires an admin bot (configured maintainer login).")
+            raise ToolError("This tool requires an admin bot (active Owner in the contributor database).")
         try:
             return bot_actions.dispatch(name, arguments, identity)
         except bot_actions.BotActionError as error:
