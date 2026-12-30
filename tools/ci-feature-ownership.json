@@ -534,6 +534,10 @@
         "backend/tests/test_lesson_promotion_report.py"
       ],
       "nodeTests": [],
+      "routeTests": [],
+      "full": true
+    },
+    {
       "id": "ci-mandatory-cancellation",
       "paths": [
         "tools/cancel-pr-run-on-mandatory-failure.mjs",
