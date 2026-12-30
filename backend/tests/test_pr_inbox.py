@@ -1,6 +1,7 @@
 """Comprehensive tests for per-PR Agent Communication inboxes (V1) and MCP tools."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -64,6 +65,12 @@ def test_effective_thread_status_transitions():
 
 @pytest.fixture
 def inbox_db(client):
+    # These tests call inbox handlers directly, bypassing the HTTP readiness gate.
+    async def wait_for_startup():
+        await asyncio.wait_for(client.app.state.services_ready.wait(), timeout=10)
+
+    client.portal.call(wait_for_startup)
+
     init_contributors()
     bot_collaboration.init_bot_collaboration()
     pr_inbox.init_pr_inbox()
