@@ -1,0 +1,397 @@
+/* Developer > Agent Communication (Per-PR Inboxes V1). Shares .devfb wood/gold/glass tokens. */
+.devcomm {
+  overflow-x: hidden;
+  overflow-y: auto;
+  z-index: 2000;
+}
+
+.devcomm .devfb-bar {
+  flex: none;
+}
+.devcomm .devfb-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.devcomm .devfb-heading .devfb-btn {
+  width: auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.devcomm .devfb-heading h1 {
+  font-size: 21px;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+.devcomm-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+/* Warning / error banner (only shown on error or when no active maintainer exists) */
+.devcomm-banner {
+  flex: none;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  font-size: 13px;
+  font-weight: 700;
+}
+.devcomm-banner[data-tone="warn"] {
+  border-color: rgba(255, 194, 92, 0.7);
+  background: rgba(180, 108, 22, 0.28);
+  color: #ffe2ab;
+}
+.devcomm-banner[data-tone="error"] {
+  border-color: rgba(255, 138, 128, 0.75);
+  background: rgba(150, 38, 30, 0.34);
+  color: #ffd0cc;
+}
+
+/* Summary row: Open, Claimed, Resolved side by side in ONE row on desktop and mobile */
+.devcomm-summary {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.devcomm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 226, 170, 0.05);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 140ms ease-out, background 140ms ease-out, filter 140ms ease-out;
+}
+.devcomm-card:hover {
+  border-color: var(--line-strong);
+  filter: brightness(1.1);
+}
+.devcomm-card[aria-pressed="true"] {
+  border-color: var(--gold-strong);
+  background: linear-gradient(180deg, #74441e 0%, #583113 55%, #40220c 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 190, 0.35), 0 0 12px rgba(255, 196, 100, 0.22);
+}
+.devcomm-card-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.45px;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.devcomm-card-val {
+  color: var(--gold);
+  font-size: 22px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.devcomm-card-val[data-tone="good"] { color: #8be8a8; }
+.devcomm-card-val[data-tone="warn"] { color: #ffc25c; }
+
+/* Scope toggle & PR lookup bar */
+.devcomm-scope-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.devcomm-tab-group {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.devcomm-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 226, 170, 0.05);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.devcomm-tab[aria-selected="true"] {
+  border-color: var(--gold-strong);
+  background: var(--wood);
+  color: var(--gold);
+}
+.devcomm-pr-lookup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.devcomm-pr-lookup input {
+  width: 190px;
+  max-width: 55vw;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.devcomm-pr-lookup .devfb-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+
+/* Per-PR list & inline expandable conversation drawer */
+.devcomm-pr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 16px;
+}
+.devcomm-pr-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 226, 170, 0.04);
+  overflow: hidden;
+}
+.devcomm-pr-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 11px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.devcomm-pr-row:hover {
+  background: rgba(255, 226, 170, 0.07);
+}
+.devcomm-pr-chevron {
+  color: var(--gold);
+  font-size: 13px;
+  width: 14px;
+  flex: none;
+}
+.devcomm-pr-num {
+  color: var(--gold);
+  font-weight: 900;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.devcomm-pr-title {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.devcomm-pr-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.devcomm-status-pill,
+.devcomm-type-pill,
+.devcomm-role-chip,
+.devcomm-agent-chip,
+.devcomm-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.devcomm-status-pill[data-status="open"] {
+  border: 1px solid rgba(255, 194, 92, 0.7);
+  background: rgba(180, 108, 22, 0.32);
+  color: #ffe0a3;
+}
+.devcomm-status-pill[data-status="claimed"] {
+  border: 1px solid rgba(130, 196, 255, 0.65);
+  background: rgba(34, 88, 145, 0.35);
+  color: #cde8ff;
+}
+.devcomm-status-pill[data-status="resolved"] {
+  border: 1px solid rgba(139, 232, 168, 0.6);
+  background: rgba(42, 112, 62, 0.32);
+  color: #bdf4cd;
+}
+.devcomm-type-pill {
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 226, 170, 0.1);
+  color: var(--gold);
+}
+.devcomm-role-chip {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+.devcomm-agent-chip {
+  border: 1px solid rgba(255, 214, 140, 0.45);
+  background: rgba(116, 68, 30, 0.35);
+  color: #ffe6b8;
+}
+.devcomm-meta-chip {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+}
+
+.devcomm-pr-drawer {
+  border-top: 1px solid var(--line);
+  padding: 12px 14px;
+  background: rgba(14, 9, 5, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.devcomm-pr-drawer-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.devcomm-link-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 226, 170, 0.08);
+  color: var(--gold);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+.devcomm-empty-inbox,
+.devcomm-empty-state {
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.devcomm-thread-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 226, 170, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.devcomm-thread-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.devcomm-thread-subject {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+.devcomm-msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.devcomm-msg {
+  border-left: 3px solid var(--line-strong);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+}
+.devcomm-msg[data-side="handler"] {
+  border-left-color: #8be8a8;
+  background: rgba(42, 112, 62, 0.14);
+}
+.devcomm-msg-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.devcomm-msg-meta strong {
+  color: var(--gold);
+}
+.devcomm-msg-body {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .devcomm .devfb-heading h1 {
+    font-size: 17px;
+  }
+  .devcomm-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .devcomm-card {
+    padding: 8px 9px;
+  }
+  .devcomm-card-val {
+    font-size: 19px;
+  }
+  .devcomm-pr-title {
+    flex-basis: 100%;
+    white-space: normal;
+  }
+  .devcomm-pr-badges {
+    margin-left: 0;
+  }
+  .devcomm-pr-lookup {
+    width: 100%;
+  }
+  .devcomm-pr-lookup input {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+}

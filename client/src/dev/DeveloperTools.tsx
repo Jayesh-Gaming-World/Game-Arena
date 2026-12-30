@@ -9,6 +9,7 @@ import { listActivePlayers } from "./activePlayersApi";
 const StartupPerformancePage = lazy(() => import("./StartupPerformancePage").then((module) => ({ default: module.StartupPerformancePage })));
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
 const GitWorkflowTool = lazy(() => import("./GitWorkflowTool").then((module) => ({ default: module.GitWorkflowTool })));
+const CodeReviewTool = lazy(() => import("./CodeReviewTool").then((module) => ({ default: module.CodeReviewTool })));
 const ArenaBoostPage = lazy(() => import("./ArenaBoostPage").then((module) => ({ default: module.ArenaBoostPage })));
 const AcEconomyPage = lazy(() => import("./AcEconomyPage").then((module) => ({ default: module.AcEconomyPage })));
 const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
@@ -59,15 +60,28 @@ function TestSuitesIcon() {
   return <Text aria-hidden style={styles.glyph}>✓</Text>;
 }
 
+const AgentSkillsetPage = lazy(() => import("./AgentSkillsetPage").then((module) => ({ default: module.AgentSkillsetPage })));
+
+function AgentSkillsetIcon() {
+  return <Text aria-hidden style={styles.glyph}>◆</Text>;
+}
+
 const BotActionsPage = lazy(() => import("./BotActionsPage").then((module) => ({ default: module.BotActionsPage })));
 
 function BotActionsIcon() {
   return <Text aria-hidden style={styles.glyph}>⚑</Text>;
 }
+
+const AgentCommunicationPage = lazy(() => import("./AgentCommunicationPage").then((module) => ({ default: module.AgentCommunicationPage })));
+
+function AgentCommunicationIcon() {
+  return <Text aria-hidden style={styles.glyph}>✉</Text>;
+}
 // Add the next developer tool here; the list and navigation pick it up.
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
   { id: "git-workflow", label: "Git Workflow", description: "Track active work and PRs", Icon: GitWorkflowIcon },
+  { id: "code-review", label: "Code Review", description: "PR review rounds, check progress and reviewer findings", Icon: GitWorkflowIcon },
   { id: "review-knowledge", label: "Review Knowledge", description: "Reusable review rules and outcomes", Icon: TestSuitesIcon },
   { id: "players", label: "Active Players", description: "Online players and activity", Icon: PlayersIcon },
   { id: "games", label: "Games Control", description: "Availability and game activity", Icon: GamesIcon },
@@ -76,7 +90,9 @@ const TOOLS = [
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
   { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
+  { id: "agent-skillset", label: "Agent Skillset", description: "Agent skill assignments and access readiness", Icon: AgentSkillsetIcon },
   { id: "bot-actions", label: "Bot Actions", description: "Agent Communication: bot action catalog and admin requests", Icon: BotActionsIcon },
+  { id: "agent-communication", label: "Agent Communication", description: "Agent PR inquiries, replies and insights", Icon: AgentCommunicationIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -171,6 +187,10 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "code-review") {
+    return <Suspense fallback={null}><CodeReviewTool apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} /></Suspense>;
+  }
+
   if (tool === "review-knowledge") {
     return <Suspense fallback={null}><ReviewKnowledgeTool apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose}/></Suspense>;
   }
@@ -191,6 +211,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
+  if (tool === "agent-skillset") {
+    return (
+      <Suspense fallback={null}>
+        <AgentSkillsetPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
   if (tool === "test-suites") {
     return (
       <Suspense fallback={null}>
@@ -203,6 +231,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     return (
       <Suspense fallback={null}>
         <BotActionsPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
+
+  if (tool === "agent-communication") {
+    return (
+      <Suspense fallback={null}>
+        <AgentCommunicationPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onGitWorkflow={() => setTool("git-workflow")} onClose={onClose} />
       </Suspense>
     );
   }
@@ -221,10 +257,12 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "code-review" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
+              if (id === "agent-skillset" && Platform.OS !== "web") return null;
               if (id === "bot-actions" && Platform.OS !== "web") return null;
+              if (id === "agent-communication" && Platform.OS !== "web") return null;
               return (
               <Pressable
                 key={id}

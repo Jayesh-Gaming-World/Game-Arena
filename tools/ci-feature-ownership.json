@@ -44,7 +44,9 @@
       "browserChecks": [
         "Active Players UI",
         "Git Workflow UI",
-        "Test Suites UI"
+        "Test Suites UI",
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_dev_mode.py",
@@ -57,7 +59,8 @@
         "backend/tests/test_close_feedback_claim.py",
         "backend/tests/test_pr_lifecycle.py",
         "backend/tests/test_pr_review_lifecycle.py",
-        "backend/tests/test_api.py"
+        "backend/tests/test_api.py",
+        "backend/tests/test_list_lessons.py"
       ],
       "nodeTests": [],
       "routeTests": [
@@ -88,7 +91,9 @@
       "browserChecks": [
         "Active Players UI",
         "Git Workflow UI",
-        "Test Suites UI"
+        "Test Suites UI",
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_dev_git_workflow.py",
@@ -117,7 +122,9 @@
       "browserChecks": [
         "Active Players UI",
         "Git Workflow UI",
-        "Test Suites UI"
+        "Test Suites UI",
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_bot_collaboration.py",
@@ -146,7 +153,9 @@
       "browserChecks": [
         "Active Players UI",
         "Git Workflow UI",
-        "Test Suites UI"
+        "Test Suites UI",
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_bot_collaboration.py",
@@ -182,7 +191,9 @@
       "browserChecks": [
         "Active Players UI",
         "Git Workflow UI",
-        "Test Suites UI"
+        "Test Suites UI",
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_bot_collaboration.py",
@@ -213,12 +224,15 @@
         "ci-queue",
         "review-knowledge",
         "bot-collaboration",
-        "agent-actions"
+        "agent-actions",
+        "lesson-catalog"
       ],
       "browserChecks": [
         "Active Players UI",
         "Git Workflow UI",
-        "Test Suites UI"
+        "Test Suites UI",
+        "Agent Skillset UI",
+        "Agent Communication UI"
       ],
       "backendTests": [
         "backend/tests/test_feedback_mcp.py",
@@ -226,7 +240,8 @@
         "backend/tests/test_feedback_actors.py",
         "backend/tests/test_feedback_reporter.py",
         "backend/tests/test_contributors.py",
-        "backend/tests/test_bot_actions.py"
+        "backend/tests/test_bot_actions.py",
+        "backend/tests/test_list_lessons.py"
       ],
       "nodeTests": [],
       "routeTests": [
@@ -556,6 +571,48 @@
       "full": false
     },
     {
+      "id": "ci-conflict-draft",
+      "paths": [
+        "tools/conflict-draft.mjs"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [],
+      "backendTests": [],
+      "nodeTests": [
+        "tools/conflict-draft.test.mjs"
+      ],
+      "routeTests": [],
+      "full": true
+    },
+    {
+      "id": "lesson-catalog",
+      "paths": [
+        "backend/app/lesson_catalog.py",
+        "backend/app/lesson_failure_log.py",
+        "docs/review-knowledge-areas.json"
+      ],
+      "dependsOn": [
+        "core",
+        "feedback",
+        "workflow-monitor",
+        "review-knowledge"
+      ],
+      "browserChecks": [
+        "Active Players UI",
+        "Git Workflow UI",
+        "Test Suites UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_list_lessons.py",
+        "backend/tests/test_feedback_mcp.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": false
+    },
+    {
       "id": "ci-mandatory-cancellation",
       "paths": [
         "tools/cancel-pr-run-on-mandatory-failure.mjs",
@@ -569,6 +626,85 @@
       "nodeTests": [
         "tools/cancel-pr-run-on-mandatory-failure.test.mjs"
       ],
+      "routeTests": [],
+      "full": true
+    },
+    {
+      "id": "agent-skillset",
+      "paths": [
+        "backend/app/dev_agent_skillset.py",
+        "client/src/dev/AgentSkillsetPage.tsx",
+        "client/src/dev/AgentSkillsetPage.web.tsx",
+        "client/src/dev/agentSkillset.css",
+        "client/src/dev/agentSkillsetApi.ts",
+        "client/src/dev/agentSkillsetModel.ts",
+        "backend/app/agent_skillsets/"
+      ],
+      "dependsOn": [
+        "core"
+      ],
+      "browserChecks": [
+        "Agent Skillset UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_dev_agent_skillset.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/agent-skillset",
+          "tests": [
+            "backend/tests/test_dev_agent_skillset.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "agent-communication",
+      "paths": [
+        "backend/app/dev_agent_communication.py",
+        "client/src/dev/AgentCommunicationPage.tsx",
+        "client/src/dev/AgentCommunicationPage.web.tsx",
+        "client/src/dev/agentCommunication.css",
+        "client/src/dev/agentCommunicationApi.ts",
+        "client/src/dev/agentCommunicationModel.ts"
+      ],
+      "dependsOn": [
+        "core",
+        "bot-collaboration"
+      ],
+      "browserChecks": [
+        "Agent Communication UI"
+      ],
+      "backendTests": [
+        "backend/tests/test_dev_agent_communication.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [
+        {
+          "path": "/api/dev/agent-communication",
+          "tests": [
+            "backend/tests/test_dev_agent_communication.py"
+          ]
+        }
+      ],
+      "full": false
+    },
+    {
+      "id": "lesson-promotion-report",
+      "paths": [
+        "tools/lesson_promotion_report.py"
+      ],
+      "dependsOn": [
+        "core",
+        "review-knowledge"
+      ],
+      "browserChecks": [],
+      "backendTests": [
+        "backend/tests/test_lesson_promotion_report.py"
+      ],
+      "nodeTests": [],
       "routeTests": [],
       "full": true
     }
@@ -661,8 +797,14 @@
     "tools/turbo-tracks.browser.mjs": [
       "Turbo Tracks UI"
     ],
+    "tools/agent-skillset.browser.mjs": [
+      "Agent Skillset UI"
+    ],
     "tools/bot-actions.browser.mjs": [
       "Test Suites UI"
+    ],
+    "tools/agent-communication.browser.mjs": [
+      "Agent Communication UI"
     ]
   }
 }

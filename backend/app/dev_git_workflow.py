@@ -104,11 +104,13 @@ class Pull:
     ci_failed: int | None = None
     ci_pending: int | None = None
     labels: tuple[str, ...] = ()
+    merged_at: str | None = None
     running_checks: int = 0
     queued_checks: int = 0
     passed_checks: int = 0
     failed_checks: int = 0
     total_checks: int = 0
+    merged_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -181,6 +183,7 @@ def _parse_pull(raw: object) -> Pull | None:
         number, feedback_id, bool(headers), pr_state, login, actor, bool(owner_headers),
         title, sha, priority,
         labels=_parse_labels(labels), updated_at=updated_at,
+        merged_at=raw["merged_at"] if pr_state == "merged" else None,
     )
     return _with_pre_ready_fields(pull, raw, head)
 
@@ -191,6 +194,9 @@ def _with_pre_ready_fields(pull: Pull, raw: dict, head: dict | None) -> Pull:
     raw_ref = head.get("ref") if head else None
     head_ref = raw_ref[:120] if isinstance(raw_ref, str) and raw_ref.strip() else None
     # Preserve the pre-ready workflow's bound on reported timestamps.
+    merged = raw.get("merged_at")
+    merged_at = merged if isinstance(merged, str) and 0 < len(merged) <= 64 else None
+    pull = replace(pull, merged_at=merged_at)
     updated_at = pull.updated_at if pull.updated_at is not None and len(pull.updated_at) <= 64 else None
     return replace(pull, created_at=created_at, updated_at=updated_at, head_ref=head_ref)
 
@@ -645,6 +651,10 @@ def init_workflow_monitor() -> None:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
+
+    from app.dev_code_review import init_code_review
+
+    init_code_review()
 
 
 def _webhook_secret() -> str:
@@ -1283,6 +1293,8 @@ def _report_view(report: dict, jobs: list[dict], snapshot: PullSnapshot, now: da
         "labels": list(pull.labels) if pull else [],
         "priority_tier": priority_tier(pull.labels) if pull else "standard",
         "pr_updated_at": pull.updated_at if pull else None,
+        "pr_created_at": pull.created_at if pull else None,
+        "pr_merged_at": pull.merged_at if pull else None,
         "running_checks": pull.running_checks if pull else 0,
         "queued_checks": pull.queued_checks if pull else 0,
         "passed_checks": pull.passed_checks if pull else 0,
