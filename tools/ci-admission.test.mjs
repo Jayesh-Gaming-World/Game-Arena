@@ -63,7 +63,7 @@ test("only Lobby startup runs on pull requests; multiplayer and preview are call
   const files = readdirSync(new URL(".github/workflows/", root)).filter((f) => /\.ya?ml$/.test(f)).sort();
   // The default-branch guard workflow is installed by a separate rule-file change.
   const guardInstalled = existsSync(new URL(".github/workflows/enforce-rules-guard.yml", root));
-  assert.deepEqual(files, ["browser-tests.yml", ...(guardInstalled ? ["enforce-rules-guard.yml"] : []), "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
+  assert.deepEqual(files, ["browser-tests.yml", ...(guardInstalled ? ["enforce-rules-guard.yml"] : []), "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
   if (guardInstalled) {
     // The default-branch guard only reacts to completed runs; it is not a pull request workflow.
     const guard = yaml.load(read(".github/workflows/enforce-rules-guard.yml"));
