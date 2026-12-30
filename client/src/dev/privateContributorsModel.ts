@@ -29,6 +29,10 @@ export type ContributorsListResponse = {
 
 export type ContributorFilter = "all" | "active" | "revoked";
 
+export function canPromoteContributor(item: ContributorRecord): boolean {
+  return item.status === "active" && item.role === "contributor" && !item.is_protected;
+}
+
 export const MAX_DISPLAY_NAME = 80;
 export const MAX_NOTE = 240;
 
