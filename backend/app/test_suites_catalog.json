@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1739,
+  "total_tests": 1742,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 662,
+      "test_count": 665,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -4421,6 +4421,30 @@
           "file_path": "backend/tests/test_list_lessons.py",
           "line_number": 714,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L714"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_manual_tag_filters_include_legacy_aliases",
+          "test_name": "test_manual_tag_filters_include_legacy_aliases",
+          "description": "Verifies manual tag filters include legacy aliases. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 720,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L720"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_game_filter_keeps_shared_all_games_lessons",
+          "test_name": "test_game_filter_keeps_shared_all_games_lessons",
+          "description": "Verifies game filter keeps shared all games lessons. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 728,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L728"
+        },
+        {
+          "test_id": "backend/tests/test_list_lessons.py::test_path_results_rank_file_specific_lessons_before_shared",
+          "test_name": "test_path_results_rank_file_specific_lessons_before_shared",
+          "description": "Verifies path results rank file specific lessons before shared. (list lessons)",
+          "file_path": "backend/tests/test_list_lessons.py",
+          "line_number": 735,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_list_lessons.py#L735"
         },
         {
           "test_id": "backend/tests/test_neutral_nicknames.py::test_new_oauth_account_gets_neutral_nickname",
