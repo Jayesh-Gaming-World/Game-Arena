@@ -106,6 +106,10 @@ export interface WorkflowRow {
   labels?: string[];
   priority_tier?: PriorityTier | string | null;
   pr_updated_at?: string | null;
+  pr_created_at?: string | null;
+  pr_merged_at?: string | null;
+  /** True when GitHub reports the PR conflicts with main; absent when unknown. */
+  conflict?: boolean | null;
   running_checks?: number;
   queued_checks?: number;
   passed_checks?: number;
@@ -558,3 +562,184 @@ export function sortWorkflowRows(rows: readonly WorkflowRow[], sort: WorkflowSor
     return tier || running || queued || recent || stable;
   }).map(item => item.row);
 }
+
+// Feedback #336: one Agent Action state per PR, and the Agent Log of recent agent steps.
+// Both are derived on the client from data the monitor already returns (feedback
+// timestamps, PR state, labels, check counts and lifecycle claims). No new storage.
+
+export type AgentActionState =
+  | "agent_working" | "waiting_for_agent" | "waiting_for_ci"
+  | "waiting_for_maintainer" | "blocked" | "done";
+
+export const AGENT_ACTION_LABELS: Record<AgentActionState, string> = {
+  agent_working: "Agent Working",
+  waiting_for_agent: "Waiting for Agent",
+  waiting_for_ci: "Waiting for CI",
+  waiting_for_maintainer: "Waiting for Maintainer",
+  blocked: "Blocked",
+  done: "No action needed",
+};
+
+export const NEEDS_MAINTAINER_APPROVAL_LABEL = "needs-maintainer-approval";
+export const CI_ADMITTED_LABEL = "ci:admitted";
+
+export interface AgentAction {
+  state: AgentActionState;
+  label: string;
+  reason: string;
+}
+
+const hasLabel = (row: WorkflowRow, label: string) =>
+  (row.labels ?? []).some((name) => typeof name === "string" && name.trim().toLowerCase() === label);
+
+const count = (value: number | undefined) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+function agentAction(state: AgentActionState, reason: string): AgentAction {
+  return { state, label: AGENT_ACTION_LABELS[state], reason };
+}
+
+/** Exactly one Agent Action state per row. Earlier rules win:
+ * 1. No action needed: the feedback is closed, or its PR was closed without merging.
+ * 2. Blocked: an open PR has failed checks on its head, or GitHub reports a conflict (only when known).
+ * 3. Waiting for Maintainer: an open PR carries needs-maintainer-approval.
+ * 4. Waiting for CI: checks on the head are queued or running, or a ready PR is not yet admitted (ci:admitted).
+ * 5. Agent Working: an agent holds a live lifecycle claim, or the author is implementing or verifying before a draft exists.
+ * 6. Waiting for Agent: work remains but no agent holds it (draft to finish or fix, review, merge, post-merge check, expired claim).
+ * 7. Otherwise No action needed (for example merged and verified, feedback fixed). */
+export function deriveAgentAction(row: WorkflowRow, now: number | null): AgentAction {
+  const stage = consistentWorkflowStage(row);
+  const openPr = row.pr_state === "draft" || row.pr_state === "ready";
+  if (row.feedback_status === "closed" || stage === "closed") return agentAction("done", "Feedback closed");
+  if (row.pr_state === "closed") return agentAction("done", "PR closed without merging");
+
+  if (openPr) {
+    if (row.conflict === true) return agentAction("blocked", "PR conflicts with main");
+    const failed = count(row.failed_checks);
+    if (failed > 0) return agentAction("blocked", `${failed} failed ${failed === 1 ? "check" : "checks"}`);
+    if (hasLabel(row, NEEDS_MAINTAINER_APPROVAL_LABEL)) return agentAction("waiting_for_maintainer", "Rule-file change needs a maintainer's approval");
+    const running = count(row.running_checks);
+    const queued = count(row.queued_checks);
+    if (running > 0 || queued > 0) {
+      return agentAction("waiting_for_ci", running > 0 ? `${running} ${running === 1 ? "check" : "checks"} running` : `${queued} ${queued === 1 ? "check" : "checks"} queued`);
+    }
+    if (row.pr_state === "ready" && Array.isArray(row.labels) && !hasLabel(row, CI_ADMITTED_LABEL)
+        && row.claims.every((claim) => claim.job_type !== "pr_review" || effectiveClaimState(claim, now) === "unclaimed")) {
+      return agentAction("waiting_for_ci", "Ready, waiting for CI admission");
+    }
+  }
+
+  const states = row.claims.map((claim) => ({ claim, state: effectiveClaimState(claim, now) }));
+  const active = states.find((item) => item.state === "active");
+  if (active) return agentAction("agent_working", `${workflowJobLabel(active.claim.job_type)} claimed`);
+
+  const merged = stage === "merged" || stage === "post_merge" || row.pr_state === "merged";
+  if (!merged && (stage === "in_progress" || row.feedback_status === "in_progress") && !row.claims.length
+      && (row.pr_state === null || row.pr_state === undefined)) {
+    const phase = row.pre_ready?.author_phase;
+    return agentAction("agent_working", phase === "local_verification" ? "Author verifying locally" : "Author implementing");
+  }
+  if (!merged && row.pr_state === "draft") return agentAction("agent_working", "Author working on the draft PR");
+
+  const attention = states.find((item) => item.state === "expired" || item.state === "recovery_needed");
+  if (attention) return agentAction("waiting_for_agent", `${workflowJobLabel(attention.claim.job_type)}: ${CLAIM_LABELS[attention.state].toLowerCase()}`);
+  if (merged) {
+    const verified = row.claims.some((claim) => claim.job_type === "post_merge_verification" && effectiveClaimState(claim, now) === "completed");
+    if (verified && row.feedback_status !== "fixed") return agentAction("done", "Merged and verified");
+    if (verified) return agentAction("waiting_for_agent", "Verified, feedback not closed yet");
+    return agentAction("waiting_for_agent", "Merged, waiting for the post-merge check");
+  }
+  if (row.pr_state === "ready") return agentAction("waiting_for_agent", "Ready, waiting for review or merge");
+  if (row.feedback_status === "open" || stage === "open") return agentAction("waiting_for_agent", "Open feedback, not started");
+  if (row.feedback_status === "in_progress") return agentAction("waiting_for_agent", "In progress, no agent holds it");
+  return agentAction("done", "No action needed");
+}
+
+export interface AgentLogEntry {
+  key: string;
+  at: string | null;
+  agent: string;
+  step: string;
+  detail?: string | null;
+}
+
+const CI_AGENT = "CI Agent";
+
+function claimAgent(claim: WorkflowClaim, row: WorkflowRow) {
+  return ownerActorLabel(claim.owner_login ?? row.owner_login, claim.actor ?? row.actor);
+}
+
+/** Recent agent steps for one row, newest first, from feedback timestamps, PR
+ * created/merged times, labels and lifecycle claims already in the snapshot. */
+export function deriveAgentLog(row: WorkflowRow, now: number | null): AgentLogEntry[] {
+  const entries: AgentLogEntry[] = [];
+  const owner = ownerActorLabel(row.owner_login, row.actor);
+  const pre = row.pre_ready ?? null;
+  const push = (key: string, at: string | null | undefined, agent: string, step: string, detail?: string | null) => {
+    entries.push({ key, at: at ?? null, agent, step, detail: detail ?? null });
+  };
+  if (pre?.created_at) push("feedback-created", pre.created_at, "Reporter", "Feedback reported");
+  if (pre?.in_progress_at) push("feedback-started", pre.in_progress_at, owner, "Work started");
+  if (pre?.author_phase_at && pre.author_phase) {
+    push("author-phase", pre.author_phase_at, owner, pre.author_phase === "local_verification" ? "Local verification" : "Implementing");
+  }
+  const draftAt = pre?.draft_created_at ?? row.pr_created_at ?? null;
+  if (draftAt && row.pr_number) push("draft-opened", draftAt, owner, `Draft PR #${row.pr_number} opened`, pre?.head_ref ?? null);
+
+  for (const claim of row.claims) {
+    const job = workflowJobLabel(claim.job_type);
+    const agent = claimAgent(claim, row);
+    const id = `${claim.pr_number ?? row.pr_number ?? ""}:${claim.job_type}`;
+    const round = claim.generation > 1 && claim.job_type !== "post_merge_verification" ? `Round ${claim.generation}` : null;
+    if (claim.eligible_at) push(`${id}:eligible`, claim.eligible_at, CI_AGENT, `${job} eligible`, round);
+    if (claim.claimed_at) push(`${id}:claimed`, claim.claimed_at, agent, `${job} claimed`, claim.worker_id ? workerLabel(claim.worker_id) : null);
+    if (claim.active_action && claim.action_started_at) {
+      push(`${id}:action`, claim.action_started_at, agent, `${workflowActionLabel(claim.active_action)} started`);
+    }
+    if (claim.last_renewed_at && claim.claimed_at && claim.last_renewed_at !== claim.claimed_at && !claim.completed_at) {
+      push(`${id}:renewed`, claim.last_renewed_at, agent, `${job} claim renewed`);
+    }
+    if (claim.completed_at) {
+      let step = `${job} completed`;
+      if (claim.job_type === "pr_review") {
+        step = claim.review_outcome === "changes_requested" ? "Review requested changes"
+          : claim.review_outcome === "approved_merged" ? "Review approved and merged" : "PR review completed";
+      } else if (claim.job_type === "address_ci_failures" || claim.job_type === "ready_for_review") {
+        step = "Marked ready for review";
+      } else if (claim.job_type === "post_merge_verification") {
+        step = "Post-merge check completed";
+      }
+      push(`${id}:completed`, claim.completed_at, agent, step, round);
+    } else {
+      const state = effectiveClaimState(claim, now);
+      if ((state === "expired" || state === "recovery_needed") && claim.lease_expires_at) {
+        push(`${id}:expired`, claim.lease_expires_at, agent, `${job} claim ${state === "expired" ? "expired" : "needs recovery"}`);
+      }
+    }
+    if (claim.job_type === "pr_review" && (claim.review_send_backs ?? 0) > 0 && !claim.completed_at) {
+      push(`${id}:sendbacks`, claim.updated_at, "Code Review Agent", `Review sent back ${claim.review_send_backs} ${claim.review_send_backs === 1 ? "time" : "times"}`);
+    }
+  }
+
+  if (row.pr_number && hasLabel(row, CI_ADMITTED_LABEL)) push("ci-admitted", null, CI_AGENT, "CI admitted");
+  if (row.pr_number && hasLabel(row, NEEDS_MAINTAINER_APPROVAL_LABEL)) {
+    push("needs-maintainer", null, CI_AGENT, "Waiting for maintainer approval", NEEDS_MAINTAINER_APPROVAL_LABEL);
+  }
+  if (row.pr_number && count(row.failed_checks) > 0) push("checks-failed", null, CI_AGENT, `Checks failed (${count(row.failed_checks)})`);
+  if (row.pr_merged_at) push("merged", row.pr_merged_at, "Code Review Agent", `PR #${row.pr_number} merged`);
+
+  // Newest first; steps without a recorded time (current labels) lead the log.
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => {
+      const ta = parsedTime(a.entry.at);
+      const tb = parsedTime(b.entry.at);
+      if (ta === null && tb === null) return a.index - b.index;
+      if (ta === null) return -1;
+      if (tb === null) return 1;
+      return tb - ta || a.index - b.index;
+    })
+    .map((item) => item.entry)
+    .slice(0, AGENT_LOG_LIMIT);
+}
+
+export const AGENT_LOG_LIMIT = 12;

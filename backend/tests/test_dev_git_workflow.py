@@ -1410,6 +1410,21 @@ def test_open_pull_exposes_priority_labels_and_ci_counts(client, dev, monitor_db
     assert (row["running_checks"], row["queued_checks"], row["passed_checks"], row["failed_checks"], row["total_checks"]) == (5, 2, 7, 1, 15)
 
 
+def test_rows_expose_pr_created_and_merged_times_for_agent_log(client, dev, monitor_db, monkeypatch):
+    # Feedback #336: the Agent Log shows when the draft PR opened and when it merged.
+    item = report(2811, status="fixed")
+    raw = pull(2811, item, "merged")
+    raw["created_at"] = (NOW - timedelta(hours=2)).isoformat()
+    parsed = workflow._parse_pull(raw)
+    assert parsed is not None
+    assert parsed.merged_at == NOW.isoformat()
+    assert workflow._parse_pull(pull(2812, item, "draft")).merged_at is None
+    monkeypatch.setattr(workflow, "github_snapshot", lambda: workflow.PullSnapshot("ok", NOW, True, (parsed,)))
+    row = next(row for row in read(client, dev, feedback_id=item)["rows"] if row["feedback_id"] == item)
+    assert row["pr_created_at"] == (NOW - timedelta(hours=2)).isoformat()
+    assert row["pr_merged_at"] == NOW.isoformat()
+
+
 def test_ci_counts_use_active_run_jobs_without_per_pull_storm(monkeypatch):
     sha = "c" * 40
     raw = pull(2901, 1, "draft")

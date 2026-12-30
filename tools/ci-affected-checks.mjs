@@ -415,7 +415,7 @@ const SHARED_BACKEND = new Set([
 ]);
 
 // Node tests that check the repository as a whole.
-const REPO_WIDE_NODE_TESTS = ["tools/test-suites-catalog.test.mjs"];
+const REPO_WIDE_NODE_TESTS = ["tools/test-suites-catalog.test.mjs", "tools/environment-variables.test.mjs"];
 
 // CI and workflow Node tests, run for .github changes and for CI tooling.
 const CI_NODE_TESTS = [
@@ -607,6 +607,12 @@ export function affectedGateScope({ event = "pull_request", files = [] } = {}) {
   const addNode = set => { for (const t of set) node.add(t); };
 
   for (const path of paths) {
+    // Runtime mapping for the Feedback MCP list_lessons tool.
+    if (path === "docs/review-knowledge-areas.json") {
+      backend.add("backend/tests/test_list_lessons.py");
+      labels.add("backend");
+      continue;
+    }
     // Documentation: docs tests only.
     if (/^docs\//.test(path) || /\.mdx?$/i.test(path) || /^(LICENSE|NOTICE)$/i.test(path) || /^client\/(LICENSE|AGENTS\.md)$/.test(path)) {
       addNode(nodeTestsReferencing(text => text.includes(path) || mentionsBase(text, path)));
