@@ -1,7 +1,7 @@
 // Conflict-draft backstop workflow and tools/conflict-draft.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   ADMITTED_LABEL,
@@ -24,7 +24,9 @@ const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 
 test("workflow runs only on pushes to main and manual dispatch, with narrow permissions and its own group", () => {
-  const doc = yaml.load(read(".github/workflows/conflict-draft.yml"));
+  const installed = existsSync(new URL(".github/workflows/conflict-draft.yml", root));
+  const text = read(installed ? ".github/workflows/conflict-draft.yml" : "tools/fixtures/conflict-draft-workflow.yml");
+  const doc = yaml.load(text);
   const on = doc.on ?? doc[true];
   assert.deepEqual(Object.keys(on).sort(), ["push", "workflow_dispatch"]);
   assert.deepEqual(on.push.branches, ["main"]);
@@ -36,7 +38,13 @@ test("workflow runs only on pushes to main and manual dispatch, with narrow perm
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0]["runs-on"], "ubuntu-24.04");
   assert.equal(jobs[0].permissions, undefined);
-  const text = read(".github/workflows/conflict-draft.yml");
+
+  if (!installed) {
+    // Until the proposed workflow lands, no existing workflow may run the backstop.
+    for (const name of readdirSync(new URL(".github/workflows/", root))) {
+      assert.doesNotMatch(read(".github/workflows/" + name), /tools\/conflict-draft\.mjs/, name);
+    }
+  }
   assert.match(text, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
   assert.match(text, /run: node tools\/conflict-draft\.mjs/);
   assert.doesNotMatch(text, /git push|gh workflow|workflow_dispatch.*-f|secrets\./);
@@ -330,10 +338,12 @@ test("GitHub client lists active runs for a head across pages and tolerates a ru
   await assert.rejects(client.cancelWorkflowRun(3), /HTTP 403/);
 });
 
-test("docs name the workflow as the automatic backstop for CI's conflict-draft duty", () => {
-  assert.match(read("docs/agents/maintainer/ci.md"), /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/);
-  assert.match(read("docs/ci.md"), /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/);
+test("conflict-draft implementation and any installed documentation describe the automatic backstop", () => {
+  assert.match(read("tools/conflict-draft.mjs"), /automatic backstop for the CI Agent's conflict-draft duty/);
   for (const path of ["docs/agents/maintainer/ci.md", "docs/ci.md"]) {
-    assert.match(read(path).replace(/\s+/g, " "), /cancels? (?:its |the )?(?:queued and in-progress|unfinished)/, path);
+    const text = read(path).replace(/\s+/g, " ");
+    if (!text.includes("conflict-draft.yml")) continue;
+    assert.match(text, /conflict-draft\.yml[\s\S]*automatic backstop for CI's conflict-draft duty/, path);
+    assert.match(text, /cancels? (?:its |the )?(?:queued and in-progress|unfinished)/, path);
   }
 });

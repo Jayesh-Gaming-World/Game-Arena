@@ -523,7 +523,6 @@
     {
       "id": "ci-conflict-draft",
       "paths": [
-        ".github/workflows/conflict-draft.yml",
         "tools/conflict-draft.mjs"
       ],
       "dependsOn": [
