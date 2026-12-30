@@ -151,6 +151,8 @@ def test_dev_endpoints_require_trusted_dev_and_stay_separate_from_contributors(c
     assert client.post("/api/dev/contributors", json={"github_login": "octocat"}, headers={"Origin": ORIGIN}).status_code == 401
     assert client.patch("/api/dev/contributors/vsundramurthy", json={"status": "revoked"}, headers={"Origin": ORIGIN}).status_code == 401
 
+    assert client.patch("/api/dev/contributors/vsundramurthy", json={"role": "owner"}, headers={"Origin": ORIGIN}).status_code == 401
+
     # Non-dev Google user -> 403 even after being added as an approved contributor
     player_login, player_headers = _sign_in_google(client, monkeypatch, PLAYER_EMAIL, "External Dev")
     assert player_login["player"]["is_dev"] is False
@@ -168,6 +170,9 @@ def test_dev_endpoints_require_trusted_dev_and_stay_separate_from_contributors(c
     assert client.get("/api/dev/contributors", headers=player_headers).status_code == 403
     assert client.post("/api/dev/contributors", headers=player_headers, json={"github_login": "another"}).status_code == 403
     assert client.patch("/api/dev/contributors/vsundramurthy", headers=player_headers, json={"status": "revoked"}).status_code == 403
+    assert client.patch("/api/dev/contributors/external-dev", headers=player_headers, json={"role": "owner"}).status_code == 403
+    external = next(c for c in client.get("/api/contributors/approved").json()["contributors"] if c["github_login"] == "external-dev")
+    assert external["role"] == "contributor"
 
 
 def test_add_validate_revoke_restore_and_owner_protection(client, monkeypatch):
@@ -233,6 +238,17 @@ def test_add_validate_revoke_restore_and_owner_protection(client, monkeypatch):
     assert reactivated.json()["contributor"]["status"] == "active"
     assert reactivated.json()["contributor"]["revoked_at"] is None
     assert reactivated.json()["contributor"]["note"] == "Back on the team"
+
+    # An explicitly promoted active contributor becomes protected immediately.
+    promoted = client.patch("/api/dev/contributors/octo-cat", headers=dev_headers, json={"role": "owner"})
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["contributor"]["role"] == "owner"
+    assert promoted.json()["contributor"]["is_protected"] is True
+    assert promoted.json()["contributor"]["auto_merge_enabled"] is True
+    assert any(c["github_login"].lower() == "octo-cat" and c["role"] == "owner"
+               for c in client.get("/api/contributors/approved").json()["contributors"])
+    assert client.patch("/api/dev/contributors/octo-cat", headers=dev_headers, json={"role": "contributor"}).status_code == 400
+    assert client.patch("/api/dev/contributors/octo-cat", headers=dev_headers, json={"status": "revoked"}).status_code == 400
 
     # Owner protection: jayeshVenkat cannot be revoked or demoted
     assert client.patch(
