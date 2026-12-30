@@ -645,6 +645,23 @@
         }
       ],
       "full": false
+    },
+    {
+      "id": "lesson-promotion-report",
+      "paths": [
+        "tools/lesson_promotion_report.py"
+      ],
+      "dependsOn": [
+        "core",
+        "review-knowledge"
+      ],
+      "browserChecks": [],
+      "backendTests": [
+        "backend/tests/test_lesson_promotion_report.py"
+      ],
+      "nodeTests": [],
+      "routeTests": [],
+      "full": true
     }
   ],
   "browserCommandOwners": {
