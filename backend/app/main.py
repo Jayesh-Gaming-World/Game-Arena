@@ -1,11 +1,14 @@
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import monotonic
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
@@ -154,6 +157,17 @@ register_dev_control_routes(app)
 app.include_router(game_control_router)
 app.include_router(game_metrics_router)
 app.include_router(presence_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError) -> Response:
+    try:
+        return await request_validation_exception_handler(request, error)
+    except ValueError:
+        # The standard body repeats the rejected input, and NaN, Infinity and unpaired
+        # surrogates cannot be written as JSON. Send the same body without that input.
+        detail = [{key: item[key] for key in ("type", "loc", "msg")} for item in error.errors()]
+        return Response(json.dumps({"detail": detail}), status_code=422, media_type="application/json")
 
 
 @app.middleware("http")
