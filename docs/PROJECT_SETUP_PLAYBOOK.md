@@ -212,8 +212,8 @@ full browser suite nightly and on manual dispatch: `resolve-ref`, its own
 `plan`, `browser-build`, the Lobby startup browser matrix
 (`needs: [resolve-ref, plan, browser-build]`), the `browser` startup check,
 Multiplayer and preview. It runs at most 4 Lobby browser checks at once, does
-not need `ci-admission`, and never rolls back production. Up to 3 pull requests
-are admitted, each using at most 7 concurrent jobs (feedback #316). `ci-admission` is green with admitted yes/no: it reads the
+not need `ci-admission`, and never rolls back production. Up to 5 pull requests
+are admitted, each using at most 5 concurrent jobs (feedback #316). `ci-admission` is green with admitted yes/no: it reads the
 live labels and outputs `admitted`, and every heavy job runs only when
 `needs.ci-admission.outputs.admitted == 'true'`. Check that output's summary
 before treating a pull request as green. Opening, reopening or pushing to a pull request, or adding or removing `ci:admitted`, cancels that pull request's older run, but pushes to `main` are never canceled (feedback #305). Marking a pull request ready starts no CI, and other label changes start no jobs and cancel nothing (feedback #315). See
