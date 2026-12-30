@@ -266,6 +266,20 @@
   min-width: 108px;
 }
 
+.devpc-role-confirm {
+  padding: 12px;
+  border: 1px solid rgba(255, 194, 77, 0.65);
+  border-radius: 10px;
+  background: rgba(255, 194, 77, 0.08);
+}
+.devpc-role-confirm p {
+  margin: 0 0 8px;
+  color: #ffe2a8;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.devpc-role-confirm .devpc-actions { justify-content: flex-end; }
+
 .devpc-empty {
   margin: 12px 0 0;
   color: var(--muted);
