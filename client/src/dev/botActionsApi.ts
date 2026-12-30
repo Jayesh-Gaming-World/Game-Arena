@@ -1,3 +1,6 @@
+import { authHeaders } from "../auth";
+import { apiRequest, isApiError } from "../api";
+
 export type BotType = "admin" | "contributor";
 export type RequestStatus = "pending" | "accepted" | "done" | "declined";
 
@@ -71,23 +74,15 @@ export interface BotActionCatalog {
 export async function getBotActionCatalog(apiBase: string, token: string, signal?: AbortSignal,
   status: RequestStatus | "all" = "all"): Promise<BotActionCatalog> {
   const query = status === "all" ? "" : "?status=" + encodeURIComponent(status);
-  const response = await fetch(apiBase + "/api/dev/agent-communication/actions" + query, {
-    headers: token ? { Authorization: "Bearer " + token } : {},
-    credentials: "include",
-    signal,
-  });
-  const text = await response.text();
-  let parsed: unknown = null;
   try {
-    parsed = text ? JSON.parse(text) : null;
-  } catch {
-    parsed = null;
+    return await apiRequest<BotActionCatalog>(apiBase, "/api/dev/agent-communication/actions" + query, {
+      headers: authHeaders(token),
+      cache: "no-store",
+      signal,
+    });
+  } catch (error) {
+    // Preserve the panel's plain-English API errors.
+    if (isApiError(error)) throw new Error(error.detail || "Request failed (" + error.status + ")");
+    throw error;
   }
-  if (!response.ok) {
-    const detail = parsed && typeof parsed === "object" && typeof (parsed as { detail?: unknown }).detail === "string"
-      ? (parsed as { detail: string }).detail
-      : "Request failed (" + response.status + ")";
-    throw new Error(detail);
-  }
-  return parsed as BotActionCatalog;
 }

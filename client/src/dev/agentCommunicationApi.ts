@@ -1,3 +1,5 @@
+import { authHeaders } from "../auth";
+import { apiRequest, isApiError } from "../api";
 import type {
   AgentCommResponse,
   AgentCommStatusFilter,
@@ -14,28 +16,14 @@ export interface AgentCommQuery {
   limit?: number;
 }
 
-function authHeaders(token: string): Record<string, string> {
-  return token ? { Authorization: "Bearer " + token } : {};
-}
-
-async function readJson<T>(response: Response): Promise<T> {
-  const text = await response.text();
-  let parsed: unknown = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = null;
-    }
+async function request<T>(apiBase: string, path: string, init: RequestInit): Promise<T> {
+  try {
+    return await apiRequest<T>(apiBase, path, init);
+  } catch (error) {
+    // Preserve the dashboard's plain-English API errors.
+    if (isApiError(error)) throw new Error(error.detail || "Request failed (" + error.status + ")");
+    throw error;
   }
-  if (!response.ok) {
-    const detail =
-      parsed && typeof parsed === "object" && "detail" in parsed && typeof (parsed as { detail?: unknown }).detail === "string"
-        ? (parsed as { detail: string }).detail
-        : "Request failed (" + response.status + ")";
-    throw new Error(detail);
-  }
-  return parsed as T;
 }
 
 export async function getAgentCommunication(
@@ -52,10 +40,9 @@ export async function getAgentCommunication(
   if (query.prNumber && query.prNumber > 0) params.set("pr_number", String(query.prNumber));
   if (query.limit) params.set("limit", String(query.limit));
   const qs = params.toString();
-  const response = await fetch(apiBase + "/api/dev/agent-communication" + (qs ? "?" + qs : ""), {
+  return request<AgentCommResponse>(apiBase, "/api/dev/agent-communication" + (qs ? "?" + qs : ""), {
     headers: authHeaders(token),
-    credentials: "include",
+    cache: "no-store",
     signal,
   });
-  return readJson<AgentCommResponse>(response);
 }
