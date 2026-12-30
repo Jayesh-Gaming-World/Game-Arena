@@ -162,15 +162,20 @@ async function check(browser, { name, viewport, touch, account }) {
   const retry = page.locator("#arena-shop-retry");
   const ownerLabel = account ? "Account wallet" : "Guest wallet";
   const lobbyBalance = balance => page.getByRole("button", { name: new RegExp("^" + ownerLabel + ", " + balance + " AC") });
+  const openShop = async (balance, checkReachable = false) => {
+    await press(lobbyBalance(balance));
+    await page.locator("#arena-ac-dialog").waitFor();
+    if (checkReachable) await reachable(open, name + ": arena currency shop button");
+    await press(open);
+  };
   const shot = label => page.screenshot({ path: "arena-shop-" + name + "-" + label + ".png", animations: "disabled", caret: "hide" });
 
   try {
     await page.goto(site);
     await lobbyBalance(300).waitFor();
-    await reachable(open, name + ": lobby shop button");
     if (checkLoading) {
       for (const method of ["Escape", "close", "outside"]) {
-        await press(open);
+        await openShop(300, method === "Escape");
         await dialog.getByText("Loading shop…", { exact: true }).waitFor();
         assert.equal(await dialog.getAttribute("role"), "dialog");
         assert.equal(await dialog.getAttribute("aria-modal"), "true");
@@ -189,7 +194,7 @@ async function check(browser, { name, viewport, touch, account }) {
       }
       releaseShop();
     }
-    await press(open);
+    await openShop(300, !checkLoading);
     await dialog.waitFor();
     await retry.waitFor();
     assert.equal(await dialog.locator("[id^=arena-shop-action-]").count(), 0, name + ": a failed inventory load displayed purchase controls");
@@ -258,7 +263,7 @@ async function check(browser, { name, viewport, touch, account }) {
     await press(close);
     await dialog.waitFor({ state: "hidden" });
     await lobbyBalance(20).waitFor();
-    await press(open);
+    await openShop(20);
     await dialog.waitFor();
     await press(inventory);
     await button("Dune GT: Driving").waitFor();
@@ -266,7 +271,7 @@ async function check(browser, { name, viewport, touch, account }) {
     // Escape must work immediately on reopen, even with a cached inventory.
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
-    await press(open);
+    await openShop(20);
     await dialog.waitFor();
     const backdrop = page.locator("#arena-shop-backdrop");
     const pressOutside = async (backdrop, dialogId) => {
@@ -323,7 +328,7 @@ async function check(browser, { name, viewport, touch, account }) {
       await press(gameButton("Pause game"));
       const resume = gameButton("Resume Turbo Rush");
       await resume.waitFor();
-      await press(open);
+      await openShop(20);
       await press(inventory);
       await press(button("Midnight RS: Drive"));
       await button("Midnight RS: Driving").waitFor();

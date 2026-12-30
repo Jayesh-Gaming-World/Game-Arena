@@ -837,15 +837,15 @@ function Arena({ signOut }: { signOut: () => void }) {
   const walletReady = Boolean(sessionToken || (guestVisit && guestId));
   const acBalance = wallet?.balance ?? 0;
   const shopOwner = sessionToken ? profile?.progress_scope : guestVisit && guestId ? "guest:" + guestId : null;
-  const shopVisible = shopOpen && screen === "arena" && authReady && walletReady && !!shopOwner && !shopBlocked;
-  // Incoming games and session changes must never leave a lobby purchase panel on screen.
+  const shopVisible = shopOpen && authReady && walletReady && !!shopOwner && !shopBlocked;
+  // Session or owner changes must never leave a stale purchase panel on screen.
   useEffect(() => { setShopOpen(false); }, [apiBase, shopOwner, sessionToken, guestId]);
   useEffect(() => {
-    if (screen !== "arena" || shopBlocked || !walletReady) setShopOpen(false);
-  }, [screen, shopBlocked, walletReady]);
+    if (shopBlocked || !walletReady) setShopOpen(false);
+  }, [shopBlocked, walletReady]);
 
   function openShop() {
-    if (!authReady || !walletReady || !shopOwner || shopBlocked || screen !== "arena") return;
+    if (!authReady || !walletReady || !shopOwner || shopBlocked) return;
     setMenuOpen(false);
     setAcInfoOpen(false);
     setShopOpen(true);
@@ -2438,20 +2438,6 @@ function Arena({ signOut }: { signOut: () => void }) {
                 )}
               </View>
             </View>
-            <Pressable
-              nativeID="arena-shop-open"
-              accessibilityRole="button"
-              accessibilityLabel="Arena Shop"
-              accessibilityHint="Browse the shop and your inventory"
-              aria-haspopup="dialog"
-              disabled={!authReady || !walletReady || !shopOwner || shopBlocked}
-              onPress={openShop}
-              style={({ pressed }) => [styles.arenaShopButton, pressed && { opacity: 0.8 },
-                (!authReady || !walletReady || !shopOwner || shopBlocked) && { opacity: 0.55 }]}
-            >
-              <ArenaCoin size={19} />
-              <Text style={styles.arenaShopLabel}>Shop &amp; Inventory</Text>
-            </Pressable>
             {unavailableGame ? (
               <View nativeID="arena-unavailable-game" style={styles.card}>
                 <Text accessibilityRole="alert" style={styles.cardTitle}>{unavailableGame} is unavailable.</Text>
@@ -2652,9 +2638,10 @@ function Arena({ signOut }: { signOut: () => void }) {
                 </View>
                 <ArenaCurrencyAmount amount={acBalance} size={30} textStyle={styles.acBalanceAmount} />
               </View>
-              {screen === "arena" && authReady && walletReady && !!shopOwner ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Open Arena Shop"
-                  style={styles.secondaryButton} onPress={openShop}>
+              {authReady && walletReady && !!shopOwner && !shopBlocked ? (
+                <Pressable nativeID="arena-shop-open" accessibilityRole="button" accessibilityLabel="Open Arena Shop"
+                  accessibilityHint="Browse the shop and your inventory" aria-haspopup="dialog"
+                  style={[styles.secondaryButton, { minHeight: 44, justifyContent: "center" }]} onPress={openShop}>
                   <Text style={styles.secondaryLabel}>Shop &amp; Inventory</Text>
                 </Pressable>
               ) : null}
@@ -3414,12 +3401,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   arenaTitleCenter: { width: "100%", alignItems: "center" },
-  arenaShopButton: {
-    height: 44, flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "center",
-    gap: 8, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1.5,
-    borderColor: "#f0c36a", backgroundColor: "#3a2418",
-  },
-  arenaShopLabel: { color: "#ffe2a8", fontWeight: "800", fontSize: 14 },
   gameResumeDock: { alignSelf: "flex-end", marginRight: 12 },
   // Lobby paused games float over the tiles as a wood-and-gold tray.
   pausedTray: {

@@ -21,3 +21,11 @@ test("lobby loads Shop & Inventory on demand only when visible", () => {
   assert.match(loader, /\.catch\(\(\) =>/);
   assert.match(loader, /retry=\{\(\) => setScreen\(createScreen\(\)\)\}/);
 });
+
+test("Shop & Inventory is accessible from Arena Currency across the app and games", () => {
+  const app = read("client/App.tsx");
+  assert.match(app, /const shopVisible = shopOpen && authReady && walletReady && !!shopOwner && !shopBlocked;/);
+  assert.doesNotMatch(app, /function openShop\(\) \{[^}]*screen !== "arena"/);
+  assert.match(app, /nativeID="arena-ac-dialog"[\s\S]*nativeID="arena-shop-open"/);
+  assert.doesNotMatch(app, /arenaShopButton/);
+});
