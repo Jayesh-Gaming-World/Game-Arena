@@ -179,7 +179,7 @@ jobs:
       max-parallel: ${{ github.event_name == 'pull_request' && 4 || 4 }}
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
-    # Feedback #393 (follows #256 / PR #283): the synthetic Lobby matrix runs in
+    # Feedback  PR #283)/ PR #283): the synthetic Lobby matrix runs in
     # the version-pinned Playwright image, which already contains the matching
     # browsers, system libraries and fonts, so no Chromium or apt install runs.
     container:
@@ -197,6 +197,10 @@ jobs:
       EXPO_NO_TELEMETRY: 1
       GITHUB_SHA: ${{ needs.resolve-ref.outputs.sha }}
       PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      # Trust only this workspace in every Lobby step, including build verification.
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
         with:
