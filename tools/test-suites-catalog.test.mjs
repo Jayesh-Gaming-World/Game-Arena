@@ -246,7 +246,7 @@ test("Test Suites UI asserts header controls do not overlap on desktop, portrait
 });
 
 test("Agent Skillset UI browser check belongs to Browser tests", () => {
-  const catalog = JSON.parse(readFileSync(new URL("../backend/app/test_suites_catalog.json", import.meta.url), "utf8"));
+  const catalog = buildCatalog(REPO_ROOT);
   const suite = catalog.suites.find((s) => s.suite_name === "Agent Skillset UI");
   assert.ok(suite, "catalog lists the Agent Skillset UI suite");
   assert.equal(suite.workflow_name, "Browser tests");
