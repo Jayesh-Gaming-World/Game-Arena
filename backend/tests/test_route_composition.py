@@ -62,6 +62,7 @@ def test_dev_control_router_registration_preserves_order_and_metadata():
         dev_control_routes.feedback_mcp_router,
         dev_control_routes.dev_feedback_router,
         dev_control_routes.dev_test_suites_router,
+        dev_control_routes.dev_bot_actions_router,
         dev_control_routes.workflow_webhook_router,
         dev_control_routes.code_review_router,
         dev_control_routes.review_knowledge_router,

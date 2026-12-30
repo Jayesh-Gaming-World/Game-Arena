@@ -40,6 +40,7 @@ test("protected path list matches CODEOWNERS scope", () => {
     "tools/review_verdict.mjs",
     ".github/workflows/lobby-smoke.yml",
     ".github/workflows/enforce-rules-review.yml",
+    "docs/ci.md",
   ]);
 });
 
@@ -85,7 +86,7 @@ test("collaborator renaming a protected file away is rejected", () => {
 });
 
 test("collaborator changing unprotected workflow files is allowed", () => {
-  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/multiplayer-browser.yml", "docs/ci.md"] }));
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/multiplayer-browser.yml", "docs/ci-commands.md"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
@@ -282,7 +283,7 @@ test("changed test file under client/src alone is not a code change", () => {
 });
 
 test("docs-only change does not require tests", () => {
-  const r = evaluatePrRules(base({ files: ["README.md", "docs/ci.md"] }));
+  const r = evaluatePrRules(base({ files: ["README.md", "docs/ci-commands.md"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
@@ -478,4 +479,30 @@ test("the gate scripts and approver config are protected paths", () => {
     assert.equal(r.ok, false, p);
     assert.equal(r.approvalPending, true, p);
   }
+});
+
+// ---------- Feedback #379: generated test catalog ----------
+
+test("a pull request that edits the generated test catalog fails enforce-rules", () => {
+  const r = evaluatePrRules(base({ files: ["tools/check-pr-rules.test.mjs", "backend/app/test_suites_catalog.json"] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join("\n"), /owned by the post-merge job on main/);
+  assert.match(r.errors.join("\n"), /git checkout origin\/main -- backend\/app\/test_suites_catalog\.json/);
+});
+
+test("renaming the generated test catalog away also fails", () => {
+  const r = evaluatePrRules(base({ files: [{ filename: "backend/app/old_catalog.json", previous_filename: "backend/app/test_suites_catalog.json", status: "renamed" }] }));
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join("\n"), /must not change it/);
+});
+
+test("a pull request that leaves the generated test catalog alone passes", () => {
+  const r = evaluatePrRules(base({ files: ["tools/a.test.mjs", "backend/app/test_suites_catalog.backup.json"] }));
+  assert.equal(r.ok, true, r.errors.join("\n"));
+});
+
+test("a catalog edit plus a missing maintainer approval is not approval-pending", () => {
+  const r = evaluatePrRules(base({ files: ["AGENTS.md", "backend/app/test_suites_catalog.json"] }));
+  assert.equal(r.ok, false);
+  assert.equal(r.approvalPending, false);
 });

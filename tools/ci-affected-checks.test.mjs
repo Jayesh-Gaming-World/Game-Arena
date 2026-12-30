@@ -275,11 +275,14 @@ test("pushes to main and manual runs run every backend and Node test", () => {
 });
 
 test("docs-only changes run no backend tests and no web build", () => {
-  const result = gate(["docs/ci.md", "README.md"]);
-  assert.deepEqual(result.backend, []);
-  assert.equal(result.web, false);
+  for (const file of ["docs/ci.md", "docs/ci-commands.md"]) {
+    const result = gate([file, "README.md"]);
+    assert.deepEqual(result.backend, []);
+    assert.equal(result.web, false);
+    assert.ok(result.node.length < 30, "docs run only the docs tests");
+  }
+  const result = gate(["docs/ci-commands.md", "README.md"]);
   assert.ok(Array.isArray(result.node) && result.node.includes("tools/ci-guide.test.mjs"));
-  assert.ok(result.node.length < 30, "docs run only the docs tests");
 });
 
 test("workflow-only changes run the CI Node tests, not backend tests", () => {
@@ -539,4 +542,9 @@ test("agent skillset data uses its dedicated browser and backend tests once that
   assert.equal(runFixture("backend/app/agent_skillsets/bot-admin.json").gate.backend, "all");
   rmSync(join(root, "tools/ci-backend-dependencies.py"));
   assert.equal(runFixture("backend/app/agent_skillsets/bot-admin.json").gate.backend, "all");
+});
+
+
+test("a nested browser script selects the same check as its parent command", () => {
+  assert.deepEqual(run(["tools/bot-actions.browser.mjs"]), ["Test Suites UI"]);
 });
