@@ -36,7 +36,7 @@ test("selection fails on an empty, unknown or duplicate shard rather than skippi
 });
 
 test("full fallback matrix and named screenshot artifacts still include all story shards", () => {
-  const workflow = read(".github/workflows/lobby-smoke.yml");
+  const workflow = read(".github/workflows/browser-tests.yml");
   assert.match(workflow, /const p = fullPlan\(\)/);
   assert.deepEqual(JSON.parse(fullPlan().matrix).include, LOBBY_MATRIX);
   assert.match(workflow, /STORY_VIEWS: \$\{\{ matrix\.storyView \}\}/);
