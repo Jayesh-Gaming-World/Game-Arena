@@ -10761,28 +10761,28 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L116"
         },
         {
-          "test_id": "tools/pr-lessons.test.mjs::PR template contains a Lessons section that accepts a list or the single-line form",
-          "test_name": "PR template contains a Lessons section that accepts a list or the single-line form",
-          "description": "PR template contains a Lessons section that accepts a list or the single-line form.",
+          "test_id": "tools/pr-lessons.test.mjs::author-added Lessons accept a list or the single-line form",
+          "test_name": "author-added Lessons accept a list or the single-line form",
+          "description": "Author-added Lessons accept a list or the single-line form.",
           "file_path": "tools/pr-lessons.test.mjs",
           "line_number": 123,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L123"
         },
         {
-          "test_id": "tools/pr-lessons.test.mjs::AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking Lessons rule",
-          "test_name": "AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking Lessons rule",
-          "description": "AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking Lessons rule.",
+          "test_id": "tools/pr-lessons.test.mjs::warning directs agents to the available list_feedback tool",
+          "test_name": "warning directs agents to the available list_feedback tool",
+          "description": "Warning directs agents to the available list_feedback tool.",
           "file_path": "tools/pr-lessons.test.mjs",
-          "line_number": 145,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L145"
+          "line_number": 140,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L140"
         },
         {
-          "test_id": "tools/pr-lessons.test.mjs::template and warning direct agents to the available list_feedback tool",
-          "test_name": "template and warning direct agents to the available list_feedback tool",
-          "description": "Template and warning direct agents to the available list_feedback tool.",
+          "test_id": "tools/pr-lessons.test.mjs::Lessons do not bypass approval for protected checker changes",
+          "test_name": "Lessons do not bypass approval for protected checker changes",
+          "description": "Lessons do not bypass approval for protected checker changes.",
           "file_path": "tools/pr-lessons.test.mjs",
-          "line_number": 162,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L162"
+          "line_number": 147,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L147"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::AGENTS.md and CONTRIBUTING.md point their workflow steps at the lifecycle-claims section",

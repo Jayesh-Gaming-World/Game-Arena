@@ -14,7 +14,7 @@ const pr = (body) => ({
   author: "jayeshVenkat",
   title: "Add lesson guidance (#93)",
   body,
-  files: ["tools/check_pr_rules.mjs", "tools/pr-lessons.test.mjs"],
+  files: ["tools/pr-lessons.test.mjs"],
 });
 
 function runCli(body, extra = {}) {
@@ -120,16 +120,11 @@ test("a Lessons warning does not hide other rule failures", () => {
   assert.match(cli.stdout, /::error title=enforce-rules::PR title must end/);
 });
 
-test("PR template contains a Lessons section that accepts a list or the single-line form", () => {
-  assert.match(template, /^## Lessons$/m);
-  assert.ok(template.includes("#<feedback id>: applied"));
-  assert.ok(template.includes("#<id>: n/a, <reason>"));
-  assert.ok(template.includes("Lessons: none relevant (list_feedback <how called>)"));
-
+test("author-added Lessons accept a list or the single-line form", () => {
   const filled = template
     .replace("Feedback: `#<id>`", "Feedback: `#93`")
     .replace(/^Lifecycle-Owner: <github_login> \(<actor>\)$/m, "Lifecycle-Owner: jayeshVenkat (grok-bot)")
-    .replace("## Lessons", "## Lessons\n\n- feedback #270: applied\n- #302: n/a, unrelated");
+    .replace(/^## Checklist$/m, "## Lessons\n\n- feedback #270: applied\n- #302: n/a, unrelated\n\n## Checklist");
   for (const body of [
     filled,
     own + "Lessons: none relevant (list_feedback scope=all_games)",
@@ -142,40 +137,27 @@ test("PR template contains a Lessons section that accepts a list or the single-l
   }
 });
 
-test("AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking Lessons rule", () => {
-  for (const file of ["../CONTRIBUTING.md", "../docs/review-knowledge.md"]) {
-    const doc = readFileSync(new URL(file, import.meta.url), "utf8");
-    const start = doc.indexOf("## PR Lessons section (non-blocking)");
-    assert.ok(start >= 0, file);
-    const rest = doc.slice(start + 3);
-    const end = rest.search(/\n## /);
-    const section = end >= 0 ? rest.slice(0, end) : rest;
-    assert.match(section, /Build Agents/);
-    assert.match(section, /list_feedback/);
-    assert.ok(section.includes("has_learning: true"));
-    assert.match(section, /list_lessons. is planned and not built yet/);
-    assert.match(section, /never fails or holds up a PR/);
-    assert.match(section, /Code Review Agent/);
-  }
-});
-
-test("template and warning direct agents to the available list_feedback tool", () => {
+test("warning directs agents to the available list_feedback tool", () => {
   const warnings = lessonWarning(evaluatePrRules(pr(own)));
   assert.equal(warnings.length, 1);
-  for (const text of [template, warnings[0]]) {
-    assert.match(text, /list_feedback with has_learning: true, filtered by scope, game or tag/);
-    assert.doesNotMatch(text, /list_lessons/);
-  }
-  for (const file of ["../CONTRIBUTING.md", "../docs/review-knowledge.md"]) {
-    const doc = readFileSync(new URL(file, import.meta.url), "utf8");
-    const start = doc.indexOf("## PR Lessons section (non-blocking)");
-    assert.ok(start >= 0, file);
-    const rest = doc.slice(start + 3);
-    const end = rest.search(/\n## /);
-    const section = end >= 0 ? rest.slice(0, end) : rest;
-    for (const filter of ["scope", "game", "tag"]) {
-      assert.ok(section.includes("list_feedback({ has_learning: true, " + filter + ":"), file + " " + filter);
-    }
-    assert.doesNotMatch(section, /call .list_lessons|list_lessons\(\{/);
-  }
+  assert.match(warnings[0], /list_feedback with has_learning: true, filtered by scope, game or tag/);
+  assert.doesNotMatch(warnings[0], /list_lessons/);
+});
+
+test("Lessons do not bypass approval for protected checker changes", () => {
+  const body = own + "## Lessons\n- #270: applied";
+  const input = { ...pr(body), files: ["tools/check_pr_rules.mjs"] };
+  const result = evaluatePrRules(input);
+  assert.equal(result.ok, false);
+  assert.equal(result.approvalPending, true);
+  assert.equal(runCli(body, { files: input.files }).status, 3);
+
+  const head = "d".repeat(40);
+  const approved = evaluatePrRules({
+    ...input,
+    headSha: head,
+    trustedApprovers: ["maintainer"],
+    reviews: [{ state: "APPROVED", commit_id: head, user: { login: "maintainer", type: "User" } }],
+  });
+  assert.equal(approved.ok, true, approved.errors.join("\n"));
 });

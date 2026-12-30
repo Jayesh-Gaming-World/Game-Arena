@@ -28,15 +28,6 @@ Rules: <sha>
 
 <!-- What changed and why. Keep the PR focused on one feedback item. -->
 
-## Lessons
-
-<!-- Non-blocking. Call list_feedback with has_learning: true, filtered by scope, game or tag, then list a few lessons:
-- #<feedback id>: applied
-- #<id>: n/a, <reason>
-If none apply, replace this section with one line:
-Lessons: none relevant (list_feedback <how called>)
-A missing or empty Lessons section only produces a warning. -->
-
 ## Checklist
 
 - Scope / Game / Tags / Learning: <!-- scope, optional game slug, tags and the reusable learning recorded on the feedback item -->
