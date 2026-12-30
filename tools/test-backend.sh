@@ -10,13 +10,20 @@ cd "$ROOT/backend"
 if [ -n "${PYTEST_JUNITXML:-}" ]; then
   export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:+$PYTEST_ADDOPTS }--junitxml=$PYTEST_JUNITXML"
 fi
+# Optional arguments (feedback #317) select pytest files for path-scoped pull
+# request runs; with no arguments every backend test runs, as on main.
 # Parallel backend tests (feedback #250): pytest-xdist runs one worker per
 # available CPU on this single runner. Each worker gets its own disposable
 # database arena_test_<worker> (see backend/tests/conftest.py), so tests never
 # share tables. Set PYTEST_XDIST_WORKERS=0 for the old single-process run.
+# Scoped paths arrive repo-relative (backend/tests/x.py) but pytest runs from
+# backend/, so strip the leading backend/ from each argument.
+args=()
+for a in "$@"; do args+=("${a#backend/}"); done
+set -- ${args[@]+"${args[@]}"}
 workers="${PYTEST_XDIST_WORKERS:-auto}"
 if [ "$workers" = "0" ]; then
-  python3 -m pytest -q
+  python3 -m pytest -q "$@"
 else
-  python3 -m pytest -q -n "$workers" --dist load
+  python3 -m pytest -q -n "$workers" --dist load "$@"
 fi

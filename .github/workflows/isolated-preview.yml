@@ -4,6 +4,15 @@ name: Isolated Game Arena preview
 # run and one concurrency group. It has no triggers of its own.
 on:
   workflow_call:
+    inputs:
+      sha:
+        description: Revision to test. Empty uses the commit that started the run.
+        required: false
+        type: string
+        default: ''
+    secrets:
+      GROK_FAILFAST_WEBHOOK_SECRET:
+        required: false
 
 permissions:
   contents: read
@@ -16,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      EXPECTED_SHA: ${{ inputs.sha || github.event.pull_request.head.sha || github.sha }}
       EXPO_NO_TELEMETRY: '1'
     services:
       postgres:
@@ -82,3 +91,10 @@ jobs:
           path: preview-evidence/
           retention-days: 5
           if-no-files-found: error
+      - name: Notify grok-bot of CI failure
+        if: failure() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/notify-failure
+        with:
+          secret: ${{ secrets.GROK_FAILFAST_WEBHOOK_SECRET }}
+          job-name: preview / preview

@@ -1,9 +1,11 @@
 # Lobby and dialog checks
 
-The Lobby startup workflow runs on pull requests and pushes to main. The two
-checks below reuse the candidate web app built by security and use isolated Chromium contexts
-with synthetic guest data. API requests are intercepted. The `security` job in the same workflow
-separately tests real endpoints against disposable Postgres. For the other
+The two checks below run in the separate Browser tests workflow
+(`browser-tests.yml`), not in pull request or push CI (feedback #371). See
+[Browser tests run separately](#browser-tests-run-separately). They reuse the
+candidate web app built by `browser-build` and use isolated Chromium contexts
+with synthetic guest data. API requests are intercepted. The `security` job in
+the Lobby startup workflow separately tests real endpoints against disposable Postgres. For the other
 browser checks, see [Every browser check](#every-browser-check).
 
 - **Lobby smoke** checks all 12 tiles and opens and closes feedback on desktop.
@@ -55,24 +57,88 @@ without a worker id, so it never imports `psycopg`.
    tools/test-backend.sh`) for debugging, and test the guard without database
    dependencies (`python3 tools/check_db_guard.py`).
 
+## Browser tests run separately
+
+Feedback #371: browser tests took about 35 minutes, so they no longer run in
+pull request or push CI. Every other test still runs there.
+
+- **Pull request and push CI** is `.github/workflows/lobby-smoke.yml` (Lobby
+  startup). It runs `plan`, `ci-admission`, `enforce-rules`, `security`
+  (backend pytest and `node --test tools/*.test.mjs`), `game-performance`,
+  `watchdog`, the `gate-fail-fast` watchers and `notify-green`. It runs no
+  browser test suite: the Lobby startup matrix, the `browser` startup
+  check, `manual-browser-build`, the Multiplayer browser suites,
+  `two-players` and the isolated `preview` are not part of it.
+- **Production check on every push to `main`.** Lobby startup runs the
+  lightweight `production-alias` job on pushes to `main` only, after `plan`
+  and `ci-admission`, as the previous production check did. It checks out the
+  commit, sets up Node 22 and installs Playwright with Chromium; it builds
+  nothing. It waits for the production deployment of that commit and checks the
+  production alias with `tools/lobby-smoke.mjs`. After three production
+  startup failures it runs the guarded rollback, `tools/rollback.mjs`, under
+  the same conditions as before. It uses the `lobby-deploy` concurrency group
+  on `main`, so a newer push can supersede an older production check.
+- **Browser tests** are `.github/workflows/browser-tests.yml`. It runs the
+  full browser suite: `resolve-ref`, `plan`, `browser-build`, the Lobby
+  startup matrix, the `browser` startup check, and the called
+  `multiplayer-browser.yml` (Multiplayer suites and `two-players`) and
+  `isolated-preview.yml` (`preview`) workflows.
+- It runs on a nightly schedule at 10:00 UTC and on manual dispatch. It is
+  not a required check, is not part of `ci:admitted` admission, and posts
+  neither `ci:admitted` nor the `notify-green` callback. It uses its own
+  concurrency group, `browser-tests`, and never cancels a run.
+- A pull request is reviewed and merged on the checks that run on it: the
+  four mandatory checks (`enforce-rules`, `security`, `game-performance` and
+  `watchdog`) and `plan` / `ci-admission`. A missing browser check on a pull
+  request is expected, not a missing check.
+- The separate Browser tests workflow also repeats the production alias check
+  in its `browser` job when the tested revision is `main`. `resolve-ref`
+  normalizes the input: an empty input on `main`, `main`, `refs/heads/main`,
+  and the full or abbreviated SHA of the current `main` commit all match.
+  This extra check never rolls back production, and its job concurrency group
+  is separate from the `lobby-deploy` group.
+- **Failure notification.** When a scheduled or dispatched Browser tests run
+  on `main` has a failed job, the final `notify-browser-failure` job opens a
+  GitHub issue titled "Browser tests failed on main" for CI Agent, or comments
+  on that issue if it is still open. It also sends one callback to the existing
+  CI failure webhook (`GROK_FAILFAST_WEBHOOK_SECRET`). Successful and cancelled
+  runs, and runs that test another revision, send nothing. This notification
+  does not change pull request admission.
+
+**Run the browser tests manually.** From a checkout with GitHub CLI access:
+
+```sh
+gh workflow run browser-tests.yml --repo Jayesh-Gaming-World/Game-Arena
+# Test another branch, tag or commit:
+gh workflow run browser-tests.yml --repo Jayesh-Gaming-World/Game-Arena -f ref=<branch-tag-or-commit>
+gh run list --repo Jayesh-Gaming-World/Game-Arena --workflow browser-tests.yml
+```
+
+Without `ref`, the run tests the branch selected for the dispatch (the default
+branch unless another is chosen). The optional `ref` input overrides it.
+The command catalog for local browser commands moves to `docs/ci-commands.md`
+in a later pull request (#382); until then it stays in this file under
+[Run locally](#run-locally).
+
 ## Mandatory-first CI and the dynamic browser matrix
 
 Feedback #237 (Option B) puts the four mandatory checks ahead of the browser
 suites and stops skipped browser checks from using runners.
 
-**One workflow.** `.github/workflows/lobby-smoke.yml` (Lobby startup) is the only
+**Workflows.** `.github/workflows/lobby-smoke.yml` (Lobby startup) is the only
 workflow that runs on pull requests (feedback #305). It runs `plan`,
-`ci-admission`, `enforce-rules`, `security`, `game-performance`, `watchdog`, the
-Lobby startup browser matrix and the `browser` startup check, and it calls
+`ci-admission`, `enforce-rules`, `security`, `game-performance` and `watchdog`.
+Since feedback #371, `.github/workflows/browser-tests.yml` runs the Lobby
+startup browser matrix and the `browser` startup check, and calls
 `multiplayer-browser.yml` and `isolated-preview.yml` as reusable
-`workflow_call` workflows after the mandatory checks pass. Those two files have
+`workflow_call` workflows. Those two files have
 no triggers of their own. Every check keeps its exact name inside the called
 workflows, but GitHub prefixes called jobs with the caller job name, so they
 appear as `multiplayer / two-players`, `multiplayer / Multiplayer / layouts`
 and `preview / preview`. `enforce-rules` runs only on pull requests, including
 `edited` events, so fixing a title or body re-runs it; a title or body edit
-re-runs only `enforce-rules`. `security` runs on pull requests and pushes, as
-before, and not on manual runs.
+re-runs only `enforce-rules`. `security` runs on pull requests, pushes and
+manual Lobby startup runs.
 
 **Order.**
 
@@ -85,33 +151,32 @@ before, and not on manual runs.
    `browser` (`true` or `false`). Pushes to `main` and manual runs plan the
    full suite. A changed-file planning error plans the full suite; if the
    suite manifest itself cannot load, the plan fails and blocks review.
-3. The Lobby startup matrix waits for `plan`, all four mandatory checks,
-   and the manual-build result (skipped for PR/push). It starts only after
-   `plan` succeeds and the mandatory checks pass. A pull request that fails a mandatory check
-   never starts a browser suite. On pushes to `main`, `enforce-rules` is
-   skipped, which does not block the matrix.
-4. When no Lobby startup check is needed (for example a documentation-only
-   pull request), `has_suites` is `false` and the matrix job is skipped, so
-   GitHub Actions never receives an empty matrix. The `browser` startup check
-   is skipped the same way when `plan` reports `browser=false`.
+   In Lobby startup these outputs no longer start browser jobs.
+3. If any mandatory check fails, its `gate-fail-fast` watcher cancels the
+   rest of that same run.
+4. In Browser tests, `resolve-ref` picks the revision, `plan` plans the full
+   suite, and `browser-build` builds the shared web output. The Lobby startup
+   matrix waits for `browser-build`, and each Lobby shard then waits for the
+   shared web build that `browser-build` publishes.
 
-**Runner budget.** Feedback #312 admits at most 3 pull requests at a time
-and allows at most 5 concurrent jobs for each pull request run, counting the
+**Runner budget.** CI Agent admits up to 3 admitted pull requests running at once
+(a green admitted pull request waiting for review does not count toward the 3)
+and allows at most 7 concurrent jobs for each pull request run, counting the
 called Multiplayer browser and Isolated preview jobs. GitHub Free allows 20
 concurrent hosted jobs for the account; a GitHub Enterprise Cloud trial does
-not raise that limit. On pull requests the Lobby matrix `max-parallel` is 2 and
+not raise that limit. On pull requests the Lobby matrix `max-parallel` is 4 and
 the Multiplayer matrix `max-parallel` is 1. On `main` and manual runs they are
-4 and 2. All 21 Lobby startup checks and all 4 Multiplayer shards are retained,
+4 and 2. All 23 Lobby startup checks (including three Story views) and all 4 Multiplayer shards are retained,
 and `fail-fast: false` still applies.
 
 Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | 2 browser shards on pull requests (4 on `main`) plus the `browser` startup check. Before the heavy jobs, the initial phase uses at most 5. | 3 | 5 |
+| Lobby startup | 4 browser shards on pull requests (4 on `main`) plus the `browser` startup check. Before the heavy jobs, the initial phase uses at most 5. | 5 | 5 |
 | Multiplayer browser (called) | 4 shards (`turbo-live`, `layouts`, `interactions`, `club-duel-final`), 1 at a time on pull requests and 2 on `main`. `multiplayer-plan`, `multiplayer-build` and `two-players` run one at a time around them. | 1 | 2 |
 | Isolated Game Arena preview (called) | `preview` | 1 | 1 |
-| **Total** | | **5** | **8** |
+| **Total** | | **7** | **8** |
 
 During the initial phase, `plan`, `enforce-rules`, `security`,
 `game-performance` and `watchdog` start together. `ci-admission` starts after
@@ -120,11 +185,12 @@ heavy job waits for `ci-admission` as well, so the initial and heavy phases do
 not overlap. On `main` and manual runs `ci-admission` always reports admitted
 and does not call the GitHub API.
 
-With 3 admitted pull requests, the planned load is at most 15 jobs,
-leaving about 5 of the account's 20 slots for `main` and for the mandatory
-checks that run on every pull request push. If a `main` run uses its full 8
-while all 3 admitted pull requests are busy, the excess jobs wait in GitHub's
-queue; the cap ensures that one `main` run cannot take the whole account.
+The runner caps above were sized for 2 admitted pull requests, a planned load
+of at most 14 jobs, leaving about 6 of the account's 20 slots for `main` and for
+the mandatory checks that run on every pull request push. With up to 3 admitted
+pull requests running, the planned load can reach 21 jobs, so some jobs wait in
+GitHub's queue; the per-run caps ensure that one `main` run cannot take the
+whole account.
 
 To resize this for another plan or project, choose the account limit, reserve
 some slots for `main`, and divide the rest between admitted pull requests.
@@ -138,17 +204,18 @@ checks and the reason. The manifest orders longer estimated jobs first;
 Hardcore expands into four disjoint jobs (layout, desktop, phone and
 landscape), preserving all 19 scenarios and the original primary check name.
 
-**Post-merge CI on main.** Every push to `main` and every manual run still
-executes the full browser suite after the mandatory checks pass. Each of these
-runs is capped at 8 concurrent jobs (4 Lobby shards, `browser`, 2 Multiplayer
-shards and `preview`), which finishes the full suite faster than a pull request
-without taking all 20 account slots. No workflow cancels superseded runs, so
-every post-merge `main` run finishes and regressions stay visible.
+**Post-merge CI on main.** Every push to `main` runs the backend and Node
+tests and the mandatory checks, but no browser suite (feedback #371). The full
+browser suite runs nightly and on manual dispatch in Browser tests. A Browser
+tests run is capped at 8 concurrent jobs (4 Lobby shards, `browser`,
+2 Multiplayer shards and `preview`). No workflow cancels superseded runs on
+`main`, so every post-merge `main` run finishes and regressions stay visible.
 
 To reuse this on another project, keep the mandatory jobs and the browser
 matrix in one workflow, add a `plan` job that outputs a matrix of the checks
 the change needs plus a `has_suites` flag, gate the matrix on
-`needs: [plan, <mandatory jobs>]` with `has_suites == 'true'`, and set
+`needs: [plan]` with `has_suites == 'true'`, cancel the run when a mandatory
+job fails, and set
 `max-parallel` below the account's concurrent runner limit.
 
 
@@ -160,17 +227,22 @@ admission.
 - `plan` and the four mandatory checks (`enforce-rules`, `security`,
   `game-performance`, `watchdog`) run on every pull request push, admitted or
   not, so authors see cheap failures quickly.
-- The heavy CI (the Lobby browser shards, the `browser` startup check, the
-  called Multiplayer browser workflow and the called Isolated preview
-  workflow) runs on a pull request only when it has the `ci:admitted` label.
-- The queue manager keeps at most 3 open pull requests labeled `ci:admitted`,
-  chosen in priority order (feedback #312). Priority only decides which pull
+- Since feedback #371 no browser job runs on a pull request, so admission no
+  longer starts heavy CI. `ci-admission` still records whether the pull
+  request has the `ci:admitted` label, and the admitted run is the one that
+  review and merge use.
+- The queue manager keeps up to 3 admitted pull requests running at once
+  (a green admitted pull request waiting for review does not count toward the 3),
+  chosen in priority order (feedback #316). Priority only decides which pull
   request is admitted next. When an admitted pull request merges, closes, fails
   or is waiting on its author, the queue manager removes `ci:admitted` and
   admits the next eligible pull request, giving fresh work a chance to run.
-- Lobby startup also runs on `labeled` and `unlabeled`, so adding
-  `ci:admitted` starts a run whose heavy CI executes, and removing it starts a
-  run whose heavy CI does not. Any other label change, such as adding
+- **While `main` is red:** The CI Agent admits no new PRs except PRs that fix
+  the `main` failure, so all runners go to getting `main` green again.
+  Already-admitted PRs keep running. Normal admission resumes automatically once
+  the latest push run on `main` is green.
+- Lobby startup also runs on `labeled` and `unlabeled`, so adding or removing
+  `ci:admitted` starts a run that records the new admission state. Any other label change, such as adding
   `actor:chatgpt`, starts no jobs and cancels nothing (feedback #315).
 - Marking a pull request ready for review does not trigger Lobby startup.
   That change only asks for review through the separate review webhook; the
@@ -180,23 +252,22 @@ admission.
   not from the event payload, and sets the job output `admitted` to `'true'`
   or `'false'`. Its job summary says `Admitted: yes — heavy CI will run` or
   `Admitted: no — heavy CI will skip`. Not being admitted is not a failure.
-- Every heavy job (`lobby`, `browser`, `multiplayer`, `preview`) requires
-  `needs.ci-admission.result == 'success' && needs.ci-admission.outputs.admitted == 'true'`,
-  in addition to `!cancelled()`, the plan result and the mandatory checks.
+- No Lobby startup job depends on the `ci-admission` output any more
+  (feedback #371).
 - If the API lookup fails, `ci-admission` retries up to 3 attempts in total.
   If it still cannot read the labels, it fails with an error and publishes no
-  admission output, so heavy CI does not run. Treat that as a real failure.
-- Before marking a pull request ready or merging it, find a successful Lobby
+  admission output. Treat that as a real failure.
+- Before merging a pull request (marking ready doesn't need it), find a successful Lobby
   startup run on the current head whose `ci-admission` reported
   `admitted=true`. GitHub treats skipped jobs as success, so a successful
   workflow run, or a green `ci-admission` job, does not by itself mean that
-  heavy CI ran. Job outputs and summaries are not exposed by the Actions REST
+  the run was admitted. Job outputs and summaries are not exposed by the Actions REST
   API; outside the workflow, read the `ci-admission` job's steps from
   `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`. The successful step
   named `Admitted: yes — heavy CI will run` or
   `Admitted: no — heavy CI will skip` records the decision. The same text is
   also a notice annotation on that job.
-- Pushes to `main` and manual runs always run the full heavy CI.
+- Pushes to `main` and manual runs are always admitted.
 
 **Concurrency.** Pull request runs for `opened`, `synchronize`, `reopened`,
 and `labeled` or `unlabeled` on `ci:admitted` use the group `lobby-pr-<number>`
@@ -230,6 +301,12 @@ for up to about 12 minutes. Other errors fail at once. If the limit is still
 in place after the budget, the job fails with `infra: GitHub API rate limit`,
 which marks an infrastructure failure rather than an author failure.
 
+CLI calls share one cumulative waiting budget across paginated requests and all
+steps in the same GitHub Actions job (feedback #307). `enforce-rules` sets
+`GITHUB_API_RETRY_BUDGET_MINUTES` to 8 minutes and its job timeout to 12 minutes,
+leaving 4 minutes for normal work and for reporting the infrastructure failure.
+Every job using the helper must have a timeout greater than its retry budget.
+
 `enforce-rules` lists pull request files through this helper instead of
 `gh api`. The priority label check reads the labels from the event payload and
 only calls the API for issue events when a priority label is present.
@@ -237,10 +314,11 @@ only calls the API for issue events when a priority label is present.
 ## Shared build artifacts and browser shards
 
 Feedback #255 removes redundant Expo exports on selected Lobby browser runners.
-For PR and push workflows, `security` still runs the complete web build,
-chunk-budget checks and backend/Node tests; its successful artifact is
-published under the exact candidate revision and workflow attempt. Manual
-runs use `manual-browser-build` because security is skipped by design.
+In Lobby startup, `security` still runs the web build when the changed files
+need it, plus chunk-budget checks and backend/Node tests; its successful
+artifact is published under the exact candidate revision and workflow attempt.
+In Browser tests, `browser-build` builds the shared web output once
+(feedback #371).
 Every Lobby matrix job verifies the artifact SHA-256, clean build revision and
 HTML build ID before running its allowlisted command from
 `tools/ci-browser-suites.mjs`. No mutable cross-revision web-output cache is
@@ -274,12 +352,15 @@ Hardcore completion; compare against the full candidate run rather than
 claiming a speedup from a skipped path-scoped suite. Backend parallelism
 from #250 and separate browser-script optimizations from #254 are independent.
 
-## Path-scoped pull request CI and full post-merge CI on main
+## Path-scoped pull request CI and post-merge CI on main
 
-Pull requests run only the browser checks that cover the files they change.
-Every push to `main` and every manual (`workflow_dispatch`) run executes the
-**full** browser suite: every Lobby startup check, the `browser` startup check
-and the `two-players` Multiplayer browser check.
+Pull requests and pushes to `main` no longer run the browser test suite
+(feedback #371). Pushes to `main` still run the `production-alias` job, which
+checks production and performs the guarded rollback. The path selection below still decides which backend and Node
+tests `security` runs, and `plan` still reports which browser checks a change
+would select. Browser tests always run the **full** browser suite: every Lobby
+startup check, the `browser` startup check and the `two-players` Multiplayer
+browser check.
 
 On a pull request, the `plan` job checks out the full history and runs
 `tools/ci-affected-checks.mjs --plan` with the pull request base and head
@@ -294,6 +375,12 @@ which checks are needed:
 - **Documentation-only changes** (`docs/**`, `*.md`) and Node unit test changes
   (`tools/*.test.mjs`) skip the browser suites. `security` still runs
   `node --test tools/*.test.mjs`, including `tools/ci-guide.test.mjs`.
+- **Feature-scoped developer backend changes** run their own browser checks:
+  the generated `backend/app/test_suites_catalog.json` and `dev_test_suites`
+  run Test Suites UI; `dev_git_workflow` runs Git Workflow UI;
+  `ci_queue` and `review_knowledge` run all developer page checks; `dev_agent_skillset` and
+  `backend/app/agent_skillsets/**` run Agent Skillset UI when that suite exists,
+  otherwise the developer page checks.
 - **Backend changes** to developer, feedback or PR lifecycle endpoints run the
   Active Players and Git Workflow checks. Game backend changes (Club, Hyper
   Puck, garage, penalty, boosts, account) run the matching checks. Shared
@@ -316,28 +403,50 @@ names the selected checks and the reason. The `two-players` aggregate check stil
 explicitly selects no multiplayer work; it does not start a database or
 browser runner.
 
-### No reruns: every selected check must pass
+<a id="agent-types"></a>
 
-These rules apply to every contributor: Claude, ChatGPT, Gemini, Grok Bot,
+### Admin and contributor agent types
+
+The admin and contributor names map onto the three
+[agent types](../AGENTS.md#agent-types). They do not define a separate set of
+powers.
+
+- **admin**: an agent running one of the maintainer-only roles,
+  [CI](agents/maintainer/ci.md) or [Code review](agents/maintainer/code-review.md).
+  Admin agents follow those role rules. The CI role manages the CI queue and
+  declines every `rerun-request:` (no reruns at all). The Code review role
+  reviews an admitted, ready pull request whose current head is all green.
+- **contributor**: an agent running the
+  [Build](../CONTRIBUTING.md#build-maintainers-and-contributors) role, which
+  maintainers and contributors can both run. Contributor agents build fixes and
+  features and never request reruns. All contributor agents are Build Agents. A Build Agent never changes a PR while it is ready for review; it works only on draft PRs.
+
+Maintainer-only CI and Code review work stays with those roles, as described
+in the agent type docs.
+
+<a id="no-reruns-every-selected-check-must-pass"></a>
+
+### CI rerun policy: every selected check must pass
+
+These rules apply to every contributor: Claude, ChatGPT, Gemini, Maintainer Agent,
 every other assistant or scheduler, and human contributors.
 
 - **No retries or reruns.** Failed GitHub Actions jobs are never retried or
-  rerun, neither the four mandatory checks nor the path-scoped browser
-  checks. Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all
-  jobs**, and do not ask anyone to.
-- **All selected checks must pass.** Before claiming `ready_for_review`,
-  marking a pull request ready for review, or merging it, all four mandatory
-  checks **and** every selected path-scoped check that runs on that pull
-  request must pass on the latest head. A Lobby startup browser check that
-  path scoping does not select is left out of the dynamic matrix, so it never
-  starts and does not appear on the pull request; that omission is not a
-  missing check. `two-players` runs in its own workflow and still starts when
-  it is not needed: it logs `Skipping two-players` and exits 0, which counts
-  as a pass. A failed or pending selected check, or a selected check that
-  should have run but is missing, blocks ready for review and merge, even
+  rerun, including test failures, flakes and infrastructure failures. This
+  covers the four mandatory checks (`enforce-rules`, `security`,
+  `game-performance` and `watchdog`) and every browser check in Browser tests.
+  Do not use **Re-run jobs**, **Re-run failed jobs** or **Re-run all jobs**,
+  and do not ask anyone to.
+- **No empty commits.** Empty commits to retrigger CI are banned.
+- **All selected checks must pass.** Before reviewing or merging a pull request, all four mandatory
+  checks (`enforce-rules`, `security`, `game-performance` and `watchdog`)
+  **and** every selected path-scoped check that runs on that pull request
+  must pass on the latest head. Browser checks do not run on pull requests
+  (feedback #371), so a missing browser check does not block review or merge.
+  A failed or pending selected check, or a selected check that
+  should have run but is missing, blocks review and merge, even
   when the four mandatory checks passed.
-- **Action on failure.** Do not wait for a maintainer to click
-  **Re-run failed jobs**. Inspect the failed job log. Fix any problem in the
+- **Action on failure.** Inspect the failed job log. Fix any problem in the
   pull request, or merge current `main` into the branch once an unrelated
   fix has landed on `main`. Then push a new commit so GitHub Actions starts
   a clean run on the new head.
@@ -352,14 +461,14 @@ node --test tools/ci-affected-checks.test.mjs
 
 ### When post-merge CI on main fails
 
-Because a pull request may run only some browser checks, the full suite on
-`main` is the final gate. If a post-merge run on `main` fails, confirm whether
+Because pull requests no longer run browser checks, the nightly Browser tests
+run on `main` is where browser regressions show up. If a post-merge run on `main` fails, confirm whether
 it is a flake or a real regression, then either open a high-priority fix pull
 request (with its own feedback item, as a draft, following the usual rules) or
 revert the merge that broke `main`. The related feedback stays `fixed` and is
 not closed until merged `main` passes the full suite and post-merge
 verification. This applies to every contributor: Claude, ChatGPT, Gemini,
-Grok Bot and human contributors.
+Maintainer Agent and human contributors.
 
 ## Checks for pull requests from forks
 
@@ -369,27 +478,33 @@ SHA. If GitHub shows **Awaiting approval**, ask a maintainer to review and
 approve the run. A Vercel preview authorization notice does not block review.
 
 1. Check `enforce-rules`, `security`, `game-performance` and `watchdog`.
-   Report each result and a link to its run on the PR. Inspect other jobs
-   for regressions, including the lobby and dialog tests.
+   Report each result and a link to its run on the PR.
 2. Match the [isolated preview](#isolated-preview-in-github-actions) to the
    head SHA. Other PR jobs can check out GitHub's temporary merge commit.
    Use the preview logs and artifacts to verify the branch build. Exercise
    the changed behavior separately. For docs, check rendered text and links.
-3. After a new push, repeat these checks on the new head. Mark the draft
-   ready once the four required checks and every selected path-scoped check
-   that runs on the pull request pass and the change is verified. If a check
-   fails, do not rerun it: inspect the log, fix the pull request or merge
-   current `main` after an unrelated fix lands there, and push a new commit.
-   See [No reruns: every selected check must pass](#no-reruns-every-selected-check-must-pass).
+3. When the work is finished, tested locally and pushed, mark the draft
+   ready for the first time directly, with no claim and no CI wait. The four
+   required checks and every selected path-scoped check that runs on the
+   pull request must pass on the latest head before merge. If a check fails,
+   CI converts the pull request to draft. Follow the CI rerun policy: acquire
+   `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`),
+   inspect the log, fix the pull request or merge current `main` into the branch after an
+   unrelated fix lands there, push a new commit, and mark it ready again
+   under that `address_ci_failures` claim.
+   See [CI rerun policy: every selected check must pass](#ci-rerun-policy-every-selected-check-must-pass).
    The same draft-first rule applies to every pull request, including
    pull requests opened directly in the upstream repository by
-   `jayeshVenkat`'s own bots; see [AGENTS.md](../AGENTS.md).
-4. After the pull request is marked ready for review, the always-on
-   maintainer review checks the diff, tests and quality. Address any
-   requested changes on the same branch; the checks and the re-review run
-   again on the new head. The pull request is merged only when the reviewer
+   `jayeshVenkat`'s own agents; see [AGENTS.md](../AGENTS.md).
+4. Once every selected check passes on the current head, Code review acquires
+   `pr_review` with `claim_pr_job` (`job_type: "pr_review"`) and checks the
+   diff, tests and quality. If it sends the pull request back to draft,
+   acquire `address_ci_failures` with `claim_pr_job` before addressing the
+   requested changes on the same branch, then mark it ready again. The pull request is merged only when the reviewer
    is satisfied. See
    [Roles & Responsibilities](../CONTRIBUTING.md#roles--responsibilities-maintainer-vs-collaborators).
+
+`ready_for_review` is a deprecated alias for the stage 4 `address_ci_failures` claim; the server still accepts it.
 
 ## Unattended cloud PR lifecycle
 
@@ -412,10 +527,12 @@ Re-read the PR, branch tip and feedback before each applicable write. Use
 the expected tip for a non-force branch update. After an uncertain write,
 read back before retrying. Retry transient errors with bounded backoff.
 If the revision moves, reconcile against the new revision before proceeding.
-Keep a draft until the required jobs and applicable verification pass, and
-leave merging to the maintainer. After a confirmed merge, follow the
+Mark a finished, locally tested pull request ready for the first time with no
+claim and no CI wait. Acquire `address_ci_failures` with `claim_pr_job` before
+fixing a pull request that was converted back to draft, and leave reviewing
+(`pr_review`) to Code review and merging to CI. After a confirmed merge, follow the
 [sync and verification steps](../AGENTS.md#game-arena-development-workflow)
-before closing feedback. See the [bot hooks guide](bot-hooks.md) for
+before closing feedback. See the [agent hooks guide](agent-hooks.md) for
 missed-event reconciliation. For a local primary scheduler with an hourly
 cloud standby scheduler, see the
 [ChatGPT/Codex scheduler setup and failover guide](CHATGPT_SCHEDULER_SETUP.md).
@@ -431,7 +548,7 @@ positive-path smoke check after a contributor-gate change. Do not create
 fake player reports, change the approved list, or manually apply an actor
 label to make the test pass.
 
-- Open the draft with one `Feedback: #<id>` reference and the correct
+- Open the draft with one `` Feedback: `#<id>` `` reference and the correct
   `Lifecycle-Owner: <github_login> (<actor>)` header. Confirm the webhook
   leaves the approved author's PR open and applies exactly one
   `actor:<actor>` label without manual intervention.
@@ -440,8 +557,9 @@ label to make the test pass.
   ownership header. If the label is missing or inconsistent, record the
   PR and observed metadata for the maintainer; do not claim a passed
   gate or adopt another actor's work.
-- Confirm the lifecycle worker discovers the same PR, checks the latest
-  head and required Actions, and marks it ready only after verification.
+- Confirm the lifecycle worker discovers the same PR and marks the finished,
+  locally tested PR ready, and that the latest head and required Actions are
+  verified before merge.
   Record the actual worker execution and check results; a scheduled task
   merely starting does not prove follow-up.
 - After maintainer merge, verify the PR is discoverable through
@@ -500,7 +618,11 @@ from `web/` and answer API requests with synthetic data.
 | Hardcore UI - desktop | `node tools/hardcore.browser.mjs --shard=desktop` |
 | Hardcore UI - phone | `node tools/hardcore.browser.mjs --shard=phone` |
 | Hardcore UI - landscape | `node tools/hardcore.browser.mjs --shard=landscape` |
-| Story campaigns UI | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (desktop) | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (phone) | `node tools/story-campaigns.browser.mjs` |
+| Story campaigns UI (landscape) | `node tools/story-campaigns.browser.mjs` |
+
+Story campaigns run three independent view shards in CI: `STORY_VIEWS=desktop`, `STORY_VIEWS=phone` and `STORY_VIEWS=landscape`. Run the listed command with the matching variable to reproduce one shard, or leave it unset to reproduce all three. Desktop and phone still play all four first chapters with real keyboard/touch input, checkpoint/restart checks and screenshots. Landscape still checks all four games' gameplay-area and control layouts. Each shard has its own screenshot artifact.
 
 To reproduce all Hardcore cases in their original order, run `node tools/hardcore.browser.mjs` with no shard flag. For any named Lobby test, `node tools/ci-browser-suites.mjs --check '<check name>'` also runs the exact allowlisted command(s).
 
@@ -578,7 +700,8 @@ Reproduce on the affected revision and investigate before taking release action.
 ## Isolated preview in GitHub Actions
 
 The [isolated preview workflow](../.github/workflows/isolated-preview.yml)
-runs on pull requests targeting `main` and on pushes to `main`. It checks
+runs only from the Browser tests workflow, nightly or on manual dispatch
+(feedback #371). It checks
 out the PR head or pushed commit, builds the web export and serves it on
 the runner's loopback interface with FastAPI and a disposable PostgreSQL
 database. The server stops when the job ends.
