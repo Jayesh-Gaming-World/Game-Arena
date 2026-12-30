@@ -137,15 +137,15 @@ choose their own actor names freely.
 
 ## Generated test catalog
 
-Only the post-merge job on `main`
-(`.github/workflows/test-catalog-post-merge.yml`) commits
-`backend/app/test_suites_catalog.json`. Pull requests never commit it, and
-`enforce-rules` fails a pull request that changes it. When a `ci-conflict`
-note involves that file, the note tells the owner to merge `main` and take
-`main`'s version (`git checkout origin/main -- backend/app/test_suites_catalog.json`). If the post-merge
-job fails, CI Agent checks whether the App secrets or the ruleset bypass are
-missing and reports that to the maintainer. See
-[Post-merge test catalog](../../ci.md#post-merge-test-catalog).
+`backend/app/test_suites_catalog.json` is generated at build time and is not
+stored in git (feedback #381). Nothing commits it: `npm run build` generates
+it for Vercel and Docker, and the backend generates it on first read when it
+is missing and Node is available. Pull requests never commit it, and
+`enforce-rules` fails a pull request that adds or changes it; deleting it
+passes. When a `ci-conflict` note involves that file, the note tells the
+owner to merge `main` and delete it
+(`git rm --cached --ignore-unmatch backend/app/test_suites_catalog.json`). See
+[Build-time test catalog](../../ci.md#build-time-test-catalog).
 
 ## Rules in notes
 

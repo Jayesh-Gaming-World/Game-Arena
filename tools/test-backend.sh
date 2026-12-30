@@ -2,6 +2,12 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 python3 "$ROOT/backend/tests/conftest.py"
+# Feedback #381: backend/app/test_suites_catalog.json is not in git. Generate it
+# fresh so the Test Suites tests read the current catalog. Never fail the suite
+# here: the backend regenerates a missing catalog itself when Node is available.
+if command -v node >/dev/null 2>&1; then
+  node "$ROOT/tools/generate-test-catalog.mjs" >/dev/null || echo "warning: could not generate the test catalog" >&2
+fi
 python3 -m pip install -r "$ROOT/backend/requirements.txt"
 export PYTHONPATH="$ROOT/backend"
 cd "$ROOT/backend"

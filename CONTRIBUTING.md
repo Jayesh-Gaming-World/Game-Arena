@@ -122,10 +122,10 @@ Build role is public.
    where a stale copy conflicts with a newer infrastructure or lifecycle
    change on `main`, `main` wins. After resolving the other files, it
    never commits `backend/app/test_suites_catalog.json`: that generated
-   file is owned by the post-merge job on `main`
-   (`.github/workflows/test-catalog-post-merge.yml`), and `enforce-rules`
-   fails a pull request that changes it. If the catalog conflicts, take
-   `main`'s version (`git checkout origin/main -- backend/app/test_suites_catalog.json`). It keeps the
+   file is built at build time and is not stored in git (it is listed in
+   `.gitignore`), and `enforce-rules` fails a pull request that adds or
+   changes it. If the catalog conflicts, or the branch still carries it,
+   delete it (`git rm --cached --ignore-unmatch backend/app/test_suites_catalog.json`). It keeps the
    expected workflow count in `tools/ci-admission.test.mjs`
    consistent with the actual workflows.
 

@@ -613,14 +613,16 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
 
 ## Generated test catalog
 
-Never commit `backend/app/test_suites_catalog.json`. The post-merge job on
-`main` (`.github/workflows/test-catalog-post-merge.yml`) regenerates and
-commits it after each merge, so pull requests no longer conflict on it.
-`enforce-rules` fails a pull request that changes it. CI still checks that
-the generator runs cleanly on the pull request. An open pull request that
-already changed the file merges current `main` and takes `main`'s version
-(`git checkout origin/main -- backend/app/test_suites_catalog.json`). See
-[Post-merge test catalog](docs/ci.md#post-merge-test-catalog).
+`backend/app/test_suites_catalog.json` is generated at build time and is not
+stored in git (feedback #381). It is listed in `.gitignore`. `npm run build`
+generates it, which covers Vercel and the Docker web stage, and the backend
+generates it on first read when it is missing and Node is available. Never
+commit it, and never force-add it. `enforce-rules` fails a pull request that
+adds or changes it; deleting it passes. CI still checks that the generator
+runs cleanly on the pull request. An open pull request whose branch still
+carries the file merges current `main` and deletes it
+(`git rm --cached --ignore-unmatch backend/app/test_suites_catalog.json`). See
+[Build-time test catalog](docs/ci.md#build-time-test-catalog).
 
 ## Testing requirements
 

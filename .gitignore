@@ -24,3 +24,6 @@ client/ios/DerivedData/
 .DS_Store
 .idea/
 .vscode/
+
+# Generated at build time by tools/generate-test-catalog.mjs (feedback #381); never commit it.
+backend/app/test_suites_catalog.json

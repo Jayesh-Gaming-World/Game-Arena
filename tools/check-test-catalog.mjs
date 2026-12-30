@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Checks that the static test catalog generator runs cleanly and writes a valid
 // catalog, without comparing it to the committed backend/app/test_suites_catalog.json
-// (feedback #379). Pull requests never commit the catalog; the post-merge job on
-// main (.github/workflows/test-catalog-post-merge.yml) regenerates it. So a pull
-// request only has to prove that the generator still works on its tree.
+// (feedback #379). The catalog is generated at build time and is not stored in
+// git (feedback #381), so a pull request only has to prove that the generator
+// still works on its tree.
 //
 //   node tools/check-test-catalog.mjs
 //
@@ -88,6 +88,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log(
     "Test catalog generator check passed: " + result.catalog.total_suites + " suites, " +
       result.catalog.total_tests + " tests (generated to a temporary file; the committed " + CATALOG_PATH +
-      " is owned by the post-merge job on main).",
+      " is generated at build time and not stored in git).",
   );
 }

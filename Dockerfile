@@ -5,6 +5,8 @@ COPY client/package.json client/package-lock.json ./client/
 RUN npm ci && npm ci --prefix client
 COPY tools ./tools
 COPY client ./client
+# The test catalog generator reads the backend pytest files (feedback #381).
+COPY backend/tests ./backend/tests
 ARG ARENA_SHA
 ARG ARENA_DIRTY
 ARG VERCEL
@@ -21,6 +23,9 @@ WORKDIR /app
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend ./backend
+# backend/app/test_suites_catalog.json is not in git; take the copy that
+# npm run build generated in the web stage (feedback #381).
+COPY --from=web /app/backend/app/test_suites_catalog.json ./backend/app/test_suites_catalog.json
 COPY --from=web /app/web ./web
 ENV PYTHONPATH=/app/backend
 ENV HOST=0.0.0.0

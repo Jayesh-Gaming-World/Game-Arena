@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   buildCatalog,
@@ -138,10 +139,9 @@ test("buildPayload normalizes GitHub environment metadata cleanly", () => {
 });
 
 test("generated static test catalog covers all 6 suite types and matches repo structure", () => {
-  // Feedback #379: pull requests never commit backend/app/test_suites_catalog.json;
-  // the post-merge job on main regenerates it. So this checks the generator's
-  // fresh output, not the committed file, and never fails a pull request (or a
-  // merge commit on main) just because the committed catalog is behind.
+  // Feedback #379 and #381: backend/app/test_suites_catalog.json is generated at
+  // build time and is not stored in git. So this checks the generator's fresh
+  // output.
   const fresh = buildCatalog(REPO_ROOT);
   assert.ok(fresh.total_suites > 0);
   assert.equal(fresh.total_suites, fresh.suites.length);
@@ -155,9 +155,11 @@ test("generated static test catalog covers all 6 suite types and matches repo st
   for (const t of SUITE_TYPES) {
     assert.ok(typesPresent.has(t.id), "Missing suite type in catalog: " + t.id);
   }
-  // The committed catalog stays readable for the backend even while it lags main.
-  const committed = JSON.parse(readFileSync(new URL("../backend/app/test_suites_catalog.json", import.meta.url), "utf8"));
-  assert.ok(Array.isArray(committed.suites), "committed catalog has suites");
+  // The catalog is not tracked in git, and .gitignore keeps builds from adding it.
+  const tracked = spawnSync("git", ["ls-files", "--", "backend/app/test_suites_catalog.json"], { cwd: REPO_ROOT, encoding: "utf8" });
+  assert.equal(tracked.stdout.trim(), "", "backend/app/test_suites_catalog.json must not be tracked in git");
+  const ignored = spawnSync("git", ["check-ignore", "-q", "--no-index", "backend/app/test_suites_catalog.json"], { cwd: REPO_ROOT });
+  assert.equal(ignored.status, 0, "backend/app/test_suites_catalog.json must be gitignored");
   assert.ok(githubBlobUrl("backend/app/main.py", 12).endsWith("/backend/app/main.py#L12"));
   assert.match(humanizeTestName("test_handles_empty_list", "test_foo.py"), /handles empty list/i);
 });
@@ -201,7 +203,7 @@ test("Test Suites UI browser check is wired into the Lobby startup workflow", as
   assert.match(workflow, /node tools\/ci-browser-suites\.mjs --check "\$BROWSER_CHECK"/);
   const suites = readFileSync(new URL("./ci-browser-suites.mjs", import.meta.url), "utf8");
   assert.match(suites, /suite\("Test Suites UI"[^\n]*command\("test-suites"\)/);
-  // Feedback #379: the committed catalog is regenerated after merge, so read fresh generator output.
+  // Feedback #381: the catalog is generated at build time, so read fresh generator output.
   const catalog = buildCatalog(REPO_ROOT);
   const suite = catalog.suites.find((s) => s.suite_name === "Test Suites UI");
   assert.ok(suite, "catalog lists the Test Suites UI suite");

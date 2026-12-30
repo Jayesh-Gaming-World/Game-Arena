@@ -9,8 +9,8 @@ This guide documents the architecture so the exact same setup can be reused on o
 1. **Static Test Catalog (`tools/generate-test-catalog.mjs` → `backend/app/test_suites_catalog.json`)**
    - Scans backend `pytest` files (`backend/tests/test_*.py`), Node unit tests (`tools/*.test.mjs`), Playwright browser scripts (`tools/*.browser.mjs`), and infra scripts.
    - Extracts each test's name, **plain-English description** (first docstring sentence for `pytest`, exact test title for `node --test`, or top-comment / humanized summary), relative `file_path`, 1-based `line_number`, and direct GitHub blob link.
-   - Checked into `backend/app/test_suites_catalog.json` so serverless deployments (such as Vercel) immediately show every suite and test description on day 1 before CI runs accumulate.
-   - Only the post-merge job on `main` (`.github/workflows/test-catalog-post-merge.yml`, feedback #379) regenerates and commits this file, after each merge. Pull requests never commit it, and `enforce-rules` fails a pull request that changes it. To preview the catalog locally, generate it to a temporary path:
+   - Not stored in git (feedback #381). `npm run build` generates `backend/app/test_suites_catalog.json` at build time, so deployments (such as Vercel) and Docker images show every suite and test description on day 1 before CI runs accumulate. If the file is missing, the backend generates it on first read when Node is available.
+   - Nothing commits this file. Pull requests never commit it, and `enforce-rules` fails a pull request that adds or changes it. To preview the catalog locally, generate it to a temporary path:
      ```sh
      node tools/generate-test-catalog.mjs /tmp/test_suites_catalog.json
      ```

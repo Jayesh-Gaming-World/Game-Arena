@@ -2,13 +2,16 @@
 // Lightweight, zero-dependency CI telemetry reporter for Game Arena Test Suites.
 // Parses JUnit XML (from pytest or node --test) or accepts suite-level timing flags,
 // enriches each test case with its plain-English description and GitHub file:line
-// from backend/app/test_suites_catalog.json, and POSTs to /api/dev/test-suites/ingest.
+// from backend/app/test_suites_catalog.json (generated at build time, not in git;
+// generated fresh here when missing), and POSTs to /api/dev/test-suites/ingest.
 //
 // HARD SAFETY RULE: This script NEVER fails a CI check. If the secret/URL is unset
 // or if the upload fails for any reason, it logs a concise message and exits 0.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -78,7 +81,16 @@ export function loadCatalogIndex(catalogPath = DEFAULT_CATALOG_PATH, suiteName =
   const byId = new Map();
   const byName = new Map();
   const byTail = new Map();
-  if (!catalogPath || !existsSync(catalogPath)) return { byId, byName, byTail };
+  let cleanup = null;
+  if (!catalogPath || !existsSync(catalogPath)) {
+    // Feedback #381: the catalog is generated at build time and not stored in
+    // git, so a CI checkout may not have it. Generate a fresh copy to a
+    // temporary file; if that fails, raw JUnit names still work.
+    const fresh = catalogPath === DEFAULT_CATALOG_PATH ? generateCatalogToTemp() : null;
+    if (!fresh) return { byId, byName, byTail };
+    catalogPath = fresh.path;
+    cleanup = fresh.dir;
+  }
   try {
     const cat = JSON.parse(readFileSync(catalogPath, "utf8"));
     const suites = suiteName
@@ -94,8 +106,24 @@ export function loadCatalogIndex(catalogPath = DEFAULT_CATALOG_PATH, suiteName =
     }
   } catch {
     // Ignore corrupt or missing catalog; raw JUnit names still work.
+  } finally {
+    if (cleanup) rmSync(cleanup, { recursive: true, force: true });
   }
   return { byId, byName, byTail };
+}
+
+function generateCatalogToTemp() {
+  try {
+    const dir = mkdtempSync(join(tmpdir(), "test-catalog-report-"));
+    const path = join(dir, "test_suites_catalog.json");
+    const generator = join(REPO_ROOT, "tools/generate-test-catalog.mjs");
+    const run = spawnSync(process.execPath, [generator, path], { cwd: REPO_ROOT, encoding: "utf8", timeout: 120000 });
+    if (run.status === 0 && existsSync(path)) return { dir, path };
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // Never fail CI.
+  }
+  return null;
 }
 
 export function enrichTestCase(tc, index) {

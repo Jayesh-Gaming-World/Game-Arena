@@ -8,6 +8,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import hmac
+import shutil
+import subprocess
+import tempfile
 import json
 import logging
 import math
@@ -130,18 +133,74 @@ def _ensure_schema(connection: Any) -> None:
         init_test_suites_schema(connection)
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CATALOG_GENERATOR = REPO_ROOT / "tools" / "generate-test-catalog.mjs"
+CATALOG_GENERATE_TIMEOUT_SECONDS = 120
+
+_EMPTY_CATALOG: dict[str, Any] = {
+    "repository": REPOSITORY,
+    "ref": "main",
+    "suite_types": [{"id": k, "label": v} for k, v in SUITE_TYPES],
+    "total_suites": 0,
+    "total_tests": 0,
+    "suites": [],
+}
+
+# Feedback #381: the catalog is generated at build time and is not stored in git.
+# Builds write CATALOG_PATH (npm run build on Vercel, the Docker web stage). When a
+# checkout has no generated file yet, for example local uvicorn started without a
+# build, generate it once into a temporary directory. None means "not generated".
+_generated_catalog: dict[str, Any] | None = None
+_generation_attempted = False
+
+
+def _read_catalog(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.warning("Test catalog at %s is unreadable: %s", path, exc)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def generate_static_catalog() -> dict[str, Any] | None:
+    """Run tools/generate-test-catalog.mjs into a temp dir; None when unavailable."""
+    node = shutil.which("node")
+    if not node or not CATALOG_GENERATOR.is_file():
+        return None
+    try:
+        with tempfile.TemporaryDirectory(prefix="test-catalog-") as tmp:
+            out = Path(tmp) / "test_suites_catalog.json"
+            run = subprocess.run(
+                [node, str(CATALOG_GENERATOR), str(out)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                timeout=CATALOG_GENERATE_TIMEOUT_SECONDS,
+                check=False,
+            )
+            if run.returncode != 0:
+                logger.warning("Test catalog generator exited with %s: %s", run.returncode, run.stderr.strip()[-500:])
+                return None
+            return _read_catalog(out)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Could not generate the test catalog: %s", exc)
+        return None
+
+
 @lru_cache(maxsize=1)
 def load_static_catalog() -> dict[str, Any]:
-    if not CATALOG_PATH.exists():
-        return {
-            "repository": REPOSITORY,
-            "ref": "main",
-            "suite_types": [{"id": k, "label": v} for k, v in SUITE_TYPES],
-            "total_suites": 0,
-            "total_tests": 0,
-            "suites": [],
-        }
-    return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    global _generated_catalog, _generation_attempted
+    if CATALOG_PATH.exists():
+        data = _read_catalog(CATALOG_PATH)
+        if data is not None:
+            return data
+    if not _generation_attempted:
+        _generation_attempted = True
+        _generated_catalog = generate_static_catalog()
+    if _generated_catalog is not None:
+        return _generated_catalog
+    return dict(_EMPTY_CATALOG)
 
 
 def _github_blob_url(file_path: str, line_number: int | None, ref: str = "main") -> str:

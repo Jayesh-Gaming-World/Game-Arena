@@ -286,6 +286,9 @@ export function auditRepository(manifest, repositoryRoot = root) {
   function checkPath(path) {
     let stat;
     try { stat = statSync(new URL(path, repositoryRoot)); } catch { /* report a useful path */ }
+    // Feedback #381: the generated test catalog is not stored in git; builds
+    // generate it, so a clean checkout may not have it yet.
+    if (path === "backend/app/test_suites_catalog.json" && !stat) return;
     invariant(path.endsWith("/") ? stat?.isDirectory() : stat?.isFile(), "declared path not found: " + path);
   }
   for (const f of manifest.features) {
