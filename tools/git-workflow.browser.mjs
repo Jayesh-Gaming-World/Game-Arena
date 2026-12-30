@@ -240,6 +240,13 @@ async function exercise(browser, mobile) {
   const errors = [];
   const writes = [];
   const queueOverrides = [];
+  const roleWrites = [];
+  let roleFailure = true;
+  const contributorFixture = [
+    { id: 1, github_login: "fixture-owner", display_name: null, role: "owner", status: "active", is_protected: true },
+    { id: 2, github_login: "fixture-contributor", display_name: null, role: "contributor", status: "active", is_protected: false },
+    { id: 3, github_login: "fixture-revoked", display_name: null, role: "contributor", status: "revoked", is_protected: false },
+  ].map(c => ({ ...c, auto_merge_enabled: false, note: null, added_by: "fixture", created_at: null, updated_at: null, revoked_at: null }));
   let queueRequests = 0;
   const queueState = {
     server_time: time(0), github_status: "ok", github_observed_at: time(-1), runner_active: null, runner_capacity: 20,
@@ -286,6 +293,19 @@ async function exercise(browser, mobile) {
       queueState.work_orders = [{ id: 1, pr_number: 245, status: "pending", target_bot_slug: "fixture-owner", required_role: "team_member", action: "set_tier", reason: input.reason, updated_at: time(0) }];
       queueState.decisions = [{ id: 1, pr_number: 245, action: "set_tier", reason: input.reason, actor: "fixture", created_at: time(0) }];
       return route.fulfill({ json: { ok: true } });
+    }
+    if (path === "/api/dev/contributors" && request.method() === "GET") {
+      return route.fulfill({ json: { contributors: contributorFixture, summary: { total: 3, active: 2, revoked: 1 } } });
+    }
+    if (path === "/api/dev/contributors/fixture-contributor" && request.method() === "PATCH") {
+      const headers = await request.allHeaders();
+      assert.ok(headers.cookie?.includes("mb_session=git-workflow-browser-fixture"));
+      const input = request.postDataJSON();
+      roleWrites.push(input);
+      assert.deepEqual(input, { role: "owner" });
+      if (roleFailure) return route.fulfill({ status: 403, json: { detail: "Developer access required" } });
+      Object.assign(contributorFixture[1], { role: "owner", is_protected: true });
+      return route.fulfill({ json: { contributor: contributorFixture[1] } });
     }
     if (path.startsWith("/api/dev/") && request.method() !== "GET") {
       writes.push({ path, method: request.method() });
@@ -377,6 +397,35 @@ async function exercise(browser, mobile) {
     const navOrder = await page.locator('[id^="developer-tool-"]').evaluateAll(items => items.map(item => item.id));
     assert.equal(navOrder.indexOf("developer-tool-git-workflow"), navOrder.indexOf("developer-tool-feedbacks") + 1,
       label + " Git Workflow follows Feedbacks in Developer menu");
+    await press(page.locator("#developer-tool-contributors"));
+    const pc = page.locator("#dev-private-contributors");
+    await pc.waitFor();
+    const person = pc.locator(".devpc-item").filter({ hasText: "@fixture-contributor" });
+    const roleEdit = person.getByRole("button", { name: "Edit role" });
+    await roleEdit.waitFor();
+    assert.equal(await pc.locator(".devpc-item").filter({ hasText: "@fixture-owner" }).getByRole("button", { name: "Edit role" }).count(), 0);
+    assert.equal(await pc.locator(".devpc-item").filter({ hasText: "@fixture-revoked" }).getByRole("button", { name: "Edit role" }).count(), 0);
+    await press(roleEdit);
+    const confirm = person.getByRole("region", { name: "Confirm Owner promotion for @fixture-contributor" });
+    await confirm.waitFor();
+    await assertLayout(page, pc, label + " contributor role confirmation");
+    await press(confirm.getByRole("button", { name: "Cancel", exact: true }));
+    await confirm.waitFor({ state: "hidden" });
+    assert.deepEqual(roleWrites, []);
+    await press(roleEdit);
+    await press(confirm.getByRole("button", { name: "Confirm Owner promotion", exact: true }));
+    await pc.getByRole("alert").waitFor();
+    assert.equal(await person.locator(".devpc-pill-contributor").count(), 1);
+    assert.deepEqual(roleWrites, [{ role: "owner" }]);
+    roleFailure = false;
+    await press(confirm.getByRole("button", { name: "Confirm Owner promotion", exact: true }));
+    await person.locator(".devpc-pill-owner").waitFor();
+    await person.getByRole("button", { name: "Protected", exact: true }).waitFor();
+    await confirm.waitFor({ state: "hidden" });
+    assert.deepEqual(roleWrites, [{ role: "owner" }, { role: "owner" }]);
+    assert.equal(await roleEdit.count(), 0);
+    await press(pc.getByRole("button", { name: "Back to Developer tools", exact: true }));
+    await feedbackNav.waitFor();
     await press(feedbackNav);
     const feedbacks = page.locator("#dev-feedbacks");
     await feedbacks.waitFor();
