@@ -30,7 +30,7 @@ def work_db(disposable_database):
     init_agent_management()
     init_distributed_review()
     with get_connection() as connection:
-        connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
+        connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents, agent_management_config, agent_management_audit RESTART IDENTITY")
         connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = ANY(%s)", (NAMES,))
         for owner in (ALICE, BOB, CAROL):
             connection.execute("""
@@ -41,7 +41,7 @@ def work_db(disposable_database):
         yield
     finally:
         with get_connection() as connection:
-            connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents RESTART IDENTITY")
+            connection.execute("TRUNCATE agent_work_events, agent_work_requests, agent_work_agents, agent_management_config, agent_management_audit RESTART IDENTITY")
             connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = ANY(%s)", (NAMES,))
 
 
@@ -338,3 +338,71 @@ def test_close_pending_and_expired_claim(work_db):
     expire(active)
     closed = call(ALICE, "close_agent_request", LOCAL, request_id=active["request_id"])["request"]
     assert closed["status"] == "closed" and closed["lease_expires_at"] is None and closed["executor_agent_id"] is None
+
+
+def test_effective_permissions_heartbeat_persistence_and_blocked_reasons(work_db):
+    from app import agent_management as management
+    register(ALICE, LOCAL)
+    bob = register(BOB, GROK)
+    carol = register(CAROL, LOCAL)
+    assigned = request(target_agent_id=bob["agent_id"], idempotency_key="assigned-bob")
+    generic = request(idempotency_key="generic-pool")
+
+    # Deny Test for BOB in Agent Management (preflight still passed for build/test/fix).
+    management.update_agent(bob["agent_id"], roles=["build", "fix"], enabled=True, concurrency_limit=1,
+                            revision=0, admin_user_id="123")
+    # Re-registration and heartbeat must never overwrite persisted permissions.
+    re_reg = register(BOB, GROK)
+    assert re_reg["detected_capabilities"] == ["build", "test", "fix"]
+    assert re_reg["allowed_capabilities"] == ["build", "fix"]
+    assert re_reg["effective_capabilities"] == ["build", "fix"]
+    assert re_reg["capabilities"] == ["build", "fix"]
+    assert re_reg["config_revision"] == 1
+    hb = call(BOB, "agent_heartbeat", GROK, **FULL)["agent"]
+    assert hb["allowed_capabilities"] == ["build", "fix"]
+    assert hb["effective_capabilities"] == ["build", "fix"]
+
+    # list_agents presents effective capabilities only.
+    listed_agents = {a["agent_id"]: a for a in call(ALICE, "list_agents")["agents"]}
+    assert listed_agents[bob["agent_id"]]["capabilities"] == ["build", "fix"]
+    assert listed_agents[bob["agent_id"]]["detected_capabilities"] == ["build", "test", "fix"]
+
+    # Untargeted Test request is not presented as claimable to BOB; assigned request stays visible with blocked_reason.
+    bob_requests = {r["request_id"]: r for r in listed(BOB, GROK)}
+    assert generic["request_id"] not in bob_requests
+    assert assigned["request_id"] in bob_requests
+    assert "denied in Agent Management" in bob_requests[assigned["request_id"]]["blocked_reason"]
+    assert generic["request_id"] in {r["request_id"] for r in listed(CAROL, LOCAL)}
+
+    # Targeting BOB for denied capability fails server-side.
+    with pytest.raises(work.AgentWorkError, match="effective Test capability"):
+        request(target_agent_id=bob["agent_id"], idempotency_key="target-denied-bob")
+
+    # Developer snapshot preserves assigned request with accurate blocked reasons across disable/preflight/revocation.
+    snap = work.developer_snapshot()
+    assert snap["can_manage_agents"] is True
+    snap_reqs = {r["request_id"]: r for r in snap["requests"]}
+    assert "denied in Agent Management" in snap_reqs[assigned["request_id"]]["blocked_reason"]
+    assert snap_reqs[generic["request_id"]]["blocked_reason"] is None
+
+    # Disabling BOB overrides per-role reason.
+    management.update_agent(bob["agent_id"], roles=["build", "test", "fix"], enabled=False, concurrency_limit=1,
+                            revision=1, admin_user_id="123")
+    snap_disabled = {r["request_id"]: r for r in work.developer_snapshot()["requests"]}
+    assert "disabled in Agent Management" in snap_disabled[assigned["request_id"]]["blocked_reason"]
+
+    # Re-enabling with failing preflight keeps effective unavailable and reports preflight reason.
+    management.update_agent(bob["agent_id"], roles=["build", "test", "fix"], enabled=True, concurrency_limit=1,
+                            revision=2, admin_user_id="123")
+    call(BOB, "agent_heartbeat", GROK, **{**FULL, "docker_access": False})
+    snap_preflight = {r["request_id"]: r for r in work.developer_snapshot()["requests"]}
+    assert "failed preflight checks for Test" in snap_preflight[assigned["request_id"]]["blocked_reason"]
+    with pytest.raises(work.AgentWorkError, match="not claimable"):
+        claim(assigned, BOB, GROK)
+
+    # Restoring preflight clears blocked_reason and allows claiming.
+    call(BOB, "agent_heartbeat", GROK, **FULL)
+    snap_ok = {r["request_id"]: r for r in work.developer_snapshot()["requests"]}
+    assert snap_ok[assigned["request_id"]]["blocked_reason"] is None
+    proof = claim(assigned, BOB, GROK)
+    assert proof["generation"] == 1

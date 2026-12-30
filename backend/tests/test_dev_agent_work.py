@@ -55,6 +55,12 @@ def test_developer_web_session_can_read_agent_collaboration(client, monkeypatch,
     registered = snapshot["agents"][0]
     assert registered["label"] == "collaboration-dev-test(test-agent)"
     assert registered["capabilities"] == ["build"]
+    assert registered["detected_capabilities"] == ["build"]
+    assert registered["allowed_capabilities"] == ["build"]
+    assert registered["effective_capabilities"] == ["build"]
+    assert registered["enabled"] is True
+    assert registered["approved"] is True
+    assert snapshot["can_manage_agents"] is True
     assert registered["last_active_at"]
     assert len(snapshot["requests"]) == 1
     work = snapshot["requests"][0]

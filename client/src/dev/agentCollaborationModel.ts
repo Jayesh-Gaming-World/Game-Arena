@@ -1,5 +1,6 @@
-/** Read-only Developer projection of MCP work claims and presence. */
-export type AgentCapability = "build" | "test" | "fix";
+/** Read-only Developer projection of MCP work claims, presence and effective permissions. */
+export const CAPABILITIES = ["build", "test", "fix"] as const;
+export type AgentCapability = typeof CAPABILITIES[number];
 export type AgentAvailability = "available" | "busy" | "inactive";
 export type AgentRequestStatus = "pending" | "in_progress" | "result_submitted" | "closed";
 export type WorkResult = "passed" | "failed" | "blocked";
@@ -13,6 +14,12 @@ export interface RegisteredAgent {
   workspace_write: boolean;
   docker_access: boolean;
   capabilities: AgentCapability[];
+  detected_capabilities?: AgentCapability[];
+  allowed_capabilities?: AgentCapability[];
+  effective_capabilities?: AgentCapability[];
+  enabled?: boolean;
+  approved?: boolean;
+  config_revision?: number;
   availability: AgentAvailability;
   last_active_at: string;
 }
@@ -30,6 +37,7 @@ export interface AgentWorkRequest {
   lease_expires_at: string | null;
   lease_expired: boolean;
   progress: string | null;
+  blocked_reason?: string | null;
   result: string | null;
   outcome: WorkResult | null;
   created_at: string;
@@ -43,7 +51,17 @@ export interface AgentCollaborationSnapshot {
   agents: RegisteredAgent[];
   requests: AgentWorkRequest[];
   server_time: string;
+  can_manage_agents?: boolean;
   untrusted_data_notice: string;
+}
+
+export interface CapabilityPermissionRow {
+  capability: AgentCapability;
+  label: string;
+  detected: boolean;
+  allowed: boolean;
+  effective: boolean;
+  allowedLabel: "Allowed" | "Denied" | "Disabled" | "Revoked";
 }
 
 export const CAPABILITY_LABELS: Record<AgentCapability, string> = { build: "Build", test: "Test", fix: "Fix" };
@@ -63,6 +81,29 @@ export type RequestFilter = "all" | "pending" | "in_progress" | "results";
 export const REQUEST_FILTERS = [
   ["pending", "Pending"], ["in_progress", "In progress"], ["results", "Results"],
 ] as const;
+
+export function agentEffectiveCapabilities(agent: RegisteredAgent): AgentCapability[] {
+  return agent.effective_capabilities ?? agent.capabilities;
+}
+
+export function agentCapabilityMatrix(agent: RegisteredAgent): CapabilityPermissionRow[] {
+  const detectedSet = new Set(agent.detected_capabilities ?? agent.capabilities);
+  const allowedSet = new Set(agent.allowed_capabilities ?? agent.capabilities);
+  const effectiveSet = new Set(agentEffectiveCapabilities(agent));
+  const approved = agent.approved !== false;
+  const enabled = agent.enabled !== false;
+  return CAPABILITIES.map(capability => {
+    const detected = detectedSet.has(capability);
+    const allowed = allowedSet.has(capability);
+    const effective = approved && enabled && effectiveSet.has(capability);
+    const allowedLabel = !approved ? "Revoked" : !enabled ? "Disabled" : allowed ? "Allowed" : "Denied";
+    return { capability, label: CAPABILITY_LABELS[capability], detected, allowed: approved && enabled && allowed, effective, allowedLabel };
+  });
+}
+
+export function requestBlockedReason(work: AgentWorkRequest): string | null {
+  return work.status === "pending" && work.blocked_reason ? work.blocked_reason : null;
+}
 
 export function matchesRequestFilter(work: AgentWorkRequest, filter: RequestFilter): boolean {
   return filter === "all" || (filter === "results"
