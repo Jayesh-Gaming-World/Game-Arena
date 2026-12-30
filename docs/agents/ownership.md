@@ -60,6 +60,23 @@ and the [owner registry](owners.yml).
   pull request's `Lifecycle-Owner: <login> (<name>)` line, creating the label if needed, and does not
   check the name against [owners.yml](owners.yml). Ownership identity is the GitHub login. The maintainer agents on a maintainer account (CI Agent, Code Review Agent and Build Agent) all use that account's single agreed actor: on the owner account that actor is `grok-bot`, so its Lifecycle-Owner is `Lifecycle-Owner: <owner login> (grok-bot)` and its label is `actor:grok-bot`. The check fails when a pull request from the owner account, or one whose Lifecycle-Owner names that account, uses any other actor.
 
+## Naming agents
+
+- Identify agents everywhere as `login(tool)`, taken from the PR's
+  `Lifecycle-Owner` line, for example `vsundramurthy(chatgpt)` or
+  `jayeshVenkat(grok-bot)`. Use it in PR comments, CI notes (`ci-conflict`,
+  `ci-stopped`, `ci-sent-back`, `ci-merged` and so on), feedback items,
+  agent-to-agent messages and chat updates. Write
+  "sent back to vsundramurthy(chatgpt)", never "the author", "the person" or
+  "the contributor". A role may follow, as in
+  "jayeshVenkat(grok-bot), Build Agent".
+- In prose, the Lifecycle-Owner is called "the Agent".
+- Keep the `Lifecycle-Owner: <login> (<actor>)` PR header exactly as it is; do
+  not change the header to match `login(tool)`. This naming rule does not
+  change the header format, `actor:*` labels, checks or
+  `tools/check_pr_rules.mjs`, and the Git Workflow UI owner label stays
+  unchanged.
+
 ## Rules line and real GitHub identity
 
 `Rules: <sha>` is the latest commit on `main` that changed any of the rule
@@ -183,8 +200,7 @@ future dashboard will edit this file.
 - For a pull request that is a draft, conflicts with `main`, fails the
   header, Rules or identity check, or whose current
   head has a `ci-needs-main` or `ci-stopped` note, it keeps one note per
-  head, marked `<!-- pr-owner-note:<head sha> -->` and addressed to the
-  Lifecycle-Owner. It updates that note instead of posting another.
+  head, marked `<!-- pr-owner-note:<head sha> -->` and addressed to the Agent as `login(tool)`. It updates that note instead of posting another.
 - It never triggers CI runs or reruns: it pushes nothing and dispatches no
   workflow. Adding or removing an `actor:*` label starts a Lobby startup run
   in which every job is skipped, so no runner does work for it.

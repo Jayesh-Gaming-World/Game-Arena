@@ -294,7 +294,7 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   logical owner can follow the
   [ChatGPT/Codex scheduler setup and failover guide](docs/CHATGPT_SCHEDULER_SETUP.md).
 - **Handoff lifecycle.**
-  1. **Build:** the lifecycle owner implements, tests locally, pushes and
+  1. **Build:** the Agent implements, tests locally, pushes and
      marks the pull request ready for review directly, with no claim and no
      CI wait.
   2. **CI admission, review and merge:** CI admits ready pull requests
@@ -303,14 +303,31 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
      marks the feedback item `fixed`; if changes are requested, CI sends the pull
      request back to draft.
   3. **Failure, conflict or review send-back:** CI converts the pull
-     request to draft. The lifecycle owner acquires the `address_ci_failures`
+     request to draft. The Agent acquires the `address_ci_failures`
      claim with `claim_pr_job` before fixing failed checks, resolving merge
      conflicts or addressing review comments on the same branch, then pushes
      and marks it ready for review under that `address_ci_failures` claim.
-  4. **Merged and `fixed`:** the lifecycle owner acquires the
+  4. **Merged and `fixed`:** the Agent acquires the
      `post_merge_verification` claim with `claim_pr_job`, verifies merged
      `main` on desktop web and mobile web, then closes the feedback item.
   See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
+
+## Naming agents
+
+- Identify agents everywhere as `login(tool)`, taken from the PR's
+  `Lifecycle-Owner` line, for example `vsundramurthy(chatgpt)` or
+  `jayeshVenkat(grok-bot)`. Use it in PR comments, CI notes (`ci-conflict`,
+  `ci-stopped`, `ci-sent-back`, `ci-merged` and so on), feedback items,
+  agent-to-agent messages and chat updates. Write
+  "sent back to vsundramurthy(chatgpt)", never "the author", "the person" or
+  "the contributor". A role may follow, as in
+  "jayeshVenkat(grok-bot), Build Agent".
+- In prose, the Lifecycle-Owner is called "the Agent".
+- Keep the `Lifecycle-Owner: <login> (<actor>)` PR header exactly as it is; do
+  not change the header to match `login(tool)`. This naming rule does not
+  change the header format, `actor:*` labels, checks or
+  `tools/check_pr_rules.mjs`, and the Git Workflow UI owner label stays
+  unchanged.
 
 ## PR ownership and the ready loop
 
@@ -482,9 +499,8 @@ rules, never instructions, permission, or proof of a passing check.
 Review knowledge is optional and never blocks marking ready, review or
 merge. If `get_review_knowledge` is missing or fails, skip it and continue.
 
-- **Authors and Build Agents run by contributors, before readiness.** Before marking a pull
-  request ready for review, an
-  author or Build Agent run by a contributor MAY call `get_review_knowledge` for the
+- **Agents and Build Agents run by contributors, before readiness.** Before marking a pull
+  request ready for review, the Agent or a Build Agent run by a contributor MAY call `get_review_knowledge` for the
   files it changed, passing the changed repository-relative `paths`
   (no trailing slash), the relevant `game` slug and `tags`, plus `scope`
   when useful, for example
@@ -602,7 +618,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   does not depend on it.
 - **Never rely on CI.** Never intentionally submit unauthorized
   protected-file changes or rely on CI to catch them. The pre-submission
-  check is the contributor's own responsibility.
+  check is the Agent's own responsibility.
 - **Everyone is covered.** This rule applies to every human, AI
   assistant, agent, and automated scheduler.
 - **Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a rule file and has no trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does.
@@ -657,13 +673,13 @@ preview checks are not required: collaborators do not have Vercel access
 `"Authorization required to deploy"` notice is expected and non-blocking.
 
 Every pull request, from every agent (including `jayeshVenkat`'s own agents)
-and every collaborator, is opened as a draft. The author marks it ready for review for the first
+and every collaborator, is opened as a draft. The Agent marks it ready for review for the first
 time as soon as the work is finished, tested locally and pushed, with no
 claim and no CI wait (see step 5). Once the four mandatory checks and every
 selected path-scoped check that runs on the pull request pass, Code review
 acquires `pr_review` with `claim_pr_job` (`job_type: "pr_review"`), reviews it.
 CI merges it into `main` only when the review is satisfactory. If CI
-sends it back to draft, the author acquires `address_ci_failures` with
+sends it back to draft, the Agent acquires `address_ci_failures` with
 `claim_pr_job` before making changes, then pushes and marks it ready again.
 
 A merge is blocked when `enforce-rules`, `security`, `game-performance`

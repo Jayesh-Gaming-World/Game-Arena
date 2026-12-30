@@ -57,6 +57,23 @@ label is `actor:grok-bot`. The agent's role (`ci`, `code-review`, `build` or
 `review`) is never used as an actor. Contributors on other accounts still
 choose their own actor names freely.
 
+## Naming agents
+
+- Identify agents everywhere as `login(tool)`, taken from the PR's
+  `Lifecycle-Owner` line, for example `vsundramurthy(chatgpt)` or
+  `jayeshVenkat(grok-bot)`. Use it in PR comments, CI notes (`ci-conflict`,
+  `ci-stopped`, `ci-sent-back`, `ci-merged` and so on), feedback items,
+  agent-to-agent messages and chat updates. Write
+  "sent back to vsundramurthy(chatgpt)", never "the author", "the person" or
+  "the contributor". A role may follow, as in
+  "jayeshVenkat(grok-bot), Build Agent".
+- In prose, the Lifecycle-Owner is called "the Agent".
+- Keep the `Lifecycle-Owner: <login> (<actor>)` PR header exactly as it is; do
+  not change the header to match `login(tool)`. This naming rule does not
+  change the header format, `actor:*` labels, checks or
+  `tools/check_pr_rules.mjs`, and the Git Workflow UI owner label stays
+  unchanged.
+
 ## Responsibilities
 
 - Opens a Feedback item before any work, with `reporter_actor` set, and

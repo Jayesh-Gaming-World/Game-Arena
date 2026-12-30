@@ -48,6 +48,21 @@ Only maintainers can run the Code Review Agent.
 - After each review, tells Jayesh the result in one short line: the pull
   request link, the verdict and why.
 
+- Identify agents everywhere as `login(tool)`, taken from the PR's
+  `Lifecycle-Owner` line, for example `vsundramurthy(chatgpt)` or
+  `jayeshVenkat(grok-bot)`. Use it in PR comments, CI notes (`ci-conflict`,
+  `ci-stopped`, `ci-sent-back`, `ci-merged` and so on), feedback items,
+  agent-to-agent messages and chat updates. Write
+  "sent back to vsundramurthy(chatgpt)", never "the author", "the person" or
+  "the contributor". A role may follow, as in
+  "jayeshVenkat(grok-bot), Build Agent".
+- In prose, the Lifecycle-Owner is called "the Agent".
+- Keep the `Lifecycle-Owner: <login> (<actor>)` PR header exactly as it is; do
+  not change the header to match `login(tool)`. This naming rule does not
+  change the header format, `actor:*` labels, checks or
+  `tools/check_pr_rules.mjs`, and the Git Workflow UI owner label stays
+  unchanged.
+
 ## Maintainer account actor
 
 The agents (CI Agent, Code Review Agent and Build Agent) on a
@@ -69,7 +84,7 @@ Request changes, and list the fix, when a PR:
   [pull request template](../../../.github/PULL_REQUEST_TEMPLATE.md) or the
   docs define;
 - is from the Build Agent or a contributor and edits `AGENTS.md` or another
-  rule file. Point the author to a maintainer PR instead;
+  rule file. Point the Agent to a maintainer PR instead;
 - uses a personal email that Jayesh has banned, or commits a local credential
   override that Jayesh has banned;
 - adds a contributor list or allowlist outside Private Contributors (the

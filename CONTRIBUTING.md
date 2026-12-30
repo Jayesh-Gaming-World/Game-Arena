@@ -205,7 +205,7 @@ and the maintainer's agents:
 - **Changes requested when not satisfied.** If anything falls short, the
   reviewer leaves review comments or requests changes (`REQUEST_CHANGES`)
   that explain what to fix, and converts the pull request to draft. The
-  author then follows stage 4 (Fix) with a `address_ci_failures` claim.
+  Agent then follows stage 4 (Fix) with a `address_ci_failures` claim.
 - **Merge only when satisfied.** The reviewer merges a pull request only
   when the four mandatory checks and every selected path-scoped check that
   runs on the pull request pass and the review is satisfactory, and
@@ -237,6 +237,19 @@ collaborator and every AI assistant a collaborator uses.
   `actor:grok-bot` and file paths keep their spelling. Refer to the
   overseeing assistant as "JayeshVenkat (Grok Bot)"; it oversees these
   agents and relays rules between them.
+- **Agent names.** Identify agents everywhere as `login(tool)`, taken from the PR's
+  `Lifecycle-Owner` line, for example `vsundramurthy(chatgpt)` or
+  `jayeshVenkat(grok-bot)`. Use this name in PR comments, CI notes (`ci-conflict`,
+  `ci-stopped`, `ci-sent-back`, `ci-merged` and so on), feedback items,
+  agent-to-agent messages and chat updates. Write
+  "sent back to vsundramurthy(chatgpt)", never "the author", "the person" or
+  "the contributor". A role may follow, as in
+  "jayeshVenkat(grok-bot), Build Agent".
+  - In prose, the Lifecycle-Owner is called "the Agent".
+  - Keep the `Lifecycle-Owner: <login> (<actor>)` PR header exactly as it is; do not
+    change the header to match `login(tool)`. This naming rule does not change
+    the header format, `actor:*` labels, checks or `tools/check_pr_rules.mjs`,
+    and the Git Workflow UI owner label stays unchanged.
 - **Decisions for the owner.** Record to-dos and decisions that need
   `jayeshVenkat` as items through the Feedback MCP, with a title beginning
   `Decision needed (owner: jayeshVenkat)` and kind `operations`, rather
@@ -467,7 +480,7 @@ closed. Both workers can still do read-only diagnosis.
 | --- | --- |
 | Pull request review, re-review after new commits, change requests and merge gatekeeping | **Always on.** Starts automatically on `ready_for_review`, non-draft `opened` and `synchronize` events. |
 | Feature work and bug fixes | **On demand**, when requested. |
-| Author failed-CI repair, review follow-up, post-merge verification and feedback closure | **Continuous for the assigned owner**, via events or periodic reconciliation until verified closure; resolve routine failures and report real blockers rather than stopping at draft, ready or fixed. |
+| The Agent's failed-CI repair, review follow-up, post-merge verification and feedback closure | **Continuous for the assigned owner**, via events or periodic reconciliation until verified closure; resolve routine failures and report real blockers rather than stopping at draft, ready or fixed. |
 | Feedback audits, backfills and learning updates | **On demand**, when requested. |
 | Production deployment checks | **On demand**, by the maintainer. |
 
@@ -484,12 +497,12 @@ closed. Both workers can still do read-only diagnosis.
 5. When every selected check passes on that head, Code review acquires
    `pr_review` with `claim_pr_job` (`job_type: "pr_review"`), then reviews the
    diff, tests and quality.
-6. For a failure, conflict or review send-back, the author acquires
+6. For a failure, conflict or review send-back, the Agent acquires
    `address_ci_failures` with `claim_pr_job` (`job_type: "address_ci_failures"`)
    before fixing the same branch, then pushes and marks it ready again.
 7. When the reviewer is satisfied, the pull request is merged into `main`,
    and the linked feedback item is marked `fixed`.
-8. The lifecycle owner acquires `post_merge_verification` with `claim_pr_job`
+8. The Agent acquires `post_merge_verification` with `claim_pr_job`
    (`job_type: "post_merge_verification"`), then syncs and verifies merged
    `main`. After visual verification on both desktop web (e.g.,
    1280×800) and mobile web (e.g., 390×844, plus landscape when relevant)
@@ -611,7 +624,7 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
   logical owner can follow the
   [ChatGPT/Codex scheduler setup and failover guide](docs/CHATGPT_SCHEDULER_SETUP.md).
 - **Handoff lifecycle.**
-  1. **Build:** the lifecycle owner implements, tests locally, pushes and
+  1. **Build:** the Agent implements, tests locally, pushes and
      marks the pull request ready for review directly, with no claim and no
      CI wait.
   2. **CI admission, review and merge:** CI admits ready pull requests
@@ -620,11 +633,11 @@ as described in [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims
      marks the feedback item `fixed`; if changes are requested, CI sends the pull
      request back to draft.
   3. **Failure, conflict or review send-back:** CI converts the pull
-     request to draft. The lifecycle owner acquires the `address_ci_failures`
+     request to draft. The Agent acquires the `address_ci_failures`
      claim with `claim_pr_job` before fixing failed checks, resolving merge
      conflicts or addressing review comments on the same branch, then pushes
      and marks it ready for review under that `address_ci_failures` claim.
-  4. **Merged and `fixed`:** the lifecycle owner acquires the
+  4. **Merged and `fixed`:** the Agent acquires the
      `post_merge_verification` claim with `claim_pr_job`, verifies merged
      `main` on desktop web and mobile web, then closes the feedback item.
   See [Atomic PR lifecycle job claims](#atomic-pr-lifecycle-job-claims).
@@ -827,7 +840,7 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   does not depend on it.
 - **Never rely on CI.** Never intentionally submit unauthorized
   protected-file changes or rely on CI to catch them. The pre-submission
-  check is the contributor's own responsibility.
+  check is the Agent's own responsibility.
 - **Everyone is covered.** This rule applies to every human, AI
   assistant, agent, and automated scheduler.
 - **Maintainer approval label.** Automation adds `needs-maintainer-approval` when a pull request touches a rule file and has no trusted human maintainer `APPROVED` review on its current head. It removes the label automatically once that approval lands on the head, and any new push puts the label back until the new head is approved. Agents never remove the label by hand; only the automation does.
