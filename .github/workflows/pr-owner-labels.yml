@@ -41,7 +41,7 @@ jobs:
   pr-owner-labels:
     name: pr-owner-labels
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 13
     steps:
       - name: Check out the default branch only
         uses: actions/checkout@v4
