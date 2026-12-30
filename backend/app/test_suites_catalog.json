@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1775,
+  "total_tests": 1763,
   "suites": [
     {
       "suite_name": "security",
@@ -36,7 +36,7 @@
       "type_label": "Backend",
       "workflow_name": "Lobby startup",
       "description": "Backend FastAPI, Postgres, auth, economy, feedback, and cache-header pytest suite.",
-      "test_count": 663,
+      "test_count": 662,
       "tests": [
         {
           "test_id": "backend/tests/test_ac_economy.py::test_only_developers_can_read_the_report",
@@ -2391,28 +2391,20 @@
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1392"
         },
         {
-          "test_id": "backend/tests/test_dev_git_workflow.py::test_rows_expose_pr_created_and_merged_times_for_agent_log",
-          "test_name": "test_rows_expose_pr_created_and_merged_times_for_agent_log",
-          "description": "Verifies rows expose pr created and merged times for agent log. (dev git workflow)",
-          "file_path": "backend/tests/test_dev_git_workflow.py",
-          "line_number": 1413,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1413"
-        },
-        {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_ci_counts_use_active_run_jobs_without_per_pull_storm",
           "test_name": "test_ci_counts_use_active_run_jobs_without_per_pull_storm",
           "description": "Verifies ci counts use active run jobs without per pull storm. (dev git workflow)",
           "file_path": "backend/tests/test_dev_git_workflow.py",
-          "line_number": 1428,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1428"
+          "line_number": 1413,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1413"
         },
         {
           "test_id": "backend/tests/test_dev_git_workflow.py::test_template_body_fills_headers_in_any_position",
           "test_name": "test_template_body_fills_headers_in_any_position",
           "description": "Verifies template body fills headers in any position. (dev git workflow)",
           "file_path": "backend/tests/test_dev_git_workflow.py",
-          "line_number": 1478,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1478"
+          "line_number": 1463,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/backend/tests/test_dev_git_workflow.py#L1463"
         },
         {
           "test_id": "backend/tests/test_dev_mode.py::test_verified_whitelisted_google_login_is_dev",
@@ -5350,7 +5342,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 989,
+      "test_count": 978,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -9471,94 +9463,6 @@
           "file_path": "tools/garage.test.mjs",
           "line_number": 88,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/garage.test.mjs#L88"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::agent action labels cover the six approved states",
-          "test_name": "agent action labels cover the six approved states",
-          "description": "Agent action labels cover the six approved states.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 25,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L25"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::agent working: a live claim, or the author working on a draft",
-          "test_name": "agent working: a live claim, or the author working on a draft",
-          "description": "Agent working: a live claim, or the author working on a draft.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 32,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L32"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::waiting for agent: review, merge, post-merge check, expired claim, open feedback",
-          "test_name": "waiting for agent: review, merge, post-merge check, expired claim, open feedback",
-          "description": "Waiting for agent: review, merge, post-merge check, expired claim, open feedback.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 40,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L40"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::waiting for CI: checks queued or running, or a ready PR not yet admitted",
-          "test_name": "waiting for CI: checks queued or running, or a ready PR not yet admitted",
-          "description": "Waiting for CI: checks queued or running, or a ready PR not yet admitted.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 49,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L49"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::waiting for maintainer: needs-maintainer-approval on an open PR",
-          "test_name": "waiting for maintainer: needs-maintainer-approval on an open PR",
-          "description": "Waiting for maintainer: needs-maintainer-approval on an open PR.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 56,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L56"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::blocked: failed checks or a known conflict, ahead of every waiting state",
-          "test_name": "blocked: failed checks or a known conflict, ahead of every waiting state",
-          "description": "Blocked: failed checks or a known conflict, ahead of every waiting state.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 61,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L61"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::no action needed: closed feedback, closed PR, merged and verified",
-          "test_name": "no action needed: closed feedback, closed PR, merged and verified",
-          "description": "No action needed: closed feedback, closed PR, merged and verified.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 68,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L68"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::every row gets exactly one known state",
-          "test_name": "every row gets exactly one known state",
-          "description": "Every row gets exactly one known state.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 75,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L75"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::agent log lists recent steps newest first with time and agent",
-          "test_name": "agent log lists recent steps newest first with time and agent",
-          "description": "Agent log lists recent steps newest first with time and agent.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 85,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L85"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::agent log records review outcome, merge and maintainer label",
-          "test_name": "agent log records review outcome, merge and maintainer label",
-          "description": "Agent log records review outcome, merge and maintainer label.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 106,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L106"
-        },
-        {
-          "test_id": "tools/git-workflow-agent-log.test.mjs::agent log is capped and tolerates rows without a PR",
-          "test_name": "agent log is capped and tolerates rows without a PR",
-          "description": "Agent log is capped and tolerates rows without a PR.",
-          "file_path": "tools/git-workflow-agent-log.test.mjs",
-          "line_number": 120,
-          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/git-workflow-agent-log.test.mjs#L120"
         },
         {
           "test_id": "tools/git-workflow-model.test.mjs::complete feedback lifecycle includes unknown separately",
