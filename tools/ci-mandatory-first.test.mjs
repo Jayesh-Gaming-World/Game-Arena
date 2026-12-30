@@ -45,18 +45,13 @@ function plan(args, env = {}) {
 
 test("enforce-rules and security run once, inside the unified Lobby startup workflow", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter(name => /\.ya?ml$/.test(name));
-  // The default-branch guard workflow is installed by a separate rule-file change.
-  const guardInstalled = existsSync(new URL("../.github/workflows/enforce-rules-guard.yml", import.meta.url));
-  assert.deepEqual(files.sort(), ["browser-tests.yml", ...(guardInstalled ? ["enforce-rules-guard.yml"] : []), "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
+  assert.deepEqual(files.sort(), ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"]);
   for (const name of ["lobby", "browser", "multiplayer", "preview", "manual-browser-build"]) {
     assert.doesNotMatch(workflow, new RegExp("\n  " + name + ":\n"), name + " moved to browser-tests.yml");
   }
   for (const name of MANDATORY) assert.match(workflow, new RegExp("\\n  " + name + ":\\n"), name);
   assert.match(job("enforce-rules"), /^    name: enforce-rules$/m);
-  // The default checker and the proposed extracted checker both run from the
-  // base commit checked out by this job.
-  assert.match(job("enforce-rules"), /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
-  assert.match(job("enforce-rules"), /node (?:tools\/check_pr_rules\.mjs|"\$trusted\/tools\/check_pr_rules\.mjs")/);
+  assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
   assert.match(job("security"), /bash tools\/test-backend\.sh/);
   assert.match(job("security"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.

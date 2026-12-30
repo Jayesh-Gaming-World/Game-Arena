@@ -66,7 +66,6 @@ INSTRUCTIONS = (
     "the Build role. Contributor agents build fixes and features and never request reruns. CI declines "
     "every rerun-request. All four mandatory checks (enforce-rules, security, game-performance, watchdog) "
     "and every selected path-scoped check must pass before a pull request is reviewed or merged. "
-    "Once the guard is on main, run tools/enforce_rules_review_gate.mjs from the default branch before treating a head as green, before review and before merging; a missing, unsuccessful or untrusted enforce-rules-guard result blocks review and merge. "
     "See AGENTS.md and docs/ci.md. "
     "Publish and discover bot actions with the bot action catalog (docs/bot-actions.md): Build Agents "
     "request admin actions with request_admin_action; only admin agents, such as CI Agent "

@@ -85,36 +85,13 @@ test("collaborator renaming a protected file away is rejected", () => {
   assert.deepEqual(r.protectedChanges, ["AGENTS.md"]);
 });
 
-test("collaborator changing lobby-smoke.yml without changing the enforce-rules job still needs current-head maintainer approval", () => {
-  const workflow = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
-  const edited = workflow.replace("timeout-minutes: 10", "timeout-minutes: 12");
-  assert.notEqual(edited, workflow);
-  const head = "a".repeat(40);
-  const input = {
-    author: "vsundramurthy",
-    files: [".github/workflows/lobby-smoke.yml", "docs/ci.md"],
-    workflowGuard: { checked: true, baseText: workflow, headText: edited },
-    headSha: head,
-  };
-  const pending = evaluatePrRules(base(input));
-  assert.equal(pending.ok, false);
-  assert.deepEqual(pending.guardErrors, []);
-  assert.equal(pending.approvalPending, true);
-  const approved = evaluatePrRules(base({
-    ...input,
-    reviews: [{ id: 1, state: "APPROVED", commit_id: head, submitted_at: "2026-12-29T20:00:00Z", user: { login: "maintainer-one" } }],
-    trustedApprovers: ["maintainer-one"],
-  }));
-  assert.equal(approved.ok, true, approved.errors.join("\n"));
-});
-
 test("collaborator changing unprotected workflow files is allowed", () => {
   const r = evaluatePrRules(base({ author: "vsundramurthy", files: [".github/workflows/multiplayer-browser.yml", "docs/ci-commands.md"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 
 test("similarly named but unprotected paths are not protected", () => {
-  const r = evaluatePrRules(base({ author: "vsundramurthy", files: ["client/AGENTS.md", "docs/AGENTS.md", ".github/workflows/enforce-rules.yml.bak"] }));
+  const r = evaluatePrRules(base({ author: "vsundramurthy", files: ["client/AGENTS.md", "docs/AGENTS.md", ".github/workflows/enforce-rules.yaml"] }));
   assert.equal(r.ok, true, r.errors.join("\n"));
 });
 

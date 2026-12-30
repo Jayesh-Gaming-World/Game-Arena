@@ -571,28 +571,6 @@
       ],
       "routeTests": [],
       "full": true
-    },
-    {
-      "id": "enforce-rules-protection",
-      "paths": [
-        "tools/fixtures/enforce-rules-guard.yml",
-        "tools/enforce_rules_base_guard.mjs",
-        "tools/enforce_rules_review_gate.mjs",
-        "tools/enforce_rules_job_guard.mjs"
-      ],
-      "dependsOn": [
-        "core"
-      ],
-      "browserChecks": [],
-      "backendTests": [],
-      "nodeTests": [
-        "tools/enforce-rules-base-guard.test.mjs",
-        "tools/enforce-rules-review-gate.test.mjs",
-        "tools/enforce-rules-job-guard.test.mjs",
-        "tools/check-pr-rules.test.mjs"
-      ],
-      "routeTests": [],
-      "full": true
     }
   ],
   "browserCommandOwners": {
