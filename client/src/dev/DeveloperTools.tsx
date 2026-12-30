@@ -9,6 +9,7 @@ import { listActivePlayers } from "./activePlayersApi";
 const StartupPerformancePage = lazy(() => import("./StartupPerformancePage").then((module) => ({ default: module.StartupPerformancePage })));
 const FeedbacksPage = lazy(() => import("./FeedbacksPage").then((module) => ({ default: module.FeedbacksPage })));
 const GitWorkflowTool = lazy(() => import("./GitWorkflowTool").then((module) => ({ default: module.GitWorkflowTool })));
+const CiRunMapPage = lazy(() => import("./CiRunMapPage").then((module) => ({ default: module.CiRunMapPage })));
 const ArenaBoostPage = lazy(() => import("./ArenaBoostPage").then((module) => ({ default: module.ArenaBoostPage })));
 const AcEconomyPage = lazy(() => import("./AcEconomyPage").then((module) => ({ default: module.AcEconomyPage })));
 const ActivePlayersPage = lazy(() => import("./ActivePlayersPage").then((module) => ({ default: module.ActivePlayersPage })));
@@ -17,7 +18,6 @@ const GameManagementPage = lazy(() => import("./GameManagementPage").then((modul
 const PrivateContributorsPage = lazy(() => import("./PrivateContributorsPage").then((module) => ({ default: module.PrivateContributorsPage })));
 const ReviewKnowledgeTool = lazy(() => import("./ReviewKnowledgeTool").then((module) => ({ default: module.ReviewKnowledgeTool })));
 const TestSuitesPage = lazy(() => import("./TestSuitesPage").then((module) => ({ default: module.TestSuitesPage })));
-const CiRunMapPage = lazy(() => import("./CiRunMapPage").then((module) => ({ default: module.CiRunMapPage })));
 
 function FeedbackIcon() {
   return <Text aria-hidden style={styles.glyph}>✎</Text>;
@@ -63,6 +63,7 @@ function TestSuitesIcon() {
 const TOOLS = [
   { id: "feedbacks", label: "Feedbacks", description: "Review and edit feedback", Icon: FeedbackIcon },
   { id: "git-workflow", label: "Git Workflow", description: "Track active work and PRs", Icon: GitWorkflowIcon },
+  { id: "ci-run-map", label: "CI Pipeline", description: "Open PR queue and live run graphs", Icon: GitWorkflowIcon },
   { id: "review-knowledge", label: "Review Knowledge", description: "Reusable review rules and outcomes", Icon: TestSuitesIcon },
   { id: "players", label: "Active Players", description: "Online players and activity", Icon: PlayersIcon },
   { id: "games", label: "Games Control", description: "Availability and game activity", Icon: GamesIcon },
@@ -71,7 +72,6 @@ const TOOLS = [
   { id: "economy", label: "AC Economy", description: "Review AC earned and spent", Icon: EconomyIcon },
   { id: "contributors", label: "Private Contributors", description: "Manage contributor and MCP access", Icon: ContributorsIcon },
   { id: "test-suites", label: "Test Suites", description: "CI suites, pass rates, timings and tests", Icon: TestSuitesIcon },
-  { id: "ci-run-map", label: "CI Pipeline", description: "Open PR queue and live run graphs", Icon: GitWorkflowIcon },
   { id: "startup", label: "Performance", description: "Current session startup and game timings", Icon: StartupIcon },
 ] as const;
 
@@ -103,6 +103,14 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     const timer = setInterval(() => void load(), 10_000);
     return () => { cancelled = true; clearInterval(timer); };
   }, [apiBase, token, tool]);
+
+  if (tool === "ci-run-map") {
+    return (
+      <Suspense fallback={null}>
+        <CiRunMapPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
+      </Suspense>
+    );
+  }
 
   if (tool === "players") {
     return (
@@ -186,14 +194,6 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
     );
   }
 
-  if (tool === "ci-run-map") {
-    return (
-      <Suspense fallback={null}>
-        <CiRunMapPage apiBase={apiBase} token={token} onBack={() => setTool(null)} onClose={onClose} />
-      </Suspense>
-    );
-  }
-
   if (tool === "test-suites") {
     return (
       <Suspense fallback={null}>
@@ -216,7 +216,8 @@ export function DeveloperTools({ apiBase, token, canReloadAc, onOwnBalanceChange
           <Text style={styles.copy}>Tools for authorized developers. Changes here affect live data.</Text>
           <ScrollView style={styles.toolScroll} contentContainerStyle={[styles.toolList, wide && styles.toolGrid]}>
             {TOOLS.map(({ id, label, description, Icon }) => {
-              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup" || id === "ci-run-map") && Platform.OS !== "web") return null;
+              if (id === "ci-run-map" && Platform.OS !== "web") return null;
+              if ((id === "git-workflow" || id === "review-knowledge" || id === "startup") && Platform.OS !== "web") return null;
               // Every developer sees Reload AC, but only a whitelisted email can use it.
               const locked = id === "reload" && !canReloadAc;
               return (
