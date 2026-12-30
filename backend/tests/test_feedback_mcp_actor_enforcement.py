@@ -194,3 +194,53 @@ def test_login_matching_is_case_insensitive(client, github, monkeypatch, login):
     finally:
         with db.get_connection() as connection:
             connection.execute("DELETE FROM approved_contributors WHERE github_login_lower = 'jayeshvenkat-other'")
+
+
+def test_owner_record_review_learning_requires_grok_bot(client, github, monkeypatch):
+    from app import review_knowledge
+    owner = token_for(client, github, "jayeshvenkat")
+    seen = []
+
+    def capture(name, arguments, identity):
+        seen.append(arguments.get("reviewer_actor"))
+        return {"recorded": arguments.get("reviewer_actor")}
+
+    monkeypatch.setattr(review_knowledge, "dispatch", capture)
+    for actor in ("review", "ci-agent", "code-review", "build"):
+        result = call(client, owner, "record_review_learning", pr_number=1234, review_id=901,
+                      reviewed_sha="1" * 40, reviewer_actor=actor)
+        assert result["isError"] is True, result
+        assert result["content"][0]["text"] == expected("reviewer_actor")
+    assert seen == []
+    accepted = ok(call(client, owner, "record_review_learning", pr_number=1234, review_id=901,
+                       reviewed_sha="1" * 40, reviewer_actor="grok-bot"))
+    assert accepted["recorded"] == "grok-bot"
+    contributor = token_for(client, github, "second-writer")
+    kept = ok(call(client, contributor, "record_review_learning", pr_number=1234, review_id=901,
+                   reviewed_sha="1" * 40, reviewer_actor="review"))
+    assert kept["recorded"] == "review"
+
+
+def test_owner_ask_maintainer_requires_grok_bot(client, github, monkeypatch):
+    from app import bot_collaboration
+    owner = token_for(client, github, "jayeshvenkat")
+    seen = []
+
+    def capture(name, arguments, identity):
+        seen.append(arguments.get("actor"))
+        return {"actor": arguments.get("actor")}
+
+    monkeypatch.setattr(bot_collaboration, "dispatch", capture)
+    for actor in ("review", "build", "ci-agent"):
+        result = call(client, owner, "ask_maintainer", pr_number=1234, actor=actor,
+                      topic="pr_status", question="Is this waiting?", idempotency_key="ask-owner")
+        assert result["isError"] is True, result
+        assert result["content"][0]["text"] == expected("actor")
+    assert seen == []
+    accepted = ok(call(client, owner, "ask_maintainer", pr_number=1234, actor="grok-bot",
+                       topic="pr_status", question="Is this waiting?", idempotency_key="ask-owner"))
+    assert accepted["actor"] == "grok-bot"
+    contributor = token_for(client, github, "second-writer")
+    kept = ok(call(client, contributor, "ask_maintainer", pr_number=1234, actor="chatgpt",
+                   topic="pr_status", question="Is this waiting?", idempotency_key="ask-contributor"))
+    assert kept["actor"] == "chatgpt"

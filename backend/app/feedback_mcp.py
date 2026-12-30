@@ -455,6 +455,8 @@ FEEDBACK_WRITE_ACTORS = {
     "create_feedback": ("reporter_actor",),
     "triage_feedback": ("reporter_actor", "fixer_actor"),
     "close_feedback": ("fixer_actor",),
+    "record_review_learning": ("reviewer_actor",),
+    "ask_maintainer": ("actor",),
 }
 
 
