@@ -61,7 +61,7 @@ const prEvent = (number, action, labels = [], draft = true) => ({
 
 test("only Lobby startup runs on pull requests; multiplayer and preview are called workflows", () => {
   const files = readdirSync(new URL(".github/workflows/", root)).filter((f) => /\.ya?ml$/.test(f)).sort();
-  const expectedFiles = ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml"];
+  const expectedFiles = ["browser-tests.yml", "enforce-rules-review.yml", "isolated-preview.yml", "lobby-smoke.yml", "maintainer-approval-label.yml", "multiplayer-browser.yml", "pr-owner-labels.yml", "test-catalog-post-merge.yml"];
   // The conflict-draft workflow is proposed separately; include it once installed.
   if (files.includes("conflict-draft.yml")) expectedFiles.push("conflict-draft.yml");
   assert.deepEqual(files, expectedFiles.sort());
