@@ -30,11 +30,11 @@ Rules: <sha>
 
 ## Lessons
 
-<!-- Non-blocking. Call list_lessons with your PR number or changed paths, then list a few lessons:
+<!-- Non-blocking. Call list_feedback with has_learning: true, filtered by scope, game or tag, then list a few lessons:
 - #<feedback id>: applied
 - #<id>: n/a, <reason>
 If none apply, replace this section with one line:
-Lessons: none relevant (list_lessons <how called>)
+Lessons: none relevant (list_feedback <how called>)
 A missing or empty Lessons section only produces a warning. -->
 
 ## Checklist

@@ -28,7 +28,7 @@
     }
   ],
   "total_suites": 26,
-  "total_tests": 1628,
+  "total_tests": 1629,
   "suites": [
     {
       "suite_name": "security",
@@ -5078,7 +5078,7 @@
       "type_label": "Unit",
       "workflow_name": "Lobby startup",
       "description": "Node built-in unit tests covering client models, rules, CI planners, and docs.",
-      "test_count": 878,
+      "test_count": 879,
       "tests": [
         {
           "test_id": "tools/ac-economy.test.mjs::numbers, dates and missing values are written for people",
@@ -10511,6 +10511,14 @@
           "file_path": "tools/pr-lessons.test.mjs",
           "line_number": 145,
           "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L145"
+        },
+        {
+          "test_id": "tools/pr-lessons.test.mjs::template and warning direct agents to the available list_feedback tool",
+          "test_name": "template and warning direct agents to the available list_feedback tool",
+          "description": "Template and warning direct agents to the available list_feedback tool.",
+          "file_path": "tools/pr-lessons.test.mjs",
+          "line_number": 162,
+          "github_url": "https://github.com/Jayesh-Gaming-World/Game-Arena/blob/main/tools/pr-lessons.test.mjs#L162"
         },
         {
           "test_id": "tools/pr-lifecycle-claims-docs.test.mjs::AGENTS.md and CONTRIBUTING.md point their workflow steps at the lifecycle-claims section",

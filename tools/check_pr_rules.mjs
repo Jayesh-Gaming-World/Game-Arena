@@ -87,7 +87,7 @@ export function trailingTitleFeedbackId(title = "") {
 
 /**
  * Locate the PR's Lessons content. Supports a "## Lessons" heading (any level)
- * and the single-line form "Lessons: none relevant (list_lessons ...)".
+ * and the single-line form "Lessons: none relevant (list_feedback ...)".
  * A heading section ends at the next heading, a horizontal rule, or an
  * unbulleted PR metadata line, so the PR's own Feedback line still counts.
  */
@@ -295,8 +295,8 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   }
   if (!hasLessons) {
     warnings.push(
-      "PR body has no Lessons section or it is empty. Call list_lessons with your PR number or changed paths " +
-        'and list the lessons, or write "Lessons: none relevant (list_lessons <how called>)". ' +
+      "PR body has no Lessons section or it is empty. Call list_feedback with has_learning: true, filtered by scope, game or tag, " +
+        'and list the lessons, or write "Lessons: none relevant (list_feedback <how called>)". ' +
         "This warning does not block the PR.",
     );
   }

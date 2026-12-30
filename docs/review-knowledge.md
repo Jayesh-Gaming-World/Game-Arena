@@ -88,7 +88,7 @@ the merged cohort. There are no GitHub mutations in these tools.
 
 ## PR Lessons section (non-blocking)
 
-- **Build Agents:** Before opening a PR and before marking it ready, call `list_lessons` with your PR number or changed paths (for example `list_lessons({ pr_number: 123 })` or `list_lessons({ paths: ["tools/check_pr_rules.mjs"] })`). Apply the relevant lessons, then fill in the PR's Lessons section with one line or a few bullets.
-- **Format:** Write a short list under `## Lessons`, using `#<feedback id>: applied` or `#<id>: n/a, <reason>`. If none apply, write the single line `Lessons: none relevant (list_lessons <how called>)`.
+- **Build Agents:** Before opening a PR and before marking it ready, call `list_feedback` with `has_learning: true`, filtered by `scope`, `game` or `tag` (for example `list_feedback({ has_learning: true, scope: "all_games" })`, `list_feedback({ has_learning: true, game: "fast_hoops" })` or `list_feedback({ has_learning: true, tag: "ci" })`). `list_lessons` is planned and not built yet (PR #356 adds it). Apply the relevant lessons, then fill in the PR's Lessons section with one line or a few bullets.
+- **Format:** Write a short list under `## Lessons`, using `#<feedback id>: applied` or `#<id>: n/a, <reason>`. If none apply, write the single line `Lessons: none relevant (list_feedback <how called>)`.
 - **Non-blocking:** `enforce-rules` only prints a warning when the Lessons section is missing or empty. This never fails or holds up a PR. Lesson ids inside the Lessons section are exempt from the one-feedback-item rule; keep the PR's own `Feedback: #<id>` line outside that section.
 - **Code Review Agent:** Checks the Lessons section during review and may ask, as a non-blocking comment, about a clearly relevant lesson that was skipped.

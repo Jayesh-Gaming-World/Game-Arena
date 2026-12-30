@@ -60,7 +60,7 @@ test("other feedback references outside the Lessons section still fail", () => {
     own + "## Lessons\n- #302: applied\n\n### Notes\nSee feedback #270.",
     own + "## Lessons\n- #302: applied\n\n---\nSee feedback #270.",
     own + "## Lessons\n- #302: applied\n\nFeedback: #270",
-    own + "Lessons: none relevant (list_lessons paths)\nSee feedback #270.",
+    own + "Lessons: none relevant (list_feedback tag=ci)\nSee feedback #270.",
     own + "Lessons: #302: applied\n- feedback #270: applied",
     own + "Lessons:\n- #302: applied\n\nSee feedback #270.",
     own + "<!--\n## Lessons\n-->\nSee feedback #270.",
@@ -97,7 +97,7 @@ test("missing or empty Lessons only warns and the enforce-rules CLI exits 0", ()
     own + "## Lessons\n- \n- \n",
     own + "Lessons:",
     own + "Lessons: <!-- fill this in -->",
-    own + "<!-- Lessons: none relevant (list_lessons paths) -->",
+    own + "<!-- Lessons: none relevant (list_feedback tag=ci) -->",
     filledTemplate,
   ];
   for (const body of bodies) {
@@ -124,7 +124,7 @@ test("PR template contains a Lessons section that accepts a list or the single-l
   assert.match(template, /^## Lessons$/m);
   assert.ok(template.includes("#<feedback id>: applied"));
   assert.ok(template.includes("#<id>: n/a, <reason>"));
-  assert.ok(template.includes("Lessons: none relevant (list_lessons <how called>)"));
+  assert.ok(template.includes("Lessons: none relevant (list_feedback <how called>)"));
 
   const filled = template
     .replace("Feedback: `#<id>`", "Feedback: `#93`")
@@ -132,8 +132,8 @@ test("PR template contains a Lessons section that accepts a list or the single-l
     .replace("## Lessons", "## Lessons\n\n- feedback #270: applied\n- #302: n/a, unrelated");
   for (const body of [
     filled,
-    own + "Lessons: none relevant (list_lessons paths=tools/check_pr_rules.mjs)",
-    own + "## Lessons\n\nLessons: none relevant (list_lessons pr_number=1)",
+    own + "Lessons: none relevant (list_feedback scope=all_games)",
+    own + "## Lessons\n\nLessons: none relevant (list_feedback game=fast_hoops)",
   ]) {
     const cli = runCli(body);
     assert.equal(cli.status, 0, body + "\n" + cli.stdout + cli.stderr);
@@ -151,8 +151,31 @@ test("AGENTS.md, CONTRIBUTING.md and review knowledge document the non-blocking 
     const end = rest.search(/\n## /);
     const section = end >= 0 ? rest.slice(0, end) : rest;
     assert.match(section, /Build Agents/);
-    assert.match(section, /list_lessons/);
+    assert.match(section, /list_feedback/);
+    assert.ok(section.includes("has_learning: true"));
+    assert.match(section, /list_lessons. is planned and not built yet/);
     assert.match(section, /never fails or holds up a PR/);
     assert.match(section, /Code Review Agent/);
+  }
+});
+
+test("template and warning direct agents to the available list_feedback tool", () => {
+  const warnings = lessonWarning(evaluatePrRules(pr(own)));
+  assert.equal(warnings.length, 1);
+  for (const text of [template, warnings[0]]) {
+    assert.match(text, /list_feedback with has_learning: true, filtered by scope, game or tag/);
+    assert.doesNotMatch(text, /list_lessons/);
+  }
+  for (const file of ["../CONTRIBUTING.md", "../docs/review-knowledge.md"]) {
+    const doc = readFileSync(new URL(file, import.meta.url), "utf8");
+    const start = doc.indexOf("## PR Lessons section (non-blocking)");
+    assert.ok(start >= 0, file);
+    const rest = doc.slice(start + 3);
+    const end = rest.search(/\n## /);
+    const section = end >= 0 ? rest.slice(0, end) : rest;
+    for (const filter of ["scope", "game", "tag"]) {
+      assert.ok(section.includes("list_feedback({ has_learning: true, " + filter + ":"), file + " " + filter);
+    }
+    assert.doesNotMatch(section, /call .list_lessons|list_lessons\(\{/);
   }
 });
