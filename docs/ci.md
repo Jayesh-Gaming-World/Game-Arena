@@ -25,9 +25,31 @@ Neither local check deploys the app or initiates a rollback.
 Feedback #250 speeds up the mandatory `security` check without adding runners
 or renaming it. `tools/test-backend.sh` runs the backend suite with
 `pytest-xdist` (`python3 -m pytest -q -n auto --dist load`), so one worker
-process runs per CPU available to the single `security` runner (4 on
+process runs per CPU available to each backend runner (4 on
 `ubuntu-latest`). `pytest-xdist` is pinned in `backend/requirements.txt`,
 which the script already installs.
+
+Feedback #399 retains the required check name `security` as a fail-closed
+aggregate. `security-prepare` selects tests, runs the database guard, and
+publishes the exact-run web artifact once. `security-backend` uses at most two
+independent runners, each with its own disposable PostgreSQL service and its
+own xdist workers. The planner partitions selected test files without overlap,
+using measured per-file testcase duration estimates. An unknown selection
+widens to the full backend inventory; new files receive a conservative estimate.
+`security-node` runs the selected Node tests and catalog validation concurrently
+with the shards. The final `security` job requires every selected shard and the
+Node job to pass, combines the exact-run JUnit artifacts for one backend
+telemetry report, and verifies cache-header coverage. Missing or unexpected
+reports fail the gate. Empty backend scope is allowed only when no web tests
+are required. Main and manual runs retain the entire suite.
+
+The measured baseline was 8m48s on main (run 52719860137; 404s pytest,
+38s Node, ~37s web build). The initial timing snapshot comes from the isolated
+1,518-test run on commit d18740e8. Re-measure main and a scoped PR after the
+change, including queue wait, slowest shard, aggregation, and total runner
+minutes. A faster critical path is the goal; the estimate is not a benchmark.
+If the extra runners hurt overall throughput, revert the sharding change
+without reducing coverage.
 
 **Per-worker database isolation.** Tests truncate tables, so parallel workers
 must never share a database. `backend/tests/conftest.py` still accepts only
@@ -190,11 +212,14 @@ Worst-case concurrent jobs for one run:
 
 | Workflow | Jobs that can run together | Pull request | `main` / manual |
 | --- | --- | --- | --- |
-| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security`, `game-performance` and `watchdog`. `ci-admission` replaces `plan` after it finishes, and on `main` `production-alias` replaces `ci-admission` after it finishes. | 5 | 4 |
+| Lobby startup | `plan`, `enforce-rules` (pull requests only), `security-prepare`, `game-performance` and `watchdog`. `ci-admission` replaces `plan`; after prepare, admission, game-performance and watchdog finish, at most two backend shards and one Node job run, then `security` aggregates. On `main`, `production-alias` replaces `ci-admission`. | 5 | 4 |
 | **Total** | | **5** | **4** |
 
-During the initial phase, `plan`, `enforce-rules`, `security`,
-`game-performance` and `watchdog` start together. `ci-admission` starts after
+During the initial phase, `plan`, `enforce-rules`, `security-prepare`,
+`game-performance` and `watchdog` start together. The shard phase waits for
+prepare, admission, game-performance and watchdog to finish; two backend jobs
+and one Node job can then coexist with at most one enforce-rules or production
+alias job. `ci-admission` starts after
 `plan` finishes, even if `plan` failed, which keeps the run at no more than 5 jobs. On
 `main` and manual runs `ci-admission` always reports admitted and does not call
 the GitHub API. A failure watcher starts only after the job it watches fails.
@@ -335,9 +360,10 @@ only calls the API for issue events when a priority label is present.
 ## Shared build artifacts and browser shards
 
 Feedback #255 removes redundant Expo exports on selected Lobby browser runners.
-In Lobby startup, `security` still runs the web build when the changed files
-need it, plus chunk-budget checks and backend/Node tests; its successful
-artifact is published under the exact candidate revision and workflow attempt.
+In Lobby startup, `security-prepare` runs the web build when the changed files
+need it and publishes the artifact under the exact candidate revision and
+workflow attempt. Backend and Node runners reuse that artifact without
+rebuilding; `security` is the aggregate gate.
 In Browser tests, `browser-build` builds the shared web output once
 (feedback #371).
 Every Lobby matrix job verifies the artifact SHA-256, clean build revision and

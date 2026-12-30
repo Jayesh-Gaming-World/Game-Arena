@@ -339,34 +339,20 @@ jobs:
           fi
           exit 0
 
-  security:
-    # security also runs on manual runs now that manual runs no longer build
-    # the browser artifact (feedback #371). Title or body edits only re-run enforce-rules.
+
+  security-prepare:
+    # Prepare the exact candidate and shard plan on full Lobby startup runs.
+    # Title or body edits only re-run enforce-rules.
     if: >-
       (github.event_name != 'pull_request' || github.event.action != 'edited') &&
       (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: arena_ci
-          POSTGRES_PASSWORD: local_ci_only
-          POSTGRES_DB: arena_test
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -U arena_ci -d arena_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: write
-      # Post the CI stopped comment when this mandatory check fails (feedback #260).
-      issues: write
+    outputs:
+      node: ${{ steps.scope.outputs.node }}
+      web: ${{ steps.scope.outputs.web }}
+      backend_matrix: ${{ steps.scope.outputs.backend_matrix }}
+      backend_required: ${{ steps.scope.outputs.backend_required }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -431,8 +417,10 @@ jobs:
               echo "backend=$backend_scope" >> "$GITHUB_OUTPUT"
             fi
           fi
+          python3 tools/ci-security-shards.py plan "$GITHUB_OUTPUT"
           grep -E '^(backend|node|web)=' "$GITHUB_OUTPUT" | cut -c1-400
       - name: Install npm dependencies (root and client)
+        if: steps.scope.outputs.web == 'true'
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix client --ignore-scripts --no-audit --no-fund
@@ -452,29 +440,120 @@ jobs:
           compression-level: 1
           if-no-files-found: error
       - run: python3 tools/check_db_guard.py
+
+  # Two file-balanced shards, each with its own PostgreSQL service and xdist workers.
+  security-backend:
+    name: security-backend (${{ matrix.shard }})
+    needs: [security-prepare, ci-admission, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      needs.security-prepare.result == 'success' &&
+      needs.ci-admission.result == 'success' &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted') &&
+      needs.security-prepare.outputs.backend_required == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.security-prepare.outputs.backend_matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: arena_ci
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: arena_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U arena_ci -d arena_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Download exact candidate web artifact
+        if: needs.security-prepare.outputs.web == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web
+      - name: Unpack exact candidate web artifact
+        if: needs.security-prepare.outputs.web == 'true'
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
       - name: Run backend tests against disposable Postgres
         id: backend-tests
-        if: steps.scope.outputs.backend != ''
         env:
           TEST_DATABASE_URL: postgres://arena_ci:local_ci_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/arena_test
           PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/backend-results.xml --durations=25
-          BACKEND_SCOPE: ${{ steps.scope.outputs.backend }}
+          BACKEND_SCOPE: ${{ matrix.paths }}
         run: |
-          if [ "$BACKEND_SCOPE" = "all" ]; then
-            bash tools/test-backend.sh
-          else
-            bash tools/test-backend.sh $BACKEND_SCOPE
-          fi
-      - name: Report backend pytest telemetry
-        if: always() && steps.backend-tests.outcome != 'skipped'
-        env:
-          GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
-          CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node tools/report-ci-test-suite.mjs --suite "security" --type backend --junit "${{ runner.temp }}/backend-results.xml" --status "${{ steps.backend-tests.outcome }}"
-      - name: Verify no cache-header tests were skipped
-        if: steps.scope.outputs.web == 'true'
-        run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
+          test -n "$BACKEND_SCOPE"
+          bash tools/test-backend.sh $BACKEND_SCOPE
+      - name: Publish backend shard JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-pytest-${{ github.sha }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-results.xml
+          retention-days: 1
+          if-no-files-found: error
+
+  # Runs concurrently with the backend shards once the short initial gates finish.
+  security-node:
+    needs: [security-prepare, ci-admission, game-performance, watchdog]
+    if: >-
+      !cancelled() &&
+      needs.security-prepare.result == 'success' &&
+      needs.ci-admission.result == 'success' &&
+      needs.game-performance.result == 'success' &&
+      needs.watchdog.result == 'success' &&
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+      - name: Install npm dependencies (root and client)
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix client --ignore-scripts --no-audit --no-fund
+      - name: Download exact candidate web artifact
+        if: needs.security-prepare.outputs.web == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: arena-web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arena-web
+      - name: Unpack exact candidate web artifact
+        if: needs.security-prepare.outputs.web == 'true'
+        run: bash tools/ci-web-artifact.sh unpack "$RUNNER_TEMP/arena-web"
       # Feedback #379: pull requests never commit the generated test catalog, so
       # check on every run that the generator still runs cleanly and writes a
       # valid catalog to a temporary file. The committed catalog is not compared.
@@ -482,9 +561,9 @@ jobs:
         run: node tools/check-test-catalog.mjs
       - name: Run Node test suites
         id: node-tests
-        if: steps.scope.outputs.node != ''
+        if: needs.security-prepare.outputs.node != ''
         env:
-          NODE_SCOPE: ${{ steps.scope.outputs.node }}
+          NODE_SCOPE: ${{ needs.security-prepare.outputs.node }}
         run: |
           if [ "$NODE_SCOPE" = "all" ]; then
             node --test tools/*.test.mjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=/tmp/node-junit.xml
@@ -498,6 +577,62 @@ jobs:
           CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/report-ci-test-suite.mjs --suite "Node unit tests" --type unit --junit /tmp/node-junit.xml --status "${{ steps.node-tests.outcome }}"
+
+  # The original mandatory check is a fail-closed aggregate, never a partial pass.
+  security:
+    name: security
+    needs: [security-prepare, security-backend, security-node]
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || github.event.action != 'edited') &&
+      (github.event_name != 'pull_request' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ci:admitted')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+      # Post the CI stopped comment when this mandatory check fails (feedback #260).
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Require all selected security jobs
+        if: >-
+          needs.security-prepare.result != 'success' ||
+          needs.security-node.result != 'success' ||
+          (needs.security-prepare.outputs.backend_required != 'true' && needs.security-prepare.outputs.backend_required != 'false') ||
+          (needs.security-prepare.outputs.backend_required == 'true' && needs.security-backend.result != 'success') ||
+          (needs.security-prepare.outputs.backend_required == 'false' && needs.security-backend.result != 'skipped')
+        run: |
+          echo "::error::A required security job failed, was cancelled, or did not run."
+          exit 1
+      - name: Download exact backend shard reports
+        if: always() && needs.security-prepare.outputs.backend_required == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: security-pytest-${{ github.sha }}-${{ github.run_attempt }}-shard-*
+          path: ${{ runner.temp }}/security-reports
+      - name: Combine all expected backend reports
+        if: always() && needs.security-prepare.outputs.backend_required == 'true'
+        env:
+          BACKEND_SHARD_MATRIX: ${{ needs.security-prepare.outputs.backend_matrix }}
+        run: |
+          python3 tools/ci-security-shards.py combine "$BACKEND_SHARD_MATRIX" "$RUNNER_TEMP/security-reports" "$RUNNER_TEMP/backend-results.xml" --prefix "security-pytest-${{ github.sha }}-${{ github.run_attempt }}-"
+      - name: Report combined backend pytest telemetry
+        if: always() && needs.security-prepare.outputs.backend_required == 'true'
+        env:
+          GAME_ARENA_CI_METRICS_URL: ${{ vars.GAME_ARENA_CI_METRICS_URL }}
+          CI_TEST_METRICS_SECRET: ${{ secrets.CI_TEST_METRICS_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/report-ci-test-suite.mjs --suite "security" --type backend --junit "${{ runner.temp }}/backend-results.xml" --status "${{ needs.security-backend.result }}"
+      - name: Verify no cache-header tests were skipped
+        if: needs.security-prepare.outputs.web == 'true'
+        run: python3 tools/verify-cache-header-results.py "$RUNNER_TEMP/backend-results.xml"
 
       - name: Cancel the pull request run after security fails
         # Fail-fast PR CI (feedback #260): only on pull requests, only after a
@@ -828,7 +963,7 @@ jobs:
   # only re-run enforce-rules, so edited runs send nothing.
   notify-green:
     name: notify-green
-    needs: [plan, ci-admission, enforce-rules, security, game-performance, watchdog, production-alias, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
+    needs: [plan, ci-admission, enforce-rules, security-prepare, security-backend, security-node, security, game-performance, watchdog, production-alias, gate-fail-fast-enforce-rules, gate-fail-fast-security, gate-fail-fast-game-performance, gate-fail-fast-watchdog]
     if: >-
       !cancelled() &&
       !contains(needs.*.result, 'failure') &&
