@@ -15,7 +15,8 @@ const run = files => BROWSER_CHECKS.filter(check => affectedChecks({ event: "pul
 const pr = files => affectedChecks({ event: "pull_request", files });
 
 test("the check list matches the browser checks in the workflows", () => {
-  const lobby = readFileSync(new URL("../.github/workflows/lobby-smoke.yml", import.meta.url), "utf8");
+  // Feedback #371: the Lobby browser matrix runs in the separate browser workflow.
+  const lobby = readFileSync(new URL("../.github/workflows/browser-tests.yml", import.meta.url), "utf8");
   // Feedback #237: the plan job builds the dynamic matrix from LOBBY_MATRIX.
   const matrix = new Set(LOBBY_MATRIX.map(entry => entry.suite));
   assert.deepEqual(new Set(BROWSER_CHECKS), new Set([...matrix, "browser", "two-players"]));

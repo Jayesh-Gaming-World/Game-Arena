@@ -6,7 +6,7 @@ import { LOBBY_MATRIX } from "./ci-affected-checks.mjs";
 import { browserCommands } from "./ci-browser-suites.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
-const workflows = [".github/workflows/lobby-smoke.yml", ".github/workflows/multiplayer-browser.yml"];
+const workflows = [".github/workflows/browser-tests.yml", ".github/workflows/multiplayer-browser.yml"];
 const guide = read("docs/ci.md");
 
 for (const workflow of workflows) {
