@@ -9,6 +9,7 @@ type Queue = {
 
 type Options = {
   owner: string;
+  isCurrentOwner?: () => boolean;
   headers: Record<string, string>;
   apply: Record<Progress["game"], (wallet: WalletState) => void>;
   request: (path: string, init: RequestInit) => Promise<WalletState>;
@@ -19,9 +20,12 @@ type Options = {
 
 // One identity-scoped session owns the sender, retry timer and online listener.
 // The shell owns identity changes and wallet state; this module owns delivery.
-export function startChallengeProgressSession({ owner, headers, apply, request, createQueue, notify, online }: Options) {
+export function startChallengeProgressSession({ owner, headers, apply, request, createQueue, notify, online, isCurrentOwner = () => true }: Options) {
   let active = true;
   const queue = createQueue(async ({ game, data }) => {
+    // Keep unsent reports scoped to their original owner even before React
+    // runs the previous session's cleanup.
+    if (!active || !isCurrentOwner()) throw Error("Challenge owner changed before delivery");
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), 12000);
     try {
@@ -31,7 +35,7 @@ export function startChallengeProgressSession({ owner, headers, apply, request, 
         body: JSON.stringify({ ...data, expected_scope: owner }),
         signal: abort.signal,
       });
-      if (active) apply[game](result);
+      if (active && isCurrentOwner()) apply[game](result);
     } finally {
       clearTimeout(timeout);
     }
