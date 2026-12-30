@@ -21,8 +21,8 @@ WORKDIR /app
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend ./backend
-COPY docs/review-knowledge-areas.json ./docs/review-knowledge-areas.json
 COPY --from=web /app/web ./web
+COPY docs/review-knowledge-areas.json ./docs/review-knowledge-areas.json
 ENV PYTHONPATH=/app/backend
 ENV HOST=0.0.0.0
 ENV PORT=8000
