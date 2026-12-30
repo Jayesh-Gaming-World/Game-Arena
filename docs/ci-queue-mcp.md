@@ -21,8 +21,10 @@ Authentication uses the existing GitHub OAuth and feedback read/write scopes.
 The server determines the caller's account, role and authorization; an agent
 slug is not a credential. Staff team membership comes from the server's
 `CI_QUEUE_TEAM_LOGINS` allowlist of approved contributors, and maintainer
-authority requires its configured stable GitHub identity. A maintainer agent
-may set `is_queue_owner` in its heartbeat; other agents must omit it.
+authority requires the authenticated OAuth writer's active Private Contributors
+Owner role and bound GitHub account ID. An Owner may set `is_queue_owner`
+in its heartbeat; other agents must omit it. A different live queue owner
+must release its designation or become idle before another Owner takes over.
 
 ## Agent workflow
 
