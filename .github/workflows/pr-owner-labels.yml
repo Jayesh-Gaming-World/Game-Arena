@@ -1,7 +1,8 @@
 name: PR owner labels
 
-# Reads each open pull request's Lifecycle-Owner line, applies the actor:*
-# label registered for that owner pair in docs/bots/owners.yml, and keeps one
+# Reads each open pull request's Lifecycle-Owner line, applies the actor:<name>
+# label exactly as that line names it (contributor actor names are free-form;
+# the jayeshVenkat account always uses actor:grok-bot), and keeps one
 # owner-tagged note per head for draft, conflicting, needs-main or ci-stopped
 # pull requests (feedback #350).
 #

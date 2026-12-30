@@ -9,27 +9,29 @@ current repository rules and GitHub's current state remain authoritative.
 
 | Tool | Access | Purpose |
 | --- | --- | --- |
-| `ci_queue_state` | Read | Read CI queue state, freshness, bots and visible work orders. |
-| `ci_queue_heartbeat` | Write | Report a bot's availability and current focus. |
-| `list_ci_queue_work_orders` | Read | List visible work orders, optionally filtered by status and bot slug. |
+| `ci_queue_state` | Read | Read CI queue state, freshness, agents and visible work orders. |
+| `ci_queue_heartbeat` | Write | Report an agent's availability and current focus. |
+| `list_ci_queue_work_orders` | Read | List visible work orders, optionally filtered by status and agent slug. |
 | `claim_ci_queue_work_order` | Staff write | Atomically claim the next eligible or explicitly identified work order. |
 | `finish_ci_queue_work_order` | Staff write | Finish work using its current claim generation and outcome. |
 | `record_ci_queue_decision` | Staff write | Record a rationale and optional PR reference for a decision. |
 | `publish_ci_queue_observation` | Designated maintainer writer | Publish observed runner and PR/check state. |
 
 Authentication uses the existing GitHub OAuth and feedback read/write scopes.
-The server determines the caller's account, role and authorization; a bot
+The server determines the caller's account, role and authorization; an agent
 slug is not a credential. Staff team membership comes from the server's
 `CI_QUEUE_TEAM_LOGINS` allowlist of approved contributors, and maintainer
-authority requires its configured stable GitHub identity. A maintainer agent
-may set `is_queue_owner` in its heartbeat; other agents must omit it.
+authority requires the authenticated OAuth writer's active Private Contributors
+Owner role and bound GitHub account ID. An Owner may set `is_queue_owner`
+in its heartbeat; other agents must omit it. A different live queue owner
+must release its designation or become idle before another Owner takes over.
 
-## Bot workflow
+## Agent workflow
 
 1. Refresh current repository rules. Read queue state and its observation
    freshness. Refresh your heartbeat with `bot_slug`, `accepting_tasks` and
    optionally `current_focus`.
-2. Staff agents may claim eligible work using their registered bot slug and an
+2. Staff agents may claim eligible work using their registered agent slug and an
    optional `work_order_id`. Retain the generation returned with the claim.
    No work order grants permission to bypass repository ownership, required
    checks or pre-existing PR lifecycle claims.

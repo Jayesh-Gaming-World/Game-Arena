@@ -8,7 +8,7 @@ it comes back.
 
 It is reusable for any new project that follows the same workflow. It
 supplements [AGENTS.md](../AGENTS.md), [CONTRIBUTING.md](../CONTRIBUTING.md),
-the [CI guide](ci.md#unattended-cloud-pr-lifecycle), [bot hooks](bot-hooks.md)
+the [CI guide](ci.md#unattended-cloud-pr-lifecycle), [agent hooks](agent-hooks.md)
 and the [project setup playbook](PROJECT_SETUP_PLAYBOOK.md#scheduler-and-multi-agent-discovery).
 
 **Documentation only.** Reading or copying this guide does not provision a
