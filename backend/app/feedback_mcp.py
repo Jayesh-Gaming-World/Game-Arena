@@ -14,7 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from app import bot_actions, bot_collaboration, ci_queue, lesson_catalog, mcp_oauth, pr_lifecycle, review_knowledge
+from app import bot_actions, bot_collaboration, ci_queue, lesson_catalog, mcp_oauth, pr_inbox, pr_lifecycle, review_knowledge
 from app.contributors import is_approved_contributor
 from app.mcp_oauth import READ, WRITE, Identity
 from app.db import get_connection
@@ -304,7 +304,7 @@ TOOLS.extend(
 )
 LIFECYCLE_TOOL_NAMES = frozenset(item["name"] for item in pr_lifecycle.TOOL_DEFINITIONS)
 BOT_COLLABORATION_TOOL_NAMES = frozenset(item["name"] for item in bot_collaboration.TOOL_DEFINITIONS)
-MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning", "list_maintainer_apps"))
+MAINTAINER_BOT_TOOLS = frozenset(("list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning", "list_maintainer_apps", *pr_inbox.MAINTAINER_TOOLS))
 BOT_COLLABORATION_READ_TOOLS = frozenset(("get_request_status", "list_my_requests"))
 TOOLS.extend(
     _tool(item["name"], item["title"], item["description"],
@@ -312,6 +312,14 @@ TOOLS.extend(
           READ if item["name"] in BOT_COLLABORATION_READ_TOOLS else WRITE,
           read_only=item["read_only"])
     for item in bot_collaboration.TOOL_DEFINITIONS
+)
+PR_INBOX_TOOL_NAMES = pr_inbox.TOOL_NAMES
+TOOLS.extend(
+    _tool(item["name"], item["title"], item["description"],
+          _schema(item["properties"], tuple(item["required"])),
+          READ if item["name"] in pr_inbox.READ_ONLY_TOOLS else WRITE,
+          read_only=item["read_only"])
+    for item in pr_inbox.TOOL_DEFINITIONS
 )
 REVIEW_KNOWLEDGE_TOOL_NAMES = frozenset(review_knowledge.TOOL_DEFINITIONS)
 TOOLS.extend(
@@ -508,6 +516,13 @@ def _call(name: str, arguments: dict, identity: Identity) -> object:
         try:
             return bot_collaboration.dispatch(name, arguments, identity)
         except bot_collaboration.BotCollaborationError as error:
+            raise ToolError(str(error)) from error
+    if name in PR_INBOX_TOOL_NAMES:
+        if name in pr_inbox.MAINTAINER_TOOLS and not pr_inbox.is_maintainer(identity):
+            raise ToolError("This tool requires an active maintainer in approved_contributors.")
+        try:
+            return pr_inbox.dispatch(name, arguments, identity)
+        except pr_inbox.PrInboxError as error:
             raise ToolError(str(error)) from error
     if name in REVIEW_KNOWLEDGE_TOOL_NAMES:
         try:
