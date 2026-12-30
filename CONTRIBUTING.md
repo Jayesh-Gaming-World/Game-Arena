@@ -918,7 +918,7 @@ therefore be one whose heavy CI was skipped. Review or merge a pull request only
 `ci-admission` summary (or its `Admitted: yes — heavy CI will run` step
 through the Actions jobs API) and every selected check. Pushes to `main` and
 manual runs are always admitted. See
-[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-3-pull-requests-at-a-time).
+[admission with `ci:admitted`](docs/ci.md#admission-with-ciadmitted-5-pull-requests-at-a-time).
 
 ## Verify and finish
 
