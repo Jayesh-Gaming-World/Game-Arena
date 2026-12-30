@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PROTECTED_PATHS } from "./check_pr_rules.mjs";
+import { PROTECTED_PATHS, PROTECTED_PREFIXES } from "./check_pr_rules.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const HEADING = "## Protected repository files — mandatory pre-submission validation";
@@ -29,6 +29,10 @@ const CONTRACT = [
   ["report the dependency and request a separate maintainer-owned change", /If the task requires a protected-file modification, report the dependency to the maintainer and request a separate maintainer-owned change/],
   ["never rely on CI to catch unauthorized changes", /Never intentionally submit unauthorized protected-file changes or rely on CI to catch them/],
   ["applies to every human, AI assistant, agent, and automated scheduler", /applies to every human, AI assistant, agent, and automated scheduler/],
+  ["authenticated maintainer authorship", /using its own authenticated GitHub maintainer login/],
+  ["App authorship optional", /GitHub App `game-arena-grok-bot\[bot\]` remains optional/],
+  ["independent human approval", /different eligible human GitHub maintainer principal from both the verified pull request author and its Lifecycle-Owner/],
+  ["CI-only non-self merge", /Only CI may merge, never its own PR or one owned by its own principal/],
   ["enforce-rules retained as secondary enforcement", /existing `enforce-rules` CI check is retained as a secondary enforcement mechanism/],
 ];
 
@@ -46,7 +50,7 @@ for (const doc of DOCS) {
   test(doc + " lists every protected path enforced by enforce-rules", () => {
     const body = section(doc);
     assert.ok(PROTECTED_PATHS.length > 0, "PROTECTED_PATHS must not be empty");
-    for (const p of PROTECTED_PATHS) {
+    for (const p of [...PROTECTED_PATHS, ...PROTECTED_PREFIXES]) {
       assert.ok(body.includes("`" + p + "`"), doc + " does not list protected path " + p);
     }
   });
@@ -92,5 +96,23 @@ test("protected-file docs say a current-head approval from a maintainer passes e
     const text = readFileSync(resolve(root, doc), "utf8").replace(/\s+/g, " ");
     assert.match(text, /APPROVED` review on that pull request's current head SHA/, doc);
     assert.match(text, /approval on an older head does not count/i, doc);
+  }
+});
+
+test("every protected path has both existing independent human code owners", () => {
+  const entries = readFileSync(resolve(root, ".github/CODEOWNERS"), "utf8")
+    .split(/\r?\n/).filter(line => line.trim() && !line.startsWith("#"))
+    .map(line => line.trim().split(/\s+/));
+  const hasBoth = owners => owners.includes("@jayeshVenkat") && owners.includes("@vsundramurthy");
+  for (const [path, ...owners] of entries) {
+    assert.ok(hasBoth(owners), path + " must retain both independent maintainers");
+  }
+  for (const prefix of PROTECTED_PREFIXES) {
+    assert.ok(entries.some(([path, ...owners]) => path === "/" + prefix + "**" && hasBoth(owners)), prefix);
+  }
+  for (const path of PROTECTED_PATHS) {
+    const effective = entries.filter(([pattern]) => pattern === "/" + path ||
+      (pattern.endsWith("/**") && ("/" + path).startsWith(pattern.slice(0, -2)))).at(-1);
+    assert.ok(effective && hasBoth(effective.slice(1)), path + " lacks two human code owners");
   }
 });

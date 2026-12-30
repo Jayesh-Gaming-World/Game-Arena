@@ -94,3 +94,13 @@ test("bot reviews are never looked up or trusted", async () => {
   const trusted = await resolveTrustedApprovers([rv("game-arena-grok-bot[bot]")], { source: "collaborator-permission" }, ctx, { fetchImpl: impl });
   assert.deepEqual(trusted, []);
 });
+
+test("protected author permission is independently resolved even without a review", async () => {
+  const { impl } = mockFetch({
+    "/collaborators/maintainer/permission": { body: { permission: "maintain" } },
+    "/collaborators/contributor/permission": { body: { permission: "write" } },
+  });
+  const config = { source: "collaborator-permission" };
+  assert.deepEqual(await resolveTrustedApprovers([], config, ctx, { fetchImpl: impl }, "maintainer"), ["maintainer"]);
+  assert.deepEqual(await resolveTrustedApprovers([], config, ctx, { fetchImpl: impl }, "contributor"), []);
+});

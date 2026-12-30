@@ -18,14 +18,14 @@ const sha = "49b8a76a102aac6ecf9f4d74eb1e04759debdadc";
 const fixture = {
   server_time: now,
   roles: ["build", "test", "fix", "ci", "review", "merge"], can_edit: true,
-  ci: { paused: false, max_running: 3, revision: 4 }, audit: [],
+  ci: { paused: false, max_running: 3, revision: 4, review_policy: "shadow_only", review_policy_activated_at: null }, audit: [],
   agents: [
     { agent_id: 1, login: "vsundramurthy", actor: "chatgpt", environment: "local", repo_access: true, workspace_write: true, docker_access: false, capabilities: ["build"], roles: ["build", "ci"], effective_roles: ["build", "ci"], enabled: true, maintainer: true, approved: true, concurrency_limit: 1, config_revision: 5, availability: "available", last_active_at: "2026-12-30T10:44:48Z" },
     { agent_id: 2, login: "vsundramurthy", actor: "grok-bot", environment: "local", repo_access: true, workspace_write: true, docker_access: true, capabilities: ["build", "test", "fix"], roles: ["build", "test", "fix"], effective_roles: ["build", "test", "fix"], enabled: true, maintainer: false, approved: true, concurrency_limit: 2, config_revision: 1, availability: "busy", last_active_at: "2026-12-30T10:44:54Z" },
     { agent_id: 3, login: "example-long-contributor-name", actor: "example-long-actor-name", environment: "cloud", repo_access: false, workspace_write: false, docker_access: false, capabilities: [], roles: ["build"], effective_roles: [], enabled: false, maintainer: false, approved: false, concurrency_limit: 1, config_revision: 3, availability: "inactive", last_active_at: "2026-12-30T10:10:00Z" },
   ],
   review_history: { mode: "shadow_only", review_currency: "historical_only", notice: "Historical only", reviews: [
-    { pr_number: 398, feedback_id: 398, head_sha: sha, owner_login: "example", owner_actor: "chatgpt", reviewer_login: "reviewer", reviewer_actor: "grok-bot", reviewer_environment: "local", reviewer_agent_id: 7, generation: 2, state: "verdict_submitted", verdict: "approved", findings: "<img src=x onerror=alert(1)> Reviewed exact candidate; no blocking findings.", ci_run_id: 20, observed_at: now, claimed_at: now, submitted_at: now, lease_expires_at: null },
+    { pr_number: 398, feedback_id: 398, head_sha: sha, owner_login: "example", owner_actor: "chatgpt", reviewer_login: "reviewer", reviewer_actor: "grok-bot", reviewer_environment: "local", reviewer_agent_id: 7, generation: 2, state: "verdict_submitted", policy_mode: "shadow_only", verdict: "approved", findings: "<img src=x onerror=alert(1)> Reviewed exact candidate; no blocking findings.", ci_run_id: 20, observed_at: now, claimed_at: now, submitted_at: now, lease_expires_at: null },
   ] },
 };
 
@@ -103,7 +103,11 @@ async function exercise(browser, viewport, mobile, label) {
           if (conflict) { conflict = false; response.agents[0].config_revision++; return route.fulfill({ status: 409, json: { detail: "Stale revision" } }); }
           if (path === `${BASE}/ci-settings`) {
             assert.equal(body.revision, response.ci.revision);
-            const old = response.ci; response.ci = { ...body, revision: old.revision + 1 };
+            const old = response.ci;
+            const activated = body.review_policy === "distributed_enforced"
+              ? (old.review_policy === "distributed_enforced" ? old.review_policy_activated_at : now) : null;
+            response.ci = { ...body, revision: old.revision + 1, review_policy_activated_at: activated };
+            response.review_history.mode = body.review_policy;
             response.audit.push({ event_id: writes.length, actor_user_id: 123, event: "ci_configured", agent_id: null, old, new: response.ci, created_at: now });
           } else {
             const agent = response.agents.find(a => path === `${BASE}/agents/${a.agent_id}`);
@@ -165,7 +169,7 @@ async function exercise(browser, viewport, mobile, label) {
     await pause.check(); await ci.getByLabel("Max running PRs").fill("2");
     await ci.getByRole("button", { name: "Save CI settings" }).click();
     await dialog.getByText("CI settings saved.").waitFor();
-    assert.deepEqual(writes[1], { path: `${BASE}/ci-settings`, body: { paused: true, max_running: 2, revision: 4 } });
+    assert.deepEqual(writes[1], { path: `${BASE}/ci-settings`, body: { paused: true, max_running: 2, revision: 4, review_policy: "shadow_only" } });
     assert.match(await ci.innerText(), /Pause requested/);
     assert.equal(await dialog.locator(".devam-audit li").count(), 2);
     const shadow = dialog.locator('[data-review-pr="398"]');
@@ -174,6 +178,24 @@ async function exercise(browser, viewport, mobile, label) {
     await shadow.getByText("Review findings", { exact: true }).click();
     assert.match(await shadow.innerText(), /<img src=x onerror=alert\(1\)>/);
     assert.equal(await shadow.locator("img").count(), 0);
+    // Policy saves use the current revision. Historical shadow evidence stays
+    // shadow-only even in the synthetic enforced policy, and rollback is explicit.
+    const policy = ci.getByLabel("Review verdict policy");
+    assert.equal(await policy.inputValue(), "shadow_only");
+    await policy.selectOption("distributed_enforced");
+    await ci.getByRole("button", { name: "Save CI settings" }).click();
+    await dialog.getByText("Distributed enforced", { exact: true }).waitFor();
+    assert.deepEqual(writes[2], { path: `${BASE}/ci-settings`, body: { paused: true, max_running: 2, revision: 5, review_policy: "distributed_enforced" } });
+    assert.match(await dialog.innerText(), /Distributed review verdicts require an exact-head CI merge reservation/);
+    assert.match(await shadow.innerText(), /Approved \(shadow\)/);
+    assert.equal(response.ci.review_policy_activated_at, now);
+    await policy.selectOption("shadow_only");
+    await ci.getByRole("button", { name: "Save CI settings" }).click();
+    await dialog.getByText("Shadow only", { exact: true }).waitFor();
+    assert.deepEqual(writes[3], { path: `${BASE}/ci-settings`, body: { paused: true, max_running: 2, revision: 6, review_policy: "shadow_only" } });
+    assert.equal(response.ci.review_policy_activated_at, null);
+    assert.match(await dialog.innerText(), /Official GitHub App review and protected-file approvals remain required/);
+    assert.equal(await dialog.locator(".devam-audit li").count(), 4);
     // Revision conflicts fail closed until refresh and explicit reset; no automatic retry.
     await review.uncheck(); conflict = true;
     await card.getByRole("button", { name: "Save agent" }).click();
@@ -185,7 +207,7 @@ async function exercise(browser, viewport, mobile, label) {
     assert.equal(await card.getByRole("button", { name: "Save agent" }).isDisabled(), true);
     await card.getByRole("button", { name: "Reset" }).click();
     assert.equal(await review.isChecked(), true);
-    assert.equal(writes.length, 3);
+    assert.equal(writes.length, 5);
     // Revoked session clears private data and edit controls; read-only sessions cannot mutate.
     denied = true; await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
     await dialog.getByRole("alert").waitFor();
@@ -194,6 +216,7 @@ async function exercise(browser, viewport, mobile, label) {
     await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
     await card.waitFor(); assert.equal(await review.isDisabled(), true);
     assert.equal(await pause.isDisabled(), true);
+    assert.equal(await policy.isDisabled(), true);
     await dialog.getByRole("button", { name: "Back to Developer tools" }).click();
     await tool.waitFor(); await tool.click(); await dialog.waitFor();
     await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });

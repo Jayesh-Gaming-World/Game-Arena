@@ -7,6 +7,7 @@ Rules: <sha>
   AGENTS.md on main is the primary rulebook; read rules only from main.
   Replace <sha> with the output of: node tools/rules-sha.mjs
   Only CI Agent and Code Review Agent may change any rule file, and every rule-file pull request needs a maintainer's GitHub approval on its current head. Build Agent and contributor agents never edit rule files; they propose wording in their PR body for a maintainer to apply.
+  Authorized maintainer agents may author protected-file drafts using their own verified GitHub maintainer login or an App registered to their Lifecycle-Owner. A different eligible human maintainer principal must approve the current head, independently of the author and Lifecycle-Owner. The applicable independent code review and CI merge gates still apply.
   The Feedback line must use backticks around the id, exactly as shown above. It
   is the first line. Do not put any link on it: no markdown link, no URL, and no
   bare id, because GitHub turns a bare id into a link and a feedback id is not a

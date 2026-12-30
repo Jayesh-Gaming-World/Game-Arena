@@ -13,6 +13,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { fetchWithRetry, cliRetryDeps } from "./github-api-retry.mjs";
+import { parseLifecycleOwner } from "./approved_contributor_gate.mjs";
+import { changedPaths, PROTECTED_PATHS, PROTECTED_PREFIXES } from "./check_pr_rules.mjs";
 
 export const CONFIG_PATH = new URL("./maintainer-approvers.json", import.meta.url);
 export const SOURCES = ["collaborator-permission", "team", "logins"];
@@ -94,16 +96,18 @@ export async function isTrustedApprover(login, config, ctx, deps = {}) {
   return allowed.includes(String(p.permission ?? "").toLowerCase());
 }
 
-export async function resolveTrustedApprovers(reviews, config, ctx, deps = {}) {
+export async function resolveTrustedApprovers(reviews, config, ctx, deps = {}, ownerLogin = "") {
   const trusted = [];
-  for (const login of approvingReviewers(reviews)) {
+  const candidates = new Set(approvingReviewers(reviews));
+  if (ownerLogin) candidates.add(ownerLogin);
+  for (const login of candidates) {
     if (await isTrustedApprover(login, config, ctx, deps)) trusted.push(login);
   }
   return trusted;
 }
 
 async function main() {
-  const [reviewsFile, out] = process.argv.slice(2);
+  const [reviewsFile, out, filesFile] = process.argv.slice(2);
   if (!reviewsFile || !out) {
     console.error("usage: maintainer_approvers.mjs <reviews-pages.json> <output.json>");
     process.exit(2);
@@ -117,7 +121,10 @@ async function main() {
       token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "",
       api: process.env.GITHUB_API_URL || "https://api.github.com",
     };
-    const trusted = await resolveTrustedApprovers(reviews, config, ctx, cliRetryDeps(process.env));
+    const changed = filesFile ? changedPaths(JSON.parse(readFileSync(filesFile, "utf8")).flat()) : [];
+    const protectedChange = changed.some((p) => PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
+    const owner = protectedChange ? parseLifecycleOwner(process.env.PR_BODY) : null;
+    const trusted = await resolveTrustedApprovers(reviews, config, ctx, cliRetryDeps(process.env), owner?.valid ? owner.login : "");
     writeFileSync(out, JSON.stringify(trusted) + "\n");
   } catch (err) {
     console.log("::error::maintainer approver lookup failed: " + err.message);

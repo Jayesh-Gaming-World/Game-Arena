@@ -17,7 +17,7 @@ lifecycle jobs:
   first ready: in stage 1 (Build), the author implements, tests locally,
   pushes and marks the PR ready with no claim and no CI wait.
 - `ready_for_review` is a deprecated alias for `address_ci_failures`; the server still accepts it on input and treats it as `address_ci_failures`. Existing stored jobs keep working.
-- `pr_review`: stage 5. Code review claims this job with `claim_pr_job`
+- `pr_review`: stage 5 in App-only/shadow mode. Code review claims this job with `claim_pr_job`
   (`job_type: "pr_review"`) once every selected check passes on the current
   head and reviews; on approval CI merges, or CI sends the PR back to draft
   with comments.
@@ -25,6 +25,10 @@ lifecycle jobs:
   author claims this job with `claim_pr_job`
   (`job_type: "post_merge_verification"`) before verifying merged `main` and
   closing the linked feedback.
+
+In enforced mode stage 5 uses the distributed review and CI merge reservations
+outlined in [live review policy](../AGENTS.md#live-review-policy-and-worker-eligibility).
+The other lifecycle jobs remain unchanged.
 
 These claims coordinate participating workers; they do not themselves merge
 PRs or deploy releases. Initial development (stage 1) is not claimed.
@@ -42,10 +46,10 @@ per-job MCP claims, without a machine heartbeat or a separate state store.
 | 2 | CI | CI Agent (Maintainer) | none | Watch CI on ready PRs (CI runs on open, push and ready-for-review; drafts run no CI) and handle failures. |
 | 3 | Failure or conflict | CI Agent (Maintainer) | none | On a failure, convert the PR to draft and post one note listing what failed. CI Agent (Maintainer) moves every open PR that conflicts with `main` to draft, whatever state it is in. CI Agent cancels its runs and converts it to draft. CI Agent posts one `ci-conflict` note per head. Once the PR is a draft, the owner's Build Agent merges `main` (never rebases), resolves the conflicts and marks the PR ready again. |
 | 4 | Fix | Build Agent (Maintainer or Contributor) | `address_ci_failures` | Acquire `claim_pr_job` with `job_type: "address_ci_failures"` on the PR, then fix, push and mark ready (`begin_pr_action` with `job_type: "address_ci_failures"` and `action: "mark_ready"` → mark ready → `finish_pr_action` → `complete_pr_job`). The `address_ci_failures` claim stops an agent's local and cloud workers from both fixing the same PR. |
-| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` (taken by the Code Review Agent (Maintainer) for each review round) | When every selected check passes on that head: review under `claim_pr_job` with `job_type: "pr_review"`, then merge or send back to draft with comments, and finish with `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`; a send-back goes to stage 4). |
+| 5 | Review and merge | Code Review Agent (Maintainer) reviews, CI Agent (Maintainer) merges | `pr_review` in App-only/shadow mode; `claim_distributed_review` and CI merge reservation in enforcement | When every selected check passes on that head: App-only uses `claim_pr_job` with `job_type: "pr_review"` and the App verdict, then `complete_pr_job` (`outcome: "approved_merged"` or `"changes_requested"`); enforced mode uses an independent exact-head MCP verdict and `reserve_distributed_merge` / `reconcile_distributed_merge`. CI alone merges or sends back to draft; a send-back goes to stage 4. |
 | 6 | Post-merge verification | Build Agent (Contributor) | `post_merge_verification` | Acquire `claim_pr_job` with `job_type: "post_merge_verification"`, verify desktop + mobile web on merged main, close the feedback (`begin_pr_action` with `action: "close_feedback"`), then `finish_pr_action` and `complete_pr_job`. |
 
-Each PR has exactly one owner per stage. Marking ready starts no CI. Before
+Each PR has exactly one owner per stage. Marking ready starts CI on a ready PR. Before
 merging, all four mandatory GitHub Actions checks (`enforce-rules`,
 `security`, `game-performance` and `watchdog`) and every selected
 path-scoped check must pass on the current head.
@@ -363,14 +367,14 @@ be gone. Workers must still keep all secrets out of checkpoint text.
 
 ## PR review rounds (`pr_review`)
 
-`pr_review` records the maintainer review that happens after the PR is marked
+`pr_review` records the legacy App-only maintainer review that happens after the PR is marked
 ready (directly in stage 1, or under `address_ci_failures` in stage 4) and before
 `post_merge_verification`. It coordinates nothing
 external: it locks no action, and it never makes a PR busy for the
 contributor's `address_ci_failures` or `post_merge_verification` jobs. Those
 two flows are unchanged.
 
-The reviewer claims the job with `claim_pr_job` and `job_type: "pr_review"`
+For the authoritative review only in `shadow_only`, the reviewer claims the job with `claim_pr_job` and `job_type: "pr_review"`
 when a review round starts. `actor` is the reviewer actor (for example
 `grok-bot`). Every agent on a maintainer account uses that
 account's agreed actor (on the owner account, `grok-bot`), never its role name. The authenticated login must be the repository maintainer
@@ -411,3 +415,41 @@ round and send-back counts, the time, and a `PR comments` button. The button
 opens the stored `review_url`, or the PR discussion when none is stored.
 Completed steps show a tick with the accessible name "Completed" and the
 time instead of the word "Completed".
+
+## Distributed review rounds and CI merge reservations
+
+Read the [live review policy](../AGENTS.md#live-review-policy-and-worker-eligibility)
+and [Agent Management](agent-management.md). On each activation use
+`get_agent_management_policy` with your registered actor and environment.
+Use `claim_distributed_review` for a current eligible head and store its exact
+PR number, head SHA, invocation ID and generation. Renew with
+`renew_distributed_review` while inspecting the diff and tests. Submit the
+verdict with `submit_distributed_review_verdict` using the matching proof;
+release an idle claim with `release_distributed_review`.
+
+In shadow mode this is non-authoritative evidence; it never replaces the App
+verdict or triggers CI actions. In enforced mode it is the authoritative
+review claim; do not open a second legacy `pr_review` claim. Verify true
+reviewer independence by authenticated GitHub principal, not actor name.
+A fresh enforced claim and verdict are required even if the same head already
+has historical shadow or pre-activation evidence; keep that evidence as audit
+history only. Active enforced review blocks conflicting legacy claims.
+
+The CI Agent alone uses `reserve_distributed_merge` on the exact head after
+a valid enforced approval. Read back policy, eligibility and reservation
+before a head-conditional authorized GitHub merge. Finish by calling
+`reconcile_distributed_merge` with the same CI invocation and generation,
+even when the merge response was uncertain. Do not retry an uncertain merge
+or mark Feedback fixed without GitHub-confirmed merge evidence. When policy
+is rolled back, reconcile an in-flight write rather than replay it. An
+unresolved merge reservation blocks conflicting legacy claims even after
+expiry or rollback.
+A shadow verdict, revoked/dismissed reviewer, stale head, missing evidence,
+red main, missing protected-file human approval or paused CI blocks this
+path. For a protected-file PR, approval must come from an eligible human
+maintainer principal distinct from both the verified PR author and
+Lifecycle-Owner, on the current head, whether the PR was authored by an
+authorized maintainer's own GitHub login or its registered App. CI must
+remain independent of the author and owner at merge. Ordinary stage 4 and
+6 claims remain required; never invent a legacy
+review claim to represent a distributed verdict.

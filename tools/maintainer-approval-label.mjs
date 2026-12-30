@@ -3,7 +3,7 @@
 // Uses only GitHub API metadata and the approval logic of enforce-rules.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { changedPaths, maintainerApprovedCurrentHead } from "./check_pr_rules.mjs";
+import { changedPaths, maintainerApprovedCurrentHead, PROTECTED_PATHS, PROTECTED_PREFIXES, parseLifecycleOwner } from "./check_pr_rules.mjs";
 import { loadApproverConfig, resolveTrustedApprovers } from "./maintainer_approvers.mjs";
 import { RULE_FILES } from "./rules-sha.mjs";
 import { cliRetryDeps, fetchWithRetry } from "./github-api-retry.mjs";
@@ -14,13 +14,14 @@ const DIRECTORIES = new Set(["docs/agents", "docs/bots", ".github"]);
 
 export function ruleFileChanges(files) {
   return changedPaths(files).filter((p) =>
-    RULES.some((rule) => DIRECTORIES.has(rule) ? p.startsWith(rule + "/") : p === rule));
+    RULES.some((rule) => DIRECTORIES.has(rule) ? p.startsWith(rule + "/") : p === rule) ||
+    PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
 }
 
-export function needsMaintainerApproval({ files = [], reviews = [], headSha = "", trustedApprovers = [], author = "", incompleteFiles = false } = {}) {
+export function needsMaintainerApproval({ files = [], reviews = [], headSha = "", trustedApprovers = [], author = "", owner = "", incompleteFiles = false } = {}) {
   if (!incompleteFiles && ruleFileChanges(files).length === 0) return false;
   if (!String(author ?? "").trim()) return true;
-  return !maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, author);
+  return !maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, author, owner);
 }
 
 export function labelAction(pr, needed) {
@@ -94,13 +95,14 @@ export async function syncLabel(n, { client, resolveApprovers, canWrite = true, 
     const files = await client.listFiles(n);
     const incompleteFiles = typeof pr.changed_files === "number" && files.length < pr.changed_files;
     const author = pr.user?.login ?? "";
+    const owner = parseLifecycleOwner(pr.body);
     let needed = false;
     let approvalError = null;
     if (incompleteFiles || ruleFileChanges(files).length > 0) {
       try {
         const reviews = await client.listReviews(n);
         const trustedApprovers = await resolveApprovers(reviews);
-        needed = needsMaintainerApproval({ files, reviews, headSha: pr.head?.sha, trustedApprovers, author, incompleteFiles });
+        needed = needsMaintainerApproval({ files, reviews, headSha: pr.head?.sha, trustedApprovers, author, owner: owner.valid ? owner.login : "", incompleteFiles });
       } catch (err) {
         // Fail closed: an unknown approval state keeps or adds the label.
         needed = true;
@@ -109,7 +111,7 @@ export async function syncLabel(n, { client, resolveApprovers, canWrite = true, 
     }
     const live = await client.getPull(n);
     if (live.state !== "open") return { number: n, action: "closed" };
-    if (live.head?.sha !== pr.head?.sha || live.base?.sha !== pr.base?.sha) continue;
+    if (live.head?.sha !== pr.head?.sha || live.base?.sha !== pr.base?.sha || live.body !== pr.body) continue;
     action = labelAction(live, needed);
     log("#" + n + " at " + String(pr.head?.sha ?? "").slice(0, 7) + ": " + LABEL + " " + action);
     if (!canWrite) {

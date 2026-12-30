@@ -18,6 +18,10 @@ export { parseLifecycleOwner, normalizeActorSlug } from "./approved_contributor_
 
 export const PROTECTED_PATHS = [
   "AGENTS.md",
+  "CLAUDE.md",
+  "CONTRIBUTING.md",
+  "docs/pr-lifecycle-claims.md",
+  "docs/review-knowledge.md",
   "docs/feedback-mcp.md",
   ".github/CODEOWNERS",
   ".github/workflows/enforce-rules.yml",
@@ -26,10 +30,14 @@ export const PROTECTED_PATHS = [
   "tools/maintainer_approvers.mjs",
   "tools/maintainer-approvers.json",
   "tools/review_verdict.mjs",
+  "tools/pr-owner-labels.mjs",
+  "tools/maintainer-approval-label.mjs",
   ".github/workflows/lobby-smoke.yml",
   ".github/workflows/enforce-rules-review.yml",
   "docs/ci.md",
 ];
+
+export const PROTECTED_PREFIXES = [".github/", "docs/agents/"];
 
 /** Generated test catalog; written only by the post-merge job on main (feedback #379). */
 export const GENERATED_TEST_CATALOG = "backend/app/test_suites_catalog.json";
@@ -156,16 +164,17 @@ export function latestReviewFor(reviews, login) {
  * submitted on the pull request's current head SHA. trustedApprovers is the
  * list of reviewer logins that the workflow resolved from the single
  * approver config (tools/maintainer-approvers.json). An approval by the pull
- * request author never counts. A later COMMENTED review does not cancel an
+ * request author or its lifecycle owner never counts. A later COMMENTED review does not cancel an
  * approval; a later DISMISSED or CHANGES_REQUESTED review does.
  */
-export function maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers = [], author = "") {
+export function maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers = [], author = "", owner = "") {
   const head = String(headSha ?? "").trim().toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(head)) return false;
   const authorLogin = String(author ?? "").trim().toLowerCase();
+  const ownerLogin = String(owner ?? "").trim().toLowerCase();
   const trusted = [...new Set((Array.isArray(trustedApprovers) ? trustedApprovers : [])
     .map((l) => String(l ?? "").trim().toLowerCase())
-    .filter((l) => l && l !== authorLogin && !/\[bot\]$/i.test(l)))];
+    .filter((l) => l && l !== authorLogin && l !== ownerLogin && !/\[bot\]$/i.test(l)))];
   return trusted.some((login) => {
     const latest = latestReviewFor(reviews, login);
     if (!latest) return false;
@@ -186,13 +195,23 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   // Rule 1: protected rule files pass only when a trusted maintainer
   // approver's latest review is APPROVED on the current head SHA. Being the
   // author, maintainer or not, does not pass the check.
-  const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p));
-  const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who);
+  const protectedChanges = paths.filter((p) => PROTECTED_PATHS.includes(p) || PROTECTED_PREFIXES.some((prefix) => p.startsWith(prefix)));
+  const lifecycleOwner = parseLifecycleOwner(body);
+  const login = who.toLowerCase();
+  const ownerLogin = lifecycleOwner.valid ? lifecycleOwner.login.toLowerCase() : "";
+  const trusted = new Set((Array.isArray(trustedApprovers) ? trustedApprovers : []).map((value) => String(value).trim().toLowerCase()));
+  // Registered App ownership is verified by the independent runtime gate.
+  // Direct authoring requires a live trusted maintainer, not a PR-body assertion.
+  const appAuthor = /\[bot\]$/i.test(who);
+  if (protectedChanges.length && (!ownerLogin || lifecycleOwner.entries.length !== 1 || !trusted.has(ownerLogin) || (!appAuthor && login !== ownerLogin))) {
+    errors.push("Protected rule files require an authorized maintainer author and matching Lifecycle-Owner.");
+  }
+  const approvedOnHead = maintainerApprovedCurrentHead(reviews, headSha, trustedApprovers, who, ownerLogin);
   const approvalMissing = protectedChanges.length > 0 && !approvedOnHead;
   if (approvalMissing) {
     errors.push(
       "Protected rule files need an APPROVED review from a human maintainer on the current head SHA. " +
-        "An approval on an older head does not count, and neither does an approval from an account that is not a maintainer. " +
+        "An approval on an older head does not count, and neither does an approval from the author, lifecycle owner, or an account that is not a maintainer. " +
         'Changed by "' + (who || "unknown") + '": ' + protectedChanges.join(", ") + ".",
     );
   }
@@ -231,7 +250,6 @@ export function evaluatePrRules({ author = "", title = "", body = "", files = []
   }
 
   // Rule 3: every PR body names its lifecycle owner and actor.
-  const lifecycleOwner = parseLifecycleOwner(body);
   if (!lifecycleOwner.valid) {
     errors.push(
       (lifecycleOwner.present

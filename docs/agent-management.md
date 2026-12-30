@@ -59,8 +59,10 @@ and may roll back to `shadow_only` at any time (taking effect immediately).
   `distributed_enforced` is active). The server rechecks live GitHub state:
   open ready mergeable PR, exact `head_sha`, exact-head green CI, green `main`
   push CI, PR ownership and in-progress Feedback, immutable enforced `approved`
-  verdict, and (when rule files are touched) an active human maintainer's
-  `APPROVED` review on the exact head.
+  verdict, and (when protected files are touched) an independent, active
+  human maintainer's `APPROVED` review on the exact head. The approver and
+  merging CI principal must be distinct from both the verified author and
+  Lifecycle-Owner, including where a registered App authored the PR.
 - **Reconciliation:** After attempting a merge (or on an uncertain write), the
   CI agent calls `reconcile_distributed_merge`, which checks live GitHub PR
   state and records `merged` (with `merge_commit_sha`), `aborted`, or

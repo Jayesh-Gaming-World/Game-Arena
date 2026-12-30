@@ -429,6 +429,7 @@ test("rules helper finds the latest rules change locally and through the API", a
 });
 
 function verifiedClient(p, { committer = "game-arena-grok-bot[bot]", files = [] } = {}) {
+  if (p.changed_files === undefined) p.changed_files = files.length;
   const client = fakeClient([p]);
   client.getCommit = async (sha) => ({
     sha,
@@ -543,29 +544,68 @@ test("owner-label run consults delegation for head-identity failure only, preser
   assert.equal(denied.calls.filter((c) => c[0] === "add").length, 0);
 });
 
-test("only registered maintainer agents may change AGENTS.md", async () => {
-  const run = async (claimed, files, extra = {}) => {
-    const p = pr(11, claimed, { user: { login: "jayeshVenkat" }, body: hdr(claimed) + "\nRules: " + RULES, ...extra });
-    return runOwnerLabels({
-      client: verifiedClient(p, { files }), registry, log: quiet, wait: noWait,
+test("protected-file owners require live maintainer permission or the registered App", async () => {
+  const run = async (claimed, files, { login = "jayeshVenkat", type = "User", permission = "admin",
+    committer = login, changed_files = files.length, lookupFailure = false } = {}) => {
+    const p = pr(11, claimed, { user: { login, type }, body: hdr(claimed) + "\nRules: " + RULES, changed_files });
+    const client = verifiedClient(p, { files, committer });
+    let lookups = 0;
+    client.getCollaboratorPermission = async (who) => {
+      lookups++;
+      assert.equal(who, login);
+      if (lookupFailure) throw new Error("permission unavailable");
+      return permission === null ? {} : { permission };
+    };
+    const result = await runOwnerLabels({
+      client, registry, log: quiet, wait: noWait,
       rulesSha: RULES, verifyIdentity: true,
     });
+    if (result.problems.length || result.writeErrors.length)
+      assert.equal(client.calls.filter((c) => c[0] === "add").length, 0, "invalid authors are not labeled");
+    return { ...result, lookups };
   };
   const changed = [{ filename: "AGENTS.md", status: "modified" }];
   assert.deepEqual((await run("jayeshVenkat (grok-bot)", changed)).problems, []);
+  const other = { login: "vsundramurthy", permission: "maintain" };
+  const authorized = await run("vsundramurthy (chatgpt)", changed, other);
+  assert.deepEqual(authorized.problems, []);
+  assert.equal(authorized.lookups, 1);
+  const app = await run("jayeshVenkat (grok-bot)", changed, { login: "game-arena-grok-bot[bot]", type: "Bot" });
+  assert.deepEqual(app.problems, []);
+  assert.equal(app.lookups, 0);
   for (const files of [
     changed,
     [{ filename: "AGENTS.md", status: "removed" }],
     [{ filename: "OLD.md", previous_filename: "AGENTS.md", status: "renamed" }],
+    [{ filename: "CLAUDE.md" }], [{ filename: "docs/agents/build.md" }],
+    [{ filename: "docs/feedback-mcp.md" }], [{ filename: ".github/workflows/anything.yml" }],
+    [{ filename: "tools/check_pr_rules.mjs" }], [{ filename: "tools/pr-owner-labels.mjs" }],
+    [{ filename: "new.md", previous_filename: "docs/agents/other.md" }],
   ]) {
-    const r = await run("vsundramurthy (chatgpt)", files, { user: { login: "vsundramurthy" } });
-    assert.ok(r.problems.some((p) => /changes AGENTS\.md/.test(p)));
+    const denied = await run("vsundramurthy (chatgpt)", files, { ...other, permission: "write" });
+    assert.ok(denied.problems.some((p) => /protected files require/.test(p)), JSON.stringify(files));
+    assert.equal(denied.lookups, 1);
   }
-  const wrongAuthor = await run("jayeshVenkat (grok-bot)", changed, { user: { login: "vsundramurthy" } });
+  const wrongAuthor = await run("jayeshVenkat (grok-bot)", changed, other);
   assert.ok(wrongAuthor.problems.some((p) => /changes AGENTS\.md/.test(p)));
-  assert.deepEqual((await run("jayeshVenkat (grok-bot)", [{ filename: "README.md" }])).problems, []);
-  const truncated = await run("vsundramurthy (chatgpt)", [{ filename: "README.md" }], { user: { login: "vsundramurthy" }, changed_files: 2 });
+  assert.equal(wrongAuthor.lookups, 0);
+  const wrongActor = await run("jayeshVenkat (review)", changed);
+  assert.ok(wrongActor.problems.some((p) => /changes AGENTS\.md/.test(p)));
+  assert.equal(wrongActor.lookups, 0);
+  const wrongType = await run("vsundramurthy (chatgpt)", changed, { ...other, type: "Bot" });
+  assert.ok(wrongType.problems.some((p) => /protected files require/.test(p)));
+  assert.equal(wrongType.lookups, 0);
+  for (const opts of [{ lookupFailure: true }, { permission: null }]) {
+    const result = await run("vsundramurthy (chatgpt)", changed, { ...other, ...opts });
+    assert.equal(result.writeErrors.length, 1);
+    assert.equal(result.lookups, 1);
+  }
+  const ordinary = await run("vsundramurthy (chatgpt)", [{ filename: "README.md" }], { ...other, permission: "write" });
+  assert.deepEqual(ordinary.problems, []);
+  assert.equal(ordinary.lookups, 0);
+  const truncated = await run("vsundramurthy (chatgpt)", [{ filename: "README.md" }], { ...other, changed_files: 2 });
   assert.ok(truncated.problems.some((p) => /every changed file/.test(p)));
+  assert.equal(truncated.lookups, 0);
 });
 
 test("a rules change on main fails existing PRs and the note gives the new commit", async () => {

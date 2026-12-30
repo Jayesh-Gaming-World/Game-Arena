@@ -278,3 +278,10 @@ test("all maintainer rule documents describe the label consistently", () => {
     assert.match(line, /Agents never remove the label by hand/);
   }
 });
+
+test("the human Lifecycle-Owner of an App PR cannot clear the label", async () => {
+  const f = fixture({ author: "agent[bot]", reviews: [review("maintainer")], labels: [LABEL] });
+  f.state.pr.body = "Feedback: #93\nLifecycle-Owner: maintainer (chatgpt)";
+  await f.sync();
+  assert.deepEqual(f.labelsNow(), [LABEL]);
+});
