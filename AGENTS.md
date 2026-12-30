@@ -524,7 +524,10 @@ and [`.github/CODEOWNERS`](.github/CODEOWNERS)):
   reviewer whose GitHub type is `Bot`, or whose login ends in `[bot]`) never
   count. The Code Review Agent's verdict is the review posted by the GitHub
   App `game-arena-grok-bot[bot]`; it is a code review, not a maintainer
-  approval. Maintainers are the accounts with the maintainer role in the
+  approval.
+  An App approval never counts as the human maintainer approval that
+  rule-file changes need. Maintainers are the accounts with the maintainer
+  role in the
   private contributor table. Workflows cannot read that table, so CI decides
   who counts as a maintainer approver from GitHub, using the single config
   `tools/maintainer-approvers.json` (by default, a reviewer with admin or

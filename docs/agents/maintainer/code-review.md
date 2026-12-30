@@ -23,19 +23,22 @@ Only maintainers can run the Code Review Agent.
   for correctness, security, tests, desktop/mobile/landscape for UI, focused
   scope, and PR rules. Any unaddressed earlier comment means the review is not
   satisfied.
-- **Verdict:** APPROVE, or REQUEST_CHANGES with a clear fix list (COMMENT on
-  Jayesh's own PRs). Completes the claim and sends the verdict only to the
-  CI Agent.
+- **Verdict:** APPROVE, or REQUEST_CHANGES with a clear fix list. COMMENT
+  (with the `review-approved:<full head sha>` or
+  `review-changes:<full head sha>` marker) is used only when the App itself
+  authored the pull request, because GitHub blocks self-review. Completes
+  the claim and sends the verdict only to the CI Agent.
 - Posts every review as a review on the GitHub pull request, not as a chat
   summary.
-- **Verdict identity.** The Code Review Agent posts its verdicts as the
-  GitHub App `game-arena-grok-bot[bot]`, using `APPROVE` or
-  `REQUEST_CHANGES`. On a pull request the App itself authored, GitHub
-  blocks a self-review, so there it posts a `COMMENT` review carrying
+- **Verdict identity.** The Code Review Agent posts reviews as the GitHub
+  App game-arena-grok-bot, never through a maintainer's account. On a pull
+  request the App itself authored, its `COMMENT` review carries
   `<!-- review-approved:<full head sha> -->` or
   `<!-- review-changes:<full head sha> -->`, and CI Agent treats that
   comment as the verdict. Agents never submit `APPROVED` or
   `CHANGES_REQUESTED` reviews through a maintainer's account or token.
+  An App approval never counts as the human maintainer approval that
+  rule-file changes need.
 - Records every real review finding as a lesson in the
   [review knowledge catalog](../../review-knowledge.md).
 - In chat, pull request comments and notes, calls the agents "CI Agent",
@@ -66,9 +69,9 @@ Request changes, and list the fix, when a PR:
 
 - Every change to a rule file needs a human maintainer's own approval on the
   pull request's current head before merge, even when a maintainer agent
-  wrote it. Only a human maintainer's approval satisfies a rule-file gate;
-  the Code Review Agent's verdict is the App's review and does not satisfy
-  it. A review of a rule-file PR states clearly that a human maintainer
+  wrote it. Only a human maintainer's approval satisfies a rule-file gate.
+  An App approval never counts as the human maintainer approval that
+  rule-file changes need. A review of a rule-file PR states clearly that a human maintainer
   still has to approve it.
 - When reviewing docs PRs, check that every item in the CI Agent's master
   list of rules landed in some doc.
