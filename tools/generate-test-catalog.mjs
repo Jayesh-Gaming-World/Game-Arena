@@ -42,7 +42,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Lobby smoke",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright smoke check of the exported lobby shell and core navigation.",
     kind: "browser",
     files: ["tools/dialogs.browser.mjs"],
@@ -50,7 +50,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Dialog regressions",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright regression checks for lobby dialogs, focus traps, and dismissal.",
     kind: "browser",
     files: ["tools/dialogs.browser.mjs"],
@@ -58,7 +58,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Fast Hoops UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright UI and gameplay verification for Fast Hoops.",
     kind: "browser",
     files: ["tools/fast-hoops.browser.mjs"],
@@ -66,7 +66,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Fast Hoops idle UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright idle camera, court rendering, and layout checks for Fast Hoops.",
     kind: "browser",
     files: ["tools/hoops-idle.browser.mjs"],
@@ -74,7 +74,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Hyper Puck UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright idle rendering and comfort checks for Hyper Puck.",
     kind: "browser",
     files: ["tools/hyperpuck-idle.browser.mjs", "tools/hyperpuck-comfort.browser.mjs"],
@@ -82,7 +82,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Hyper Puck V2 UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright UI verification for Hyper Puck V2.",
     kind: "browser",
     files: ["tools/hyper-puck-v2.browser.mjs"],
@@ -90,7 +90,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Strike Zone UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright camera and gameplay UI verification for Strike Zone bowling.",
     kind: "browser",
     files: ["tools/strike-camera.browser.mjs"],
@@ -98,7 +98,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Turbo Rush UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright idle rendering and Garage UI verification for Turbo Rush.",
     kind: "browser",
     files: ["tools/turbo-idle.browser.mjs", "tools/garage.browser.mjs"],
@@ -106,7 +106,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Turbo Tracks UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright track selection and rendering checks for Turbo Rush.",
     kind: "browser",
     files: ["tools/turbo-tracks.browser.mjs"],
@@ -114,7 +114,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Hardcore UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright UI verification for Hardcore mode across supported games.",
     kind: "browser",
     files: ["tools/hardcore.browser.mjs"],
@@ -122,7 +122,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Arena Shop UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright UI verification for the Arena Shop modal and purchases.",
     kind: "browser",
     files: ["tools/shop.browser.mjs"],
@@ -130,7 +130,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Arena Boosts UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright UI verification for boosts, AC reload, Gamer ID, and AC Economy.",
     kind: "browser",
     files: [
@@ -144,7 +144,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Account Info UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright verification for account info, profile, and sign-out flows.",
     kind: "browser",
     files: ["tools/account-info.browser.mjs"],
@@ -152,7 +152,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Active Players UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright verification for Developer Active Players presence UI.",
     kind: "browser",
     files: ["tools/active-players.browser.mjs"],
@@ -160,7 +160,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Git Workflow UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright verification for Developer Git Workflow monitor UI.",
     kind: "browser",
     files: ["tools/git-workflow.browser.mjs"],
@@ -168,7 +168,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Test Suites UI",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright verification for the Developer Test Suites dashboard on desktop, mobile, and landscape.",
     kind: "browser",
     files: ["tools/test-suites.browser.mjs"],
@@ -184,7 +184,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "browser",
     suite_type: "ui",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright startup health, failure recovery, and production alias smoke check.",
     kind: "browser",
     files: ["tools/startup.browser.mjs"],
@@ -192,7 +192,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "two-players",
     suite_type: "multiplayer",
-    workflow_name: "Multiplayer browser",
+    workflow_name: "Browser tests",
     description: "Two-browser live multiplayer duel, queue, join notice, and Turbo Live checks.",
     kind: "browser",
     files: [
@@ -219,7 +219,7 @@ export const SUITE_DEFINITIONS = [
   {
     suite_name: "Lobby startup performance",
     suite_type: "performance",
-    workflow_name: "Lobby startup",
+    workflow_name: "Browser tests",
     description: "Playwright startup timing budget and Developer Performance dashboard checks.",
     kind: "browser",
     files: ["tools/lobby-startup.browser.mjs"],
