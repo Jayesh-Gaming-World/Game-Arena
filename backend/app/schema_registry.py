@@ -78,6 +78,11 @@ def initialize_feature_schemas() -> None:
     from app.agent_work import init_agent_work
 
     init_agent_work()
+    from app.agent_management import init_agent_management
+    from app.distributed_review import init_distributed_review
+
+    init_agent_management()
+    init_distributed_review()
     from app.bot_actions import init_bot_actions
 
     init_bot_actions()

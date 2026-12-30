@@ -21,6 +21,7 @@ EXPECTED_AGENT_WORK_TOOLS = {
     "submit_agent_result", "release_agent_request", "close_agent_request",
 }
 EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
+    "get_agent_management_policy",
     "who_am_i", "list_feedback", "list_lessons", "create_feedback", "triage_feedback", "close_feedback",
     "list_pr_jobs", "get_pr_job", "claim_pr_job", "renew_pr_claim", "release_pr_claim",
     "complete_pr_job", "begin_pr_action", "finish_pr_action", "retry_pr_action",
@@ -34,6 +35,8 @@ EXPECTED_WRITER_TOOLS = EXPECTED_AGENT_WORK_TOOLS | {
     "list_admin_actions", "request_admin_action", "list_admin_action_requests",
 }
 EXPECTED_OWNER_TOOLS = EXPECTED_WRITER_TOOLS | {
+    "claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
+    "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates",
     "list_maintainer_apps", "list_maintainer_inbox", "claim_request", "reply_to_request", "record_review_learning",
     "claim_pr_inbox_thread", "list_handler_pr_inbox_threads", "publish_pr_inbox_query_type",
     "claim_ci_queue_work_order", "finish_ci_queue_work_order", "record_ci_queue_decision",
@@ -952,3 +955,28 @@ def test_agent_work_mcp_register_and_route_test_request(client, github, agent_wo
     assert closed["isError"] is False, closed
     stored = call(client, requester, "get_agent_request", **requester_args, request_id=request_id)
     assert stored["structuredContent"]["request"]["status"] == "closed"
+
+
+def test_distributed_review_tools_are_maintainer_only_and_policy_is_writer_only(client, github):
+    """Discovery and direct invocation must enforce actual scopes, not actor labels."""
+    _, owner = sign_in(client, github)
+    github["id"] = 202
+    _, contributor = sign_in(client, github, "second-writer")
+    github["id"] = 303
+    _, reader = sign_in(client, github, "readerdev")
+    names = {"claim_distributed_review", "renew_distributed_review", "submit_distributed_review_verdict",
+             "release_distributed_review", "get_distributed_review", "list_distributed_reviews", "list_distributed_review_candidates"}
+    for identity, owner_access, writer_access in ((owner, True, True), (contributor, False, True), (reader, False, False)):
+        token = identity["access_token"]
+        tools = {t["name"]: t for t in rpc(client, token, "tools/list").json()["result"]["tools"]}
+        assert names.intersection(tools) == (names if owner_access else set())
+        assert ("get_agent_management_policy" in tools) == writer_access
+        if not owner_access:
+            denied = call(client, token, "list_distributed_reviews")
+            assert denied["isError"] is True
+            assert "structuredContent" not in denied
+        else:
+            result = call(client, token, "list_distributed_reviews")
+            assert result["structuredContent"]["mode"] == "shadow_only"
+        if not writer_access:
+            assert call(client, token, "get_agent_management_policy", actor="chatgpt", environment="local")["isError"] is True
