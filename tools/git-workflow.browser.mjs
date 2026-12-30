@@ -1064,7 +1064,22 @@ async function exercise(browser, mobile) {
     queueState.entries[1].completed_checks = 5;
     await queue.getByText("5 / 12 checks completed · 2 active").waitFor({ timeout: 10000 });
     assert.ok(queueRequests > initialReads, label + " CI Queue auto-refreshes");
-    await checkQueueView(page, queue, mobile, false);
+    // A poll can toggle the Refresh button between two exact pixel captures.
+    // Use the app's visibility guard and let any outstanding read finish.
+    const captureQueue = async expanded => {
+      const idle = queue.locator('button[aria-label="Refresh CI queue"]:enabled');
+      await visibility(true);
+      try {
+        await idle.waitFor();
+        const reads = queueRequests;
+        await checkQueueView(page, queue, mobile, expanded);
+        assert.equal(queueRequests, reads, label + " no polling during screenshots");
+      } finally {
+        await visibility(false);
+      }
+      await idle.waitFor();
+    };
+    await captureQueue(false);
     await press(queue.getByRole("button", { name: "Override PR #245" }));
     assert.equal(await queue.getByRole("button", { name: "Set tier" }).isEnabled(), false);
     assert.equal(await queue.getByRole("button", { name: "Move up" }).isEnabled(), false);
@@ -1072,7 +1087,7 @@ async function exercise(browser, mobile) {
     assert.equal(await queue.getByRole("button", { name: "Reset", exact: true }).isEnabled(), false);
     await queue.getByLabel("Reason (required)").fill("Fixture dependency validated");
     await queue.getByLabel("Priority tier").selectOption("critical");
-    await checkQueueView(page, queue, mobile, true);
+    await captureQueue(true);
     await press(queue.getByRole("button", { name: "Set tier" }));
     await queue.getByText("Override for PR #245 recorded.", { exact: false }).waitFor();
     await queue.getByText("pending", { exact: true }).waitFor();
