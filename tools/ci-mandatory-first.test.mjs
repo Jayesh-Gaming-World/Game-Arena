@@ -55,8 +55,8 @@ test("enforce-rules and security run once, inside the unified Lobby startup work
   for (const name of MANDATORY) assert.match(workflow, new RegExp("\\n  " + name + ":\\n"), name);
   assert.match(job("enforce-rules"), /^    name: enforce-rules$/m);
   assert.match(job("enforce-rules"), /node tools\/check_pr_rules\.mjs/);
-  assert.match(job("security"), /bash tools\/test-backend\.sh/);
-  assert.match(job("security"), /node --test tools\/\*\.test\.mjs/);
+  assert.match(job("security-backend"), /bash tools\/test-backend\.sh/);
+  assert.match(job("security-node"), /node --test tools\/\*\.test\.mjs/);
   // enforce-rules still re-runs when a pull request title or body is edited.
   assert.match(workflow, /types: \[opened, edited, synchronize, reopened, labeled, unlabeled\]/);
   assert.match(workflow, /^  pull-requests: read$/m);
@@ -216,10 +216,10 @@ function requireFs() {
 }
 
 test("browser jobs consume a successful same-revision artifact without rebuilding", () => {
-  const security = job("security"), manual = browserJob("browser-build"), lobby = browserJob("lobby");
+  const security = job("security-prepare"), manual = browserJob("browser-build"), lobby = browserJob("lobby");
   assert.match(security, /npm run build/);
-  assert.match(security, /PYTEST_ADDOPTS: --junitxml=/);
-  assert.match(security, /tools\/verify-cache-header-results\.py/);
+  assert.match(job("security-backend"), /PYTEST_ADDOPTS: --junitxml=/);
+  assert.match(job("security"), /tools\/verify-cache-header-results\.py/);
   for (const producer of [security, manual]) {
     assert.match(producer, /ci-web-artifact\.sh pack/);
     assert.match(producer, /actions\/upload-artifact@v4/);
